@@ -1,6 +1,7 @@
 """Manual parameter update service.
 
-Applies UI edits to the calibration database and mapped Qubex YAML files,
+Applies UI edits to the calibration database and, when the default backend syncs
+parameter YAML, to the mapped files in its configuration tree,
 with provenance tracking for audit trail.
 """
 
@@ -10,15 +11,14 @@ import logging
 import re
 import uuid
 from contextlib import AbstractContextManager, nullcontext
-from copy import deepcopy
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import plotly.graph_objects as go
 import plotly.io as pio
-from bunnet import SortDirection
 from fastapi import HTTPException
 
+from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.schemas.calibration import (
     CalibrationGitHubSync,
     CalibrationParameterDeleteResponse,
@@ -28,17 +28,14 @@ from qdash.api.schemas.calibration import (
     ManualParameterUpdateResponse,
 )
 from qdash.api.services.calibration_github_service import CalibrationGitHubService
-from qdash.common.config.backend import get_default_backend
-from qdash.common.config.params_updater import YamlParamsUpdater, resolve_param_yaml_file_names
 from qdash.common.config.path_resolver import resolve_calib_data_path
-from qdash.common.config.paths import QUBEX_CONFIG_BASE
-from qdash.common.domain.qubit import qid_to_label
+from qdash.common.config.plugins import get_default_backend
+from qdash.common.errors import AppError
+from qdash.common.plugins import emit_event
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.provenance import ParameterVersionDocument, ProvenanceRelationType
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.plugin_sdk import ParametersUpdatedEvent, qid_to_label
+from qdash.repository.calibration_rollback import update_calib_data_restoring_on_failure
 from qdash.repository.chip import MongoChipRepository
 from qdash.repository.coupling import MongoCouplingCalibrationRepository
 from qdash.repository.filesystem import FilesystemCalibDataSaver
@@ -46,14 +43,20 @@ from qdash.repository.provenance import (
     MongoActivityRepository,
     MongoParameterVersionRepository,
     MongoProvenanceRelationRepository,
+    ProvenanceRelationType,
 )
 from qdash.repository.qubit import MongoQubitCalibrationRepository
+from qdash.repository.task_result_history import (
+    MongoTaskResultHistoryRepository,
+    TaskResultHistoryRecord,
+)
+from qdash.repository.task_result_record import MongoTaskResultRecordRepository
 
 logger = logging.getLogger(__name__)
 
 # Operational parameters an operator may correct from each spectroscopy result.
 # Measured values (``resonator_frequency``, ``coarse_qubit_frequency``) and
-# diagnostics stay as recorded; see docs/developer-guide/workflow/frequency-parameter-policy.md.
+# diagnostics stay as recorded; see docs/src/content/docs/developer-guide/workflow/frequency-parameter-policy.mdx.
 _MANUALLY_CORRECTABLE_PARAMETERS: dict[str, frozenset[str]] = {
     "CheckResonatorSpectroscopy": frozenset({"readout_frequency", "readout_amplitude"}),
     "CheckQubitSpectroscopy": frozenset({"control_frequency", "coarse_control_amplitude"}),
@@ -70,20 +73,29 @@ class ManualUpdateService:
         activity_repo: MongoActivityRepository | None = None,
         param_version_repo: MongoParameterVersionRepository | None = None,
         relation_repo: MongoProvenanceRelationRepository | None = None,
+        task_result_repo: MongoTaskResultHistoryRepository | None = None,
+        task_result_record_repo: MongoTaskResultRecordRepository | None = None,
     ) -> None:
         self._qubit_repo = qubit_repo or MongoQubitCalibrationRepository()
         self._coupling_repo = coupling_repo or MongoCouplingCalibrationRepository()
         self._activity_repo = activity_repo or MongoActivityRepository()
         self._param_version_repo = param_version_repo or MongoParameterVersionRepository()
         self._relation_repo = relation_repo or MongoProvenanceRelationRepository()
+        self._task_results = task_result_repo or MongoTaskResultHistoryRepository()
+        self._task_result_records = task_result_record_repo or MongoTaskResultRecordRepository()
 
     def update_parameters(
         self,
         request: ManualParameterUpdateRequest,
         project_id: str,
         username: str,
+        backend: str | None = None,
     ) -> ManualParameterUpdateResponse:
-        """Update calibration parameters and record provenance."""
+        """Update calibration parameters and record provenance.
+
+        ``backend`` selects the manifest whose configuration tree the edit is written to
+        and published from; None means the deployment's default backend.
+        """
         is_coupling = "-" in request.qid
         source_doc = self._validate_source_task(request, project_id)
         execution_id = f"manual-edit-{uuid.uuid4().hex[:8]}"
@@ -114,65 +126,16 @@ class ManualUpdateService:
 
         figure_paths: list[str] = []
         json_figure_paths: list[str] = []
-        task_result: TaskResultHistoryDocument | None = None
+        task_result: TaskResultHistoryRecord | None = None
         try:
             figure_paths, json_figure_paths = self._save_correction_figure(
                 source_doc=source_doc,
                 request=request,
             )
 
-            # Record provenance for each parameter
-            for param_name, param_data in request.parameters.items():
-                value = param_data.get("value")
-                unit = param_data.get("unit", "")
-                if isinstance(value, float):
-                    value_type = "float"
-                elif isinstance(value, int):
-                    value_type = "int"
-                else:
-                    value_type = "str"
-                    value = str(value)
-
-                param_version = self._param_version_repo.create_version(
-                    parameter_name=param_name,
-                    qid=request.qid,
-                    value=value,
-                    execution_id=execution_id,
-                    task_id=task_id,
-                    project_id=project_id,
-                    task_name="ManualParameterEdit",
-                    chip_id=request.chip_id,
-                    unit=unit,
-                    error=0.0,
-                    value_type=value_type,
-                )
-
-                self._relation_repo.create_relation(
-                    relation_type=ProvenanceRelationType.GENERATED_BY,
-                    source_type="entity",
-                    source_id=param_version.entity_id,
-                    target_type="activity",
-                    target_id=activity.activity_id,
-                    project_id=project_id,
-                    execution_id=execution_id,
-                )
-
-            for source_version in self._param_version_repo.get_by_task(
-                project_id=project_id, task_id=source_doc.task_id
-            ):
-                self._relation_repo.create_relation(
-                    relation_type=ProvenanceRelationType.USED,
-                    source_type="activity",
-                    source_id=activity.activity_id,
-                    target_type="entity",
-                    target_id=source_version.entity_id,
-                    project_id=project_id,
-                    execution_id=execution_id,
-                )
-
             # Record in TaskResultHistory so metrics page picks up the new values.
             task_type = "coupling" if is_coupling else "qubit"
-            task_result = TaskResultHistoryDocument(
+            task_result = TaskResultHistoryRecord(
                 project_id=project_id,
                 username=username,
                 task_id=task_id,
@@ -203,15 +166,11 @@ class ManualUpdateService:
                 chip_id=request.chip_id,
                 source_task_id=source_doc.task_id,
             )
-            task_result.insert()
-
-            activity.status = "completed"
-            activity.ended_at = now()
-            activity.save()
+            self._task_result_records.insert(task_result)
 
             # Persist audit records before applying calibration values. Keep YAML locks held
             # through the database write so a failed commit can restore the original files.
-            with self._backend_update(request, project_id, output_parameters):
+            with self._backend_update(request, project_id, output_parameters, backend):
                 self._persist_calibration_values(request, project_id, username, output_parameters)
         except Exception as exc:
             try:
@@ -223,12 +182,51 @@ class ManualUpdateService:
                     task_result.message = f"Manual parameter edit failed for {username}: {exc}"
                     task_result.figure_path = []
                     task_result.json_figure_path = []
-                    task_result.save()
+                    self._task_result_records.save(task_result)
             except Exception:
                 logger.exception("Failed to persist manual correction failure state")
             finally:
                 self._remove_correction_artifacts(figure_paths, json_figure_paths)
             raise
+
+        # The values are committed by now, so a storage failure below must neither fail the edit
+        # nor reach the cleanup above, which would mark it failed and delete its figures. Only
+        # application errors, which these writes do not raise, pass through. Only a committed
+        # edit becomes the current parameter version: creating a version invalidates the
+        # previous one, so a failed edit must never reach provenance.
+        try:
+            self._record_provenance(
+                request,
+                project_id=project_id,
+                execution_id=execution_id,
+                task_id=task_id,
+                activity_id=activity.activity_id,
+                source_task_id=source_doc.task_id,
+            )
+        except (AppError, HTTPException):
+            raise
+        except Exception:
+            logger.exception(
+                "Manual parameter edit %s for chip=%s, qid=%s was committed to the backend "
+                "and database, but recording its provenance failed",
+                task_id,
+                request.chip_id,
+                request.qid,
+            )
+        try:
+            activity.status = "completed"
+            activity.ended_at = now()
+            activity.save()
+        except (AppError, HTTPException):
+            raise
+        except Exception:
+            logger.exception(
+                "Manual parameter edit %s for chip=%s, qid=%s was committed to the backend "
+                "and database, but marking its activity completed failed",
+                task_id,
+                request.chip_id,
+                request.qid,
+            )
 
         logger.info(
             "Manual parameter update: chip=%s, qid=%s, params=%s, user=%s",
@@ -237,14 +235,83 @@ class ManualUpdateService:
             list(request.parameters.keys()),
             username,
         )
+        emit_event(
+            ParametersUpdatedEvent(
+                project_id=project_id,
+                chip_id=request.chip_id,
+                qid=request.qid,
+                parameter_names=tuple(request.parameters),
+                source="manual_edit",
+                username=username,
+            )
+        )
 
         return ManualParameterUpdateResponse(
             updated_count=len(request.parameters),
             task_id=task_id,
             execution_id=execution_id,
             provenance_activity_id=activity.activity_id,
-            github_sync=CalibrationGitHubService().sync(task_result),
+            github_sync=CalibrationGitHubService().sync(task_result, backend),
         )
+
+    def _record_provenance(
+        self,
+        request: ManualParameterUpdateRequest,
+        *,
+        project_id: str,
+        execution_id: str,
+        task_id: str,
+        activity_id: str,
+        source_task_id: str,
+    ) -> None:
+        """Record the edited values as new parameter versions generated by ``activity_id``."""
+        for param_name, param_data in request.parameters.items():
+            value = param_data.get("value")
+            unit = param_data.get("unit", "")
+            if isinstance(value, float):
+                value_type = "float"
+            elif isinstance(value, int):
+                value_type = "int"
+            else:
+                value_type = "str"
+                value = str(value)
+
+            param_version = self._param_version_repo.create_version(
+                parameter_name=param_name,
+                qid=request.qid,
+                value=value,
+                execution_id=execution_id,
+                task_id=task_id,
+                project_id=project_id,
+                task_name="ManualParameterEdit",
+                chip_id=request.chip_id,
+                unit=unit,
+                error=0.0,
+                value_type=value_type,
+            )
+
+            self._relation_repo.create_relation(
+                relation_type=ProvenanceRelationType.GENERATED_BY,
+                source_type="entity",
+                source_id=param_version.entity_id,
+                target_type="activity",
+                target_id=activity_id,
+                project_id=project_id,
+                execution_id=execution_id,
+            )
+
+        for source_version in self._param_version_repo.get_by_task(
+            project_id=project_id, task_id=source_task_id
+        ):
+            self._relation_repo.create_relation(
+                relation_type=ProvenanceRelationType.USED,
+                source_type="activity",
+                source_id=activity_id,
+                target_type="entity",
+                target_id=source_version.entity_id,
+                project_id=project_id,
+                execution_id=execution_id,
+            )
 
     def delete_parameter(
         self,
@@ -268,7 +335,7 @@ class ManualUpdateService:
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-        ParameterVersionDocument.invalidate_current(
+        self._param_version_repo.invalidate_current(
             project_id=project_id,
             parameter_name=parameter_name,
             qid=qid,
@@ -288,28 +355,33 @@ class ManualUpdateService:
             parameter_name=parameter_name,
         )
 
-    def retry_github_sync(self, task_id: str, project_id: str) -> CalibrationGitHubSync:
+    def retry_github_sync(
+        self, task_id: str, project_id: str, backend: str | None = None
+    ) -> CalibrationGitHubSync:
         """Retry publication of current YAML without applying another calibration edit."""
-        result = TaskResultHistoryDocument.find_one(
-            {
-                "project_id": project_id,
-                "task_id": task_id,
-                "name": "ManualParameterEdit",
-                "status": "completed",
-            }
-        ).run()
+        result = self._task_result_records.find_by_name_and_status(
+            project_id=project_id,
+            task_id=task_id,
+            name="ManualParameterEdit",
+            status="completed",
+        )
         if result is None:
             raise HTTPException(status_code=404, detail="Completed manual edit not found")
-        return CalibrationGitHubService().sync(result)
+        return CalibrationGitHubService().sync(result, backend)
 
     @staticmethod
     def _backend_update(
         request: ManualParameterUpdateRequest,
         project_id: str,
         parameters: dict[str, Any],
+        backend: str | None = None,
     ) -> AbstractContextManager[None]:
-        """Use the same YAML mapping and shared files as the workflow worker."""
-        if get_default_backend() != "qubex" or not resolve_param_yaml_file_names(parameters):
+        """Use the backend's YAML mapping and the same shared files as the workflow worker."""
+        manifest = get_backend_manifest(backend or get_default_backend())
+        if manifest.parameter_yaml_sync is None:
+            return nullcontext()
+        config_base = manifest.config_tree_base()
+        if config_base is None or not manifest.resolve_parameter_yaml_file_names(parameters):
             return nullcontext()
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", request.chip_id):
             raise HTTPException(status_code=400, detail="Invalid chip ID")
@@ -317,9 +389,8 @@ class ManualUpdateService:
         if chip is None:
             raise HTTPException(status_code=404, detail="Chip not found in this project")
         label = "-".join(qid_to_label(qid, chip.size) for qid in request.qid.split("-"))
-        params_dir = QUBEX_CONFIG_BASE / request.chip_id / "params"
-        updater = YamlParamsUpdater(params_dir=params_dir, label=label)
-        return updater.applied(request.qid, parameters)
+        params_dir = config_base / request.chip_id / "params"
+        return manifest.apply_parameter_yaml_update(params_dir, request.qid, label, parameters)
 
     def _persist_calibration_values(
         self,
@@ -330,18 +401,9 @@ class ManualUpdateService:
     ) -> None:
         """Restore current values if a repository's subsequent history write fails."""
         is_coupling = "-" in request.qid
-        document = CouplingDocument if is_coupling else QubitDocument
-        collection = document.get_motor_collection()
-        query = {"project_id": project_id, "chip_id": request.chip_id, "qid": request.qid}
-        before = collection.find_one(query)
-        if before is None:
-            raise ValueError(
-                f"Calibration target {request.qid} not found in chip {request.chip_id}"
-            )
-        previous = deepcopy(before.get("data", {}))
-        expected = document.merge_calib_data(deepcopy(previous), deepcopy(parameters))
         repository = self._coupling_repo if is_coupling else self._qubit_repo
-        try:
+
+        def write() -> None:
             repository.update_calib_data(
                 username=username,
                 qid=request.qid,
@@ -349,43 +411,28 @@ class ManualUpdateService:
                 output_parameters=parameters,
                 project_id=project_id,
             )
-        except Exception:
-            current = collection.find_one({"_id": before["_id"]})
-            if current is None:
-                raise RuntimeError("Calibration rollback failed: target was removed")
-            data = current.get("data", {})
-            if all(data.get(key) == previous.get(key) for key in parameters):
-                raise
-            if any(data.get(key) != expected.get(key) for key in parameters):
-                raise RuntimeError("Calibration rollback failed: values changed concurrently")
-            restored = deepcopy(data)
-            for key in parameters:
-                if key in previous:
-                    restored[key] = previous[key]
-                else:
-                    restored.pop(key, None)
-            result = collection.update_one(
-                {"_id": before["_id"], "data": data}, {"$set": {"data": restored}}
-            )
-            if result.matched_count != 1:
-                raise RuntimeError("Calibration rollback failed: values changed concurrently")
-            raise
+
+        update_calib_data_restoring_on_failure(
+            is_coupling=is_coupling,
+            project_id=project_id,
+            chip_id=request.chip_id,
+            qid=request.qid,
+            parameters=parameters,
+            write=write,
+        )
 
     def _validate_source_task(
         self,
         request: ManualParameterUpdateRequest,
         project_id: str,
-    ) -> TaskResultHistoryDocument:
+    ) -> TaskResultHistoryRecord:
         """Validate a correction against the source spectroscopy result.
 
         Only the operational parameters mapped for the source task may be written.
         Measured frequencies are owned by experiments and are never corrected by hand.
         """
-        source_doc = cast(
-            "TaskResultHistoryDocument | None",
-            TaskResultHistoryDocument.find_one(
-                {"project_id": project_id, "task_id": request.source_task_id}
-            ).run(),
+        source_doc = self._task_results.find_by_task_id(
+            project_id=project_id, task_id=request.source_task_id
         )
         if source_doc is None:
             raise HTTPException(status_code=404, detail="Source task result not found")
@@ -414,7 +461,7 @@ class ManualUpdateService:
 
     @staticmethod
     def _save_correction_figure(
-        source_doc: TaskResultHistoryDocument,
+        source_doc: TaskResultHistoryRecord,
         request: ManualParameterUpdateRequest,
     ) -> tuple[list[str], list[str]]:
         """Persist a marker-overlay figure for later review of a manual correction."""
@@ -486,17 +533,8 @@ class ManualUpdateService:
 
     def get_manual_edits(self, project_id: str, qid: str) -> ManualEditsResponse:
         """Get all manual edits for a qid (most recent per parameter)."""
-        docs = (
-            ParameterVersionDocument.find(
-                {
-                    "project_id": project_id,
-                    "qid": qid,
-                    "task_name": "ManualParameterEdit",
-                }
-            )
-            .sort([("valid_from", SortDirection.DESCENDING)])
-            .limit(100)
-            .run()
+        docs = self._param_version_repo.get_recent_by_task_name(
+            project_id=project_id, qid=qid, task_name="ManualParameterEdit", limit=100
         )
 
         # Keep only the most recent edit per parameter

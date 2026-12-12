@@ -7,13 +7,13 @@ evidence a decision stores. Validation reads records and raises HTTP errors; it 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
 
 from qdash.api.services.audit_timeline import utc
 from qdash.api.services.calibration_audit_records import (
-    TASK_FIELDS,
+    AuditTaskProjection,
     CalibrationAuditRecords,
     run_dispatch_status,
     task_facts,
@@ -23,13 +23,7 @@ from qdash.datamodel.calibration_session import (
     CalibrationExperimentStage,
     CalibrationPipelineRunStatus,
 )
-from qdash.dbmodel.calibration_session import (
-    CalibrationDecisionDocument,
-    CalibrationExperimentPlan,
-    CalibrationPipelineRunDocument,
-    CalibrationSessionDocument,
-)
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository import calibration_audit
 
 if TYPE_CHECKING:
     from qdash.api.schemas.calibration_pipeline import ResolvedPipelineTargets
@@ -37,10 +31,16 @@ if TYPE_CHECKING:
         CalibrationConclusionModel,
         CalibrationExperimentPlanModel,
     )
+    from qdash.repository.calibration_session import (
+        CalibrationDecisionRecord,
+        CalibrationExperimentPlan,
+        CalibrationSessionRecord,
+    )
+    from qdash.repository.run_dispatch import RunRecord
 
 # Task facts a decision's snapshot keeps per cited run.
 MAX_SNAPSHOT_TASKS = 50
-PAIR_STEP_TYPES = frozenset({"TwoQubitCalibration", "CustomTwoQubit", "GenerateCRSchedule"})
+PAIR_STEP_TYPES = frozenset({"TwoQubit", "GenerateCRSchedule"})
 
 
 def conflict(detail: str) -> HTTPException:
@@ -86,26 +86,19 @@ def _pair_target_problem(target: str, spec: dict[str, Any] | None) -> str | None
 
 
 def check_run_decision(
-    session: CalibrationSessionDocument,
+    session: CalibrationSessionRecord,
     decision_id: str,
     targets: ResolvedPipelineTargets | None,
     spec: dict[str, Any] | None = None,
-) -> CalibrationDecisionDocument:
+) -> CalibrationDecisionRecord:
     """The decision a pipeline request names, checked before anything is recorded.
 
     It must be a decision of the same session that proposed an experiment, and the
     experiment's target must be among the qubits the validated spec targets. A directed
     coupling target must also match the spec's two-qubit steps (see ``_pair_target_problem``).
     """
-    decision = cast(
-        "CalibrationDecisionDocument | None",
-        CalibrationDecisionDocument.find_one(
-            {
-                "project_id": session.project_id,
-                "calibration_session_id": session.calibration_session_id,
-                "decision_id": decision_id,
-            }
-        ).run(),
+    decision = calibration_audit.find_decision(
+        session.project_id, session.calibration_session_id, decision_id
     )
     if decision is None or decision.experiment is None:
         raise HTTPException(
@@ -136,22 +129,18 @@ def check_run_decision(
 
 
 def check_evidence_tasks(
-    session: CalibrationSessionDocument,
+    session: CalibrationSessionRecord,
     task_ids: list[str],
     experiment: CalibrationExperimentPlanModel | None,
-) -> list[dict[str, Any]]:
+) -> list[AuditTaskProjection]:
     """The cited task results, in citation order; each must be on the session's chip.
 
     With an experiment, each must also be on the experiment's target.
     """
     if not task_ids:
         return []
-    found = {
-        str(doc["task_id"]): doc
-        for doc in TaskResultHistoryDocument.get_motor_collection().find(
-            {"project_id": session.project_id, "task_id": {"$in": task_ids}}, TASK_FIELDS
-        )
-    }
+    cited = calibration_audit.list_project_tasks(session.project_id, task_ids)
+    found = {str(doc["task_id"]): doc for doc in cited}
     foreign = [
         task_id
         for task_id in task_ids
@@ -174,8 +163,8 @@ def check_conclusion(
     conclusion: CalibrationConclusionModel,
     run_ids: list[str],
     decision_ids: list[str],
-    runs: dict[str, CalibrationPipelineRunDocument],
-    decisions: dict[str, CalibrationDecisionDocument],
+    runs: dict[str, RunRecord],
+    decisions: dict[str, CalibrationDecisionRecord],
 ) -> None:
     """A recommendation rests on cited evidence of its candidate, as the session records it."""
     candidate = conclusion.recommended_candidate_id
@@ -226,7 +215,7 @@ def check_conclusion(
 def evidence_snapshot(
     records: CalibrationAuditRecords,
     run_ids: list[str],
-    tasks: list[dict[str, Any]],
+    tasks: list[AuditTaskProjection],
     decision_ids: list[str],
     experiment: CalibrationExperimentPlanModel | None,
 ) -> dict[str, Any]:

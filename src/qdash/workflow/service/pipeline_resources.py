@@ -25,6 +25,7 @@ def plan_pipeline_resources(
     muxes: list[int] | None = None,
     *,
     mux_mapping: MuxMapping | None = None,
+    backend_name: str | None = None,
 ) -> ExecutionResourceScope:
     """Union known step targets; unknown steps conservatively reserve the chip.
 
@@ -34,27 +35,31 @@ def plan_pipeline_resources(
 
     ``mux_mapping`` is the chip's MUX membership; without it the legacy
     ``qid // 4`` mapping applies. Targets outside the mapping reserve the chip.
+    ``backend_name`` selects the wiring file MUX targets resolve through; the
+    default backend if None.
     """
     from qdash.common.mux_mapping import MuxMappingError
+    from qdash.workflow.backends.registry import resource_wiring_path
+
+    wiring_path = resource_wiring_path(chip_id)
 
     def scope_of(parameters: dict[str, Any]) -> ExecutionResourceScope:
-        return resolve_execution_resource_scope(chip_id, parameters, mux_mapping=mux_mapping)
+        return resolve_execution_resource_scope(
+            chip_id, parameters, wiring_path=wiring_path, mux_mapping=mux_mapping
+        )
 
     from qdash.workflow.service.steps import (
         BringUp,
         ConfigureAll,
-        CustomOneQubit,
-        CustomTwoQubit,
         FilterByMetric,
         FilterByStatus,
         GenerateCRSchedule,
-        OneQubitCheck,
-        OneQubitFineTune,
-        TwoQubitCalibration,
+        OneQubit,
+        TwoQubit,
     )
 
     try:
-        qids = targets.to_qids(chip_id, mux_mapping=mux_mapping)
+        qids = targets.to_qids(chip_id, mux_mapping=mux_mapping, backend_name=backend_name)
     except MuxMappingError:
         return ExecutionResourceScope(chip_id, exclusive=True)
     scope = scope_of({"qids": qids})
@@ -62,18 +67,14 @@ def plan_pipeline_resources(
         scope = merge_resource_scopes(scope, scope_of({"mux_ids": muxes}))
     target_scoped_steps = {
         BringUp,
-        CustomOneQubit,
-        CustomTwoQubit,
-        OneQubitCheck,
-        OneQubitFineTune,
-        TwoQubitCalibration,
+        OneQubit,
+        TwoQubit,
         FilterByMetric,
         FilterByStatus,
         GenerateCRSchedule,
     }
     for step in steps:
-        if type(step) is ConfigureAll:
-            assert isinstance(step, ConfigureAll)
+        if isinstance(step, ConfigureAll) and type(step) is ConfigureAll:
             if step.mux_ids is not None:
                 scope = merge_resource_scopes(scope, scope_of({"mux_ids": step.mux_ids}))
         elif type(step) not in target_scoped_steps:

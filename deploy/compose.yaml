@@ -1,0 +1,305 @@
+# QDash from prebuilt images. Copy this directory to the host, copy .env.example to
+# .env, and run `docker compose up -d`; see README.md. It needs no repository
+# checkout and builds nothing. The repository-root compose.yaml is the development
+# stack (source mounts and reloading servers) and is not used here.
+name: ${ENV:-qdash}
+
+x-qdash-service: &qdash-service
+  restart: always
+  # Optional so `docker compose config` works before .env exists; the stack
+  # itself needs .env for the administrator account and integrations.
+  env_file:
+    - path: .env
+      required: false
+  networks:
+    - custom_net
+
+x-mongo-credentials: &mongo-credentials
+  MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-root}
+  MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-example}
+
+x-workflow-environment: &workflow-environment
+  <<: *mongo-credentials
+  PREFECT_API_URL: http://prefect-server:4200/api
+  DEFAULT_BACKEND: ${DEFAULT_BACKEND:-qubex}
+  # Container directories of custom calibration tasks, ':'-separated, added to the built-in
+  # tasks in the API and the worker (for example /app/plugins/calibtasks, mounted below).
+  CALIB_TASKS_EXTRA_PATHS: ${CALIB_TASKS_EXTRA_PATHS:-}
+  # The container mount points. .env uses CALIB_DATA_PATH for the host directory mounted
+  # at /app/calib_data, and a host worker reads both variables instead of /app.
+  CALIB_DATA_PATH: /app/calib_data
+  QDASH_CONFIG_DIR: /app/config
+  # Files under QDASH_CONFIG_OVERRIDE_PATH are merged over the image's /app/config.
+  QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
+
+# The isolation agent-sandbox and metric-runner share: no network, a read-only
+# root, and root only to prepare per-user directories and drop to that uid.
+x-isolated-runner: &isolated-runner
+  restart: always
+  read_only: true
+  cap_drop:
+    - ALL
+  cap_add:
+    - CHOWN
+    - DAC_OVERRIDE
+    - FOWNER
+    - KILL
+    - SETGID
+    - SETUID
+  security_opt:
+    - no-new-privileges:true
+  network_mode: none
+
+services:
+  caddy:
+    # The only published port: the UI at /, the API at /api, Prefect at /prefect.
+    # qdash-ui is Caddy with the built UI and QDash's routes (ui/Dockerfile).
+    <<: *qdash-service
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-ui:${QDASH_VERSION:-latest}
+    env_file: []
+    environment:
+      QDASH_API_UPSTREAM: api:${API_PORT:-5715}
+      # Its scheme and host tell Caddy which browser requests use HTTPS.
+      CLIENT_URL: ${CLIENT_URL:-}
+      # Read when the container starts: change them in .env and run `docker compose up -d caddy`.
+      ENV: ${ENV:-qdash}
+      DEFAULT_THEME: ${DEFAULT_THEME:-${NEXT_PUBLIC_DEFAULT_THEME:-light}}
+    ports:
+      - "${UI_PORT:-5714}:80"
+    depends_on:
+      - api
+      - prefect-server
+
+  api:
+    # The image's default command applies pending database migrations, then runs
+    # gunicorn with API_WORKERS workers on API_PORT.
+    <<: *qdash-service
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
+    environment:
+      <<: *workflow-environment
+      PI_AGENT_RUNTIME_URL: http://agent-runtime:${AGENT_RUNTIME_PORT:-8002}
+      AGENT_RUNTIME_TOKEN: ${AGENT_RUNTIME_TOKEN:-}
+      # Legacy: replace the built-in tasks with the ./calibtasks mount below.
+      # CALIB_TASKS_PATH: /app/source/qdash/workflow/calibtasks
+    volumes:
+      - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
+      - ${CONFIG_PATH:-./qubex-config}:/app/config/qubex-config
+      - api-logs:/app/logs
+      # Written by agent-runtime under --profile agent; empty otherwise.
+      - agent-runtime-auth:/run/agent-runtime-auth:ro
+      # Metric scripts run in metric-runner, not in the API.
+      - metric-runner-socket:/run/metric-runner:ro
+      # Custom calibration tasks added to the built-in ones (also in user-flow-worker); set
+      # CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks in .env:
+      # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
+      # Legacy: a full copy of the task package that replaces the built-in tasks (also in
+      # user-flow-worker), with CALIB_TASKS_PATH uncommented in the environment above:
+      # - ./calibtasks:/app/source/qdash/workflow/calibtasks:ro
+      # QDash config overrides (also in user-flow-worker and agent-runtime): a file under
+      # ./config, such as ./config/app/settings.yaml, is merged over the image's file at the
+      # same path; defaults it does not name stay in effect.
+      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config.d:ro
+    depends_on:
+      mongo:
+        condition: service_healthy
+      prefect-server:
+        condition: service_started
+      metric-runner:
+        condition: service_started
+    # GET /health answers only after migrations; start_period allows a long migration.
+    # ProxyHandler({}) ignores HTTP(S)_PROXY from .env, which would route 127.0.0.1 away.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; r = u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:${API_PORT:-5715}/health', timeout=2); raise SystemExit(0 if r.status == 200 else 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 300s
+
+  user-flow-worker:
+    # The image's default command starts the Prefect worker that runs calibrations.
+    <<: *qdash-service
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-workflow:${QDASH_VERSION:-latest}
+    environment:
+      <<: *workflow-environment
+      PREFECT_LOGGING_SETTINGS_PATH: /app/config/app/logging/prefect.yaml
+    volumes:
+      - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
+      - ${CONFIG_PATH:-./qubex-config}:/app/config/qubex-config
+      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config.d:ro
+      - worker-logs:/app/logs
+      # Custom calibration tasks added to the built-in ones (also in api):
+      # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
+      # Legacy: a full copy of the task package that replaces the built-in tasks:
+      # - ./calibtasks:/app/qdash/workflow/calibtasks:ro
+      # quelware-client credentials for QuEL hardware:
+      # - ${QUELWARE_CLIENT_PATH:-~/.config/quelware-client}:/root/.config/quelware-client:ro
+    depends_on:
+      prefect-server:
+        condition: service_started
+      # The API applies database migrations before it reports healthy.
+      api:
+        condition: service_healthy
+
+  metric-runner:
+    # Runs the API's metric scripts with no network and no QDash credentials.
+    <<: *isolated-runner
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-metric-runner:${QDASH_VERSION:-latest}
+    # Job directories live here; tmpfs pages count against the memory limit.
+    tmpfs:
+      - /tmp:size=${METRIC_RUNNER_TMPFS_SIZE:-256m}
+    volumes:
+      - metric-runner-socket:/run/metric-runner
+    environment:
+      METRIC_RUNNER_CONCURRENCY: ${METRIC_RUNNER_CONCURRENCY:-2}
+      METRIC_RUNNER_QUEUE_LIMIT: ${METRIC_RUNNER_QUEUE_LIMIT:-16}
+      METRIC_RUNNER_QUEUE_WAIT_SECONDS: ${METRIC_RUNNER_QUEUE_WAIT_SECONDS:-5}
+      METRIC_RUNNER_MAX_TIMEOUT_SECONDS: ${METRIC_RUNNER_MAX_TIMEOUT_SECONDS:-300}
+      METRIC_RUNNER_MAX_MEMORY_MB: ${METRIC_RUNNER_MAX_MEMORY_MB:-1024}
+    deploy:
+      resources:
+        limits:
+          pids: ${METRIC_RUNNER_PIDS_LIMIT:-256}
+          memory: ${METRIC_RUNNER_MEMORY_LIMIT:-3g}
+          cpus: ${METRIC_RUNNER_CPU_LIMIT:-2}
+
+  mongo:
+    # Required, with no default: the release must match the data in MONGO_DATA_PATH.
+    <<: *qdash-service
+    image: mongo:${MONGO_VERSION:?Set MONGO_VERSION in .env to the running MongoDB release}
+    environment:
+      <<: *mongo-credentials
+    volumes:
+      - ${MONGO_DATA_PATH:-./mongo_data/data/db}:/data/db
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'mongosh --quiet --username "$$MONGO_INITDB_ROOT_USERNAME" --password "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval ''db.adminCommand({ ping: 1 })''',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  postgres:
+    <<: *qdash-service
+    image: postgres:14
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prefect}
+      POSTGRES_DB: ${POSTGRES_DB:-prefect}
+    volumes:
+      - ${POSTGRES_DATA_PATH:-./postgres_data}:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  prefect-server:
+    # Keep aligned with the root compose.yaml and the Prefect version in uv.lock.
+    <<: *qdash-service
+    image: prefecthq/prefect:3.9.6-python3.11
+    entrypoint: ["/bin/bash", "-c"]
+    command: ["prefect server start --host 0.0.0.0"]
+    environment:
+      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-prefect}@postgres:5432/${POSTGRES_DB:-prefect}
+      # The browser opens the Prefect UI through Caddy at /prefect.
+      PREFECT_SERVER_UI_SERVE_BASE: /prefect
+      PREFECT_SERVER_UI_API_URL: /prefect/api
+      PREFECT_SERVER_API_CSRF_PROTECTION_ENABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # --profile agent: the AI Agent (chat and figure analysis).
+  agent-runtime:
+    <<: *qdash-service
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-agent-runtime:${QDASH_VERSION:-latest}
+    profiles: [agent]
+    volumes:
+      - agent-runtime-state:/app/state
+      # Writable: the runtime creates the API-to-runtime credential here on first start.
+      - agent-runtime-auth:/run/agent-runtime-auth
+      - agent-sandbox-socket:/run/agent-sandbox:ro
+      # Agent settings under ./config/agent (config.yaml, chat.yaml, evaluation.yaml,
+      # classifier.yaml, profiles/) are merged over the image's files.
+      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config.d:ro
+    # Per-turn credential profiles are transient, including on crashes.
+    tmpfs:
+      - /tmp
+    # Keep above AGENT_RUNTIME_SHUTDOWN_GRACE_MS (default 10s) plus the 2s force-exit margin,
+    # or Compose kills the runtime before running turns finish draining.
+    stop_grace_period: ${AGENT_RUNTIME_STOP_GRACE_PERIOD:-15s}
+    environment:
+      PORT: ${AGENT_RUNTIME_PORT:-8002}
+      AGENT_RUNTIME_TOKEN: ${AGENT_RUNTIME_TOKEN:-}
+      CHAT_WRAP_UP_MS: ${AGENT_RUNTIME_WRAP_UP_MS:-0}
+      CHAT_TIMEOUT_MS: ${AGENT_RUNTIME_TIMEOUT_MS:-0}
+      CHAT_PING_MS: ${AGENT_RUNTIME_PING_MS:-15000}
+      MODEL_STREAM_TIMEOUT_MS: ${AGENT_RUNTIME_MODEL_STREAM_TIMEOUT_MS:-180000}
+      QDASH_BASE_URL: http://api:${API_PORT:-5715}
+      QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
+      # Empty offers no workspace tools; AGENT_EXEC_SOCKET is the name before agent-sandbox.
+      AGENT_SANDBOX_SOCKET: ${AGENT_SANDBOX_SOCKET-${AGENT_EXEC_SOCKET-/run/agent-sandbox/sandbox.sock}}
+      # Links in Agent answers point at the browser-facing address.
+      QDASH_WEB_URL: ${CLIENT_URL:-http://localhost:${UI_PORT:-5714}}
+      # Pi hides models without a credential; the placeholder keeps keyless endpoints usable.
+      OPENAI_COMPATIBLE_API_KEY_CHAT: ${OPENAI_COMPATIBLE_API_KEY_CHAT:-openai-compatible}
+      OPENAI_COMPATIBLE_API_KEY_EVALUATION: ${OPENAI_COMPATIBLE_API_KEY_EVALUATION:-openai-compatible}
+    healthcheck:
+      # node:http ignores proxy settings; /health answers 503 while the runtime drains.
+      test: ["CMD", "bun", "-e", "require('node:http').get('http://127.0.0.1:${AGENT_RUNTIME_PORT:-8002}/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    depends_on:
+      api:
+        condition: service_started
+      agent-sandbox:
+        condition: service_started
+
+  agent-sandbox:
+    # The Agent workspace: a shell and files per chat, no network, no credentials.
+    <<: *isolated-runner
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-agent-sandbox:${QDASH_VERSION:-latest}
+    profiles: [agent]
+    tmpfs:
+      - /tmp
+    volumes:
+      - agent-sandbox-workspace:/workspace
+      - agent-sandbox-socket:/run/agent-sandbox
+    deploy:
+      resources:
+        limits:
+          pids: 512
+          memory: ${AGENT_SANDBOX_MEMORY_LIMIT:-${AGENT_EXEC_MEMORY_LIMIT:-2g}}
+          cpus: ${AGENT_SANDBOX_CPU_LIMIT:-${AGENT_EXEC_CPU_LIMIT:-2}}
+
+  # --profile tunnel: Cloudflare Tunnel with TUNNEL_TOKEN from .env.
+  tunnel:
+    image: cloudflare/cloudflared:2026.10.3
+    profiles: [tunnel]
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    command:
+      - tunnel
+      - --no-autoupdate
+      - --no-chunked-encoding
+      - run
+    network_mode: host
+
+networks:
+  custom_net:
+
+volumes:
+  worker-logs:
+  api-logs:
+  agent-runtime-state:
+  agent-runtime-auth:
+  agent-sandbox-workspace:
+  agent-sandbox-socket:
+  metric-runner-socket:

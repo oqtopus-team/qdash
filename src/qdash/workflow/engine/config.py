@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from qdash.common.config.plugins import get_default_backend
 from qdash.workflow.engine.task_parameters import normalize_default_run_parameters
 from qdash.workflow.paths import get_path_resolver
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.common.mux_mapping import MuxMapping
 
 
@@ -22,7 +24,9 @@ class CalibConfig:
         chip_id: Target chip ID
         qids: List of qubit IDs to calibrate
         execution_id: Unique execution identifier (e.g., "20240101-001")
-        backend_name: Backend type ('qubex' or 'fake')
+        backend_name: Backend name: 'qubex', 'qubex_emulator', or a registered plugin backend.
+            Omitted means the configured default backend, resolved when the
+            config is created (``DEFAULT_BACKEND`` or ``plugins.yaml``).
         flow_name: Flow name for display
         tags: Tags for categorization
         note: Additional notes
@@ -31,7 +35,14 @@ class CalibConfig:
         enable_github_pull: Whether to pull config from GitHub
         enable_provenance_tracking: Whether to track data provenance for lineage
         connect_backend: Whether to connect hardware during session initialization
-        configuration_mode: Qubex control layout for the session
+        configuration_mode: Control layout for the session. ``None`` leaves the
+            choice to the backend; ``ExecutionRuntime`` fills in the backend's
+            ``default_configuration_mode()`` so its workers inherit one value.
+        backend_options: Backend-specific session settings. They reach the
+            backend as ``backend_options`` in its session config, merged over
+            the backend's deployment-level ``options`` in
+            ``config/app/plugins.yaml``; top-level keys here override those
+            defaults
         task_parameters: Task-scoped run parameters, input overrides, and
             ``update_calibration_parameters`` in the canonical form of
             :mod:`qdash.workflow.engine.task_parameters`
@@ -50,7 +61,7 @@ class CalibConfig:
     chip_id: str
     qids: list[str]
     execution_id: str
-    backend_name: str = "qubex"
+    backend_name: str = field(default_factory=get_default_backend)
     flow_name: str | None = None
     tags: list[str] | None = None
     note: dict[str, Any] | None = None
@@ -61,13 +72,12 @@ class CalibConfig:
     skip_execution: bool = False  # Isolated worker borrowing its step's Execution
     connect_backend: bool = True  # Parent may delegate all hardware work to isolated workers
     force_update_params: bool = False  # Force backend params update regardless of R² validation
-    configuration_mode: str | None = field(
-        default_factory=lambda: os.environ.get("QUBEX_CONFIGURATION_MODE")
-    )
+    configuration_mode: str | None = None
+    backend_options: dict[str, Any] = field(default_factory=dict)
     default_run_parameters: dict[str, Any] = field(
         default_factory=dict
     )  # Shared fallback run parameters for all tasks.
-    task_parameters: dict[str, dict[str, Any]] = field(default_factory=dict)
+    task_parameters: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     mux_mapping: MuxMapping | None = None
 
     # Derived paths (computed after initialization)

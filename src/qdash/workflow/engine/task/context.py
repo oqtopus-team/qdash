@@ -12,15 +12,14 @@ The key difference from TaskManager:
 import json
 import logging
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from qdash.datamodel.task import (
-    CalibDataModel,
-    TaskResultModel,
-    TaskTypes,
-)
+from qdash.datamodel.task import CalibDataModel, TaskResultModel
+from qdash.plugin_sdk import TaskTypes
 from qdash.repository import FilesystemCalibDataSaver
+from qdash.workflow.calibtasks.raw_data import to_netcdf_artifacts
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.result_processor import TaskResultProcessor
@@ -163,6 +162,12 @@ class TaskContext:
         """Set upstream task ID for dependency tracking."""
         self.state.set_upstream_task_id(task_id)
 
+    def set_upstream_task_ids_by_qid(
+        self, upstream_ids: Mapping[str, str], fallback_task_id: str = ""
+    ) -> None:
+        """Set per-qid upstream task IDs; see TaskStateManager for the rules."""
+        self.state.set_upstream_task_ids_by_qid(upstream_ids, fallback_task_id)
+
     # === Figure/Data Saving ===
 
     def save_figures(
@@ -204,7 +209,7 @@ class TaskContext:
     ) -> None:
         """Save raw data for a task."""
         paths = self.data_saver.save_raw_data(
-            raw_data,
+            to_netcdf_artifacts(raw_data),
             task_name,
             task_type,
             qid,

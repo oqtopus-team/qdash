@@ -28,12 +28,12 @@ import type {
   CalibrationGitHubSync,
   CalibrationNoteResponse,
   CalibrationParameterDeleteResponse,
-  CompareSeedValues200,
   CompareSeedValuesParams,
   HTTPValidationError,
   ManualEditsResponse,
   ManualParameterUpdateRequest,
   ManualParameterUpdateResponse,
+  SeedCompareResponse,
   SeedImportRequest,
   SeedImportResponse
 } from '../../schemas';
@@ -239,11 +239,12 @@ export function useGetCalibrationNote<TData = Awaited<ReturnType<typeof getCalib
 
 
 /**
- * Import initial calibration parameters from qubex params or manual input.
+ * Import initial calibration parameters from the backend's parameter files or manual input.
  *
- * This endpoint allows importing seed parameters that are typically loaded
- * from qubex's params directory (e.g., qubit_frequency, readout_amplitude)
- * into QDash's calibration database for tracking and provenance.
+ * This endpoint imports seed parameters (e.g., qubit_frequency, readout_amplitude) from
+ * the chip's parameter files in the deployment backend's configuration tree, or from the
+ * request, into QDash's calibration database for tracking and provenance. The
+ * ``backend_params`` source needs a backend whose manifest lists ``SeedImportSpec``.
  *
  * Parameters
  * ----------
@@ -261,11 +262,11 @@ export function useGetCalibrationNote<TData = Awaited<ReturnType<typeof getCalib
  *
  * Examples
  * --------
- * Import from qubex params:
+ * Import from the backend's parameter files:
  * ```json
  * {
  *     "chip_id": "64Qv3",
- *     "source": "qubex_params",
+ *     "source": "backend_params",
  *     "parameters": ["qubit_frequency", "readout_amplitude"]
  * }
  * ```
@@ -280,7 +281,7 @@ export function useGetCalibrationNote<TData = Awaited<ReturnType<typeof getCalib
  *     }
  * }
  * ```
- * @summary Import seed parameters from qubex or manual input
+ * @summary Import seed parameters from the backend's parameter files or manual input
  */
 export const importSeedParameters = (
     seedImportRequest: SeedImportRequest,
@@ -331,7 +332,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportSeedParametersMutationError = HTTPValidationError
 
     /**
- * @summary Import seed parameters from qubex or manual input
+ * @summary Import seed parameters from the backend's parameter files or manual input
  */
 export const useImportSeedParameters = <TError = HTTPValidationError,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSeedParameters>>, TError,{data: SeedImportRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
@@ -344,7 +345,7 @@ export const useImportSeedParameters = <TError = HTTPValidationError,
       return useMutation(getImportSeedParametersMutationOptions(options), queryClient);
     }
     /**
- * Get list of available parameter files in qubex params directory.
+ * List the parameters the chip's parameter files in the backend's tree hold.
  *
  * Parameters
  * ----------
@@ -495,7 +496,7 @@ export const compareSeedValues = (
 ) => {
 
 
-      return customInstance<CompareSeedValues200>(
+      return customInstance<SeedCompareResponse>(
       {url: `/calibrations/seed-compare/${chipId}`, method: 'GET',
         params, signal
     },

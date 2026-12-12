@@ -1,10 +1,31 @@
 """Flow repository implementation."""
 
-from typing import Any, cast
+from enum import Enum, auto
+from typing import Any, Final, Literal, TypeAlias
+
+from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.flow import FlowDocument
 from qdash.dbmodel.lookups import user_id_for_username
+
+# The stored flow this repository returns and accepts. Services name it through this alias so
+# they depend on the repository's contract, not on the persistence model.
+FlowRecord: TypeAlias = FlowDocument
+
+
+class Unset(Enum):
+    """The type of :data:`UNSET`."""
+
+    TOKEN = auto()
+
+
+# Marks an ``update_flow`` argument the caller left out where None is a value to store.
+UNSET: Final = Unset.TOKEN
+
+
+class DuplicateFlowError(Exception):
+    """The project already stores a flow with this name (its unique index rejected the write)."""
 
 
 class MongoFlowRepository:
@@ -37,28 +58,47 @@ class MongoFlowRepository:
         """
         return FlowDocument.find_by_project_and_name(project_id, name)
 
-    def list_by_user(self, username: str, project_id: str) -> list[FlowDocument]:
-        """List all flows for a user, sorted by update time (newest first).
+    def get_flow_code(self, project_id: str, name: str) -> str | None:
+        """Return the stored source of a flow.
+
+        Args:
+            project_id: Project identifier
+            name: Flow name
+
+        Returns:
+            The flow's source, or None when the flow does not exist
+        """
+        flow = FlowDocument.find_by_project_and_name(project_id, name)
+        return None if flow is None else flow.code
+
+    def list_by_user(
+        self, username: str, project_id: str, *, include_archived: bool = False
+    ) -> list[FlowDocument]:
+        """List the flows of a user, sorted by update time (newest first).
 
         Args:
             username: Username of the flow owner
             project_id: Project identifier
+            include_archived: Also return archived flows
 
         Returns:
             List of FlowDocument objects
         """
-        return FlowDocument.list_by_user(username, project_id)
+        return FlowDocument.list_by_user(username, project_id, include_archived=include_archived)
 
-    def list_by_project(self, project_id: str) -> list[FlowDocument]:
-        """List all flows for a project, sorted by update time (newest first).
+    def list_by_project(
+        self, project_id: str, *, include_archived: bool = False
+    ) -> list[FlowDocument]:
+        """List the flows of a project, sorted by update time (newest first).
 
         Args:
             project_id: Project identifier
+            include_archived: Also return archived flows
 
         Returns:
             List of FlowDocument objects
         """
-        return FlowDocument.list_by_project(project_id)
+        return FlowDocument.list_by_project(project_id, include_archived=include_archived)
 
     def insert(self, flow: FlowDocument) -> None:
         """Insert a new flow document.
@@ -111,10 +151,12 @@ class MongoFlowRepository:
         flow_function_name: str,
         default_parameters: dict[str, Any],
         file_path: str,
-        deployment_id: str,
+        deployment_id: str | None,
         tags: list[str],
         default_run_parameters: dict[str, Any] | None = None,
         folder: str = "",
+        code: str = "",
+        backend: str | None = None,
     ) -> FlowDocument:
         """Create a new flow document.
 
@@ -126,14 +168,19 @@ class MongoFlowRepository:
             description: Flow description
             flow_function_name: Entry point function name
             default_parameters: Default parameters for execution
-            file_path: Path to .py file
-            deployment_id: Prefect deployment ID
+            file_path: Display path of the flow
+            deployment_id: Prefect deployment ID, or None until one is registered
             tags: Tags for categorization
             default_run_parameters: Default run parameters for all tasks
             folder: Folder path inside the creator's space (empty = root)
+            code: Python source of the flow
+            backend: Backend whose work pool runs the flow; None uses the default backend
 
         Returns:
             Created FlowDocument
+
+        Raises:
+            DuplicateFlowError: The project already stores a flow with this name.
         """
         flow_doc = FlowDocument(
             project_id=project_id,
@@ -146,11 +193,16 @@ class MongoFlowRepository:
             default_parameters=default_parameters,
             default_run_parameters=default_run_parameters or {},
             file_path=file_path,
+            code=code,
             deployment_id=deployment_id,
             tags=tags,
             folder=folder,
+            backend=backend,
         )
-        flow_doc.insert()
+        try:
+            flow_doc.insert()
+        except DuplicateKeyError as exc:
+            raise DuplicateFlowError(name) from exc
         return flow_doc
 
     def update_flow(
@@ -165,6 +217,8 @@ class MongoFlowRepository:
         deployment_id: str | None = None,
         tags: list[str] | None = None,
         folder: str | None = None,
+        code: str | None = None,
+        backend: str | None | Literal[Unset.TOKEN] = UNSET,
     ) -> FlowDocument:
         """Update an existing flow document.
 
@@ -175,34 +229,60 @@ class MongoFlowRepository:
             flow_function_name: New function name (optional)
             default_parameters: New parameters (optional)
             default_run_parameters: New run parameters (optional)
-            file_path: New file path (optional)
+            file_path: New display path (optional)
             deployment_id: New deployment ID (optional)
             tags: New tags (optional)
             folder: New folder path (optional)
+            code: New Python source (optional)
+            backend: New target backend; omitted keeps the stored one and None clears it
+                (back to the deployment default backend)
 
         Returns:
             Updated FlowDocument
         """
-        if description is not None:
-            flow.description = description
-        if chip_id is not None:
-            flow.chip_id = chip_id
-        if flow_function_name is not None:
-            flow.flow_function_name = flow_function_name
-        if default_parameters is not None:
-            flow.default_parameters = default_parameters
-        if default_run_parameters is not None:
-            flow.default_run_parameters = default_run_parameters
-        if file_path is not None:
-            flow.file_path = file_path
-        if deployment_id is not None:
-            flow.deployment_id = deployment_id
-        if tags is not None:
-            flow.tags = tags
-        if folder is not None:
-            flow.folder = folder
-        flow.updated_at = now()
-        flow.save()
+        candidates: dict[str, Any] = {
+            "description": description,
+            "chip_id": chip_id,
+            "flow_function_name": flow_function_name,
+            "default_parameters": default_parameters,
+            "default_run_parameters": default_run_parameters,
+            "file_path": file_path,
+            "deployment_id": deployment_id,
+            "tags": tags,
+            "folder": folder,
+            "code": code,
+        }
+        fields = {key: value for key, value in candidates.items() if value is not None}
+        if backend is not UNSET:
+            fields["backend"] = backend
+        fields["updated_at"] = now()
+        # Scope the write to the edited fields so a concurrent archive or restore keeps its
+        # is_archived and archived_at values.
+        flow.set(fields)
+        return flow
+
+    def set_archived(self, flow: FlowDocument, *, is_archived: bool) -> FlowDocument:
+        """Archive or restore a flow.
+
+        Archiving keeps the first ``archived_at`` when the flow is already archived;
+        restoring clears it.
+
+        Args:
+            flow: Flow document to update
+            is_archived: Whether the flow should be archived
+
+        Returns:
+            Updated FlowDocument
+        """
+        timestamp = now()
+        fields: dict[str, Any] = {"is_archived": is_archived, "updated_at": timestamp}
+        if not is_archived:
+            fields["archived_at"] = None
+        elif not flow.is_archived or flow.archived_at is None:
+            fields["archived_at"] = timestamp
+        # Only the archive fields are written, so a concurrent edit of the flow's metadata
+        # (deployment, tags, folder) is not overwritten by this stale document.
+        flow.set(fields)
         return flow
 
     def find_one(self, query: dict[str, Any]) -> FlowDocument | None:
@@ -214,4 +294,4 @@ class MongoFlowRepository:
         Returns:
             FlowDocument if found, None otherwise
         """
-        return cast("FlowDocument | None", FlowDocument.find_one(query).run())
+        return FlowDocument.find_one(query).run()

@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from qdash.datamodel.flow_targets import FlowTargetOverride, TargetMode
+from qdash.datamodel.run_triage import RunTriageConfig
 
 CALIBRATION_SESSION_FIELD = (
     "Add the run to this calibration session, which must exist, be open, be on the run's chip, "
@@ -17,6 +18,9 @@ IDEMPOTENCY_KEY_FIELD = (
     "A retry with the same key and request returns the recorded run instead of starting "
     "another, and a run whose launch outcome is unknown is never launched again with it. "
     "Without a key, every request starts a new run."
+)
+FLOW_BACKEND_FIELD = (
+    "Target backend name whose work pool runs this flow; null uses the deployment default backend"
 )
 
 
@@ -43,6 +47,15 @@ class SaveFlowRequest(BaseModel):
         description=(
             'Folder path inside the creator\'s space, e.g. "daily/t1"; "" is the root.'
             " Omitted keeps an existing flow's folder (a new flow goes to the root)."
+        ),
+    )
+    backend: str | None = Field(
+        default=None,
+        description=(
+            "Target backend whose work pool runs this flow. Omitted or null keeps an existing"
+            " flow's stored backend (a new flow uses the deployment default backend); an empty"
+            ' or whitespace-only string ("") resets the flow to the deployment default backend.'
+            " Surrounding whitespace is trimmed."
         ),
     )
     create_only: bool = Field(
@@ -102,6 +115,9 @@ class FlowSummary(BaseModel):
         "", description='Folder path inside the creator\'s space, e.g. "daily/t1" (empty = root)'
     )
     file_exists: bool = Field(True, description="Whether the flow source file exists")
+    is_archived: bool = Field(False, description="Whether the flow is archived (read-only)")
+    archived_at: datetime | None = Field(None, description="When the flow was archived")
+    backend: str | None = Field(default=None, description=FLOW_BACKEND_FIELD)
 
 
 class ListFlowsResponse(BaseModel):
@@ -142,6 +158,9 @@ class GetFlowResponse(BaseModel):
     folder: str = Field(
         "", description='Folder path inside the creator\'s space, e.g. "daily/t1" (empty = root)'
     )
+    is_archived: bool = Field(False, description="Whether the flow is archived (read-only)")
+    archived_at: datetime | None = Field(None, description="When the flow was archived")
+    backend: str | None = Field(default=None, description=FLOW_BACKEND_FIELD)
 
 
 class ExecutionPlanIssue(BaseModel):
@@ -167,7 +186,7 @@ class ExecutionPlanStep(BaseModel):
     """One step of a CalibrationSession.run call, as the saved source states it."""
 
     index: int = Field(..., description="1-based position within its run")
-    type: str = Field(..., description="Step class, e.g. CustomOneQubit")
+    type: str = Field(..., description="Step class, e.g. OneQubit")
     name: str = Field(..., description="Step name and step_id")
     scope: Literal["qubit", "coupling", "none"] = Field(
         ..., description="What one target of the step is"
@@ -247,6 +266,28 @@ class MoveFlowResponse(BaseModel):
     message: str = Field(..., description="Success message")
 
 
+class ArchiveFlowRequest(BaseModel):
+    """Request to archive or restore a Flow."""
+
+    archived: bool = Field(..., description="True archives the flow; false restores it")
+
+
+class ArchiveFlowResponse(BaseModel):
+    """Response after archiving or restoring a flow."""
+
+    name: str = Field(..., description="Flow name")
+    is_archived: bool = Field(..., description="Whether the flow is now archived")
+    archived_at: datetime | None = Field(None, description="When the flow was archived")
+    paused_schedules: int = Field(
+        0,
+        description=(
+            "Number of schedules stopped by this archive: active cron schedules paused plus"
+            " scheduled one-time runs cancelled"
+        ),
+    )
+    message: str = Field(..., description="Success message")
+
+
 class ExecuteFlowRequest(BaseModel):
     """Request to execute a Flow."""
 
@@ -268,6 +309,14 @@ class ExecuteFlowRequest(BaseModel):
     )
     idempotency_key: str | None = Field(
         default=None, min_length=1, max_length=128, description=IDEMPOTENCY_KEY_FIELD
+    )
+    triage: RunTriageConfig | None = Field(
+        default=None,
+        description=(
+            "Opt-in post-run Agent triage. When enabled, QDash checks the run's task results "
+            "once its flow run ends and opens an Agent chat only for failed or borderline "
+            "tasks. Refused (400) when the Agent is disabled or the run names no chip."
+        ),
     )
 
     model_config = ConfigDict(
@@ -409,7 +458,9 @@ class FlowTemplate(BaseModel):
     name: str = Field(..., description="Template name")
     description: str = Field(..., description="Template description")
     category: str = Field(..., description="Template category")
-    backend: str = Field(..., description="Backend the template's tasks run on, e.g. qubex or fake")
+    backend: str = Field(
+        ..., description="Backend the template's tasks run on, e.g. qubex or qubex_emulator"
+    )
     filename: str = Field(..., description="Python filename")
     function_name: str = Field(..., description="Flow function name")
 

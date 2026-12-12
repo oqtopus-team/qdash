@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { buildModelsConfig } from "../src/models-config.ts";
+import { buildModelsConfig } from "../src/config/models-config.ts";
 
 for (const apiStyle of ["completion", "responses"]) {
   test(`Pi sends Access and origin authentication over ${apiStyle} for chat and evaluation`, async (t) => {
@@ -16,7 +16,10 @@ for (const apiStyle of ["completion", "responses"]) {
       fetch(request) {
         requests.push({ url: request.url, headers: request.headers });
         // Stop after request capture; no model server or external credentials are needed.
-        return Response.json({ error: { message: "Request captured", type: "test" } }, { status: 401 });
+        return Response.json(
+          { error: { message: "Request captured", type: "test" } },
+          { status: 401 },
+        );
       },
     });
     t.after(() => server.stop(true));
@@ -53,15 +56,25 @@ for (const apiStyle of ["completion", "responses"]) {
       assert.ok(model);
       const auth = await runtime.getAuth(model, { env });
       assert.equal(auth.auth.headers["CF-Access-Client-Id"], "shared-client.access");
-      await runtime.complete(model, {
-        messages: [{ role: "user", content: "test", timestamp: Date.now() }],
-      }, { env, maxTokens: 1 });
+      await runtime.complete(
+        model,
+        {
+          messages: [{ role: "user", content: "test", timestamp: Date.now() }],
+        },
+        { env, maxTokens: 1 },
+      );
       const request = requests.at(-1);
       assert.ok(request);
       assert.equal(request.headers.get("CF-Access-Client-Id"), "shared-client.access");
       assert.equal(request.headers.get("CF-Access-Client-Secret"), "shared-secret");
-      assert.equal(request.headers.get("Authorization"), `Bearer ${kind === "chat" ? "origin-key" : "openai-compatible"}`);
-      assert.equal(new URL(request.url).pathname, apiStyle === "responses" ? "/v1/responses" : "/v1/chat/completions");
+      assert.equal(
+        request.headers.get("Authorization"),
+        `Bearer ${kind === "chat" ? "origin-key" : "openai-compatible"}`,
+      );
+      assert.equal(
+        new URL(request.url).pathname,
+        apiStyle === "responses" ? "/v1/responses" : "/v1/chat/completions",
+      );
     }
     assert.equal(requests.length, 2);
   });

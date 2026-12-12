@@ -15,18 +15,28 @@ class ListConfigSourcesResponse(UniversalBaseModel):
 
     available: bool = pydantic.Field()
     """
-    Whether a Qubex configuration tree is mounted
+    Whether the deployment backend sets up chips in a configuration tree and the tree is mounted
     """
 
     sources: typing.List[ConfigSourceResponse]
     deployment_backend: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or fake
+    Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or qubex_emulator
+    """
+
+    controller_backends: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
+    """
+    Controller backends a new chip may run, for ChipConfigOptions.backend; empty when the deployment backend has none
+    """
+
+    default_controller_backend: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Controller backend a new chip runs when the request names none
     """
 
     presets: typing.Optional[typing.List[ConfigPresetResponse]] = pydantic.Field(default=None)
     """
-    Presets of the deployment backend, listed even when no tree is mounted; the fake preset only on the fake backend
+    Presets of the deployment backend, listed even when no tree is mounted
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

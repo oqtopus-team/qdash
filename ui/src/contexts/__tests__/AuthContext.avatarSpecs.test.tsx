@@ -1,8 +1,9 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { useCustomAvatarSpec } from "@/lib/avatar/avatarSpecs";
+import { renderWithRouter } from "@/test/router";
 
 const mocks = vi.hoisted(() => ({
   listUserAvatars: vi.fn(),
@@ -65,7 +66,7 @@ describe("AuthProvider avatar spec session", () => {
   it("makes no lookup while signed out and fetches after login", async () => {
     mocks.listUserAvatars.mockResolvedValue(specs(ALICE_SESSION_SPEC));
     mocks.login.mockResolvedValue({ data: { access_token: "alice-token", username: "alice" } });
-    render(
+    renderWithRouter(
       <AuthProvider>
         <Probe />
       </AuthProvider>,
@@ -88,7 +89,7 @@ describe("AuthProvider avatar spec session", () => {
       .mockReturnValueOnce(bobLookup.promise);
     mocks.login.mockResolvedValue({ data: { access_token: "bob-token", username: "bob" } });
 
-    render(
+    renderWithRouter(
       <AuthProvider>
         <Probe />
       </AuthProvider>,

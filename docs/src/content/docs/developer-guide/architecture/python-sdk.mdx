@@ -1,0 +1,142 @@
+---
+title: "Python SDK"
+description: "How the Python SDK combines a generated API client with handwritten helpers, and how it is generated and packaged."
+---
+
+`qdash.sdk` pairs a Fern-generated API client with handwritten helpers for calibrations, workflows,
+and dashboards. It has no dependency on `qdash-client`, a legacy package kept available for
+existing applications. Keep `qdash-client` out of SDK generation and the SDK runtime, and leave
+its generated models untouched rather than refactoring them. The server owns permissions and
+hardware validation.
+
+For user-facing installation, profiles, calibration sessions, pagination, Workbench tasks, and
+dashboard usage, see the [Python SDK reference](/reference/clients/python/).
+
+## Responsibility Boundaries
+
+| Layer | Owns |
+| --- | --- |
+| `qdash.calibration` | Pure targets, built-in steps, task calls, sweeps, and result models without worker or network imports |
+| `qdash.sdk._generated` | Generated API resources, wire request models, and response types |
+| `qdash.sdk` helpers | Configuration, transport lifecycle, read retries, error translation, run handles, and artifact downloads |
+| Server and workflow workers | Permissions, chip and catalog validation, hardware locks, and execution |
+
+`qdash.calibration` defines the same targets, built-in steps (`ExecutionStep`, alias
+`CalibrationStepDefinition`), task calls, and sweeps used by both the SDK and workflow workers.
+The SDK never executes saved workflow source locally.
+
+`qdash.workflow.CalibrationSession` executes those definitions inside the current flow run so
+multiple calls share the enclosing run identity, whereas `qdash.sdk.CalibrationSession` dispatches
+over the API and tracks server progress records:
+
+- Workflow `validate()` checks structure and dependency order locally; SDK `validate()` also runs
+  the server's chip and data preflight. Neither reserves hardware.
+- Workflow execution errors propagate to Prefect; SDK failures wrap the remote outcome in
+  `CalibrationRunError.result`.
+- Every reached step records an Execution, including transforms that perform no measurements.
+  The SDK keys step progress by its plan occurrence key (so repeated filters stay distinct) and
+  copies transform outcomes into `transform`. Workflow results keep typed calibration steps in
+  `steps` and transform snapshots under `details["transforms"]`. Unrecorded historical transforms
+  are never inferred or backfilled.
+- Python dispatch requires an explicit project; the server validates again before executing.
+
+## Client and Transport Ownership
+
+`QDash()`, `QDash(config)`, `from_env()`, and `from_profile()` own their `httpx.Client` transport;
+`QDash(config, http_client=...)` borrows the caller's transport and never closes it. Scoped clients
+from `with_project()`, generated resources, and helpers share the underlying transport even after
+the original client variable goes out of scope, and closing the owner closes it for all.
+
+`_http.py` tracks owned transports in a weak registry and closes any still-referenced transports at
+normal interpreter exit via a single `atexit` handler:
+
+- A close failure on one transport does not block cleanup of the remaining transports.
+- The weak registry does not retain unused clients; garbage collection does not guarantee an
+  explicit close, and abrupt process termination leaves cleanup to the OS.
+- The `atexit` handler sends no network requests and never closes a `CalibrationSession`.
+
+Generated calls on `qdash.api` disable retries by default and propagate generated `ApiError` or
+`httpx` exceptions. Handwritten helpers translate HTTP failures to SDK exceptions, retry transient
+connection and protocol errors on reads (never read timeouts), and send writes once (including on
+HTTP 409, 5xx, and timeouts). Password authentication caches a login token without automatic
+refresh on 401.
+
+Python and TypeScript share configuration test fixtures under `sdks/testdata/`; keep TOML profile
+parsing, legacy INI fallback, and `qdash config init` behavior aligned across both SDKs.
+
+## Device Gateway Exports
+
+`qdash.device_topology.create()` computes topology from the project's latest master calibration
+note (`device_id` labels the output rather than selecting a chip) and preserves API field aliases.
+`plot()` fetches a PNG once; displaying it sends no additional request. Both POST computations use
+a single attempt and do not modify server state.
+
+`qdash.qubex.download_config()` downloads the server's configured root (relative path `.`) as a ZIP
+archive and optionally fetches the latest calibration note as `calib_note.json`. The archive and
+note are separate reads, not an atomic server snapshot. Before writing any file, the SDK validates
+archive integrity and destination conflicts:
+
+- Rejects path-escaping members (absolute paths, `..`, drive letters, backslashes), symlinks and
+  other special files, duplicate or case-alias paths, corrupt members, and file/directory clashes
+  with `UnsafeArchiveError`.
+- Rejects symbolic links along target paths with `FileExistsError`.
+- Assembles a new destination in a hidden sibling temporary directory and renames it into place so
+  partial writes leave nothing behind.
+- Updates an existing destination one file at a time via a hidden sibling temp file: `overwrite=True`
+  commits with atomic `replace()`; `overwrite=False` commits with `os.link()` (hard link) so a file
+  created concurrently raises `FileExistsError` rather than silently overwriting. Filesystems
+  without hard-link support propagate `OSError` instead of falling back to check-then-replace.
+
+See [Export Device Gateway Files](/user-guide/device-gateway-export/) for user instructions.
+
+## Shared Models and Code Generation
+
+`qdash.calibration` lives in `sdks/python/src/qdash/calibration/` and ships inside `qdash-sdk`.
+The server depends on that workspace package and imports the same definitions without requiring
+Prefect or a database. Worker adapters in `src/qdash/workflow/service/definitions.py` convert
+shared targets and steps into runtime executors; custom runtime steps remain worker-only. Docker
+Compose mounts these shared sources for API, deployment, and workflow services.
+
+Shared calibration definitions serialize to spec version 3; the server validates that wire format
+and rejects older versions. Response models tolerate extra fields so server additions stay backward
+compatible.
+
+`docs/oas/openapi.json` is the single source for generated API resources and wire request models:
+
+- Fern generates `sdks/python/src/qdash/sdk/_generated/` (`types.py` exposes response types). The
+  CLI and generator versions are pinned in `sdks/python/fern/`, using the local `generators.yml`
+  format without Fern login. Never edit generated files by hand, and keep generated imports under
+  `qdash.sdk._generated`.
+- `scripts/generate_python_sdk.py` runs Fern, strips variable generation metadata, and generates
+  `_generated/_authoring.py` with `datamodel-code-generator` using
+  `PYTHON_SDK_AUTHORING_CODEGEN_OPTIONS` from `scripts/codegen/python_options.py`.
+- Legacy `qdash-client` models use `LEGACY_CLIENT_CODEGEN_OPTIONS`. Both option sets extend
+  `SHARED_DATAMODEL_CODEGEN_OPTIONS` (common Pydantic v2 and OpenAPI settings); changing shared
+  options affects both outputs, while generator-specific options affect only one.
+- SDK codegen names inline types after their parent model (matching Fern, e.g. `TaskCallOnFailure`,
+  `OneQubitStepExecutionMode`), keeps constrained values as annotated types rather than `RootModel`
+  wrappers, and targets Python 3.11. To share one enum across models intentionally, declare a Python
+  `Enum` subclass in the server schema so OpenAPI emits a named component schema.
+
+To update after server schema changes, run `task generate` (or `task generate-python-sdk` for the
+SDK alone); both require Node.js (`npx`) and Docker. New endpoints appear on `qdash.api`
+automatically; add handwritten helpers only for QDash-specific composition or behavior.
+
+- `task check-python-sdk-generated` regenerates and checks for drift (also runs in `ci-lint`).
+- `task check-sdk-codegen-quality` runs `scripts/codegen/validate_sdk.py --check` without Docker.
+  It fails on numbered collision names such as `ExecutionMode1` (domain names like `CheckT1` and
+  `ZX90` pass), any `RootModel` in `_authoring.py`, private or numbered exports in `__all__`, or
+  any import coupling between either SDK and `qdash-client`.
+
+## Packaging and Release
+
+`qdash-sdk` and `qdash-client` install independently and share the implicit `qdash` namespace; do
+not add `qdash/__init__.py`. See [Pi Packages](/developer-guide/agent/packages/#distribution) for
+the shared release pipeline.
+
+## Entry Points and Tests
+
+- SDK runtime and shared definitions: `sdks/python/src/qdash/sdk/`, `sdks/python/src/qdash/calibration/`
+- Code generation and quality checks: `scripts/generate_python_sdk.py`, `scripts/codegen/`
+- Verification: run `task test-sdk` (tests in `sdks/python/tests/`) and `task check-sdk-codegen-quality`
+  from the repository root.

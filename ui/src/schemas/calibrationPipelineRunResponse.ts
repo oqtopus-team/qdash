@@ -14,6 +14,7 @@ import type { CalibrationPipelineRunResponsePipeline } from './calibrationPipeli
 import type { CalibrationPipelineRunResponsePlanId } from './calibrationPipelineRunResponsePlanId';
 import type { CalibrationPipelineRunResponseReportedOrigin } from './calibrationPipelineRunResponseReportedOrigin';
 import type { CalibrationPipelineRunResponseReviewDigest } from './calibrationPipelineRunResponseReviewDigest';
+import type { CalibrationPipelineRunResponseTriage } from './calibrationPipelineRunResponseTriage';
 import type { CalibrationPipelineRunStatus } from './calibrationPipelineRunStatus';
 import type { CalibrationRunKind } from './calibrationRunKind';
 import type { CalibrationRunTrigger } from './calibrationRunTrigger';
@@ -61,4 +62,6 @@ export interface CalibrationPipelineRunResponse {
   pipeline?: CalibrationPipelineRunResponsePipeline;
   /** Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run */
   executions?: ExecutionResponseSummary[];
+  /** The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one. Its structured report is left out here; read the run for it */
+  triage?: CalibrationPipelineRunResponseTriage;
 }

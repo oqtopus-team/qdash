@@ -12,18 +12,21 @@ Extracted from TaskExecutor to isolate MUX distribution concerns.
 """
 
 import logging
+import traceback
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
 from qdash.workflow.engine.task.backend_saver import resolve_publish_targets
+from qdash.workflow.engine.task.input_resolver import TaskInputResolver
+from qdash.workflow.engine.task.types import PostprocessValidationError, truncate_stack_trace
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_invocation import TaskInvocation
+    from qdash.plugin_sdk import BaseBackend, RunResult
     from qdash.repository import FilesystemCalibDataSaver
-    from qdash.workflow.calibtasks.results import RunResult
-    from qdash.workflow.engine.backend.base import BaseBackend
-    from qdash.workflow.engine.execution.service import ExecutionService
+    from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.backend_saver import BackendSaver
     from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
     from qdash.workflow.engine.task.result_processor import TaskResultProcessor
@@ -31,6 +34,26 @@ if TYPE_CHECKING:
     from qdash.workflow.engine.task.types import TaskProtocol
 
 logger = logging.getLogger(__name__)
+
+OutcomeListener = Callable[[str, str, str, "str | None"], None]
+"""Called with ``(task_name, task_type, qid, error)`` once a distributed qid completes
+(``error`` is ``None``) or fails."""
+
+
+def _reject_validation_error(validation_error: str | None) -> None:
+    """Raise when postprocess rejected the result for one distributed qid.
+
+    Raised, not just recorded, so the failure carries the same
+    ``PostprocessValidationError`` traceback as a ``TaskExecutor`` rejection and
+    run triage classifies it as a validation failure.
+
+    Raises
+    ------
+    PostprocessValidationError
+        If ``validation_error`` is set.
+    """
+    if validation_error is not None and validation_error != "":
+        raise PostprocessValidationError(validation_error)
 
 
 class MuxDistributor:
@@ -56,6 +79,12 @@ class MuxDistributor:
         no mapping was pinned (for example the chip topology failed to
         resolve): MUX fan-out then raises :class:`MuxMappingError` and never
         reads the chip topology itself.
+    input_resolver : TaskInputResolver | None
+        Resolves each distributed qid's own inputs. Pass the executor's resolver
+        so a re-execution records the qid's snapshot inputs; None resolves them
+        from stored calibration only.
+    on_outcome : OutcomeListener | None
+        Told each distributed qid's terminal outcome, such as to emit its plugin event.
     """
 
     def __init__(
@@ -67,6 +96,8 @@ class MuxDistributor:
         history_recorder: "TaskHistoryRecorder",
         backend_saver: "BackendSaver",
         mux_mapping: "MuxMapping | None" = None,
+        input_resolver: TaskInputResolver | None = None,
+        on_outcome: OutcomeListener | None = None,
     ) -> None:
         self._state_manager = state_manager
         self._execution_id = execution_id
@@ -75,6 +106,8 @@ class MuxDistributor:
         self._history_recorder = history_recorder
         self._backend_saver = backend_saver
         self._mux_mapping = mux_mapping
+        self._input_resolver = input_resolver or TaskInputResolver(state_manager)
+        self._on_outcome = on_outcome
 
     def require_mapping(self, task_name: str) -> "MuxMapping":
         """The pinned MUX mapping; raises ``MuxMappingError`` if none was pinned.
@@ -95,7 +128,7 @@ class MuxDistributor:
         self,
         task: "TaskProtocol",
         backend: "BaseBackend",
-        execution_service: "ExecutionService",
+        execution_record: "ExecutionRecord",
         run_result: "RunResult",
         representative_qid: str,
     ) -> None:
@@ -112,8 +145,8 @@ class MuxDistributor:
             The task instance
         backend : BaseBackend
             The backend
-        execution_service : ExecutionService
-            The execution service
+        execution_record : ExecutionRecord
+            The execution record
         run_result : RunResult
             The run result from the representative qubit's execution
         representative_qid : str
@@ -145,7 +178,7 @@ class MuxDistributor:
             self._distribute_to_qid(
                 task,
                 backend,
-                execution_service,
+                execution_record,
                 run_result,
                 target_qid,
                 invocation=representative.invocation,
@@ -155,7 +188,7 @@ class MuxDistributor:
         self,
         task: "TaskProtocol",
         backend: "BaseBackend",
-        execution_service: "ExecutionService",
+        execution_record: "ExecutionRecord",
         run_result: "RunResult",
         target_qid: str,
         invocation: "TaskInvocation | None" = None,
@@ -168,8 +201,8 @@ class MuxDistributor:
             The task instance
         backend : BaseBackend
             The backend
-        execution_service : ExecutionService
-            The execution service
+        execution_record : ExecutionRecord
+            The execution record
         run_result : RunResult
             The run result from the representative qubit's execution
         target_qid : str
@@ -183,6 +216,9 @@ class MuxDistributor:
             distributed = self._state_manager.ensure_task_exists(task_name, task_type, target_qid)
             distributed.invocation = invocation
             self._state_manager.start_task(task_name, task_type, target_qid)
+            # Recorded before postprocess so a rejected or failed result still
+            # names the calibration it used and gets provenance USED edges.
+            self._record_inputs(task, backend, target_qid, invocation)
 
             postprocess_result = task.postprocess(
                 backend, self._execution_id, run_result, target_qid
@@ -191,6 +227,9 @@ class MuxDistributor:
             validation_error = postprocess_result.validation_error if postprocess_result else None
             rejected = validation_error is not None and validation_error != ""
             if postprocess_result:
+                self._state_manager.get_task(task_name, task_type, target_qid).warnings = list(
+                    postprocess_result.warnings
+                )
                 # A rejected result keeps its figures for review but publishes nothing.
                 if postprocess_result.output_parameters and not rejected:
                     task_model = self._state_manager.get_task(task_name, task_type, target_qid)
@@ -218,22 +257,22 @@ class MuxDistributor:
                     )
 
                 if not rejected:
-                    self._backend_saver.save_mux_qid(task, execution_service, target_qid, backend)
+                    self._backend_saver.save_mux_qid(task, execution_record, target_qid, backend)
 
-            if rejected:
-                logger.warning(
-                    "MUX result rejected for qid=%s (task=%s): %s",
-                    target_qid,
-                    task_name,
-                    validation_error,
-                )
-                self._state_manager.update_task_status_to_failed(
-                    task_name, validation_error, task_type, target_qid
-                )
-            else:
-                self._state_manager.update_task_status_to_completed(
-                    task_name, f"{task_name} completed (MUX distribution)", task_type, target_qid
-                )
+            _reject_validation_error(validation_error)
+            self._state_manager.update_task_status_to_completed(
+                task_name, f"{task_name} completed (MUX distribution)", task_type, target_qid
+            )
+            self._notify(task_name, task_type, target_qid, None)
+
+        except PostprocessValidationError as e:
+            logger.warning(
+                "MUX result rejected for qid=%s (task=%s): %s",
+                target_qid,
+                task_name,
+                e,
+            )
+            self._record_failure(task_name, task_type, target_qid, e)
 
         except Exception as e:
             logger.warning(
@@ -242,13 +281,64 @@ class MuxDistributor:
                 e,
                 exc_info=True,
             )
-            self._state_manager.update_task_status_to_failed(
-                task_name, str(e), task_type, target_qid
-            )
+            self._record_failure(task_name, task_type, target_qid, e)
 
         finally:
             self._state_manager.end_task(task_name, task_type, target_qid)
             executed_task = self._state_manager.get_task(task_name, task_type, target_qid)
             self._history_recorder.record_task_result(
-                executed_task, execution_service.to_datamodel()
+                executed_task, execution_record.to_datamodel()
             )
+
+    def _record_inputs(
+        self,
+        task: "TaskProtocol",
+        backend: "BaseBackend",
+        target_qid: str,
+        invocation: "TaskInvocation | None",
+    ) -> None:
+        """Record one distributed qid's own inputs; never fails the distribution.
+
+        The inputs only document which calibration the result came from, so a
+        lookup failure is logged and the qid is recorded without them.
+        """
+        task_name = task.get_name()
+        try:
+            resolved = self._input_resolver.resolve_distributed_inputs(
+                task, backend, target_qid, invocation
+            )
+        except Exception as e:
+            logger.warning(
+                "Could not resolve MUX input parameters for qid=%s (task=%s): %s",
+                target_qid,
+                task_name,
+                e,
+                exc_info=True,
+            )
+            return
+        if resolved:
+            self._state_manager.put_input_parameters(
+                task_name, dict(resolved), task.get_task_type(), target_qid
+            )
+
+    def _record_failure(
+        self, task_name: str, task_type: str, target_qid: str, error: Exception
+    ) -> None:
+        """Mark one distributed qid as failed, matching ``TaskExecutor._record_failure``.
+
+        Must be called from the ``except`` block handling ``error`` so the active
+        traceback is recorded.
+        """
+        self._state_manager.update_task_status_to_failed(
+            task_name,
+            str(error),
+            task_type,
+            target_qid,
+            truncate_stack_trace(traceback.format_exc()),
+        )
+        self._notify(task_name, task_type, target_qid, str(error))
+
+    def _notify(self, task_name: str, task_type: str, qid: str, error: str | None) -> None:
+        """Report one qid's terminal outcome to the listener, if any."""
+        if self._on_outcome is not None:
+            self._on_outcome(task_name, task_type, qid, error)

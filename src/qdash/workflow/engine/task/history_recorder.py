@@ -18,7 +18,7 @@ from qdash.repository import (
 if TYPE_CHECKING:
     from qdash.datamodel.execution import ExecutionModel
     from qdash.datamodel.task import BaseTaskResultModel, CalibDataModel
-    from qdash.workflow.engine.progress import TaskProgress
+    from qdash.plugin_sdk import TaskProgress
     from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
 
 logger = logging.getLogger(__name__)
@@ -138,8 +138,8 @@ class TaskHistoryRecorder:
         """
         try:
             self.task_result_history_repo.save(task, execution_model)
-        except Exception as e:
-            logger.error(f"Failed to record task result: {e}")
+        except Exception:
+            logger.exception("Failed to record task result")
             raise
 
         # Record provenance if enabled (non-blocking)
@@ -148,7 +148,7 @@ class TaskHistoryRecorder:
                 self.provenance_recorder.record_from_task(task, execution_model)
             except Exception as e:
                 # Log but don't fail the task - provenance is optional
-                logger.warning(f"Failed to record provenance for task {task.name}: {e}")
+                logger.warning("Failed to record provenance for task %s: %s", task.name, e)
 
     def update_progress(
         self, *, project_id: str | None, task_id: str, progress: TaskProgress
@@ -179,7 +179,7 @@ class TaskHistoryRecorder:
                 source_task_id=source_task_id,
             )
         except Exception as e:
-            logger.warning(f"Failed to set source_task_id on {task_id}: {e}")
+            logger.warning("Failed to set source_task_id on %s: %s", task_id, e)
 
     def update_chip_with_calib_data(
         self,
@@ -201,8 +201,8 @@ class TaskHistoryRecorder:
         """
         try:
             self.chip_repo.update_chip_data(chip_id, calib_data, username)
-        except Exception as e:
-            logger.error(f"Failed to update chip data: {e}")
+        except Exception:
+            logger.exception("Failed to update chip data")
             raise
 
     def create_chip_history_snapshot(
@@ -231,8 +231,8 @@ class TaskHistoryRecorder:
                 chip_id=chip_id,
                 project_id=project_id,
             )
-        except Exception as e:
-            logger.error(f"Failed to create chip history snapshot: {e}")
+        except Exception:
+            logger.exception("Failed to create chip history snapshot")
             # Don't raise - this shouldn't block the workflow
 
     def record_completed_task(

@@ -13,7 +13,9 @@ const NAME = /^[A-Za-z0-9_]+$/;
 
 function checkedName(name: string): string {
   if (typeof name !== "string" || !NAME.test(name)) {
-    throw new TypeError(`workflow name must be letters, digits and underscores, got ${JSON.stringify(name)}`);
+    throw new TypeError(
+      `workflow name must be letters, digits and underscores, got ${JSON.stringify(name)}`,
+    );
   }
   return name;
 }
@@ -93,13 +95,19 @@ export class Workflows {
 
   /** Summaries of the workflows registered in the session's project. */
   async list(): Promise<FlowSummary[]> {
-    return (await read(this.context.reads, (requestOptions) => this.context.api.flow.listFlows(requestOptions))).flows;
+    return (
+      await read(this.context.reads, (requestOptions) =>
+        this.context.api.flow.listFlows({}, requestOptions),
+      )
+    ).flows;
   }
 
   /** The registered workflow `name`; `QDashNotFoundError` when there is none. */
   async get(name: string): Promise<Workflow> {
     const checked = checkedName(name);
-    const detail = await read(this.context.reads, (requestOptions) => this.context.api.flow.getFlow({ name: checked }, requestOptions));
+    const detail = await read(this.context.reads, (requestOptions) =>
+      this.context.api.flow.getFlow({ name: checked }, requestOptions),
+    );
     return new Workflow(this, detail);
   }
 
@@ -116,7 +124,10 @@ export class Workflows {
   async run(name: string, options: WorkflowRunOptions = {}): Promise<WorkflowRun> {
     const checked = checkedName(name);
     const { calibrationSessionId: id, idempotencyKey: key } = options;
-    if ((id != null && (typeof id !== "string" || !id.trim())) || (key != null && (typeof key !== "string" || !key.trim()))) {
+    if (
+      (id != null && (typeof id !== "string" || !id.trim())) ||
+      (key != null && (typeof key !== "string" || !key.trim()))
+    ) {
       throw new TypeError("calibrationSessionId and idempotencyKey must be non-empty when given");
     }
     const answer = await dispatch("Workflow", () =>
@@ -136,7 +147,8 @@ export class Workflows {
     // A server that predates run recording ignores both fields and starts the flow anyway.
     if (
       (id != null || key != null) &&
-      (typeof response?.calibration_run_id !== "string" || (id != null && response.calibration_session_id !== id))
+      (typeof response?.calibration_run_id !== "string" ||
+        (id != null && response.calibration_session_id !== id))
     ) {
       throw resultUnknown(
         "Workflow result unknown: the run may have started without its calibration session or key. " +

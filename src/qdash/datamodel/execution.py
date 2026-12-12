@@ -1,5 +1,5 @@
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field, field_serializer
@@ -9,6 +9,7 @@ from qdash.datamodel.field_types import ElapsedTime, TimezoneAwareDatetime
 from qdash.datamodel.system_info import SystemInfoModel
 
 __all__ = [
+    "TERMINAL_EXECUTION_STATUSES",
     "ExecutionModel",
     "ExecutionStatusModel",
 ]
@@ -22,7 +23,7 @@ PENDING = "pending"
 CANCELLED = "cancelled"
 
 
-class ExecutionStatusModel(str, Enum):
+class ExecutionStatusModel(StrEnum):
     """enum class for the status of the execution."""
 
     SCHEDULED = SCHDULED
@@ -31,6 +32,12 @@ class ExecutionStatusModel(str, Enum):
     COMPLETED = COMPLETED
     FAILED = FAILED
     CANCELLED = CANCELLED
+
+
+TERMINAL_EXECUTION_STATUSES = frozenset(
+    {ExecutionStatusModel.COMPLETED, ExecutionStatusModel.FAILED, ExecutionStatusModel.CANCELLED}
+)
+"""The statuses of an execution that has ended."""
 
 
 class ExecutionModel(BaseModel):

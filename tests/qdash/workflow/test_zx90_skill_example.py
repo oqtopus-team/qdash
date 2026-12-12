@@ -33,22 +33,22 @@ from qubex.experiment.models.calibration_note import CalibrationNote
 from qubex.experiment.services.calibration_service import CalibrationService
 
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
-from qdash.datamodel.task import InputParameterModel
-from qdash.workflow.calibtasks.qubex.benchmark.zx90_interleaved_randoized_benchmarking import (
+from qdash.plugin_sdk import InputParameterModel
+from qdash_qubex.tasks.benchmark.zx90_interleaved_randomized_benchmarking import (
     ZX90InterleavedRandomizedBenchmarking,
 )
-from qdash.workflow.calibtasks.qubex.two_qubit.check_bell_state import CheckBellState
-from qdash.workflow.calibtasks.qubex.two_qubit.check_bell_state_tomography import (
+from qdash_qubex.tasks.two_qubit.check_bell_state import CheckBellState
+from qdash_qubex.tasks.two_qubit.check_bell_state_tomography import (
     CheckBellStateTomography,
 )
-from qdash.workflow.calibtasks.qubex.two_qubit.check_cross_resonance import CheckCrossResonance
-from qdash.workflow.calibtasks.qubex.two_qubit.check_zx90 import CheckZX90
-from qdash.workflow.calibtasks.qubex.two_qubit.cr_controls import NOTE_TIMESTAMP_FORMAT
-from qdash.workflow.calibtasks.qubex.two_qubit.create_zx90 import CreateZX90
+from qdash_qubex.tasks.two_qubit.check_cross_resonance import CheckCrossResonance
+from qdash_qubex.tasks.two_qubit.check_zx90 import CheckZX90
+from qdash_qubex.tasks.two_qubit.cr_controls import NOTE_TIMESTAMP_FORMAT
+from qdash_qubex.tasks.two_qubit.create_zx90 import CreateZX90
 
 if TYPE_CHECKING:
-    from qdash.workflow.calibtasks.results import PostProcessResult
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.plugin_sdk import PostProcessResult
+    from qdash_qubex.backend import QubexBackend
 
 SKILL = (
     Path(__file__).resolve().parents[3]
@@ -150,7 +150,8 @@ def test_run_keys_match_the_skill_contract() -> None:
 def test_checkcr_publishes_the_bounds_createzx90_inherits() -> None:
     for name in ("cr_max_amplitude", "cr_adiabatic_safe_factor"):
         assert CheckCrossResonance.output_spec[name].qid_role == "coupling"
-        assert CreateZX90.input_spec[name].parameter_name == name
+        # An empty parameter_name reads the database parameter named by the key.
+        assert (CreateZX90.input_spec[name].parameter_name or name) == name
         assert CreateZX90.input_spec[name].qid_role == "coupling"
 
 
@@ -160,7 +161,8 @@ def test_checkcr_publishes_the_bounds_createzx90_inherits() -> None:
 
 
 def _note_time(delta: timedelta) -> str:
-    return (datetime.now() + delta).strftime(NOTE_TIMESTAMP_FORMAT)
+    # Qubex note timestamps are naive local time.
+    return (datetime.now() + delta).strftime(NOTE_TIMESTAMP_FORMAT)  # noqa: DTZ005
 
 
 def _checkcr_entry(cr_amplitude: float, ramptime: float = 16.0) -> dict[str, Any]:

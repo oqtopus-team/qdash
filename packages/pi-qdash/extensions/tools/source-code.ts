@@ -1,9 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { QDashConnection } from "../lib/qdash-connection.js";
+import type { QDashConnection } from "../lib/connection/qdash-connection.js";
 import { Type } from "typebox";
 
-import { toTextToolResult } from "../lib/results.js";
-import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection.js";
+import { toTextToolResult } from "../lib/query/results.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
 
 type ConnectionParams = {
   profile?: string;
@@ -103,15 +103,18 @@ export function searchMarkdown(data: SearchResult): string {
     return `No ${data.mode === "path" ? "file paths" : "lines"} match \`${data.query}\`.`;
   }
   const lines = matches.map((match) =>
-    match.line == null ? `- ${match.root}:${match.path}` : `- ${match.root}:${match.path}:${match.line}  ${match.text ?? ""}`,
+    match.line == null
+      ? `- ${match.root}:${match.path}`
+      : `- ${match.root}:${match.path}:${match.line}  ${match.text ?? ""}`,
   );
   if (data.truncated) lines.push("", "Results stopped at the limit; narrow the query, root or pathPrefix.");
   return lines.join("\n");
 }
 
 export function fileMarkdown(data: SourceFile): string {
-  const header = `${data.root}:${data.path} lines ${data.start_line}-${data.end_line} of ${data.total_lines}`
-    + (data.revision ? ` (revision ${data.revision})` : " (revision unknown)");
+  const header =
+    `${data.root}:${data.path} lines ${data.start_line}-${data.end_line} of ${data.total_lines}` +
+    (data.revision ? ` (revision ${data.revision})` : " (revision unknown)");
   const more = data.truncated ? `\n\nMore lines follow; read from line ${data.end_line + 1}.` : "";
   return `${header}\n\n${data.content}${more}`;
 }
@@ -143,7 +146,7 @@ export function registerSourceCodeTools(pi: Pick<ExtensionAPI, "registerTool">, 
     parameters: Type.Object(connectionParams),
     async execute(_toolCallId, params: ConnectionParams) {
       const client = await deps.makeClient(params);
-      const data = await client.listSourceRoots() as SourceRoots;
+      const data = (await client.listSourceRoots()) as SourceRoots;
       return toTextToolResult(sourceRootsMarkdown(data), data, { roots: (data.roots ?? []).map((root) => root.name) });
     },
   });
@@ -151,7 +154,8 @@ export function registerSourceCodeTools(pi: Pick<ExtensionAPI, "registerTool">, 
   pi.registerTool({
     name: "qdash_search_source",
     label: "QDash Search Source",
-    description: "Search QDash and dependency source code read-only: literal text in file contents, or file names with mode 'path'.",
+    description:
+      "Search QDash and dependency source code read-only: literal text in file contents, or file names with mode 'path'.",
     promptSnippet: "Find where an error, function or task is defined in QDash or qubex source",
     promptGuidelines: [
       "Use qdash_search_source with an exception message, function or class name from a traceback to locate the code behind a failure.",
@@ -161,27 +165,40 @@ export function registerSourceCodeTools(pi: Pick<ExtensionAPI, "registerTool">, 
       ...connectionParams,
       query: Type.String({ description: "Literal text to find, at most 200 characters." }),
       root: Type.Optional(Type.String({ description: "Source root such as qdash or qubex; all roots when omitted." })),
-      pathPrefix: Type.Optional(Type.String({ description: "Directory or file inside the root to search, such as workflow/engine." })),
-      mode: Type.Optional(Type.Union([Type.Literal("content"), Type.Literal("path")], { description: "content (default) searches lines; path searches file paths." })),
+      pathPrefix: Type.Optional(
+        Type.String({ description: "Directory or file inside the root to search, such as workflow/engine." }),
+      ),
+      mode: Type.Optional(
+        Type.Union([Type.Literal("content"), Type.Literal("path")], {
+          description: "content (default) searches lines; path searches file paths.",
+        }),
+      ),
       caseSensitive: Type.Optional(Type.Boolean({ description: "Match case exactly. Defaults to false." })),
       limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, description: "Maximum matches, default 50." })),
     }),
     async execute(_toolCallId, params: SearchParams) {
       const client = await deps.makeClient(params);
       try {
-        const data = await client.searchSource({
+        const data = (await client.searchSource({
           query: params.query,
           root: params.root,
           pathPrefix: params.pathPrefix,
           mode: params.mode,
           caseSensitive: params.caseSensitive,
           limit: params.limit,
-        }) as SearchResult;
-        return toTextToolResult(searchMarkdown(data), data, { query: params.query, matches: data.matches?.length ?? 0 });
+        })) as SearchResult;
+        return toTextToolResult(searchMarkdown(data), data, {
+          query: params.query,
+          matches: data.matches?.length ?? 0,
+        });
       } catch (error) {
         const refusal = sourceRefusal(error);
         if (!refusal) throw error;
-        return toTextToolResult(`Source search refused: ${refusal}`, { error: refusal }, { query: params.query, matches: 0 });
+        return toTextToolResult(
+          `Source search refused: ${refusal}`,
+          { error: refusal },
+          { query: params.query, matches: 0 },
+        );
       }
     },
   });
@@ -205,13 +222,18 @@ export function registerSourceCodeTools(pi: Pick<ExtensionAPI, "registerTool">, 
     async execute(_toolCallId, params: ReadParams) {
       const client = await deps.makeClient(params);
       try {
-        const data = await client.getSourceFile({
+        const data = (await client.getSourceFile({
           path: params.path,
           root: params.root,
           startLine: params.startLine,
           endLine: params.endLine,
-        }) as SourceFile;
-        return toTextToolResult(fileMarkdown(data), data, { root: data.root, path: data.path, startLine: data.start_line, endLine: data.end_line });
+        })) as SourceFile;
+        return toTextToolResult(fileMarkdown(data), data, {
+          root: data.root,
+          path: data.path,
+          startLine: data.start_line,
+          endLine: data.end_line,
+        });
       } catch (error) {
         const refusal = sourceRefusal(error);
         if (!refusal) throw error;

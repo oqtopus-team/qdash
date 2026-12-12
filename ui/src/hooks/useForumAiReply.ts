@@ -1,8 +1,7 @@
-"use client";
-
 import { useCallback, useRef, useState } from "react";
 
-import { buildHeaders, consumeSSEEvents } from "@/lib/sse-utils";
+import { API_BASE_URL } from "@/lib/api/baseUrl";
+import { buildHeaders, consumeSSEEvents } from "@/lib/agentChat/sseUtils";
 
 export function useForumAiReply() {
   const [isGenerating, setIsGenerating] = useState(false);
@@ -21,8 +20,7 @@ export function useForumAiReply() {
       setError(null);
 
       try {
-        const baseURL = process.env.NEXT_PUBLIC_API_URL || "/api";
-        const response = await fetch(`${baseURL}/forum/posts/${postId}/ai-reply/stream`, {
+        const response = await fetch(`${API_BASE_URL}/forum/posts/${postId}/ai-reply/stream`, {
           method: "POST",
           headers: buildHeaders(),
           body: JSON.stringify({ user_message: userMessage }),

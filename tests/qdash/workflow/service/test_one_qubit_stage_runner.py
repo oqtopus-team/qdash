@@ -5,8 +5,15 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.service._internal.session import ExecutionRuntime
-from qdash.workflow.service._internal.settings import SessionSettings, WorkerLease, WorkerSpec
+from qdash.workflow.engine.scheduler.one_qubit_types import (
+    MuxBatchScheduleResult,
+    MuxBatchStepInfo,
+    OneQubitScheduleResult,
+    OneQubitStageInfo,
+)
+from qdash.workflow.service._internal.runtime import ExecutionRuntime
+from qdash.workflow.service._internal.settings import RuntimeSettings, WorkerLease, WorkerSpec
+from qdash.workflow.service._internal.types import CallResultDict
 from qdash.workflow.service.one_qubit_stage_runner import OneQubitStageRunner
 
 
@@ -32,7 +39,7 @@ def _session() -> ExecutionRuntime:
 
 def _worker_spec() -> WorkerSpec:
     return WorkerSpec(
-        settings=SessionSettings(
+        settings=RuntimeSettings(
             username="alice",
             chip_id="144Q-test",
             project_id="project-1",
@@ -44,14 +51,41 @@ def _worker_spec() -> WorkerSpec:
     )
 
 
+def _mux_schedule(*stages: tuple[str, list[list[str]]]) -> OneQubitScheduleResult:
+    return OneQubitScheduleResult(
+        stages=[
+            OneQubitStageInfo(
+                box_type=box_type,
+                qids=[qid for group in groups for qid in group],
+                parallel_groups=groups,
+            )
+            for box_type, groups in stages
+        ],
+        metadata={},
+        mux_box_map={},
+        qid_to_mux={},
+    )
+
+
+def _batch_schedule(*steps: list[str]) -> MuxBatchScheduleResult:
+    return MuxBatchScheduleResult(
+        steps=[
+            MuxBatchStepInfo(step_index=index, box_type="A", parallel_batches=[qids])
+            for index, qids in enumerate(steps)
+        ],
+        metadata={},
+        mux_box_map={},
+        qid_to_mux={},
+    )
+
+
+def _task_id(call: CallResultDict) -> str | None:
+    return call.get("task_id") if call["status"] != "skipped" else None
+
+
 def test_collect_qids_preserves_order_and_filters_duplicates() -> None:
     runner = OneQubitStageRunner(_session())
-    schedule = SimpleNamespace(
-        stages=[
-            SimpleNamespace(parallel_groups=[["0", "4"], ["1"]]),
-            SimpleNamespace(parallel_groups=[["4", "8"]]),
-        ]
-    )
+    schedule = _mux_schedule(("A", [["0", "4"], ["1"]]), ("A", [["4", "8"]]))
 
     assert runner.collect_mux_group_qids(schedule, allowed_qids=["4", "8"]) == ["4", "8"]
 
@@ -72,12 +106,7 @@ def test_execute_parallel_by_mux_schedule_hands_workers_the_owner_spec(
         "qdash.workflow.service.one_qubit_stage_runner.run_mux_calibrations_parallel",
         run_mux_calibrations_parallel,
     )
-    schedule = SimpleNamespace(
-        stages=[
-            SimpleNamespace(box_type="A", parallel_groups=[["0", "4"], ["1"]]),
-            SimpleNamespace(box_type="B", parallel_groups=[["8"]]),
-        ]
-    )
+    schedule = _mux_schedule(("A", [["0", "4"], ["1"]]), ("B", [["8"]]))
     worker = _worker_spec()
 
     plan = _plan(TaskCall(name="CheckResonatorSpectroscopy"))
@@ -130,12 +159,7 @@ def test_execute_simultaneous_spectroscopy_schedule_batches_current_session(
         "qdash.workflow.service.one_qubit_stage_runner.get_session",
         lambda: session,
     )
-    schedule = SimpleNamespace(
-        steps=[
-            SimpleNamespace(step_index=0, parallel_qids=["0", "4"]),
-            SimpleNamespace(step_index=1, parallel_qids=["1", "5"]),
-        ]
-    )
+    schedule = _batch_schedule(["0", "4"], ["1", "5"])
 
     result = runner.execute_simultaneous_spectroscopy_schedule(
         schedule,
@@ -147,7 +171,7 @@ def test_execute_simultaneous_spectroscopy_schedule_batches_current_session(
         ("CheckSimultaneousQubitSpectroscopy", ["0"], "CheckSimultaneousQubitSpectroscopy"),
         ("CheckSimultaneousQubitSpectroscopy", ["5"], "CheckSimultaneousQubitSpectroscopy"),
     ]
-    assert result["step_0"]["0"]["calls"][0]["task_id"] == "CheckSimultaneousQubitSpectroscopy-0"
+    assert _task_id(result["step_0"]["0"]["calls"][0]) == "CheckSimultaneousQubitSpectroscopy-0"
     assert result["step_1"]["5"]["status"] == "success"
 
 
@@ -159,7 +183,7 @@ def test_batch_repeats_a_call_per_batch_and_stops_only_the_failed_qubit(
     monkeypatch.setattr(
         "qdash.workflow.service.one_qubit_stage_runner.get_session", lambda: session
     )
-    schedule = SimpleNamespace(steps=[SimpleNamespace(step_index=0, parallel_qids=["0", "4"])])
+    schedule = _batch_schedule(["0", "4"])
 
     result = runner.execute_simultaneous_spectroscopy_schedule(
         schedule,
@@ -180,8 +204,8 @@ def test_batch_repeats_a_call_per_batch_and_stops_only_the_failed_qubit(
         ("coarse", "failed"),
         ("fine", "skipped"),
     ]
-    assert qubit0["calls"][0]["task_id"] == "coarse-0"
-    assert [c["task_id"] for c in qubit4["calls"]] == ["coarse-4", "fine-4"]
+    assert _task_id(qubit0["calls"][0]) == "coarse-0"
+    assert [_task_id(c) for c in qubit4["calls"]] == ["coarse-4", "fine-4"]
     assert (qubit0["status"], qubit4["status"]) == ("failed", "success")
 
 
@@ -192,7 +216,7 @@ def test_batch_preflight_rejects_input_overrides_and_non_batch_tasks(monkeypatch
         lambda backend: {"CheckQubitSpectroscopy": True, "CheckRabi": False},
     )
 
-    with pytest.raises(ValueError) as error:
+    with pytest.raises(ValueError, match="cannot run this step") as error:
         runner.preflight_batch(
             _plan(
                 TaskCall(name="CheckQubitSpectroscopy", input={"qubit_frequency": 5.0}),
@@ -208,7 +232,7 @@ def test_batch_preflight_rejects_input_overrides_and_non_batch_tasks(monkeypatch
 
 
 def test_batch_capable_tasks_reads_the_task_registry() -> None:
-    import qdash.workflow.calibtasks.qubex  # noqa: F401
+    import qdash_qubex.tasks  # noqa: F401
     from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
 
     capable = batch_capable_tasks("qubex")
@@ -217,18 +241,21 @@ def test_batch_capable_tasks_reads_the_task_registry() -> None:
 
 
 def test_fake_batch_preflight_rejects_inherited_stub() -> None:
-    import qdash.workflow.calibtasks.fake  # noqa: F401 - registers actual fake tasks
-    from qdash.workflow.calibtasks.base import BaseTask
-    from qdash.workflow.calibtasks.fake.base import FakeTask
+    import qdash_qubex_emulator.tasks  # noqa: F401 - registers the emulator tasks
+    from qdash.plugin_sdk import BaseTask
     from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
+    from qdash_qubex_emulator.tasks.base import QubexEmulatorTask
 
-    assert BaseTask.registry["fake"]["FakeBringUp"].batch_run is FakeTask.batch_run
-    assert batch_capable_tasks("fake")["FakeBringUp"] is False
+    assert (
+        BaseTask.registry["qubex_emulator"]["QubexEmulatorBringUp"].batch_run
+        is QubexEmulatorTask.batch_run
+    )
+    assert batch_capable_tasks("qubex_emulator")["QubexEmulatorBringUp"] is False
     session = _session()
-    session.backend_name = "fake"
+    session.backend_name = "qubex_emulator"
     runner = OneQubitStageRunner(session)
-    with pytest.raises(ValueError, match=r"FakeBringUp.*does not support batch execution"):
-        runner.preflight_batch(_plan(TaskCall(name="FakeBringUp")))
+    with pytest.raises(ValueError, match=r"QubexEmulatorBringUp.*does not support batch execution"):
+        runner.preflight_batch(_plan(TaskCall(name="QubexEmulatorBringUp")))
 
 
 def test_execute_simultaneous_spectroscopy_schedule_uses_isolated_batch(
@@ -247,12 +274,7 @@ def test_execute_simultaneous_spectroscopy_schedule_uses_isolated_batch(
         "qdash.workflow.service.one_qubit_stage_runner.run_qubit_batch_calibration_isolated",
         run_qubit_batch_calibration_isolated,
     )
-    schedule = SimpleNamespace(
-        steps=[
-            SimpleNamespace(step_index=0, parallel_qids=["0", "4"]),
-            SimpleNamespace(step_index=1, parallel_qids=["1", "5"]),
-        ]
-    )
+    schedule = _batch_schedule(["0", "4"], ["1", "5"])
     worker = _worker_spec()
     plan = _plan(TaskCall(name="CheckSimultaneousQubitSpectroscopy"))
 

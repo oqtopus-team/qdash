@@ -2,16 +2,14 @@
 name = "qdash-api"
 version = "0.1.0"
 description = "QDash API service dependency project"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.11,<3.14"
 dependencies = [
     "bcrypt>=5.0.0",
-    "fastapi",
+    "fastapi>=0.165.2",
     "uvicorn[standard]",
     "gunicorn==26.0.0",
     "python-dotenv>=1.2.2",
     "pymongo==4.18.3",
-    "bunnet==1.3.0",
-    "passlib[bcrypt]==1.7.4",
     "pyyaml==6.0.3",
     "filelock>=3.17.0",
     "ruamel.yaml>=0.18.0",
@@ -28,17 +26,25 @@ dependencies = [
     "pendulum>=3.1.0",
     "pydantic-settings>=2.0.0",
     "reportlab>=4.4.1",
-    "pandas>=2.0.0",
     "plotly>=5.18.0",
     "kaleido>=0.2.1",
     "pillow>=12.2.0",
     "croniter>=6.0.0",
     "python-json-logger>=3.3.0",
-    "boto3>=1.40.0",
-    "prefect-client",
-    "slack-sdk==3.41.0",
+    "prefect-client==3.9.6",
     "typing-extensions>=4.12.0",
 ]
+
+[project.optional-dependencies]
+# FastAPI's built-in OpenTelemetry export (OTLP over HTTP); off unless installed and configured.
+otel = ["fastapi[opentelemetry]>=0.165.2"]
+# The qubex and qubex_emulator backend manifests and configuration tree rules. Without the
+# backend extra of qdash-qubex, so the API never installs the qubex library. Without this
+# extra the API serves only database-only custom backends.
+qubex = ["qdash-qubex", "qdash-qubex-emulator"]
+# The qdash-slack plugin, which posts Forum, agent intervention, and agent session events to
+# Slack through plugin hooks; the bot extra posts with a bot token. Idle until configured.
+slack = ["qdash-slack[bot]"]
 
 [tool.uv]
 package = false

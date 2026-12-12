@@ -11,14 +11,21 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import qdashExtension from "../.test-dist/qdash.js";
-import { configProfiles, connectClient, connectionSource } from "../.test-dist/lib/connection.js";
-import { connectionClient } from "../.test-dist/lib/waits.js";
+import { configProfiles, connectClient, connectionSource } from "../.test-dist/lib/connection/connection.js";
+import { connectionClient } from "../.test-dist/lib/session/waits.js";
 
 const pi = fileURLToPath(new URL("..", import.meta.url));
 const sdkCli = join(realpathSync(join(pi, "node_modules", "@oqtopus-team/qdash-sdk")), "dist", "cli.js");
 
 const SECRET = "sekrit-token-value";
-const ENV_KEYS = ["XDG_CONFIG_HOME", "QDASH_BASE_URL", "QDASH_API_TOKEN", "QDASH_PROJECT_ID", "QDASH_LAB_TOKEN", "PI_CODING_AGENT_DIR"];
+const ENV_KEYS = [
+  "XDG_CONFIG_HOME",
+  "QDASH_BASE_URL",
+  "QDASH_API_TOKEN",
+  "QDASH_PROJECT_ID",
+  "QDASH_LAB_TOKEN",
+  "PI_CODING_AGENT_DIR",
+];
 
 /** Isolate the variables pi-qdash reads, restoring them after the test. */
 function isolateEnv(t, values = {}) {
@@ -76,10 +83,26 @@ async function extension(...servers) {
 }
 
 const CHIPS = { chips: [{ chip_id: "64Qv3", activity_status: "active" }] };
-const SPEC = { spec_version: 2, targets: { qids: ["0"] }, steps: [{ type: "CustomOneQubit", tasks: [{ name: "CheckT1" }] }] };
-const VALID = { valid: true, problems: [], warnings: [], backend_name: "qubex", spec: SPEC, targets: { qids: ["0"] }, steps: [], task_run_count: 1 };
+const SPEC = {
+  spec_version: 3,
+  targets: { qids: ["0"] },
+  steps: [{ type: "OneQubit", step_id: "t1", tasks: [{ name: "CheckT1" }] }],
+};
+const VALID = {
+  valid: true,
+  problems: [],
+  warnings: [],
+  backend_name: "qubex",
+  spec: SPEC,
+  targets: { qids: ["0"] },
+  steps: [],
+  task_run_count: 1,
+};
 
-const iniProfile = (name, values) => `[${name}]\n${Object.entries(values).map(([key, value]) => `${key} = ${JSON.stringify(value)}`).join("\n")}\n`;
+const iniProfile = (name, values) =>
+  `[${name}]\n${Object.entries(values)
+    .map(([key, value]) => `${key} = ${JSON.stringify(value)}`)
+    .join("\n")}\n`;
 const authOf = (requests) => [...new Set(requests.map((request) => request.headers.authorization))];
 
 test("a config.toml written by `qdash config init` drives client tools, SDK tools, waits and config info", async (t) => {
@@ -89,36 +112,74 @@ test("a config.toml written by `qdash config init` drives client tools, SDK tool
     "POST /calibration-pipelines/validate": VALID,
     "GET /executions/exec-1": { execution_id: "exec-1", status: "completed", chip_id: "64Qv3" },
   });
-  execFileSync(process.execPath, [sdkCli, "config", "init", "--profile", "lab", "--base-url", `${baseUrl}/`, "--api-token-env", "QDASH_LAB_TOKEN", "--project-id", "p-1"], { env: process.env, stdio: "pipe" });
+  execFileSync(
+    process.execPath,
+    [
+      sdkCli,
+      "config",
+      "init",
+      "--profile",
+      "lab",
+      "--base-url",
+      `${baseUrl}/`,
+      "--api-token-env",
+      "QDASH_LAB_TOKEN",
+      "--project-id",
+      "p-1",
+    ],
+    { env: process.env, stdio: "pipe" },
+  );
   const { tools } = await extension({ requests });
 
   await tools.get("qdash_list_chips").execute("t", {});
   const plan = await tools.get("qdash_plan_pipeline").execute("t", { chipId: "64Qv3", spec: SPEC });
   assert.equal(plan.details.valid, true);
-  await tools.get("qdash_wait_execution").execute("t", { executionId: "exec-1", timeoutSeconds: 5, pollIntervalSeconds: 0.1 });
+  await tools
+    .get("qdash_wait_execution")
+    .execute("t", { executionId: "exec-1", timeoutSeconds: 5, pollIntervalSeconds: 0.1 });
 
-  assert.deepEqual(requests.map((request) => request.key), ["GET /chips", "POST /calibration-pipelines/validate", "GET /executions/exec-1"]);
+  assert.deepEqual(
+    requests.map((request) => request.key),
+    ["GET /chips", "POST /calibration-pipelines/validate", "GET /executions/exec-1"],
+  );
   assert.deepEqual(authOf(requests), [`Bearer ${SECRET}`]);
   assert.ok(requests.every((request) => request.headers["x-project-id"] === "p-1"));
 
   const info = await tools.get("qdash_config_info").execute("t", {});
   const text = JSON.stringify(info);
   assert.doesNotMatch(text, new RegExp(SECRET));
-  assert.deepEqual(info.details.data.profiles, { path: paths.toml, format: "toml", defaultProfile: "lab", exists: true, profiles: ["lab"] });
+  assert.deepEqual(info.details.data.profiles, {
+    path: paths.toml,
+    format: "toml",
+    defaultProfile: "lab",
+    exists: true,
+    profiles: ["lab"],
+  });
   assert.equal(info.details.data.active.source, "profile:lab");
   assert.equal(info.details.data.active.baseUrl, baseUrl);
   assert.equal(info.details.data.active.projectId, "p-1");
 });
 
-test("/qdash-setup without a profile selects the config.toml default_profile", async (t) => {
+test("/qdash config and /qdash use connect through the config.toml default_profile", async (t) => {
   const paths = isolateEnv(t);
   const { baseUrl, requests } = await fakeQDash(t, { "GET /chips": CHIPS });
   writeFileSync(paths.toml, `default_profile = "lab"\n\n[lab]\nbase_url = "${baseUrl}"\napi_token = "${SECRET}"\n`);
   const { commands } = await extension({ requests });
   const notes = [];
-  const ui = { notify: (message, level) => notes.push({ message, level }), setStatus() {}, setWidget() {} };
-  await commands.get("qdash-setup").handler("", { ui });
-  assert.deepEqual(notes.at(-1), { message: "QDash setup complete: profile lab, chip 64Qv3", level: "info" });
+  const widgets = [];
+  const ui = {
+    notify: (message, level) => notes.push({ message, level }),
+    setStatus() {},
+    setWidget: (_key, lines) => widgets.push(lines),
+  };
+  await commands.get("qdash").handler("config", { ui });
+  const shown = JSON.parse(widgets.at(-1).join("\n"));
+  assert.doesNotMatch(JSON.stringify(shown), new RegExp(SECRET));
+  assert.equal(shown.profiles.defaultProfile, "lab");
+  assert.equal(shown.active.source, "profile:lab");
+  assert.equal(shown.active.baseUrl, baseUrl);
+  await commands.get("qdash").handler("use lab", { ui });
+  assert.deepEqual(notes.at(-1), { message: "QDash profile set to lab, chip 64Qv3", level: "info" });
   assert.ok(requests.length > 0 && authOf(requests).every((value) => value === `Bearer ${SECRET}`));
 });
 
@@ -127,7 +188,10 @@ test("an explicit .toml configPath and profile select that profile; the default 
   const { baseUrl, requests } = await fakeQDash(t, { "GET /chips": CHIPS });
   writeFileSync(paths.toml, "not = [valid toml");
   const configPath = join(paths.home, "other.TOML");
-  writeFileSync(configPath, `[a]\nbase_url = "http://127.0.0.1:1"\n\n[b]\nbase_url = "${baseUrl}"\napi_token = "tok-b"\ntimeout_sec = 7\nread_attempts = 2\n`);
+  writeFileSync(
+    configPath,
+    `[a]\nbase_url = "http://127.0.0.1:1"\n\n[b]\nbase_url = "${baseUrl}"\napi_token = "tok-b"\ntimeout_sec = 7\nread_attempts = 2\n`,
+  );
   const client = await connectClient({ profile: "b", configPath });
   assert.equal(client.config.timeoutSec, 7);
   assert.equal(client.config.readAttempts, 2);
@@ -142,7 +206,10 @@ test("QDASH_BASE_URL still wins without profile or configPath, and an explicit p
   const fileServer = await fakeQDash(t, { "GET /chips": CHIPS });
   process.env.QDASH_BASE_URL = envServer.baseUrl;
   process.env.QDASH_API_TOKEN = "env-token";
-  writeFileSync(paths.toml, `default_profile = "lab"\n[lab]\nbase_url = "${fileServer.baseUrl}"\napi_token = "file-token"\n`);
+  writeFileSync(
+    paths.toml,
+    `default_profile = "lab"\n[lab]\nbase_url = "${fileServer.baseUrl}"\napi_token = "file-token"\n`,
+  );
   const { tools } = await extension(envServer, fileServer);
   await tools.get("qdash_list_chips").execute("t", {});
   assert.deepEqual(authOf(envServer.requests), ["Bearer env-token"]);
@@ -155,7 +222,10 @@ test("QDASH_BASE_URL still wins without profile or configPath, and an explicit p
 
 test("a hosted connection reads only its explicit INI profile, never the environment or config.toml", async (t) => {
   const paths = isolateEnv(t);
-  const { baseUrl, requests } = await fakeQDash(t, { "GET /chips": CHIPS, "POST /calibration-pipelines/validate": VALID });
+  const { baseUrl, requests } = await fakeQDash(t, {
+    "GET /chips": CHIPS,
+    "POST /calibration-pipelines/validate": VALID,
+  });
   process.env.QDASH_BASE_URL = "http://127.0.0.1:1";
   process.env.QDASH_API_TOKEN = "ambient-token";
   writeFileSync(paths.toml, "this is = = not toml");
@@ -176,13 +246,27 @@ test("a hosted connection reads only its explicit INI profile, never the environ
 test("without config.toml the legacy config.ini default profile is used as before", async (t) => {
   const paths = isolateEnv(t);
   const { baseUrl, requests } = await fakeQDash(t, { "GET /chips": CHIPS });
-  writeFileSync(paths.ini, iniProfile("default", { base_url: baseUrl, api_token: "ini-token", timeout_seconds: "9", retry_max_attempts: "4" }) + iniProfile("other", { base_url: "http://127.0.0.1:1" }));
+  writeFileSync(
+    paths.ini,
+    iniProfile("default", {
+      base_url: baseUrl,
+      api_token: "ini-token",
+      timeout_seconds: "9",
+      retry_max_attempts: "4",
+    }) + iniProfile("other", { base_url: "http://127.0.0.1:1" }),
+  );
   const client = await connectClient({});
   assert.equal(client.config.timeoutSec, 9);
   assert.equal(client.config.readAttempts, 4);
   await (await extension({ requests })).tools.get("qdash_list_chips").execute("t", {});
   assert.deepEqual(authOf(requests), ["Bearer ini-token"]);
-  assert.deepEqual(configProfiles(), { path: paths.ini, format: "ini", defaultProfile: "default", exists: true, profiles: ["default", "other"] });
+  assert.deepEqual(configProfiles(), {
+    path: paths.ini,
+    format: "ini",
+    defaultProfile: "default",
+    exists: true,
+    profiles: ["default", "other"],
+  });
   assert.equal(connectionSource({}), "profile:default");
 });
 
@@ -209,28 +293,48 @@ test("a profile only in the ignored config.ini is reported against config.toml",
   const paths = isolateEnv(t);
   writeFileSync(paths.ini, iniProfile("legacy", { base_url: "http://127.0.0.1:1", api_token: "ini-token" }));
   writeFileSync(paths.toml, `[lab]\nbase_url = "http://127.0.0.1:1"\n`);
-  await assert.rejects(connectClient({ profile: "legacy" }), /Config profile not found: legacy in .*config\.toml\. The legacy .*config\.ini is not read while .*config\.toml exists/);
+  await assert.rejects(
+    connectClient({ profile: "legacy" }),
+    /Config profile not found: legacy in .*config\.toml\. The legacy .*config\.ini is not read while .*config\.toml exists/,
+  );
   assert.equal((await connectClient({ profile: "legacy", configPath: paths.ini })).config.apiToken, "ini-token");
 });
 
 test("TOML settings pi-qdash cannot apply fail with the profile and field, never a value", async (t) => {
   const paths = isolateEnv(t);
-  writeFileSync(paths.toml, [
-    `[insecure]\nbase_url = "https://qdash.example/api"\napi_token = "${SECRET}"\nverify_tls = false`,
-    `[proxied]\nbase_url = "https://qdash.example/api"\nproxy = "http://user:${SECRET}@proxy:8080"`,
-    `[relative]\nbase_url = "qdash/api"\napi_token = "${SECRET}"`,
-    `[tokenenv]\nbase_url = "https://qdash.example/api"\napi_token_env = "QDASH_LAB_TOKEN"`,
-    `[typo]\nbase_url = "https://qdash.example/api"\napi_tokn = "${SECRET}"`,
-  ].join("\n\n"));
+  writeFileSync(
+    paths.toml,
+    [
+      `[insecure]\nbase_url = "https://qdash.example/api"\napi_token = "${SECRET}"\nverify_tls = false`,
+      `[proxied]\nbase_url = "https://qdash.example/api"\nproxy = "http://user:${SECRET}@proxy:8080"`,
+      `[relative]\nbase_url = "qdash/api"\napi_token = "${SECRET}"`,
+      `[tokenenv]\nbase_url = "https://qdash.example/api"\napi_token_env = "QDASH_LAB_TOKEN"`,
+      `[typo]\nbase_url = "https://qdash.example/api"\napi_tokn = "${SECRET}"`,
+    ].join("\n\n"),
+  );
   const failure = (pattern) => (error) => {
     assert.match(error.message, pattern);
     assert.doesNotMatch(error.message, new RegExp(SECRET));
     return true;
   };
-  await assert.rejects(connectClient({ profile: "insecure" }), failure(/^Profile 'insecure' in config file .*config\.toml cannot be used by pi-qdash: proxy and verifyTls=false need a custom fetch/));
-  await assert.rejects(connectClient({ profile: "proxied" }), failure(/^Profile 'proxied' .* cannot be used by pi-qdash: proxy and verifyTls=false need a custom fetch/));
-  await assert.rejects(connectClient({ profile: "relative" }), failure(/^Profile 'relative' .* cannot be used by pi-qdash: baseUrl must be a valid URL/));
-  await assert.rejects(connectClient({ profile: "tokenenv" }), failure(/Environment variable QDASH_LAB_TOKEN named by 'api_token_env' in profile 'tokenenv' is not set or empty/));
+  await assert.rejects(
+    connectClient({ profile: "insecure" }),
+    failure(
+      /^Profile 'insecure' in config file .*config\.toml cannot be used by pi-qdash: proxy and verifyTls=false need a custom fetch/,
+    ),
+  );
+  await assert.rejects(
+    connectClient({ profile: "proxied" }),
+    failure(/^Profile 'proxied' .* cannot be used by pi-qdash: proxy and verifyTls=false need a custom fetch/),
+  );
+  await assert.rejects(
+    connectClient({ profile: "relative" }),
+    failure(/^Profile 'relative' .* cannot be used by pi-qdash: baseUrl must be a valid URL/),
+  );
+  await assert.rejects(
+    connectClient({ profile: "tokenenv" }),
+    failure(/Environment variable QDASH_LAB_TOKEN named by 'api_token_env' in profile 'tokenenv' is not set or empty/),
+  );
   await assert.rejects(connectClient({ profile: "typo" }), failure(/Unknown keys in profile 'typo': api_tokn/));
   await assert.rejects(connectClient({}), /Config profile not found: default/);
 });

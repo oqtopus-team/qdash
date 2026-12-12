@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastapi import HTTPException
 
+import qdash.api.services.agent_session.backend_apply as backend_apply_module
+import qdash.api.services.agent_session.dispatch as dispatch_module
 import qdash.api.services.agent_session_gate as gate
-import qdash.api.services.agent_session_service as session_service_module
 from qdash.api.schemas.agent_session import (
     ApplyAgentCandidateRequest,
     CommitAgentCandidateRequest,
@@ -27,11 +28,10 @@ from qdash.api.schemas.agent_session import (
     SubmitAgentActionRequest,
 )
 from qdash.api.schemas.task_file import ListTaskInfoResponse, TaskInfo
-from qdash.api.services.agent_intervention_service import AgentInterventionService
-from qdash.api.services.agent_intervention_slack import AgentInterventionSlackNotifier
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services import agent_plugin_events
+from qdash.api.services.agent_intervention import AgentInterventionService
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.common.utils.datetime import now
-from qdash.config import get_settings
 from qdash.datamodel.agent_session import (
     AgentActionType,
     AgentInterventionDecision,
@@ -49,9 +49,10 @@ from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.plugin_sdk import AgentInterventionEvent, PluginEvent
 
 if TYPE_CHECKING:
-    from qdash.api.services.flow_service import FlowService
+    from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService
 
 PROJECT = "project-1"
@@ -60,15 +61,6 @@ TASK = "CheckQubitSpectroscopy"
 
 class Crash(RuntimeError):
     """Stands for the API process dying at an injected point."""
-
-
-class FakeSlack:
-    def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
-
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
-        self.calls.append({"channel": channel, **kwargs})
-        return {"channel": channel, "ts": f"{len(self.calls)}.000"}
 
 
 class FakeFlowService:
@@ -91,12 +83,19 @@ class FakeFlowService:
 
 
 @pytest.fixture
-def slack() -> FakeSlack:
-    return FakeSlack()
+def emitted(monkeypatch: pytest.MonkeyPatch) -> list[PluginEvent]:
+    """Every ``agent.intervention`` and ``agent.session`` event, in emission order."""
+    events: list[PluginEvent] = []
+
+    def record(event: PluginEvent) -> None:
+        events.append(event)
+
+    monkeypatch.setattr(agent_plugin_events, "emit_event", record)
+    return events
 
 
 @pytest.fixture
-def interventions(init_db, slack: FakeSlack) -> AgentInterventionService:
+def interventions(init_db, emitted: list[PluginEvent]) -> AgentInterventionService:
     ChipDocument(
         project_id=PROJECT,
         chip_id="chip-001",
@@ -115,15 +114,7 @@ def interventions(init_db, slack: FakeSlack) -> AgentInterventionService:
     ProjectDocument(
         project_id=PROJECT, name="Lab A", owner_user_id="u-1", owner_username="tester"
     ).insert()
-    settings = get_settings().model_copy(
-        update={
-            "slack_bot_token": "xoxb-test",
-            "slack_agent_notification": True,
-            "slack_agent_channel_id": "C-agent",
-        }
-    )
-    notifier = AgentInterventionSlackNotifier(settings=settings, client=slack)
-    return AgentInterventionService(notifier=notifier)
+    return AgentInterventionService()
 
 
 @pytest.fixture
@@ -175,10 +166,7 @@ def _session(sessions: AgentSessionService, *, max_actions: int = 10) -> str:
 
 
 def _state(session_id: str) -> AgentSessionDocument:
-    doc = cast(
-        "AgentSessionDocument | None",
-        AgentSessionDocument.find_one({"session_id": session_id}).run(),
-    )
+    doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
     assert doc is not None
     return doc
 
@@ -247,7 +235,7 @@ def _crash_before_records_are_written(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _completed_with_candidate(session_id: str, action_id: str) -> None:
-    AgentActionDocument.get_motor_collection().update_one(
+    AgentActionDocument.get_collection().update_one(
         {"action_id": action_id},
         {
             "$set": {
@@ -372,10 +360,10 @@ async def test_crash_after_the_pause_keeps_every_gate_closed_and_a_retry_recover
     assert _state(session_id).action_count == budget_before
 
 
-def test_the_notification_sweep_writes_and_notifies_a_pause_whose_request_crashed(
+def test_the_sweep_writes_and_announces_a_pause_whose_request_crashed(
     sessions: AgentSessionService,
     interventions: AgentInterventionService,
-    slack: FakeSlack,
+    emitted: list[PluginEvent],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     session_id = _session(sessions)
@@ -384,7 +372,9 @@ def test_the_notification_sweep_writes_and_notifies_a_pause_whose_request_crashe
         with pytest.raises(Crash):
             _pause(interventions, session_id)
 
-    interventions.retry_due_notifications()
+    assert not [e for e in emitted if isinstance(e, AgentInterventionEvent)]
+    interventions.materialize_pending_pauses()
+    interventions.materialize_pending_pauses()
 
     paused = _state(session_id)
     assert paused.pending_intervention is None
@@ -392,8 +382,11 @@ def test_the_notification_sweep_writes_and_notifies_a_pause_whose_request_crashe
         {"intervention_id": paused.active_intervention_id}
     ).run()
     assert record is not None
-    assert record.notification.status.value == "sent"
-    assert len(slack.calls) == 1
+    # Announced once, by the write that inserted the record, however often the sweep runs.
+    announced = [e for e in emitted if isinstance(e, AgentInterventionEvent)]
+    assert [(e.action, e.intervention_id) for e in announced] == [
+        ("opened", record.intervention_id)
+    ]
 
 
 def test_crash_after_the_record_is_written_keeps_the_pause_and_never_duplicates(
@@ -414,7 +407,7 @@ def test_crash_after_the_record_is_written_keeps_the_pause_and_never_duplicates(
         assert _state(session_id).pending_intervention is not None
 
     # Long after the crash, reads still treat the record as the pause (not as unpaused).
-    AgentInterventionDocument.get_motor_collection().update_many(
+    AgentInterventionDocument.get_collection().update_many(
         {}, {"$set": {"created_at": now() - timedelta(hours=1)}}
     )
     record = AgentInterventionDocument.find_one({}).run()
@@ -477,7 +470,7 @@ def test_a_pending_pause_on_a_session_that_then_expired_is_recorded_as_not_resum
         _crash_before_records_are_written(crashing)
         with pytest.raises(Crash):
             _pause(interventions, session_id)
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session_id}, {"$set": {"expires_at": now() - timedelta(seconds=1)}}
     )
 
@@ -547,7 +540,7 @@ async def test_a_pause_that_wins_before_the_dispatch_gate_stops_the_dispatch(
         assert any("being dispatched" in b for b in _blockers(interventions, sid, paused[0]))
         return real_gate(project_id, sid)
 
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", pause_first)
+    monkeypatch.setattr(dispatch_module, "pass_execution_gate", pause_first)
     flow = FakeFlowService()
     with pytest.raises(HTTPException) as refused:
         await sessions.execute_action(
@@ -568,7 +561,7 @@ async def test_a_pause_that_wins_before_the_dispatch_gate_stops_the_dispatch(
     assert _blockers(interventions, session_id, paused[0]) == []
 
     # The resume reactivates the same grant: same budget, policy, and expiry.
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", real_gate)
+    monkeypatch.setattr(dispatch_module, "pass_execution_gate", real_gate)
     _resume(interventions, session_id, paused[0])
     after = _state(session_id)
     assert after.status.value == "active"
@@ -616,7 +609,7 @@ async def test_a_dispatch_that_passed_the_gate_first_blocks_resume_until_it_sett
         _resume(interventions, session_id, paused[0])
     assert "still running" in str(refused.value.detail)
 
-    AgentActionDocument.get_motor_collection().update_one(
+    AgentActionDocument.get_collection().update_one(
         {"action_id": action_id}, {"$set": {"execution_status": "completed"}}
     )
     assert _resume(interventions, session_id, paused[0]).status.value == "resumed"
@@ -635,7 +628,7 @@ async def test_a_slow_dispatch_whose_reservation_was_released_never_runs(
     real_gate = gate.pass_execution_gate
 
     def stall(project_id: str, sid: str) -> bool:
-        AgentActionDocument.get_motor_collection().update_one(
+        AgentActionDocument.get_collection().update_one(
             {"action_id": action_id},
             {"$set": {"dispatch_reserved_at": now() - timedelta(minutes=5)}},
         )
@@ -643,7 +636,7 @@ async def test_a_slow_dispatch_whose_reservation_was_released_never_runs(
         gate.release_abandoned_reservations(project_id, sid)
         return real_gate(project_id, sid)
 
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", stall)
+    monkeypatch.setattr(dispatch_module, "pass_execution_gate", stall)
     flow = FakeFlowService()
     with pytest.raises(HTTPException) as refused:
         await sessions.execute_action(
@@ -667,7 +660,7 @@ def test_a_crashed_dispatch_is_released_only_before_it_passed_the_gate(
     confirmed = _authorize_run(sessions, session_id, "run-2")
     stale = now() - timedelta(minutes=5)
     for action_id, passed in ((unconfirmed, False), (confirmed, True)):
-        AgentActionDocument.get_motor_collection().update_one(
+        AgentActionDocument.get_collection().update_one(
             {"action_id": action_id},
             {
                 "$set": {
@@ -830,7 +823,7 @@ async def test_a_pause_before_the_backend_apply_gate_restores_the_apply_state(
         paused.append(_pause(interventions, sid))
         return real_gate(project_id, sid)
 
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", pause_first)
+    monkeypatch.setattr(backend_apply_module, "pass_execution_gate", pause_first)
     flow = FakeFlowService()
     body = ApplyAgentCandidateRequest(
         idempotency_key="apply-1",
@@ -852,7 +845,7 @@ async def test_a_pause_before_the_backend_apply_gate_restores_the_apply_state(
     assert restored.backend_status == "not_started"
     assert restored.backend_apply_idempotency_key is None
 
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", real_gate)
+    monkeypatch.setattr(backend_apply_module, "pass_execution_gate", real_gate)
     _resume(interventions, session_id, paused[0])
     queued = await sessions.apply_candidate_to_backend(
         project_id=PROJECT,

@@ -5,6 +5,7 @@ import typing
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
 from ..types.list_notifications_response import ListNotificationsResponse
+from ..types.mark_notifications_read_response import MarkNotificationsReadResponse
 from ..types.notification_response import NotificationResponse
 from ..types.unread_notification_count_response import UnreadNotificationCountResponse
 from .raw_client import AsyncRawNotificationClient, RawNotificationClient
@@ -135,7 +136,7 @@ class NotificationClient:
 
     def mark_all_notifications_read(
         self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, int]:
+    ) -> MarkNotificationsReadResponse:
         """
         Mark all matching notifications as read.
 
@@ -146,7 +147,7 @@ class NotificationClient:
 
         Returns
         -------
-        typing.Dict[str, int]
+        MarkNotificationsReadResponse
             Successful Response
 
         Examples
@@ -313,7 +314,7 @@ class AsyncNotificationClient:
 
     async def mark_all_notifications_read(
         self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, int]:
+    ) -> MarkNotificationsReadResponse:
         """
         Mark all matching notifications as read.
 
@@ -324,7 +325,7 @@ class AsyncNotificationClient:
 
         Returns
         -------
-        typing.Dict[str, int]
+        MarkNotificationsReadResponse
             Successful Response
 
         Examples

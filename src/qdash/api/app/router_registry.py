@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI
 if TYPE_CHECKING:
     from fastapi.routing import APIRouter
 
+from qdash.api.app.plugin_routes import mount_plugin_routes
 from qdash.api.lib.auth import get_current_active_user
 from qdash.api.routers import (
     admin,
@@ -32,10 +33,12 @@ from qdash.api.routers import (
     file,
     flow,
     forum,
+    health,
     metric_script,
     metrics,
     note,
     notification,
+    plugins,
     project,
     provenance,
     settings,
@@ -59,11 +62,12 @@ class RouterRegistration:
 
 
 PUBLIC_ROUTERS: tuple[RouterRegistration, ...] = (
+    # Container healthchecks probe it; it is left out of the OpenAPI document.
+    RouterRegistration(health.router, tags=("health",), requires_auth=False),
     RouterRegistration(auth.router, tags=("auth",), requires_auth=False),
     RouterRegistration(admin.router, tags=("admin",), requires_auth=False),
     RouterRegistration(project.router, tags=("projects",), requires_auth=False),
     RouterRegistration(execution.router, tags=("execution",), requires_auth=False),
-    RouterRegistration(file.router, tags=("file",)),
     RouterRegistration(
         agent.public_router,
         prefix="/agent",
@@ -89,6 +93,7 @@ PROTECTED_ROUTERS: tuple[RouterRegistration, ...] = (
     RouterRegistration(tag.router, tags=("tag",)),
     RouterRegistration(device_topology.router, tags=("device-topology",)),
     RouterRegistration(backend.router, tags=("backend",)),
+    RouterRegistration(plugins.router, tags=("plugins",)),
     RouterRegistration(flow.router, tags=("flow",)),
     RouterRegistration(metrics.router, prefix="/metrics", tags=("metrics",)),
     RouterRegistration(note.router, tags=("note",)),
@@ -102,11 +107,12 @@ PROTECTED_ROUTERS: tuple[RouterRegistration, ...] = (
     RouterRegistration(config.router, tags=("config",)),
     RouterRegistration(provenance.router, prefix="/provenance", tags=("provenance",)),
     RouterRegistration(user_avatar.router, tags=("user-avatar",)),
+    RouterRegistration(file.router, tags=("file",)),
 )
 
 
 def register_routers(app: FastAPI) -> None:
-    """Register all API routers on the FastAPI app."""
+    """Register all API routers on the FastAPI app, then the routes of enabled plugins."""
     auth_dependency = [Depends(get_current_active_user)]
 
     for registration in (*PUBLIC_ROUTERS, *PROTECTED_ROUTERS):
@@ -117,3 +123,4 @@ def register_routers(app: FastAPI) -> None:
             tags=list(registration.tags),
             dependencies=dependencies,
         )
+    mount_plugin_routes(app, auth_dependency)

@@ -1,0 +1,108 @@
+# qdash-plugin-sdk
+
+`qdash-plugin-sdk` is QDash's Bring Your Own Control (BYOC) plugin SDK. It defines the contracts
+that external backend, task, scheduler, hook, route, agent-tool, and task-knowledge plugins build
+against without changing QDash core.
+
+The package installs as `qdash.plugin_sdk` and depends only on Pydantic and `typing-extensions`,
+so you can develop and unit test a plugin without the QDash server, Prefect, MongoDB, or Qubex.
+QDash core imports the same base classes, so plugin tasks register directly in the worker's task
+registry.
+
+## Install
+
+```toml
+[project]
+dependencies = ["qdash-plugin-sdk"]
+```
+
+Import everything from `qdash.plugin_sdk`. Do not import `qdash.common`, `qdash.datamodel`,
+`qdash.workflow`, or other server modules. NumPy is optional and imported only when
+`RunParameterModel.get_value()` expands `np.linspace`, `np.logspace`, or `np.arange` sweeps.
+
+## Minimal plugin
+
+Subclass `BaseBackend`, declare a `PluginSpec` in a lightweight module that imports only
+`qdash.plugin_sdk`, and publish it under the `qdash.plugins` entry point group:
+
+```python
+# my_lab/backend.py
+from collections.abc import Mapping
+from typing import Any
+
+from qdash.plugin_sdk import BaseBackend
+
+
+class MyBackend(BaseBackend):
+    name = "my_backend"
+
+    def __init__(self, config: Mapping[str, Any]) -> None:
+        self.options = dict(config.get("backend_options") or {})
+        self._session: object | None = None
+
+    def connect(self) -> None:
+        from my_lab.hardware import open_session
+
+        self._session = self._session or open_session(self.options)
+
+    def disconnect(self) -> None:
+        self._session = None
+
+    @property
+    def is_connected(self) -> bool:
+        return self._session is not None
+
+    def get_instance(self) -> object:
+        self.connect()
+        return self._session
+```
+
+```python
+# my_lab/plugin.py
+from qdash.plugin_sdk import BackendSpec, PluginSpec
+
+PLUGIN = PluginSpec(
+    id="my-lab",
+    name="My Lab",
+    version="0.1.0",
+    sdk_api_version="1.0.0",
+    backends=(
+        BackendSpec(
+            name="my_backend",
+            adapter="my_lab.backend:MyBackend",
+            task_modules=("my_lab.tasks",),
+        ),
+    ),
+)
+```
+
+```toml
+# pyproject.toml
+[project.entry-points."qdash.plugins"]
+my-lab = "my_lab.plugin:PLUGIN"
+```
+
+Once installed in the API and worker environments, QDash discovers the backend and its tasks
+without requiring a `config/app/plugins.yaml` entry.
+
+## Trust and contract stability
+
+`qdash.plugin_sdk` is a dependency and contract boundary, not a security sandbox: plugins run
+in-process in the QDash API and workflow worker with full process permissions. Install only
+plugins you trust.
+
+`PLUGIN_SDK_API_VERSION` follows Semantic Versioning over `qdash.plugin_sdk.__all__`. Releases in
+`1.x` are additive; removals happen only in `2.0.0` after at least one minor release of
+`DeprecationWarning`. Pin `sdk_api_version` as a literal on `PluginSpec`.
+
+## Documentation
+
+Copy `examples/minimal-backend-plugin/` in the QDash repository for a working starter plugin, and
+read the full plugin documentation:
+
+- [Plugins overview and quickstart](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/)
+- [Backends, tasks, `WiringIR`, scheduling, and figures](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/backends-and-tasks/)
+- [Manifests, `plugins.yaml`, catalogs, metrics, topologies, and knowledge](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/manifest-and-resources/)
+- [Hooks, routes, and agent tools](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/extensions/)
+- [Testing and conformance (`qdash.plugin_sdk.testing`)](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/testing/)
+- [Compatibility, `describe_error`, and scientific data semantics](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/compatibility/)

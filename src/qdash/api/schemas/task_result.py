@@ -6,14 +6,12 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from qdash.datamodel.field_types import ElapsedTime
-from qdash.datamodel.task import (
-    ParameterModel,
-    TaskResultInputParameter,
-    TaskResultOutputParameter,
-)
+from qdash.datamodel.task import TaskResultInputParameter, TaskResultOutputParameter
 from qdash.datamodel.task_invocation import TaskInvocation
+from qdash.plugin_sdk import ParameterModel, TaskWarning
 
 _INVOCATION = "Planned step and call this result executed; null for older results."
+_WARNINGS = "Borderline quality warnings the task reported; empty for clean or older results."
 
 
 class TaskResult(BaseModel):
@@ -39,6 +37,7 @@ class TaskResult(BaseModel):
     elapsed_time: ElapsedTime = None
     task_type: str | None = None
     invocation: TaskInvocation | None = Field(default=None, description=_INVOCATION)
+    warnings: list[TaskWarning] = Field(default_factory=list, description=_WARNINGS)
     default_view: bool = True
 
 
@@ -71,6 +70,7 @@ class TaskResultListItem(BaseModel):
     has_stack_trace: bool = False
     source_task_id: str | None = None
     invocation: TaskInvocation | None = Field(default=None, description=_INVOCATION)
+    warnings: list[TaskWarning] = Field(default_factory=list, description=_WARNINGS)
     start_at: datetime | None = None
     end_at: datetime | None = None
     elapsed_time: ElapsedTime = None
@@ -125,3 +125,45 @@ class DownloadFiguresAsZipRequest(BaseModel):
 
     paths: list[str] = []
     filename: str = "figures.zip"
+
+
+class TaskResultFilterParams(BaseModel):
+    """Query filters of the cross-task result list."""
+
+    status: str | None = Field(default=None, description="Task status filter")
+    chip_id: str | None = Field(default=None, description="Chip ID filter")
+    task_name: str | None = Field(default=None, description="Task name filter")
+    qid: str | None = Field(default=None, description="Qubit or coupling ID filter")
+    execution_id: str | None = Field(default=None, description="Execution ID filter")
+    username: str | None = Field(default=None, description="Username filter")
+    start_from: datetime | None = Field(
+        default=None, description="Inclusive start time lower bound"
+    )
+    start_to: datetime | None = Field(default=None, description="Inclusive start time upper bound")
+    message_contains: str | None = Field(
+        default=None, description="Case-insensitive message search"
+    )
+    step_id: str | None = Field(
+        default=None, description="Planned step id filter (invocation.step_id)"
+    )
+    call_id: str | None = Field(
+        default=None, description="Planned call id filter (invocation.call_id)"
+    )
+
+
+class TaskResultPaginationParams(BaseModel):
+    """Page of the cross-task result list."""
+
+    skip: int = Field(default=0, ge=0, description="Number of rows to skip")
+    limit: int = Field(default=50, ge=1, le=100, description="Maximum rows to return")
+
+
+class TimeSeriesTaskResultParams(BaseModel):
+    """Query parameters of the parameter time series."""
+
+    chip_id: str = Field(description="Chip ID")
+    parameter: str = Field(description="Parameter name")
+    start_at: str = Field(description="Start time in ISO format")
+    end_at: str = Field(description="End time in ISO format")
+    tag: str | None = Field(default=None, description="Tag to filter by")
+    qid: str | None = Field(default=None, description="Optional qubit ID to filter by")

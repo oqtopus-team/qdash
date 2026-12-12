@@ -1,7 +1,7 @@
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { read, sessionAuth } from "../src/_http.js";
 import {
@@ -13,7 +13,7 @@ import {
   QDashConfigError,
   QDashConflictError,
   QDashTransportError,
-  customOneQubit,
+  oneQubit,
   qubitTargets,
   type QDashConfigOptions,
   type QDashSessionOptions,
@@ -30,7 +30,10 @@ interface Seen {
 }
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", ...headers },
+  });
 }
 
 /** A fetch answering each request with the next handler of its "METHOD /path" and recording it. */
@@ -40,7 +43,12 @@ function server(routes: Record<string, Handler[]>) {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname.replace(/^\/api/, "");
     const key = `${request.method} ${path}`;
-    seen.push({ method: request.method, path, headers: request.headers, body: await request.clone().text() });
+    seen.push({
+      method: request.method,
+      path,
+      headers: request.headers,
+      body: await request.clone().text(),
+    });
     const handler = routes[key]?.shift();
     if (!handler) throw new Error(`unexpected request ${key}`);
     return handler(request, init?.signal ?? undefined);
@@ -67,7 +75,11 @@ function session(
   return { qdash, sleeps };
 }
 
-const spec = { spec_version: 2, targets: qubitTargets(["0"]), steps: [customOneQubit({ tasks: [{ name: "CheckT1" }] })] };
+const spec = {
+  spec_version: 3,
+  targets: qubitTargets(["0"]),
+  steps: [oneQubit({ tasks: [{ name: "CheckT1" }] })],
+};
 // The handler waits on the caller's signal, which the SDK's timeout timer keeps reachable. On
 // Node 24 and 26, a handler waiting only on request.signal never settled once a GC ran while it
 // was parked: the caller's abort no longer reached request.signal.
@@ -90,9 +102,13 @@ describe("writes are sent once", () => {
     [429, QDashApiError],
   ] as const) {
     it(`a ${status} answer to a dispatch is thrown, not retried`, async () => {
-      const { fetch, seen } = server({ "POST /calibration-pipelines/execute": [() => json({ detail: "busy" }, status)] });
+      const { fetch, seen } = server({
+        "POST /calibration-pipelines/execute": [() => json({ detail: "busy" }, status)],
+      });
       const { qdash, sleeps } = session(fetch);
-      const error = await qdash.pipelines.execute(spec, { chipId: "C" }).catch((caught: unknown) => caught);
+      const error = await qdash.pipelines
+        .execute(spec, { chipId: "C" })
+        .catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(ErrorClass);
       expect(error).toMatchObject({ statusCode: status, payload: { detail: "busy" } });
       // A synthetic Response has no URL, so the message names no path here.
@@ -189,9 +205,14 @@ describe("reads are sent again after a transient failure", () => {
   });
 
   it("stops at readAttempts and throws the last error", async () => {
-    const { fetch, seen } = server({ "GET /flows": [() => json({}, 502), () => json({ detail: "down" }, 502)] });
+    const { fetch, seen } = server({
+      "GET /flows": [() => json({}, 502), () => json({ detail: "down" }, 502)],
+    });
     const { qdash } = session(fetch, { readAttempts: 2 });
-    await expect(qdash.workflows.list()).rejects.toMatchObject({ statusCode: 502, message: "502: down" });
+    await expect(qdash.workflows.list()).rejects.toMatchObject({
+      statusCode: 502,
+      message: "502: down",
+    });
     expect(seen).toHaveLength(2);
   });
 
@@ -206,11 +227,14 @@ describe("reads are sent again after a transient failure", () => {
     const controller = new AbortController();
     const reason = new Error("stop");
     let calls = 0;
-    const promise = read({ attempts: 3, sleep: async () => {}, signal: controller.signal }, async () => {
-      calls += 1;
-      controller.abort(reason);
-      throw new ApiError({ message: "aborted" });
-    });
+    const promise = read(
+      { attempts: 3, sleep: async () => {}, signal: controller.signal },
+      async () => {
+        calls += 1;
+        controller.abort(reason);
+        throw new ApiError({ message: "aborted" });
+      },
+    );
     await expect(promise).rejects.toBe(reason);
     expect(calls).toBe(1);
   });
@@ -218,7 +242,13 @@ describe("reads are sent again after a transient failure", () => {
 
 describe("request headers", () => {
   it("sends the token, project, Cloudflare Access headers and user agent with the custom fetch", async () => {
-    const { fetch, seen } = server({ "GET /flows": [() => json({ flows: [] }), () => json({ flows: [] }), () => json({ flows: [] })] });
+    const { fetch, seen } = server({
+      "GET /flows": [
+        () => json({ flows: [] }),
+        () => json({ flows: [] }),
+        () => json({ flows: [] }),
+      ],
+    });
     const { qdash } = session(fetch, {
       projectId: "p1",
       cfAccessClientId: "cid",
@@ -227,8 +257,8 @@ describe("request headers", () => {
     });
     await qdash.workflows.list();
     // A call's undefined project leaves the session's; a defined one overrides it for that call.
-    await qdash.api.flow.listFlows({ projectId: undefined });
-    await qdash.api.flow.listFlows({ projectId: "p9" });
+    await qdash.api.flow.listFlows({}, { projectId: undefined });
+    await qdash.api.flow.listFlows({}, { projectId: "p9" });
     const [first, second, third] = seen;
     expect(first!.headers.get("Authorization")).toBe("Bearer token");
     expect(first!.headers.get("CF-Access-Client-Id")).toBe("cid");
@@ -249,13 +279,21 @@ describe("request headers", () => {
 });
 
 describe("username and password sign-in", () => {
-  const password = { username: "alice", passwordEnv: "QDASH_PW", apiToken: undefined } as Partial<QDashConfigOptions>;
+  const password = {
+    username: "alice",
+    passwordEnv: "QDASH_PW",
+    apiToken: undefined,
+  } as Partial<QDashConfigOptions>;
   const env = { QDASH_PW: "pw" };
 
   it("signs in once with the form body and reuses the token, also in a project-scoped session", async () => {
     const { fetch, seen } = server({
       "POST /auth/login": [() => json({ access_token: "jwt", token_type: "bearer" })],
-      "GET /flows": [() => json({ flows: [] }), () => json({ flows: [] }), () => json({ flows: [] })],
+      "GET /flows": [
+        () => json({ flows: [] }),
+        () => json({ flows: [] }),
+        () => json({ flows: [] }),
+      ],
     });
     const { qdash } = session(fetch, password, { env });
     await Promise.all([qdash.workflows.list(), qdash.workflows.list()]);
@@ -269,15 +307,29 @@ describe("username and password sign-in", () => {
     expect(new URLSearchParams(seen[0]!.body).get("username")).toBe("alice");
     expect(new URLSearchParams(seen[0]!.body).get("password")).toBe("pw");
     expect(seen[0]!.headers.get("Authorization")).toBeNull();
-    expect(seen.slice(1).every((request) => request.headers.get("Authorization") === "Bearer jwt")).toBe(true);
+    expect(
+      seen.slice(1).every((request) => request.headers.get("Authorization") === "Bearer jwt"),
+    ).toBe(true);
     expect(seen[3]!.headers.get("X-Project-Id")).toBe("p2");
   });
 
   for (const [name, reply, message] of [
-    ["invalid JSON", () => new Response("<html>", { status: 200, headers: { "Content-Type": "text/html" } }), "Login response was not valid JSON"],
-    ["invalid JSON labelled JSON", () => new Response("{oops", { status: 200, headers: { "Content-Type": "application/json" } }), "Login response was not valid JSON"],
+    [
+      "invalid JSON",
+      () => new Response("<html>", { status: 200, headers: { "Content-Type": "text/html" } }),
+      "Login response was not valid JSON",
+    ],
+    [
+      "invalid JSON labelled JSON",
+      () => new Response("{oops", { status: 200, headers: { "Content-Type": "application/json" } }),
+      "Login response was not valid JSON",
+    ],
     ["a JSON array", () => json(["jwt"]), "Login response must be a JSON object"],
-    ["no access_token", () => json({ token_type: "bearer" }), "Login response did not include access_token"],
+    [
+      "no access_token",
+      () => json({ token_type: "bearer" }),
+      "Login response did not include access_token",
+    ],
   ] as const) {
     it(`turns a login response with ${name} into QDashAuthError`, async () => {
       const { fetch, seen } = server({ "POST /auth/login": [reply] });
@@ -291,7 +343,10 @@ describe("username and password sign-in", () => {
 
   it("reports a rejected login and tries again on the next request", async () => {
     const { fetch, seen } = server({
-      "POST /auth/login": [() => json({ detail: "Incorrect username or password" }, 401), () => json({ access_token: "jwt" })],
+      "POST /auth/login": [
+        () => json({ detail: "Incorrect username or password" }, 401),
+        () => json({ access_token: "jwt" }),
+      ],
       "GET /flows": [() => json({ flows: [] })],
     });
     const { qdash } = session(fetch, password, { env });
@@ -306,7 +361,11 @@ describe("username and password sign-in", () => {
   it("signs in again on the next request after a 401, without resending the read that got it", async () => {
     const { fetch, seen } = server({
       "POST /auth/login": [() => json({ access_token: "t1" }), () => json({ access_token: "t2" })],
-      "GET /flows": [() => json({ detail: "expired" }, 401), () => json({ flows: [] }), () => json({ flows: [] })],
+      "GET /flows": [
+        () => json({ detail: "expired" }, 401),
+        () => json({ flows: [] }),
+        () => json({ flows: [] }),
+      ],
     });
     const { qdash, sleeps } = session(fetch, password, { env });
     const error = await qdash.workflows.list().catch((caught: unknown) => caught);
@@ -315,7 +374,13 @@ describe("username and password sign-in", () => {
     expect(seen.map((request) => request.path)).toEqual(["/auth/login", "/flows"]);
     await qdash.workflows.list();
     await qdash.workflows.list();
-    expect(seen.map((request) => request.path)).toEqual(["/auth/login", "/flows", "/auth/login", "/flows", "/flows"]);
+    expect(seen.map((request) => request.path)).toEqual([
+      "/auth/login",
+      "/flows",
+      "/auth/login",
+      "/flows",
+      "/flows",
+    ]);
     expect(seen.slice(3).map(bearer)).toEqual(["Bearer t2", "Bearer t2"]);
     expect(sleeps).toEqual([]);
   });
@@ -323,11 +388,26 @@ describe("username and password sign-in", () => {
   it("sends a write that got a 401 once and throws it; the next call signs in", async () => {
     const { fetch, seen } = server({
       "POST /auth/login": [() => json({ access_token: "t1" }), () => json({ access_token: "t2" })],
-      "POST /calibration-pipelines/execute": [() => json({ detail: "expired" }, 401), () => json({ execution_id: "e", flow_run_id: "r", flow_run_url: "", qdash_ui_url: "", message: "" })],
+      "POST /calibration-pipelines/execute": [
+        () => json({ detail: "expired" }, 401),
+        () =>
+          json({
+            execution_id: "e",
+            flow_run_id: "r",
+            flow_run_url: "",
+            qdash_ui_url: "",
+            message: "",
+          }),
+      ],
     });
     const { qdash } = session(fetch, password, { env });
-    await expect(qdash.pipelines.execute(spec, { chipId: "64Qv3" })).rejects.toBeInstanceOf(QDashAuthError);
-    expect(seen.map((request) => request.path)).toEqual(["/auth/login", "/calibration-pipelines/execute"]);
+    await expect(qdash.pipelines.execute(spec, { chipId: "64Qv3" })).rejects.toBeInstanceOf(
+      QDashAuthError,
+    );
+    expect(seen.map((request) => request.path)).toEqual([
+      "/auth/login",
+      "/calibration-pipelines/execute",
+    ]);
     await qdash.pipelines.execute(spec, { chipId: "64Qv3" });
     expect(seen.map((request) => request.path)).toEqual([
       "/auth/login",
@@ -352,35 +432,46 @@ describe("username and password sign-in", () => {
     expect(bearer(seen.at(-1))).toBe("Bearer t2");
   });
 
-  it.each(["t2", "t1"])("keeps a newer sign-in (%s) when an older request gets a 401", async (newToken) => {
-    let answerStale: (response: Response) => void = () => {};
-    const stale = new Promise<Response>((resolve) => {
-      answerStale = resolve;
-    });
-    const { fetch, seen } = server({
-      "POST /auth/login": [() => json({ access_token: "t1" }), () => json({ access_token: newToken })],
-      "GET /flows": [() => stale, () => json({ detail: "expired" }, 401), () => json({ flows: [] }), () => json({ flows: [] })],
-    });
-    const { qdash } = session(fetch, password, { env });
-    // Both requests share one sign-in and carry t1.
-    const slow = qdash.workflows.list().catch((caught: unknown) => caught);
-    await expect(qdash.workflows.list()).rejects.toBeInstanceOf(QDashAuthError);
-    expect(logins(seen)).toBe(1);
-    // The next request signs in again and gets t2.
-    await qdash.workflows.list();
-    expect(logins(seen)).toBe(2);
-    // The 401 of the request that carried t1 arrives last; t2 stays.
-    answerStale(json({ detail: "expired" }, 401));
-    expect(await slow).toBeInstanceOf(QDashAuthError);
-    await qdash.workflows.list();
-    expect(logins(seen)).toBe(2);
-    expect(seen.filter((request) => request.path === "/flows").map(bearer)).toEqual([
-      "Bearer t1",
-      "Bearer t1",
-      `Bearer ${newToken}`,
-      `Bearer ${newToken}`,
-    ]);
-  });
+  it.each(["t2", "t1"])(
+    "keeps a newer sign-in (%s) when an older request gets a 401",
+    async (newToken) => {
+      let answerStale: (response: Response) => void = () => {};
+      const stale = new Promise<Response>((resolve) => {
+        answerStale = resolve;
+      });
+      const { fetch, seen } = server({
+        "POST /auth/login": [
+          () => json({ access_token: "t1" }),
+          () => json({ access_token: newToken }),
+        ],
+        "GET /flows": [
+          () => stale,
+          () => json({ detail: "expired" }, 401),
+          () => json({ flows: [] }),
+          () => json({ flows: [] }),
+        ],
+      });
+      const { qdash } = session(fetch, password, { env });
+      // Both requests share one sign-in and carry t1.
+      const slow = qdash.workflows.list().catch((caught: unknown) => caught);
+      await expect(qdash.workflows.list()).rejects.toBeInstanceOf(QDashAuthError);
+      expect(logins(seen)).toBe(1);
+      // The next request signs in again and gets t2.
+      await qdash.workflows.list();
+      expect(logins(seen)).toBe(2);
+      // The 401 of the request that carried t1 arrives last; t2 stays.
+      answerStale(json({ detail: "expired" }, 401));
+      expect(await slow).toBeInstanceOf(QDashAuthError);
+      await qdash.workflows.list();
+      expect(logins(seen)).toBe(2);
+      expect(seen.filter((request) => request.path === "/flows").map(bearer)).toEqual([
+        "Bearer t1",
+        "Bearer t1",
+        `Bearer ${newToken}`,
+        `Bearer ${newToken}`,
+      ]);
+    },
+  );
 
   it("keeps a new sign-in with the same token when a request of the old one, paused after taking its token, gets a 401", async () => {
     let release: (value: string) => void = () => {};
@@ -389,7 +480,10 @@ describe("username and password sign-in", () => {
     });
     const { fetch, seen } = server({
       // The server issues the same token string twice.
-      "POST /auth/login": [() => json({ access_token: "same" }), () => json({ access_token: "same" })],
+      "POST /auth/login": [
+        () => json({ access_token: "same" }),
+        () => json({ access_token: "same" }),
+      ],
       "GET /flows": [
         () => json({ detail: "expired" }, 401),
         () => json({ flows: [] }),
@@ -399,7 +493,9 @@ describe("username and password sign-in", () => {
     });
     const { qdash } = session(fetch, password, { env });
     // A generated call takes its token, then waits in an async header supplier before fetch.
-    const paused = qdash.api.flow.listFlows({ headers: { "X-Trace": () => gate } }).catch((caught: unknown) => caught);
+    const paused = qdash.api.flow
+      .listFlows({}, { headers: { "X-Trace": () => gate } })
+      .catch((caught: unknown) => caught);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(logins(seen)).toBe(1);
     expect(seen.filter((request) => request.path === "/flows")).toHaveLength(0);
@@ -429,10 +525,15 @@ describe("username and password sign-in", () => {
       "GET /flows": [() => json({ detail: "bad" }, 401), () => json({ flows: [] })],
     });
     const { qdash } = session(fetch, password, { env });
-    const raw = await qdash.api.flow.listFlows({ headers: { Authorization: "Bearer mine" } }).catch((caught: unknown) => caught);
+    const raw = await qdash.api.flow
+      .listFlows({}, { headers: { Authorization: "Bearer mine" } })
+      .catch((caught: unknown) => caught);
     expect(raw).toMatchObject({ statusCode: 401 });
     await qdash.workflows.list();
-    expect(seen.filter((request) => request.path === "/flows").map(bearer)).toEqual(["Bearer mine", "Bearer t1"]);
+    expect(seen.filter((request) => request.path === "/flows").map(bearer)).toEqual([
+      "Bearer mine",
+      "Bearer t1",
+    ]);
     expect(logins(seen)).toBe(1);
   });
 
@@ -442,13 +543,22 @@ describe("username and password sign-in", () => {
       release = resolve;
     });
     const cycles = 25;
-    const logins401 = Array.from({ length: cycles + 1 }, (_, index) => () => json({ access_token: `t${index + 1}` }));
+    const logins401 = Array.from(
+      { length: cycles + 1 },
+      (_, index) => () => json({ access_token: `t${index + 1}` }),
+    );
     const flows: Handler[] = [];
-    for (let index = 0; index < cycles; index += 1) flows.push(() => json({ detail: "expired" }, 401));
-    flows.push(() => json({ flows: [] }), () => json({ detail: "expired" }, 401));
+    for (let index = 0; index < cycles; index += 1)
+      flows.push(() => json({ detail: "expired" }, 401));
+    flows.push(
+      () => json({ flows: [] }),
+      () => json({ detail: "expired" }, 401),
+    );
     const { fetch, seen } = server({ "POST /auth/login": logins401, "GET /flows": flows });
     const { qdash } = session(fetch, password, { env });
-    const paused = qdash.api.flow.listFlows({ headers: { "X-Trace": () => gate } }).catch((caught: unknown) => caught);
+    const paused = qdash.api.flow
+      .listFlows({}, { headers: { "X-Trace": () => gate } })
+      .catch((caught: unknown) => caught);
     await new Promise((resolve) => setTimeout(resolve, 0));
     // Each 401 drops the current sign-in and the next request signs in again.
     for (let index = 0; index < cycles; index += 1) {
@@ -473,21 +583,26 @@ describe("username and password sign-in", () => {
     const { qdash } = session(fetch, password, { env });
     for (let index = 0; index < 20; index += 1) {
       const failed = await qdash.api.flow
-        .listFlows({ headers: { "X-Trace": () => Promise.reject(new Error("no trace")) } })
+        .listFlows({}, { headers: { "X-Trace": () => Promise.reject(new Error("no trace")) } })
         .catch((caught: unknown) => caught);
       expect((failed as Error).message).toMatch(/no trace/);
       const controller = new AbortController();
       const aborted = qdash.api.flow
-        .listFlows({
-          abortSignal: controller.signal,
-          headers: {
-            "X-Trace": () =>
-              new Promise<string>((_, reject) => {
-                if (controller.signal.aborted) reject(controller.signal.reason);
-                controller.signal.addEventListener("abort", () => reject(controller.signal.reason));
-              }),
+        .listFlows(
+          {},
+          {
+            abortSignal: controller.signal,
+            headers: {
+              "X-Trace": () =>
+                new Promise<string>((_, reject) => {
+                  if (controller.signal.aborted) reject(controller.signal.reason);
+                  controller.signal.addEventListener("abort", () =>
+                    reject(controller.signal.reason),
+                  );
+                }),
+            },
           },
-        })
+        )
         .catch((caught: unknown) => caught);
       controller.abort(new Error("stopped"));
       expect(await aborted).toBeInstanceOf(Error);
@@ -495,7 +610,10 @@ describe("username and password sign-in", () => {
     // None reached the network, the one sign-in stays, and the next request uses it.
     expect(seen.map((request) => request.path)).toEqual(["/auth/login"]);
     await expect(qdash.workflows.list()).resolves.toEqual([]);
-    expect(seen.map((request) => `${request.path} ${bearer(request) ?? ""}`)).toEqual(["/auth/login ", "/flows Bearer t1"]);
+    expect(seen.map((request) => `${request.path} ${bearer(request) ?? ""}`)).toEqual([
+      "/auth/login ",
+      "/flows Bearer t1",
+    ]);
   });
 
   it("looks up no sign-in history: the session's fetch sends the token a request carries", async () => {
@@ -503,16 +621,24 @@ describe("username and password sign-in", () => {
       "POST /auth/login": [() => json({ access_token: "t1" })],
       "GET /flows": [() => json({ detail: "x" }, 401), () => json({ flows: [] })],
     });
-    const auth = sessionAuth(new QDashConfig({ baseUrl: "https://qdash.example/api", ...password }), fetch, env);
+    const auth = sessionAuth(
+      new QDashConfig({ baseUrl: "https://qdash.example/api", ...password }),
+      fetch,
+      env,
+    );
     const marker = await (auth.token as () => Promise<string>)();
     expect(marker).not.toBe("t1");
     expect(marker.endsWith(":t1")).toBe(true);
     // A marker naming a sign-in this session never issued is sent with its own token, and its
     // 401 leaves the current sign-in: nothing is looked up or recorded per sign-in.
     const forged = marker.replace(/\d+:t1$/, "999999:other");
-    const answer = await auth.fetch!("https://qdash.example/api/flows", { headers: { Authorization: `Bearer ${forged}` } });
+    const answer = await auth.fetch!("https://qdash.example/api/flows", {
+      headers: { Authorization: `Bearer ${forged}` },
+    });
     expect(answer.status).toBe(401);
-    await auth.fetch!("https://qdash.example/api/flows", { headers: { Authorization: `Bearer ${marker}` } });
+    await auth.fetch!("https://qdash.example/api/flows", {
+      headers: { Authorization: `Bearer ${marker}` },
+    });
     expect(seen.map((request) => `${request.path} ${bearer(request) ?? ""}`)).toEqual([
       "/auth/login ",
       "/flows Bearer other",
@@ -522,7 +648,9 @@ describe("username and password sign-in", () => {
     // A malformed marker is refused before anything is sent.
     const prefix = marker.slice(0, marker.lastIndexOf("1:t1"));
     await expect(
-      auth.fetch!("https://qdash.example/api/flows", { headers: { Authorization: `Bearer ${prefix}nonsense` } }),
+      auth.fetch!("https://qdash.example/api/flows", {
+        headers: { Authorization: `Bearer ${prefix}nonsense` },
+      }),
     ).rejects.toBeInstanceOf(QDashAuthError);
     expect(seen).toHaveLength(3);
   });
@@ -530,7 +658,11 @@ describe("username and password sign-in", () => {
   it("shares the dropped sign-in with project-scoped sessions: one new sign-in for both", async () => {
     const { fetch, seen } = server({
       "POST /auth/login": [() => json({ access_token: "t1" }), () => json({ access_token: "t2" })],
-      "GET /flows": [() => json({ detail: "expired" }, 401), () => json({ flows: [] }), () => json({ flows: [] })],
+      "GET /flows": [
+        () => json({ detail: "expired" }, 401),
+        () => json({ flows: [] }),
+        () => json({ flows: [] }),
+      ],
     });
     const { qdash } = session(fetch, password, { env });
     const scoped = qdash.withProject("p2");
@@ -542,12 +674,18 @@ describe("username and password sign-in", () => {
 
   it("does not sign in or resend after a 401 with a configured API token", async () => {
     const { fetch, seen } = server({
-      "GET /flows": [() => json({ detail: "revoked" }, 401), () => json({ detail: "revoked" }, 401)],
+      "GET /flows": [
+        () => json({ detail: "revoked" }, 401),
+        () => json({ detail: "revoked" }, 401),
+      ],
     });
     const { qdash } = session(fetch);
     await expect(qdash.workflows.list()).rejects.toBeInstanceOf(QDashAuthError);
     await expect(qdash.workflows.list()).rejects.toBeInstanceOf(QDashAuthError);
-    expect(seen.map((request) => `${request.path} ${bearer(request)}`)).toEqual(["/flows Bearer token", "/flows Bearer token"]);
+    expect(seen.map((request) => `${request.path} ${bearer(request)}`)).toEqual([
+      "/flows Bearer token",
+      "/flows Bearer token",
+    ]);
   });
 
   it("needs the password variable before anything is sent", async () => {
@@ -560,35 +698,53 @@ describe("username and password sign-in", () => {
 
 describe("wire serialization", () => {
   it("sends snake_case bodies as written: nested unions, nulls kept, undefined fields omitted", async () => {
-    const { fetch, seen } = server({ "POST /calibration-pipelines/validate": [() => json({ valid: true, backend_name: "fake" })] });
+    const { fetch, seen } = server({
+      "POST /calibration-pipelines/validate": [
+        () => json({ valid: true, backend_name: "qubex_emulator" }),
+      ],
+    });
     const { qdash } = session(fetch);
-    const step = customOneQubit({
-      step_name: "s",
+    const step = oneQubit({
+      step_id: "s",
       execution_mode: "manual",
       rounds: [["0"], ["1"]],
       tasks: [
         { name: "CheckT1", call_id: null, update_calibration_parameters: null, run: undefined },
-        { name: "CheckRamsey", call_id: "fine", on_failure: "continue", input: { qubit_frequency: 5.1 } },
+        {
+          name: "CheckRamsey",
+          call_id: "fine",
+          on_failure: "continue",
+          input: { qubit_frequency: 5.1 },
+        },
       ],
     });
     await qdash.pipelines.validate(
-      { spec_version: 2, targets: { mux_ids: [1], exclude_qids: ["5"] }, steps: [step, { type: "FilterByStatus" }] },
+      {
+        spec_version: 3,
+        targets: { mux_ids: [1], exclude_qids: ["5"] },
+        steps: [step, { type: "FilterByStatus" }],
+      },
       { chipId: "C", backendName: undefined },
     );
     expect(JSON.parse(seen[0]!.body)).toEqual({
       chip_id: "C",
       spec: {
-        spec_version: 2,
+        spec_version: 3,
         targets: { mux_ids: [1], exclude_qids: ["5"] },
         steps: [
           {
-            type: "CustomOneQubit",
-            step_name: "s",
+            type: "OneQubit",
+            step_id: "s",
             execution_mode: "manual",
             rounds: [["0"], ["1"]],
             tasks: [
               { name: "CheckT1", call_id: null, update_calibration_parameters: null },
-              { name: "CheckRamsey", call_id: "fine", on_failure: "continue", input: { qubit_frequency: 5.1 } },
+              {
+                name: "CheckRamsey",
+                call_id: "fine",
+                on_failure: "continue",
+                input: { qubit_frequency: 5.1 },
+              },
             ],
           },
           { type: "FilterByStatus" },

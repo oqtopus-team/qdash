@@ -10,17 +10,17 @@ import { stream as responses } from "@earendil-works/pi-ai/api/openai-responses"
 import { normalizeContext, toToolDeclaration } from "@earendil-works/pi-ai/utils/transcript";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 
-import { UI_COMPONENT_TYPES } from "../../ui/src/lib/agentUiSpec.ts";
-import { toNdjsonEvents } from "../src/events.ts";
-import { buildModelsConfig } from "../src/models-config.ts";
-import { UI_INPUT_GROUPS } from "../src/ui-tool-input.ts";
+import { UI_COMPONENT_TYPES } from "@oqtopus-team/agent-ui-spec";
+import { toNdjsonEvents } from "../src/presentation/events.ts";
+import { buildModelsConfig } from "../src/config/models-config.ts";
+import { UI_INPUT_GROUPS } from "../src/tools/ui-tool-input.ts";
 import {
   UI_SPEC_LIMITS,
   prepareUiArguments,
   uiBlockFromDetails,
   uiTool,
   validateUiSpec,
-} from "../src/ui-tool.ts";
+} from "../src/tools/ui-tool.ts";
 
 const metric = (props = {}) => ({
   type: "Metric",
@@ -111,10 +111,16 @@ test("strictly sampled arguments, with null for omitted fields, give the same bl
     ...validArgs,
     stacks: [{ id: "s", direction: "horizontal", gap: null, children: ["t1", "tbl"] }],
     metrics: [{ id: "t1", label: "T1", value: 42.1, unit: "us", detail: "Q03", tone: null }],
-    tables: [{ ...validArgs.tables[0], caption: null, columns: [
-      { key: "qid", label: "Qubit", align: null },
-      { key: "t1", label: "T1 (us)", align: "right" },
-    ] }],
+    tables: [
+      {
+        ...validArgs.tables[0],
+        caption: null,
+        columns: [
+          { key: "qid", label: "Qubit", align: null },
+          { key: "t1", label: "T1 (us)", align: "right" },
+        ],
+      },
+    ],
   };
   assert.deepEqual((await callAsHarness(strict)).details, (await callAsHarness(validArgs)).details);
 });
@@ -123,9 +129,21 @@ test("arbitrary element ids, empty and null cells, and every component round-tri
   const spec = {
     root: "Root-1",
     elements: {
-      "Root-1": { type: "Card", props: { title: "Q03", description: "Latest" }, children: ["row_A", "note", "go"] },
-      row_A: { type: "Stack", props: { direction: "horizontal", gap: "sm" }, children: ["m-1", "tbl_9", "c"] },
-      "m-1": { type: "Metric", props: { label: "Fidelity", value: "0.99", tone: "success" }, children: [] },
+      "Root-1": {
+        type: "Card",
+        props: { title: "Q03", description: "Latest" },
+        children: ["row_A", "note", "go"],
+      },
+      row_A: {
+        type: "Stack",
+        props: { direction: "horizontal", gap: "sm" },
+        children: ["m-1", "tbl_9", "c"],
+      },
+      "m-1": {
+        type: "Metric",
+        props: { label: "Fidelity", value: "0.99", tone: "success" },
+        children: [],
+      },
       tbl_9: {
         type: "Table",
         props: {
@@ -140,10 +158,17 @@ test("arbitrary element ids, empty and null cells, and every component round-tri
       },
       c: {
         type: "Chart",
-        props: { data: [{ type: "scatter", x: [1, 2], y: [3, 4], marker: { color: "red" } }], layout: { title: { text: "T" } } },
+        props: {
+          data: [{ type: "scatter", x: [1, 2], y: [3, 4], marker: { color: "red" } }],
+          layout: { title: { text: "T" } },
+        },
         children: [],
       },
-      note: { type: "Alert", props: { tone: "warning", title: "Drift", message: "T1 dropped" }, children: [] },
+      note: {
+        type: "Alert",
+        props: { tone: "warning", title: "Drift", message: "T1 dropped" },
+        children: [],
+      },
       go: { type: "Link", props: { label: "Q03", href: "/chip/64Qv1/qubit/3" }, children: [] },
     },
   };
@@ -179,14 +204,32 @@ test("prepareArguments repairs common forms without modifying the call", async (
   const { details } = await callAsHarness({
     root: "s",
     stacks: [{ id: "s", children: ["tbl", "c"] }],
-    tables: [{ id: "tbl", columns: [{ key: "a", label: "A" }, { key: "b", label: "B" }], rows: [{ b: 2, a: 1 }] }],
+    tables: [
+      {
+        id: "tbl",
+        columns: [
+          { key: "a", label: "A" },
+          { key: "b", label: "B" },
+        ],
+        rows: [{ b: 2, a: 1 }],
+      },
+    ],
     charts: [{ id: "c", data: [{ type: "bar", y: [1] }], layout: { title: "L" } }],
   });
   assert.deepEqual(details.ui.spec.elements.tbl.props.rows, [{ a: 1, b: 2 }]);
-  assert.deepEqual(details.ui.spec.elements.c.props, { data: [{ type: "bar", y: [1] }], layout: { title: "L" } });
+  assert.deepEqual(details.ui.spec.elements.c.props, {
+    data: [{ type: "bar", y: [1] }],
+    layout: { title: "L" },
+  });
 
-  await assert.rejects(callAsHarness({ root: "x", spec: 3 }), /render_ui spec is invalid:\n- spec must be an object/);
-  await assert.rejects(callAsHarness({ ...validArgs, metrics: 3 }), /Validation failed for tool "render_ui"/);
+  await assert.rejects(
+    callAsHarness({ root: "x", spec: 3 }),
+    /render_ui spec is invalid:\n- spec must be an object/,
+  );
+  await assert.rejects(
+    callAsHarness({ ...validArgs, metrics: 3 }),
+    /Validation failed for tool "render_ui"/,
+  );
 });
 
 test("a malformed JSON string element list is rejected with its location", () => {
@@ -194,7 +237,10 @@ test("a malformed JSON string element list is rejected with its location", () =>
     () => prepareUiArguments({ root: "m", metrics: '[{"id":"m","label":"T1","value":1}}]' }),
     /render_ui metrics was sent as a string that is not valid JSON .*"\}" at character \d+ where "\]" was expected.*Send `metrics` as a JSON array/,
   );
-  assert.throws(() => prepareUiArguments({ root: "m", texts: "{}" }), /texts string must hold a JSON array/);
+  assert.throws(
+    () => prepareUiArguments({ root: "m", texts: "{}" }),
+    /texts string must hold a JSON array/,
+  );
 });
 
 test("element ids, table cells and chart JSON are checked when mapping", async () => {
@@ -203,13 +249,22 @@ test("element ids, table cells and chart JSON are checked when mapping", async (
     /texts\[0\]: element id "t1" is used by another element/,
   );
   await assert.rejects(
-    callAsHarness({ ...validArgs, tables: [{ ...validArgs.tables[0], rows: [["Q03", 1, "extra"]] }] }),
+    callAsHarness({
+      ...validArgs,
+      tables: [{ ...validArgs.tables[0], rows: [["Q03", 1, "extra"]] }],
+    }),
     /tables\[0\]\.rows\[0\] has 3 cells but the table has 2 columns/,
   );
-  const chart = (data, layout) => ({ root: "c", charts: [{ id: "c", data, ...(layout === undefined ? {} : { layout }) }] });
+  const chart = (data, layout) => ({
+    root: "c",
+    charts: [{ id: "c", data, ...(layout === undefined ? {} : { layout }) }],
+  });
   await assert.rejects(callAsHarness(chart("[{")), /charts\[0\]\.data is not valid JSON/);
   await assert.rejects(callAsHarness(chart("{}")), /charts\[0\]\.data must hold a JSON array/);
-  await assert.rejects(callAsHarness(chart("[{}]", "[]")), /charts\[0\]\.layout must hold a JSON object/);
+  await assert.rejects(
+    callAsHarness(chart("[{}]", "[]")),
+    /charts\[0\]\.layout must hold a JSON object/,
+  );
   await assert.rejects(
     callAsHarness(chart('[{"y":[1]}]', '{"title":{"$computed":"f"}}')),
     /expressions are not supported/,
@@ -223,12 +278,20 @@ test("element ids, table cells and chart JSON are checked when mapping", async (
 
 test("a valid JSON string spec is still checked against the catalog and limits", async () => {
   const unknown = JSON.stringify({ root: "x", elements: { x: { type: "Html", props: {} } } });
-  await assert.rejects(callAsHarness({ spec: unknown }), /render_ui spec is invalid:\n- elements\.x\.type must be one of/);
+  await assert.rejects(
+    callAsHarness({ spec: unknown }),
+    /render_ui spec is invalid:\n- elements\.x\.type must be one of/,
+  );
   const extraProp = JSON.stringify({ root: "m", elements: { m: metric({ onClick: "alert(1)" }) } });
-  await assert.rejects(callAsHarness({ spec: extraProp }), /render_ui spec is invalid:[\s\S]*Unrecognized key/);
+  await assert.rejects(
+    callAsHarness({ spec: extraProp }),
+    /render_ui spec is invalid:[\s\S]*Unrecognized key/,
+  );
   const badLink = JSON.stringify({
     root: "l",
-    elements: { l: { type: "Link", props: { label: "x", href: "https://evil.example" }, children: [] } },
+    elements: {
+      l: { type: "Link", props: { label: "x", href: "https://evil.example" }, children: [] },
+    },
   });
   await assert.rejects(callAsHarness({ spec: badLink }), /render_ui spec is invalid/);
   // The declared form is held to the same catalog.
@@ -237,7 +300,10 @@ test("a valid JSON string spec is still checked against the catalog and limits",
     /render_ui spec is invalid/,
   );
   await assert.rejects(
-    callAsHarness({ root: "m", metrics: [{ id: "m", label: "T1", value: 1, onClick: "alert(1)" }] }),
+    callAsHarness({
+      root: "m",
+      metrics: [{ id: "m", label: "T1", value: 1, onClick: "alert(1)" }],
+    }),
     /Validation failed for tool "render_ui"|Unrecognized key/,
   );
 });
@@ -254,14 +320,36 @@ test("every catalog component has an argument list, with the catalog's enums", (
     assert.equal(properties[group].type, "array", group);
     assert.ok(uiTool.parameters.required.includes(group), group);
   }
-  assert.deepEqual(properties.metrics.items.properties.tone.enum, ["neutral", "info", "success", "warning", "error"]);
-  assert.deepEqual(properties.alerts.items.properties.tone.enum, ["info", "success", "warning", "error"]);
+  assert.deepEqual(properties.metrics.items.properties.tone.enum, [
+    "neutral",
+    "info",
+    "success",
+    "warning",
+    "error",
+  ]);
+  assert.deepEqual(properties.alerts.items.properties.tone.enum, [
+    "info",
+    "success",
+    "warning",
+    "error",
+  ]);
 });
 
 /** Keywords Anthropic's strict tool mode rejects (pi-ai 1.7.0 anthropic-messages.js). */
 const ANTHROPIC_STRICT_UNSUPPORTED = [
-  "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "maxItems",
-  "uniqueItems", "minContains", "maxContains", "minProperties", "maxProperties", "minItems", "format",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
+  "maxItems",
+  "uniqueItems",
+  "minContains",
+  "maxContains",
+  "minProperties",
+  "maxProperties",
+  "minItems",
+  "format",
 ];
 
 test("render_ui prefers constrained sampling with a schema strict mode can express", () => {
@@ -271,7 +359,8 @@ test("render_ui prefers constrained sampling with a schema strict mode can expre
   const walk = (node, path) => {
     if (!node || typeof node !== "object") return;
     if (!Array.isArray(node)) {
-      for (const key of ANTHROPIC_STRICT_UNSUPPORTED) assert.equal(node[key], undefined, `${path}.${key}`);
+      for (const key of ANTHROPIC_STRICT_UNSUPPORTED)
+        assert.equal(node[key], undefined, `${path}.${key}`);
       if (Array.isArray(node.anyOf)) unions++;
     }
     for (const [key, value] of Object.entries(node)) walk(value, `${path}.${key}`);
@@ -340,28 +429,49 @@ test("providers with strict tools receive render_ui with strict: true and its st
   const [entry] = provider.models;
   const optedIn = await requestBody(
     completions,
-    testModel({ ...entry, provider: "openai-compatible-chat", api: provider.api, baseUrl: provider.baseUrl, compat: { ...provider.compat, ...entry.compat } }),
+    testModel({
+      ...entry,
+      provider: "openai-compatible-chat",
+      api: provider.api,
+      baseUrl: provider.baseUrl,
+      compat: { ...provider.compat, ...entry.compat },
+    }),
   );
   assert.equal(optedIn.tools[0].function.strict, true);
   assert.deepEqual(optedIn.tools[0].function.parameters, expected);
 
   const openai = await requestBody(
     responses,
-    testModel({ provider: "openai", api: "openai-responses", baseUrl: "http://127.0.0.1:9/v1", compat: { supportsStrictMode: true } }),
+    testModel({
+      provider: "openai",
+      api: "openai-responses",
+      baseUrl: "http://127.0.0.1:9/v1",
+      compat: { supportsStrictMode: true },
+    }),
   );
   assert.equal(openai.tools[0].strict, true);
   assert.deepEqual(openai.tools[0].parameters, expected);
 
   const claude = await requestBody(
     anthropic,
-    testModel({ provider: "anthropic", api: "anthropic-messages", baseUrl: "http://127.0.0.1:9", compat: { supportsStrictTools: true } }),
+    testModel({
+      provider: "anthropic",
+      api: "anthropic-messages",
+      baseUrl: "http://127.0.0.1:9",
+      compat: { supportsStrictTools: true },
+    }),
   );
   assert.equal(claude.tools[0].strict, true);
   assert.deepEqual(claude.tools[0].input_schema, expected);
 
   const bedrockBody = await requestBody(
     bedrock,
-    testModel({ provider: "amazon-bedrock", api: "bedrock-converse-stream", baseUrl: "http://127.0.0.1:9", compat: { supportsStrictMode: true } }),
+    testModel({
+      provider: "amazon-bedrock",
+      api: "bedrock-converse-stream",
+      baseUrl: "http://127.0.0.1:9",
+      compat: { supportsStrictMode: true },
+    }),
   );
   assert.equal(bedrockBody.toolConfig.tools[0].toolSpec.strict, true);
   assert.deepEqual(bedrockBody.toolConfig.tools[0].toolSpec.inputSchema.json, expected);
@@ -373,24 +483,43 @@ test("endpoints without strict tools still get render_ui, unenforced, instead of
     provider: "openai-compatible-chat",
     api: "openai-completions",
     baseUrl: "http://127.0.0.1:9/v1",
-    compat: { supportsDeveloperRole: false, supportsReasoningEffort: false, supportsStore: false, maxTokensField: "max_tokens" },
+    compat: {
+      supportsDeveloperRole: false,
+      supportsReasoningEffort: false,
+      supportsStore: false,
+      maxTokensField: "max_tokens",
+    },
   });
   const body = await requestBody(completions, model);
   const [tool] = body.tools;
   assert.equal(tool.function.name, "render_ui");
-  assert.equal("strict" in tool.function, false, "no strict field for endpoints that may reject it");
+  assert.equal(
+    "strict" in tool.function,
+    false,
+    "no strict field for endpoints that may reject it",
+  );
   assert.deepEqual(tool.function.parameters, toToolDeclaration(uiTool).parameters);
 
   // Why "prefer": "require" would fail every request to such an endpoint before it is sent.
-  const required = { ...toToolDeclaration(uiTool), constrainedSampling: { type: "json_schema", strict: "require" } };
+  const required = {
+    ...toToolDeclaration(uiTool),
+    constrainedSampling: { type: "json_schema", strict: "require" },
+  };
   let error = "";
   const events = completions(
     model,
-    normalizeContext({ systemPrompt: "test", messages: [{ role: "user", content: "x", timestamp: 0 }], tools: [required] }),
+    normalizeContext({
+      systemPrompt: "test",
+      messages: [{ role: "user", content: "x", timestamp: 0 }],
+      tools: [required],
+    }),
     { apiKey: "test-key", maxRetries: 0, fetch: async () => assert.fail("no request is sent") },
   );
   for await (const event of events) if (event.type === "error") error = event.error.errorMessage;
-  assert.match(error, /requires JSON-schema constrained sampling, but strict tools are unsupported/);
+  assert.match(
+    error,
+    /requires JSON-schema constrained sampling, but strict tools are unsupported/,
+  );
 });
 
 test("a malformed JSON string spec is rejected with its location, not repaired", () => {
@@ -416,7 +545,10 @@ test("a malformed JSON string spec is rejected with its location, not repaired",
 
 test("other malformed or non-object JSON string specs are rejected with a reason", () => {
   const reject = (spec, pattern) => assert.throws(() => prepareUiArguments({ spec }), pattern);
-  reject('{"root":"s","elements":{"s":{"type":"Text","props":{"text":"hi"}}', /2 bracket\(s\) are not closed/);
+  reject(
+    '{"root":"s","elements":{"s":{"type":"Text","props":{"text":"hi"}}',
+    /2 bracket\(s\) are not closed/,
+  );
   reject('{"root":"s","elements":{"s":[}}}', /"\}" at character \d+ where "\]" was expected/);
   reject('{"root":"s', /a string is not terminated/);
   reject("", /not valid JSON/);
@@ -435,7 +567,10 @@ test("unknown components and unknown or extra props are rejected", () => {
     /Unrecognized key/,
   );
   assert.match(
-    errorsOf({ root: "a", elements: { a: { type: "Alert", props: { tone: "loud", message: "x" } } } }),
+    errorsOf({
+      root: "a",
+      elements: { a: { type: "Alert", props: { tone: "loud", message: "x" } } },
+    }),
     /tone/,
   );
 });
@@ -490,7 +625,10 @@ test("cycles, shared children, orphans and missing children are rejected", () =>
     errorsOf({ root: "a", elements: { a: { type: "Stack", props: {}, children: ["nope"] } } }),
     /nope/,
   );
-  assert.match(errorsOf({ root: "a", elements: { a: metric(), b: metric() } }), /orphan|not reachable|b/i);
+  assert.match(
+    errorsOf({ root: "a", elements: { a: metric(), b: metric() } }),
+    /orphan|not reachable|b/i,
+  );
   assert.match(errorsOf({ root: "zzz", elements: { a: metric() } }), /zzz/);
   assert.match(
     errorsOf({ root: "m", elements: { m: { ...metric(), children: ["n"] }, n: metric() } }),
@@ -501,7 +639,11 @@ test("cycles, shared children, orphans and missing children are rejected", () =>
 test("size, element count and depth are bounded", () => {
   const deep = { root: "d0", elements: {} };
   for (let i = 0; i <= UI_SPEC_LIMITS.maxDepth; i++) {
-    deep.elements[`d${i}`] = { type: "Stack", props: {}, children: i < UI_SPEC_LIMITS.maxDepth ? [`d${i + 1}`] : [] };
+    deep.elements[`d${i}`] = {
+      type: "Stack",
+      props: {},
+      children: i < UI_SPEC_LIMITS.maxDepth ? [`d${i + 1}`] : [],
+    };
   }
   assert.match(errorsOf(deep), /deeper than 8 levels/);
 
@@ -521,7 +663,10 @@ test("size, element count and depth are bounded", () => {
 });
 
 test("links must be internal QDash pages", () => {
-  const link = (href) => ({ root: "l", elements: { l: { type: "Link", props: { label: "Open", href } } } });
+  const link = (href) => ({
+    root: "l",
+    elements: { l: { type: "Link", props: { label: "Open", href } } },
+  });
   assert.equal(validateUiSpec(link("/chip/64Qv3/qubit/32")).ok, true);
   assert.equal(validateUiSpec(link("/executions/abc?tab=tasks#t1")).ok, true);
   for (const href of [
@@ -568,7 +713,10 @@ test("a ui block in tool details is streamed before tool_end, also from a durabl
 
 test("tool details with an unknown version or invalid spec stream no ui line", () => {
   assert.equal(uiBlockFromDetails({ ui: { version: 2, spec: valid, fallback: "x" } }), undefined);
-  assert.equal(uiBlockFromDetails({ ui: { version: 1, spec: { root: "x" }, fallback: "x" } }), undefined);
+  assert.equal(
+    uiBlockFromDetails({ ui: { version: 1, spec: { root: "x" }, fallback: "x" } }),
+    undefined,
+  );
   assert.equal(uiBlockFromDetails({ ui: { version: 1, spec: valid } }), undefined);
   assert.equal(uiBlockFromDetails(null), undefined);
   const events = toNdjsonEvents({
@@ -579,22 +727,26 @@ test("tool details with an unknown version or invalid spec stream no ui line", (
   assert.deepEqual(events, [{ type: "tool_end", name: "render_ui", isError: false }]);
 });
 
-// ui/src/lib/agentUiSpec.ts lives outside every root workspace package, so its
-// bare imports resolve by walking up from ui/src/lib: to ui/node_modules in the UI
-// build, and to the root workspace's node_modules in the runtime (CI and the
-// image install no UI dependencies). The root manifest must declare each of them,
-// with the UI's range, so both ends validate with the same libraries.
-test("the shared render_ui catalog's dependencies are declared by the root workspace", () => {
-  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-  const source = read("../../ui/src/lib/agentUiSpec.ts");
+// The runtime and the chat UI both import @oqtopus-team/agent-ui-spec through the root
+// workspace. Its library ranges must match the UI's so the lockfile resolves one copy of
+// each and both ends validate specs with the same versions.
+test("the shared render_ui catalog declares its libraries with the UI's ranges", () => {
+  const source = new URL(import.meta.resolve("@oqtopus-team/agent-ui-spec"));
   const imports = new Set(
-    [...source.matchAll(/^import\s[^;]*?\sfrom\s+"([^"./][^"]*)"/gms)].map(([, name]) => name),
+    [...readFileSync(source, "utf8").matchAll(/^import\s[^;]*?\sfrom\s+"([^"]+)"/gms)].map(
+      ([, name]) => name,
+    ),
   );
   assert.deepEqual([...imports].sort(), ["@json-render/core", "zod"]);
-  const root = JSON.parse(read("../../package.json")).dependencies ?? {};
-  const ui = JSON.parse(read("../../ui/package.json")).dependencies ?? {};
+  const read = (url) => JSON.parse(readFileSync(url, "utf8")).dependencies ?? {};
+  const spec = read(new URL("../package.json", source));
+  const ui = read(new URL("../../ui/package.json", import.meta.url));
+  assert.deepEqual(Object.keys(spec).sort(), [...imports].sort());
   for (const name of imports) {
-    assert.ok(root[name], `${name} is missing from the root package.json dependencies`);
-    assert.equal(root[name], ui[name], `${name} range differs between root and ui package.json`);
+    assert.equal(
+      spec[name],
+      ui[name],
+      `${name} range differs between agent-ui-spec and ui package.json`,
+    );
   }
 });

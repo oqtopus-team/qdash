@@ -1,8 +1,8 @@
 """End to end: a plan stops for a person, an expert answers in QDash, the runner resumes.
 
 The Python client talks to the real API (in-memory MongoDB). Measurements are simulated by a
-step runner that submits real actions and writes their executions and task results; Slack is a
-fake client. Nothing reaches hardware or Slack.
+step runner that submits real actions and writes their executions and task results; a plugin
+hook records the agent events external channels would receive. Nothing reaches hardware.
 """
 
 from __future__ import annotations
@@ -13,9 +13,8 @@ from typing import Any
 import pytest
 
 from qdash.api.dependencies import get_agent_intervention_service, get_agent_session_service
-from qdash.api.services.agent_intervention_service import AgentInterventionService
-from qdash.api.services.agent_intervention_slack import AgentInterventionSlackNotifier
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_intervention import AgentInterventionService
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.client import QDashClient, QDashConfig
 from qdash.client.services.agent_runner import (
     PLAN_COMPLETE,
@@ -27,8 +26,8 @@ from qdash.client.services.agent_runner import (
     AgentStepOutcome,
     resume_state_from_intervention,
 )
+from qdash.common.plugins import clear_event_bus, get_event_bus
 from qdash.common.utils.datetime import now
-from qdash.config import get_settings
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.agent_session import AgentActionDocument, AgentSessionDocument
@@ -38,25 +37,16 @@ from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.dbmodel.user import UserDocument
+from qdash.plugin_sdk import AgentInterventionEvent, PluginEvent
 
 OUTPUTS = {"CheckRabi": ("control_amplitude", 0.05), "CheckChevron": ("qubit_frequency", 7.5)}
 
 
-class FakeSlack:
-    """Records intervention messages in ``calls`` and session start/end in ``session_calls``."""
+class AgentEvents(list[PluginEvent]):
+    """The ``agent.intervention`` and ``agent.session`` events plugin hooks received."""
 
-    def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
-        self.session_calls: list[dict[str, Any]] = []
-
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
-        kwargs["channel"] = channel
-        lifecycle = str(kwargs.get("text", "")).startswith("Agent session ")
-        if lifecycle:
-            self.session_calls.append(kwargs)
-            return {"channel": kwargs["channel"], "ts": f"{len(self.session_calls)}.500"}
-        self.calls.append(kwargs)
-        return {"channel": kwargs["channel"], "ts": f"{len(self.calls)}.000"}
+    def interventions(self) -> list[AgentInterventionEvent]:
+        return [event for event in self if isinstance(event, AgentInterventionEvent)]
 
 
 class SimulatedStepRunner:
@@ -171,17 +161,11 @@ class ScriptedPlanner:
 def lab(test_client):
     from qdash.api.main import app
 
-    slack = FakeSlack()
-    settings = get_settings().model_copy(
-        update={
-            "slack_bot_token": "xoxb-test",
-            "slack_agent_notification": True,
-            "slack_agent_channel_id": "C-agent",
-        }
+    events = AgentEvents()
+    get_event_bus().register_hook(
+        "agent-events", events.append, events=("agent.intervention", "agent.session")
     )
-    interventions = AgentInterventionService(
-        notifier=AgentInterventionSlackNotifier(settings=settings, client=slack)
-    )
+    interventions = AgentInterventionService()
     app.dependency_overrides[get_agent_intervention_service] = lambda: interventions
     app.dependency_overrides[get_agent_session_service] = lambda: AgentSessionService(
         intervention_service=interventions
@@ -219,7 +203,8 @@ def lab(test_client):
         ),
         http_client=test_client,
     )
-    yield client, slack, test_client
+    yield client, events, test_client
+    clear_event_bus()
     app.dependency_overrides.pop(get_agent_intervention_service, None)
     app.dependency_overrides.pop(get_agent_session_service, None)
 
@@ -233,7 +218,7 @@ NODES = [
 
 
 def test_unknown_result_waits_for_an_expert_and_resumes_without_replay(lab) -> None:
-    client, slack, http = lab
+    client, events, http = lab
     session = client.create_agent_session(
         chip_id="chip-001",
         policy={
@@ -262,7 +247,7 @@ def test_unknown_result_waits_for_an_expert_and_resumes_without_replay(lab) -> N
         planner_name="none",
     )
 
-    # The stop is durable in QDash, the session is paused, and Slack got one root message.
+    # The stop is durable in QDash, the session is paused, and plugin hooks heard it once.
     assert stopped.transition == AgentSkillTransition.HUMAN_ESCALATION
     assert stopped.intervention is not None, stopped.intervention_error
     intervention_id = stopped.intervention.intervention_id
@@ -270,8 +255,7 @@ def test_unknown_result_waits_for_an_expert_and_resumes_without_replay(lab) -> N
     recorded = client.get_agent_intervention(session.session_id, intervention_id)
     assert recorded.reason == "unknown_outcome"
     assert recorded.attempts[0]["status"] == "LOW_CONTRAST"
-    assert recorded.notification["status"] == "sent"
-    assert len(slack.calls) == 1
+    assert [event.action for event in events.interventions()] == ["opened"]
     assert steps.measurements == ["CheckRabi"]
 
     # Nothing else can run while the session waits.
@@ -342,12 +326,17 @@ def test_unknown_result_waits_for_an_expert_and_resumes_without_replay(lab) -> N
     active = client.get_agent_session(session.session_id)
     assert active.status == "active"
     assert active.action_count == 2
-    # The thread got replies for the answer, the claim, and the outcome.
-    assert [call.get("thread_ts") for call in slack.calls[1:]] == ["1.000"] * 3
+    # Plugin hooks heard the answer, the claim, and the outcome.
+    assert [event.action for event in events.interventions()] == [
+        "opened",
+        "resume",
+        "resumed",
+        "resume_outcome",
+    ]
 
 
 def test_mixed_manual_and_plan_history_pauses_without_a_resumable_checkpoint(lab) -> None:
-    client, slack, http = lab
+    client, events, http = lab
     session = client.create_agent_session(
         chip_id="chip-001",
         policy={
@@ -405,8 +394,7 @@ def test_mixed_manual_and_plan_history_pauses_without_a_resumable_checkpoint(lab
     assert raw["resume_options"] == []
     assert recorded.resume_command is None
     assert recorded.summary.endswith("this intervention cannot resume the plan.")
-    assert recorded.notification["status"] == "sent"
-    assert len(slack.calls) == 1
+    assert len(events.interventions()) == 1
     paused = client.get_agent_session(session.session_id)
     assert paused.status == "waiting_for_human"
     assert paused.active_intervention_id == intervention_id
@@ -428,7 +416,7 @@ def test_mixed_manual_and_plan_history_pauses_without_a_resumable_checkpoint(lab
     assert again.intervention_error is not None
     assert "already waits" in again.intervention_error
     assert len(client.list_agent_interventions(session.session_id)) == 1
-    assert len(slack.calls) == 1
+    assert len(events.interventions()) == 1
     assert steps.measurements == ["CheckRabi", "CheckRabi"]
 
     # No runner can resume a plan from it, before or after an expert answers.
@@ -456,7 +444,7 @@ def test_mixed_manual_and_plan_history_pauses_without_a_resumable_checkpoint(lab
 
 
 def test_out_of_scope_checkpoint_is_refused_without_a_fallback(lab) -> None:
-    client, slack, http = lab
+    client, events, http = lab
     session = client.create_agent_session(
         chip_id="chip-001",
         policy={
@@ -509,10 +497,10 @@ def test_out_of_scope_checkpoint_is_refused_without_a_fallback(lab) -> None:
     assert unauthenticated.status_code in {401, 403}
     assert client.get_agent_session(session.session_id).status == "active"
     assert client.list_agent_interventions(session.session_id) == []
-    assert slack.calls == []
+    assert events.interventions() == []
 
 
-def test_evaluation_error_text_reaches_no_record_audit_or_slack(lab) -> None:
+def test_evaluation_error_text_reaches_no_record_audit_or_plugin_event(lab) -> None:
     """A raw evaluation error carries a fake secret; only its class and the ids are kept."""
     from unittest.mock import MagicMock
 
@@ -521,7 +509,7 @@ def test_evaluation_error_text_reaches_no_record_audit_or_slack(lab) -> None:
     from qdash.dbmodel.agent_session import AgentInterventionDocument
 
     marker = "SYNTHETIC_SECRET_MARKER xoxb-FAKE-TOKEN-0000"
-    client, slack, http = lab
+    client, events, http = lab
     session = client.create_agent_session(
         chip_id="chip-001",
         policy={
@@ -573,7 +561,7 @@ def test_evaluation_error_text_reaches_no_record_audit_or_slack(lab) -> None:
         stored.model_dump_json(),
         api.text,
         audit.text,
-        repr(slack.calls),
+        repr(events),
         stopped.reason,
     ):
         assert "SYNTHETIC_SECRET_MARKER" not in text
@@ -582,5 +570,9 @@ def test_evaluation_error_text_reaches_no_record_audit_or_slack(lab) -> None:
     assert "Evaluating task result task-1 failed (RuntimeError)" in stored.summary
     assert stored.attempts[0].task_id == "task-1"
     assert stored.attempts[0].execution_id == "exec-1"
-    assert len(slack.calls) == 1
-    assert slack.calls[0]["text"] == "Agent needs an expert: Evaluation failed (chip-001 Q00)"
+    (opened,) = events.interventions()
+    assert (opened.reason, opened.chip_id, opened.qids) == (
+        "evaluation_failed",
+        "chip-001",
+        ("Q00",),
+    )

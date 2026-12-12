@@ -16,10 +16,10 @@ from qdash.calibration.sweep import (
     arange,
     linspace,
     logspace,
-    range,
+    range,  # noqa: A004 - public sweep.range helper
     values,
 )
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
     SWEEP_OVERRIDE_VALUE_TYPES,
     SWEEP_VALUE_TYPES,
     compatible_value_type,

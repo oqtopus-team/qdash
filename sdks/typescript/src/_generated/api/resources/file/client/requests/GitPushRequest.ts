@@ -5,5 +5,7 @@
  *     {}
  */
 export interface GitPushRequest {
+    /** Backend whose configuration tree to access; defaults to the configured default backend */
+    backend?: string | null;
     commit_message?: string;
 }

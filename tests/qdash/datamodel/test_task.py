@@ -3,15 +3,14 @@
 import pytest
 from pydantic import ValidationError
 
-from qdash.datamodel.task import (
+from qdash.datamodel.task import QubitTaskModel, validate_task_result_input_parameters
+from qdash.plugin_sdk import (
     InputParameterModel,
     InputParameterSpec,
     OutputParameterModel,
     OutputParameterSpec,
-    QubitTaskModel,
     RunParameterModel,
     RunParameterSpec,
-    validate_task_result_input_parameters,
 )
 
 
@@ -115,7 +114,7 @@ def test_input_ui_group_metadata_is_preserved_for_task_results() -> None:
 def test_invalid_run_parameter_range_reports_value(value_type, value) -> None:
     parameter = RunParameterModel(value_type=value_type, value=value)
 
-    with pytest.raises(ValueError) as error:
+    with pytest.raises(ValueError, match="requires a tuple/list") as error:
         parameter.get_value()
 
     assert str(error.value).startswith(f"{value_type} requires a tuple/list")

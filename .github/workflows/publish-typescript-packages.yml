@@ -5,7 +5,8 @@ name: Publish TypeScript packages
 # version after the client, and both pi packages derive their versions from it, so a
 # QDash vX.Y.Z tag releases all of them as X.Y.Z. The client job also uploads a
 # qdash-client-release record, and publish-qdash-client.yml publishes the PyPI client
-# from it when this run completes. The paths therefore include the Python client.
+# from it when this run completes. The paths therefore include the Python client and the
+# Python SDK.
 on:
   pull_request:
     branches: [develop]
@@ -17,7 +18,6 @@ on:
       - "sdks/testdata/**"
       - "packages/**"
       - "docs/oas/openapi.json"
-      - "ui/src/schemas/**"
       - "Taskfile.yaml"
       - "agent-runtime/**"
       - "pyproject.toml"
@@ -40,7 +40,6 @@ on:
       - "sdks/testdata/**"
       - "packages/**"
       - "docs/oas/openapi.json"
-      - "ui/src/schemas/**"
       - "Taskfile.yaml"
       - "pyproject.toml"
       - "uv.lock"
@@ -265,7 +264,7 @@ jobs:
             sdk=("$(realpath sdk-dist/*.tgz)")
           fi
           npm install --prefix "$consumer" --ignore-scripts --no-audit --no-fund \
-            "$archive" "${sdk[@]}" @earendil-works/pi-coding-agent@1.7.0 @earendil-works/pi-ai@1.7.0 typebox@1.3.27
+            "$archive" "${sdk[@]}" @earendil-works/pi-coding-agent@1.8.0 @earendil-works/pi-ai@1.8.0 typebox@1.3.27
           bun .github/scripts/pi-package-smoke.mjs "$consumer" "$PI_PACKAGE"
 
       - name: Upload package artifact

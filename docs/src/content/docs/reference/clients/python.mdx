@@ -1,0 +1,472 @@
+---
+title: "Python Client and SDK"
+description: "Installation, configuration profiles, and common operations of the Python SDK."
+---
+
+Use `qdash-sdk` for API access, calibration, workflows, and dashboards. It includes its own
+generated API client. Existing `qdash-client` applications remain supported independently;
+both packages support Python 3.11 and later and can coexist.
+
+## Install the Package
+
+```bash
+pip install qdash-sdk
+# For existing applications using qdash.client:
+pip install qdash-client
+```
+
+Stable versions follow QDash releases. Use `pip install --pre qdash-sdk` for a prerelease.
+
+## Connect to a Deployment
+
+<a id="configuration"></a>
+
+1. Copy your token from **Settings → API Token**. The displayed curl example includes the project ID.
+2. Generate `$XDG_CONFIG_HOME/qdash/config.toml` (or `~/.config/qdash/config.toml` when
+   `XDG_CONFIG_HOME` is unset) with your deployment URL and project ID:
+
+   ```bash
+   qdash config init --base-url http://localhost:5714/api --project-id your-project-id
+   ```
+
+3. Open the printed file path and paste your token into `api_token = ""`, or configure
+   `--api-token-env` to read it from an environment variable. Keep the file readable only by your
+   user, then verify the connection with the [API read example](#access-the-api-through-the-sdk).
+
+### Initialize a Configuration
+
+`qdash config init` (or `python -m qdash.sdk config init` if `qdash` is not on your `PATH`) creates
+a single-profile TOML file without contacting the server. It creates parent directories, sets
+owner-only permissions on POSIX, and refuses to overwrite an existing file. The template enables
+`base_url`, an empty `api_token`, `timeout_sec = 30`, `verify_tls = true`, `read_attempts = 3`,
+and `project_id` when supplied, with commented examples for all other fields.
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `--profile NAME` | `local` | Profile to create and select as `default_profile` |
+| `--base-url URL` | `http://localhost:5714/api` | QDash API base URL |
+| `--project-id ID` | Omitted | Project for SDK operations |
+| `--api-token-env NAME` | Omitted; empty `api_token` enabled | Read the token from an environment variable instead of the file |
+| `--path FILE` | Default configuration path | New file ending in `.toml` |
+
+### Profiles
+
+```toml
+default_profile = "local"
+
+[local]
+base_url = "http://localhost:5714/api"
+api_token = "<your-api-token>"
+project_id = "your-project-id"
+```
+
+Add another top-level table, such as `[production]`, for another deployment. Profile names must be
+nonempty; `default_profile` and `profiles` are reserved. Quote names containing dots, such as
+`["lab.device"]`, to keep them as one profile.
+
+`QDash()` and `QDash.from_profile()` select `default_profile`, or `"default"` when that key is
+absent. `QDash.from_profile("local")` selects a named profile, and
+`QDash.from_profile("local", path="/path/to/config.toml")` reads only that file. Missing or invalid
+configuration raises `QDashConfigError` without falling back to environment settings. For
+configuration without a file, pass `qdash.sdk.QDashConfig(...)` to `QDash(...)`.
+
+Each top-level `[<name>]` table accepts `QDashConfig` fields and `api_token_env`. Set either
+`api_token_env` or `api_token`, not both; a missing or empty environment variable is an error.
+Restrict files containing a token to your user (`chmod 600 /path/to/config.toml`). Environment
+variables do not override a profile; use `QDash.from_env()` instead.
+
+### Environment Variables
+
+Use `QDash.from_env()` to configure the SDK from environment variables (for legacy `qdash-client`
+settings, see [Python Client (`qdash-client`)](/reference/clients/python-client/)):
+
+| Environment variable | Default | Purpose |
+| --- | --- | --- |
+| `QDASH_BASE_URL` | Required | QDash API base URL |
+| `QDASH_API_TOKEN` | None | Bearer token |
+| `QDASH_PROJECT_ID` | None | Active project header |
+| `QDASH_CF_ACCESS_CLIENT_ID` | None | Cloudflare Access client ID |
+| `QDASH_CF_ACCESS_CLIENT_SECRET` | None | Cloudflare Access client secret |
+| `QDASH_TIMEOUT_SECONDS` | `30` | Request timeout |
+| `QDASH_RETRY_MAX_ATTEMPTS` | `3` | Maximum attempts for a retryable read request |
+| `QDASH_VERIFY_TLS` | `true` | TLS certificate verification |
+| `QDASH_PROXY` | None | HTTP proxy URL |
+| `QDASH_USER_AGENT` | Package version | Custom user-agent value |
+
+Legacy password authentication uses `QDASH_USERNAME` and the variable named by `QDASH_PASSWORD_ENV`
+(default `QDASH_PASSWORD`).
+
+## Access the API through the SDK
+
+```python
+from qdash.sdk import QDash
+
+qdash = QDash()  # or QDash.from_profile("local")
+chips = qdash.chips.list()
+print("Total:", len(chips))
+for chip in chips:
+    print(chip.chip_id, chip.qubit_count)
+```
+
+Create one client and reuse `qdash` across notebook cells or script operations; the remaining
+examples below reuse `qdash` configured with the `local` profile. No `with` block or explicit
+`close()` is required: the SDK closes owned connections at normal Python process shutdown. Use
+`qdash.close()` or a `with` block to release a connection earlier. Closing the connection does not
+cancel work already dispatched to the server.
+
+`qdash.chips.list()` returns chip metadata as a list; `qdash.chips.get(chip_id)` reads one chip.
+`qdash.chip(chip_id)` creates a calibration handle without contacting the server.
+
+`qdash.api` exposes generated resources grouped by API tags, and `qdash.sdk.types` exposes response
+types. Generated calls share the client's authentication and project header, perform no automatic
+retries by default, and raise generated `ApiError` subclasses or `httpx` exceptions. SDK helpers
+such as `qdash.workflows.run()` translate HTTP failures to SDK errors (HTTP 409 becomes
+`QDashConflictError`), retry transient reads up to `QDASH_RETRY_MAX_ATTEMPTS`, and send writes
+once. Do not enable retries on execution writes without reconciling their effects.
+
+`qdash.with_project(project_id)` shares the connection and stays usable after the original client
+variable goes out of scope; closing the original owner closes the shared connection. An externally
+supplied `httpx.Client` remains the caller's responsibility. Token authentication is preferred;
+password authentication caches a login token without automatic refresh, so create a new client if
+it expires.
+
+`QDash` clients and helpers are synchronous. The exported `AsyncQDashApi` is a separate generated
+client that does not inherit a `QDash` client's configuration; configure its base URL,
+authentication, and project explicitly.
+
+For existing applications and `qdash-agent` using `qdash-client` and `config.ini`, see
+[Python Client (`qdash-client`)](/reference/clients/python-client/).
+
+## Run a Calibration
+
+The examples below reuse `qdash` with a configured project ID. Replace `64Qv3` with your chip ID
+and choose targets and task settings appropriate for your hardware; validation checks the spec,
+not physical safety.
+
+```python
+import math
+from qdash.sdk import CalibrationSession
+from qdash.calibration import OneQubit, QubitTargets, TaskCall, sweep
+
+session = CalibrationSession.create(qdash, chip_id="64Qv3", name="Coherence check")
+print(session.session_id)  # Keep this ID to continue the same objective later.
+
+time_range = sweep.logspace(math.log10(300), math.log10(500_000), 51)
+targets = QubitTargets(["0", "1"])
+steps = [
+    OneQubit(
+        step_id="coherence",
+        tasks=[
+            TaskCall(name="Configure"),
+            TaskCall(name="CheckT1", run={"time_range": time_range}),
+            TaskCall(name="CheckT2Echo", run={"time_range": time_range}),
+        ],
+    ),
+]
+run_parameters = {"readout_duration": 1024, "interval": 262_144}
+check = session.validate(targets, steps, default_run_parameters=run_parameters)
+if not check.valid:
+    raise SystemExit(check.problems)
+
+result = session.run(  # Measures and waits for completion.
+    targets=targets,
+    steps=steps,
+    default_run_parameters=run_parameters,
+    timeout_seconds=3600,
+)
+print(result.status, result.execution_ids)
+```
+
+`CalibrationSession` groups runs toward one objective on one chip. Creating it writes a record
+without reserving hardware or starting measurements. Reuse `session` for additional trials, call
+`CalibrationSession.open(qdash, session_id="...")` to inspect an existing session (without
+reopening a closed one), and call `session.refresh()` for its current record and runs.
+
+`validate()` dispatches nothing. `run()` returns a `CalibrationResult` when the run completes; a
+failed, cancelled, crashed, or unlaunched run raises `qdash.calibration.CalibrationRunError` with
+the observed result in `error.result`. Completion does not mean every measured target passed:
+inspect the executions and task results. A timeout raises `TimeoutError` without cancelling the
+run or closing the session.
+
+To keep a handle while work runs, call `launch = session.submit(targets, steps, ...)`, then
+`launch.wait()`, `launch.get()`, or `launch.executions()`. Keep `run_id` and `session_id` to
+reconcile an interrupted wait. Writes send once; pass `idempotency_key` to `run()` or `submit()`
+when a launch may need to be retried, and reconcile any uncertain response before starting another
+run.
+
+Call `session.close()` when the objective is finished. Closing prevents new launches without
+cancelling active work, and the server can refuse closure while work remains. HTTP cleanup does not
+close a session. Explicit sessions stay open until closed; automatic sessions created by other
+launch APIs follow the [automatic closing rules](/developer-guide/agent/calibration-sessions/#closing).
+
+`chip.calibrate(targets, steps, ...)` and `chip.calibrate(pipeline)` remain available with
+asynchronous handles that return failed outcomes as results rather than raising. When passing a
+stored `Pipeline` from `qdash.sdk.pipeline`, keep its name, tags, and defaults on that object;
+passing duplicate keyword arguments raises `TypeError`.
+
+### Inspect Step Outcomes
+
+Targets, task calls, and step classes come from `qdash.calibration` under the base class
+`ExecutionStep` (alias `CalibrationStepDefinition`). Creating a step defines work locally and sends
+no request.
+
+`CalibrationResult.execution_ids` includes every reached step, including filters and schedules. SDK
+`result.steps` maps each planned step's occurrence key to progress, with transform outcomes in
+`transform` (an empty task list is normal for a transform). Keys use the calibration step ID or a
+unique transform name, adding its plan position on collisions. In a workflow, typed calibration
+results stay in `result.steps` and transform snapshots live in `result.details["transforms"]`. Full
+per-step progress is available for system pipeline runs; saved-workflow handles list executions
+instead.
+
+### Run a Whole Pipeline Spec
+
+For a stored spec, use `qdash.pipelines.validate(spec, chip_id=...)` and
+`qdash.pipelines.execute(spec, chip_id=...)`. The returned handle's `wait()` returns raw execution
+detail: read `detail.pipeline.status` for the whole pipeline when present and `detail.status` for
+the individual execution. See [Pipeline specs](/developer-guide/workflow/calibration-pipeline/).
+
+### Run a Stored Plan
+
+Store a proposal without starting a measurement. Creation validates `BringUp`'s expanded default
+task list, so it can reject a spec that ordinary validation accepts with omitted `BringUp` tasks.
+Review any reported problems before retrying:
+
+```python
+spec = {
+    "spec_version": 3,
+    "targets": {"qids": ["0"]},
+    "steps": [{"type": "OneQubit", "step_id": "t1", "tasks": [{"name": "CheckT1"}]}],
+}
+plan = qdash.pipelines.create_plan(
+    spec, chip_id="64Qv3", idempotency_key="t1-proposal-001"
+)
+print(plan)  # Review targets, settings, warnings, and expiry before executing.
+# Run only after the required authorization:
+run = qdash.pipelines.execute_plan(
+    plan.plan_id,
+    chip_id=plan.chip_id,
+    expected_review_digest=plan.review_digest,
+    idempotency_key="t1-launch-001",
+)
+```
+
+`get_plan(plan_id)` retrieves your stored preview. Retain creation and launch keys separately for
+retries, and use new keys for new proposals or launches. Plans expire after 24 hours and cannot be
+renewed. An execution response with a missing or mismatched plan ID or digest raises `RuntimeError`:
+the run may have started, so reconcile it before further work. See
+[stored-plan expiry and recovery](/developer-guide/workflow/calibration-pipeline/#stored-plans).
+
+## Run a Registered Workflow
+
+First [save a workflow](/user-guide/creating-workflows/); replace `coherence_check` with its
+**Flow Name** and choose targets supported by that workflow.
+
+```python
+workflow = qdash.workflows.get("coherence_check")
+run = workflow.run(parameters={"qids": ["0", "1"]})
+result = run.wait()
+print(result.status)
+```
+
+`qdash.workflows.list()` lists saved workflows. Parameters override saved defaults for this run
+only without uploading source code. A project is required for execution.
+
+`WorkflowRun.get()` and `wait()` follow the recorded run and query Prefect for the whole workflow
+state; `unknown` and `unavailable` are nonterminal states that continue polling until timeout.
+This requires a server with the calibration run state endpoint and a recorded run identity; older
+launches without that identity raise `RuntimeError`.
+
+`WorkflowRun` and `WorkflowRunResult` are distinct from `Run` and `RunResult`: `result.detail` is
+the first execution snapshot (or `None` before any execution exists), while `result.status`,
+`done`, and `succeeded` describe the whole workflow. `not_launched` ends the wait for a rejected
+attempt so a later explicit retry can launch it.
+
+To cancel the whole workflow, use its launch handle:
+
+```python
+run.cancel()
+result = run.wait(timeout_seconds=600)
+```
+
+`cancel()` requires editor permission and returns `WorkflowCancellation` with the Prefect
+`flow_run_id`, status, and message. `cancelling` acknowledges the request, not completion. It sends
+one request without retrying or waiting; check the run's state before retrying after a connection
+error. Cancelling an already-ended run raises `QDashConflictError`, and other runs in the
+calibration session are unaffected.
+
+Workflow, pipeline, and Workbench launches check hardware availability before creating a session
+or run record. A conflicting lock raises `QDashConflictError` without starting work or adding
+history; a same-key replay returns its saved response without rechecking. If another request
+acquires the lock concurrently, the final atomic lock check still blocks execution, though a
+rejected run record can remain.
+
+## Follow an Existing Run
+
+All SDK run handles display progress during `wait()` by default: whole-run status, elapsed time,
+and available step or task counts. Notebooks and interactive terminals update in place; redirected
+stderr logs status and progress changes only. Pass `progress=False` to silence output (including on
+`CalibrationSession.run()`). Interrupting or timing out a wait never cancels the remote run.
+
+```python
+result = qdash.run("your-execution-id").wait(timeout_seconds=600)
+print(result.status)
+```
+
+Replace the ID with one from an earlier launch. Creating the handle dispatches no work; waiting
+follows the whole pipeline, returns failed or cancelled outcomes, and raises `TimeoutError` on
+timeout without cancelling the run.
+
+## List Executions and Task Results
+
+```python
+executions = qdash.executions.list(chip_id="64Qv3", date="2026-11-24", timezone="Asia/Tokyo")
+results = qdash.task_results.list(chip_id="64Qv3", status="failed", task_name="CheckT1")
+print(len(results), results.total)
+records = results.to_records()
+next_results = results.next_page()
+```
+
+Execution filters are chip and calendar day. Task result filters also accept `qid`, `execution_id`,
+`username`, `message_contains`, `step_id`, `call_id`, and inclusive timezone-aware `start_from` /
+`start_to` bounds. Both return newest-first pages (`skip` starts at 0, `limit` accepts 1–100).
+Iteration and conversions use only the loaded page, `next_page()` retains filters and returns
+`None` at the end, and concurrent writes can shift offset pages. Execution `total` and `has_next`
+can be `None` when omitted by the server; `results.status_counts` spans all pages with the other
+filters applied (ignoring `status`).
+
+`to_dataframe()` requires pandas; `to_records()` has no extra dependency. Read full records with
+`qdash.execution(row.execution_id).get()` or `qdash.task_result(row.task_id)`.
+
+### Read a Parameter Time Series
+
+```python
+from datetime import datetime, timedelta, timezone
+
+end = datetime.now(timezone.utc)
+series = qdash.task_results.timeseries(
+    chip_id="64Qv3", parameter="t1", start_at=end - timedelta(days=7), end_at=end
+)
+frame = series.to_dataframe()
+```
+
+`timeseries()` reads one parameter's values in one request. `start_at` and `end_at` must be
+timezone-aware datetimes with `start_at <= end_at`. Pass `qid` for one qubit or coupling and `tag`
+to filter by task tag. `series.data` maps each qubit ID to `ParameterModel` values; `to_records()`
+and `to_dataframe()` add a `qid` column.
+
+### Read the Metrics Configuration
+
+`qdash.metrics.config()` returns dashboard metric metadata as a `MetricsConfig`: `qubit_metrics`
+and `coupling_metrics` map metric names to display metadata (title, unit), `color_scale` and
+`cdf_groups` hold chart settings, omitted sections are empty, and `raw` retains the full response.
+
+## Inspect Execution Results
+
+`WorkflowRun.get()` and `wait()` report the whole workflow. A handle from `qdash.run(execution_id)`
+follows that execution and its pipeline progress, not an arbitrary multi-execution workflow.
+`run.executions()` reads each started execution in step order (omitting pending steps without an
+execution ID); each `ExecutionResult.status` is local to that execution.
+
+```python
+run = qdash.run("your-execution-id")
+for execution in run.executions():
+    print(execution.execution_id, execution.name, execution.status)
+    for task in execution.tasks:
+        print(task.task_id, task.name, task.qid, task.status, task.message)
+        print("run:", task.run_parameters)
+        for name, parameter in task.output_parameters.items():
+            if parameter is not None:
+                print(name, parameter.value, parameter.unit)
+```
+
+`task.input_parameters` and `task.output_parameters` return read-only `Parameters` mappings with
+units, reported errors, metadata (`calibrated_at`, `task_id`, `metadata`), and optional
+`to_dataframe()` conversion. Null values stay `None`. Use `task_id` or `invocation` to distinguish
+repeated calls. Read one execution with `qdash.execution(execution_id).get()`, or the full saved
+task record (including `stack_trace`) with `qdash.task_result(task_id)` or `task.get()`. These are
+point-in-time snapshots; `detail` retains the original response.
+
+Display or save task figures explicitly:
+
+```python
+task = qdash.task_result("your-task-id")
+for figure in task.figures:
+    figure.show()
+# Save a selected figure to an explicit local filename:
+# task.figures[0].save("t1.png")
+```
+
+`show()` requires IPython. Figures, `task.json_figures`, and `task.raw_data` also expose `read()`
+for raw bytes and `save(path, overwrite=False)`. Each call fetches the file through the open
+client; inspecting a handle does not. `save()` requires an existing parent directory, refuses to
+overwrite unless `overwrite=True`, and raises `QDashNotFoundError` for missing server files.
+
+## Run a Task from the Workbench
+
+`qdash.tasks` accesses the Task Workbench catalog and single-task execution route. Use
+`qdash.tasks.list(enabled_only=True)` to list runnable definitions and `qdash.tasks.get(name)` to
+inspect `input_parameters`, `run_parameters`, and `output_parameters`. Pass `backend_name` if the
+server has no default backend.
+
+```python
+from qdash.calibration import TaskCall, sweep
+
+definition = qdash.tasks.get("CheckT1")
+print(definition.run_parameters)
+call = TaskCall(
+    name="CheckT1",
+    run={"time_range": sweep.linspace(300, 500_000, 51)},
+    update_calibration_parameters=False,
+)
+run = qdash.tasks.run(call, chip_id="64Qv3", qid="0")  # measures
+result = run.wait(timeout_seconds=600)
+print(result.status)
+for task in run.results():
+    print(task.task_id, task.status, task.output_parameters)
+```
+
+`TaskCall` matches the definition used in `OneQubit(tasks=[call])`, except single-task runs reject
+pipeline-only `call_id` and `on_failure`. Put call parameters on `TaskCall` rather than as
+duplicate arguments to `tasks.run()`.
+
+To inspect current target inputs and run defaults before building a call:
+
+```python
+params = qdash.tasks.load_parameters("CheckT1", chip_id="64Qv3", qid="0")
+print(params.input, params.run, params.missing)
+params.run["time_range"] = sweep.linspace(300, 500_000, 51)
+call = params.to_call()
+```
+
+- `load_parameters()` reads a target-specific snapshot without dispatching work. `to_call()`
+  rejects unknown names, missing required inputs, and edits to `params.forbidden` inputs (which are
+  omitted from the call), while `params.unresolved` lists inputs deferred to the worker. For full
+  parameter-resolution and override rules, see
+  [Parameter Resolution](/developer-guide/workflow/parameter-resolution/).
+- By default, single-task runs record history and artifacts without overwriting current calibration
+  values (`update_calibration_parameters`, `reconfigure`, and `update_params` default to `False`).
+  `source_task_id` records provenance only; it does not restore historical inputs.
+- `run.results()` returns matching task/target results (excluding setup tasks); use
+  `run.executions()` for all tasks. Pass `idempotency_key` for safe launch retries and
+  `calibration_session_id` to group the run with an open session.
+
+## Save Metric Scripts and Dashboards
+
+```python
+from qdash.sdk import Dashboard
+
+script = qdash.scripts.create(qdash.scripts.template("zx90_median", visibility="project"))
+board = Dashboard("ZX90 health", visibility="project", chip_id="64Qv3")
+board.add_metric(script.metric("zx90_median"), period=14, params={"min_samples": 3})
+saved = qdash.dashboards.create(board)
+print(saved.dashboard_id)
+```
+
+This uses the built-in **Median ZX90 fidelity** template; for custom scripts, see
+[metric scripts](/user-guide/metric-scripts/). Panels pin the saved script revision. To edit a
+dashboard, fetch it, call `edit()`, and pass both objects to `qdash.dashboards.update(saved,
+edited)`; HTTP 409 (`QDashConflictError`) means the dashboard changed remotely, so read it again
+before saving. Earlier successful saves remain if a later operation fails.
+
+For topology JSON/PNG and Qubex configuration downloads, follow
+[Export Device Gateway Files](/user-guide/device-gateway-export/).

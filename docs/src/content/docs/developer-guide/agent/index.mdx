@@ -1,0 +1,60 @@
+---
+title: "Agent"
+description: "How the QDash Agent runtime, calibration sessions, and pi extensions are built."
+---
+
+Start with [Architecture](/developer-guide/agent/architecture/) for how the parts connect, and [Calibration Design](/developer-guide/agent/calibration-design/) for what the agent may decide.
+
+## Core
+
+<CardGrid>
+  <Card title="Architecture" icon="ph:tree-structure" href="/developer-guide/agent/architecture/">
+    How the chat UI, the Pi runtime, and QDash tools fit together, and where each part runs.
+  </Card>
+  <Card title="Model Configuration" icon="ph:sliders" href="/developer-guide/agent/model-configuration/">
+    How to declare agent models, deployment profiles, endpoints, and credentials.
+  </Card>
+  <Card title="Chat Streaming" icon="ph:chat-circle-dots" href="/developer-guide/agent/chat-streaming/">
+    How chat events travel from the runtime through the API to the browser, and how turns are saved.
+  </Card>
+</CardGrid>
+
+## Calibration
+
+<CardGrid>
+  <Card title="Calibration Design" icon="ph:compass" href="/developer-guide/agent/calibration-design/">
+    Why agents choose experiments while QDash keeps execution, authority, and accepted calibration state.
+  </Card>
+  <Card title="Agentic Calibration" icon="ph:robot" href="/developer-guide/agent/agentic-calibration/">
+    The enforced session contract, bounded calibration loop, interventions, and fixed-plan runner.
+  </Card>
+  <Card title="Calibration Sessions" icon="ph:folders" href="/developer-guide/agent/calibration-sessions/">
+    How sessions group runs, close automatically, and assemble reviewable audit histories and decisions.
+  </Card>
+  <Card title="Agent Loop Validation" icon="ph:test-tube" href="/developer-guide/agent/agent-validation/">
+    How to run the opt-in fake-loop harness that tests a real chat model against the Qubex emulator backend.
+  </Card>
+  <Card title="Calibration Evaluation" icon="ph:chart-scatter" href="/developer-guide/agent/evaluation/">
+    The data model for recording, reviewing, and comparing a model's judgments of task-result figures.
+  </Card>
+  <Card title="Triage" icon="ph:first-aid-kit" href="/developer-guide/agent/triage/">
+    How flagged calibration results become structured triage reports on one shared vocabulary.
+  </Card>
+</CardGrid>
+
+## Runtime and Extensions
+
+<CardGrid>
+  <Card title="Pi Packages" icon="ph:package" href="/developer-guide/agent/packages/">
+    How the Bun workspace develops, distributes, and publishes the pi extensions, runtime, client, and SDK.
+  </Card>
+  <Card title="Pi Extension Design" icon="ph:puzzle-piece" href="/developer-guide/agent/extensions/">
+    What pi extensions own, what the QDash runtime owns, and how to design tools and skills between them.
+  </Card>
+  <Card title="Knowledge Layout" icon="ph:books" href="/developer-guide/agent/knowledge-layout/">
+    Where task facts, agent procedures, and host behavior live so every supported host shares one calibration knowledge base.
+  </Card>
+  <Card title="Workspace" icon="ph:terminal-window" href="/developer-guide/agent/workspace/">
+    How the isolated agent-sandbox container runs chat shell and file tools without QDash credentials or network.
+  </Card>
+</CardGrid>

@@ -1,9 +1,9 @@
-from typing import Any, cast
+from typing import Any, Protocol, runtime_checkable
 
 from ruamel.yaml.comments import CommentedMap
 
-from qdash.dbmodel.initialize import initialize
-from qdash.workflow.engine.backend.qubex import QubexBackend
+from qdash.plugin_sdk import BaseBackend
+from qdash.repository.initialize import initialize_repository
 from qdash.workflow.worker.flows.push_props.formatter import format_number
 from qdash.workflow.worker.flows.push_props.io import ChipPropertyYAMLHandler
 from qdash.workflow.worker.flows.push_props.models import (
@@ -13,10 +13,18 @@ from qdash.workflow.worker.flows.push_props.models import (
 )
 from qdash.workflow.worker.flows.push_props.processor import _process_data
 
+
+@runtime_checkable
+class _QubitLabeler(Protocol):
+    """A backend session that names qubits the way the props file keys them."""
+
+    def get_qubit_label(self, index: int) -> str: ...
+
+
 qubit_field_map = {
     "qubit_frequency": "qubit_frequency",
     "qubit_anharmonicity": "qubit_anharmonicity",
-    # "resonator_frequency": "resonator_frequency",
+    # resonator_frequency is deliberately left out of the exported qubit properties.
     "t1": "t1",
     "t1_average": "t1_average",
     "t2_echo": "t2_echo",
@@ -72,8 +80,6 @@ def merge_properties(
                 field == "x180_gate_fidelity" and value > 1.0
             ):
                 update_if_different(field, qid, None)
-            # elif field == "qubit_frequency":
-            #     continue
             else:
                 update_if_different(field, qid, value)
     for cid, coupling in chip_props.couplings.items():
@@ -88,16 +94,19 @@ def merge_properties(
 def get_chip_properties(
     qubit_models: dict[str, Any],
     coupling_models: dict[str, Any],
-    backend: QubexBackend,
+    backend: BaseBackend,
     within_24hrs: bool = False,
     cutoff_hours: int = 24,
+    *,
+    chip_id: str,
 ) -> tuple[ChipProperties, dict[str, Any]]:
     """Extract chip properties from individual QubitDocument/CouplingDocument collections.
 
     Args:
         qubit_models: Dict of qubit ID to QubitDocument (from repository)
         coupling_models: Dict of coupling ID to CouplingDocument (from repository)
-        backend: QubexBackend instance
+        backend: Connected backend whose instance names qubits with ``get_qubit_label``
+        chip_id: Chip whose qubit count (the digits of the ID) sizes the properties
         within_24hrs: Filter to data within last 24 hours
         cutoff_hours: Cutoff hours for time filtering
 
@@ -114,13 +123,18 @@ def get_chip_properties(
     }
     import re
 
-    match = re.search(r"\d+", backend.config["chip_id"])
+    match = re.search(r"\d+", chip_id)
     if not match:
-        raise ValueError(f"No digits found in chip_id: {backend.config['chip_id']}")
+        raise ValueError(f"No digits found in chip_id: {chip_id}")
     n = int(match.group())
     exp = backend.get_instance()
     if exp is None:
         raise RuntimeError("Backend experiment instance is not initialized")
+    if not isinstance(exp, _QubitLabeler):
+        raise TypeError(
+            f"Backend {backend.name!r} session cannot label qubits; props export needs "
+            "get_qubit_label(index)"
+        )
     for i in range(n):
         props.qubits[exp.get_qubit_label(i)] = QubitProperties()
 
@@ -168,9 +182,14 @@ def create_chip_properties(
     target_path: str,
     chip_id: str = "64Qv1",
     project_id: str | None = None,
+    backend_name: str | None = None,
 ) -> None:
-    """Create and write chip properties to a YAML file."""
-    initialize()
+    """Create and write chip properties to a YAML file.
+
+    ``backend_name`` names the backend that labels the qubits; the deployment's
+    default backend if None.
+    """
+    initialize_repository()
     from qdash.repository import MongoChipRepository
     from qdash.repository.user import MongoUserRepository
 
@@ -187,10 +206,11 @@ def create_chip_properties(
     qubit_models = chip_repo.get_all_qubit_models(project_id, chip_id)
     coupling_models = chip_repo.get_all_coupling_models(project_id, chip_id)
 
-    from qdash.workflow.engine.backend.factory import create_backend
+    from qdash.common.config.plugins import get_default_backend
+    from qdash.workflow.backends.factory import create_backend
 
     backend = create_backend(
-        backend="qubex",
+        backend=backend_name if backend_name is not None else get_default_backend(),
         config={
             "task_type": "",
             "username": "admin",
@@ -201,7 +221,7 @@ def create_chip_properties(
         },
     )
     props, _ = get_chip_properties(
-        qubit_models, coupling_models, within_24hrs=False, backend=cast("QubexBackend", backend)
+        qubit_models, coupling_models, within_24hrs=False, backend=backend, chip_id=chip_id
     )
 
     handler = ChipPropertyYAMLHandler(source_path)

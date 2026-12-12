@@ -11,7 +11,7 @@ import {
   isTrustedExtension,
   localToolNames,
   trustedBundleRoots,
-} from "../src/bundled-extensions.ts";
+} from "../src/config/bundled-extensions.ts";
 
 const QCALEVAL = "/app/packages/pi-qcaleval";
 const QDASH = "/app/packages/pi-qdash";
@@ -25,7 +25,10 @@ test("an extension is trusted only when its file sits under a trusted root", () 
   assert.equal(isTrustedExtension(`${QDASH}/extensions/qdash.ts`, roots), false);
   // An installed copy of the same package is not trusted by its name.
   assert.equal(
-    isTrustedExtension("/app/.pi-agent/npm/node_modules/@oqtopus-team/pi-qcaleval/extensions/qcaleval.ts", roots),
+    isTrustedExtension(
+      "/app/.pi-agent/npm/node_modules/@oqtopus-team/pi-qcaleval/extensions/qcaleval.ts",
+      roots,
+    ),
     false,
   );
 });
@@ -94,7 +97,10 @@ test("an extension's package is read from the nearest manifest, with a source ha
   try {
     const pkg = (root, version) => {
       mkdirSync(join(root, "extensions"), { recursive: true });
-      writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@oqtopus-team/pi-qcaleval", version, pi: {} }));
+      writeFileSync(
+        join(root, "package.json"),
+        JSON.stringify({ name: "@oqtopus-team/pi-qcaleval", version, pi: {} }),
+      );
       const file = join(root, "extensions", "qcaleval.ts");
       writeFileSync(file, "");
       return file;
@@ -106,7 +112,10 @@ test("an extension's package is read from the nearest manifest, with a source ha
     assert.equal(info.source, "package");
     assert.match(info.version, /^0\.0\.1\+source\.[0-9a-f]{16}$/);
 
-    const installedFile = pkg(join(dir, "node_modules", "@oqtopus-team", "pi-qcaleval"), "0.0.2-beta.5");
+    const installedFile = pkg(
+      join(dir, "node_modules", "@oqtopus-team", "pi-qcaleval"),
+      "0.0.2-beta.5",
+    );
     assert.deepEqual(extensionPackage(installedFile, [bundled]), {
       name: "@oqtopus-team/pi-qcaleval",
       version: "0.0.2-beta.5",
@@ -124,26 +133,46 @@ test("the startup diagnostics name each bundled package's source version, trust,
   try {
     const qdash = join(dir, "packages", "pi-qdash");
     const qcaleval = join(dir, "packages", "pi-qcaleval");
-    for (const [root, name] of [[qdash, "@oqtopus-team/pi-qdash"], [qcaleval, "@oqtopus-team/pi-qcaleval"]]) {
+    for (const [root, name] of [
+      [qdash, "@oqtopus-team/pi-qdash"],
+      [qcaleval, "@oqtopus-team/pi-qcaleval"],
+    ]) {
       mkdirSync(join(root, "extensions"), { recursive: true });
       writeFileSync(join(root, "package.json"), JSON.stringify({ name, version: "1.2.3", pi: {} }));
     }
-    const bundled = [{ path: qdash, name: "@oqtopus-team/pi-qdash" }, { path: qcaleval, name: "@oqtopus-team/pi-qcaleval" }];
+    const bundled = [
+      { path: qdash, name: "@oqtopus-team/pi-qdash" },
+      { path: qcaleval, name: "@oqtopus-team/pi-qcaleval" },
+    ];
     const lines = describeBundledExtensions(
       bundled,
       [qcaleval],
       [
-        { path: join(qdash, "extensions", "qdash.ts"), tools: new Map([["qdash_a", {}], ["qdash_b", {}]]) },
-        { path: join(qcaleval, "extensions", "qcaleval.ts"), tools: new Map([["qcal_evaluate", {}]]) },
+        {
+          path: join(qdash, "extensions", "qdash.ts"),
+          tools: new Map([
+            ["qdash_a", {}],
+            ["qdash_b", {}],
+          ]),
+        },
+        {
+          path: join(qcaleval, "extensions", "qcaleval.ts"),
+          tools: new Map([["qcal_evaluate", {}]]),
+        },
       ],
       [{ name: "qdash", filePath: join(qdash, "skills", "qdash", "SKILL.md") }],
     );
     assert.equal(lines.length, 2);
     assert.match(
       lines[0],
-      new RegExp(`^\\[agent-runtime\\] bundled extension @oqtopus-team/pi-qdash@1\\.2\\.3\\+source\\.[0-9a-f]{16} \\(${qdash}, allowlisted\\): 2 tools, skills: qdash$`),
+      new RegExp(
+        `^\\[agent-runtime\\] bundled extension @oqtopus-team/pi-qdash@1\\.2\\.3\\+source\\.[0-9a-f]{16} \\(${qdash}, allowlisted\\): 2 tools, skills: qdash$`,
+      ),
     );
-    assert.match(lines[1], /pi-qcaleval@1\.2\.3\+source\.[0-9a-f]{16} .*, trusted\): 1 tools, skills: none$/);
+    assert.match(
+      lines[1],
+      /pi-qcaleval@1\.2\.3\+source\.[0-9a-f]{16} .*, trusted\): 1 tools, skills: none$/,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

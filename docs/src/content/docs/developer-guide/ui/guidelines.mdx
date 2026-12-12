@@ -1,0 +1,125 @@
+---
+title: "UI Development Guidelines"
+description: "Implementation rules for UI components, styling, state, forms, and icons."
+---
+
+Use these implementation rules alongside [UI Design Policy](/developer-guide/ui/design-policy/) so
+new features match the rest of QDash.
+
+## Place Files by Responsibility
+
+Keep routes thin and rendering in named `*PageContent` components. Use the locations in
+[UI Architecture](/developer-guide/ui/architecture/#responsibility-boundaries); never edit generated
+clients or schemas. Reuse `TaskResultPreviewSidebar` for result previews. Split a component before
+it grows past about 800 to 1,000 lines by moving data logic into hooks and sections into
+subcomponents under `ui/src/features/`.
+
+## Name and Export Modules
+
+Use PascalCase for components and contexts, `useCamelCase` for hooks, and camelCase for utilities.
+Modules use named exports; a route file under `ui/src/routes/` exports only its `Route`. Use
+established aliases: `@/contexts`, `@/hooks/url-state`, `@/lib/utils`, `@/client`, and `@/schemas`.
+
+## Keep Boundaries Explicit
+
+Follow [state ownership](/developer-guide/ui/architecture/#state-ownership) and the component and
+interaction policy in [UI Design Policy](/developer-guide/ui/design-policy/).
+
+- Reuse the root `TooltipProvider`. In the collapsed desktop sidebar, show navigation link labels
+  in tooltips on hover and keyboard focus; omit tooltips when labels are visible or in the mobile
+  More sheet.
+- Chat links alone use `LinkHoverCardProvider`; describe external links without fetching them.
+- Inline autocomplete keeps focus in its text field and uses combobox/listbox semantics.
+- Derive values from props, URL state, or query data during render rather than copying them into
+  `useState` and resyncing with `useEffect`.
+
+## Set Type with Three Sizes and Two Weights
+
+| Role | Classes |
+| --- | --- |
+| Page title | `text-xl font-medium` |
+| Section, card, dialog title | `text-sm font-medium` |
+| Body, labels, controls | `text-sm` |
+| Supporting text | `text-xs text-base-content/60` |
+| Stat numeral | `stat-value` |
+
+Use sentence case, regular or medium weight, and no arbitrary or responsive text sizes. Geist fonts
+come from Fontsource imports in `ui/src/styles/globals.css`; libraries needing explicit fonts use
+`ui/src/lib/fonts.ts`. Editors, error pages, sign-in heroes, and scalable topology cells have
+special sizing needs.
+
+## Write Interface Copy
+
+Use the navigation label as the page title. Keep descriptions to one line. Labels, buttons,
+headings, and placeholders omit final periods and exclamation marks.
+
+## Keep Surfaces Flat
+
+Use borders and spacing rather than gradients, glow, hover lifts, or decorative animation. Theme
+tokens own corner radii (`--radius-field` for controls, `--radius-box` for panels); do not override
+button radii or use obsolete DaisyUI 4 color variables.
+
+Follow [semantic color and vocabulary rules](/developer-guide/ui/design-policy/#use-semantic-color).
+Because DaisyUI switches themes with `data-theme`, avoid light-only classes such as `bg-red-50` or
+`text-amber-800`; use semantic tokens (`bg-error/10`, `text-success`) or a translucent tint with
+`text-base-content` (`bg-amber-500/15 text-base-content`).
+
+## Space Icon Buttons Optically
+
+A labeled `.btn` marks its direct-child icon or replacement spinner with `data-icon="inline-start"`
+or `data-icon="inline-end"`. Shared CSS owns icon size, gap, and optical padding; do not add
+competing size or gap utilities. Icon-only buttons use `btn-square` or `btn-circle`, an accessible
+name, and no `data-icon` hook. Start-aligned rows and conditionally rendered labels follow the
+existing spacing exceptions.
+
+## Label Checkboxes and Radios with the Whole Row
+
+Put a labeled checkbox, radio, or toggle directly inside a `choice-field` label. Checkboxes and
+radios precede their text; radio groups share a name. Do not combine `choice-field` with DaisyUI's
+`label` class or add vertical margins to the control. Unlabeled controls need `aria-label`.
+
+## Size Controls That Share a Row
+
+Use matching DaisyUI size steps for inputs, selects, and buttons; do not force their height. Pick
+from a list with `Select`, or use `Combobox` and `MultiCombobox` from `ui/src/components/ui/` when
+users need filtering.
+
+## Validate Forms with React Hook Form and Zod
+
+Build multi-field forms with React Hook Form and a Zod schema passed through `zodResolver` from
+`@hookform/resolvers/zod`. Mirror backend validation limits so the form rejects what the API would
+reject, show field errors next to their inputs, and verify accessibility with
+`expectNoA11yViolations()` (see [Check Accessibility](/developer-guide/ui/testing/#check-accessibility)).
+
+## Validate URL Search Params on the Route
+
+Keep shareable filters, pagination, and views in the URL by declaring search params on each route:
+
+- Define route-level `validateSearch` with a Zod schema ending each field in `.catch(default)` or
+  `.optional().catch(undefined)` (reusing `searchPage` and `searchFlag` from
+  `ui/src/lib/router/searchSchema.ts`). Schemas must accept both raw URL strings from
+  `ui/src/lib/router/search.ts` and their own typed output idempotently.
+- Add `search: { middlewares: [stripSearchParams(DEFAULTS)] }` so default values stay out of the URL.
+- Read and write via a hook in `ui/src/hooks/url-state/` using `getRouteApi("<route id>")`. Update
+  with `navigate({ search: (prev) => ({ ...prev, ...changes }), hash: true, resetScroll: false })`
+  to preserve unrelated params, hash, and scroll position.
+- Because router navigation applies asynchronously, return the navigation promise when a caller
+  must await it (inside `useTransition`), and bind URL-backed text inputs with
+  `useSearchTextInput(value, write)` so typed text does not snap back.
+- Keep existing parameter names, defaults, and URL omission stable so shared links continue working.
+  Test URL-state hooks and pages with `renderAtRoute` from `@/test/router`.
+
+## Draw Charts from One Theme
+
+Use `ui/src/components/charts/Plot.tsx` and `ui/src/lib/chartTheme.ts`. Set chart-specific axes,
+ranges, and titles rather than duplicating background, grid, or legend colors. Use the shared
+series palette with `useIsDarkTheme()`; fetched figures with their own background retain their
+colors.
+
+## Write TypeScript
+
+Use strict types and discriminated unions for finite states. Import API types from `@/schemas`.
+Narrow `unknown` at external boundaries; avoid `any`, blanket assertions, and duplicate interfaces.
+
+For local startup, testing, and API client regeneration, see [Developer Setup](/developer-guide/setup/),
+[UI Testing](/developer-guide/ui/testing/), and [API Integration](/developer-guide/ui/api-integration/).

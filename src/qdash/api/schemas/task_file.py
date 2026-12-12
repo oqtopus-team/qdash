@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 
-from qdash.datamodel.task import TaskDocumentation
+from qdash.plugin_sdk import TaskDocumentation
 
 
 class TaskFileBackend(BaseModel):
@@ -44,7 +44,7 @@ class TaskInfo(BaseModel):
         description="Structured guidance the task class declares, when it declares any.",
     )
     file_path: str
-    category: str | None = None  # From backend.yaml categories
+    category: str | None = None  # From plugins.yaml categories
     enabled: bool = True  # Whether task is in enabled_tasks list
     input_parameters: dict[str, dict[str, object]] = Field(default_factory=dict)
     run_parameters: dict[str, dict[str, object]] = Field(default_factory=dict)
@@ -70,6 +70,6 @@ class BackendDefinitionResponse(BaseModel):
 class BackendConfigResponse(BaseModel):
     """Response model for backend configuration."""
 
-    default_backend: str = "qubex"
+    default_backend: str
     backends: dict[str, BackendDefinitionResponse] = {}
     categories: dict[str, list[str]] = {}

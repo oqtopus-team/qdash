@@ -40,7 +40,12 @@ test("a catalog request becomes the worker's request line without the version", 
   });
   // Evaluate-only fields are not forwarded for a catalog.
   const extra = parseMetricRequest(JSON.stringify({ ...catalog, chip_id: "chip-1" }), limits);
-  assert.deepEqual(Object.keys(extra.request).sort(), ["memory_mb", "mode", "source", "timeout_seconds"]);
+  assert.deepEqual(Object.keys(extra.request).sort(), [
+    "memory_mb",
+    "mode",
+    "source",
+    "timeout_seconds",
+  ]);
 });
 
 test("an evaluate request carries the metric, chip, period and parameters", () => {
@@ -59,21 +64,33 @@ test("an evaluate request carries the metric, chip, period and parameters", () =
 });
 
 test("a series evaluate request forwards its selected targets", () => {
-  const { request } = parseMetricRequest(JSON.stringify({ ...evaluate, targets: ["0>1", "1>0"] }), limits);
+  const { request } = parseMetricRequest(
+    JSON.stringify({ ...evaluate, targets: ["0>1", "1>0"] }),
+    limits,
+  );
   assert.deepEqual(request.targets, ["0>1", "1>0"]);
   // Scalar requests carry no targets field at all.
   assert.equal("targets" in parseMetricRequest(JSON.stringify(evaluate), limits).request, false);
   const tooMany = Array.from({ length: TARGETS_MAX + 1 }, (_, index) => String(index));
   for (const targets of [tooMany, "0>1", [1], [""], ["x".repeat(33)]]) {
-    assert.ok("error" in parseMetricRequest(JSON.stringify({ ...evaluate, targets }), limits), JSON.stringify(targets));
+    assert.ok(
+      "error" in parseMetricRequest(JSON.stringify({ ...evaluate, targets }), limits),
+      JSON.stringify(targets),
+    );
   }
 });
 
 test("limits are clamped to the runner's bounds", () => {
-  const low = parseMetricRequest(JSON.stringify({ ...catalog, timeout_seconds: 0, memory_mb: 1 }), limits).request;
+  const low = parseMetricRequest(
+    JSON.stringify({ ...catalog, timeout_seconds: 0, memory_mb: 1 }),
+    limits,
+  ).request;
   assert.equal(low.timeout_seconds, 1);
   assert.equal(low.memory_mb, 128);
-  const high = parseMetricRequest(JSON.stringify({ ...catalog, timeout_seconds: 1e9, memory_mb: 1e9 }), limits).request;
+  const high = parseMetricRequest(
+    JSON.stringify({ ...catalog, timeout_seconds: 1e9, memory_mb: 1e9 }),
+    limits,
+  ).request;
   assert.equal(high.timeout_seconds, 300);
   assert.equal(high.memory_mb, 2048);
   assert.equal(clampTimeoutSeconds(1.5, 300), 1.5);
@@ -110,9 +127,18 @@ test("malformed requests are refused with a reason", () => {
 });
 
 test("answers are forwarded without their type; anything else is refused", () => {
-  assert.deepEqual(parseAnswer(JSON.stringify({ type: "answer", ok: true, data: { a: 1 } })), { ok: true, data: { a: 1 } });
-  assert.deepEqual(parseAnswer(JSON.stringify({ type: "answer", ok: true })), { ok: true, data: null });
-  assert.deepEqual(parseAnswer(JSON.stringify({ type: "answer", ok: false, error: "no" })), { ok: false, error: "no" });
+  assert.deepEqual(parseAnswer(JSON.stringify({ type: "answer", ok: true, data: { a: 1 } })), {
+    ok: true,
+    data: { a: 1 },
+  });
+  assert.deepEqual(parseAnswer(JSON.stringify({ type: "answer", ok: true })), {
+    ok: true,
+    data: null,
+  });
+  assert.deepEqual(parseAnswer(JSON.stringify({ type: "answer", ok: false, error: "no" })), {
+    ok: false,
+    error: "no",
+  });
   for (const bad of [
     "nope",
     JSON.stringify({ ok: true, data: 1 }),
@@ -144,7 +170,11 @@ test("worker calls and results become runner messages", () => {
 test("the line splitter joins chunks and stops at an oversized line", () => {
   const lines = [];
   let overflowed = 0;
-  const splitter = new LineSplitter(8, (line) => lines.push(line.toString()), () => overflowed++);
+  const splitter = new LineSplitter(
+    8,
+    (line) => lines.push(line.toString()),
+    () => overflowed++,
+  );
   splitter.push(Buffer.from("ab"));
   splitter.push(Buffer.from("c\nde"));
   splitter.push(Buffer.from("f\n\nxy"));
@@ -156,7 +186,11 @@ test("the line splitter joins chunks and stops at an oversized line", () => {
   assert.equal(overflowed, 1);
 
   const raised = [];
-  const late = new LineSplitter(4, (line) => raised.push(line.toString()), () => raised.push("overflow"));
+  const late = new LineSplitter(
+    4,
+    (line) => raised.push(line.toString()),
+    () => raised.push("overflow"),
+  );
   late.push(Buffer.from("1234\n12345\n"));
   assert.deepEqual(raised, ["1234", "overflow"]);
 });
@@ -177,10 +211,19 @@ test("runner options come from the METRIC_RUNNER_* environment", () => {
     maxMemoryMb: 1024,
   });
   // A blank socket path means the default; the runner always listens.
-  assert.equal(metricRunnerOptionsFromEnv({ METRIC_RUNNER_SOCKET: " " }, true).socketPath, "/run/metric-runner/metric.sock");
+  assert.equal(
+    metricRunnerOptionsFromEnv({ METRIC_RUNNER_SOCKET: " " }, true).socketPath,
+    "/run/metric-runner/metric.sock",
+  );
   assert.equal(metricRunnerOptionsFromEnv({}, false).isolateUsers, false);
-  assert.equal(metricRunnerOptionsFromEnv({ METRIC_RUNNER_ISOLATE_USERS: "false" }, true).isolateUsers, false);
-  assert.equal(metricRunnerOptionsFromEnv({ METRIC_RUNNER_ISOLATE_USERS: "1" }, false).isolateUsers, true);
+  assert.equal(
+    metricRunnerOptionsFromEnv({ METRIC_RUNNER_ISOLATE_USERS: "false" }, true).isolateUsers,
+    false,
+  );
+  assert.equal(
+    metricRunnerOptionsFromEnv({ METRIC_RUNNER_ISOLATE_USERS: "1" }, false).isolateUsers,
+    true,
+  );
   const custom = metricRunnerOptionsFromEnv(
     {
       METRIC_RUNNER_SOCKET: "/tmp/m.sock",
@@ -196,19 +239,44 @@ test("runner options come from the METRIC_RUNNER_* environment", () => {
   assert.equal(custom.queueWaitSeconds, 0.5);
   assert.equal(custom.python, "python3");
   assert.equal(custom.maxMemoryMb, 512);
-  // The old agent-exec names are not read any more.
-  assert.equal(metricRunnerOptionsFromEnv({ AGENT_EXEC_METRIC_CONCURRENCY: "7" }, true).concurrency, 2);
-  assert.throws(() => metricRunnerOptionsFromEnv({ METRIC_RUNNER_CONCURRENCY: "0" }, true), /CONCURRENCY/);
-  assert.throws(() => metricRunnerOptionsFromEnv({ METRIC_RUNNER_QUEUE_LIMIT: "-1" }, true), /QUEUE_LIMIT/);
-  assert.throws(() => metricRunnerOptionsFromEnv({ METRIC_RUNNER_MAX_MEMORY_MB: "64" }, true), /MAX_MEMORY_MB/);
-  assert.throws(() => metricRunnerOptionsFromEnv({ METRIC_RUNNER_ISOLATE_USERS: "maybe" }, true), /ISOLATE_USERS/);
+  // The names from when metric scripts ran in the Agent workspace are not read any more.
+  assert.equal(
+    metricRunnerOptionsFromEnv({ AGENT_EXEC_METRIC_CONCURRENCY: "7" }, true).concurrency,
+    2,
+  );
+  assert.throws(
+    () => metricRunnerOptionsFromEnv({ METRIC_RUNNER_CONCURRENCY: "0" }, true),
+    /CONCURRENCY/,
+  );
+  assert.throws(
+    () => metricRunnerOptionsFromEnv({ METRIC_RUNNER_QUEUE_LIMIT: "-1" }, true),
+    /QUEUE_LIMIT/,
+  );
+  assert.throws(
+    () => metricRunnerOptionsFromEnv({ METRIC_RUNNER_MAX_MEMORY_MB: "64" }, true),
+    /MAX_MEMORY_MB/,
+  );
+  assert.throws(
+    () => metricRunnerOptionsFromEnv({ METRIC_RUNNER_ISOLATE_USERS: "maybe" }, true),
+    /ISOLATE_USERS/,
+  );
 });
 
 test("the memory budget compares every slot's worst case with the container limit", () => {
-  const fits = memoryBudget({ concurrency: 2, maxMemoryMb: 1024, limitMb: 3072, tmpfsMb: 256, workerBaselineMb: 128, supervisorMb: 128 });
+  const fits = memoryBudget({
+    concurrency: 2,
+    maxMemoryMb: 1024,
+    limitMb: 3072,
+    tmpfsMb: 256,
+    workerBaselineMb: 128,
+    supervisorMb: 128,
+  });
   assert.equal(fits.requiredMb, 2 * (1024 + 128) + 128 + 256);
   assert.equal(fits.fits, true);
-  assert.match(fits.message, /2 jobs x \(1024 MiB script \+ 128 MiB worker baseline\) \+ 128 MiB supervisor \+ 256 MiB \/tmp = 2688 MiB of a 3072 MiB/);
+  assert.match(
+    fits.message,
+    /2 jobs x \(1024 MiB script \+ 128 MiB worker baseline\) \+ 128 MiB supervisor \+ 256 MiB \/tmp = 2688 MiB of a 3072 MiB/,
+  );
 
   const tight = memoryBudget({ concurrency: 2, maxMemoryMb: 2048, limitMb: 2048, tmpfsMb: 0 });
   assert.equal(tight.fits, false);
@@ -216,7 +284,12 @@ test("the memory budget compares every slot's worst case with the container limi
   assert.match(tight.message, /exceeds the 2048 MiB container limit/);
   assert.match(tight.message, /METRIC_RUNNER_CONCURRENCY/);
 
-  const unknown = memoryBudget({ concurrency: 1, maxMemoryMb: 128, limitMb: undefined, tmpfsMb: 0 });
+  const unknown = memoryBudget({
+    concurrency: 1,
+    maxMemoryMb: 128,
+    limitMb: undefined,
+    tmpfsMb: 0,
+  });
   assert.equal(unknown.fits, undefined);
   assert.match(unknown.message, /container limit unknown/);
 });

@@ -1,0 +1,188 @@
+---
+title: "System Updates"
+description: "How to update a deployment to a new branch or release tag, verify it, and recover from a failure."
+---
+
+Deploy a stable branch or release tag after finishing running calibrations.
+
+## Prepare the Update
+
+Read the target release notes in `CHANGELOG.md` or
+[GitHub Releases](https://github.com/oqtopus-team/qdash/releases) for version-specific breaking
+changes and upgrade steps. Back up affected data and preserve `.env`, configuration, and local
+source changes. A code rollback does not undo data migrations.
+
+Before updating from a release older than v1.10.0, [pin the running MongoDB release](/user-guide/mongodb-upgrade/#check-and-pin-the-running-release).
+`compose.yaml` starts the MongoDB release that `MONGO_VERSION` in `.env` names, and a QDash update
+never changes it to 9.0. Keep `MONGO_VERSION` at the running release while you update QDash, and
+upgrade MongoDB separately with the [MongoDB upgrade procedure](/user-guide/mongodb-upgrade/).
+Back up the stopped `agent-runtime-state` volume before a runtime upgrade that migrates conversations.
+Updating to the release that renames the Agent workspace service from `agent-exec` to
+`agent-sandbox` starts it with new, empty volumes. `docker compose up -d --remove-orphans`, which
+the update steps below and `task deploy` and `task deploy-local` use, stops the old container.
+Then remove the old `agent-exec-workspace` and
+`agent-exec-socket` volumes (`docker volume ls`) when you no longer need their files.
+
+## Update a Prebuilt Installation
+
+An installation created from `deploy/compose.yaml` updates in its own directory:
+
+1. Stop the stack with `docker compose down`, and copy the database directory (`mongo_data/` by
+   default) to a backup location.
+2. Keep a copy of the installed `compose.yaml`, download the target release's
+   `deploy/compose.yaml` over it, and list the settings in that release's `deploy/.env.example`
+   that `.env` does not mention yet, set or commented out. The comparison prints variable names
+   only, never values. Keep
+   local Compose changes in `compose.override.yaml`. Replace `X.Y.Z` with the release:
+
+   ```bash
+   cp compose.yaml compose.yaml.previous
+   curl -fsSLO "https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.yaml"
+   curl -fsSL -o .env.example.new "https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/.env.example"
+   comm -23 \
+     <(grep -oE '^# ?[A-Z][A-Z0-9_]*=|^[A-Z][A-Z0-9_]*=' .env.example.new | tr -d '#= ' | sort -u) \
+     <(grep -oE '^# ?[A-Z][A-Z0-9_]*=|^[A-Z][A-Z0-9_]*=' .env | tr -d '#= ' | sort -u)
+   ```
+
+3. Set `QDASH_VERSION` in `.env` to the release, such as `1.12.0`. Leave `MONGO_VERSION` as it is.
+4. Pull the images and restart:
+
+   ```bash
+   docker compose pull
+   docker compose up -d --remove-orphans
+   ```
+
+The API applies pending database migrations when it starts. A failed migration stops it;
+`docker compose logs api` shows the cause. To go back, restore `compose.yaml.previous`, the
+previous `QDASH_VERSION`, and the database backup; an older release may not read a migrated
+database.
+
+The next sections cover a source checkout instead.
+
+## Check a Source Checkout
+
+Before deploying a newer release with `task deploy` or `task deploy-local`, check these settings.
+The deploy tasks stop before building when `DEFAULT_BACKEND` is `fake` or only
+`config/app/backend.yaml` exists.
+
+| Setting | Change |
+| --- | --- |
+| `config/app/backend.yaml` | Rename it to `config/app/plugins.yaml`; QDash refuses to start with only the old file |
+| `SLACK_*` in `.env` | Rename them as in [Move Slack settings](#move-slack-settings) |
+| `DEFAULT_BACKEND=fake` in `.env` | Set `DEFAULT_BACKEND=qubex_emulator`; keep `ENV` unchanged so the existing Docker volumes stay in use |
+| `MONGO_VERSION` in `.env` | Keep the running release |
+| `compose.override.yaml` | Remove entries for services the release no longer has: `ui`, `deployment-service`, `calibration-migration`, `mongo-express`, `agent-runtime-auth`, and `agent-exec` (now `agent-sandbox`) |
+
+### Move Slack Settings
+
+The Slack plugin reads only `QDASH_SLACK_*` variables:
+
+| Earlier variable | Replacement |
+| --- | --- |
+| `SLACK_BOT_TOKEN` | `QDASH_SLACK_BOT_TOKEN` |
+| `SLACK_CHANNEL_ID` | `QDASH_SLACK_CHANNEL_ID` |
+| `SLACK_AGENT_CHANNEL_ID` | `QDASH_SLACK_AGENT_CHANNEL_ID` |
+| `SLACK_WEBHOOK_URL` | `QDASH_SLACK_WEBHOOK_URL` |
+| `SLACK_FORUM_CHANNEL_ID` | None; Forum events post to the main channel |
+| `SLACK_FORUM_NOTIFICATION`, `SLACK_AGENT_NOTIFICATION` | `QDASH_SLACK_EVENTS` |
+
+Earlier releases posted only the Forum and agent events whose `*_NOTIFICATION` switch was on. Once
+a webhook, or a bot token with a channel, is configured, the plugin posts `task.failed`,
+`parameters.updated`, the Forum events, and the agent events by default. An unset or empty
+`QDASH_SLACK_EVENTS` selects these defaults; it never turns posting off.
+
+If both earlier switches were off, keep Slack silent in one of these ways:
+
+- Leave `QDASH_SLACK_WEBHOOK_URL`, `QDASH_SLACK_BOT_TOKEN`, and `QDASH_SLACK_CHANNEL_ID` unset, and
+  set no `webhook_url`, `bot_token`, or `channel_id` under the `slack` plugin's `config` in
+  `config/app/plugins.yaml`; without them the plugin posts nothing. Remove the earlier `SLACK_*`
+  variables instead of renaming them.
+- Disable the plugin in `config/app/plugins.yaml`, which also keeps the credentials from being
+  used:
+
+  ```yaml title="config/app/plugins.yaml"
+  plugins:
+    slack:
+      enabled: false
+  ```
+
+If either switch was on, list the events to keep in `.env`. With both switches on:
+
+```dotenv title=".env"
+QDASH_SLACK_EVENTS=forum.post.created,forum.reply.created,forum.status.changed,agent.intervention,agent.session
+```
+
+With only one switch on, keep only its events: the three `forum.*` events for
+`SLACK_FORUM_NOTIFICATION`, or `agent.intervention,agent.session` for `SLACK_AGENT_NOTIFICATION`.
+The [plugin README](https://github.com/oqtopus-team/qdash/blob/develop/plugins/qdash-slack/README.md)
+lists every event.
+
+### Move a Checkout to Prebuilt Images
+
+Earlier releases kept saved flows as files under the checkout's `src/qdash/workflow/user_flows/`,
+which only the source stack mounts. Move in two steps:
+
+1. Deploy the new release from the checkout with `task deploy` or `task deploy-local`. The API
+   copies each saved flow's source into MongoDB when it starts.
+2. [Check the migration ledger](#verify-the-deployment): `import-user-flows-to-mongodb-v1` must be
+   `completed` with `files_missing` of 0. Only then switch to the prebuilt images, for example with
+   `task deploy-image`. A flow whose file was missing has no source in MongoDB, and the prebuilt
+   images cannot read the checkout's files.
+
+## Select a Version
+
+In a source checkout, run from the repository root:
+
+```bash
+git fetch origin --tags
+git switch main
+git pull --ff-only origin main
+```
+
+Or select a specific release with `git switch --detach v1.11.0`, replacing the example tag.
+Resolve conflicting local changes before deploying.
+
+## Deploy the Release
+
+| Existing deployment | Command |
+| --- | --- |
+| Compose without bundled tunnel | `task deploy-local` |
+| Compose with configured tunnel | `task deploy` |
+
+Both commands run `task knowledge-pull`, which resets local knowledge to `origin/main` and may
+delete and reclone the checkout on failure. Before deploying, merge knowledge changes upstream
+or copy them outside `config/task-knowledge`.
+
+Both commands pass `--remove-orphans`, so Compose stops the containers of services a release
+removed or renamed. Without Go Task, use `docker compose up -d --build --remove-orphans`,
+retaining your deployment's Compose files and profiles; this does not update knowledge or
+add the tunnel profile.
+
+## Verify the Deployment
+
+Run `docker compose ps`, sign in, and check existing data and normal operations.
+See [service addresses](/user-guide/setup/#verify-the-installation) and [logs](/user-guide/operations/#inspect-logs).
+
+Then list the database migrations the API ran:
+
+```bash
+docker compose exec -T mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.getSiblingDB(\"${MONGO_DB_NAME:-qdash}\").migration_ledger.find({}, {_id: 0, migration_id: 1, status: 1, stats: 1}).forEach(printjson)"'
+```
+
+Every entry should be `completed`. `failed` names a migration that stopped the API, and `running`
+one that is still in progress or was interrupted; read `docker compose logs api`. `incomplete`
+means a migration could not read every file it needed, such as a saved flow's source; it runs
+again at each start until `stats.files_missing` is 0.
+
+## Check Direct Service Access
+
+Caddy owns `UI_PORT` and proxies the API at `http://<host>:<UI_PORT>/api` and Prefect at
+`http://<host>:<UI_PORT>/prefect`. Do not publish `UI_PORT` on `ui` in Compose overrides; remove
+any existing `ui` port override so it does not conflict with Caddy. Databases do not publish host
+ports; use [container database shells](/user-guide/operations/#open-a-database-shell) for database access.
+
+## Recover from a Failed Update
+
+Follow release-specific recovery instructions before deploying an earlier tag. Restore backups
+when required; selecting old source does not reverse stored-data or conversation migrations.
+For session-aware releases, follow the [rollback precautions](/user-guide/operations/#upgrade-calibration-session-support).

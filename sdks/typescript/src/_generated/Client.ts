@@ -24,6 +24,7 @@ import { MetricScriptClient } from "./api/resources/metricScript/client/Client.j
 import { MetricsClient } from "./api/resources/metrics/client/Client.js";
 import { NoteClient } from "./api/resources/note/client/Client.js";
 import { NotificationClient } from "./api/resources/notification/client/Client.js";
+import { PluginsClient } from "./api/resources/plugins/client/Client.js";
 import { ProjectsClient } from "./api/resources/projects/client/Client.js";
 import { ProvenanceClient } from "./api/resources/provenance/client/Client.js";
 import { SettingsClient } from "./api/resources/settings/client/Client.js";
@@ -49,7 +50,6 @@ export class QDashApiClient {
     protected _admin: AdminClient | undefined;
     protected _projects: ProjectsClient | undefined;
     protected _execution: ExecutionClient | undefined;
-    protected _file: FileClient | undefined;
     protected _agentSession: AgentSessionClient | undefined;
     protected _calibration: CalibrationClient | undefined;
     protected _calibrationPipeline: CalibrationPipelineClient | undefined;
@@ -65,6 +65,7 @@ export class QDashApiClient {
     protected _tag: TagClient | undefined;
     protected _deviceTopology: DeviceTopologyClient | undefined;
     protected _backend: BackendClient | undefined;
+    protected _plugins: PluginsClient | undefined;
     protected _flow: FlowClient | undefined;
     protected _metrics: MetricsClient | undefined;
     protected _note: NoteClient | undefined;
@@ -78,6 +79,7 @@ export class QDashApiClient {
     protected _config: ConfigClient | undefined;
     protected _provenance: ProvenanceClient | undefined;
     protected _userAvatar: UserAvatarClient | undefined;
+    protected _file: FileClient | undefined;
 
     constructor(options: QDashApiClient.Options) {
         this._options = normalizeClientOptionsWithAuth(options);
@@ -97,10 +99,6 @@ export class QDashApiClient {
 
     public get execution(): ExecutionClient {
         return (this._execution ??= new ExecutionClient(this._options));
-    }
-
-    public get file(): FileClient {
-        return (this._file ??= new FileClient(this._options));
     }
 
     public get agentSession(): AgentSessionClient {
@@ -163,6 +161,10 @@ export class QDashApiClient {
         return (this._backend ??= new BackendClient(this._options));
     }
 
+    public get plugins(): PluginsClient {
+        return (this._plugins ??= new PluginsClient(this._options));
+    }
+
     public get flow(): FlowClient {
         return (this._flow ??= new FlowClient(this._options));
     }
@@ -213,6 +215,10 @@ export class QDashApiClient {
 
     public get userAvatar(): UserAvatarClient {
         return (this._userAvatar ??= new UserAvatarClient(this._options));
+    }
+
+    public get file(): FileClient {
+        return (this._file ??= new FileClient(this._options));
     }
 
     /**

@@ -1,52 +1,31 @@
-ARG NEXT_PUBLIC_API_URL=/api
-ARG NEXT_PUBLIC_ENV
-ARG NEXT_PUBLIC_DEFAULT_THEME=light
+# The browser entry point of QDash: Caddy serving the built UI and proxying /api and
+# /prefect (config/caddy/). Build from the repository root:
+#   docker build -f ui/Dockerfile .
+# The settings the UI reads at startup (ENV, DEFAULT_THEME) are written to
+# /srv/runtime-config.js when the container starts, so one image serves every deployment.
+# Keep the Caddy image aligned with the caddy service in compose.dev-local.yaml.
 
-FROM oven/bun:1.4.0 AS base
+# The UI is a member of the root Bun workspace and installs from the root bun.lock. Only the
+# root manifest, the lockfile, and the manifests of the UI and the workspace packages it
+# depends on (@oqtopus-team/agent-ui-spec) enter the install layer, and only their sources
+# enter the build layer, so changes in other workspace packages keep both layers cached. A
+# frozen install skips workspace members whose manifests are absent.
+FROM oven/bun:1.4.0 AS deps
 WORKDIR /app
-ENV NEXT_TELEMETRY_DISABLED=1
-
-FROM base AS deps
-COPY ./ui/package.json ./package.json
-COPY ./ui/bun.lock ./bun.lock
+COPY ./package.json ./bun.lock ./
+COPY ./packages/agent-ui-spec/package.json ./packages/agent-ui-spec/package.json
+COPY ./ui/package.json ./ui/package.json
 RUN --mount=type=cache,target=/root/.bun/install/cache \
-    bun install --frozen-lockfile
+    bun install --frozen-lockfile --filter ui --filter @oqtopus-team/agent-ui-spec
 
 FROM deps AS builder
-ARG NEXT_PUBLIC_API_URL
-ARG NEXT_PUBLIC_ENV
-ARG NEXT_PUBLIC_DEFAULT_THEME
-ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
-ENV NEXT_PUBLIC_ENV=$NEXT_PUBLIC_ENV
-ENV NEXT_PUBLIC_DEFAULT_THEME=$NEXT_PUBLIC_DEFAULT_THEME
-COPY ./ui .
-# UI contract tests reference this fixture relative to the UI root at /app.
-COPY ./agent-runtime/testdata/presentation-v1.json /agent-runtime/testdata/presentation-v1.json
-# Use Turbopack for faster builds with build cache
-RUN --mount=type=cache,target=/app/.next/cache \
-    bun run next build --turbo
+COPY ./packages/agent-ui-spec ./packages/agent-ui-spec
+COPY ./ui ./ui
+WORKDIR /app/ui
+RUN bun run build
 
-# Standalone output - no need for bun install in runner
-FROM node:26.13.1-alpine AS runner
-ARG NEXT_PUBLIC_API_URL
-ARG NEXT_PUBLIC_ENV
-ARG NEXT_PUBLIC_DEFAULT_THEME
-WORKDIR /app
-ENV NODE_ENV=production \
-    HOST=0.0.0.0 \
-    NEXT_TELEMETRY_DISABLED=1
-ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
-ENV NEXT_PUBLIC_ENV=$NEXT_PUBLIC_ENV
-ENV NEXT_PUBLIC_DEFAULT_THEME=$NEXT_PUBLIC_DEFAULT_THEME
-
-# Copy standalone output (includes minimal node_modules)
-COPY --from=builder /app/.next/standalone ./
-# Copy static files
-COPY --from=builder /app/.next/static ./.next/static
-COPY --from=builder /app/public ./public
-
-# Next.js standalone uses PORT and HOSTNAME env vars
-ENV PORT=5714
-ENV HOSTNAME=0.0.0.0
-
-CMD ["node", "server.js"]
+FROM caddy:2.10.2-alpine
+COPY ./config/caddy/Caddyfile ./config/caddy/Caddyfile.common /etc/caddy/
+COPY --chmod=755 ./config/caddy/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY --from=builder /app/ui/dist /srv
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

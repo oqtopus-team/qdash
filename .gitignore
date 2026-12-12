@@ -198,8 +198,8 @@ compose.override.yaml
 memo_store.toml
 prefect.db-shm
 prefect.db-wal
+# Build output of the former Next.js UI, still present in older checkouts.
 .next
-next-env.d.ts
 # tailwind.config.js
 postgres_data/
 mongo_data/*
@@ -212,14 +212,14 @@ mongo_data/data/db/*
 !mongo_data/data/db/.gitkeep
 calib_data/*
 !calib_data/.gitkeep
-src/qdash/workflow/user_flows/*/
+# Saved-flow files of releases before flow sources moved to MongoDB.
+src/qdash/workflow/user_flows/
 *.env
 docker_node_modules/
 .venv/src/
 log/
 .pnpm-store/
 qpu_data/
-docs/.vitepress/cache/
 ui/.vite/
 ui/tsconfig.tsbuildinfo
 src/qdash/workflow/images/*
@@ -243,6 +243,8 @@ src/tools/schedule/*
 docs/internal/*
 docs/papers/*
 config/qubex-config
+# Default QDASH_CONFIG_OVERRIDE_PATH of compose.yaml; Docker creates it empty on `up`.
+/config.local/
 # Leftover checkouts of the retired agent-runtime/extensions/ mount; the Agent
 # Runtime loads only the packages bundled into its image.
 agent-runtime/extensions/

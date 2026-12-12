@@ -3,18 +3,16 @@
 from __future__ import annotations
 
 import logging
-from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 
-from qdash.api.dependencies import get_task_file_service
+from qdash.api.dependencies.aliases import TaskFileServiceDep
 from qdash.api.schemas.task_file import (
     BackendConfigResponse,
     ListTaskFileBackendsResponse,
     ListTaskInfoResponse,
     TaskFileSettings,
 )
-from qdash.api.services.task_file_service import TaskFileService
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +26,7 @@ router = APIRouter()
     operation_id="getTaskFileSettings",
 )
 def get_task_file_settings(
-    service: Annotated[TaskFileService, Depends(get_task_file_service)],
+    service: TaskFileServiceDep,
 ) -> TaskFileSettings:
     """Get task file settings from config/app/settings.yaml.
 
@@ -47,7 +45,7 @@ def get_task_file_settings(
     operation_id="listTaskFileBackends",
 )
 def list_task_file_backends(
-    service: Annotated[TaskFileService, Depends(get_task_file_service)],
+    service: TaskFileServiceDep,
 ) -> ListTaskFileBackendsResponse:
     """List all available backend directories in calibtasks.
 
@@ -66,9 +64,9 @@ def list_task_file_backends(
     operation_id="getBackendConfig",
 )
 def get_backend_config(
-    service: Annotated[TaskFileService, Depends(get_task_file_service)],
+    service: TaskFileServiceDep,
 ) -> BackendConfigResponse:
-    """Get backend configuration from config/app/backend.yaml.
+    """Get backend configuration from config/app/plugins.yaml.
 
     Returns
     -------
@@ -86,7 +84,7 @@ def get_backend_config(
 )
 def list_task_info(
     backend: str,
-    service: Annotated[TaskFileService, Depends(get_task_file_service)],
+    service: TaskFileServiceDep,
     sort_order: str | None = None,
     enabled_only: bool = False,
 ) -> ListTaskInfoResponse:
@@ -94,7 +92,7 @@ def list_task_info(
 
     Args:
     ----
-        backend: Backend name (e.g., "qubex", "fake")
+        backend: Backend name (e.g., "qubex", "qubex_emulator")
         sort_order: Sort order for tasks
         enabled_only: If True, only return tasks that are enabled
 

@@ -7,8 +7,16 @@ import { isDeepStrictEqual } from "node:util";
 import { isRecord, read, type Context } from "./_http.js";
 import { QDashApiError, QDashValidationError } from "./errors.js";
 import type { TaskResultListItem, TaskResultListResponse, TaskResultResponse } from "./types.js";
-import { readTaskResultEvidence, type TaskResultEvidence, type TaskResultEvidenceOptions } from "./evidence.js";
-import { summarizeTaskResults, type TaskResultSummary, type TaskResultSummaryOptions } from "./summary.js";
+import {
+  readTaskResultEvidence,
+  type TaskResultEvidence,
+  type TaskResultEvidenceOptions,
+} from "./evidence.js";
+import {
+  summarizeTaskResults,
+  type TaskResultSummary,
+  type TaskResultSummaryOptions,
+} from "./summary.js";
 
 /** List rows `compareLatest` reads when `limit` is omitted. */
 export const COMPARE_LATEST_DEFAULT_ROWS = 20;
@@ -68,12 +76,22 @@ function checkCompareLatestOptions(options: CompareLatestOptions): number {
     if (typeof value !== "string" || value.trim() === "") problems.push(`${field} is required`);
   }
   const limit = raw.limit ?? COMPARE_LATEST_DEFAULT_ROWS;
-  if (!(Number.isInteger(limit) && (limit as number) >= 2 && (limit as number) <= COMPARE_LATEST_MAX_ROWS)) {
-    problems.push(`limit must be an integer from 2 to ${COMPARE_LATEST_MAX_ROWS} (got ${JSON.stringify(raw.limit)})`);
+  if (!(
+    Number.isInteger(limit) &&
+    (limit as number) >= 2 &&
+    (limit as number) <= COMPARE_LATEST_MAX_ROWS
+  )) {
+    problems.push(
+      `limit must be an integer from 2 to ${COMPARE_LATEST_MAX_ROWS} (got ${JSON.stringify(raw.limit)})`,
+    );
   }
-  const unknown = Object.keys(raw).filter((key) => raw[key] !== undefined && !COMPARE_LATEST_OPTIONS.has(key));
+  const unknown = Object.keys(raw).filter(
+    (key) => raw[key] !== undefined && !COMPARE_LATEST_OPTIONS.has(key),
+  );
   if (unknown.length > 0) {
-    problems.push(`${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of compareLatest`);
+    problems.push(
+      `${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of compareLatest`,
+    );
   }
   if (problems.length > 0) {
     throw new QDashValidationError(`${problems.join("; ")}.`, { body: { problems } });
@@ -99,28 +117,40 @@ function outputParameterChanges(
   for (const name of new Set([...Object.keys(before), ...Object.keys(after)])) {
     const beforeValue = parameterValue(before[name]);
     const afterValue = parameterValue(after[name]);
-    if (!isDeepStrictEqual(beforeValue, afterValue)) changes[name] = { before: beforeValue, after: afterValue };
+    if (!isDeepStrictEqual(beforeValue, afterValue))
+      changes[name] = { before: beforeValue, after: afterValue };
   }
   return changes;
 }
 
 /** The output parameters of the detail read for `row`, or why they cannot be used. */
-function detailParameters(detail: TaskResultResponse, row: TaskResultListItem): Record<string, unknown> | string {
+function detailParameters(
+  detail: TaskResultResponse,
+  row: TaskResultListItem,
+): Record<string, unknown> | string {
   // The body is checked at run time: a server that answers with another shape must not read as "no change".
   const body: unknown = detail;
   const taskId = row.task_id;
   if (!isRecord(body)) return `the result of ${taskId} is not an object`;
-  if (body.task_id !== taskId) return `the result read for ${taskId} has task_id ${JSON.stringify(body.task_id)}`;
+  if (body.task_id !== taskId)
+    return `the result read for ${taskId} has task_id ${JSON.stringify(body.task_id)}`;
   if (body.task_name !== row.task_name) {
     return `the result of ${taskId} has task_name ${JSON.stringify(body.task_name)}, not ${JSON.stringify(row.task_name)}`;
   }
-  if (body.qid !== row.qid) return `the result of ${taskId} has qid ${JSON.stringify(body.qid)}, not ${JSON.stringify(row.qid)}`;
-  if (body.chip_id !== row.chip_id) return `the result of ${taskId} has chip_id ${JSON.stringify(body.chip_id)}, not ${JSON.stringify(row.chip_id)}`;
-  if (!isRecord(body.output_parameters)) return `the result of ${taskId} has no output_parameters object`;
+  if (body.qid !== row.qid)
+    return `the result of ${taskId} has qid ${JSON.stringify(body.qid)}, not ${JSON.stringify(row.qid)}`;
+  if (body.chip_id !== row.chip_id)
+    return `the result of ${taskId} has chip_id ${JSON.stringify(body.chip_id)}, not ${JSON.stringify(row.chip_id)}`;
+  if (!isRecord(body.output_parameters))
+    return `the result of ${taskId} has no output_parameters object`;
   return body.output_parameters;
 }
 
-async function mapConcurrently<T, R>(items: readonly T[], limit: number, map: (item: T) => Promise<R>): Promise<R[]> {
+async function mapConcurrently<T, R>(
+  items: readonly T[],
+  limit: number,
+  map: (item: T) => Promise<R>,
+): Promise<R[]> {
   const results = new Array<R>(items.length);
   let next = 0;
   const worker = async () => {
@@ -161,33 +191,52 @@ export class TaskResults {
     for (const row of page.items) {
       const task: unknown = row.task_name;
       if (typeof task !== "string" || task === "") {
-        throw new QDashApiError(`Unexpected GET /task-results response: row ${row.task_id} has no task_name`, {
-          body: row,
-        });
+        throw new QDashApiError(
+          `Unexpected GET /task-results response: row ${row.task_id} has no task_name`,
+          {
+            body: row,
+          },
+        );
       }
       groups.set(task, [...(groups.get(task) ?? []), row]);
     }
     const insufficient: TaskResultComparison["insufficient"] = [];
-    const pairs: Array<{ task: string; after: TaskResultListItem; before: TaskResultListItem }> = [];
+    const pairs: Array<{ task: string; after: TaskResultListItem; before: TaskResultListItem }> =
+      [];
     for (const [task, rows] of groups) {
       if (rows.length < 2) insufficient.push({ task, results: rows.length });
       else pairs.push({ task, after: rows[0]!, before: rows[1]! });
     }
-    const compared = await mapConcurrently(pairs, DETAIL_READ_CONCURRENCY, async ({ task, after, before }) => {
-      const [beforeParameters, afterParameters] = await Promise.all([this.parameters(before), this.parameters(after)]);
-      if (typeof beforeParameters === "string" || typeof afterParameters === "string") {
-        const error = [beforeParameters, afterParameters].filter((value) => typeof value === "string").join("; ");
-        return { task, before, after, status: "unavailable" as const, changes: null, error };
-      }
-      return {
-        task,
-        before,
-        after,
-        status: "compared" as const,
-        changes: outputParameterChanges(beforeParameters, afterParameters),
-      };
-    });
-    return { chipId, qid, rows: { read: page.items.length, total: page.total }, compared, insufficient };
+    const compared = await mapConcurrently(
+      pairs,
+      DETAIL_READ_CONCURRENCY,
+      async ({ task, after, before }) => {
+        const [beforeParameters, afterParameters] = await Promise.all([
+          this.parameters(before),
+          this.parameters(after),
+        ]);
+        if (typeof beforeParameters === "string" || typeof afterParameters === "string") {
+          const error = [beforeParameters, afterParameters]
+            .filter((value) => typeof value === "string")
+            .join("; ");
+          return { task, before, after, status: "unavailable" as const, changes: null, error };
+        }
+        return {
+          task,
+          before,
+          after,
+          status: "compared" as const,
+          changes: outputParameterChanges(beforeParameters, afterParameters),
+        };
+      },
+    );
+    return {
+      chipId,
+      qid,
+      rows: { read: page.items.length, total: page.total },
+      compared,
+      insufficient,
+    };
   }
 
   /**
@@ -233,7 +282,11 @@ export class TaskResults {
   }
 
   /** One page of `GET /task-results`, or an error naming what is missing; never an empty page in place of a malformed one. */
-  private async listPage(chipId: string, qid: string, limit: number): Promise<TaskResultListResponse> {
+  private async listPage(
+    chipId: string,
+    qid: string,
+    limit: number,
+  ): Promise<TaskResultListResponse> {
     const payload: unknown = await read(this.context.reads, (requestOptions) =>
       this.context.api.taskResult.listTaskResults({ chip_id: chipId, qid, limit }, requestOptions),
     );
@@ -242,11 +295,14 @@ export class TaskResults {
     if (!isRecord(page)) problems.push("the body is not an object");
     else {
       if (!Array.isArray(page.items)) problems.push("items is not an array");
-      else if (page.items.some((item) => !isRecord(item) || typeof item.task_id !== "string")) problems.push("an item has no task_id");
+      else if (page.items.some((item) => !isRecord(item) || typeof item.task_id !== "string"))
+        problems.push("an item has no task_id");
       if (!Number.isInteger(page.total)) problems.push("total is not an integer");
     }
     if (problems.length > 0) {
-      throw new QDashApiError(`Unexpected GET /task-results response: ${problems.join("; ")}`, { body: payload });
+      throw new QDashApiError(`Unexpected GET /task-results response: ${problems.join("; ")}`, {
+        body: payload,
+      });
     }
     return page as TaskResultListResponse;
   }

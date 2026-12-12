@@ -1,7 +1,7 @@
 """Service layer for user-composed dashboards.
 
 A metric_script panel pins a script revision. The pins are stored on the script document
-(``MetricScriptDocument.pins``, keyed by dashboard ID), because only that document can be
+(``MetricScriptRecord.pins``, keyed by dashboard ID), because only that document can be
 updated atomically together with the script's revision history: every pin change increments
 the script's ``version``, and a script save is a compare-and-set on that version.
 
@@ -27,7 +27,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 from starlette.exceptions import HTTPException
 
 from qdash.api.metric_runtime.template_library import TEMPLATES as SCRIPT_TEMPLATES
@@ -55,17 +55,17 @@ from qdash.datamodel.dashboard import (
     DashboardPanelModel,
     DashboardVisibility,
     MetricScriptPanelConfig,
+    PanelConfig,
 )
 from qdash.datamodel.project import ProjectRole
-from qdash.dbmodel.dashboard import DashboardDocument
+from qdash.repository.dashboard import DashboardRecord
 
 if TYPE_CHECKING:
     from qdash.api.lib.project import ProjectContext
     from qdash.api.services.metric_script_service import MetricScriptService
     from qdash.datamodel.metric_script import MetricInfo
-    from qdash.dbmodel.metric_script import MetricScriptDocument
     from qdash.repository.dashboard import MongoDashboardRepository
-    from qdash.repository.metric_script import MongoMetricScriptRepository
+    from qdash.repository.metric_script import MetricScriptRecord, MongoMetricScriptRepository
 
 NOT_FOUND = "Dashboard not found"
 STALE = "Dashboard was changed by another save; reload it before saving"
@@ -110,14 +110,14 @@ def script_pins(panels: list[DashboardPanelModel]) -> dict[str, list[int]]:
     return {script_id: sorted(revisions) for script_id, revisions in pins.items()}
 
 
-def validate_panel_configs(panels: list[DashboardPanelModel]) -> list[BaseModel]:
+def validate_panel_configs(panels: list[DashboardPanelModel]) -> list[PanelConfig]:
     """Validate panel IDs and type-specific configs; return the parsed configs.
 
     Raises:
         HTTPException: 422 naming the first invalid panel.
     """
     seen: set[str] = set()
-    configs: list[BaseModel] = []
+    configs: list[PanelConfig] = []
     for panel in panels:
         if panel.panel_id in seen:
             raise HTTPException(
@@ -137,7 +137,7 @@ def validate_panel_configs(panels: list[DashboardPanelModel]) -> list[BaseModel]
 
 
 class DashboardService:
-    """CRUD and sharing rules for DashboardDocument."""
+    """CRUD and sharing rules for dashboards."""
 
     def __init__(
         self,
@@ -150,23 +150,23 @@ class DashboardService:
         self._script_service = metric_script_service
 
     @staticmethod
-    def _is_owner(doc: DashboardDocument, ctx: ProjectContext) -> bool:
+    def _is_owner(doc: DashboardRecord, ctx: ProjectContext) -> bool:
         return doc.user_id is not None and doc.user_id == ctx.user.user_id
 
     @classmethod
-    def _can_view(cls, doc: DashboardDocument, ctx: ProjectContext) -> bool:
+    def _can_view(cls, doc: DashboardRecord, ctx: ProjectContext) -> bool:
         return doc.visibility == "project" or cls._is_owner(doc, ctx)
 
     @classmethod
-    def _can_edit(cls, doc: DashboardDocument, ctx: ProjectContext) -> bool:
+    def _can_edit(cls, doc: DashboardRecord, ctx: ProjectContext) -> bool:
         return cls._is_owner(doc, ctx) or ctx.role == ProjectRole.OWNER
 
     def _visible_script(
         self,
         ctx: ProjectContext,
         script_id: str,
-        cache: dict[str, MetricScriptDocument | None],
-    ) -> MetricScriptDocument | None:
+        cache: dict[str, MetricScriptRecord | None],
+    ) -> MetricScriptRecord | None:
         if script_id not in cache:
             cache[script_id] = self._script_service.find_visible(ctx, script_id)
         return cache[script_id]
@@ -183,7 +183,7 @@ class DashboardService:
             HTTPException: 422 naming the first invalid panel.
         """
         configs = validate_panel_configs(panels)
-        cache: dict[str, MetricScriptDocument | None] = {}
+        cache: dict[str, MetricScriptRecord | None] = {}
         for panel, config in zip(panels, configs, strict=True):
             if not isinstance(config, MetricScriptPanelConfig):
                 continue
@@ -259,9 +259,9 @@ class DashboardService:
 
     def _to_response(
         self,
-        doc: DashboardDocument,
+        doc: DashboardRecord,
         ctx: ProjectContext,
-        cache: dict[str, MetricScriptDocument | None] | None = None,
+        cache: dict[str, MetricScriptRecord | None] | None = None,
     ) -> DashboardResponse:
         scripts = cache if cache is not None else {}
         panels = []
@@ -290,13 +290,13 @@ class DashboardService:
             updated_at=doc.system_info.updated_at,
         )
 
-    def _get_visible(self, ctx: ProjectContext, dashboard_id: str) -> DashboardDocument:
+    def _get_visible(self, ctx: ProjectContext, dashboard_id: str) -> DashboardRecord:
         doc = self._repo.get(project_id=ctx.project_id, dashboard_id=dashboard_id)
         if doc is None or not self._can_view(doc, ctx):
             raise HTTPException(status_code=404, detail=NOT_FOUND)
         return doc
 
-    def _get_editable(self, ctx: ProjectContext, dashboard_id: str) -> DashboardDocument:
+    def _get_editable(self, ctx: ProjectContext, dashboard_id: str) -> DashboardRecord:
         doc = self._get_visible(ctx, dashboard_id)
         if not self._can_edit(doc, ctx):
             raise HTTPException(
@@ -358,7 +358,7 @@ class DashboardService:
             if not added and revisions:
                 raise self._pin_conflict(ctx, script_id, revisions, shared)
 
-    def _insert(self, ctx: ProjectContext, doc: DashboardDocument) -> None:
+    def _insert(self, ctx: ProjectContext, doc: DashboardRecord) -> None:
         """Pin the scripts of a new dashboard, then insert it."""
         try:
             self._add_pins(
@@ -382,7 +382,7 @@ class DashboardService:
 
     def list_visible(self, ctx: ProjectContext) -> ListDashboardsResponse:
         docs = self._repo.list_visible(project_id=ctx.project_id, user_id=ctx.user.user_id)
-        cache: dict[str, MetricScriptDocument | None] = {}
+        cache: dict[str, MetricScriptRecord | None] = {}
         dashboards = [self._to_response(doc, ctx, cache) for doc in docs]
         return ListDashboardsResponse(dashboards=dashboards, total=len(dashboards))
 
@@ -417,7 +417,7 @@ class DashboardService:
             raise HTTPException(
                 status_code=404, detail=f"Unknown dashboard template '{template_id}'"
             )
-        found: dict[str, MetricScriptDocument] = {}
+        found: dict[str, MetricScriptRecord] = {}
         pins: dict[str, tuple[str, int]] = {}
         missing: list[str] = []
         for script_template, metrics in template.script_requirements().items():
@@ -472,11 +472,14 @@ class DashboardService:
                     script = self._script_service.ensure_template_script(
                         ctx, script_template, metrics
                     )
-                    assert script.active_revision is not None
+                    if script.active_revision is None:
+                        raise RuntimeError(
+                            f"Template script {script.script_id} has no active revision"
+                        )
                     scripts[script_template] = (script.script_id, script.active_revision)
                 panels = instantiate_panels(template, scripts)
         self.validate_panels(ctx, panels, body.visibility)
-        doc = DashboardDocument(
+        doc = DashboardRecord(
             project_id=ctx.project_id,
             user_id=ctx.user.user_id,
             username=ctx.user.username,
@@ -557,7 +560,7 @@ class DashboardService:
 
     def duplicate(self, ctx: ProjectContext, dashboard_id: str) -> DashboardResponse:
         source = self._get_visible(ctx, dashboard_id)
-        copy = DashboardDocument(
+        copy = DashboardRecord(
             project_id=ctx.project_id,
             user_id=ctx.user.user_id,
             username=ctx.user.username,

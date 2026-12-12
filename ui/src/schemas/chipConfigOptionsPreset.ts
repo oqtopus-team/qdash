@@ -7,6 +7,6 @@
  */
 
 /**
- * Write a complete virtual configuration instead of hardware files. 'fake' is offered only when the deployment backend is fake and needs its preset topology
+ * Write a complete virtual configuration instead of hardware files. Accepts a preset_id the deployment backend publishes in listChipConfigSources; the chip must use the preset's topology
  */
-export type ChipConfigOptionsPreset = 'fake' | null;
+export type ChipConfigOptionsPreset = string | null;

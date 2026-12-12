@@ -27,9 +27,9 @@ Migration:
 from __future__ import annotations
 
 import copy
-import logging
 from typing import TYPE_CHECKING, Any
 
+from qdash.repository.execution_id import generate_execution_id
 from qdash.workflow.engine.task_parameters import normalize_default_run_parameters
 from qdash.workflow.service._internal.lifecycle import (
     on_flow_cancellation,
@@ -40,15 +40,14 @@ from qdash.workflow.service._internal.lifecycle import (
     on_flow_failure_keep_lock,
 )
 from qdash.workflow.service.context import CalibContext, resolve_calib_context
-from qdash.workflow.service.execution_id import generate_execution_id
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from qdash.workflow.service._internal.types import PipelineResultsDict
     from qdash.workflow.service.steps import Step
     from qdash.workflow.service.targets import Target
 
-logger = logging.getLogger(__name__)
 
 __all__ = [
     "CalibService",
@@ -143,7 +142,7 @@ def _reject_legacy_arguments(args: tuple[Any, ...], options: dict[str, Any]) -> 
     raise TypeError(
         "CalibService no longer accepts these arguments:\n  - "
         + "\n  - ".join(problems)
-        + "\nSee docs/developer-guide/workflow/services.md for the migration."
+        + "\nSee docs/src/content/docs/developer-guide/workflow/services.mdx for the migration."
     )
 
 
@@ -169,8 +168,8 @@ class CalibService:
         results = cal.run(
             QubitTargets(["0", "1"]),
             steps=[
-                CustomOneQubit(
-                    step_name="rabi_and_hpi",
+                OneQubit(
+                    step_id="rabi_and_hpi",
                     tasks=[TaskCall(name="CheckRabi"), TaskCall(name="CreateHPIPulse")],
                 )
             ],
@@ -294,7 +293,7 @@ class CalibService:
         """Explicit shared run defaults; the saved flow's apply when this is empty."""
         return dict(self._default_run_parameters or {})
 
-    def run(self, targets: Target, steps: Sequence[Step]) -> dict[str, Any]:
+    def run(self, targets: Target, steps: Sequence[Step]) -> PipelineResultsDict:
         """Run the steps on the targets, one Execution per step reached.
 
         Targets selected in the QDash UI for this run replace ``targets``.

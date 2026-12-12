@@ -1,0 +1,125 @@
+---
+title: "Pi CLI"
+description: "How to install pi-qdash, connect it to QDash, and run queries and approved operations from the terminal."
+---
+
+Use `pi-qdash` in the standalone `pi` CLI to work with QDash from a terminal. It provides the
+same tools, skills, and approval rules as the web [Agent](/user-guide/ai-chat/).
+
+## Prerequisites
+
+- Node.js 22.19.0 or later, which the `pi` CLI requires.
+- A QDash account and an API token from **Settings → API Token**. A Viewer can read data;
+  writes need the Editor or Owner role in the project.
+- A model provider configured in `pi`, either through the provider's API key or in
+  `~/.pi/agent/models.json`.
+
+## Install pi and pi-qdash
+
+<Steps>
+
+1. Install the `pi` CLI:
+
+   ```bash
+   npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+   ```
+
+2. Install the extension:
+
+   ```bash
+   pi install npm:@oqtopus-team/pi-qdash
+   ```
+
+   Append `@beta` to the package name for a prerelease. Keep only one copy of `pi-qdash`
+   installed so script tools remain available.
+
+3. Optional: install `pi install npm:@oqtopus-team/pi-qcaleval` to evaluate calibration
+   figures, then configure an image-capable model as described in
+   [pi-qcaleval configuration](/reference/pi-qcaleval/#configuration).
+
+</Steps>
+
+## Connect to a QDash Deployment
+
+<Tabs>
+<TabItem label="Profile file">
+
+`pi-qdash` shares `config.toml` with the Python and TypeScript SDKs at
+`$XDG_CONFIG_HOME/qdash/config.toml` (default `~/.config/qdash/config.toml`). Reuse an existing
+file, create one with `qdash config init` (see
+[TypeScript SDK](/reference/clients/typescript/#connect-to-a-deployment) or
+[Python SDK](/reference/clients/python/#connect-to-a-deployment)), or write it yourself:
+
+```toml title="config.toml"
+default_profile = "local"
+
+[local]
+base_url = "https://qdash.example.com/api"
+api_token_env = "QDASH_LOCAL_TOKEN"
+project_id = "your-project-id"
+```
+
+Export the variable named by `api_token_env` before starting `pi`, or replace it with
+`api_token = "..."` and run `chmod 600 ~/.config/qdash/config.toml`. Standalone `pi` requires
+TLS verification and does not support a profile-level `proxy`. Set `QDASH_WEB_URL` if the web UI
+URL is not the API base URL without `/api`.
+
+</TabItem>
+<TabItem label="Environment variables">
+
+To connect without a profile file, export these variables before starting `pi`:
+
+```bash
+export QDASH_BASE_URL="https://qdash.example.com/api"
+export QDASH_API_TOKEN="your-api-token"
+export QDASH_PROJECT_ID="your-project-id"
+```
+
+For a deployment behind Cloudflare Access, also export `QDASH_CF_ACCESS_CLIENT_ID` and
+`QDASH_CF_ACCESS_CLIENT_SECRET`.
+
+</TabItem>
+</Tabs>
+
+For full profile precedence and legacy `config.ini` behavior, see
+[pi-qdash configuration](/reference/pi-qdash/#configuration).
+
+## Start a Session
+
+Run `pi` in a terminal with your profile file or `QDASH_*` variables available. `pi-qdash`
+restores your last saved profile and chip (or selects the default connection and chip), displays
+them in the **QDash** footer status line, and uses them whenever a prompt omits a profile or chip.
+
+To inspect or switch deployments without calling the model, use `/qdash`—for example,
+`/qdash use local 64Qv3` to select a profile and chip, or `/qdash` to check the active context.
+See [Commands](/reference/pi-qdash/#commands) for every `/qdash` subcommand.
+
+## Ask Questions, Use Skills, and Review Writes
+
+Ask in natural language, such as “Which qubits on this chip failed CheckT1 today?” or “Show the
+QDash dashboard.” To follow a calibration procedure, start the message with a skill such as
+`/skill:qdash-one-qubit-calibration` and add the targets and goal.
+[Skills](/reference/pi-qdash/#skills) lists the available skills.
+
+Every reviewed write, such as starting a pipeline or saving a flow, opens a full-height review
+over the terminal showing the exact arguments, stored plan, or session grant.
+
+<Steps>
+
+1. Scroll to the last line with `↑`/`↓` or `j`/`k`, `PgUp`/`PgDn` or `b`/`Space`, and
+   `Home`/`End` or `g`/`G`. Approval is refused until the end has been on screen.
+2. Press `y` to approve, or `n` or `Esc` to decline.
+
+</Steps>
+
+If the terminal is too small to show the review, enlarge it or decline. Changed arguments or a
+cancelled turn invalidate the approval.
+
+<Aside type="caution">
+A headless session without a UI refuses reviewed writes. In an approved `auto`
+agent session, measurements and commits within the session's grant run without a per-call
+review; see [Agent Calibration](/user-guide/agent-calibration/).
+</Aside>
+
+See the [pi-qdash reference](/reference/pi-qdash/) for the full tool, command, and script
+reference.

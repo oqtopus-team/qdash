@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef } from "react";
 
 import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";

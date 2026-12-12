@@ -24,9 +24,9 @@ the session document, which MongoDB applies one at a time:
   operation can pass the gate between that read and the resume update.
 
 A session's end (``completed``, ``cancelled``, ``expired``) is one update guarded by the
-session's current status, and that update also stores the pending Slack end message
-(``end_notification_update``). Only one end update can match, so a session has one logical
-end event, and a crash after the transition leaves a pending delivery, never a lost one.
+session's current status. Only one end update can match, so a session has one logical end
+event, which the caller that made it emits to plugin hooks (``agent_plugin_events``). The
+write that inserts a pause's intervention record announces it the same way.
 
 A session created in a calibration session is written with ``calibration_admission``
 ``pending``, and every gate update and operational check refuses it until the reservation it
@@ -49,33 +49,43 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 from fastapi import HTTPException, status
-from pymongo import ReturnDocument
-from pymongo.errors import DuplicateKeyError
 
+from qdash.api.services.agent_plugin_events import (
+    OPENED_ACTION,
+    emit_intervention_event,
+    emit_session_event,
+)
 from qdash.common.utils.datetime import ensure_timezone, now
 from qdash.datamodel.agent_session import (
-    AgentActionDecision,
-    AgentActionType,
     AgentAutonomy,
-    AgentNotificationStatus,
     AgentSessionLifecycleEvent,
-    AgentSessionNotification,
     AgentSessionStatus,
 )
 from qdash.datamodel.calibration_session import CalibrationAdmission
-from qdash.dbmodel.agent_session import (
-    AgentActionDocument,
-    AgentCandidateCommitDocument,
-    AgentCandidateSetCommitDocument,
-    AgentInterventionDocument,
-    AgentSessionDocument,
+from qdash.repository.agent_action import MongoAgentActionRepository
+from qdash.repository.agent_candidate_commit import (
+    CandidateCommitRecord,
+    CandidateSetCommitRecord,
+    MongoAgentCandidateCommitRepository,
 )
-from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+from qdash.repository.agent_intervention import MongoAgentInterventionRepository
+from qdash.repository.agent_session import DuplicateRecordError, MongoAgentSessionRepository
+from qdash.repository.agent_session_evidence import MongoAgentSessionEvidenceRepository
+from qdash.repository.calibration_session import MongoCalibrationSessionRepository
 
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from qdash.repository.agent_session import AgentSessionRecord
+
 logger = logging.getLogger(__name__)
+
+# The repositories the session services share; each is stateless.
+session_repo = MongoAgentSessionRepository()
+action_repo = MongoAgentActionRepository()
+commit_repo = MongoAgentCandidateCommitRepository()
+evidence_repo = MongoAgentSessionEvidenceRepository()
+intervention_repo = MongoAgentInterventionRepository()
 
 # A reservation that has not passed the session gate after this long belongs to a crashed
 # request and is released.
@@ -110,36 +120,14 @@ def to_bson(value: Any) -> Any:
 
 
 def raw_document(doc: Any) -> dict[str, Any]:
-    """A Bunnet document as a raw MongoDB document, without its database ids."""
+    """An ODM document as a raw MongoDB document, without its database ids."""
     return cast("dict[str, Any]", to_bson(doc.model_dump(exclude={"id", "revision_id"})))
 
 
 # ---------------------------------------------------------------------- session loading
 
 
-def end_notification_update(
-    doc: AgentSessionDocument, event: AgentSessionLifecycleEvent, *, actor: str = ""
-) -> dict[str, Any]:
-    """The ``$set`` fields that store a session's end message with the update that ends it.
-
-    A session created before lifecycle messages existed gets none. The end message is pending
-    when the start message was meant to be sent, and disabled when it was not, so a session
-    never announces only its end.
-    """
-    start = doc.start_notification
-    if start is None:
-        return {}
-    enabled = start.status != AgentNotificationStatus.DISABLED
-    notification = AgentSessionNotification(
-        event=event,
-        actor=actor,
-        status=AgentNotificationStatus.PENDING if enabled else AgentNotificationStatus.DISABLED,
-        next_attempt_at=now() if enabled else None,
-    )
-    return {"end_notification": to_bson(notification.model_dump())}
-
-
-def expire_session_if_due(doc: AgentSessionDocument, *, at: datetime | None = None) -> bool:
+def expire_session_if_due(doc: AgentSessionRecord, *, at: datetime | None = None) -> bool:
     """Expire an active or paused session whose expiry has passed.
 
     Returns whether this call made the transition; a concurrent one that won leaves False.
@@ -151,42 +139,31 @@ def expire_session_if_due(doc: AgentSessionDocument, *, at: datetime | None = No
         and expires_at is not None
         and expires_at <= timestamp
     ):
-        ending = end_notification_update(doc, AgentSessionLifecycleEvent.EXPIRED)
-        result = AgentSessionDocument.get_motor_collection().update_one(
-            {
-                "project_id": doc.project_id,
-                "session_id": doc.session_id,
-                "status": doc.status.value,
-            },
-            {
-                "$set": {
-                    "status": AgentSessionStatus.EXPIRED.value,
-                    "updated_at": timestamp,
-                    **ending,
-                }
-            },
+        expired = session_repo.set_fields(
+            doc.project_id,
+            doc.session_id,
+            {"status": AgentSessionStatus.EXPIRED.value, "updated_at": timestamp},
+            expect={"status": doc.status.value},
         )
-        if result.modified_count != 1:
+        if not expired:
             # Another update changed the session first; read what it stored.
-            fresh = AgentSessionDocument.find_one(
-                {"project_id": doc.project_id, "session_id": doc.session_id}
-            ).run()
+            fresh = session_repo.find(doc.project_id, doc.session_id)
             if fresh is not None:
                 doc.status = fresh.status
                 doc.updated_at = fresh.updated_at
-                doc.end_notification = fresh.end_notification
             return False
         doc.status = AgentSessionStatus.EXPIRED
         doc.updated_at = timestamp
-        if ending:
-            doc.end_notification = AgentSessionNotification.model_validate(
-                ending["end_notification"]
-            )
+        emit_session_event(doc, AgentSessionLifecycleEvent.EXPIRED)
         return True
     return False
 
 
-def materialize_pending_intervention(doc: AgentSessionDocument) -> None:
+def materialize_pending_intervention(
+    doc: AgentSessionRecord,
+    *,
+    intervention_repository: MongoAgentInterventionRepository | None = None,
+) -> None:
     """Write the records of a pause from the payload the pausing update stored.
 
     Idempotent: each record is inserted only if it does not exist yet, and the payload is
@@ -195,13 +172,17 @@ def materialize_pending_intervention(doc: AgentSessionDocument) -> None:
     pending = doc.pending_intervention
     if pending is None or len(pending) == 0:
         return
-    intervention_id = _write_pending_records(doc.session_id, pending)
+    intervention_id = _write_pending_records(
+        doc.session_id, pending, intervention_repository or intervention_repo
+    )
     if intervention_id is None:
         return
     _clear_pending(doc, intervention_id)
 
 
-def _write_pending_records(session_id: str, pending: dict[str, Any]) -> str | None:
+def _write_pending_records(
+    session_id: str, pending: dict[str, Any], interventions: MongoAgentInterventionRepository
+) -> str | None:
     """Insert the pending records that do not exist yet; the intervention id on success."""
     intervention = pending.get("intervention") or {}
     intervention_id = intervention.get("intervention_id")
@@ -209,19 +190,11 @@ def _write_pending_records(session_id: str, pending: dict[str, Any]) -> str | No
         logger.error("Agent session %s has a pending pause without a record", session_id)
         return None
     try:
-        AgentInterventionDocument.get_motor_collection().update_one(
-            {"intervention_id": intervention_id},
-            {"$setOnInsert": intervention},
-            upsert=True,
-        )
+        inserted = interventions.insert_raw_if_absent(intervention)
         action = pending.get("action")
         if action:
-            AgentActionDocument.get_motor_collection().update_one(
-                {"action_id": action["action_id"]},
-                {"$setOnInsert": action},
-                upsert=True,
-            )
-    except DuplicateKeyError:
+            action_repo.insert_raw_if_absent(action)
+    except DuplicateRecordError:
         # Another record already uses the idempotency key; keep the payload for inspection.
         logger.exception(
             "Agent session %s: pending intervention %s conflicts with an existing record",
@@ -229,22 +202,26 @@ def _write_pending_records(session_id: str, pending: dict[str, Any]) -> str | No
             intervention_id,
         )
         return None
+    if inserted:
+        # Only the write that inserted the record announces it, so a pause that a crash left
+        # for a later load is announced once too.
+        record = interventions.find(intervention_id)
+        if record is not None:
+            emit_intervention_event(record, action=OPENED_ACTION, actor=record.created_by)
     return cast("str", intervention_id)
 
 
-def _clear_pending(doc: AgentSessionDocument, intervention_id: str) -> None:
-    AgentSessionDocument.get_motor_collection().update_one(
-        {
-            "project_id": doc.project_id,
-            "session_id": doc.session_id,
-            "pending_intervention.intervention.intervention_id": intervention_id,
-        },
-        {"$set": {"pending_intervention": None}},
+def _clear_pending(doc: AgentSessionRecord, intervention_id: str) -> None:
+    session_repo.set_fields(
+        doc.project_id,
+        doc.session_id,
+        {"pending_intervention": None},
+        expect={"pending_intervention.intervention.intervention_id": intervention_id},
     )
     doc.pending_intervention = None
 
 
-def materialize_pending_action(doc: AgentSessionDocument) -> None:
+def materialize_pending_action(doc: AgentSessionRecord) -> None:
     """Write the action record the counting update stored, then clear the payload.
 
     Idempotent: the record is inserted only if it does not exist yet, and the payload is
@@ -260,25 +237,19 @@ def materialize_pending_action(doc: AgentSessionDocument) -> None:
         logger.error("Agent session %s has a pending action without an id", doc.session_id)
         return
     try:
-        AgentActionDocument.get_motor_collection().update_one(
-            {"action_id": action_id},
-            {"$setOnInsert": pending},
-            upsert=True,
-        )
-    except DuplicateKeyError:
+        action_repo.insert_raw_if_absent(pending)
+    except DuplicateRecordError:
         logger.exception(
             "Agent session %s: pending action %s conflicts with an existing record",
             doc.session_id,
             action_id,
         )
         return
-    AgentSessionDocument.get_motor_collection().update_one(
-        {
-            "project_id": doc.project_id,
-            "session_id": doc.session_id,
-            "pending_action.action_id": action_id,
-        },
-        {"$set": {"pending_action": None}},
+    session_repo.set_fields(
+        doc.project_id,
+        doc.session_id,
+        {"pending_action": None},
+        expect={"pending_action.action_id": action_id},
     )
     doc.pending_action = None
 
@@ -286,66 +257,59 @@ def materialize_pending_action(doc: AgentSessionDocument) -> None:
 # ---------------------------------------------------------------------- calibration admission
 
 
-def admit_calibration_child(doc: AgentSessionDocument) -> None:
+def admit_calibration_child(doc: AgentSessionRecord) -> None:
     """Record that the session's reservation was finalized; only from ``pending``."""
     timestamp = now()
-    AgentSessionDocument.get_motor_collection().update_one(
-        {
-            "project_id": doc.project_id,
-            "session_id": doc.session_id,
-            "calibration_admission": CalibrationAdmission.PENDING.value,
-        },
-        {"$set": {"calibration_admission": CalibrationAdmission.ADMITTED.value}},
+    session_repo.set_fields(
+        doc.project_id,
+        doc.session_id,
+        {"calibration_admission": CalibrationAdmission.ADMITTED.value},
+        expect={"calibration_admission": CalibrationAdmission.PENDING.value},
     )
     _reread_admission(doc, timestamp)
 
 
-def reject_calibration_child(doc: AgentSessionDocument, *, actor: str = "") -> None:
+def reject_calibration_child(doc: AgentSessionRecord, *, actor: str = "") -> None:
     """Reject a session whose reservation was cleared without being finalized.
 
-    Only from ``pending``. An open session is cancelled by the same update, with its end
-    message; one that already ended keeps its status. Either way it never operates.
+    Only from ``pending``. An open session is cancelled by the same update, which emits its
+    end event; one that already ended keeps its status. Either way it never operates.
     """
     timestamp = now()
-    collection = AgentSessionDocument.get_motor_collection()
-    scope = {
-        "project_id": doc.project_id,
-        "session_id": doc.session_id,
-        "calibration_admission": CalibrationAdmission.PENDING.value,
-    }
-    collection.update_one(
-        {**scope, "status": {"$in": list(OPEN_STATUS_VALUES)}},
+    pending = {"calibration_admission": CalibrationAdmission.PENDING.value}
+    cancelled = session_repo.set_fields(
+        doc.project_id,
+        doc.session_id,
         {
-            "$set": {
-                "calibration_admission": CalibrationAdmission.REJECTED.value,
-                "status": AgentSessionStatus.CANCELLED.value,
-                "active_intervention_id": None,
-                "updated_at": timestamp,
-                **end_notification_update(doc, AgentSessionLifecycleEvent.CANCELLED, actor=actor),
-            }
+            "calibration_admission": CalibrationAdmission.REJECTED.value,
+            "status": AgentSessionStatus.CANCELLED.value,
+            "active_intervention_id": None,
+            "updated_at": timestamp,
         },
+        expect={**pending, "status": {"$in": list(OPEN_STATUS_VALUES)}},
     )
-    collection.update_one(
-        scope,
-        {"$set": {"calibration_admission": CalibrationAdmission.REJECTED.value}},
+    session_repo.set_fields(
+        doc.project_id,
+        doc.session_id,
+        {"calibration_admission": CalibrationAdmission.REJECTED.value},
+        expect=pending,
     )
     _reread_admission(doc, timestamp)
+    if cancelled:
+        emit_session_event(doc, AgentSessionLifecycleEvent.CANCELLED, actor=actor)
 
 
-def _reread_admission(doc: AgentSessionDocument, timestamp: datetime) -> None:
-    fresh = AgentSessionDocument.find_one(
-        {"project_id": doc.project_id, "session_id": doc.session_id}
-    ).run()
+def _reread_admission(doc: AgentSessionRecord, timestamp: datetime) -> None:
+    fresh = session_repo.find(doc.project_id, doc.session_id)
     if fresh is None:
         return
     doc.calibration_admission = fresh.calibration_admission
     doc.status = fresh.status
     doc.active_intervention_id = fresh.active_intervention_id
-    doc.end_notification = fresh.end_notification
     doc.updated_at = fresh.updated_at or timestamp
 
 
-def settle_calibration_admission(doc: AgentSessionDocument) -> None:
+def settle_calibration_admission(doc: AgentSessionRecord) -> None:
     """Decide a ``pending`` admission from the reservation's outcome in the calibration session.
 
     Finalizing a reservation removes it and lists it in ``admitted_reservation_ids`` in one
@@ -360,9 +324,7 @@ def settle_calibration_admission(doc: AgentSessionDocument) -> None:
     reservation_id = doc.calibration_reservation_id
     if not given(reservation_id) or not given(doc.calibration_session_id):
         return
-    parent = CalibrationSessionDocument.find_one(
-        {"project_id": doc.project_id, "calibration_session_id": doc.calibration_session_id}
-    ).run()
+    parent = MongoCalibrationSessionRepository().find(doc.project_id, doc.calibration_session_id)
     if parent is None:
         return
     if reservation_id in parent.admitted_reservation_ids:
@@ -371,7 +333,7 @@ def settle_calibration_admission(doc: AgentSessionDocument) -> None:
         reject_calibration_child(doc)
 
 
-def admission_refusal(session: AgentSessionDocument) -> None:
+def admission_refusal(session: AgentSessionRecord) -> None:
     """Refuse an operation of a session whose calibration admission is not granted.
 
     Call it, with the status check, wherever an operation is admitted; the gate updates repeat
@@ -398,7 +360,7 @@ def admission_refusal(session: AgentSessionDocument) -> None:
         )
 
 
-def operation_refusal(session: AgentSessionDocument) -> None:
+def operation_refusal(session: AgentSessionRecord) -> None:
     """Refuse an operation of a session that is not active or whose admission is not granted."""
     if session.status != AgentSessionStatus.ACTIVE:
         raise HTTPException(
@@ -408,15 +370,12 @@ def operation_refusal(session: AgentSessionDocument) -> None:
     admission_refusal(session)
 
 
-def load_agent_session(project_id: str, session_id: str) -> AgentSessionDocument:
+def load_agent_session(project_id: str, session_id: str) -> AgentSessionRecord:
     """Load a session, finish records a crash left half written, and apply its expiry.
 
     A ``pending`` calibration admission is decided first, from the calibration session.
     """
-    doc = cast(
-        "AgentSessionDocument | None",
-        AgentSessionDocument.find_one({"project_id": project_id, "session_id": session_id}).run(),
-    )
+    doc = session_repo.find(project_id, session_id)
     if doc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -429,7 +388,7 @@ def load_agent_session(project_id: str, session_id: str) -> AgentSessionDocument
     return doc
 
 
-def autonomous_session_refusal(session: AgentSessionDocument, username: str) -> None:
+def autonomous_session_refusal(session: AgentSessionRecord, username: str) -> None:
     """Refuse an autonomous request unless the signed-in user approved this ``auto`` session.
 
     An autonomous request runs without a per-call approval, so it relies on the approval the
@@ -463,17 +422,12 @@ def pass_execution_gate(project_id: str, session_id: str) -> bool:
     Call it after the operation's own record is marked as reserved: an operation that passes
     is ordered before any later pause, and its reservation is visible to the resume checks.
     """
-    passed = AgentSessionDocument.get_motor_collection().find_one_and_update(
-        {
-            "project_id": project_id,
-            "session_id": session_id,
-            "status": AgentSessionStatus.ACTIVE.value,
-            **ADMITTED_FILTER,
-        },
-        {"$set": {"execution_gate_at": now()}},
-        return_document=ReturnDocument.AFTER,
+    return session_repo.pass_gate(
+        project_id,
+        session_id,
+        expect={"status": AgentSessionStatus.ACTIVE.value, **ADMITTED_FILTER},
+        at=now(),
     )
-    return passed is not None
 
 
 # ---------------------------------------------------------------------- abandoned reservations
@@ -488,52 +442,8 @@ def release_abandoned_reservations(
     that later tries to confirm it fails instead of running.
     """
     cutoff = (at or now()) - ABANDONED_RESERVATION_TIMEOUT
-    scope = {"project_id": project_id, "session_id": session_id}
-    AgentActionDocument.get_motor_collection().update_many(
-        {
-            **scope,
-            "execution_status": "dispatching",
-            "dispatch_confirmed": False,
-            "dispatch_reserved_at": {"$lt": cutoff},
-        },
-        {
-            "$set": {
-                "execution_status": "not_started",
-                "dispatch_token": None,
-                "dispatch_confirmed": None,
-                "dispatch_reserved_at": None,
-            }
-        },
-    )
-    AgentCandidateCommitDocument.get_motor_collection().update_many(
-        {
-            **scope,
-            "backend_status": "dispatching",
-            "backend_dispatch_confirmed": False,
-            "backend_requested_at": {"$lt": cutoff},
-        },
-        {
-            "$set": {
-                "backend_status": "failed",
-                "backend_error": "The apply request stopped before it was dispatched",
-                "backend_apply_idempotency_key": None,
-                "backend_apply_request_hash": None,
-                "backend_dispatch_token": None,
-                "backend_dispatch_confirmed": None,
-            }
-        },
-    )
-    for model in (AgentCandidateCommitDocument, AgentCandidateSetCommitDocument):
-        model.get_motor_collection().update_many(
-            {**scope, "status": "reserving", "created_at": {"$lt": cutoff}},
-            {
-                "$set": {
-                    "status": "failed",
-                    "reason": "The commit request stopped before it was reserved; "
-                    "nothing was persisted",
-                }
-            },
-        )
+    action_repo.release_abandoned_dispatches(project_id, session_id, reserved_before=cutoff)
+    commit_repo.release_abandoned(project_id, session_id, before=cutoff)
 
 
 def in_flight_operations(project_id: str, session_id: str) -> list[dict[str, Any]]:
@@ -543,24 +453,15 @@ def in_flight_operations(project_id: str, session_id: str) -> list[dict[str, Any
     still ``dispatching`` may have passed the gate just before a pause or an end and not
     confirmed yet, so it is listed: whether it starts is not known until it settles.
     """
-    from qdash.api.services.agent_session_service import AgentSessionService
+    from qdash.api.services.agent_session.records import refresh_action_execution
 
     release_abandoned_reservations(project_id, session_id)
-    scope = {"project_id": project_id, "session_id": session_id}
     operations: list[dict[str, Any]] = []
-    actions = cast(
-        "list[AgentActionDocument]",
-        AgentActionDocument.find(
-            {
-                **scope,
-                "action_type": AgentActionType.RUN_TASK.value,
-                "decision": AgentActionDecision.AUTHORIZED.value,
-                "execution_status": {"$nin": sorted(SETTLED_EXECUTION_STATUSES)},
-            }
-        ).run(),
+    actions = action_repo.list_unsettled_run_tasks(
+        project_id, session_id, settled=SETTLED_EXECUTION_STATUSES
     )
     for action in actions:
-        refreshed = AgentSessionService._refresh_action_execution(action)
+        refreshed = refresh_action_execution(action)
         if refreshed.execution_status in SETTLED_EXECUTION_STATUSES:
             continue
         operations.append(
@@ -572,37 +473,35 @@ def in_flight_operations(project_id: str, session_id: str) -> list[dict[str, Any
                 "operation_id": refreshed.operation_id,
             }
         )
-    for kind, model in (
-        ("candidate_commit", AgentCandidateCommitDocument),
-        ("candidate_set_commit", AgentCandidateSetCommitDocument),
-    ):
-        commits = model.get_motor_collection().find(
-            {**scope, "status": {"$in": list(IN_FLIGHT_COMMIT_STATUSES)}},
-            {"commit_id": 1, "status": 1},
-        )
-        operations.extend(
-            {
-                "kind": kind,
-                "id": commit["commit_id"],
-                "status": commit["status"],
-                "execution_id": None,
-                "operation_id": None,
-            }
-            for commit in commits
-        )
-    applies = AgentCandidateCommitDocument.get_motor_collection().find(
-        {**scope, "backend_status": {"$in": list(IN_FLIGHT_BACKEND_STATUSES)}},
-        {"commit_id": 1, "backend_status": 1},
-    )
+    in_flight = [
+        *(
+            ("candidate_commit", row)
+            for row in commit_repo.list_in_statuses(
+                CandidateCommitRecord, project_id, session_id, IN_FLIGHT_COMMIT_STATUSES
+            )
+        ),
+        *(
+            ("candidate_set_commit", row)
+            for row in commit_repo.list_in_statuses(
+                CandidateSetCommitRecord, project_id, session_id, IN_FLIGHT_COMMIT_STATUSES
+            )
+        ),
+        *(
+            ("backend_apply", row)
+            for row in commit_repo.list_backend_in_statuses(
+                project_id, session_id, IN_FLIGHT_BACKEND_STATUSES
+            )
+        ),
+    ]
     operations.extend(
         {
-            "kind": "backend_apply",
-            "id": commit["commit_id"],
-            "status": commit["backend_status"],
+            "kind": kind,
+            "id": row.commit_id,
+            "status": row.status,
             "execution_id": None,
             "operation_id": None,
         }
-        for commit in applies
+        for kind, row in in_flight
     )
     return operations
 

@@ -1,12 +1,17 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { QDashConnection } from "../lib/qdash-connection.js";
+import type { QDashConnection } from "../lib/connection/qdash-connection.js";
 import { Type } from "typebox";
 
-import { pausedSessionConflict } from "../lib/agent-loop.js";
-import { toTextToolResult } from "../lib/results.js";
-import { requireWriteApproval } from "../lib/write-approval.js";
-import { isResultUnknown, resultUnknownToolError, sdkSession, type SdkSessionFactory } from "../lib/sdk-session.js";
-import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection.js";
+import { pausedSessionConflict } from "../lib/session/agent-loop.js";
+import { toTextToolResult } from "../lib/query/results.js";
+import { requireWriteApproval } from "../lib/approval/write-approval.js";
+import {
+  isResultUnknown,
+  resultUnknownToolError,
+  sdkSession,
+  type SdkSessionFactory,
+} from "../lib/connection/sdk-session.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
 
 /**
  * Flow authoring: saving a calibration flow the agent wrote.
@@ -41,6 +46,8 @@ export type SaveFlowRequest = {
   default_parameters: Record<string, unknown>;
   default_run_parameters: Record<string, unknown>;
   tags: string[];
+  // Omitted keeps a saved flow's target backend; "" resets it to the deployment default.
+  backend?: string | null;
 };
 
 export type SaveFlowResult = { name: string; file_path: string; message: string };
@@ -84,17 +91,23 @@ const FLOW_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** Why a save would certainly be rejected, before anyone is asked to approve it. */
 export function flowCodeProblems(name: string, code: string, functionName: string): string[] {
   const problems: string[] = [];
-  if (!FLOW_NAME.test(name)) problems.push(`name '${name}' must be letters, digits and underscores, not starting with a digit`);
+  if (!FLOW_NAME.test(name))
+    problems.push(`name '${name}' must be letters, digits and underscores, not starting with a digit`);
   if (!FLOW_NAME.test(functionName)) problems.push(`flowFunctionName '${functionName}' is not a Python identifier`);
   const calibrationFlow = /^\s*@calibration_flow\b/m.test(code);
   if (!calibrationFlow && !/^\s*@flow\b/m.test(code)) {
-    problems.push("the code has no `@calibration_flow` decorator (import it with `from qdash.workflow import calibration_flow`) or `@flow`");
+    problems.push(
+      "the code has no `@calibration_flow` decorator (import it with `from qdash.workflow import calibration_flow`) or `@flow`",
+    );
   }
   if (!new RegExp(`^\\s*(?:async\\s+)?def\\s+${functionName}\\s*\\(`, "m").test(code)) {
     problems.push(`the code defines no function named '${functionName}'`);
   }
   if (calibrationFlow) {
-    if (!/^\s*from\s+qdash\.workflow\s+import\s+[^\n]*\bcalibration_flow\b/m.test(code) && !/^\s*from\s+qdash\.workflow\s+import\s+\([^)]*\bcalibration_flow\b/m.test(code)) {
+    if (
+      !/^\s*from\s+qdash\.workflow\s+import\s+[^\n]*\bcalibration_flow\b/m.test(code) &&
+      !/^\s*from\s+qdash\.workflow\s+import\s+\([^)]*\bcalibration_flow\b/m.test(code)
+    ) {
       problems.push("the code uses `@calibration_flow` but does not import it from qdash.workflow");
     }
   } else if (!/^\s*(?:from|import)\s+prefect\b/m.test(code)) {
@@ -123,7 +136,9 @@ export function formatSavedFlow(result: SaveFlowResult, chipId: string, url: str
 
 export function formatFlowExecution(result: FlowExecution, name: string): string {
   const recorded = result.calibration_session_id
-    ? [`Recorded in calibration session ${result.calibration_session_id} as run ${result.calibration_run_id ?? "(unknown)"}${result.replayed ? " (this call had already started it; nothing new was started)" : ""}; every step execution of the run belongs to it.`]
+    ? [
+        `Recorded in calibration session ${result.calibration_session_id} as run ${result.calibration_run_id ?? "(unknown)"}${result.replayed ? " (this call had already started it; nothing new was started)" : ""}; every step execution of the run belongs to it.`,
+      ]
     : [];
   return [
     `${result.replayed ? "Already started" : result.message || `Flow '${name}' started.`}`,
@@ -141,7 +156,10 @@ const connectionParams = {
   useEnv: Type.Optional(Type.Boolean({ description: "Force QDASH_* environment variables instead of a profile." })),
 };
 
-export function registerFlowAuthoringTools(pi: Pick<ExtensionAPI, "registerTool">, deps: FlowAuthoringDependencies): void {
+export function registerFlowAuthoringTools(
+  pi: Pick<ExtensionAPI, "registerTool">,
+  deps: FlowAuthoringDependencies,
+): void {
   pi.registerTool({
     name: "qdash_save_flow",
     label: "QDash Save Flow",
@@ -155,13 +173,33 @@ export function registerFlowAuthoringTools(pi: Pick<ExtensionAPI, "registerTool"
     ],
     parameters: Type.Object({
       ...connectionParams,
-      name: Type.String({ description: "Flow name: letters, digits and underscores. Also the file name and, by default, the decorated flow function name." }),
+      name: Type.String({
+        description:
+          "Flow name: letters, digits and underscores. Also the file name and, by default, the decorated flow function name.",
+      }),
       code: Type.String({ description: "The complete Python source of the flow module." }),
       description: Type.Optional(Type.String({ description: "One line shown on the Workflow page." })),
-      chipId: Type.Optional(Type.String({ description: "Chip the flow is for. Defaults to the session/default chip." })),
-      flowFunctionName: Type.Optional(Type.String({ description: "The decorated flow function to deploy when it is not named like the flow." })),
-      defaultParameters: Type.Optional(Type.Object({}, { additionalProperties: true, description: "Default values of the flow function's parameters." })),
-      defaultRunParameters: Type.Optional(Type.Object({}, { additionalProperties: true, description: "Run parameters applied to every task, such as shots or interval." })),
+      chipId: Type.Optional(
+        Type.String({ description: "Chip the flow is for. Defaults to the session/default chip." }),
+      ),
+      flowFunctionName: Type.Optional(
+        Type.String({ description: "The decorated flow function to deploy when it is not named like the flow." }),
+      ),
+      defaultParameters: Type.Optional(
+        Type.Object(
+          {},
+          { additionalProperties: true, description: "Default values of the flow function's parameters." },
+        ),
+      ),
+      defaultRunParameters: Type.Optional(
+        Type.Object(
+          {},
+          {
+            additionalProperties: true,
+            description: "Run parameters applied to every task, such as shots or interval.",
+          },
+        ),
+      ),
       tags: Type.Optional(Type.Array(Type.String())),
     }),
     async execute(
@@ -187,9 +225,16 @@ export function registerFlowAuthoringTools(pi: Pick<ExtensionAPI, "registerTool"
           `The flow cannot be saved as it is (${problems.length} problem${problems.length === 1 ? "" : "s"}). Nothing was written.`,
           ...problems.map((problem) => `- ${problem}`),
         ].join("\n");
-        return toTextToolResult(text, { problems }, { tool: "qdash_save_flow", saved: false, problemCount: problems.length });
+        return toTextToolResult(
+          text,
+          { problems },
+          { tool: "qdash_save_flow", saved: false, problemCount: problems.length },
+        );
       }
-      await requireWriteApproval("qdash_save_flow", toolCallId, params, ctx, { title: "Save QDash flow?", message: `This writes flow '${params.name}' to the project and registers its deployment.` });
+      await requireWriteApproval("qdash_save_flow", toolCallId, params, ctx, {
+        title: "Save QDash flow?",
+        message: `This writes flow '${params.name}' to the project and registers its deployment.`,
+      });
       const client = await deps.makeClient(params);
       const chipId = await deps.resolveChipId(client, params.chipId);
       try {
@@ -204,12 +249,16 @@ export function registerFlowAuthoringTools(pi: Pick<ExtensionAPI, "registerTool"
           tags: params.tags ?? [],
         })) as SaveFlowResult;
         const url = deps.flowPageUrl?.(client, result.name);
-        return toTextToolResult(formatSavedFlow(result, chipId, url), { ...result, chip_id: chipId, url }, {
-          tool: "qdash_save_flow",
-          saved: true,
-          flowName: result.name,
-          chipId,
-        });
+        return toTextToolResult(
+          formatSavedFlow(result, chipId, url),
+          { ...result, chip_id: chipId, url },
+          {
+            tool: "qdash_save_flow",
+            saved: true,
+            flowName: result.name,
+            chipId,
+          },
+        );
       } catch (error) {
         const detail = detailOf(error);
         if (!detail) throw error;
@@ -236,22 +285,56 @@ export function registerFlowAuthoringTools(pi: Pick<ExtensionAPI, "registerTool"
     parameters: Type.Object({
       ...connectionParams,
       // The names a flow can be saved under; pi rejects others before confirmation.
-      name: Type.String({ pattern: "^[A-Za-z0-9_]+$", description: "The saved flow's name: letters, digits and underscores." }),
-      parameters: Type.Optional(Type.Object({}, { additionalProperties: true, description: "Flow function parameters; override the flow's default_parameters." })),
-      calibrationSessionId: Type.Optional(Type.String({ description: "Record the run in this calibration session (open, on the flow's chip, created by the user). Without it the run joins an automatic session of its own. Grants nothing." })),
+      name: Type.String({
+        pattern: "^[A-Za-z0-9_]+$",
+        description: "The saved flow's name: letters, digits and underscores.",
+      }),
+      parameters: Type.Optional(
+        Type.Object(
+          {},
+          {
+            additionalProperties: true,
+            description: "Flow function parameters; override the flow's default_parameters.",
+          },
+        ),
+      ),
+      calibrationSessionId: Type.Optional(
+        Type.String({
+          description:
+            "Record the run in this calibration session (open, on the flow's chip, created by the user). Without it the run joins an automatic session of its own. Grants nothing.",
+        }),
+      ),
     }),
-    async execute(toolCallId, params: ConnectionParams & { name: string; parameters?: Record<string, unknown>; calibrationSessionId?: string }, _signal, _onUpdate, ctx) {
-      const recordedIn = params.calibrationSessionId ? ` It is recorded in calibration session ${params.calibrationSessionId}, which groups it and grants nothing.` : "";
-      await requireWriteApproval("qdash_execute_flow", toolCallId, params, ctx, { title: "Run QDash flow?", message: `This starts flow '${params.name}' on the workflow worker. Completed tasks update calibrated parameters in QDash directly.${recordedIn}` });
+    async execute(
+      toolCallId,
+      params: ConnectionParams & { name: string; parameters?: Record<string, unknown>; calibrationSessionId?: string },
+      _signal,
+      _onUpdate,
+      ctx,
+    ) {
+      const recordedIn = params.calibrationSessionId
+        ? ` It is recorded in calibration session ${params.calibrationSessionId}, which groups it and grants nothing.`
+        : "";
+      await requireWriteApproval("qdash_execute_flow", toolCallId, params, ctx, {
+        title: "Run QDash flow?",
+        message: `This starts flow '${params.name}' on the workflow worker. Completed tasks update calibrated parameters in QDash directly.${recordedIn}`,
+      });
       const client = await deps.makeClient(params);
       // A paused agent session's targets must not be measured around its pause.
       const flowChip = typeof params.parameters?.chip_id === "string" ? params.parameters.chip_id : undefined;
-      const flowQids = Array.isArray(params.parameters?.qids) && params.parameters.qids.length > 0 && params.parameters.qids.every((qid) => typeof qid === "string")
-        ? (params.parameters.qids as string[])
-        : undefined;
+      const flowQids =
+        Array.isArray(params.parameters?.qids) &&
+        params.parameters.qids.length > 0 &&
+        params.parameters.qids.every((qid) => typeof qid === "string")
+          ? (params.parameters.qids as string[])
+          : undefined;
       const conflict = await pausedSessionConflict(client, flowChip, flowQids);
       if (conflict) {
-        return toTextToolResult(conflict, { blocked: true }, { tool: "qdash_execute_flow", flowName: params.name, started: false, blockedByPausedSession: true });
+        return toTextToolResult(
+          conflict,
+          { blocked: true },
+          { tool: "qdash_execute_flow", flowName: params.name, started: false, blockedByPausedSession: true },
+        );
       }
       const qdash = (deps.sdk ?? sdkSession)(client);
       // Recorded under this call's key: a replayed call returns the run it started.
@@ -264,7 +347,12 @@ export function registerFlowAuthoringTools(pi: Pick<ExtensionAPI, "registerTool"
         .catch((error: unknown) => {
           // Answered, but without the recording asked for: the run may be going.
           throw isResultUnknown(error)
-            ? resultUnknownToolError(error, flowChip ? { chipId: flowChip } : { chipHint: `the chip_id that qdash_get_flow shows for flow ${params.name}` })
+            ? resultUnknownToolError(
+                error,
+                flowChip
+                  ? { chipId: flowChip }
+                  : { chipHint: `the chip_id that qdash_get_flow shows for flow ${params.name}` },
+              )
             : error;
         });
       const result = run.response as FlowExecution;
@@ -273,7 +361,12 @@ export function registerFlowAuthoringTools(pi: Pick<ExtensionAPI, "registerTool"
         flowName: params.name,
         executionId: result.execution_id,
         started: true,
-        ...(result.calibration_session_id ? { calibrationSessionId: result.calibration_session_id, calibrationRunId: result.calibration_run_id ?? undefined } : {}),
+        ...(result.calibration_session_id
+          ? {
+              calibrationSessionId: result.calibration_session_id,
+              calibrationRunId: result.calibration_run_id ?? undefined,
+            }
+          : {}),
         ...(result.replayed ? { replayed: true } : {}),
       });
     },

@@ -6,14 +6,16 @@
  * container's limit, and stops cleanly on SIGTERM or SIGINT. The container has
  * one job: validate and evaluate metric scripts for the API. It holds no QDash
  * credentials and has no network; see
- * docs/developer-guide/architecture/metric-scripts.md.
+ * docs/src/content/docs/developer-guide/architecture/metric-scripts.mdx.
  */
 import { containerMemoryBudget, metricRunnerOptionsFromEnv, startMetricRunner } from "./runner.ts";
 
 if (import.meta.main) {
   const options = metricRunnerOptionsFromEnv(process.env, process.getuid?.() === 0);
   if (!options.isolateUsers) {
-    console.warn("[metric-runner] running metric script jobs as the runner's own user (no per-job isolation)");
+    console.warn(
+      "[metric-runner] running metric script jobs as the runner's own user (no per-job isolation)",
+    );
   }
   const budget = containerMemoryBudget(options);
   if (budget.fits === false) console.warn(`[metric-runner] ${budget.message}`);

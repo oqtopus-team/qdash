@@ -2,12 +2,18 @@
 
 import pytest
 
+import qdash.common.plugins as plugins_module
+from qdash.common.config.metrics import clear_metrics_config_cache, load_metrics_config
+from qdash.common.config.topology import clear_topology_cache, list_topologies
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.user import UserDocument
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendManifest, BackendSpec, PluginSpec
+
+pytestmark = pytest.mark.usefixtures("reset_topology_config_caches")
 
 
 class TestAdminUsersEndpoints:
@@ -27,7 +33,7 @@ class TestAdminUsersEndpoints:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def regular_user(self, init_db):
@@ -45,7 +51,7 @@ class TestAdminUsersEndpoints:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def admin_headers(self):
@@ -122,6 +128,78 @@ class TestAdminUsersEndpoints:
         assert "cleared" in data
         assert "app/workflow.yaml" in data["cleared"]
         assert "domain/metrics.yaml" in data["cleared"]
+
+    def test_reload_config_caches_rereads_plugin_topologies(
+        self, test_client, admin_user, admin_headers, monkeypatch, tmp_path
+    ):
+        """A topology a plugin adds after the first read is served once caches reload."""
+        lab_dir = tmp_path / "lab_topologies"
+        lab_dir.mkdir()
+        manifest = BackendManifest(name="reload_lab", topologies_dir_resolver=lambda: lab_dir)
+        backend = BackendSpec(name="reload_lab", adapter="pkg:Backend", manifest=manifest)
+        plugin = PluginSpec(
+            id="reload-lab",
+            name="Reload lab",
+            version="0.1.0",
+            sdk_api_version=PLUGIN_SDK_API_VERSION,
+            backends=(backend,),
+        )
+        monkeypatch.setattr(plugins_module, "iter_backend_specs", lambda: ((plugin, backend),))
+        try:
+            clear_topology_cache()
+            assert "reload-lab-2q" not in {item["id"] for item in list_topologies()}
+            (lab_dir / "reload-lab-2q.yaml").write_text(
+                "id: reload-lab-2q\nname: Reload lab\ngrid_size: 2\nnum_qubits: 2\n"
+                "muxes: {}\nqubits: {0: {row: 0, col: 0}, 1: {row: 0, col: 1}}\n"
+                "couplings: [[0, 1]]\n",
+                encoding="utf-8",
+            )
+            assert "reload-lab-2q" not in {item["id"] for item in list_topologies()}
+
+            response = test_client.post("/admin/config/reload", headers=admin_headers)
+
+            assert response.status_code == 200
+            assert "domain/topologies" in response.json()["cleared"]
+            detail = test_client.get("/topology/reload-lab-2q", headers=admin_headers)
+            assert detail.status_code == 200, detail.text
+        finally:
+            clear_topology_cache()
+
+    def test_reload_config_caches_rereads_plugin_metrics(
+        self, test_client, admin_user, admin_headers, monkeypatch, tmp_path
+    ):
+        """A metric a plugin adds after the first read is served once caches reload."""
+        metrics_file = tmp_path / "reload_lab" / "metrics.yaml"
+        metrics_file.parent.mkdir()
+        manifest = BackendManifest(name="reload_lab", metrics_path_resolver=lambda: metrics_file)
+        backend = BackendSpec(name="reload_lab", adapter="pkg:Backend", manifest=manifest)
+        plugin = PluginSpec(
+            id="reload-lab",
+            name="Reload lab",
+            version="0.1.0",
+            sdk_api_version=PLUGIN_SDK_API_VERSION,
+            backends=(backend,),
+        )
+        monkeypatch.setattr(plugins_module, "iter_backend_specs", lambda: ((plugin, backend),))
+        try:
+            clear_metrics_config_cache()
+            assert "reload_drive_power" not in load_metrics_config().qubit_metrics
+            metrics_file.write_text(
+                "qubit_metrics:\n  reload_drive_power:\n    title: Drive power\n"
+                "    unit: dBm\n    scale: 1\n    evaluation: {mode: none}\n",
+                encoding="utf-8",
+            )
+            assert "reload_drive_power" not in load_metrics_config().qubit_metrics
+
+            response = test_client.post("/admin/config/reload", headers=admin_headers)
+
+            assert response.status_code == 200
+            assert "domain/metrics.yaml" in response.json()["cleared"]
+            config = test_client.get("/metrics/config", headers=admin_headers)
+            assert config.status_code == 200, config.text
+            assert config.json()["qubit_metrics"]["reload_drive_power"]["unit"] == "dBm"
+        finally:
+            clear_metrics_config_cache()
 
     def test_reload_config_caches_requires_admin(
         self, test_client, admin_user, regular_user, user_headers
@@ -361,7 +439,7 @@ class TestAdminProjectsEndpoints:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def project_owner(self, init_db):
@@ -377,7 +455,7 @@ class TestAdminProjectsEndpoints:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def test_project(self, init_db, project_owner):
@@ -391,7 +469,7 @@ class TestAdminProjectsEndpoints:
             system_info=SystemInfoModel(),
         )
         project.insert()
-        yield project
+        return project
 
     @pytest.fixture
     def admin_headers(self):
@@ -495,7 +573,7 @@ class TestAdminMembersEndpoints:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def project_owner(self, init_db):
@@ -511,7 +589,7 @@ class TestAdminMembersEndpoints:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def member_user(self, init_db):
@@ -527,7 +605,7 @@ class TestAdminMembersEndpoints:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def test_project(self, init_db, project_owner):
@@ -541,7 +619,7 @@ class TestAdminMembersEndpoints:
             system_info=SystemInfoModel(),
         )
         project.insert()
-        yield project
+        return project
 
     @pytest.fixture
     def test_membership(self, init_db, test_project, member_user):
@@ -557,7 +635,7 @@ class TestAdminMembersEndpoints:
             system_info=SystemInfoModel(),
         )
         membership.insert()
-        yield membership
+        return membership
 
     @pytest.fixture
     def admin_headers(self):
@@ -653,7 +731,7 @@ class TestAdminCreateProjectForUser:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def user_without_project(self, init_db):
@@ -669,7 +747,7 @@ class TestAdminCreateProjectForUser:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def admin_headers(self):
@@ -708,7 +786,7 @@ class TestAdminRegisterUser:
             system_info=SystemInfoModel(),
         )
         user.insert()
-        yield user
+        return user
 
     @pytest.fixture
     def admin_headers(self):

@@ -1,0 +1,238 @@
+"""Resolve a task's effective calibration inputs and run parameters.
+
+The executor applies these steps in a fixed order around preprocess:
+snapshot overrides before preprocess, explicit input overrides after it,
+validation of the resulting inputs, and finally run-parameter resolution.
+"""
+
+import logging
+from typing import TYPE_CHECKING, Any
+
+from qdash.workflow.engine.task import snapshot_parameters
+
+if TYPE_CHECKING:
+    from qdash.datamodel.task_invocation import TaskInvocation
+    from qdash.plugin_sdk import BaseBackend, InputParameterModel
+    from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
+    from qdash.workflow.engine.task.state_manager import TaskStateManager
+    from qdash.workflow.engine.task.types import TaskProtocol
+
+logger = logging.getLogger(__name__)
+
+
+class TaskInputResolver:
+    """Apply snapshot and explicit overrides and record the effective task inputs."""
+
+    def __init__(
+        self,
+        state_manager: "TaskStateManager",
+        snapshot_loader: "SnapshotParameterLoader | None" = None,
+    ) -> None:
+        self.state_manager = state_manager
+        self.snapshot_loader = snapshot_loader
+
+    def apply_snapshot_if_configured(self, task: "TaskProtocol", qid: str) -> None:
+        """Apply re-execution snapshot overrides when a snapshot loader is set."""
+        if self.snapshot_loader is not None:
+            self.apply_snapshot_overrides(task, task.get_name(), task.get_task_type(), qid)
+
+    def apply_snapshot_overrides(
+        self,
+        task: "TaskProtocol",
+        task_name: str,
+        task_type: str,
+        qid: str,
+    ) -> None:
+        """Apply snapshot parameter overrides from a previous execution.
+
+        Replaces the task's input_parameters and run_parameters with values
+        from the snapshot, and updates state_manager accordingly. The snapshot
+        data itself is resolved by :mod:`snapshot_parameters`.
+        """
+        from qdash.plugin_sdk import InputParameterModel, RunParameterModel
+
+        if self.snapshot_loader is None:
+            raise RuntimeError("snapshot_loader is not set")
+        invocation = self.state_manager.get_task(task_name, task_type, qid).invocation
+        snapshot = self.snapshot_loader.get_snapshot(task_name, qid, invocation)
+        if snapshot is None:
+            if self.snapshot_loader.requires_snapshot(task_name):
+                raise ValueError(
+                    f"Snapshot inputs for task '{task_name}' and qid '{qid}' were not found"
+                )
+            logger.warning(
+                "No snapshot found for task=%s, qid=%s - continuing with default parameters",
+                task_name,
+                qid,
+            )
+            return
+
+        snap_input, snap_run = snapshot
+        task.validate_run_snapshot(snap_run)
+
+        # Explicit overrides are part of the requested execution conditions, so
+        # they replace the recorded values before the snapshot is applied.
+        snap_input = snapshot_parameters.merge_overrides(snap_input, task.input_overrides)
+        snap_run = snapshot_parameters.apply_run_overrides(
+            snap_run, task.run_overrides, task.run_parameters
+        )
+        declarations = getattr(task.__class__, "input_spec", {})
+        requires_snapshot = self.snapshot_loader.requires_snapshot(task_name)
+        if snap_input or requires_snapshot:
+            snap_input = snapshot_parameters.normalize_snapshot_inputs(snap_input, declarations)
+        if requires_snapshot:
+            snapshot_parameters.ensure_snapshot_inputs_compatible(
+                task_name, qid, snap_input, declarations
+            )
+        logger.info(
+            "Applying snapshot overrides for task=%s, qid=%s (input_params=%d, run_params=%d)",
+            task_name,
+            qid,
+            len(snap_input),
+            len(snap_run),
+        )
+
+        if snap_input:
+            reconstructed_input = snapshot_parameters.reconstruct_params(
+                InputParameterModel, snap_input
+            )
+            task.input_parameters = reconstructed_input
+            self.state_manager.put_input_parameters(task_name, reconstructed_input, task_type, qid)
+
+        if requires_snapshot:
+            task.input_parameters_from_snapshot = True
+
+        if snap_run:
+            reconstructed_run = snapshot_parameters.reconstruct_params(RunParameterModel, snap_run)
+            task.run_parameters = reconstructed_run
+            run_params_dict = {k: v.model_dump() for k, v in reconstructed_run.items()}
+            self.state_manager.put_run_parameters(task_name, run_params_dict, task_type, qid)
+
+    def apply_input_overrides(
+        self,
+        task: "TaskProtocol",
+        task_name: str,
+        task_type: str,
+        qid: str,
+    ) -> None:
+        """Re-apply explicit calibration input overrides after preprocess.
+
+        Preprocess resolves inputs from the database for a fresh execution. The
+        task's ``input_overrides`` (from ``task_parameters`` or call-level
+        ``parameters``) replace that baseline, while values preprocess computed for
+        other inputs (e.g. readout_amplitude from an SNR sweep) are preserved.
+        """
+        from qdash.plugin_sdk import InputParameterSpec, ParameterModel
+
+        if not task.input_overrides:
+            return
+        declarations = getattr(task.__class__, "input_spec", {})
+        for key, new_value in task.input_overrides.items():
+            declaration = declarations.get(key)
+            converted_value = (
+                declaration.coerce_override(key, new_value)
+                if isinstance(declaration, InputParameterSpec)
+                else new_value
+            )
+            param = task.input_parameters.get(key)
+            if isinstance(param, ParameterModel):
+                param.value = converted_value
+                logger.info("User override applied: input.%s = %s", key, converted_value)
+        self.state_manager.put_input_parameters(
+            task_name,
+            task.input_parameters,
+            task_type,
+            qid,
+        )
+
+    def resolve_distributed_inputs(
+        self,
+        task: "TaskProtocol",
+        backend: "BaseBackend",
+        qid: str,
+        invocation: "TaskInvocation | None" = None,
+    ) -> dict[str, "InputParameterModel"]:
+        """Resolve the inputs to record for one member of a MUX-level task's fan-out.
+
+        The representative's inputs come from preprocess; a distributed member
+        has none of its own, so it records the calibration stored for it. A
+        re-execution records the member's own snapshot inputs instead and never
+        reads current database values; without a snapshot for the member it
+        records none. Unresolved inputs are left out, and the task's own
+        ``input_parameters`` are not changed.
+        """
+        from qdash.plugin_sdk import InputParameterModel
+
+        task_name = task.get_name()
+        if self.snapshot_loader is not None and self.snapshot_loader.requires_snapshot(task_name):
+            snapshot = self.snapshot_loader.get_snapshot(task_name, qid, invocation)
+            if snapshot is None:
+                return {}
+            declarations = getattr(task.__class__, "input_spec", {})
+            snap_input = snapshot_parameters.normalize_snapshot_inputs(snapshot[0], declarations)
+            reconstructed = snapshot_parameters.reconstruct_params(InputParameterModel, snap_input)
+            return {name: model for name, model in reconstructed.items() if model.value is not None}
+        resolve = getattr(task, "resolve_distributed_inputs", None)
+        if not callable(resolve):
+            return {}
+        return dict(resolve(backend, qid))
+
+    @staticmethod
+    def validate_effective_inputs(task: "TaskProtocol") -> None:
+        """Validate declared effective inputs without mutating task parameters."""
+        declarations = getattr(task.__class__, "input_spec", {})
+        for name, declaration in declarations.items():
+            parameter = task.input_parameters.get(name)
+            value = parameter.value if parameter is not None else None
+            declaration.validate_effective_value(name, value)
+
+    def resolve_and_record_run_parameters(
+        self,
+        task: "TaskProtocol",
+        backend: "BaseBackend",
+        qid: str,
+    ) -> dict[str, Any]:
+        """Resolve backend- and input-dependent run parameters and record them.
+
+        Returns the recorded values so the executor can re-record them when the
+        task changes them while running.
+        """
+        task.resolve_run_parameters(backend, qid)
+        run_params = {k: v.model_dump() for k, v in task.run_parameters.items()}
+        if run_params:
+            self.state_manager.put_run_parameters(
+                task.get_name(), run_params, task.get_task_type(), qid
+            )
+        return run_params
+
+    def resolve_and_record_batch_run_parameters(
+        self,
+        task: "TaskProtocol",
+        backend: "BaseBackend",
+        qid: str,
+    ) -> dict[str, Any]:
+        """Resolve and record one batch qid's run parameters after its own inputs.
+
+        A task's optional ``prepare_batch_inputs`` hook resolves the qid's stored
+        calibration inputs first, so run parameters that depend on them (such as
+        a sweep narrowed by the qid's frequency window) are recorded as measured.
+        """
+        prepare_batch_inputs = getattr(task, "prepare_batch_inputs", None)
+        if callable(prepare_batch_inputs):
+            prepare_batch_inputs(backend, qid)
+        return self.resolve_and_record_run_parameters(task, backend, qid)
+
+    def record_changed_run_parameters(
+        self,
+        task: "TaskProtocol",
+        qid: str,
+        initial_run_parameters: dict[str, Any],
+    ) -> None:
+        """Re-record run parameters when the task changed them while running."""
+        effective_run_parameters = {
+            name: parameter.model_dump() for name, parameter in task.run_parameters.items()
+        }
+        if effective_run_parameters != initial_run_parameters:
+            self.state_manager.put_run_parameters(
+                task.get_name(), effective_run_parameters, task.get_task_type(), qid
+            )

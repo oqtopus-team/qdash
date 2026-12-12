@@ -1,0 +1,138 @@
+---
+title: "Development Flow"
+description: "Branches, commits, pre-push checks, pull requests, and releases for QDash contributors."
+---
+
+Branch from `develop`, test your change, and open a pull request back to `develop`.
+Releases go from `develop` to `main`.
+
+## Branch Strategy
+
+Use `feature/<topic>`, `bugfix/<topic>`, or `hotfix/<topic>`. From a clean checkout:
+
+<Diagram name="development-flow" caption="Work branches off develop and returns by squash-merged PR; releases go from develop to main through the release PR and tag." />
+
+```bash
+git fetch origin develop
+git switch -c feature/your-topic origin/develop
+```
+
+If the checkout has work in progress, commit or stash it before switching branches.
+
+<a id="commit-message-format"></a>
+
+## Conventional Commits
+
+Write `<type>(<scope>): <summary>` with a short English summary and no trailing period:
+
+```text
+docs(docs): simplify workflow quickstart
+```
+
+Types: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `ci`, `chore`.
+Scopes: `api`, `workflow`, `ui`, `docs`, `infra`, or `repo` when applicable.
+Set the optional template with `git config --local commit.template .gitmessage`.
+
+## Pull Requests
+
+Use `.github/pull_request_template.md`. Describe the problem, changed behavior, and verification.
+Keep the PR focused on one change. After the pre-push check passes, stage and review the intended
+diff, commit inside Nix (`nix develop -c git commit`) or the DevContainer, and push your branch.
+Target `develop` as the PR base (contributors without write access push to their fork). Record the
+check command and result in the PR description.
+
+### Before Pushing
+
+Every push requires a successful full `task check` with exit status 0, including docs-only changes
+and PR updates. Focused tests and CI do not replace this gate.
+
+`task check` applies auto-fixes, runs independent checks in parallel, and then runs the leak scan.
+Output is grouped by task, so long-running tests stay quiet until they finish. Use
+`task check-lanes` for focused troubleshooting of parallel checks; it does not replace `task check`.
+If a check fails because installed Bun packages differ from `bun.lock`, run the printed
+`bun install --frozen-lockfile` command and rerun (see
+[Install Dependencies](/developer-guide/setup/#refresh-dependencies)).
+
+While developing, run `task check-fast` to check only changed files (staged, unstaged, and
+untracked) in seconds. Pass `-- --dry-run` to preview checks or `-- --base origin/main` to compare
+against another branch.
+
+Python tests run across multiple pytest-xdist workers (`--dist loadgroup`), so tests must not
+depend on execution order or shared process state. Modules with a `scope="module"` fixture must
+declare `pytestmark = pytest.mark.xdist_group("<name>")`. Run `task ci-test` locally when you need
+coverage instrumentation.
+
+`task check` scales concurrency to the host's CPUs and RAM automatically. Override the budget with:
+
+| Variable | Values | Effect |
+| --- | --- | --- |
+| `QDASH_CHECK_PROFILE` | `auto` (default), `low`, `standard`, `high` | Select the concurrency profile explicitly |
+| `QDASH_CHECK_CONCURRENCY` | Integer `>= 0` (`0` = unlimited) | Maximum checks running at once |
+| `QDASH_PYTEST_WORKERS` | Integer `>= 1` (`1` disables xdist) | Pytest worker count |
+| `QDASH_VITEST_WORKERS` | Integer `>= 1` | Vitest worker count |
+| `QDASH_AGENT_RUNTIME_WORKERS` | Integer `>= 1` | Concurrent `bun test` processes for agent-runtime |
+
+To force cached SDK generation or build checks to rerun, pass `--force` (for example
+`task --force check-python-sdk-generated`).
+
+1. Stage intended new files so the leak scan includes them.
+2. Fetch the PR target and run the full check from the repository root (omit `nix develop -c`
+   inside the DevContainer):
+
+   ```bash
+   git fetch origin develop
+   nix develop -c task check
+   ```
+
+   For a target other than `develop`, fetch it and set `LEAKS_BASE`:
+
+   ```bash
+   git fetch origin main
+   nix develop -c task check LEAKS_BASE=origin/main
+   ```
+
+3. Review auto-fixes and include intended changes. If you edit files afterward, rerun `task check`.
+4. Commit inside Nix (`nix develop -c git commit`) or the DevContainer, require exit status 0
+   before pushing, and record the command and result in the PR and handoff.
+
+### Check Code Quality Locally
+
+To run the CodeQL `code-quality` suites for Python and JavaScript/TypeScript before pushing, use
+the opt-in `codeql` Nix shell:
+
+```bash
+nix develop .#codeql -c task code-quality-local
+```
+
+The command analyzes Git-tracked files (including local edits), writes SARIF to
+`.cache/codeql/results/`, and prints findings grouped by rule. It is an inspection command (exits 0
+even when findings exist) and is not part of `task check`.
+
+- `LANGS=python` or `LANGS=javascript` restricts analysis to one language.
+- `EXTENDED=true` runs the `*-code-quality-extended` suites.
+- `-- --show-generated` includes findings in generated directories (`ui/src/client/`, SDK
+  `_generated/`).
+
+## Publish a Release
+
+Each push to `develop` updates the release PR targeting `main`. Merge it with **Create a
+merge commit**, then tag the merged commit on `main` with `vX.Y.Z` and push that tag. Verify the
+GitHub Release and the [eight package publications](/developer-guide/agent/packages/#distribution).
+That guide also covers registry setup and retrying a partial publication.
+
+`.github/workflows/publish-images.yml` publishes the six container images that
+`deploy/compose.yaml` runs, and the
+[`qdash-worker-base`](/developer-guide/workflow/plugins/deployment-and-diagnostics/) image that a
+custom backend's worker starts from, to `ghcr.io/oqtopus-team/qdash-*` for `linux/amd64` and
+`linux/arm64`. The `vX.Y.Z` tag publishes them as `X.Y.Z`, `vX.Y.Z`, and `latest`; each push to
+`develop` publishes them as `beta` and as a beta version that the workflow computes with the
+same `.github/scripts/client-release.mjs` rule as the packages. A run that
+finishes after a newer tag or `develop` push still publishes its version tags but leaves
+`latest` and `beta` on the newer images. GHCR creates each
+image package as private on its first push, so make every `qdash-*` package public once in the
+organization's package settings.
+
+## Secret Scanning
+
+See [Credential Scanning](/developer-guide/conventions/credential-scan/) for pinned scanner
+requirements, local scan commands, and false-positive handling.

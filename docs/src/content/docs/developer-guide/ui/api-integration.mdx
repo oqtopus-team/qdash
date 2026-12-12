@@ -1,0 +1,104 @@
+---
+title: "API Integration"
+description: "How UI code calls the backend through the generated TanStack Query client."
+---
+
+Use the generated TanStack Query client for backend requests.
+
+## Generation Boundary
+
+`ui/orval.config.cjs` generates `ui/src/client/` and `ui/src/schemas/` from OpenAPI.
+Do not edit those directories. After a backend contract change, run `task generate` at the
+repository root and review both generated surfaces. To regenerate only the UI client from the
+committed `docs/oas/openapi.json`, run `task generate-ui-client` (`bun run generate:api` in `ui/`).
+The UI is a member of the root Bun workspace, so dependency `overrides` live in the root
+`package.json` and apply to every workspace, including Orval.
+
+## Use Generated Queries
+
+Import hooks from `@/client/<tag>/<tag>`. Their data is an Axios response; the response body is
+under `response.data`:
+
+```typescript
+import { useListChips } from "@/client/chip/chip";
+
+export function useChipList() {
+  const query = useListChips({ query: { staleTime: 30_000 } });
+  return { ...query, chips: query.data?.data.chips ?? [] };
+}
+```
+
+Check `isPending` and `isError` before displaying an empty chip list.
+Pass query options through `query`. Use `enabled` while required inputs are missing, rather than
+sending placeholder IDs.
+
+## Use Generated Mutations
+
+Pass path parameters and the request body in the generated mutation's argument object.
+On success, invalidate every affected view with the exported query-key helpers, such as
+`getListChipsQueryKey()`. Do not invent parallel string keys.
+
+## Shared Request Behavior
+
+`ui/src/lib/api/custom-instance.ts` supplies cancellation, bearer authentication, and the active
+project header. The base URL is `apiUrl` of the runtime configuration (`ui/src/lib/runtimeConfig.ts`),
+by default the same-origin `/api` that Caddy proxies. Do not create a second Axios instance to bypass
+authorization or project errors.
+
+A generated key may lack the project ID even though its data is project-scoped. For such queries,
+include the project in the key, enable only when it is present, and pin the request to it:
+
+```typescript
+import { useGetExecutionActivity, getGetExecutionActivityQueryKey } from "@/client/execution/execution";
+import { useProject } from "@/contexts/ProjectContext";
+
+export function useProjectActivity() {
+  const { projectId } = useProject();
+  const params = { days: 30 };
+  return useGetExecutionActivity(params, {
+    query: {
+      queryKey: [...getGetExecutionActivityQueryKey(params), projectId],
+      enabled: Boolean(projectId),
+    },
+    request: projectId ? { headers: { "X-Project-Id": projectId } } : undefined,
+  });
+}
+```
+
+## Prefetch a Page from Its Route
+
+A high-traffic page can start its first queries from its route `loader`, so the requests run
+while its code loads, or on link hover through the router's `defaultPreload: "intent"`, instead
+of after the page mounts. Write the prefetch next to the feature, for example
+`ui/src/features/home/homeQueries.ts`, and wire it in the route with the helpers in
+`ui/src/lib/router/prefetch.ts`:
+
+```typescript
+export const Route = createFileRoute("/_auth/home")({
+  loaderDeps: prefetchLoaderDeps,
+  loader: ({ context, deps }) => startPagePrefetch(context.queryClient, deps, prefetchHomePage),
+  component: HomePage,
+});
+```
+
+`prefetchLoaderDeps` keys the loader by the whole query string. When the page has search params
+the prefetch does not read, such as chart options, use `prefetchLoaderDepsOn("chip", ...)`
+instead: it keys the loader by `project` and the named params only, so changing another param
+does not run the prefetch again.
+
+`startPagePrefetch` skips the prefetch without a session, before a project is selected, and when
+the URL names a project other than the stored one. It does not wait for the requests or rethrow
+their failures; the page's own queries retry and report errors as usual.
+
+Build each prefetch from the generated `get*QueryOptions` helpers with the same parameters, key,
+and `staleTime` as the hook on the page, and share those values with the page through exported
+constants or builders. A different key or stale time makes the page fetch again. Leave out
+queries whose inputs the page computes after it mounts, such as a time range that starts from
+the clock. `ui/src/lib/router/__tests__/pageRouteLoaders.test.tsx` checks the cached keys of
+each prefetching route against the app's route tree.
+
+## Add Feature Composition
+
+Put multi-query composition in a focused hook under `ui/src/hooks/`. Keep transport and schema
+ownership in the generated client. Test request construction and invalidation; for contract
+changes run `task generate`, `task test-ui`, and `task ci-ui`.

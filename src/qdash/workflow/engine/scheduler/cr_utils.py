@@ -10,17 +10,22 @@ from __future__ import annotations
 import itertools
 import logging
 from collections import defaultdict
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import networkx as nx
 
 from qdash.common.manual_rounds import mux_conflicts
 from qdash.common.mux_mapping import MuxMapping
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from qdash.repository.types import CalibrationEntity
+
 logger = logging.getLogger(__name__)
 
 
-def extract_qubit_frequency(qubits: dict[str, Any]) -> dict[str, float]:
+def extract_qubit_frequency(qubits: Mapping[str, CalibrationEntity]) -> dict[str, float]:
     """Extract qubit frequencies from qubit models.
 
     Works with both QubitModel (embedded) and QubitDocument (individual collection).

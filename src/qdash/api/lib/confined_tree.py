@@ -78,7 +78,10 @@ class ConfinedTree:
     def __init__(self, anchor: Path, root_parts: tuple[str, ...] = ()) -> None:
         anchor_path = os.path.realpath(anchor)
         anchor_fd = os.open(anchor_path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-        self._fd = self._descend(anchor_fd, root_parts)
+        try:
+            self._fd = self._descend(anchor_fd, root_parts)
+        finally:
+            os.close(anchor_fd)
         self.root = Path(anchor_path, *root_parts)
 
     def close(self) -> None:
@@ -173,7 +176,7 @@ class ConfinedTree:
                 if relative:
                     yield TreeEntry(relative, os.fstat(dir_fd))
                 subdirs: list[tuple[str, ...]] = []
-                for name in sorted(os.listdir(dir_fd)):
+                for name in sorted(os.listdir(dir_fd)):  # noqa: PTH208 - listed by descriptor
                     entry_parts = (*dir_parts, name)
                     try:
                         entry_stat = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
@@ -224,7 +227,7 @@ class ConfinedTree:
         """
         target = os.readlink(name, dir_fd=dir_fd)
         # realpath() does not raise on a link loop; the no-follow open refuses it.
-        canonical = os.path.realpath(os.path.join(self.root, *dir_parts, target))
+        canonical = os.path.realpath(os.path.join(self.root, *dir_parts, target))  # noqa: PTH118
         relative = os.path.relpath(canonical, self.root)
         if (
             relative == os.curdir
@@ -235,11 +238,15 @@ class ConfinedTree:
         return Path(relative).parts
 
     def _open_dir(self, parts: tuple[str, ...]) -> int:
-        return self._descend(os.open(os.curdir, _DIR_FLAGS, dir_fd=self._fd), parts)
+        return self._descend(self._fd, parts)
 
     @classmethod
-    def _descend(cls, fd: int, parts: tuple[str, ...]) -> int:
-        """Open ``parts`` below ``fd`` without following links; always consumes ``fd``."""
+    def _descend(cls, base_fd: int, parts: tuple[str, ...]) -> int:
+        """Open ``parts`` below ``base_fd`` without following links.
+
+        Returns a new descriptor; ``base_fd`` stays open and owned by the caller.
+        """
+        fd = os.open(os.curdir, _DIR_FLAGS, dir_fd=base_fd)
         try:
             for part in parts:
                 parent_fd, fd = fd, os.open(cls._check_part(part), _DIR_FLAGS, dir_fd=fd)
@@ -253,11 +260,13 @@ class ConfinedTree:
     def _open_regular(cls, dir_fd: int, name: str) -> int:
         fd = os.open(cls._check_part(name), _FILE_FLAGS, dir_fd=dir_fd)
         try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise NotRegularFileError(errno.EINVAL, "Not a regular file", name)
+            is_regular = stat.S_ISREG(os.fstat(fd).st_mode)
         except BaseException:
             os.close(fd)
             raise
+        if not is_regular:
+            os.close(fd)
+            raise NotRegularFileError(errno.EINVAL, "Not a regular file", name)
         return fd
 
     @staticmethod

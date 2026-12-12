@@ -28,20 +28,26 @@ import type {
   Detail,
   DownloadFileParams,
   DownloadZipFileParams,
+  FileContentResponse,
   FileTreeNode,
-  GetFileContent200,
   GetFileContentParams,
   GetFileImageParams,
-  GetGitStatus200,
-  GitPullConfig200,
-  GitPushConfig200,
+  GetFileTreeParams,
+  GetGitStatusParams,
+  GitPullConfigParams,
+  GitPullResponse,
+  GitPushConfigParams,
   GitPushRequest,
+  GitPushResponse,
+  GitStatusResponse,
   HTTPValidationError,
   OperationErrorDetail,
-  SaveFileContent200,
+  SaveFileContentParams,
   SaveFileRequest,
-  ValidateFileContent200,
-  ValidateFileRequest
+  SaveFileResponse,
+  ValidateFileContentParams,
+  ValidateFileRequest,
+  ValidateFileResponse
 } from '../../schemas';
 
 import { customInstance } from '../../lib/api/custom-instance';
@@ -207,7 +213,7 @@ export const getDownloadZipFileQueryKey = (params?: DownloadZipFileParams,) => {
     }
 
 
-export const getDownloadZipFileQueryOptions = <TData = Awaited<ReturnType<typeof downloadZipFile>>, TError = HTTPValidationError>(params: DownloadZipFileParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadZipFile>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getDownloadZipFileQueryOptions = <TData = Awaited<ReturnType<typeof downloadZipFile>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(params: DownloadZipFileParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadZipFile>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -226,10 +232,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type DownloadZipFileQueryResult = NonNullable<Awaited<ReturnType<typeof downloadZipFile>>>
-export type DownloadZipFileQueryError = HTTPValidationError
+export type DownloadZipFileQueryError = Detail | HTTPValidationError | OperationErrorDetail
 
 
-export function useDownloadZipFile<TData = Awaited<ReturnType<typeof downloadZipFile>>, TError = HTTPValidationError>(
+export function useDownloadZipFile<TData = Awaited<ReturnType<typeof downloadZipFile>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  params: DownloadZipFileParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadZipFile>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof downloadZipFile>>,
@@ -239,7 +245,7 @@ export function useDownloadZipFile<TData = Awaited<ReturnType<typeof downloadZip
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useDownloadZipFile<TData = Awaited<ReturnType<typeof downloadZipFile>>, TError = HTTPValidationError>(
+export function useDownloadZipFile<TData = Awaited<ReturnType<typeof downloadZipFile>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  params: DownloadZipFileParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadZipFile>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof downloadZipFile>>,
@@ -249,7 +255,7 @@ export function useDownloadZipFile<TData = Awaited<ReturnType<typeof downloadZip
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useDownloadZipFile<TData = Awaited<ReturnType<typeof downloadZipFile>>, TError = HTTPValidationError>(
+export function useDownloadZipFile<TData = Awaited<ReturnType<typeof downloadZipFile>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  params: DownloadZipFileParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadZipFile>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -257,7 +263,7 @@ export function useDownloadZipFile<TData = Awaited<ReturnType<typeof downloadZip
  * @summary Download file or directory as zip
  */
 
-export function useDownloadZipFile<TData = Awaited<ReturnType<typeof downloadZipFile>>, TError = HTTPValidationError>(
+export function useDownloadZipFile<TData = Awaited<ReturnType<typeof downloadZipFile>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
  params: DownloadZipFileParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof downloadZipFile>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -278,13 +284,14 @@ export function useDownloadZipFile<TData = Awaited<ReturnType<typeof downloadZip
  * @summary Get file tree of the config directory
  */
 export const getFileTree = (
-
+    params?: GetFileTreeParams,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
       return customInstance<FileTreeNode[]>(
-      {url: `/config/files/tree`, method: 'GET', signal
+      {url: `/config/files/tree`, method: 'GET',
+        params, signal
     },
       options);
     }
@@ -292,23 +299,23 @@ export const getFileTree = (
 
 
 
-export const getGetFileTreeQueryKey = () => {
+export const getGetFileTreeQueryKey = (params?: GetFileTreeParams,) => {
     return [
-    `/config/files/tree`
+    `/config/files/tree`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetFileTreeQueryOptions = <TData = Awaited<ReturnType<typeof getFileTree>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFileTree>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getGetFileTreeQueryOptions = <TData = Awaited<ReturnType<typeof getFileTree>>, TError = HTTPValidationError>(params?: GetFileTreeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFileTree>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetFileTreeQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getGetFileTreeQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFileTree>>> = ({ signal }) => getFileTree(requestOptions, signal);
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFileTree>>> = ({ signal }) => getFileTree(params, requestOptions, signal);
 
 
 
@@ -318,11 +325,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetFileTreeQueryResult = NonNullable<Awaited<ReturnType<typeof getFileTree>>>
-export type GetFileTreeQueryError = unknown
+export type GetFileTreeQueryError = HTTPValidationError
 
 
-export function useGetFileTree<TData = Awaited<ReturnType<typeof getFileTree>>, TError = unknown>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFileTree>>, TError, TData>> & Pick<
+export function useGetFileTree<TData = Awaited<ReturnType<typeof getFileTree>>, TError = HTTPValidationError>(
+ params: undefined |  GetFileTreeParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFileTree>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getFileTree>>,
           TError,
@@ -331,8 +338,8 @@ export function useGetFileTree<TData = Awaited<ReturnType<typeof getFileTree>>, 
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetFileTree<TData = Awaited<ReturnType<typeof getFileTree>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFileTree>>, TError, TData>> & Pick<
+export function useGetFileTree<TData = Awaited<ReturnType<typeof getFileTree>>, TError = HTTPValidationError>(
+ params?: GetFileTreeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFileTree>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getFileTree>>,
           TError,
@@ -341,20 +348,20 @@ export function useGetFileTree<TData = Awaited<ReturnType<typeof getFileTree>>, 
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetFileTree<TData = Awaited<ReturnType<typeof getFileTree>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFileTree>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export function useGetFileTree<TData = Awaited<ReturnType<typeof getFileTree>>, TError = HTTPValidationError>(
+ params?: GetFileTreeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFileTree>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * @summary Get file tree of the config directory
  */
 
-export function useGetFileTree<TData = Awaited<ReturnType<typeof getFileTree>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFileTree>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export function useGetFileTree<TData = Awaited<ReturnType<typeof getFileTree>>, TError = HTTPValidationError>(
+ params?: GetFileTreeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFileTree>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetFileTreeQueryOptions(options)
+  const queryOptions = getGetFileTreeQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -375,7 +382,7 @@ export const getFileContent = (
 ) => {
 
 
-      return customInstance<GetFileContent200>(
+      return customInstance<FileContentResponse>(
       {url: `/config/files/content`, method: 'GET',
         params, signal
     },
@@ -464,14 +471,16 @@ export function useGetFileContent<TData = Awaited<ReturnType<typeof getFileConte
  */
 export const saveFileContent = (
     saveFileRequest: SaveFileRequest,
+    params?: SaveFileContentParams,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
-      return customInstance<SaveFileContent200>(
+      return customInstance<SaveFileResponse>(
       {url: `/config/files/content`, method: 'PUT',
       headers: {'Content-Type': 'application/json', },
-      data: saveFileRequest, signal
+      data: saveFileRequest,
+        params, signal
     },
       options);
     }
@@ -480,8 +489,8 @@ export const saveFileContent = (
 
 
 export const getSaveFileContentMutationOptions = <TError = Detail | HTTPValidationError | OperationErrorDetail,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveFileContent>>, TError,{data: SaveFileRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
-): UseMutationOptions<Awaited<ReturnType<typeof saveFileContent>>, TError,{data: SaveFileRequest}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveFileContent>>, TError,{data: SaveFileRequest;params?: SaveFileContentParams}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof saveFileContent>>, TError,{data: SaveFileRequest;params?: SaveFileContentParams}, TContext> => {
 
 const mutationKey = ['saveFileContent'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -493,10 +502,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveFileContent>>, {data: SaveFileRequest}> = (props) => {
-          const {data} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveFileContent>>, {data: SaveFileRequest;params?: SaveFileContentParams}> = (props) => {
+          const {data,params} = props ?? {};
 
-          return  saveFileContent(data,requestOptions)
+          return  saveFileContent(data,params,requestOptions)
         }
 
 
@@ -514,11 +523,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * @summary Save config file content
  */
 export const useSaveFileContent = <TError = Detail | HTTPValidationError | OperationErrorDetail,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveFileContent>>, TError,{data: SaveFileRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveFileContent>>, TError,{data: SaveFileRequest;params?: SaveFileContentParams}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof saveFileContent>>,
         TError,
-        {data: SaveFileRequest},
+        {data: SaveFileRequest;params?: SaveFileContentParams},
         TContext
       > => {
       return useMutation(getSaveFileContentMutationOptions(options), queryClient);
@@ -622,14 +631,16 @@ export function useGetFileImage<TData = Awaited<ReturnType<typeof getFileImage>>
  */
 export const validateFileContent = (
     validateFileRequest: ValidateFileRequest,
+    params?: ValidateFileContentParams,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
-      return customInstance<ValidateFileContent200>(
+      return customInstance<ValidateFileResponse>(
       {url: `/config/files/validate`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
-      data: validateFileRequest, signal
+      data: validateFileRequest,
+        params, signal
     },
       options);
     }
@@ -637,9 +648,9 @@ export const validateFileContent = (
 
 
 
-export const getValidateFileContentMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof validateFileContent>>, TError,{data: ValidateFileRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
-): UseMutationOptions<Awaited<ReturnType<typeof validateFileContent>>, TError,{data: ValidateFileRequest}, TContext> => {
+export const getValidateFileContentMutationOptions = <TError = Detail | HTTPValidationError | OperationErrorDetail,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof validateFileContent>>, TError,{data: ValidateFileRequest;params?: ValidateFileContentParams}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof validateFileContent>>, TError,{data: ValidateFileRequest;params?: ValidateFileContentParams}, TContext> => {
 
 const mutationKey = ['validateFileContent'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -651,10 +662,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof validateFileContent>>, {data: ValidateFileRequest}> = (props) => {
-          const {data} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof validateFileContent>>, {data: ValidateFileRequest;params?: ValidateFileContentParams}> = (props) => {
+          const {data,params} = props ?? {};
 
-          return  validateFileContent(data,requestOptions)
+          return  validateFileContent(data,params,requestOptions)
         }
 
 
@@ -666,17 +677,17 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type ValidateFileContentMutationResult = NonNullable<Awaited<ReturnType<typeof validateFileContent>>>
     export type ValidateFileContentMutationBody = ValidateFileRequest
-    export type ValidateFileContentMutationError = HTTPValidationError
+    export type ValidateFileContentMutationError = Detail | HTTPValidationError | OperationErrorDetail
 
     /**
  * @summary Validate file content (YAML/JSON)
  */
-export const useValidateFileContent = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof validateFileContent>>, TError,{data: ValidateFileRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+export const useValidateFileContent = <TError = Detail | HTTPValidationError | OperationErrorDetail,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof validateFileContent>>, TError,{data: ValidateFileRequest;params?: ValidateFileContentParams}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof validateFileContent>>,
         TError,
-        {data: ValidateFileRequest},
+        {data: ValidateFileRequest;params?: ValidateFileContentParams},
         TContext
       > => {
       return useMutation(getValidateFileContentMutationOptions(options), queryClient);
@@ -685,13 +696,14 @@ export const useValidateFileContent = <TError = HTTPValidationError,
  * @summary Get Git status of the config directory
  */
 export const getGitStatus = (
-
+    params?: GetGitStatusParams,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
-      return customInstance<GetGitStatus200>(
-      {url: `/config/files/git/status`, method: 'GET', signal
+      return customInstance<GitStatusResponse>(
+      {url: `/config/files/git/status`, method: 'GET',
+        params, signal
     },
       options);
     }
@@ -699,23 +711,23 @@ export const getGitStatus = (
 
 
 
-export const getGetGitStatusQueryKey = () => {
+export const getGetGitStatusQueryKey = (params?: GetGitStatusParams,) => {
     return [
-    `/config/files/git/status`
+    `/config/files/git/status`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetGitStatusQueryOptions = <TData = Awaited<ReturnType<typeof getGitStatus>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGitStatus>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getGetGitStatusQueryOptions = <TData = Awaited<ReturnType<typeof getGitStatus>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(params?: GetGitStatusParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGitStatus>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetGitStatusQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getGetGitStatusQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getGitStatus>>> = ({ signal }) => getGitStatus(requestOptions, signal);
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getGitStatus>>> = ({ signal }) => getGitStatus(params, requestOptions, signal);
 
 
 
@@ -725,11 +737,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetGitStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getGitStatus>>>
-export type GetGitStatusQueryError = unknown
+export type GetGitStatusQueryError = Detail | HTTPValidationError | OperationErrorDetail
 
 
-export function useGetGitStatus<TData = Awaited<ReturnType<typeof getGitStatus>>, TError = unknown>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGitStatus>>, TError, TData>> & Pick<
+export function useGetGitStatus<TData = Awaited<ReturnType<typeof getGitStatus>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
+ params: undefined |  GetGitStatusParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGitStatus>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getGitStatus>>,
           TError,
@@ -738,8 +750,8 @@ export function useGetGitStatus<TData = Awaited<ReturnType<typeof getGitStatus>>
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetGitStatus<TData = Awaited<ReturnType<typeof getGitStatus>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGitStatus>>, TError, TData>> & Pick<
+export function useGetGitStatus<TData = Awaited<ReturnType<typeof getGitStatus>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
+ params?: GetGitStatusParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGitStatus>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getGitStatus>>,
           TError,
@@ -748,20 +760,20 @@ export function useGetGitStatus<TData = Awaited<ReturnType<typeof getGitStatus>>
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetGitStatus<TData = Awaited<ReturnType<typeof getGitStatus>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGitStatus>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export function useGetGitStatus<TData = Awaited<ReturnType<typeof getGitStatus>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
+ params?: GetGitStatusParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGitStatus>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * @summary Get Git status of the config directory
  */
 
-export function useGetGitStatus<TData = Awaited<ReturnType<typeof getGitStatus>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGitStatus>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export function useGetGitStatus<TData = Awaited<ReturnType<typeof getGitStatus>>, TError = Detail | HTTPValidationError | OperationErrorDetail>(
+ params?: GetGitStatusParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGitStatus>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetGitStatusQueryOptions(options)
+  const queryOptions = getGetGitStatusQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -777,13 +789,14 @@ export function useGetGitStatus<TData = Awaited<ReturnType<typeof getGitStatus>>
  * @summary Pull the latest config from its Git repository
  */
 export const gitPullConfig = (
-
+    params?: GitPullConfigParams,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
-      return customInstance<GitPullConfig200>(
-      {url: `/config/files/git/pull`, method: 'POST', signal
+      return customInstance<GitPullResponse>(
+      {url: `/config/files/git/pull`, method: 'POST',
+        params, signal
     },
       options);
     }
@@ -791,9 +804,9 @@ export const gitPullConfig = (
 
 
 
-export const getGitPullConfigMutationOptions = <TError = unknown,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof gitPullConfig>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
-): UseMutationOptions<Awaited<ReturnType<typeof gitPullConfig>>, TError,void, TContext> => {
+export const getGitPullConfigMutationOptions = <TError = HTTPValidationError | OperationErrorDetail,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof gitPullConfig>>, TError,{params?: GitPullConfigParams}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof gitPullConfig>>, TError,{params?: GitPullConfigParams}, TContext> => {
 
 const mutationKey = ['gitPullConfig'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -805,10 +818,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof gitPullConfig>>, void> = () => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof gitPullConfig>>, {params?: GitPullConfigParams}> = (props) => {
+          const {params} = props ?? {};
 
-
-          return  gitPullConfig(requestOptions)
+          return  gitPullConfig(params,requestOptions)
         }
 
 
@@ -820,17 +833,17 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type GitPullConfigMutationResult = NonNullable<Awaited<ReturnType<typeof gitPullConfig>>>
 
-    export type GitPullConfigMutationError = unknown
+    export type GitPullConfigMutationError = HTTPValidationError | OperationErrorDetail
 
     /**
  * @summary Pull the latest config from its Git repository
  */
-export const useGitPullConfig = <TError = unknown,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof gitPullConfig>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
+export const useGitPullConfig = <TError = HTTPValidationError | OperationErrorDetail,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof gitPullConfig>>, TError,{params?: GitPullConfigParams}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof gitPullConfig>>,
         TError,
-        void,
+        {params?: GitPullConfigParams},
         TContext
       > => {
       return useMutation(getGitPullConfigMutationOptions(options), queryClient);
@@ -840,14 +853,16 @@ export const useGitPullConfig = <TError = unknown,
  */
 export const gitPushConfig = (
     gitPushRequest: GitPushRequest,
+    params?: GitPushConfigParams,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
-      return customInstance<GitPushConfig200>(
+      return customInstance<GitPushResponse>(
       {url: `/config/files/git/push`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
-      data: gitPushRequest, signal
+      data: gitPushRequest,
+        params, signal
     },
       options);
     }
@@ -855,9 +870,9 @@ export const gitPushConfig = (
 
 
 
-export const getGitPushConfigMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof gitPushConfig>>, TError,{data: GitPushRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
-): UseMutationOptions<Awaited<ReturnType<typeof gitPushConfig>>, TError,{data: GitPushRequest}, TContext> => {
+export const getGitPushConfigMutationOptions = <TError = HTTPValidationError | OperationErrorDetail,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof gitPushConfig>>, TError,{data: GitPushRequest;params?: GitPushConfigParams}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof gitPushConfig>>, TError,{data: GitPushRequest;params?: GitPushConfigParams}, TContext> => {
 
 const mutationKey = ['gitPushConfig'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -869,10 +884,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof gitPushConfig>>, {data: GitPushRequest}> = (props) => {
-          const {data} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof gitPushConfig>>, {data: GitPushRequest;params?: GitPushConfigParams}> = (props) => {
+          const {data,params} = props ?? {};
 
-          return  gitPushConfig(data,requestOptions)
+          return  gitPushConfig(data,params,requestOptions)
         }
 
 
@@ -884,17 +899,17 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type GitPushConfigMutationResult = NonNullable<Awaited<ReturnType<typeof gitPushConfig>>>
     export type GitPushConfigMutationBody = GitPushRequest
-    export type GitPushConfigMutationError = HTTPValidationError
+    export type GitPushConfigMutationError = HTTPValidationError | OperationErrorDetail
 
     /**
  * @summary Open a pull request with the config changes
  */
-export const useGitPushConfig = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof gitPushConfig>>, TError,{data: GitPushRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+export const useGitPushConfig = <TError = HTTPValidationError | OperationErrorDetail,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof gitPushConfig>>, TError,{data: GitPushRequest;params?: GitPushConfigParams}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof gitPushConfig>>,
         TError,
-        {data: GitPushRequest},
+        {data: GitPushRequest;params?: GitPushConfigParams},
         TContext
       > => {
       return useMutation(getGitPushConfigMutationOptions(options), queryClient);

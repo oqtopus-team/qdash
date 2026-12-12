@@ -1,0 +1,154 @@
+---
+title: "Documentation Guidelines"
+description: "How to write, structure, link, version, and check pages on this documentation site."
+---
+
+Write the shortest page that lets its reader complete the task or make the change.
+
+## Readers and Sections
+
+The site is built with [Nimbus](https://nimbus-docs.com) on Astro. Pages live under
+`docs/src/content/docs/`; a page's path there is its URL.
+
+| Section | Purpose |
+| --- | --- |
+| `user-guide/` | Set up, operate, and use QDash |
+| `developer-guide/` | Understand, change, and test the code |
+| `reference/` | Look up settings, APIs, and data models |
+
+Give each page one audience and one purpose. Keep one Single Source of Truth per concept and link
+to it instead of repeating it across pages. Keep setup and operations in the User Guide, and
+implementation details in the Developer Guide.
+
+## Writing for Users
+
+Start with when to use the feature, then numbered steps. Use the exact **page** and **button**
+names. Keep only decisions and caveats that change what the reader should do.
+
+Leave out internal files, storage keys, raw internal endpoints, and UI edge cases. Commands belong
+in setup and operations; workflow code and client examples are appropriate when the reader must
+write them.
+
+## Writing for Developers
+
+Document responsibilities, contracts, data flow, invariants, and trade-offs—and how to verify
+changes. Do not write exhaustive file, class, or function inventories (such as multi-row
+`## Implementation Files` or `## Key Files` tables) or restate directory trees as prose; those rot
+as code moves. Name only top-level entry points, public extension points, and test commands, and
+let readers inspect source for exhaustive detail. Do not narrate every branch, field, or test.
+
+## Reference Pages
+
+Use compact tables for settings and contracts. Keep required values, defaults, and limits.
+Link to generated APIs or source schemas instead of maintaining a second copy.
+
+## Every Page
+
+- Start with a short title and a direct context sentence.
+- Give every page a one-sentence `description` in its frontmatter. It shows under the title and
+  in `llms.txt`, so summarize what the page covers instead of repeating the opening sentence.
+- Use short sentences, active voice, present tense, and one term for each concept.
+- Avoid vague marketing adjectives ("seamless", "robust", "powerful", "comprehensive", "leverage",
+  "streamline") and filler transitions or recap sections.
+- Do not use the word "authoring" in titles, headings, file names, or prose. Use a plain verb
+  (writing, creating) or a short noun (Plugins, Workflow Quickstart). Keep it only in an
+  external tool's own output or an existing code identifier, such as `_authoring.py`.
+- Keep one Single Source of Truth per concept and link to it rather than repeating explanations
+  across guides and READMEs.
+- Show one useful example. Keep prerequisites and failure recovery next to the relevant step.
+- Use headings for questions readers need answered, without numbered prefixes.
+- Remove manual contents, summaries, roadmaps, empty checklists, and generic advice.
+- Document current behavior and configuration; keep version-specific migration steps in
+  `CHANGELOG.md` rather than permanent pages (except active data-upgrade procedures such as
+  [MongoDB upgrades](/user-guide/mongodb-upgrade/)).
+- Link related material where it is needed, without a separate list of repeated links.
+- Aim for 40–100 lines. Longer setup procedures or references are fine when the extra detail is necessary.
+
+### Links
+
+Link to another page by its site path without the `/qdash` base and with a trailing slash,
+such as `[Setup](/developer-guide/setup/#run-the-development-stack)`; the build adds the base.
+Write every page as `.mdx`. MDX reads `<` and `{` in prose as JSX, so put them in code spans
+and write a bare URL as `[http://localhost:5714](http://localhost:5714)`, not `<http://...>`.
+
+### Components
+
+Use a component where it makes a page easier to scan, not for decoration: `<Steps>` around a
+numbered procedure, `<Tabs>` for alternatives such as backends or environments,
+`<Aside type="caution">` for a warning the reader must not miss, `<CardGrid>` with `<Card>`
+for entry points on a landing page, `<FileTree>` for a folder layout, `<Collapsible title="...">`
+for detail most readers skip, such as a recovery note, and `<Badge>` for a status such as
+Experimental. Name a configuration block's file by adding `title=".env"` after the fence's
+language. The components are registered in `docs/src/components.ts`.
+
+### Diagrams and Media
+
+Add a diagram only when it makes a relationship easier to understand. Use a fenced `mermaid`
+block for small flows, or `<Diagram name="..." caption="..." />` in an `.mdx` page with SVGs in
+`docs/diagrams/`. SVGs use the VitePress-named theme variables (`--vp-c-text-1`, `--vp-c-divider`,
+and the others mapped in `docs/src/styles/globals.css`), `role="img"`, a descriptive
+`aria-label`, and unique marker IDs.
+
+Use screenshots or short GIFs when readers need to recognize a screen or follow an interaction.
+Store them in `docs/public/images/guides/` and embed them with the base,
+`![Signing in](/qdash/images/guides/login.gif)`. Use representative, non-sensitive data and
+meaningful alt text. The text must remain useful without the media. Do not publish empty
+placeholders.
+
+## Checks
+
+Verify commands, labels, defaults, and paths against the code. Preserve useful incoming anchors
+when shortening a page. Never remove backup, access-control, hardware, or migration requirements
+just to meet a length target.
+
+```bash
+task check-docs
+task check-docs-links
+```
+
+`task check-docs` builds the site, then runs `docs:check` (Nimbus's configuration, frontmatter,
+MDX, and link checks), `docs:lint` (Nimbus's `Authoring` findings for every `.mdx` page), and
+`docs:typecheck`. CI runs the same steps. `task check-docs-links` checks the links of every page
+in the built site.
+
+After Mermaid changes, also run `task check-docs-mermaid`; the build alone does not parse diagrams.
+Use `#59;` for semicolons in sequence messages. `task dev-local-setup` installs the link checker.
+
+## Sidebar
+
+Keep User Guide and Developer Guide as the main groups, with Reference under Developer Guide.
+Order pages by the reader's task; collapse specialist groups. Each page needs a sidebar entry
+in `sidebar.items` in `docs/astro.config.ts`. When moving a page, add its old path to
+`REDIRECTS` in the same file; the build writes a redirect page for it.
+
+## Versions
+
+The site serves `latest` (built from `develop`) at the root and recent minor releases as frozen
+snapshots under `/<version>/` (such as `/v1.12/`). Edit only `latest`; release snapshots are
+generated automatically from Git tags during deployment.
+
+To preview versioned snapshots locally, run `bun run docs:prepare-versions` in `docs/` (pass
+`-- --clean` to remove generated snapshots) with optional overrides:
+
+| Variable | Effect |
+| --- | --- |
+| `DOCS_MAX_VERSIONS` | Number of recent minor releases to include (default `3`; `0` disables snapshots) |
+| `DOCS_VERSION_TAGS` | Explicit `<version>=<ref>` list, such as `v1.12=HEAD` to preview the current tree |
+
+For example, run `DOCS_VERSION_TAGS="v1.12=HEAD" bun run docs:prepare-versions` in `docs/`, then
+run the [checks](#checks) (which cover every prepared version). Snapshots reuse the sidebar,
+components, and redirects from `latest`, so keep components used by released pages compatible.
+`docs/diagrams/` and the API reference are not versioned.
+
+## Agent Skills
+
+`docs/skills/<name>/SKILL.md` holds an [Agent Skill](https://agentskills.io/) that the build
+publishes under `/qdash/.well-known/agent-skills/`. A skill condenses public pages for AI agents:
+link to those pages, update the skill when they change, and never include private repositories,
+hosts, or credentials.
+
+## Exceptions
+
+Do not restructure machine-consumed task-knowledge templates. Community policies
+(`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`) stay in `docs/` for GitHub, follow
+GitHub conventions, and are linked from the sidebar instead of published as pages.

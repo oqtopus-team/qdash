@@ -1,0 +1,67 @@
+"""Tests for TaskInputResolver."""
+
+from unittest.mock import MagicMock
+
+from qdash.plugin_sdk import InputParameterModel, RunParameterModel
+from qdash.workflow.engine.task.input_resolver import TaskInputResolver
+from tests.qdash.workflow.engine.task.test_executor import MockTask
+
+
+def test_snapshot_is_skipped_without_loader() -> None:
+    state_manager = MagicMock()
+    task = MockTask()
+    task.input_parameters = {"freq": InputParameterModel(value=1.0)}
+
+    TaskInputResolver(state_manager).apply_snapshot_if_configured(task, "0")
+
+    assert task.input_parameters["freq"].value == 1.0
+    state_manager.get_task.assert_not_called()
+
+
+def test_snapshot_values_replace_inputs_and_run_parameters() -> None:
+    state_manager = MagicMock()
+    loader = MagicMock()
+    loader.requires_snapshot.return_value = False
+    loader.get_snapshot.return_value = (
+        {"freq": {"value": 5.0, "unit": "GHz"}},
+        {"shots": {"value": 1024, "value_type": "int"}},
+    )
+    task = MockTask()
+
+    TaskInputResolver(state_manager, loader).apply_snapshot_if_configured(task, "0")
+
+    assert task.input_parameters["freq"].value == 5.0
+    assert task.run_parameters["shots"].value == 1024
+    state_manager.put_input_parameters.assert_called_once()
+    state_manager.put_run_parameters.assert_called_once()
+
+
+def test_run_parameters_are_recorded_only_when_present() -> None:
+    state_manager = MagicMock()
+    resolver = TaskInputResolver(state_manager)
+    task = MockTask()
+
+    assert resolver.resolve_and_record_run_parameters(task, MagicMock(), "0") == {}
+    state_manager.put_run_parameters.assert_not_called()
+
+    task.run_parameters = {"shots": RunParameterModel(value=10, value_type="int")}
+    recorded = resolver.resolve_and_record_run_parameters(task, MagicMock(), "0")
+
+    assert recorded == {"shots": task.run_parameters["shots"].model_dump()}
+    state_manager.put_run_parameters.assert_called_once_with("CheckRabi", recorded, "qubit", "0")
+
+
+def test_changed_run_parameters_are_re_recorded_after_run() -> None:
+    state_manager = MagicMock()
+    resolver = TaskInputResolver(state_manager)
+    task = MockTask()
+    task.run_parameters = {"shots": RunParameterModel(value=10, value_type="int")}
+    initial = resolver.resolve_and_record_run_parameters(task, MagicMock(), "0")
+    state_manager.reset_mock()
+
+    resolver.record_changed_run_parameters(task, "0", initial)
+    state_manager.put_run_parameters.assert_not_called()
+
+    task.run_parameters["shots"].value = 20
+    resolver.record_changed_run_parameters(task, "0", initial)
+    state_manager.put_run_parameters.assert_called_once()

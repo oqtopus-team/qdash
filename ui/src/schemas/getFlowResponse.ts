@@ -5,6 +5,8 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
+import type { GetFlowResponseArchivedAt } from './getFlowResponseArchivedAt';
+import type { GetFlowResponseBackend } from './getFlowResponseBackend';
 import type { GetFlowResponseDefaultParameters } from './getFlowResponseDefaultParameters';
 import type { GetFlowResponseDefaultRunParameters } from './getFlowResponseDefaultRunParameters';
 import type { GetFlowResponseTargetDefaults } from './getFlowResponseTargetDefaults';
@@ -44,4 +46,10 @@ export interface GetFlowResponse {
   tags: string[];
   /** Folder path inside the creator's space, e.g. "daily/t1" (empty = root) */
   folder?: string;
+  /** Whether the flow is archived (read-only) */
+  is_archived?: boolean;
+  /** When the flow was archived */
+  archived_at?: GetFlowResponseArchivedAt;
+  /** Target backend name whose work pool runs this flow; null uses the deployment default backend */
+  backend?: GetFlowResponseBackend;
 }

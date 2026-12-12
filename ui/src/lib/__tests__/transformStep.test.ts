@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
 import { createElement } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { TransformStepOutcome } from "@/components/features/execution/TransformStepOutcome";
+import { TransformStepOutcome } from "@/features/execution/TransformStepOutcome";
 import { transformRecordOf, transformSummary } from "@/lib/transformStep";
 
 afterEach(cleanup);

@@ -11,6 +11,8 @@ from ..core.parse_error import ParsingError
 from ..core.pydantic_utilities import parse_obj_as
 from ..core.request_options import RequestOptions
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
+from ..types.topology_list_response import TopologyListResponse
+from ..types.topology_response import TopologyResponse
 from pydantic import ValidationError
 
 
@@ -20,7 +22,7 @@ class RawTopologyClient:
 
     def list_topologies(
         self, *, size: typing.Optional[int] = None, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> HttpResponse[TopologyListResponse]:
         """
         List all available topology definitions.
 
@@ -30,7 +32,7 @@ class RawTopologyClient:
 
         Returns:
         -------
-            dict: List of topology summaries with id, name, and num_qubits
+            TopologyListResponse: Topology summaries with id, name, and num_qubits
 
         Parameters
         ----------
@@ -41,7 +43,7 @@ class RawTopologyClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, typing.Any]]
+        HttpResponse[TopologyListResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -55,9 +57,9 @@ class RawTopologyClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    TopologyListResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=TopologyListResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -84,7 +86,7 @@ class RawTopologyClient:
 
     def get_topology_by_id(
         self, topology_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> HttpResponse[TopologyResponse]:
         """
         Get a specific topology definition.
 
@@ -94,7 +96,7 @@ class RawTopologyClient:
 
         Returns:
         -------
-            dict: Complete topology definition with qubits, couplings and the
+            TopologyResponse: Complete topology definition with qubits, couplings and the
             normalized ``muxes`` (MUX ID to member qubits in local slot order).
             Qubits that no MUX lists are standalone. Legacy ``mux`` templates are
             normalized too, and ``muxes_source`` says which format the template
@@ -111,7 +113,7 @@ class RawTopologyClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, typing.Any]]
+        HttpResponse[TopologyResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -122,9 +124,9 @@ class RawTopologyClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    TopologyResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=TopologyResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -156,7 +158,7 @@ class AsyncRawTopologyClient:
 
     async def list_topologies(
         self, *, size: typing.Optional[int] = None, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> AsyncHttpResponse[TopologyListResponse]:
         """
         List all available topology definitions.
 
@@ -166,7 +168,7 @@ class AsyncRawTopologyClient:
 
         Returns:
         -------
-            dict: List of topology summaries with id, name, and num_qubits
+            TopologyListResponse: Topology summaries with id, name, and num_qubits
 
         Parameters
         ----------
@@ -177,7 +179,7 @@ class AsyncRawTopologyClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, typing.Any]]
+        AsyncHttpResponse[TopologyListResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -191,9 +193,9 @@ class AsyncRawTopologyClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    TopologyListResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=TopologyListResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -220,7 +222,7 @@ class AsyncRawTopologyClient:
 
     async def get_topology_by_id(
         self, topology_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> AsyncHttpResponse[TopologyResponse]:
         """
         Get a specific topology definition.
 
@@ -230,7 +232,7 @@ class AsyncRawTopologyClient:
 
         Returns:
         -------
-            dict: Complete topology definition with qubits, couplings and the
+            TopologyResponse: Complete topology definition with qubits, couplings and the
             normalized ``muxes`` (MUX ID to member qubits in local slot order).
             Qubits that no MUX lists are standalone. Legacy ``mux`` templates are
             normalized too, and ``muxes_source`` says which format the template
@@ -247,7 +249,7 @@ class AsyncRawTopologyClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, typing.Any]]
+        AsyncHttpResponse[TopologyResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -258,9 +260,9 @@ class AsyncRawTopologyClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    TopologyResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=TopologyResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )

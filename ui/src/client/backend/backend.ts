@@ -48,7 +48,7 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
 };
 
 /**
- * Retrieve a list of all registered backends
+ * List the backends the deployment configures or its enabled plugins provide, then the backend records stored only for the current project
  * @summary List all backends
  */
 export const listBackends = (

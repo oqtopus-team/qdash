@@ -113,7 +113,7 @@ class RawTaskFileClient:
         self, *, request_options: typing.Optional[RequestOptions] = None
     ) -> HttpResponse[BackendConfigResponse]:
         """
-        Get backend configuration from config/app/backend.yaml.
+        Get backend configuration from config/app/plugins.yaml.
 
         Returns
         -------
@@ -166,7 +166,7 @@ class RawTaskFileClient:
 
         Args:
         ----
-            backend: Backend name (e.g., "qubex", "fake")
+            backend: Backend name (e.g., "qubex", "qubex_emulator")
             sort_order: Sort order for tasks
             enabled_only: If True, only return tasks that are enabled
 
@@ -327,7 +327,7 @@ class AsyncRawTaskFileClient:
         self, *, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[BackendConfigResponse]:
         """
-        Get backend configuration from config/app/backend.yaml.
+        Get backend configuration from config/app/plugins.yaml.
 
         Returns
         -------
@@ -380,7 +380,7 @@ class AsyncRawTaskFileClient:
 
         Args:
         ----
-            backend: Backend name (e.g., "qubex", "fake")
+            backend: Backend name (e.g., "qubex", "qubex_emulator")
             sort_order: Sort order for tasks
             enabled_only: If True, only return tasks that are enabled
 

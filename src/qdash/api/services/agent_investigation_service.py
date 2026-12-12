@@ -18,7 +18,7 @@ from fastapi import HTTPException
 
 if TYPE_CHECKING:
     from qdash.agent.contracts import InvestigationTarget
-    from qdash.api.services.execution_service import ExecutionService
+    from qdash.api.services.execution import ExecutionService
     from qdash.api.services.source_access_service import SourceAccessService, SourceRoot
     from qdash.api.services.task_service import TaskService
 
@@ -78,13 +78,15 @@ def _source_section(source: SourceAccessService) -> str:
     lines = ["## Source you can read", ""]
     if roots:
         lines += [
-            "Search with `qdash_search_source` (literal text, or `mode: path` for file "
-            "names) and read with `qdash_read_source` (a path inside a root, or a path "
-            "exactly as a traceback prints it), for example "
-            '`qdash_read_source {"path": "qdash/workflow/engine/task/executor.py"}` or '
-            '`{"root": "qdash", "path": "workflow/engine/task/executor.py"}`. They are '
-            "read-only. `qdash_query` `files_tree` and `file_content` cover only the "
-            "calibration config directory; never use them for source. Available roots:",
+            (
+                "Search with `qdash_search_source` (literal text, or `mode: path` for file "
+                "names) and read with `qdash_read_source` (a path inside a root, or a path "
+                "exactly as a traceback prints it), for example "
+                '`qdash_read_source {"path": "qdash/workflow/engine/task/executor.py"}` or '
+                '`{"root": "qdash", "path": "workflow/engine/task/executor.py"}`. They are '
+                "read-only. `qdash_query` `files_tree` and `file_content` cover only the "
+                "calibration config directory; never use them for source. Available roots:"
+            ),
             "",
             *(_revision_line(root) for root in roots),
         ]
@@ -103,10 +105,12 @@ def _source_section(source: SourceAccessService) -> str:
         ]
     lines += [
         "",
-        "QDash does not record which source revision an execution ran with. You cannot "
-        "establish that the source above matches the code that produced this failure: "
-        "say so when you cite it, and treat a mismatch between the traceback and the "
-        "source (missing lines, different names) as a sign of a different revision.",
+        (
+            "QDash does not record which source revision an execution ran with. You cannot "
+            "establish that the source above matches the code that produced this failure: "
+            "say so when you cite it, and treat a mismatch between the traceback and the "
+            "source (missing lines, different names) as a sign of a different revision."
+        ),
     ]
     return "\n".join(lines)
 
@@ -285,8 +289,10 @@ class AgentInvestigationService:
 
         if not has_logs:
             sections += [
-                "No logs were recorded for this failure. Use `qdash_get_execution` for "
-                "what else QDash holds about it before reading code.",
+                (
+                    "No logs were recorded for this failure. Use `qdash_get_execution` for "
+                    "what else QDash holds about it before reading code."
+                ),
                 "",
             ]
 

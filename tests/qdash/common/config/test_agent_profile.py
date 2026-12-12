@@ -480,12 +480,12 @@ def test_the_default_chat_model_is_native_openai_gpt_6_sol_and_qwen_stays_select
     """The committed default chat runs GPT-6 Sol on OpenAI's own API, from the catalog."""
     from qdash.agent.config.settings import select_chat_model
     from qdash.agent.contracts.models import ChatRequest
-    from qdash.api.services import pi_chat_service
-    from qdash.api.services.evaluation_service import planner_model_config
-    from qdash.api.services.pi_chat_service import _request_payload
+    from qdash.api.services import pi_chat
+    from qdash.api.services.evaluation import planner_model_config
+    from qdash.api.services.pi_chat import request_payload
 
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", REPO_CONFIG)
-    monkeypatch.setattr(pi_chat_service, "user_instructions", lambda _username: "")
+    monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: "")
     monkeypatch.delenv(AGENT_PROFILE_ENV, raising=False)
     _reset()
     try:
@@ -519,11 +519,11 @@ def test_the_default_chat_model_is_native_openai_gpt_6_sol_and_qwen_stays_select
     # asks for Qwen.
     request = ChatRequest(message="hi", session_id="s1")
     chosen = config.model_copy(update={"model": select_chat_model(config)})
-    payload = _request_payload(request, chosen, "alice")
+    payload = request_payload(request, chosen, "alice")
     assert payload["model"] == {"provider": "openai", "name": "gpt-6-sol"}
     assert payload["thinking_level"] == "medium"
     qwen_chat = config.model_copy(update={"model": select_chat_model(config, qwen[0])})
-    assert _request_payload(request, qwen_chat, "alice")["model"] == {
+    assert request_payload(request, qwen_chat, "alice")["model"] == {
         "provider": "openai-compatible-chat",
         "name": "qwen3.8-flash-next",
     }
@@ -534,8 +534,22 @@ def test_the_default_chat_model_is_native_openai_gpt_6_sol_and_qwen_stays_select
         ("openai", "gpt-6-sol"),
         ("openai-compatible-chat", "qwen3.8-flash-next"),
         ("anthropic", "claude-opus-5-5"),
+        ("openai", "gpt-6-astra"),
+        ("google", "gemini-4-neon"),
         ("openai-compatible-deepseek", "preview/DeepSeek-V4.1-Flash-1017"),
     ]
+    # GPT-6 Astra and Gemini 4 Neon are catalog models too, with nothing but their effort.
+    assert raw_opus[3] == {
+        "provider": "openai",
+        "name": "gpt-6-astra",
+        "api_style": "responses",
+        "reasoning_effort": "medium",
+    }
+    assert raw_opus[4] == {
+        "provider": "google",
+        "name": "gemini-4-neon",
+        "reasoning_effort": "medium",
+    }
     assert raw_opus[2] == {
         "provider": "anthropic",
         "name": "claude-opus-5-5",
@@ -543,13 +557,13 @@ def test_the_default_chat_model_is_native_openai_gpt_6_sol_and_qwen_stays_select
     }
     opus = config.chat_models[2]
     opus_chat = config.model_copy(update={"model": select_chat_model(config, opus)})
-    opus_payload = _request_payload(request, opus_chat, "alice")
+    opus_payload = request_payload(request, opus_chat, "alice")
     assert opus_payload["model"] == {"provider": "anthropic", "name": "claude-opus-5-5"}
     assert opus_payload["thinking_level"] == "medium"
 
     # DeepSeek V4.1 Flash is offered on its own endpoint and key, with the endpoint's
     # documented limits and no thinking control it does not document.
-    assert raw_opus[3] == {
+    assert raw_opus[5] == {
         "provider": "openai-compatible-deepseek",
         "name": "preview/DeepSeek-V4.1-Flash-1017",
         "api_style": "completion",
@@ -558,9 +572,9 @@ def test_the_default_chat_model_is_native_openai_gpt_6_sol_and_qwen_stays_select
         "num_ctx": 1048575,
         "max_output_tokens": 32000,
     }
-    deepseek = config.chat_models[3]
+    deepseek = config.chat_models[5]
     deepseek_chat = config.model_copy(update={"model": select_chat_model(config, deepseek)})
-    deepseek_payload = _request_payload(request, deepseek_chat, "alice")
+    deepseek_payload = request_payload(request, deepseek_chat, "alice")
     assert deepseek_payload["model"] == {
         "provider": "openai-compatible-deepseek",
         "name": "preview/DeepSeek-V4.1-Flash-1017",
@@ -569,7 +583,14 @@ def test_the_default_chat_model_is_native_openai_gpt_6_sol_and_qwen_stays_select
 
     # Planner-mode evaluations follow the default chat model; the evaluators do not change.
     assert planner == ({"provider": "openai", "name": "gpt-6-sol"}, "medium")
-    assert config.evaluation_models[0].name == "nvidia/Ising-Calibration-1.5-31B-NVFP4"
+    assert [(m.provider, m.name) for m in config.evaluation_models] == [
+        ("openai", "gpt-6-astra"),
+        ("openai", "gpt-6-sol"),
+        ("anthropic", "claude-opus-5-5"),
+        ("google", "gemini-4-neon"),
+        ("openai-compatible-evaluation", "nvidia/Ising-Calibration-1.5-31B-NVFP4"),
+        ("openai-compatible-evaluation-vllm", "qwen3.8-flash-next"),
+    ]
 
 
 def test_profile_model_strings_stay_literal(

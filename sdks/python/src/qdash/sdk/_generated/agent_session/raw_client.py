@@ -137,8 +137,7 @@ class RawAgentSessionClient:
         """
         Create a bounded authorization scope for a user-operated local agent.
 
-        The new session's Slack start message, when agent notifications are on, is sent after
-        the response; the notification sweeper retries it.
+        The new session is announced to plugin hooks as an ``agent.session`` ``started`` event.
 
         Parameters
         ----------
@@ -417,7 +416,7 @@ class RawAgentSessionClient:
         Authorize and audit an action proposal without executing it.
 
         An authorized ``request_human`` also records an intervention, pauses the session on it,
-        and queues its Slack message and its Forum thread.
+        announces it to plugin hooks, and queues its Forum thread.
 
         Parameters
         ----------
@@ -438,7 +437,7 @@ class RawAgentSessionClient:
         diagnosis : typing.Optional[str]
 
         autonomous : typing.Optional[bool]
-            The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target, and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.
+            The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target (and every qubit within max_rounds_per_qubit), and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.
 
         repeat_of_action_id : typing.Optional[str]
             The finished identical action an autonomous step measures again on purpose
@@ -1210,8 +1209,8 @@ class RawAgentSessionClient:
         """
         Record that the agent needs a person and pause the session if it is active.
 
-        The record is saved before any Slack message or Forum thread is attempted, and it is
-        saved even when the session has no actions left or has expired.
+        The record is saved before it is announced to plugin hooks or its Forum thread is
+        attempted, and it is saved even when the session has no actions left or has expired.
 
         Parameters
         ----------
@@ -1573,61 +1572,6 @@ class RawAgentSessionClient:
             },
             request_options=request_options,
             omit=OMIT,
-        )
-        try:
-            if 200 <= _response.status_code < 300:
-                _data = typing.cast(
-                    AgentInterventionResponse,
-                    parse_obj_as(
-                        type_=AgentInterventionResponse,  # type: ignore
-                        object_=_response.json(),
-                    ),
-                )
-                return HttpResponse(response=_response, data=_data)
-            if _response.status_code == 422:
-                raise UnprocessableEntityError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            _response_json = _response.json()
-        except JSONDecodeError:
-            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
-        except ValidationError as e:
-            raise ParsingError(
-                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
-            )
-        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
-
-    def retry_agent_intervention_notification(
-        self, session_id: str, intervention_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[AgentInterventionResponse]:
-        """
-        Try once more to send an unsent Slack message; a sent message is never posted again.
-
-        Parameters
-        ----------
-        session_id : str
-
-        intervention_id : str
-
-        request_options : typing.Optional[RequestOptions]
-            Request-specific configuration.
-
-        Returns
-        -------
-        HttpResponse[AgentInterventionResponse]
-            Successful Response
-        """
-        _response = self._client_wrapper.httpx_client.request(
-            f"agent-sessions/{quote_path_param(session_id)}/interventions/{quote_path_param(intervention_id)}/notification/retry",
-            method="POST",
-            request_options=request_options,
         )
         try:
             if 200 <= _response.status_code < 300:
@@ -2045,8 +1989,7 @@ class AsyncRawAgentSessionClient:
         """
         Create a bounded authorization scope for a user-operated local agent.
 
-        The new session's Slack start message, when agent notifications are on, is sent after
-        the response; the notification sweeper retries it.
+        The new session is announced to plugin hooks as an ``agent.session`` ``started`` event.
 
         Parameters
         ----------
@@ -2325,7 +2268,7 @@ class AsyncRawAgentSessionClient:
         Authorize and audit an action proposal without executing it.
 
         An authorized ``request_human`` also records an intervention, pauses the session on it,
-        and queues its Slack message and its Forum thread.
+        announces it to plugin hooks, and queues its Forum thread.
 
         Parameters
         ----------
@@ -2346,7 +2289,7 @@ class AsyncRawAgentSessionClient:
         diagnosis : typing.Optional[str]
 
         autonomous : typing.Optional[bool]
-            The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target, and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.
+            The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target (and every qubit within max_rounds_per_qubit), and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.
 
         repeat_of_action_id : typing.Optional[str]
             The finished identical action an autonomous step measures again on purpose
@@ -3118,8 +3061,8 @@ class AsyncRawAgentSessionClient:
         """
         Record that the agent needs a person and pause the session if it is active.
 
-        The record is saved before any Slack message or Forum thread is attempted, and it is
-        saved even when the session has no actions left or has expired.
+        The record is saved before it is announced to plugin hooks or its Forum thread is
+        attempted, and it is saved even when the session has no actions left or has expired.
 
         Parameters
         ----------
@@ -3481,61 +3424,6 @@ class AsyncRawAgentSessionClient:
             },
             request_options=request_options,
             omit=OMIT,
-        )
-        try:
-            if 200 <= _response.status_code < 300:
-                _data = typing.cast(
-                    AgentInterventionResponse,
-                    parse_obj_as(
-                        type_=AgentInterventionResponse,  # type: ignore
-                        object_=_response.json(),
-                    ),
-                )
-                return AsyncHttpResponse(response=_response, data=_data)
-            if _response.status_code == 422:
-                raise UnprocessableEntityError(
-                    headers=dict(_response.headers),
-                    body=typing.cast(
-                        typing.Any,
-                        parse_obj_as(
-                            type_=typing.Any,  # type: ignore
-                            object_=_response.json(),
-                        ),
-                    ),
-                )
-            _response_json = _response.json()
-        except JSONDecodeError:
-            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
-        except ValidationError as e:
-            raise ParsingError(
-                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
-            )
-        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
-
-    async def retry_agent_intervention_notification(
-        self, session_id: str, intervention_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[AgentInterventionResponse]:
-        """
-        Try once more to send an unsent Slack message; a sent message is never posted again.
-
-        Parameters
-        ----------
-        session_id : str
-
-        intervention_id : str
-
-        request_options : typing.Optional[RequestOptions]
-            Request-specific configuration.
-
-        Returns
-        -------
-        AsyncHttpResponse[AgentInterventionResponse]
-            Successful Response
-        """
-        _response = await self._client_wrapper.httpx_client.request(
-            f"agent-sessions/{quote_path_param(session_id)}/interventions/{quote_path_param(intervention_id)}/notification/retry",
-            method="POST",
-            request_options=request_options,
         )
         try:
             if 200 <= _response.status_code < 300:

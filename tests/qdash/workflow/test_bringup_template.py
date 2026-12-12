@@ -4,20 +4,20 @@ import importlib
 
 import pytest
 
-from qdash.workflow.calibtasks.qubex import CheckAdaptiveChevron
+from qdash_qubex.tasks import CheckAdaptiveChevron
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
 )
 from tests.qdash.workflow.task_call_helpers import effective_settings, names, settings
 
-bringup_module = importlib.import_module("qdash.workflow.templates.bringup")
+bringup_module = importlib.import_module("qdash_qubex.templates.bringup")
 
 
 FakeCalibService = fake_session_class()
 
 
-def test_bringup_starts_with_measurements(monkeypatch) -> None:
+def test_bringup_configures_muxes_before_measurements(monkeypatch) -> None:
     install_fake_session(monkeypatch, bringup_module, FakeCalibService)
 
     result = bringup_module.bringup(
@@ -26,7 +26,7 @@ def test_bringup_starts_with_measurements(monkeypatch) -> None:
         mux_ids=[0],
     )
 
-    assert [step.name for step in result["steps"]] == ["bringup"]
+    assert [step.name for step in result["steps"]] == ["configure_all", "bringup"]
 
 
 def test_bringup_step_accepts_resonator_assignment_order() -> None:
@@ -61,7 +61,7 @@ def test_bringup_template_passes_template_task_list(monkeypatch) -> None:
 
     result = bringup_module.bringup(username="alice", chip_id="16Q-test", mux_ids=[0])
 
-    assert names(result["steps"][0].tasks) == names(bringup_module.BRINGUP_TASKS)
+    assert names(result["steps"][1].tasks) == names(bringup_module.BRINGUP_TASKS)
 
 
 def test_bringup_template_preserves_task_specific_acquisition_settings(monkeypatch) -> None:
@@ -76,13 +76,13 @@ def test_bringup_template_preserves_task_specific_acquisition_settings(monkeypat
         "interval": 150 * 1024,
     }
     # Call settings take precedence over the shared interval default.
-    assert effective_settings(result["steps"][0].tasks) == [
+    assert effective_settings(result["steps"][1].tasks) == [
         ("CheckResonatorSpectroscopy", settings(run={"shots": 1024, "interval": 0})),
         ("CheckQubitSpectroscopy", settings(run={"shots": 1024, "interval": 1024})),
         ("CheckControlAmplitude", settings(run={"shots": 8192})),
         ("CheckAdaptiveChevron", settings(run={"shots": 256})),
     ]
-    adaptive = result["steps"][0].tasks[-1]
+    adaptive = result["steps"][1].tasks[-1]
     assert adaptive.run is not None
     assert adaptive.run["shots"]["value"] == CheckAdaptiveChevron.run_spec["shots"].default
 

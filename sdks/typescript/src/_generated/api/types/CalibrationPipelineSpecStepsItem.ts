@@ -5,14 +5,11 @@ import type * as QDashApi from "../index.js";
 export type CalibrationPipelineSpecStepsItem =
     | QDashApi.CalibrationPipelineSpecStepsItem.BringUp
     | QDashApi.CalibrationPipelineSpecStepsItem.ConfigureAll
-    | QDashApi.CalibrationPipelineSpecStepsItem.CustomOneQubit
-    | QDashApi.CalibrationPipelineSpecStepsItem.CustomTwoQubit
     | QDashApi.CalibrationPipelineSpecStepsItem.FilterByMetric
     | QDashApi.CalibrationPipelineSpecStepsItem.FilterByStatus
     | QDashApi.CalibrationPipelineSpecStepsItem.GenerateCrSchedule
-    | QDashApi.CalibrationPipelineSpecStepsItem.OneQubitCheck
-    | QDashApi.CalibrationPipelineSpecStepsItem.OneQubitFineTune
-    | QDashApi.CalibrationPipelineSpecStepsItem.TwoQubitCalibration;
+    | QDashApi.CalibrationPipelineSpecStepsItem.OneQubit
+    | QDashApi.CalibrationPipelineSpecStepsItem.TwoQubit;
 
 export namespace CalibrationPipelineSpecStepsItem {
     export interface BringUp extends QDashApi.BringUpStep {
@@ -21,14 +18,6 @@ export namespace CalibrationPipelineSpecStepsItem {
 
     export interface ConfigureAll extends QDashApi.ConfigureAllStep {
         type: "ConfigureAll";
-    }
-
-    export interface CustomOneQubit extends QDashApi.CustomOneQubitStep {
-        type: "CustomOneQubit";
-    }
-
-    export interface CustomTwoQubit extends QDashApi.CustomTwoQubitStep {
-        type: "CustomTwoQubit";
     }
 
     export interface FilterByMetric extends QDashApi.FilterByMetricStep {
@@ -43,15 +32,11 @@ export namespace CalibrationPipelineSpecStepsItem {
         type: "GenerateCRSchedule";
     }
 
-    export interface OneQubitCheck extends QDashApi.OneQubitCheckStep {
-        type: "OneQubitCheck";
+    export interface OneQubit extends QDashApi.OneQubitStep {
+        type: "OneQubit";
     }
 
-    export interface OneQubitFineTune extends QDashApi.OneQubitFineTuneStep {
-        type: "OneQubitFineTune";
-    }
-
-    export interface TwoQubitCalibration extends QDashApi.TwoQubitCalibrationStep {
-        type: "TwoQubitCalibration";
+    export interface TwoQubit extends QDashApi.TwoQubitStep {
+        type: "TwoQubit";
     }
 }

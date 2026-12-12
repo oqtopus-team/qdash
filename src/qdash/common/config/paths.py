@@ -1,14 +1,42 @@
-"""Container-side path constants shared between API and Workflow modules."""
+"""Path constants and resolvers shared between API and Workflow modules.
+
+The constants name the container layout. ``resolve_config_dir`` and
+``resolve_calib_data_base`` let a process outside the container, such as a standalone
+worker on a lab host, read ``QDASH_CONFIG_DIR`` and ``CALIB_DATA_PATH`` instead, so the
+host needs no ``/app`` symbolic links.
+
+``resolve_config_override_dir`` names the optional override layer: YAML files in it are
+deep-merged over the bundled configuration of the same relative path, so a deployment can
+change one key or add one file without copying the whole tree.
+"""
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
-CONFIG_DIR: Path = Path("/app/config")
+from qdash.plugin_sdk import CONTAINER_CONFIG_DIR
+
+CONFIG_DIR: Path = CONTAINER_CONFIG_DIR
 """Base directory for configuration files grouped under app/, domain/, and agent/."""
+
+LOCAL_CONFIG_DIR: Path = Path(__file__).resolve().parents[4] / "config"
+"""The repository's ``config/`` directory, for a process started from a source checkout."""
+
+CONFIG_DIR_ENV = "QDASH_CONFIG_DIR"
+"""Environment variable naming the configuration directory outside the container."""
+
+CONFIG_OVERRIDE_DIR: Path = Path("/app/config.d")
+"""Container mount point of the host-managed configuration override layer."""
+
+CONFIG_OVERRIDE_DIR_ENV = "QDASH_CONFIG_OVERRIDE_DIR"
+"""Environment variable naming the configuration override directory."""
 
 CALIB_DATA_BASE: Path = Path("/app/calib_data")
 """Base directory for calibration data storage."""
+
+CALIB_DATA_PATH_ENV = "CALIB_DATA_PATH"
+"""Environment variable naming the calibration data directory outside the container."""
 
 WORKFLOW_DIR: Path = Path("/app/qdash/workflow")
 """Base directory for workflow module."""
@@ -16,14 +44,63 @@ WORKFLOW_DIR: Path = Path("/app/qdash/workflow")
 CALIBTASKS_DIR: Path = WORKFLOW_DIR / "calibtasks"
 """Directory containing calibration task definitions."""
 
-USER_FLOWS_DIR: Path = WORKFLOW_DIR / "user_flows"
-"""Directory for user-created flow definitions."""
-
 TEMPLATES_DIR: Path = WORKFLOW_DIR / "templates"
 """Directory for flow templates."""
 
 SERVICE_DIR: Path = WORKFLOW_DIR / "service"
 """Directory for calibration service modules."""
 
-QUBEX_CONFIG_BASE: Path = CONFIG_DIR / "qubex-config"
-"""Base directory for Qubex backend configuration files."""
+
+def env_dir(name: str) -> Path | None:
+    """The absolute directory the environment variable ``name`` names, or None when unset.
+
+    A value that is empty or only whitespace counts as unset.
+    """
+    value = os.environ.get(name, "").strip()
+    return Path(value).expanduser().resolve() if value else None
+
+
+def resolve_config_dir() -> Path:
+    """The configuration directory of this process.
+
+    ``QDASH_CONFIG_DIR`` wins when set, then the container's ``/app/config`` when it
+    exists, then the repository's ``config/``. Without either, ``/app/config`` is
+    returned. The environment is read on every call.
+    """
+    configured = env_dir(CONFIG_DIR_ENV)
+    if configured is not None:
+        return configured
+    if CONFIG_DIR.exists():
+        return CONFIG_DIR
+    if LOCAL_CONFIG_DIR.exists():
+        return LOCAL_CONFIG_DIR
+    return CONFIG_DIR
+
+
+def resolve_config_override_dir(config_dir: Path | None = None) -> Path | None:
+    """The configuration override directory of this process, or None when there is none.
+
+    ``QDASH_CONFIG_OVERRIDE_DIR`` wins when set, even when the directory does not exist
+    (its files are then simply absent). Otherwise the container's ``/app/config.d``
+    is used when it exists and ``config_dir``, the base configuration directory the caller
+    reads, is omitted or is the container's ``/app/config``: a process reading another
+    configuration tree, such as a test or a host worker with ``QDASH_CONFIG_DIR``, never
+    picks up a stray container override. The environment is read on every call.
+    """
+    configured = env_dir(CONFIG_OVERRIDE_DIR_ENV)
+    if configured is not None:
+        return configured
+    if config_dir is not None and config_dir != CONFIG_DIR:
+        return None
+    return CONFIG_OVERRIDE_DIR if CONFIG_OVERRIDE_DIR.is_dir() else None
+
+
+def resolve_calib_data_base() -> Path:
+    """The calibration data directory of this process.
+
+    ``CALIB_DATA_PATH`` wins when set, otherwise the container's ``/app/calib_data``. The
+    environment is read on every call. The Compose files set ``CALIB_DATA_PATH`` to
+    ``/app/calib_data`` inside the API and worker containers, because ``.env`` uses the
+    same name for the host directory the containers mount there.
+    """
+    return env_dir(CALIB_DATA_PATH_ENV) or CALIB_DATA_BASE

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from typing import cast
-
-from bunnet.exceptions import DocumentNotFound
+from typing import TypeAlias
 
 from qdash.dbmodel.dashboard import DashboardDocument
+from qdash.dbmodel.odm import DocumentNotFound
+
+# The stored dashboard this repository returns and accepts. Services name it through this alias
+# so they depend on the repository's contract, not on the persistence model.
+DashboardRecord: TypeAlias = DashboardDocument
 
 
 class MongoDashboardRepository:
@@ -15,27 +18,20 @@ class MongoDashboardRepository:
     def list_visible(self, *, project_id: str, user_id: str) -> list[DashboardDocument]:
         """Project-shared dashboards plus the caller's own, newest update first."""
         docs = list(
-            cast(
-                "list[DashboardDocument]",
-                DashboardDocument.find(
-                    {
-                        "project_id": project_id,
-                        "$or": [{"visibility": "project"}, {"user_id": user_id}],
-                    }
-                ).run(),
-            )
+            DashboardDocument.find(
+                {
+                    "project_id": project_id,
+                    "$or": [{"visibility": "project"}, {"user_id": user_id}],
+                }
+            ).run()
         )
         docs.sort(key=lambda d: d.system_info.updated_at, reverse=True)
         return docs
 
     def get(self, *, project_id: str, dashboard_id: str) -> DashboardDocument | None:
-        return cast(
-            "DashboardDocument | None",
-            DashboardDocument.find_one(
-                DashboardDocument.project_id == project_id,
-                DashboardDocument.dashboard_id == dashboard_id,
-            ).run(),
-        )
+        return DashboardDocument.find_one(
+            {"project_id": project_id, "dashboard_id": dashboard_id}
+        ).run()
 
     def insert(self, doc: DashboardDocument) -> DashboardDocument:
         doc.insert()

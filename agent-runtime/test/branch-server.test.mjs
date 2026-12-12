@@ -5,8 +5,11 @@ import { test } from "node:test";
 // The server runs in its own process with a mocked runtime whose stores are real
 // SQLite durable harnesses, opened by store and conversation as runtime.ts opens
 // them, with a scripted model.
-test("branch over HTTP: fork, branch chat, one writer per store, exact steer and stop, delete", { timeout: 90_000 }, () => {
-  const script = `
+test(
+  "branch over HTTP: fork, branch chat, one writer per store, exact steer and stop, delete",
+  { timeout: 90_000 },
+  () => {
+    const script = `
     import assert from "node:assert/strict";
     import { existsSync, mkdtempSync, rmSync } from "node:fs";
     import { once } from "node:events";
@@ -20,9 +23,9 @@ test("branch over HTTP: fork, branch chat, one writer per store, exact steer and
     import { AssistantEntry, createRegistry, defineExtension, defineTool, Harness, ROOT_CONVERSATION_ID, UserEntry } from "@earendil-works/pi-durable";
     import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
     import { Type } from "typebox";
-    import { BranchError, branchFrom, openBranch } from "../src/branch.ts";
-    import { CHAT_QUEUE_SETTINGS, readSteerReceipt, steerRequestId } from "../src/chat-control.ts";
-    import { removeStore } from "../src/store-identity.ts";
+    import { BranchError, branchFrom, openBranch } from "../src/chat/branch.ts";
+    import { CHAT_QUEUE_SETTINGS, readSteerReceipt, steerRequestId } from "../src/chat/chat-control.ts";
+    import { removeStore } from "../src/chat/store-identity.ts";
 
     let server;
     const listen = Server.prototype.listen;
@@ -342,11 +345,12 @@ test("branch over HTTP: fork, branch chat, one writer per store, exact steer and
     }
     console.log("BRANCHED");
   `;
-  const result = spawnSync("bun", ["--eval", script], {
-    cwd: new URL(".", import.meta.url),
-    encoding: "utf8",
-    timeout: 80_000,
-  });
-  assert.equal(result.status, 0, `${result.error ?? ""}\n${result.stdout}\n${result.stderr}`);
-  assert.match(result.stdout, /BRANCHED/);
-});
+    const result = spawnSync("bun", ["--eval", script], {
+      cwd: new URL(".", import.meta.url),
+      encoding: "utf8",
+      timeout: 80_000,
+    });
+    assert.equal(result.status, 0, `${result.error ?? ""}\n${result.stdout}\n${result.stderr}`);
+    assert.match(result.stdout, /BRANCHED/);
+  },
+);

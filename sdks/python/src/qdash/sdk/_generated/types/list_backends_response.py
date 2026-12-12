@@ -9,11 +9,17 @@ from .backend_response_model import BackendResponseModel
 
 class ListBackendsResponse(UniversalBaseModel):
     """
-    Response model for listing all backends.
-
-    Wraps list of backends for API consistency and future extensibility.
+    The backends of the deployment and of the current project.
     """
 
-    backends: typing.List[BackendResponseModel]
+    backends: typing.List[BackendResponseModel] = pydantic.Field()
+    """
+    Backends, deduplicated by name
+    """
+
+    default_backend: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Deployment default backend name, or empty when none is configured
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

@@ -1,0 +1,192 @@
+# Plugin Configuration
+# ====================
+# config/app/plugins.yaml is the deployment configuration for QDash plugins.
+# It defines the available backends, the plugin modules that supply them, and
+# the tasks each backend exposes. It replaces config/app/backend.yaml: loading
+# the configuration fails with a rename hint while only backend.yaml exists.
+#
+# A backend with a `tasks` list exposes only the listed tasks; tasks not listed
+# may appear in the task catalog, but cannot be run from the UI. A backend
+# without a `tasks` list, including an installed plugin's backend that has no
+# entry here, exposes every task it defines. `disabled_tasks` hides tasks
+# either way.
+#
+# Use this to:
+#   - Control which tasks are exposed to users per backend
+#   - Hide experimental or deprecated tasks
+
+# =============================================================================
+# Default Backend
+# =============================================================================
+default_backend: qubex
+
+# =============================================================================
+# Plugins
+# =============================================================================
+# Every installed `qdash.plugins` plugin is enabled unless an entry under
+# `plugins`, keyed by the plugin id, sets `enabled: false`. A disabled plugin's
+# entry point is never loaded, so its backends, tasks, schedulers, hooks,
+# routes, agent tools, and exporters are all left out; `python -m
+# qdash.common.plugins list` still reports it.
+#
+# `config` is passed to the plugin's hook and exporter classes whose
+# constructor takes a `config` parameter, validated into the plugin's
+# `config_schema` when it declares one. Values may reference environment
+# variables as ${NAME}.
+#
+#   plugins:
+#     slack:
+#       enabled: true
+#       config:
+#         channel_id: C0123456789
+#     my-lab:
+#       enabled: false
+plugins: {}
+
+# =============================================================================
+# Backend Definitions
+# =============================================================================
+# Every backend is enabled the same way: `adapter` points at a BaseBackend
+# subclass, or a factory that returns one, as "<module>:<attribute>" in a
+# module the workflow worker can import. The module is imported only when the
+# backend is selected. A target that declares a `mux_mapping` parameter also
+# receives the chip's MUX mapping. A backend that an installed package provides
+# through a `qdash.plugins` plugin may omit `adapter`: qubex comes from
+# the default workspace plugin qdash-qubex (qdash_qubex.backend:QubexBackend),
+# and qubex_emulator from the workspace plugin qdash-qubex-emulator
+# (qdash_qubex_emulator.backend:QubexEmulatorBackend). QDash core builds in no backend.
+# `task_modules` lists modules imported to register the backend's calibration
+# tasks, before any CALIB_TASKS_EXTRA_PATHS directory of the same backend.
+#
+# Optional `options` holds deployment-level defaults that reach the backend as
+# `backend_options` in its session config. A run's own `backend_options`
+# override them key by key (top-level keys only).
+#
+# Optional `work_pool` names the Prefect work pool that runs the backend's
+# single-task and calibration pipeline runs, and the saved flows when it is the
+# default backend (lowercase letters, digits, `-` and `_`). Omit it to keep
+# the default `user-flows-pool` that the main worker serves. A custom pool
+# needs its own worker, started with
+# `QDASH_WORKER_ROLE=backend QDASH_WORK_POOL=<pool>`, which can run in a
+# separate virtual environment or container with the backend's dependencies.
+# Changing it does not move saved flows already registered; save them again.
+#
+#   my_backend:
+#     description: "Lab backend"
+#     adapter: "my_lab.backend:MyBackend"
+#     work_pool: "my-lab-pool"
+#     options:
+#       rack: "B"
+#       shots_cap: 1024
+
+#     task_modules:
+#       - my_lab.tasks
+
+#     tasks:
+#       One Qubit:
+#         - CheckRabi
+#     disabled_tasks:
+#       - CheckExperimental
+backends:
+  # ---------------------------------------------------------------------------
+  # Qubex Backend (Production - Real Quantum Hardware)
+  # ---------------------------------------------------------------------------
+  qubex:
+    description: "Production backend using qubex library with real quantum hardware"
+
+    # Tasks available for this backend (shown in UI and available for workflows)
+    tasks:
+      One Qubit:
+        - CheckAdaptiveChevron
+        - CheckChevron
+        - CheckOptimalReadoutAmplitude
+        - CheckOptimalReadoutFrequency
+        - RabiOscillation
+        - CheckRabi
+        - CheckCoarseReadoutParams
+        - CheckCKP
+        - CheckQuantumEfficiency
+        - CheckCPMGNoiseSpectroscopy
+        - CreateHPIPulse
+        - CheckHPIPulse
+        - CreatePIPulse
+        - CheckPIPulse
+        - CheckRamsey
+        - CheckT1
+        - CheckT2Echo
+        - CreateDRAGHPIPulse
+        - CheckDRAGHPIPulse
+        - CreateDRAGPIPulse
+        - CheckDRAGPIPulse
+        - CheckAdaptiveEFChevron
+        - CheckEFChevron
+        - CheckEFRabi
+        - CreateEFHPIPulse
+        - CreateEFPIPulse
+        - CheckAdaptiveFHChevron
+        - CheckFHChevron
+        - EFReadoutClassification
+        - CheckGEFRelaxation
+        - CheckThermalExcitation
+        - CheckSpinLockSpectroscopy
+        - CheckReadoutMIST
+        - ReadoutClassification
+        - RandomizedBenchmarking
+        - X90InterleavedRandomizedBenchmarking
+        - X90InterleavedRandomizedBenchmarkingV2
+        - X180InterleavedRandomizedBenchmarking
+        - X180InterleavedRandomizedBenchmarkingV2
+
+      Two Qubit:
+        - CheckCouplingStrength
+        - CheckJAZZ
+        - CheckCrossResonance
+        - CreateZX90
+        - CheckZX90
+        - CheckBellState
+        - CheckBellStateTomography
+        - ZX90InterleavedRandomizedBenchmarking
+        - ZX90InterleavedRandomizedBenchmarkingV2
+
+      CW:
+        - CheckResonatorSpectroscopy
+        - CheckResonatorQubitMapping
+        - CheckQubitFrequencyWindow
+        - CheckQubitSpectroscopy
+        - CheckWaveform
+        - CheckControlAmplitude
+
+      Other:
+        - Configure
+        - ConfigureEF
+        - ConfigureAll
+        - LinkUp
+        - CheckStatus
+        - CheckNoise
+        - DumpBox
+        - ReadoutConfigure
+
+  # ---------------------------------------------------------------------------
+  # Qubex Emulator Backend (Testing - No Hardware Required)
+  # ---------------------------------------------------------------------------
+  # Provided by the workspace plugin qdash-qubex-emulator through its qdash.plugins entry point,
+  # so it needs no `adapter`.
+  qubex_emulator:
+    description: "Testing backend that runs the qubex task implementations on a simulator"
+
+    # QubexEmulatorBringUp is the only task the qdash-qubex-emulator plugin implements: it
+    # seeds a fresh project with the simulator's device parameters. Every other task listed
+    # here is the qubex task of the same name, routed to the qubex_emulator backend (see
+    # qdash_qubex_emulator.tasks.on_tasks_loaded).
+    tasks:
+      One Qubit:
+        - QubexEmulatorBringUp
+        - CheckChevron
+        - CheckRabi
+        - CreateHPIPulse
+        - CheckHPIPulse
+        - CreatePIPulse
+        - CheckPIPulse
+        - CheckT1
+        - CheckT2Echo
+        - CheckRamsey

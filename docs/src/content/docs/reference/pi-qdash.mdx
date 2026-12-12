@@ -1,0 +1,390 @@
+---
+title: "pi-qdash"
+description: "Tools and commands the pi-qdash extension provides for calibration data and approved operations."
+---
+
+`pi-qdash` gives pi CLI and QDash Agent tools for calibration data and approved operations.
+Omitted profile and chip arguments use the session selection.
+
+## Configuration
+
+See [Pi CLI](/user-guide/pi-cli/) to install `pi-qdash` and start a standalone session.
+QDash web Agent includes the extension and supplies its own connection settings.
+
+Standalone `pi` resolves connection settings in this order:
+
+1. An explicit `configPath` argument selects that INI file even when `config.toml` exists.
+2. `$XDG_CONFIG_HOME/qdash/config.toml` (default `~/.config/qdash/config.toml`) when present.
+   If the file is invalid or lacks the requested profile, fix the file or profile name; it does
+   not fall back to `config.ini`.
+3. Legacy `config.ini` in the same directory when `config.toml` is absent. For INI profiles, set
+   `retry_max_attempts` to a positive integer; the SDK manages read backoff and ignores legacy
+   backoff settings (`active.readAttempts` in `qdash_config_info` shows the total limit).
+4. Environment variables when no profile or explicit path is selected and `QDASH_BASE_URL` is set.
+
+For file-based connections, omitting the profile selects TOML's `default_profile`, or `default`
+when unset. Profiles require credentials before connecting. Standalone `pi` requires TLS
+verification and does not support a profile-level `proxy`; use a separate profile if your SDK
+needs custom transport settings. Set `QDASH_WEB_URL` when the web UI URL is not the API base URL
+without `/api`.
+
+If a launch reports an unknown outcome, do not repeat it. Check `qdash_get_execution` with the
+reported execution ID, or `qdash_list_executions` for the launch's chip across pages to reconcile
+state. Pipeline and saved-workflow launch tools never report unknown outcomes as started.
+
+## Read-only query tools
+
+| Tools | Result |
+| --- | --- |
+| `qdash_current_time` | Current UTC time, plus local time and offset for an IANA time zone. Needs no QDash connection or approval. |
+| `qdash_list_chips`, `qdash_get_default_chip` | Chip list and default chip. |
+| `qdash_get_chip_metrics`, `qdash_list_chip_qubits`, `qdash_list_chip_couplings` | Chip metrics and targets. |
+| `qdash_list_cryostats`, `qdash_list_cooldowns` | Cryostats and cooldowns. |
+| `qdash_get_cooldown_wiring`, `qdash_wiring_insights`, `qdash_list_cooldown_wiring_events` | Wiring, attenuation insights, and event history. |
+| `qdash_get_timeseries`, `qdash_inspect_timeseries_csv`, `qdash_compare_timeseries` | Timeseries retrieval, local CSV inspection, and comparison. |
+| `qdash_list_task_results`, `qdash_get_task_result`, `qdash_get_task_knowledge` | Task results and full or summarized task knowledge. |
+| `qdash_summarize_task_results` | SDK-backed counts by stored status, task, and day, with completeness diagnostics. |
+| `qdash_get_task_result_evidence` | One task result with execution, current target values, and optional cooldown checks. Deferred, read-only, available in scripts. |
+| `qdash_build_execution_triage_context` | Per-qubit triage context for flagged tasks in an execution (upstream/downstream tasks, MUX siblings, provenance, lineage, wiring, figure handles). Read-only, available in scripts. |
+| `qdash_submit_triage_report` | Validates a structured triage report without calling the QDash API; offered in read-only turns. |
+| `qdash_list_flows`, `qdash_get_flow` | Saved flows. |
+| `qdash_list_executions`, `qdash_get_execution`, `qdash_wait_execution`, `qdash_compare_executions` | Execution history, status, and comparison. |
+| `qdash_get_provenance_stats` | Provenance statistics. |
+| `qdash_list_forum_posts`, `qdash_get_forum_post`, `qdash_list_forum_replies` | Forum posts and replies. |
+| `qdash_list_source_roots`, `qdash_search_source`, `qdash_read_source` | Server source roots with revisions, literal search, and up to 400 numbered lines of one file (maps traceback paths like `/app/qdash/workflow/x.py`). |
+| `qdash_get_figure`, `qdash_get_task_figures`, `qdash_recent_calibration_figure`, `qdash_analyze_figure_json`, `qdash_build_qcal_evidence` | Figure retrieval, analysis, and evaluation evidence. |
+| `qdash_reanalyze_resonator_spectroscopy`, `qdash_reanalyze_qubit_spectroscopy` | Re-analyzes a stored or inline spectroscopy heatmap with overrides and an optional frequency window, returning seed outputs and a PNG. Deferred, read-only, available in scripts. |
+
+### Pagination and result summaries
+
+- Task results and executions accept `skip` and `limit` (1–100). Executions require one chip and
+  support `date` (`YYYYMMDD`) and `timezone`, not flow or status filters. Task history has no date
+  filter; use task results with `startFrom` and `startTo`.
+- Execution history includes filter and schedule steps without task results or figures. Pipeline
+  progress exposes their `transform` outcome and occurrence `key`: `not_recorded` means an older
+  run did not record that transform, not that it failed; `skipped` means the run never reached it.
+- `qdash_summarize_task_results` accepts `chipId`, `taskName`, `qid` or `couplingId`,
+  `executionId`, `username`, `status`, `messageContains`, `startFrom`/`startTo` (aliases
+  `startAt`/`endAt`), `timezone` (default UTC), and `maxRows` (default 1000, maximum 5000; at most
+  50 pages of 100 rows). Use `qdash_list_task_results` for individual rows.
+- Inspect `complete` and `diagnostics` before reporting summary counts as complete. `total` and
+  `statusCounts` reflect the first page (`statusCounts` excludes the status filter), and offset
+  reads are not a snapshot. See the
+  [SDK summary contract](/reference/clients/typescript/#summarize-task-results) and
+  [client contracts](/reference/clients/typescript/#high-level-client).
+
+### Task result evidence
+
+`qdash_get_task_result_evidence` accepts `taskId` and optional `cooldownId`, reporting each
+context section as `ok`, `failed`, `not_applicable`, or `not_associated`:
+
+- A failed result read fails the tool; a failed context read leaves the remaining sections intact.
+- Target values are current and may come from a later result.
+- Without `cooldownId`, cooldown is `not_associated` (the API does not store the result's
+  cooldown link). A supplied `cooldownId` is checked for chip membership and time compatibility,
+  not proven provenance.
+- The same joins are available in the
+  [TypeScript SDK](/reference/clients/typescript/#read-a-result-with-context).
+
+### Triage context and report submission
+
+For the internal triage pipeline and schema evolution rules, see
+[Triage](/developer-guide/agent/triage/).
+
+**`qdash_build_execution_triage_context`** inspects each flagged qubit of an execution (a failed
+task, or a completed task with warnings):
+
+- **Arguments**: `executionId`, plus optional `qid`, `historyParameters`, `historyLimit`,
+  `maxQids`, and `includeProvenance` (default `true`; `false` skips provenance reads and reports
+  each qubit's provenance as `not_applicable`).
+- **Provenance**: Scoped to the execution's chip (other-chip versions are dropped).
+  `parameter_history` includes only parameters with a chip version or a failed read
+  (`latest_value`, `previous_value` for 2+ versions, and `delta_from_previous` for numeric pairs);
+  parameters without a version appear in `missing_parameters`.
+- **MUX and task order**: MUX members come from `CheckResonatorQubitMapping`
+  `resonator_candidates`, extended with qids from the same mapping run and matching 4-qubit group
+  (`mux.source: "mapping_resonator_candidates_extended"`). Without a mapping, it groups 4
+  consecutive qids (`qid // 4`, `mux.source: "legacy_qid_div_4"`). Unstarted or skipped tasks sort
+  after started tasks. An unclaimed candidate is a resonator unassigned by any member's completed
+  mapping. Cooldown wiring is `not_configured` when no chip cooldown covers execution start.
+- **Input lineage**: `input_lineage` traces up to 3 flagged tasks per qubit, 4 hops deep
+  (including failed tasks that produced no outputs), returning up to 12 `inputs` per task ordered
+  by `depth` (`parameter_name`, `qid`, `value`, `unit`, `version`, producer
+  `task_name`/`task_id`/`execution_id`, `same_execution`, and `producer_status`). Other-chip nodes
+  are dropped and counted in `dropped_other_chip`; tasks without recorded provenance report
+  `not_applicable`.
+- **Direct provenance queries**: `qdash_query` supports `action: "provenance_history"` (with
+  `chipId`) and `action: "provenance_activity_lineage"` (with `executionId` and `taskId`, calling
+  `GET /provenance/activities/{execution_id}/{task_id}/lineage`).
+
+**`qdash_submit_triage_report`** validates one finding per flagged qubit or coupling without
+calling the QDash API:
+
+- **Arguments**: `findings`, plus optional `mode` (default `triage_only`),
+  `expected_subject_ids` (warns about any ID without a finding), `schema_version` (`1`), and
+  `overall_summary`.
+- **Finding fields**: `subject` (`kind`: `qubit` or `coupling`, plus `id`), `cause`, `status`,
+  `confidence`, cited task IDs, `summary`, `evidence`, `next_step`, `evidence_gaps`, and
+  `proposed_action` (`run_task` or `reanalyze_result`, required if and only if `status` is
+  `action_proposed`).
+- **Validation and limits**: The tool description lists every allowed vocabulary code and
+  definition; vocabularies are append-only. Credentials (such as `Authorization` headers) are
+  redacted before size checks. The tool refuses unknown codes, duplicate subjects, reports over
+  200,000 bytes of compact JSON, and `resolved_by_retry` in `triage_only` or read-only turns
+  (it does not check whether a retry actually ran or recovered the target). QDash keeps the last
+  accepted report.
+
+### Spectroscopy reanalysis
+
+`qdash_reanalyze_resonator_spectroscopy` and `qdash_reanalyze_qubit_spectroscopy` call
+`POST /chips/{chip_id}/qubits/{qid}/reanalyze/resonator-spectroscopy` and
+`.../qubit-spectroscopy`. They store nothing and use no hardware.
+
+- **Inputs**: `qid`, optional `chipId`, optional `parameters` overrides, optional `frequencyMin`
+  and `frequencyMax` (GHz), optional `includeImage` (default `true`), and either `sourceTaskId`
+  or an inline raw Plotly `figure` (supplying both fails).
+- **Inline `figure` contract**: First trace must be a raw `heatmap` of finite numbers on a grid
+  of at least 2 × 2, not labeled as marked, and at most 20 MiB as JSON. QDash keeps only that
+  heatmap and plain-text titles (dropping other traces and layout images), skips stored run
+  parameters, and returns `source_task_id: null`.
+- **Window and power filtering**: `frequencyMin` and `frequencyMax` override `frequency_min` and
+  `frequency_max` in `parameters`; columns outside the window are dropped before analysis and
+  omitted from the returned figure. Invalid or non-finite bounds fail before any request; fewer
+  than 2 remaining frequency points fail with HTTP 422. For resonator reanalysis, a window leaving
+  fewer than 4 resonances assigns no qubit (`readout_frequency` is `0`, figure labeled
+  `unassigned-partial-mux-in-frequency-window`); keeping all 4 assigns normally. For qubit
+  reanalysis, power rows at or above `top_power` are dropped, and fewer than 2 remaining rows fail
+  with HTTP 422.
+- **Outputs**: Resonator reanalysis returns `readout_frequency`, `optimal_power` (dB), and
+  `readout_amplitude` (a.u.). Qubit reanalysis returns `coarse_qubit_frequency` (also as
+  `qubit_frequency`), `coarse_control_amplitude`, `f01_repr_db`, `f01_quality_level`, and
+  `qubit_anharmonicity` when f12 is found.
+- **Images and scripts**: The PNG is recorded under the source task's name so `qcal_evaluate` can
+  evaluate it. If PNG rendering fails, the tool still returns outputs with a fixed warning not to
+  evaluate an older stored figure (details go to the API log). Scripts receive outputs only, never
+  the image.
+
+### Timeseries, clock, and source limits
+
+Timeseries parameters use exact stored names. Local CSV comparison never uploads files and caps
+each file at 10 MB. `qdash_current_time` reads the tool host's clock, not hardware time; pass an
+IANA zone explicitly for local time. Source reads return at most 400 numbered lines.
+
+## Overview and insight tools
+
+| Tools | Result |
+| --- | --- |
+| `qdash_investigate`, `qdash_compare_calibration` | Recent calibration correlations and repeated-output comparisons. |
+| `qdash_dashboard`, `qdash_dashboard_insights`, `qdash_recent_calibration_summary` | Status, insight, and calibration summaries. They do not read or change custom dashboards. |
+| `qdash_recommend_next_action`, `qdash_triage_overview`, `qdash_target_report` | Conservative next actions, triage, and target reports. |
+| `qdash_plan_calibration`, `qdash_validate_calibration` | Dry-run plan and read-only validation gates. |
+| `qdash_degradation_report` | Provenance drift, changes, locks, and downstream recommendations. |
+
+These are read-only summaries. The dashboard tools above do not change custom dashboards.
+`qdash_compare_calibration` follows
+[compareLatest](/reference/clients/typescript/#compare-a-target-s-latest-results).
+
+## Agent calibration loop tools
+
+| Tool | Purpose |
+| --- | --- |
+| `qdash_list_agent_sessions` | List sessions; defaults to your active or paused sessions |
+| `qdash_get_agent_session_context` | Read scope, budget, candidates, intervention, and permitted next step |
+| `qdash_run_agent_session_step` | Run one authorized task on one qubit; record its decision before dispatch |
+| `qdash_request_agent_human` | Pause and ask an expert; consumes no action budget |
+| `qdash_commit_agent_session_update` | Commit an accepted candidate under the session's parameter-update grant |
+| `qdash_record_agent_decision` | Append audit reasoning; changes no session state |
+| `qdash_end_agent_session` | Request completion or stop, with per-call confirmation |
+| `qdash_get_agent_session_audit` | Read an audit snapshot; default 50 events, maximum 200 per page |
+| `qdash_wait_agent_intervention` | Wait for an answer; timeout defaults to 900 seconds, maximum 3600 |
+
+Session-granted execution requires the signed-in creator's approved `auto` session, remaining
+budget, and no work in flight. Commits additionally require a matching `parameter_updates` grant;
+backend application requires `apply_backend`. Missing grants or unconfirmed decisions block the
+write. Replayed calls reuse their records.
+
+A timeout leaves the session paused. Ending a session does not cancel work already admitted.
+No `pi-qdash` tool answers or resumes an intervention; the expert does that in QDash.
+See [Agent Calibration](/user-guide/agent-calibration/).
+
+## Agent calibration workflow tools
+
+| Tools | Purpose |
+| --- | --- |
+| `qdash_create_agent_session`, `qdash_get_agent_session` | Create an approved scope or inspect it |
+| `qdash_submit_agent_action`, `qdash_get_agent_action`, `qdash_list_agent_actions`, `qdash_wait_agent_action` | Propose and track actions |
+| `qdash_list_agent_interventions` | Read expert questions and answers |
+| `qdash_list_agent_action_candidates` | Inspect staged outputs |
+| `qdash_execute_agent_action` | Measure using current inputs; leave outputs staged |
+| `qdash_commit_agent_candidate`, `qdash_commit_agent_candidate_set` | Commit reviewed candidates |
+| `qdash_get_agent_candidate_commit`, `qdash_apply_agent_candidate_commit`, `qdash_wait_agent_candidate_apply` | Inspect and apply a commit |
+
+The creation tool accepts no numeric override bounds or quality gates. Its approved task checks
+determine candidate acceptance; `evaluation` can be `off` or `required`. The confirmation shows
+the full grant. Ordinary write tools require per-call review.
+
+## Calibration session tools
+
+A calibration session groups work toward an objective; it grants no execution permission.
+
+| Tool | Purpose |
+| --- | --- |
+| `qdash_create_calibration_session` | Create an objective on a chip, after confirmation |
+| `qdash_get_calibration_session` | Read runs, experiments, recommendation, and outcomes |
+| `qdash_record_calibration_decision` | Append the creator's decision and evidence |
+| `qdash_get_calibration_session_audit` | Read an audit snapshot; default 100, maximum 500 events per page |
+| `qdash_list_calibration_sessions` | List objectives; default 20, maximum 100 |
+
+Use `calibrationSessionId` to associate a run with your open session on the same chip.
+Otherwise QDash creates an automatic session and closes it when its work ends. Closed sessions
+refuse new work; create a manual objective session for multiple trials. Audit records distinguish
+measured evidence from reported reasoning; they do not establish the current hardware state.
+
+## Pipeline and flow operations
+
+| Tool | Purpose |
+| --- | --- |
+| `qdash_get_pipeline_catalog` | Get step types, task documentation, and spec schema |
+| `qdash_plan_pipeline` | Validate a version 3 spec without running it |
+| `qdash_create_pipeline_plan` | Validate and persist an expiring proposal; available in scripts, starts nothing |
+| `qdash_run_pipeline` | Start a spec or stored `planId` after confirmation; supply exactly one |
+| `qdash_save_flow` | Validate, save, and register a workflow after confirmation |
+| `qdash_execute_flow` | Run a saved workflow after confirmation |
+
+Launch tools return an execution ID without waiting. Pipelines save accepted outputs directly;
+they do not use agent candidate gates. An overlapping session waiting for an expert blocks a
+launch, as does an inability to check sessions. Replayed launch calls reuse their run; an unknown
+launch outcome must be investigated, never retried blindly.
+
+## Metric scripts and dashboards
+
+| Tool | Purpose |
+| --- | --- |
+| `qdash_validate_metric_script` | Compile draft source and return metrics or diagnostics |
+| `qdash_preview_metric_script` | Evaluate a draft or saved metric without saving |
+| `qdash_save_metric_script` | Save after validation and confirmation; `expectedRevision` guards edits |
+| `qdash_save_dashboard` | Save after confirmation; `expectedVersion` guards edits |
+
+Validation and preview execute code on the server, so call them directly, not inside scripts.
+Series previews need 1–16 targets. Dashboard panels pin a script revision; updating `panels`
+replaces the entire list. HTTP 409 means a concurrent save: reload before editing again.
+`qdash_query` reads script and dashboard catalogs, templates, and saved records.
+
+## Forum and figure tools
+
+| Tool | Purpose |
+| --- | --- |
+| `qdash_analyze_figure_json` | Summarize Plotly scatter and heatmap data |
+| `qdash_build_qcal_evidence` | Assemble task context and figures for evaluation |
+| `qdash_preview_forum_evidence_reply`, `qdash_preview_forum_image_reply` | Preview a reply without publishing |
+| `qdash_create_forum_evidence_reply`, `qdash_create_forum_image_reply` | Publish after confirmation |
+| `qdash_create_forum_post`, `qdash_update_forum_post` | Create or update a post after confirmation |
+
+Image replies accept at most eight PNG, JPEG, GIF, or WebP files, at most 5 MB each.
+
+## Plugin agent tools
+
+Installed QDash plugins can add agent tools with `AgentToolSpec`; see
+[Offer tools to the QDash agent](/developer-guide/workflow/plugins/extensions/#offer-tools-to-the-qdash-agent).
+
+| Tool | Purpose |
+| --- | --- |
+| `qdash_list_plugin_tools` | List plugin ID, tool name, description, input schema, and read-only flag |
+| `qdash_invoke_plugin_tool` | Invoke one listed tool by `pluginId`, `toolName`, and JSON `arguments` |
+
+Tools marked as writing require approval; an unapproved call asks QDash to refuse (HTTP 409) if
+the tool writes, and unlisted tools are refused. These tools are available in standalone `pi`
+only; the QDash web Agent does not offer them yet.
+
+## Fallback tools
+
+`qdash_query` provides other reads. Its file actions cover calibration configuration only;
+use source tools for code. In standalone `pi`, use `qdash_raw_get` only when neither a
+dedicated tool nor a `qdash_query` action covers the read.
+
+## Safety
+
+Credentials are redacted. Reviewed writes show all arguments and require confirmation; without
+a UI they are refused. A model's `confirmWrite` argument grants nothing. Changed arguments or a
+cancelled turn invalidate approval. Session-granted writes remain limited to their approved scope.
+
+## Scripts and deferred tools
+
+`tool_search` loads specialist tools. `codemode` batches audited reads as JSON and can persist
+pipeline proposals with `qdash_create_pipeline_plan`. Execution, other writes, figures, shell
+tools, and unaudited calls are blocked; call them directly. A script result is limited to
+512 KiB; the default timeout is 120 seconds, capped at 300.
+
+Scripts can build calibration specs with `qdash.calibration`, the same pure builders as the
+[TypeScript SDK](/reference/clients/typescript/#define-a-calibration). Load
+`qdash_create_pipeline_plan` with `tool_search` first. Replace the chip and targets with values
+from your deployment:
+
+```js
+const c = qdash.calibration;
+const spec = c.calibrationSpec(c.qubitTargets(["0", "1"]), [
+  c.oneQubit({ step_id: "t1", tasks: [c.taskCall("CheckT1")] }),
+  c.filterByStatus({ step: "t1" }),
+]);
+const plan = await tools.qdash_create_pipeline_plan({ chipId: "64Qv3", spec });
+text(plan);
+```
+
+Resolve any validation problems, then use the returned `plan_id` as `planId` in a direct
+`qdash_run_pipeline({ chipId: "64Qv3", planId })` call. The host retrieves the stored content for
+approval; the model does not copy its spec or supply an approval digest. Plans expire after
+24 hours. If expired or changed state invalidates the proposal, build and approve a new plan.
+For validation without storage, use `qdash_plan_pipeline`; its valid spec can still be passed
+directly to `qdash_run_pipeline`.
+
+This runs an ordinary pipeline; agent-session measurements must use the session's own step
+tools. Proposal storage does not enable measurements, other writes, or waits inside scripts.
+Use the literal `qdash.calibration` reference; helpers are installed when the source names
+`qdash`, not through dynamically assembled names.
+
+Classified deferred tools include a `Request type` line in their searchable descriptions.
+Search with purpose words such as `diagnosis task result evidence` or `measurement preparation`,
+or use an exact tool name. The shared guide covers stored values, diagnosis, measurement
+preparation, and writes; it does not restrict access when the request changes or combines
+purposes.
+
+Tool selections persist across sessions. `PI_QDASH_CODEMODE=off` disables default activation.
+Without `tool_search`, deferred tools become directly available. Load only one copy of `pi-qdash`;
+script access fails closed when tool identity cannot be verified.
+
+## Evaluation hydration
+
+With `pi-qcaleval` installed, `pi-qdash` supplies missing task knowledge, matching figures, and
+requested examples to `qcal_evaluate`. It skips figures belonging to other tasks. Explicit valid
+criteria are preserved; `details.hydration` records origins without image bytes or knowledge text.
+
+## Commands
+
+`pi-qdash` registers one slash command, `/qdash`. It manages the session context without calling
+the model; dashboards, reports, and plans are tools.
+
+| Invocation | Effect |
+| --- | --- |
+| `/qdash` | Refresh the footer status and show the profile, chip, target, task, last execution, last task, and agent session. |
+| `/qdash use <profile> [chip_id]` | Select a profile and chip; omit `chip_id` for the profile's default chip. |
+| `/qdash chip [chip_id]` | Select a chip on the active connection without selecting a profile; omit `chip_id` for the default chip. |
+| `/qdash config [profile]` | Show non-secret configuration and the active connection source. |
+| `/qdash clear` | Clear the saved context; later calls use the `default_profile` or the `QDASH_*` environment. |
+
+Other arguments show the usage. Connection and configuration errors are reported without
+credentials.
+
+## Skills
+
+| Skill | Purpose |
+| --- | --- |
+| `/skill:qdash` | Select tools and protect credentials |
+| `/skill:qdash-agent-calibration` | Work within an approved agent session |
+| `/skill:qdash-chip-bringup` | Prepare capture delay and spectroscopy |
+| `/skill:qdash-one-qubit-calibration` | Calibrate and recover one-qubit tasks |
+| `/skill:qdash-two-qubit-calibration` | Calibrate directed pairs |
+| `/skill:qdash-zx90-optimization` | Search within approved bounds; each pipeline needs approval |
+| `/skill:qdash-characterization` | Measure coherence, transitions, noise, and coupling |
+| `/skill:qdash-rabi-after-configure` | Check the Rabi prerequisite and trace inputs |
+| `/skill:qdash-timeseries-diagnosis` | Investigate drift and sensor data |
+| `/skill:qdash-metric-scripts` | Write metrics and dashboards |

@@ -1,0 +1,186 @@
+---
+title: "Hooks, Routes, and Agent Tools"
+description: "How a plugin subscribes to lifecycle events, stops an execution or task before it starts, exports events, mounts API routes, and offers tools to the QDash agent."
+---
+
+A plugin extends QDash beyond backends and tasks with five specs on its `PluginSpec`: `HookSpec`
+and `ExporterSpec` receive lifecycle events, `BeforeHookSpec` can stop or adjust an execution or
+task before it starts, `ApiRouteSpec` mounts API routes, and `AgentToolSpec` offers a tool to
+the QDash agent. A target receives the plugin's `plugins.yaml` `config` when its constructor
+takes a `config` parameter; see
+[Enable and configure the plugin](/developer-guide/workflow/plugins/manifest-and-resources/#enable-and-configure-the-plugin).
+
+## Subscribe to lifecycle events
+
+A `HookSpec` subscribes the plugin to lifecycle events, such as to notify a chat service or
+write an audit log. Its `target` names a callable that takes one event, or a class or object with
+an `on_event(event)` method (`EventListener`). `events` lists the `event_type` values
+the hook receives; leave it empty or use `"*"` for every event.
+
+```python title="my_lab/plugin.py"
+from qdash.plugin_sdk import HookSpec, PluginSpec
+
+PLUGIN = PluginSpec(
+    id="my-lab-notify",
+    name="My Lab notifications",
+    version="0.1.0",
+    sdk_api_version="1.0.0",
+    hooks=(
+        HookSpec(name="failed-tasks", target="my_lab.hooks:on_task_failed", events=("task.failed",)),
+    ),
+)
+```
+
+| Event | `event_type` | Emitted by |
+| --- | --- | --- |
+| `TaskCompletedEvent` | `task.completed` | The worker, when a task completes for one qubit or coupling |
+| `TaskFailedEvent` | `task.failed` | The worker, when a task fails for one qubit or coupling |
+| `ParametersUpdatedEvent` | `parameters.updated` | The API, after a manual parameter edit is saved |
+| `ExecutionStartedEvent` | `execution.started` | The worker, when an execution starts |
+| `ExecutionCompletedEvent` | `execution.completed` | The worker, once per execution, with `status` `completed`, `failed`, or `cancelled`; also the Prefect terminal hooks and the API's cancellation when they close an execution the run left open |
+| `ForumPostCreatedEvent` | `forum.post.created` | The API, after a Forum thread is created |
+| `ForumReplyCreatedEvent` | `forum.reply.created` | The API, after a reply is posted |
+| `ForumStatusChangedEvent` | `forum.status.changed` | The API, after a thread's status changes |
+| `AgentInterventionEvent` | `agent.intervention` | The API, when an agent session opens an intervention, a person answers it, a runner resumes it, or the session closes it. It carries the question, a one-sentence `detail`, and the intervention page `url`, never the expert's guidance |
+| `AgentSessionEvent` | `agent.session` | The API, when an agent session starts and once when it ends (`completed`, `cancelled`, or `expired`) |
+
+Install the plugin in each process whose events it needs: the worker for task and execution
+events and the API for the others. QDash imports a hook's module the first time it emits a
+subscribed event and calls hooks synchronously, after the action has happened. A hook cannot
+change or stop that action: an exception from importing or calling it is logged and the remaining
+hooks still run. Hand slow work, such as an HTTP request, to a thread or queue. A hook object
+with a `close(timeout=None)` method (`ClosableHook`) is closed when the API shuts down and when a
+worker process exits, so it can flush queued work.
+
+A hook that fails at run time is logged as a warning by the process that emitted the event
+(the API or the worker), by its type and the file, line, and function that raised it, such as
+`RuntimeError at hook.py:42 in post (message withheld)`, because the message can quote a secret
+such as a webhook URL. To see a message, reproduce the failure in a test of the plugin. The
+plugin diagnostics, `doctor` and `GET /api/plugins`, never run hooks: they check how plugins are
+discovered, configured, and registered, and `doctor --check-modules` also checks that each hook
+module can be found.
+
+`plugins/qdash-slack/` is the reference integration. Its `slack-events` hook posts execution,
+task, parameter, Forum, and agent events to Slack from a background thread, and it imports
+nothing from QDash except `qdash.plugin_sdk`. QDash core has no Slack code: the plugin is the
+`slack` extra of the root project, `qdash-api`, and `qdash-workflow`, and does nothing until a
+webhook URL, or a bot token with a channel ID, is set in its `config` or in
+`QDASH_SLACK_WEBHOOK_URL`, `QDASH_SLACK_BOT_TOKEN`, and `QDASH_SLACK_CHANNEL_ID`.
+
+### Export events
+
+An `ExporterSpec` ships lifecycle events to an external system, such as a telemetry collector.
+It takes the same `name`, `target`, and `events` as a `HookSpec`, and QDash delivers events to
+it after the hooks, with the same fail-open rules.
+
+## Stop an execution or task before it starts
+
+A `BeforeHookSpec` names a callable that takes a `BeforeEvent`, or an object with an
+`on_before(event)` method (`BeforeHookListener`), and returns an `InterceptDecision` or `None`.
+The worker asks the before-hooks with a `BeforeExecutionEvent` (`execution.before_start`)
+before an execution starts and a `BeforeTaskEvent` (`task.before_run`) before a task runs for
+each qubit or coupling.
+
+```python title="my_lab/gates.py"
+from qdash.plugin_sdk import BeforeEvent, BeforeTaskEvent, InterceptDecision
+
+
+def block_parked_qubits(event: BeforeEvent) -> InterceptDecision | None:
+    if isinstance(event, BeforeTaskEvent) and event.qid in {"12", "13"}:
+        return InterceptDecision(allow=False, reason=f"Q{event.qid} is parked")
+    return None
+```
+
+Plugin before-hooks run in plugin id and hook name order, then in-process ones. The first
+decision with `allow=False` stops the action and skips the rest: a stopped execution is recorded
+as failed with the reason and never started, and a stopped task fails like any other task error,
+emitting `task.failed`; one stopped qubit stops a whole batch. A before-hook that raises, or
+returns anything else, is logged and treated as allowing the action. For a safety gate, set
+`BeforeHookSpec(..., fail_closed=True)`: then a target that cannot be imported or built, a config
+that does not validate, an exception, or a malformed return value stops the action, with a reason
+that describes the error by type. A gate registered in-process with
+`EventBus.register_before_hook(name, handler, fail_closed=True)` follows the same rule. Each
+`InterceptDecision` keeps a deep, read-only copy of its `overrides`, with `MappingProxyType`
+mappings and tuples at every level, so no hook can change them after returning. The rules for adding or changing an event are in
+[Add or change a lifecycle event](/developer-guide/workflow/plugins/compatibility/#add-or-change-a-lifecycle-event).
+
+QDash merges the `overrides` of the hooks that allowed the action, a later hook winning on a
+shared top-level key, and applies them before the action starts:
+
+| Event | Key | Effect |
+| --- | --- | --- |
+| `execution.before_start` | `note` | Merged into the execution note; keys QDash owns, such as `stage_results` and `flow_run_id`, and values that are not plain JSON are skipped |
+| `execution.before_start` | `tags` | A list of strings added to the execution tags |
+| `task.before_run` | `run` (alias `run_parameters`) | Run parameter values, applied like a run override, so a re-execution snapshot keeps them |
+| `task.before_run` | `input` (alias `input_parameters`) | Input values that replace the preprocess result like an input override; a batch run ignores this key |
+
+```python title="my_lab/gates.py"
+from datetime import date
+
+
+def fewer_shots_on_weekends(event: BeforeEvent) -> InterceptDecision | None:
+    if isinstance(event, BeforeTaskEvent) and date.today().weekday() >= 5:
+        return InterceptDecision(allow=True, overrides={"run": {"shots": 512}})
+    return None
+```
+
+Overrides are fail-open: QDash logs a warning and skips an unknown key, a value of the wrong type,
+a non-finite number, an input outside its declared bounds, or a parameter the task does not
+declare; the parameter keeps its previous value and the action still starts.
+
+## Add API routes
+
+An `ApiRouteSpec` mounts a FastAPI `APIRouter`, or a callable returning one, under
+`/api/plugins/<plugin id><prefix>` when the API starts. The routes require a signed-in user and
+are left out of the OpenAPI document, so the generated clients do not change with the installed
+plugins. A router that cannot be imported or built is logged and skipped. The plugin id
+`agent-tools` is reserved for the core routes below; `doctor` reports it as `reserved_plugin_id`.
+
+## Offer tools to the QDash agent
+
+An `AgentToolSpec` target is a function taking `(arguments, context)` or `(arguments)`, an
+object with a `run(arguments, context)` method (`AgentToolProtocol`), or a class building one.
+`arguments` is the JSON object the agent sent, and `context` an `AgentToolContext` with the
+caller's `project_id` and `username`. The tool returns a JSON-serializable value or a Pydantic
+model; a result containing `NaN` or an infinity fails like any other tool error.
+
+```python title="my_lab/plugin.py"
+AgentToolSpec(
+    name="lookup-fridge",
+    target="my_lab.tools:lookup_fridge",
+    description="Read the mixing-chamber temperature of a fridge.",
+    input_schema={
+        "type": "object",
+        "properties": {"fridge": {"type": "string"}},
+        "required": ["fridge"],
+        "additionalProperties": False,
+    },
+)
+```
+
+`read_only` defaults to `True`; set it to `False` for a tool that changes state. An object target
+may also set `read_only`, and the tool counts as read-only only when both say so. Without
+`input_schema`, QDash uses the target's own `input_schema` attribute or accepts any object.
+
+| Route | Operation ID | Result |
+| --- | --- | --- |
+| `GET /api/plugins/agent-tools` | `listPluginAgentTools` | Each tool's `plugin_id`, `name`, `description`, `input_schema`, and `read_only` |
+| `POST /api/plugins/agent-tools/{plugin_id}/{tool_name}/invoke` | `invokePluginAgentTool` | Runs the tool with the body's `arguments` and returns `{plugin_id, tool_name, result}`. With `require_read_only: true`, a tool that changes state is refused with 409 |
+
+An `X-Project-Id` header on the invoke request names the project the tool runs in, and sets the
+permission QDash checks:
+
+| Tool | With `X-Project-Id` | Without `X-Project-Id` |
+| --- | --- | --- |
+| Read-only | Viewer access to the project | Any signed-in user |
+| Changes state | Editor access to the project | System admin only |
+
+QDash checks `arguments` against the top-level `type`, `required`, `properties` (`type` and
+`enum`), and `additionalProperties: false` keywords and answers 400 when they fail; a tool that
+needs deeper validation checks its arguments itself. An unknown or disabled tool is 404, and a
+tool that fails or returns a value that is not JSON is 500, described without the tool's message.
+
+In pi CLI, the `pi-qdash` tools `qdash_list_plugin_tools` and `qdash_invoke_plugin_tool` call
+these routes, and invoking a tool that is not read-only asks the user for approval first. The
+QDash web Agent does not offer plugin tools yet. See
+[pi-qdash](/reference/pi-qdash/#plugin-agent-tools).

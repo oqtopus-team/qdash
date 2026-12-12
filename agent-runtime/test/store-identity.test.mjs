@@ -12,7 +12,7 @@ import {
   steerFenceFile,
   steerFenced,
   workspaceMarker,
-} from "../src/store-identity.ts";
+} from "../src/chat/store-identity.ts";
 
 function withDir(run) {
   const dir = mkdtempSync(join(tmpdir(), "store-identity-"));

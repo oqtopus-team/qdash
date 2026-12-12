@@ -215,6 +215,115 @@ export class ProvenanceClient {
     }
 
     /**
+     * Get the lineage of a task run, starting from its activity.
+     *
+     * Follows the ``used`` relations of the task to the parameter versions it consumed, then
+     * ``wasGeneratedBy`` and ``wasDerivedFrom`` backward to the upstream tasks, including tasks
+     * of earlier executions. A failed task that produced no parameter still has this lineage.
+     *
+     * Parameters
+     * ----------
+     * ctx : ProjectContext
+     *     Project context with user and project information
+     * service : ProvenanceService
+     *     Provenance service instance
+     * execution_id : str
+     *     Execution that ran the task
+     * task_id : str
+     *     Task identifier
+     * max_depth : int
+     *     Maximum traversal depth (1-20)
+     *
+     * Returns
+     * -------
+     * LineageResponse
+     *     Lineage graph whose origin is the task's activity node
+     *
+     * Raises
+     * ------
+     * HTTPException
+     *     404 if the project has no provenance activity for the task
+     *
+     * @param {QDashApi.GetProvenanceActivityLineageRequest} request
+     * @param {ProvenanceClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.provenance.getProvenanceActivityLineage({
+     *         execution_id: "execution_id",
+     *         task_id: "task_id"
+     *     })
+     */
+    public getProvenanceActivityLineage(
+        request: QDashApi.GetProvenanceActivityLineageRequest,
+        requestOptions?: ProvenanceClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.LineageResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getProvenanceActivityLineage(request, requestOptions));
+    }
+
+    private async __getProvenanceActivityLineage(
+        request: QDashApi.GetProvenanceActivityLineageRequest,
+        requestOptions?: ProvenanceClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.LineageResponse>> {
+        const { execution_id: executionId, task_id: taskId, max_depth: maxDepth } = request;
+        const _queryParams: Record<string, unknown> = {
+            max_depth: maxDepth,
+        };
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `provenance/activities/${core.url.encodePathParam(executionId, errors.ApiError)}/${core.url.encodePathParam(taskId, errors.ApiError)}/lineage`,
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.LineageResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/provenance/activities/{execution_id}/{task_id}/lineage",
+        );
+    }
+
+    /**
      * Get the impact (descendants) of a parameter version.
      *
      * Traverses wasDerivedFrom relations forward to find all entities
@@ -429,6 +538,8 @@ export class ProvenanceClient {
      *     Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
      * limit : int
      *     Maximum number of versions to return
+     * chip_id : str | None
+     *     Chip to scope the history to, or None for every chip
      *
      * Returns
      * -------
@@ -459,11 +570,12 @@ export class ProvenanceClient {
         request: QDashApi.GetParameterHistoryRequest,
         requestOptions?: ProvenanceClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.ParameterHistoryResponse>> {
-        const { parameter_name: parameterName, qid, limit } = request;
+        const { parameter_name: parameterName, qid, limit, chip_id: chipId } = request;
         const _queryParams: Record<string, unknown> = {
             parameter_name: parameterName,
             qid,
             limit,
+            chip_id: chipId,
         };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(

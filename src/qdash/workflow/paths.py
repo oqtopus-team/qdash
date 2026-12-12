@@ -1,25 +1,19 @@
 """Path resolution for workflow components.
 
-This module provides path management for workflow-related directories and files.
-Path constants are imported from qdash.common.config.paths for consistency across
-API and workflow modules.
+This module provides project-scoped path management for workflow-related
+directories and files. Path constants live in ``qdash.common.config.paths``;
+import them from there directly.
 
-For host-side path customization, use .env and docker-compose.yaml volume mounts.
+Without an explicit base, the calibration data directory follows ``CALIB_DATA_PATH``
+(``/app/calib_data`` when unset), read on every access, so a standalone worker on a lab
+host writes under its own directory.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-# Re-export path constants from common module for backward compatibility
-from qdash.common.config.paths import (
-    CALIB_DATA_BASE,
-    CALIBTASKS_DIR,
-    SERVICE_DIR,
-    TEMPLATES_DIR,
-    USER_FLOWS_DIR,
-    WORKFLOW_DIR,
-)
+from qdash.common.config.paths import WORKFLOW_DIR, resolve_calib_data_base
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -34,7 +28,7 @@ class PathResolver:
 
     Examples
     --------
-    >>> resolver = PathResolver()
+    >>> resolver = PathResolver(calib_data_base=Path("/app/calib_data"))
     >>> resolver.user_data_dir("alice")
     PosixPath('/app/calib_data/alice')
 
@@ -48,13 +42,13 @@ class PathResolver:
         calib_data_base: Path | None = None,
         workflow_dir: Path | None = None,
     ) -> None:
-        self._calib_data_base = calib_data_base or CALIB_DATA_BASE
+        self._calib_data_base = calib_data_base
         self._workflow_dir = workflow_dir or WORKFLOW_DIR
 
     @property
     def calib_data_base(self) -> Path:
-        """Base directory for calibration data."""
-        return self._calib_data_base
+        """Base directory for calibration data: the explicit one, else ``CALIB_DATA_PATH``."""
+        return self._calib_data_base or resolve_calib_data_base()
 
     @property
     def workflow_dir(self) -> Path:
@@ -67,11 +61,11 @@ class PathResolver:
 
     def user_data_dir(self, username: str) -> Path:
         """Get the base directory for a user's calibration data."""
-        return self._calib_data_base / username
+        return self.calib_data_base / username
 
     def project_chip_dir(self, project_id: str, chip_id: str) -> Path:
         """Get the shared calibration directory for a project chip."""
-        return self._calib_data_base / "projects" / project_id / "chips" / chip_id
+        return self.calib_data_base / "projects" / project_id / "chips" / chip_id
 
     def classifier_dir(self, project_id: str, chip_id: str) -> Path:
         """Get the shared classifier directory for a project chip."""
@@ -95,9 +89,3 @@ def get_path_resolver() -> PathResolver:
     if _default_resolver is None:
         _default_resolver = PathResolver()
     return _default_resolver
-
-
-def reset_path_resolver() -> None:
-    """Reset the cached PathResolver instance."""
-    global _default_resolver
-    _default_resolver = None

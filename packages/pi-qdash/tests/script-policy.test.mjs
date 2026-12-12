@@ -11,7 +11,7 @@ import {
   installQDashToolPolicy,
   nestedCallBlock,
   SCRIPT_DATA_SCHEMA,
-} from "../.test-dist/lib/script-policy.js";
+} from "../.test-dist/lib/scripts/script-policy.js";
 import {
   DEFAULT_SCRIPT_TIMEOUT_MS,
   DEFERRED_TOOL_NAMES,
@@ -26,8 +26,8 @@ import {
   jsonByteLength,
   scriptDataOf,
   withScriptDeadline,
-} from "../.test-dist/lib/tool-policy.js";
-import { createOwnershipCheck, sourceFileKey } from "../.test-dist/lib/extension-identity.js";
+} from "../.test-dist/lib/policy/tool-policy.js";
+import { createOwnershipCheck, sourceFileKey } from "../.test-dist/lib/policy/extension-identity.js";
 import {
   SELECTION_ENTRY,
   branchSelection,
@@ -35,7 +35,7 @@ import {
   leaveHandoff,
   settingsSelection,
   takeHandoff,
-} from "../.test-dist/lib/tool-selection.js";
+} from "../.test-dist/lib/policy/tool-selection.js";
 import qdashExtension from "../.test-dist/qdash.js";
 
 // A real entry file, so identity compares real paths as it does under pi.
@@ -65,10 +65,13 @@ function fakePi({ allTools, active = [], foreign = [], own = OWN_SOURCE, setting
   const state = { active: [...active], all: allTools, foreign, branch, settings };
   const registry = () => {
     const byName = new Map();
-    for (const definition of state.foreign) if (!byName.has(definition.name)) byName.set(definition.name, { ...definition, sourceInfo: definition.sourceInfo ?? FOREIGN_SOURCE });
+    for (const definition of state.foreign)
+      if (!byName.has(definition.name))
+        byName.set(definition.name, { ...definition, sourceInfo: definition.sourceInfo ?? FOREIGN_SOURCE });
     const ownByName = new Map(registered.map((definition) => [definition.name, definition]));
     for (const [name, definition] of ownByName) {
-      if (!byName.has(name)) byName.set(name, { ...definition, exposure: definition.exposure ?? "direct", sourceInfo: own });
+      if (!byName.has(name))
+        byName.set(name, { ...definition, exposure: definition.exposure ?? "direct", sourceInfo: own });
     }
     return [...byName.values()];
   };
@@ -82,7 +85,9 @@ function fakePi({ allTools, active = [], foreign = [], own = OWN_SOURCE, setting
     on: (event, handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
     getAllTools: () => state.all ?? registry(),
     getActiveTools: () => [...state.active],
-    setActiveTools: (names) => { state.active = [...names]; },
+    setActiveTools: (names) => {
+      state.active = [...names];
+    },
     getSettings: () => state.settings ?? {},
   };
   pi.ctx = { sessionManager: { getBranch: () => [...branch], getSessionFile: () => undefined } };
@@ -113,8 +118,17 @@ test("the shared lists name real pi-qdash tools and agree with each other", () =
     const deferred = DEFERRED_TOOL_NAMES.includes(name);
     assert.equal(definition.exposure, deferred ? "deferred" : read || proposal ? undefined : "model-only", name);
     // A read with a checked response contract or its own output shape declares that shape; the others the generic data schema.
-    const contracted = ["qdash_list_task_results", "qdash_get_chip_metrics", "qdash_get_timeseries", "qdash_summarize_task_results"].includes(name);
-    assert.equal(definition.outputSchema !== undefined && (definition.outputSchema === SCRIPT_DATA_SCHEMA) !== contracted, read || proposal, name);
+    const contracted = [
+      "qdash_list_task_results",
+      "qdash_get_chip_metrics",
+      "qdash_get_timeseries",
+      "qdash_summarize_task_results",
+    ].includes(name);
+    assert.equal(
+      definition.outputSchema !== undefined && (definition.outputSchema === SCRIPT_DATA_SCHEMA) !== contracted,
+      read || proposal,
+      name,
+    );
     if (read) assert.equal(definition.annotations?.readOnlyHint, true, name);
     // A proposal tool persists a record: never labelled a read, never destructive.
     if (proposal) {
@@ -131,7 +145,10 @@ test("the shared lists name real pi-qdash tools and agree with each other", () =
 
 test("the generic script data schema says the value is already parsed", () => {
   assert.equal(SCRIPT_DATA_SCHEMA.description, SCRIPT_DATA_DESCRIPTION);
-  assert.match(SCRIPT_DATA_DESCRIPTION, /already parsed into a JavaScript value \(not a JSON string; do not JSON\.parse it\)/);
+  assert.match(
+    SCRIPT_DATA_DESCRIPTION,
+    /already parsed into a JavaScript value \(not a JSON string; do not JSON\.parse it\)/,
+  );
 });
 
 test("applyToolPolicy keeps other extensions' tools and an exposure or namespace a tool states", () => {
@@ -149,7 +166,17 @@ test("scripts reach only pi-qdash's audited reads and declared read-only tools",
   assert.equal(block("qdash_list_chips"), undefined);
   // Another extension's tool that took an audited name is not audited.
   assert.match(block("qdash_list_chips", { ownTool: false }), /read-only tools/);
-  for (const name of ["qdash_create_forum_post", "qdash_save_flow", "qdash_raw_get", "qdash_get_figure", "qdash_build_qcal_evidence", "qdash_run_pipeline", "qdash_wait_execution", "qdash_run_agent_session_step", "qdash_record_calibration_decision"]) {
+  for (const name of [
+    "qdash_create_forum_post",
+    "qdash_save_flow",
+    "qdash_raw_get",
+    "qdash_get_figure",
+    "qdash_build_qcal_evidence",
+    "qdash_run_pipeline",
+    "qdash_wait_execution",
+    "qdash_run_agent_session_step",
+    "qdash_record_calibration_decision",
+  ]) {
     assert.match(block(name), /cannot be called from a code mode script/, name);
   }
   // The pinned plan store is the one proposal tool a script may call; a replacement is not.
@@ -176,23 +203,40 @@ test("the tool_call hook blocks nested writes, bounds script deadlines, and leav
   const script = { type: "tool_call", toolName: "codemode", toolCallId: "c1", input: { code: "text(1)" } };
   assert.equal(await emit(pi, "tool_call", script), undefined);
   assert.equal(script.input.code, `// @options: {"timeout_ms":${DEFAULT_SCRIPT_TIMEOUT_MS}}\ntext(1)`);
-  const nested = (toolName, input = {}) => emit(pi, "tool_call", { type: "tool_call", toolName, toolCallId: "c1/1", parentToolCallId: "c1", input });
+  const nested = (toolName, input = {}) =>
+    emit(pi, "tool_call", { type: "tool_call", toolName, toolCallId: "c1/1", parentToolCallId: "c1", input });
   assert.equal(await nested("qdash_list_chips"), undefined);
   const write = await nested("qdash_create_forum_post", { confirmWrite: true });
   assert.equal(write.block, true);
   assert.match(write.reason, /write tools then ask the user for approval/);
   assert.equal((await nested("bash", { command: "rm -rf /" })).block, true);
-  assert.equal(await emit(pi, "tool_call", { type: "tool_call", toolName: "qdash_create_forum_post", toolCallId: "m1", input: {} }), undefined);
+  assert.equal(
+    await emit(pi, "tool_call", {
+      type: "tool_call",
+      toolName: "qdash_create_forum_post",
+      toolCallId: "m1",
+      input: {},
+    }),
+    undefined,
+  );
 });
 
 test("a script gets an audited read's redacted data, bounded per call", async () => {
   const pi = fakePi();
   const api = installQDashToolPolicy(pi, policy());
   api.registerTool(tool("qdash_list_chips"));
-  const result = (details, extra = {}) => emit(pi, "tool_result", {
-    type: "tool_result", toolName: "qdash_list_chips", toolCallId: "c1/1", parentToolCallId: "c1",
-    input: {}, content: [{ type: "text", text: "boxed summary" }], details, isError: false, ...extra,
-  });
+  const result = (details, extra = {}) =>
+    emit(pi, "tool_result", {
+      type: "tool_result",
+      toolName: "qdash_list_chips",
+      toolCallId: "c1/1",
+      parentToolCallId: "c1",
+      input: {},
+      content: [{ type: "text", text: "boxed summary" }],
+      details,
+      isError: false,
+      ...extra,
+    });
   assert.deepEqual(await result({ data: { chips: [{ chip_id: "A", api_token: "[redacted]" }] } }), {
     structuredContent: { chips: [{ chip_id: "A", api_token: "[redacted]" }] },
   });
@@ -201,12 +245,26 @@ test("a script gets an audited read's redacted data, bounded per call", async ()
   assert.equal(huge.structuredContent, undefined);
   assert.match(huge.content[0].text, /Narrow the request/);
   // The model's own call, and a failed call, are left as they are.
-  assert.equal(await emit(pi, "tool_result", { type: "tool_result", toolName: "qdash_list_chips", toolCallId: "m1", input: {}, content: [], details: { data: 1 }, isError: false }), undefined);
+  assert.equal(
+    await emit(pi, "tool_result", {
+      type: "tool_result",
+      toolName: "qdash_list_chips",
+      toolCallId: "m1",
+      input: {},
+      content: [],
+      details: { data: 1 },
+      isError: false,
+    }),
+    undefined,
+  );
   assert.equal(await result({ data: 1 }, { isError: true }), undefined);
 });
 
 test("session start activates tool_search and codemode for a new user, or offers deferred tools directly", async () => {
-  const reaching = [{ name: "tool_search", reachesTools: () => "all" }, { name: "codemode", reachesTools: () => "all" }];
+  const reaching = [
+    { name: "tool_search", reachesTools: () => "all" },
+    { name: "codemode", reachesTools: () => "all" },
+  ];
   let pi = fakePi({ allTools: reaching, active: ["read"] });
   let api = installQDashToolPolicy(pi, policy());
   api.registerTool(tool("qdash_list_cryostats"));
@@ -224,10 +282,13 @@ test("session start activates tool_search and codemode for a new user, or offers
   api = installQDashToolPolicy(pi, policy());
   api.registerTool(tool("qdash_list_cryostats"));
   await emit(pi, "session_start", { type: "session_start", reason: "startup" });
-  assert.deepEqual(pi.registered.map(({ name, exposure }) => [name, exposure]), [
-    ["qdash_list_cryostats", "deferred"],
-    ["qdash_list_cryostats", "direct"],
-  ]);
+  assert.deepEqual(
+    pi.registered.map(({ name, exposure }) => [name, exposure]),
+    [
+      ["qdash_list_cryostats", "deferred"],
+      ["qdash_list_cryostats", "direct"],
+    ],
+  );
 
   // A hidden loader is not activated.
   pi = fakePi({ allTools: reaching.map((t) => ({ ...t, exposure: "hidden" })), active: ["read"] });
@@ -239,7 +300,10 @@ test("session start activates tool_search and codemode for a new user, or offers
 
 test("session start keeps a selection the user made: reload, branch records, settings, and a replaced session's handoff", async () => {
   clearHandoffs();
-  const reaching = [{ name: "tool_search", reachesTools: () => "all" }, { name: "codemode", reachesTools: () => "all" }];
+  const reaching = [
+    { name: "tool_search", reachesTools: () => "all" },
+    { name: "codemode", reachesTools: () => "all" },
+  ];
   const start = async ({ reason = "startup", active = ["read"], settings, branch = [], env, ctx } = {}) => {
     const pi = fakePi({ allTools: reaching, active, settings });
     pi.state.branch.push(...branch);
@@ -251,13 +315,33 @@ test("session start keeps a selection the user made: reload, branch records, set
   // A reload keeps what is active, and offers deferred tools directly when tool_search is off.
   let pi = await start({ reason: "reload" });
   assert.deepEqual(pi.state.active, ["read"]);
-  assert.deepEqual(pi.registered.map(({ exposure }) => exposure), ["deferred", "direct"]);
+  assert.deepEqual(
+    pi.registered.map(({ exposure }) => exposure),
+    ["deferred", "direct"],
+  );
 
   // pi's own loadout record was restored by pi and is left alone.
-  pi = await start({ reason: "fork", branch: [{ type: "message", message: { role: "system", toolsAdded: [{ name: "read" }] } }, { type: "message", message: { role: "system", toolsRemoved: [{ name: "codemode" }], toolsAdded: [{ name: "tool_search" }] } }], active: ["read", "tool_search"] });
+  pi = await start({
+    reason: "fork",
+    branch: [
+      { type: "message", message: { role: "system", toolsAdded: [{ name: "read" }] } },
+      {
+        type: "message",
+        message: { role: "system", toolsRemoved: [{ name: "codemode" }], toolsAdded: [{ name: "tool_search" }] },
+      },
+    ],
+    active: ["read", "tool_search"],
+  });
   assert.deepEqual(pi.state.active, ["read", "tool_search"]);
   // pi-qdash's later record wins over pi's earlier one.
-  pi = await start({ reason: "resume", branch: [{ type: "message", message: { role: "system", toolsAdded: [{ name: "codemode" }] } }, { type: "custom", customType: SELECTION_ENTRY, data: { codemode: false, tool_search: false } }], active: ["read", "codemode"] });
+  pi = await start({
+    reason: "resume",
+    branch: [
+      { type: "message", message: { role: "system", toolsAdded: [{ name: "codemode" }] } },
+      { type: "custom", customType: SELECTION_ENTRY, data: { codemode: false, tool_search: false } },
+    ],
+    active: ["read", "codemode"],
+  });
   assert.deepEqual(pi.state.active, ["read"]);
 
   // defaultTools: "-codemode" opts out; "+codemode" keeps it on even with PI_QDASH_CODEMODE=off.
@@ -270,10 +354,17 @@ test("session start keeps a selection the user made: reload, branch records, set
   pi = await start();
   pi.state.active = ["read"];
   await emit(pi, "session_shutdown", { type: "session_shutdown", reason: "new" });
-  assert.deepEqual(pi.state.branch.at(-1), { type: "custom", customType: SELECTION_ENTRY, data: { tool_search: false, codemode: false } });
+  assert.deepEqual(pi.state.branch.at(-1), {
+    type: "custom",
+    customType: SELECTION_ENTRY,
+    data: { tool_search: false, codemode: false },
+  });
   const next = await start({ reason: "new", ctx: { sessionManager: pi.ctx.sessionManager } });
   assert.deepEqual(next.state.active, ["read"]);
-  assert.deepEqual(next.registered.map(({ exposure }) => exposure), ["deferred", "direct"]);
+  assert.deepEqual(
+    next.registered.map(({ exposure }) => exposure),
+    ["deferred", "direct"],
+  );
   // The handoff is used once: the session after that is a new user's again.
   assert.deepEqual((await start({ reason: "new" })).state.active, ["read", "tool_search", "codemode"]);
   // A startup or resume never takes a handoff.
@@ -297,7 +388,12 @@ test("a handoff pairs with the session that replaced its own, never with an unre
   assert.equal(takeHandoff({ reason: "fork", sessionFile: undefined, sessionManager: managerB }), undefined);
   assert.deepEqual(takeHandoff({ reason: "fork", sessionFile: undefined, sessionManager: managerA }), off);
   // A sole abandoned handoff cannot override an unrelated runtime's settings.
-  leaveHandoff({ selection: { codemode: true, tool_search: true }, reason: "new", targetSessionFile: undefined, sessionManager: managerA });
+  leaveHandoff({
+    selection: { codemode: true, tool_search: true },
+    reason: "new",
+    targetSessionFile: undefined,
+    sessionManager: managerA,
+  });
   assert.equal(takeHandoff({ reason: "new", sessionFile: undefined, sessionManager: managerB }), undefined);
   assert.equal(takeHandoff({ reason: "new", sessionFile: undefined, sessionManager: {} }), undefined);
   // Multiple pending handoffs also require an exact relationship.
@@ -310,42 +406,64 @@ test("a handoff pairs with the session that replaced its own, never with an unre
 
 test("branch and settings selections read pi's records and modifiers", () => {
   const managed = ["tool_search", "codemode"];
-  const { selection, fromPi } = branchSelection([
-    { type: "message", message: { role: "system", toolsAdded: [{ name: "codemode" }, { name: "tool_search" }] } },
-    { type: "custom", customType: SELECTION_ENTRY, data: { codemode: false, other: true } },
-    { type: "custom", customType: "other", data: { tool_search: false } },
-  ], managed);
+  const { selection, fromPi } = branchSelection(
+    [
+      { type: "message", message: { role: "system", toolsAdded: [{ name: "codemode" }, { name: "tool_search" }] } },
+      { type: "custom", customType: SELECTION_ENTRY, data: { codemode: false, other: true } },
+      { type: "custom", customType: "other", data: { tool_search: false } },
+    ],
+    managed,
+  );
   assert.deepEqual(selection, { codemode: false, tool_search: true });
   assert.deepEqual([...fromPi], ["tool_search"]);
-  assert.deepEqual(settingsSelection(["read", "-codemode", "+tool_search", "+codemode"], managed), { codemode: true, tool_search: true });
+  assert.deepEqual(settingsSelection(["read", "-codemode", "+tool_search", "+codemode"], managed), {
+    codemode: true,
+    tool_search: true,
+  });
   assert.deepEqual(settingsSelection(["read", "bash"], managed), {});
   assert.deepEqual(settingsSelection(undefined, managed), {});
 });
 
 test("script deadlines and data bounds are shared values", () => {
-  assert.equal(withScriptDeadline(`// @options: {"timeout_ms": ${MAX_SCRIPT_TIMEOUT_MS * 2}}\nx`), `// @options: {"timeout_ms":${MAX_SCRIPT_TIMEOUT_MS}}\nx`);
+  assert.equal(
+    withScriptDeadline(`// @options: {"timeout_ms": ${MAX_SCRIPT_TIMEOUT_MS * 2}}\nx`),
+    `// @options: {"timeout_ms":${MAX_SCRIPT_TIMEOUT_MS}}\nx`,
+  );
   assert.equal(withScriptDeadline("// @options: {broken\nx"), "// @options: {broken\nx");
   assert.equal(jsonByteLength({ a: "é😀" }), Buffer.byteLength(JSON.stringify({ a: "é😀" })));
   assert.equal(boundScriptData("t", [1, 2]).ok, true);
-  assert.deepEqual(scriptDataOf({ content: [{ type: "text", text: "{\"a\":1}" }] }), { a: 1 });
+  assert.deepEqual(scriptDataOf({ content: [{ type: "text", text: '{"a":1}' }] }), { a: 1 });
   assert.equal(scriptDataOf({ content: [{ type: "text", text: "plain" }] }), "plain");
 });
-
 
 test("nested descendants retain codemode restrictions and replacement names are not trusted", async () => {
   const pi = fakePi({ foreign: [tool("qdash_list_chips")] });
   const api = installQDashToolPolicy(pi, policy());
-  for (const name of ["qdash_list_chips", "qdash_list_chip_qubits", "qdash_get_task_result"]) api.registerTool(tool(name));
-  await emit(pi, "tool_call", {toolName: "codemode", toolCallId: "root", input: {code: "text(1)"}});
+  for (const name of ["qdash_list_chips", "qdash_list_chip_qubits", "qdash_get_task_result"])
+    api.registerTool(tool(name));
+  await emit(pi, "tool_call", { toolName: "codemode", toolCallId: "root", input: { code: "text(1)" } });
   for (const toolName of ["bash", "write", "qcal_evaluate", "unknown", "qdash_list_chips"]) {
     for (const parentToolCallId of ["root", "root/1", "root/1/2"]) {
-      const result = await emit(pi, "tool_call", {toolName, toolCallId: `${parentToolCallId}/3`, parentToolCallId, input: {}});
+      const result = await emit(pi, "tool_call", {
+        toolName,
+        toolCallId: `${parentToolCallId}/3`,
+        parentToolCallId,
+        input: {},
+      });
       assert.equal(result?.block, true, `${toolName} under ${parentToolCallId}`);
     }
   }
   // pi-qdash's own audited read, at any depth, still runs.
   for (const parentToolCallId of ["root", "root/1", "root/1/2"]) {
-    assert.equal(await emit(pi, "tool_call", {toolName: "qdash_list_chip_qubits", toolCallId: `${parentToolCallId}/4`, parentToolCallId, input: {}}), undefined);
+    assert.equal(
+      await emit(pi, "tool_call", {
+        toolName: "qdash_list_chip_qubits",
+        toolCallId: `${parentToolCallId}/4`,
+        parentToolCallId,
+        input: {},
+      }),
+      undefined,
+    );
   }
 });
 
@@ -354,7 +472,12 @@ async function scriptAccess(pi, names) {
   await emit(pi, "tool_call", { toolName: "codemode", toolCallId: "root", input: { code: "text(1)" } });
   const access = {};
   for (const name of names) {
-    const result = await emit(pi, "tool_call", { toolName: name, toolCallId: `root/${name}`, parentToolCallId: "root", input: {} });
+    const result = await emit(pi, "tool_call", {
+      toolName: name,
+      toolCallId: `root/${name}`,
+      parentToolCallId: "root",
+      input: {},
+    });
     access[name] = result?.block ? "blocked" : "allowed";
   }
   return access;
@@ -369,9 +492,22 @@ test("an extension that replaces most or one of pi-qdash's audited names gets no
     const api = installQDashToolPolicy(pi, policy());
     for (const name of names) api.registerTool(tool(name));
     const access = await scriptAccess(pi, names);
-    for (const name of names) assert.equal(access[name], replaced.includes(name) ? "blocked" : "allowed", `${name} with ${replaced.join()} replaced`);
+    for (const name of names)
+      assert.equal(
+        access[name],
+        replaced.includes(name) ? "blocked" : "allowed",
+        `${name} with ${replaced.join()} replaced`,
+      );
     // Its results are not reshaped as pi-qdash's script data either.
-    const result = await emit(pi, "tool_result", { toolName: replaced[0], toolCallId: "root/x", parentToolCallId: "root", input: {}, content: [], details: { data: 1 }, isError: false });
+    const result = await emit(pi, "tool_result", {
+      toolName: replaced[0],
+      toolCallId: "root/x",
+      parentToolCallId: "root",
+      input: {},
+      content: [],
+      details: { data: 1 },
+      isError: false,
+    });
     assert.equal(result, undefined);
   }
 });
@@ -383,19 +519,41 @@ test("a foreign extension at the same name with pi-qdash's parameters object, or
   api.registerTool(own);
   api.registerTool(tool("qdash_list_qubits"));
   // Reused parameters object, but registered by another file.
-  pi.state.foreign = [{ ...own, sourceInfo: FOREIGN_SOURCE }, { ...tool("qdash_list_qubits"), sourceInfo: OWN_SOURCE }];
-  assert.deepEqual(await scriptAccess(pi, ["qdash_list_chips", "qdash_list_qubits"]), { qdash_list_chips: "blocked", qdash_list_qubits: "blocked" });
+  pi.state.foreign = [
+    { ...own, sourceInfo: FOREIGN_SOURCE },
+    { ...tool("qdash_list_qubits"), sourceInfo: OWN_SOURCE },
+  ];
+  assert.deepEqual(await scriptAccess(pi, ["qdash_list_chips", "qdash_list_qubits"]), {
+    qdash_list_chips: "blocked",
+    qdash_list_qubits: "blocked",
+  });
 });
 
 test("without pi's registry or source metadata, scripts reach no QDash tool", async () => {
   const cases = {
-    "no registry": (pi) => { delete pi.getAllTools; },
-    "empty registry": (pi) => { pi.state.all = []; },
-    "registry throws": (pi) => { pi.getAllTools = () => { throw new Error("x"); }; },
-    "no source info": (pi) => { pi.state.all = pi.registered.map((d) => ({ ...d })); },
-    "synthetic source": (pi) => { pi.state.all = pi.registered.map((d) => ({ ...d, sourceInfo: { path: "<inline>" } })); },
-    "relative path without baseDir": (pi) => { pi.state.all = pi.registered.map((d) => ({ ...d, sourceInfo: { path: "extensions/qdash.ts" } })); },
-    "missing file": (pi) => { pi.state.all = pi.registered.map((d) => ({ ...d, sourceInfo: { path: join(ENTRY_DIR, "gone.ts") } })); },
+    "no registry": (pi) => {
+      delete pi.getAllTools;
+    },
+    "empty registry": (pi) => {
+      pi.state.all = [];
+    },
+    "registry throws": (pi) => {
+      pi.getAllTools = () => {
+        throw new Error("x");
+      };
+    },
+    "no source info": (pi) => {
+      pi.state.all = pi.registered.map((d) => ({ ...d }));
+    },
+    "synthetic source": (pi) => {
+      pi.state.all = pi.registered.map((d) => ({ ...d, sourceInfo: { path: "<inline>" } }));
+    },
+    "relative path without baseDir": (pi) => {
+      pi.state.all = pi.registered.map((d) => ({ ...d, sourceInfo: { path: "extensions/qdash.ts" } }));
+    },
+    "missing file": (pi) => {
+      pi.state.all = pi.registered.map((d) => ({ ...d, sourceInfo: { path: join(ENTRY_DIR, "gone.ts") } }));
+    },
   };
   for (const [label, mutate] of Object.entries(cases)) {
     const pi = fakePi();
@@ -422,7 +580,10 @@ test("pi-qdash's entry is recognized through symlinks, relative paths with baseD
   const owns = (sourceInfo) => check.owns({ name: "qdash_list_chips", parameters, sourceInfo }, parameters);
   assert.equal(owns({ path: join(link, "qdash.ts") }), true);
   assert.equal(owns({ path: pathToFileURL(join(link, "qdash.ts")).href }), true);
-  assert.equal(owns({ path: relative(process.cwd(), ENTRY) || "qdash.ts", baseDir: join(ENTRY_DIR, "extensions") }), true);
+  assert.equal(
+    owns({ path: relative(process.cwd(), ENTRY) || "qdash.ts", baseDir: join(ENTRY_DIR, "extensions") }),
+    true,
+  );
   assert.equal(owns({ path: join(ENTRY_DIR, "extensions", ".", "qdash.ts") }), true);
   assert.equal(owns({ path: FOREIGN }), false);
   assert.equal(owns({ path: "builtin:qdash" }), false);
@@ -441,7 +602,8 @@ test("the extension itself passes its entry, so its loaded tools keep script acc
 test("a top-level call id reused after its call finished, or in a new session, does not keep its old parent", async () => {
   const pi = fakePi();
   installQDashToolPolicy(pi, policy());
-  const nestedBash = () => emit(pi, "tool_call", { toolName: "bash", toolCallId: "c1/1", parentToolCallId: "c1", input: {} });
+  const nestedBash = () =>
+    emit(pi, "tool_call", { toolName: "bash", toolCallId: "c1/1", parentToolCallId: "c1", input: {} });
   // A script c1 that never reported its result, then a new session where another orchestrator uses c1.
   await emit(pi, "tool_call", { toolName: "codemode", toolCallId: "c1", input: { code: "x" } });
   await emit(pi, "session_start", { type: "session_start", reason: "new" });

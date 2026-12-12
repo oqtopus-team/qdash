@@ -1,0 +1,18 @@
+# Browser entry point of `task dev-local`, published on UI_PORT by compose.dev-local.yaml:
+# the same routes as the production Caddyfile, but the UI is the Vite dev server at
+# QDASH_UI_UPSTREAM instead of the built files, so pages reload as the source changes.
+{
+	admin off
+	auto_https off
+}
+
+:80 {
+	import Caddyfile.common
+
+	# Pages, modules, /runtime-config.js and the HMR websocket all come from Vite.
+	handle {
+		reverse_proxy {$QDASH_UI_UPSTREAM} {
+			header_up X-Forwarded-Proto {public_scheme}
+		}
+	}
+}

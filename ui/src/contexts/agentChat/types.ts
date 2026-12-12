@@ -1,6 +1,6 @@
-import type { ChatThinkingLevel } from "@/lib/chatThinking";
-import type { ModelOverride } from "@/lib/agentModels";
-import type { PendingSteer } from "@/lib/agentSteer";
+import type { ChatThinkingLevel } from "@/lib/agentChat/chatThinking";
+import type { ModelOverride } from "@/lib/agentChat/agentModels";
+import type { PendingSteer } from "@/lib/agentChat/agentSteer";
 import type {
   AnswerFeedback,
   ChatBranchOrigin,
@@ -71,7 +71,10 @@ export interface NewSessionOptions {
 
 export interface AgentChatSessionContextValue {
   sessions: AgentChatSession[];
+  /** True until the session list has been fetched (or failed to be). */
   isLoadingSessions: boolean;
+  /** Fetch the session list if it has not been asked for yet; a no-op afterwards. */
+  requestSessions: () => void;
   activeSessionId: string | null;
   activeSession: AgentChatSession | null;
   runs: Record<string, SessionRun>;

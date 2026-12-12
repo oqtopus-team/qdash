@@ -24,20 +24,20 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEV_OVERLAY = REPO_ROOT / "compose.dev-local.yaml"
+UI_DOCKERFILE = REPO_ROOT / "ui/Dockerfile"
 
 # URL and port settings of the .env.example shipped before Caddy, which existing
 # deployments still use unchanged, plus the one MONGO_VERSION line that such a
 # deployment adds with the MongoDB release it runs now.
 LEGACY_ENV = """\
 ENV="dev-fake"
-DEFAULT_BACKEND="fake"
+DEFAULT_BACKEND="qubex_emulator"
 MONGO_PORT=27017
 MONGO_EXPRESS_PORT=8081
 POSTGRES_PORT=5432
 PREFECT_PORT=4200
 API_PORT=5715
 UI_PORT=5714
-DEPLOYMENT_SERVICE_PORT=4006
 CLIENT_URL=http://localhost:${UI_PORT}
 NEXT_PUBLIC_API_URL=/api
 NEXT_PUBLIC_DEFAULT_THEME=light
@@ -122,6 +122,16 @@ def environment(service: dict[str, Any]) -> dict[str, str]:
     return dict(service.get("environment") or {})
 
 
+def ui_image_base() -> str:
+    """Return the image of the final stage of ui/Dockerfile, the Caddy release it runs."""
+    bases = [
+        line.split()[1]
+        for line in UI_DOCKERFILE.read_text().splitlines()
+        if line.startswith("FROM ")
+    ]
+    return bases[-1]
+
+
 def test_legacy_env_publishes_only_caddy(tmp_path: Path) -> None:
     """With an unchanged old .env, Caddy on UI_PORT is the only host port, even on loopback."""
     compose = render(tmp_path, LEGACY_ENV, "tunnel")
@@ -168,20 +178,18 @@ def test_dev_overlay_publishes_only_host_development_dependencies(tmp_path: Path
         "caddy": {("", "5714", 80)},
         "mongo": {("127.0.0.1", "27017", 27017)},
         "prefect-server": {("127.0.0.1", "4200", 4200)},
-        "deployment-service": {("127.0.0.1", "4006", 8001)},
         "agent-runtime": {("127.0.0.1", "8002", 8002)},
     }
 
     custom = (
-        LEGACY_ENV.replace("MONGO_PORT=27017", "MONGO_PORT=27018")
-        .replace("PREFECT_PORT=4200", "PREFECT_PORT=4201")
-        .replace("DEPLOYMENT_SERVICE_PORT=4006", "DEPLOYMENT_SERVICE_PORT=4007")
+        LEGACY_ENV.replace("MONGO_PORT=27017", "MONGO_PORT=27018").replace(
+            "PREFECT_PORT=4200", "PREFECT_PORT=4201"
+        )
         + "AGENT_RUNTIME_PORT=8003\n"
     )
     ports = published(render(tmp_path, custom, files=(REPO_ROOT / "compose.yaml", DEV_OVERLAY)))
     assert ports["mongo"] == {("127.0.0.1", "27018", 27017)}
     assert ports["prefect-server"] == {("127.0.0.1", "4201", 4200)}
-    assert ports["deployment-service"] == {("127.0.0.1", "4007", 8001)}
     assert ports["agent-runtime"] == {("127.0.0.1", "8003", 8003)}
 
 
@@ -197,7 +205,7 @@ def test_dev_overlay_publishes_only_host_development_dependencies(tmp_path: Path
 def test_dev_overlay_points_caddy_at_the_development_servers(
     tmp_path: Path, extra_env: str, dev_host: str, ui_dev_port: str
 ) -> None:
-    """The same Caddyfile proxies to the hot-reloading API and UI, not their images."""
+    """The shared routes proxy to the hot-reloading API and UI, not their images."""
     env = LEGACY_ENV.replace("API_PORT=5715", "API_PORT=5730") + extra_env
     services = render(tmp_path, env, files=(REPO_ROOT / "compose.yaml", DEV_OVERLAY))["services"]
 
@@ -209,14 +217,97 @@ def test_dev_overlay_points_caddy_at_the_development_servers(
     }
     # Linux Docker Engine resolves host.docker.internal only with this entry.
     assert caddy["extra_hosts"] == ["host.docker.internal=host-gateway"]
-    # Starting caddy or agent-runtime must not build and start the api and ui images.
+    # Starting caddy or agent-runtime must not build and start the api and UI images.
     assert set(caddy["depends_on"]) == {"prefect-server"}
-    assert set(services["agent-runtime"]["depends_on"]) == {"agent-exec", "agent-runtime-auth"}
+    assert "build" not in caddy
+    assert caddy["pull_policy"] == "missing"
+    assert set(services["agent-runtime"]["depends_on"]) == {"agent-sandbox"}
     # The runtime calls the development API back; the browser never reaches it.
     runtime = environment(services["agent-runtime"])
     assert runtime["QDASH_BASE_URL"] == f"http://{dev_host}:5730"
-    # Same Caddyfile in both stacks.
-    assert caddy["volumes"] == render(tmp_path)["services"]["caddy"]["volumes"]
+    # Plain Caddy of the release the UI image runs, with the shared routes and a Vite proxy.
+    assert caddy["image"] == ui_image_base()
+    mounts = {volume["target"]: volume["source"] for volume in caddy["volumes"]}
+    assert mounts == {
+        "/etc/caddy/Caddyfile": str(REPO_ROOT / "config/caddy/Caddyfile.dev"),
+        "/etc/caddy/Caddyfile.common": str(REPO_ROOT / "config/caddy/Caddyfile.common"),
+    }
+    assert all(volume.get("read_only") is True for volume in caddy["volumes"])
+
+
+def _runtime_auth_mounts(services: dict[str, Any]) -> dict[str, bool]:
+    """Whether each service mounts the runtime credential volume read-only."""
+    return {
+        name: bool(volume.get("read_only", False))
+        for name, service in services.items()
+        for volume in service.get("volumes", [])
+        if volume.get("source") == "agent-runtime-auth"
+    }
+
+
+def test_api_applies_migrations_before_the_worker_starts(tmp_path: Path) -> None:
+    """No one-shot migration service: the API migrates, then listens and turns healthy."""
+    services = render(tmp_path)["services"]
+    assert "calibration-migration" not in services
+    api = services["api"]
+    migrate, _, serve = api["command"][-1].partition(" && ")
+    assert migrate == "python -m qdash.dbmodel.migration run --execute"
+    assert serve.startswith("exec gunicorn main:app ")
+    probe = api["healthcheck"]["test"][-1]
+    assert "http://127.0.0.1:5715/health" in probe
+    # A proxy from .env must not intercept the loopback probe.
+    assert "ProxyHandler({})" in probe
+    assert services["user-flow-worker"]["depends_on"]["api"]["condition"] == "service_healthy"
+
+    # The development API runs outside Compose; dev-services must not start the api image.
+    dev = render(tmp_path, files=(REPO_ROOT / "compose.yaml", DEV_OVERLAY))["services"]
+    assert "calibration-migration" not in dev
+    assert set(dev["user-flow-worker"]["depends_on"]) == {"prefect-server", "mongo"}
+    assert dev["user-flow-worker"]["depends_on"]["mongo"]["condition"] == "service_healthy"
+
+
+def test_agent_runtime_writes_its_own_credential(tmp_path: Path) -> None:
+    """No init container: the runtime creates the secret, and the API only reads it."""
+    for files in ((REPO_ROOT / "compose.yaml",), (REPO_ROOT / "compose.yaml", DEV_OVERLAY)):
+        services = render(tmp_path, files=files)["services"]
+        assert "agent-runtime-auth" not in services
+        assert not any(
+            "agent-runtime-auth" in service.get("depends_on", {}) for service in services.values()
+        )
+    assert _runtime_auth_mounts(render(tmp_path)["services"]) == {
+        "api": True,
+        "agent-runtime": False,
+    }
+
+
+def _sandbox_settings(tmp_path: Path, compose_file: Path, extra_env: str) -> tuple[Any, ...]:
+    services = render(tmp_path, LEGACY_ENV + extra_env, "agent", files=(compose_file,))["services"]
+    limits = services["agent-sandbox"]["deploy"]["resources"]["limits"]
+    return (
+        environment(services["agent-runtime"])["AGENT_SANDBOX_SOCKET"],
+        limits["memory"],
+        limits["cpus"],
+    )
+
+
+@pytest.mark.parametrize("compose_file", ["compose.yaml", "deploy/compose.yaml"])
+def test_agent_sandbox_settings_still_read_their_agent_exec_names(
+    tmp_path: Path, compose_file: str
+) -> None:
+    """An .env that still uses the AGENT_EXEC_* names keeps its workspace socket and limits."""
+    path = REPO_ROOT / compose_file
+    socket, memory, cpus = _sandbox_settings(tmp_path, path, "")
+    assert socket == "/run/agent-sandbox/sandbox.sock"
+
+    legacy = "AGENT_EXEC_SOCKET=\nAGENT_EXEC_MEMORY_LIMIT=3g\nAGENT_EXEC_CPU_LIMIT=3\n"
+    current = "AGENT_SANDBOX_SOCKET=\nAGENT_SANDBOX_MEMORY_LIMIT=3g\nAGENT_SANDBOX_CPU_LIMIT=3\n"
+    renamed = _sandbox_settings(tmp_path, path, current)
+    # An empty socket turns the workspace tools off; it must not fall back to the default.
+    assert renamed[0] == ""
+    assert (renamed[1], renamed[2]) != (memory, cpus)
+    assert _sandbox_settings(tmp_path, path, legacy) == renamed
+    # The current name wins over the legacy one.
+    assert _sandbox_settings(tmp_path, path, legacy.replace("=3", "=4") + current) == renamed
 
 
 def test_devcontainer_marks_itself_as_the_development_host(tmp_path: Path) -> None:
@@ -237,28 +328,183 @@ def test_only_host_development_tasks_load_the_dev_overlay() -> None:
         return [command for command in tasks[name]["cmds"] if isinstance(command, str)]
 
     overlay = "docker compose -f compose.yaml -f compose.dev-local.yaml"
-    assert commands("dev-services")[0].startswith(f"{overlay} up -d ")
+    wait_for_mongo, migrate, start = commands("dev-services")
+    # Migrations run in a one-off api container once MongoDB is healthy, before the
+    # worker starts; never on the host, whose CALIB_DATA_PATH differs from the worker's.
+    assert wait_for_mongo == f"{overlay} up -d --wait mongo"
+    assert migrate == (
+        f"{overlay} run --rm --no-deps api python -m qdash.dbmodel.migration run --execute"
+    )
     # Caddy and the Pi Agent Runtime start with the other development services; the
-    # API and UI images do not.
-    started = set(commands("dev-services")[0].removeprefix(f"{overlay} up -d ").split())
+    # API image does not, and the overlay runs caddy without building the UI image.
+    assert start.startswith(f"{overlay} up -d ")
+    started = set(start.removeprefix(f"{overlay} up -d ").split())
     assert {"caddy", "agent-runtime", "prefect-server", "mongo"} <= started
-    assert not started & {"api", "ui"}
+    assert "api" not in started
     assert commands("dev-local-down")[-1] == f"{overlay} down"
-    for name in ("deploy", "deploy-local", "deploy-local-fake"):
+    for name in ("deploy", "deploy-local", "deploy-local-emulator"):
         assert all("compose.dev-local.yaml" not in command for command in commands(name))
 
 
+def _task_script(name: str) -> str:
+    tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
+    [script] = [c for c in tasks[name]["cmds"] if isinstance(c, str)]
+    return script
+
+
+def _run_task_script(name: str, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Run a Taskfile command with sh, as go-task runs it, outside any QDash environment."""
+    clean = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"DEFAULT_BACKEND", "SELECTED_BACKEND", "FALLBACK_BACKEND"}
+    }
+    script = _task_script(name).replace("{{.ROOT_DIR}}", str(REPO_ROOT))
+    return subprocess.run(  # noqa: S603 - a fixed interpreter and a Taskfile command
+        ["sh", "-c", script],  # noqa: S607
+        cwd=cwd,
+        env={**clean, **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_deploy_tasks_check_the_config_first() -> None:
+    """Every deploy refuses retired settings before it builds or starts anything."""
+    tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
+    for name in ("deploy", "deploy-local", "deploy-image"):
+        assert tasks[name]["cmds"][0] == {"task": "check-deploy-config"}, name
+    # The emulator task sets DEFAULT_BACKEND itself, so only the plugins file is checked.
+    assert tasks["deploy-local-emulator"]["cmds"][0] == {"task": "check-plugins-config"}
+    assert tasks["check-deploy-config"]["cmds"] == [
+        {"task": "check-plugins-config"},
+        {"task": "check-default-backend"},
+    ]
+
+
+def test_deploy_does_not_restart_the_api() -> None:
+    """A restart would run the migrations again; the worker already waits for a healthy API."""
+    tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
+    commands = [c for c in tasks["deploy"]["cmds"] if isinstance(c, str)]
+    assert not any("restart api" in command or "sleep" in command for command in commands)
+
+
+# Each case resolves as `docker compose config` resolves DEFAULT_BACKEND (Compose v5.5.0).
+@pytest.mark.parametrize(
+    ("env_text", "shell", "ok"),
+    [
+        ('DEFAULT_BACKEND="fake"\n', {}, False),
+        ("DEFAULT_BACKEND='fake'  # retired\n", {}, False),
+        ("export DEFAULT_BACKEND=fake\n", {}, False),
+        ('DEFAULT_BACKEND="fake"# no space before the comment\n', {}, False),
+        ("SELECTED_BACKEND=fake\nDEFAULT_BACKEND=${SELECTED_BACKEND}\n", {}, False),
+        ("DEFAULT_BACKEND=$SELECTED_BACKEND\n", {"SELECTED_BACKEND": "fake"}, False),
+        # A reference resolves from the shell before the file's own assignment.
+        (
+            "SELECTED_BACKEND=qubex\nDEFAULT_BACKEND=${SELECTED_BACKEND}\n",
+            {"SELECTED_BACKEND": "fake"},
+            False,
+        ),
+        ("DEFAULT_BACKEND=${UNSET_BACKEND:-fake}\n", {}, False),
+        # Nested references balance their braces and expand recursively.
+        ("DEFAULT_BACKEND=${SELECTED_BACKEND:-${FALLBACK_BACKEND:-fake}}\n", {}, False),
+        ('DEFAULT_BACKEND="${SELECTED_BACKEND:-${FALLBACK_BACKEND:-fake}}"\n', {}, False),
+        (
+            "SELECTED_BACKEND=1\nDEFAULT_BACKEND=${SELECTED_BACKEND:+${FALLBACK_BACKEND:-fake}}\n",
+            {},
+            False,
+        ),
+        (
+            "FALLBACK_BACKEND=qubex\nDEFAULT_BACKEND=${SELECTED_BACKEND:-${FALLBACK_BACKEND:-fake}}\n",
+            {},
+            True,
+        ),
+        (
+            "DEFAULT_BACKEND=${SELECTED_BACKEND:-${FALLBACK_BACKEND:-fake}}\n",
+            {"SELECTED_BACKEND": "qubex"},
+            True,
+        ),
+        ("DEFAULT_BACKEND=qubex_emulator\n", {}, True),
+        ('DEFAULT_BACKEND="qubex"\n', {}, True),
+        # Unquoted, a # without whitespace before it is part of the value.
+        ("DEFAULT_BACKEND=fake#x\n", {}, True),
+        # Single quotes keep the reference literal.
+        ("SELECTED_BACKEND=fake\nDEFAULT_BACKEND='${SELECTED_BACKEND}'\n", {}, True),
+        ("DEFAULT_BACKEND=qubex_emulator\n", {"DEFAULT_BACKEND": "fake"}, False),
+        ("DEFAULT_BACKEND=fake\n", {"DEFAULT_BACKEND": "qubex_emulator"}, True),
+        # An empty export still wins over .env, as it does for Compose.
+        ("DEFAULT_BACKEND=fake\n", {"DEFAULT_BACKEND": ""}, True),
+        ("", {}, True),
+    ],
+)
+def test_check_default_backend_refuses_fake(
+    tmp_path: Path, env_text: str, shell: dict[str, str], *, ok: bool
+) -> None:
+    (tmp_path / ".env").write_text(env_text)
+    env = shell
+
+    result = _run_task_script("check-default-backend", tmp_path, env)
+
+    assert (result.returncode == 0) is ok
+    if not ok:
+        assert "DEFAULT_BACKEND=fake is no longer supported" in result.stderr
+        assert "keep ENV unchanged" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("files", "ok"),
+    [
+        ((), True),
+        (("backend.yaml",), False),
+        (("plugins.yaml",), True),
+        (("backend.yaml", "plugins.yaml"), True),
+    ],
+)
+def test_check_plugins_config_refuses_a_lone_backend_yaml(
+    tmp_path: Path, files: tuple[str, ...], *, ok: bool
+) -> None:
+    app = tmp_path / "config" / "app"
+    app.mkdir(parents=True)
+    for name in files:
+        (app / name).write_text("{}\n")
+
+    result = _run_task_script("check-plugins-config", tmp_path, {})
+
+    assert (result.returncode == 0) is ok
+    if not ok:
+        assert "rename it to config/app/plugins.yaml" in result.stderr
+
+
+def test_source_deploys_remove_orphaned_containers() -> None:
+    """Source deploys stop containers of renamed services, such as agent-exec.
+
+    deploy-image shares the checkout's .env and Compose project with deploy-local, so it
+    must not remove the other stack's containers.
+    """
+    tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
+
+    def up_commands(name: str) -> list[str]:
+        return [c for c in tasks[name]["cmds"] if isinstance(c, str) and " up -d" in c]
+
+    for name in ("deploy", "deploy-local", "deploy-local-emulator"):
+        [up] = up_commands(name)
+        assert "--remove-orphans" in up, name
+    [image_up] = up_commands("deploy-image")
+    assert "--remove-orphans" not in image_up
+
+
 def test_dev_processes_leave_the_ingress_port_to_caddy() -> None:
-    """Next.js listens on UI_DEV_PORT, and dev-local-down never stops UI_PORT's listener."""
+    """Vite listens on UI_DEV_PORT, and dev-local-down never stops UI_PORT's listener."""
     tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
     ui = "\n".join(tasks["dev-ui-local"]["cmds"])
     down = "\n".join(c for c in tasks["dev-local-down"]["cmds"] if isinstance(c, str))
 
-    assert 'PORT="${UI_DEV_PORT:-5713}"' in ui
+    assert 'bun run dev --host "$bind" --port "${UI_DEV_PORT:-5713}"' in ui
     assert "UI_PORT" not in ui
     assert 'stop_port "${UI_DEV_PORT:-5713}" "UI"' in down
     assert 'stop_port "${UI_PORT' not in down
-    # The Next.js rewrites these variables configured are gone.
+    # The Next.js rewrites these variables once configured are gone.
     for name in ("dev-api-local", "dev-ui-local"):
         assert "INTERNAL_" not in "\n".join(tasks[name]["cmds"])
 
@@ -271,25 +517,53 @@ def test_prefect_ui_moves_under_prefect_while_services_keep_its_api(tmp_path: Pa
     assert prefect["PREFECT_SERVER_UI_SERVE_BASE"] == "/prefect"
     assert prefect["PREFECT_SERVER_UI_API_URL"] == "/prefect/api"
     assert prefect["PREFECT_SERVER_API_CSRF_PROTECTION_ENABLED"] == "true"
-    for name in ("api", "deployment-service", "user-flow-worker"):
+    for name in ("api", "user-flow-worker"):
         assert environment(services[name])["PREFECT_API_URL"] == "http://prefect-server:4200/api"
 
 
 def test_ui_image_ignores_browser_urls_from_env(tmp_path: Path) -> None:
     """Old NEXT_PUBLIC_* URLs in .env cannot point the browser past Caddy."""
-    env = LEGACY_ENV.replace("NEXT_PUBLIC_API_URL=/api", "NEXT_PUBLIC_API_URL=http://host:5715")
-    ui = render(tmp_path, env)["services"]["ui"]
+    env = (
+        LEGACY_ENV.replace("NEXT_PUBLIC_API_URL=/api", "NEXT_PUBLIC_API_URL=http://host:5715")
+        + "API_URL=http://host:5715\n"
+    )
+    caddy = render(tmp_path, env)["services"]["caddy"]
 
-    assert ui["build"]["args"]["NEXT_PUBLIC_API_URL"] == "/api"
-    assert "NEXT_PUBLIC_PREFECT_URL" not in ui["build"]["args"]
-    # Caddy proxies /api, so the image no longer gets an internal API URL.
-    assert "INTERNAL_API_URL" not in ui["build"]["args"]
+    # Caddy serves the UI itself: no separate UI service or upstream.
+    assert "ui" not in render(tmp_path, env)["services"]
+    assert "QDASH_UI_UPSTREAM" not in environment(caddy)
+    # The image takes no build arguments, and Caddy reads no .env, so the browser keeps
+    # the default API URL /api, which Caddy proxies.
+    assert "args" not in caddy["build"]
+    assert "env_file" not in caddy
+    assert not {"API_URL", "NEXT_PUBLIC_API_URL", "NEXT_PUBLIC_PREFECT_URL"} & set(
+        environment(caddy)
+    )
+    assert "ARG" not in UI_DOCKERFILE.read_text().split()
     # A plain `docker compose up -d` rebuilds the UI instead of reusing an old image.
-    assert ui["pull_policy"] == "build"
+    assert caddy["pull_policy"] == "build"
+
+
+@pytest.mark.parametrize(
+    ("extra_env", "theme"),
+    [
+        ("", "light"),
+        ("NEXT_PUBLIC_DEFAULT_THEME=dark\n", "dark"),
+        ("NEXT_PUBLIC_DEFAULT_THEME=dark\nDEFAULT_THEME=dracula\n", "dracula"),
+    ],
+    ids=["legacy-default", "legacy-name", "new-name-wins"],
+)
+def test_caddy_gets_the_ui_runtime_settings(tmp_path: Path, extra_env: str, theme: str) -> None:
+    """ENV and the default theme reach the image's entry point, which writes them for the UI."""
+    env = LEGACY_ENV.replace("NEXT_PUBLIC_DEFAULT_THEME=light\n", "") + extra_env
+    caddy = environment(render(tmp_path, env)["services"]["caddy"])
+
+    assert caddy["ENV"] == "dev-fake"
+    assert caddy["DEFAULT_THEME"] == theme
 
 
 def test_custom_ports_follow_env(tmp_path: Path) -> None:
-    """A non-default UI_PORT moves the entry point; Caddy follows the API and UI ports."""
+    """A non-default UI_PORT moves the entry point; Caddy follows the API port."""
     env = LEGACY_ENV.replace("UI_PORT=5714", "UI_PORT=8080").replace(
         "API_PORT=5715", "API_PORT=5730"
     )
@@ -299,11 +573,274 @@ def test_custom_ports_follow_env(tmp_path: Path) -> None:
     assert published(compose)["caddy"] == {("", "8080", 80)}
     assert environment(services["caddy"]) == {
         "QDASH_API_UPSTREAM": "api:5730",
-        "QDASH_UI_UPSTREAM": "ui:8080",
         "CLIENT_URL": "http://localhost:8080",
+        "ENV": "dev-fake",
+        "DEFAULT_THEME": "light",
     }
-    assert environment(services["ui"])["PORT"] == "8080"
     assert "--bind :5730" in " ".join(services["api"]["command"])
+
+
+# The API mounts the tasks only for the Agent's source search and, when CALIB_TASKS_PATH
+# is set, reads custom tasks from there; built-in tasks come from its catalog manifest.
+API_CUSTOM_TASKS = "/app/source/qdash/workflow/calibtasks"
+CALIBTASKS_TARGETS = {
+    "api": (API_CUSTOM_TASKS,),
+    "user-flow-worker": ("/app/qdash/workflow/calibtasks",),
+}
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ({"CALIB_TASKS_PATH": "/srv/tasks"}, "/srv/tasks"),
+        ({"CALIB_TASKS_PATH": "/srv/tasks", "CALIBTASKS_PATH": "/srv/legacy"}, "/srv/tasks"),
+        ({"CALIBTASKS_PATH": "/srv/legacy"}, "/srv/legacy"),
+        ({}, str(REPO_ROOT / "src/qdash/workflow/calibtasks")),
+    ],
+    ids=["new-name", "new-name-wins", "legacy-name", "default"],
+)
+def test_services_mount_calibtasks_from_calib_tasks_path(
+    tmp_path: Path, settings: dict[str, str], expected: str
+) -> None:
+    """CALIB_TASKS_PATH, the name the Python services read, sets every task mount.
+
+    The API and the worker see the same tasks. The earlier
+    Compose-only name CALIBTASKS_PATH still works when the new one is unset.
+    """
+    env = LEGACY_ENV + "".join(f"{key}={value}\n" for key, value in settings.items())
+    services = render(tmp_path, env)["services"]
+
+    for name, targets in CALIBTASKS_TARGETS.items():
+        sources = {volume["target"]: volume["source"] for volume in services[name]["volumes"]}
+        assert {target: sources.get(target) for target in targets} == dict.fromkeys(
+            targets, expected
+        ), name
+    api_targets = {volume["target"] for volume in services["api"]["volumes"]}
+    assert "/app/qdash/workflow/calibtasks" not in api_targets
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ({"CALIB_TASKS_PATH": "/srv/tasks"}, (API_CUSTOM_TASKS, "")),
+        ({"CALIBTASKS_PATH": "/srv/legacy"}, ("", API_CUSTOM_TASKS)),
+        ({}, ("", "")),
+    ],
+    ids=["new-name", "legacy-name", "default"],
+)
+def test_api_reads_task_sources_only_from_a_custom_directory(
+    tmp_path: Path, settings: dict[str, str], expected: tuple[str, str]
+) -> None:
+    """Unset, the API serves its built-in manifest; set, it reads the mounted directory."""
+    env = LEGACY_ENV + "".join(f"{key}={value}\n" for key, value in settings.items())
+    api_environment = environment(render(tmp_path, env)["services"]["api"])
+
+    assert (api_environment["CALIB_TASKS_PATH"], api_environment["CALTASKS_PATH"]) == expected
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        (
+            {"CALIB_TASKS_EXTRA_PATHS": "/app/plugins/calibtasks:/app/plugins/more"},
+            "/app/plugins/calibtasks:/app/plugins/more",
+        ),
+        ({}, ""),
+    ],
+    ids=["set", "default"],
+)
+def test_api_and_worker_read_the_same_extra_task_paths(
+    tmp_path: Path, settings: dict[str, str], expected: str
+) -> None:
+    """Custom task directories add to the built-in tasks without replacing their mounts."""
+    env = LEGACY_ENV + "".join(f"{key}={value}\n" for key, value in settings.items())
+    services = render(tmp_path, env)["services"]
+
+    for name, targets in CALIBTASKS_TARGETS.items():
+        assert environment(services[name])["CALIB_TASKS_EXTRA_PATHS"] == expected, name
+        sources = {volume["target"]: volume["source"] for volume in services[name]["volumes"]}
+        assert {target: sources.get(target) for target in targets} == dict.fromkeys(
+            targets, str(REPO_ROOT / "src/qdash/workflow/calibtasks")
+        ), name
+    assert environment(services["api"])["CALIB_TASKS_PATH"] == ""
+
+
+SDK_SERVICES = ("api", "user-flow-worker")
+
+
+def test_sdk_calibration_mounts_outside_the_source_tree(tmp_path: Path) -> None:
+    """The SDK's qdash/calibration mounts under /app/sdk, not inside the ./src/qdash mount.
+
+    A nested bind mount at /app/qdash/calibration would make Docker create an empty
+    src/qdash/calibration directory in the host checkout.
+    """
+    services = render(tmp_path)["services"]
+
+    for name in SDK_SERVICES:
+        sources = {volume["target"]: volume["source"] for volume in services[name]["volumes"]}
+        assert sources["/app/sdk/qdash/calibration"] == str(
+            REPO_ROOT / "sdks/python/src/qdash/calibration"
+        ), name
+        assert not any(target.startswith("/app/qdash/calibration") for target in sources), name
+    for dockerfile in ("src/qdash/api/Dockerfile", "src/qdash/workflow/Dockerfile"):
+        pythonpath = next(
+            line
+            for line in (REPO_ROOT / dockerfile).read_text().splitlines()
+            if line.startswith("ENV PYTHONPATH=")
+        )
+        assert "/app/sdk" in pythonpath.removeprefix("ENV PYTHONPATH=").split(":"), dockerfile
+
+
+IMAGE_DOCKERFILES = {
+    "api": "src/qdash/api/Dockerfile",
+    "user-flow-worker": "src/qdash/workflow/Dockerfile",
+}
+
+
+@pytest.mark.parametrize(("service", "dockerfile"), IMAGE_DOCKERFILES.items())
+def test_images_carry_the_source_of_every_installed_plugin(
+    tmp_path: Path, service: str, dockerfile: str
+) -> None:
+    """Each workspace plugin the image installs editable has its source where the install points.
+
+    The build stage copies a plugin's pyproject.toml so ``uv sync`` installs it editable from
+    /app/plugins/<plugin>/src; without the source copy, its entry point fails to import in the
+    image. compose.yaml bind-mounts the same path for development.
+    """
+    lines = (REPO_ROOT / dockerfile).read_text().splitlines()
+    plugins = [
+        line.split()[1].split("/")[1]
+        for line in lines
+        if line.startswith("COPY plugins/") and line.endswith("/pyproject.toml")
+    ]
+    assert "qdash-slack" in plugins
+    sources = {
+        volume["target"]: volume["source"]
+        for volume in render(tmp_path)["services"][service]["volumes"]
+    }
+
+    for plugin in plugins:
+        (package,) = [
+            init.parent.name
+            for init in (REPO_ROOT / "plugins" / plugin / "src").glob("*/__init__.py")
+        ]
+        relative = f"plugins/{plugin}/src/{package}"
+        assert f"COPY {relative} /app/{relative}" in lines, (dockerfile, plugin)
+        assert sources[f"/app/{relative}"] == str(REPO_ROOT / relative), (service, plugin)
+
+
+EXTRA_PLUGINS_ARGS = {
+    "src/qdash/api/Dockerfile": "API_EXTRA_PLUGINS",
+    "src/qdash/workflow/Dockerfile": "WORKFLOW_EXTRA_PLUGINS",
+}
+
+
+@pytest.mark.parametrize(("dockerfile", "arg"), EXTRA_PLUGINS_ARGS.items())
+def test_images_install_external_plugins_from_a_build_arg(dockerfile: str, arg: str) -> None:
+    """A build arg adds external plugins to the image's venv and is a no-op when empty.
+
+    The install runs in the build stage after ``uv sync``, whose virtual environment the
+    final stage copies, and only when the arg names at least one requirement.
+    """
+    text = (REPO_ROOT / dockerfile).read_text()
+    lines = [line.strip() for line in text.splitlines()]
+    install = f"uv pip install --python /app/.venv/bin/python ${{{arg}}}; \\"
+
+    assert f'ARG {arg}=""' in lines
+    assert f'if [ -n "${{{arg}}}" ]; then \\' in lines
+    assert install in lines
+    sync = next(i for i, line in enumerate(lines) if "uv sync --locked" in line)
+    declared = lines.index(f'ARG {arg}=""')
+    final_stage = max(i for i, line in enumerate(lines) if line.startswith("FROM "))
+    assert sync < declared < lines.index(install) < final_stage
+
+
+def test_only_the_worker_loads_the_prefect_logging_settings(tmp_path: Path) -> None:
+    """prefect.yaml opens the worker log file, so only the worker loads it."""
+    services = render(tmp_path)["services"]
+
+    assert (
+        environment(services["user-flow-worker"])["PREFECT_LOGGING_SETTINGS_PATH"]
+        == "/app/config/app/logging/prefect.yaml"
+    )
+    for name, service in services.items():
+        if name != "user-flow-worker":
+            assert "PREFECT_LOGGING_SETTINGS_PATH" not in environment(service), name
+    dockerfile = (REPO_ROOT / "src/qdash/workflow/Dockerfile").read_text()
+    assert "PREFECT_LOGGING_SETTINGS_PATH" not in dockerfile
+
+
+MONGO_CLIENTS = ("user-flow-worker", "api")
+
+
+@pytest.mark.parametrize(
+    ("extra_env", "username", "password"),
+    [
+        ("", "root", "example"),
+        (
+            "MONGO_INITDB_ROOT_USERNAME=admin\nMONGO_INITDB_ROOT_PASSWORD=secret\n",
+            "admin",
+            "secret",
+        ),
+    ],
+    ids=["defaults", "from-env"],
+)
+def test_mongo_and_its_clients_share_credentials(
+    tmp_path: Path, extra_env: str, username: str, password: str
+) -> None:
+    """MongoDB and every service that connects to it get the same root credentials.
+
+    A minimal .env without credentials still renders, and the clients use the
+    defaults MongoDB was initialized with instead of connecting unauthenticated.
+    """
+    services = render(tmp_path, "MONGO_VERSION=9.0.8\n" + extra_env)["services"]
+
+    mongo = environment(services["mongo"])
+    assert (mongo["MONGO_INITDB_ROOT_USERNAME"], mongo["MONGO_INITDB_ROOT_PASSWORD"]) == (
+        username,
+        password,
+    )
+    # The development stack ships no MongoDB web console.
+    assert "mongo-express" not in services
+    for name in MONGO_CLIENTS:
+        client = environment(services[name])
+        assert (client["MONGO_INITDB_ROOT_USERNAME"], client["MONGO_INITDB_ROOT_PASSWORD"]) == (
+            username,
+            password,
+        ), name
+
+
+def env_example_names(example: str) -> set[str]:
+    """Return the variable names an .env example sets or shows commented out."""
+    names = set()
+    for line in (REPO_ROOT / example).read_text().splitlines():
+        assignment = line.removeprefix("#").strip()
+        name, separator, _ = assignment.partition("=")
+        if separator and name.isidentifier() and name.isupper():
+            names.add(name)
+    return names
+
+
+# Settings only the prebuilt-image deployment exposes: image selection, the UI theme, and
+# extra task paths. Host data paths are in both, so one .env serves both stacks.
+DEPLOY_ONLY_ENV = {
+    "QDASH_VERSION",
+    "QDASH_IMAGE_REGISTRY",
+    "DEFAULT_THEME",
+    "CALIB_TASKS_EXTRA_PATHS",
+}
+# Settings only a repository checkout uses, for its development tasks.
+REPOSITORY_ONLY_ENV = {"KNOWLEDGE_REPO_URL"}
+
+
+def test_env_examples_list_the_same_variables() -> None:
+    """The repository and deploy examples differ only in the settings each one owns."""
+    repository = env_example_names(".env.example")
+    deploy = env_example_names("deploy/.env.example")
+
+    assert {"QDASH_SLOW_REQUEST_MS", "QUBEX_CONFIGURATION_MODE"} <= repository
+    assert deploy - repository == DEPLOY_ONLY_ENV
+    assert repository - deploy == REPOSITORY_ONLY_ENV
 
 
 def test_caddy_gets_client_url_and_the_api_trusts_its_scheme(tmp_path: Path) -> None:
@@ -314,25 +851,25 @@ def test_caddy_gets_client_url_and_the_api_trusts_its_scheme(tmp_path: Path) -> 
     services = render(tmp_path, env)["services"]
 
     assert environment(services["caddy"])["CLIENT_URL"] == "https://qdash.example.com"
-    assert "--forwarded-allow-ips=*" in services["api"]["command"]
+    assert "--forwarded-allow-ips=*" in services["api"]["command"][-1].split()
 
     without_client_url = LEGACY_ENV.replace("CLIENT_URL=http://localhost:${UI_PORT}\n", "")
     caddy = render(tmp_path, without_client_url)["services"]["caddy"]
     assert environment(caddy)["CLIENT_URL"] == ""
 
 
-def test_caddy_reads_the_repository_caddyfile(tmp_path: Path) -> None:
-    """Caddy mounts config/caddy/Caddyfile read-only and gets no .env secrets."""
+def test_caddy_runs_the_ui_image_with_the_repository_caddyfile(tmp_path: Path) -> None:
+    """Caddy builds ui/Dockerfile, which bakes in config/caddy/, and gets no .env secrets."""
     caddy = render(tmp_path)["services"]["caddy"]
 
+    assert caddy["build"]["context"] == str(REPO_ROOT)
+    assert caddy["build"]["dockerfile"] == "./ui/Dockerfile"
     assert "env_file" not in caddy
-    assert any(
-        volume["source"] == str(REPO_ROOT / "config/caddy/Caddyfile")
-        and volume["target"] == "/etc/caddy/Caddyfile"
-        and volume.get("read_only") is True
-        for volume in caddy["volumes"]
-    )
-    assert set(caddy["depends_on"]) == {"ui", "api", "prefect-server"}
+    assert not caddy.get("volumes")
+    assert set(caddy["depends_on"]) == {"api", "prefect-server"}
+    dockerfile = UI_DOCKERFILE.read_text()
+    assert "COPY ./config/caddy/Caddyfile ./config/caddy/Caddyfile.common /etc/caddy/" in dockerfile
+    assert 'ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]' in dockerfile
 
 
 def mongo_image(tmp_path: Path, env: str) -> str:
@@ -368,12 +905,77 @@ def test_compose_refuses_an_env_without_mongo_version(
     assert "Set MONGO_VERSION in .env" in result.stderr
 
 
-@pytest.mark.parametrize("example", [".env.example", ".env.example.qubex"])
-def test_env_examples_pin_new_installations_to_mongodb_9(tmp_path: Path, example: str) -> None:
+@pytest.mark.parametrize("example", [".env.example", "deploy/.env.example"])
+def test_env_examples_start_the_emulator_without_hardware(example: str) -> None:
+    """A .env copied unchanged runs the Qubex emulator, which needs no qubex configuration."""
+    lines = (REPO_ROOT / example).read_text().splitlines()
+    assert 'DEFAULT_BACKEND="qubex_emulator"' in lines
+
+
+@pytest.mark.parametrize(
+    ("example", "compose_file"),
+    [(".env.example", "compose.yaml"), ("deploy/.env.example", "deploy/compose.yaml")],
+    ids=["repository", "deploy"],
+)
+def test_env_examples_pin_new_installations_to_mongodb_9(
+    tmp_path: Path, example: str, compose_file: str
+) -> None:
     """A .env copied from either example starts MongoDB 9.0.8 without other edits."""
     env = (REPO_ROOT / example).read_text()
+    compose = render(tmp_path, env, files=(REPO_ROOT / compose_file,))
 
-    assert mongo_image(tmp_path, env) == "mongo:9.0.8"
+    assert compose["services"]["mongo"]["image"] == "mongo:9.0.8"
+
+
+@pytest.mark.parametrize(
+    ("example", "compose_file"),
+    [(".env.example", "compose.yaml"), ("deploy/.env.example", "deploy/compose.yaml")],
+    ids=["repository", "deploy"],
+)
+def test_containers_pin_their_data_and_config_paths(
+    tmp_path: Path, example: str, compose_file: str
+) -> None:
+    """The API and worker see the mount points, never the host paths .env names.
+
+    Both read .env, where CALIB_DATA_PATH is the host directory mounted at
+    /app/calib_data and QDASH_CONFIG_OVERRIDE_PATH the one mounted at
+    /app/config.d, and both follow CALIB_DATA_PATH, QDASH_CONFIG_DIR and
+    QDASH_CONFIG_OVERRIDE_DIR when set.
+    """
+    env = (REPO_ROOT / example).read_text()
+    env += "CALIB_DATA_PATH=/srv/qdash/calib_data\nQDASH_CONFIG_DIR=/srv/qdash/config\n"
+    env += "QDASH_CONFIG_OVERRIDE_PATH=/srv/qdash/config.local\n"
+    env += "QDASH_CONFIG_OVERRIDE_DIR=/srv/qdash/config.local\n"
+    services = render(tmp_path, env, "agent", files=(REPO_ROOT / compose_file,))["services"]
+
+    for name in ("api", "user-flow-worker"):
+        assert environment(services[name])["CALIB_DATA_PATH"] == "/app/calib_data", name
+        assert environment(services[name])["QDASH_CONFIG_DIR"] == "/app/config", name
+        volumes = {volume["target"]: volume["source"] for volume in services[name]["volumes"]}
+        assert volumes["/app/calib_data"] == "/srv/qdash/calib_data", name
+    for name in ("api", "user-flow-worker", "agent-runtime"):
+        env_vars = environment(services[name])
+        assert env_vars["QDASH_CONFIG_OVERRIDE_DIR"] == "/app/config.d", name
+        volumes = {volume["target"]: volume for volume in services[name]["volumes"]}
+        assert volumes["/app/config.d"]["source"] == "/srv/qdash/config.local", name
+        assert volumes["/app/config.d"]["read_only"] is True, name
+
+
+def test_repository_env_example_selects_the_dev_stack_and_the_emulator(tmp_path: Path) -> None:
+    """A .env copied from .env.example names the stack dev and runs the Qubex emulator."""
+    compose = render(tmp_path, (REPO_ROOT / ".env.example").read_text())
+
+    assert compose["name"] == "dev"
+    assert environment(compose["services"]["caddy"])["ENV"] == "dev"
+    assert environment(compose["services"]["api"])["DEFAULT_BACKEND"] == "qubex_emulator"
+
+
+def test_caddy_env_defaults_to_dev(tmp_path: Path) -> None:
+    """Without ENV in .env, Caddy reports the dev environment."""
+    env = LEGACY_ENV.replace('ENV="dev-fake"\n', "")
+    caddy = environment(render(tmp_path, env)["services"]["caddy"])
+
+    assert caddy["ENV"] == "dev"
 
 
 @pytest.mark.parametrize("version", ["7.0.12", "8.0.38", "8.3.17", "9.0.8"])
@@ -401,13 +1003,29 @@ def free_port() -> int:
         return cast("int", reservation.getsockname()[1])
 
 
+# Loaded with compose.yaml by name. `ui` resolves to no container, so the UI answers 502.
+SMOKE_CADDY_OVERRIDE = """\
+services:
+  caddy:
+    image: %s
+    build: !reset null
+    pull_policy: missing
+    volumes:
+      - ./config/caddy/Caddyfile.dev:/etc/caddy/Caddyfile:ro
+      - ./config/caddy/Caddyfile.common:/etc/caddy/Caddyfile.common:ro
+    environment:
+      QDASH_UI_UPSTREAM: ui:5714
+"""
+
+
 @pytest.fixture
 def smoke_stacks(tmp_path: Path) -> Iterator[list[tuple[str, int]]]:
     """Start Caddy and MongoDB of two stacks from the repository compose.yaml.
 
     Both stacks keep every internal port setting of LEGACY_ENV and differ only in
-    ENV, UI_PORT and data paths. Upstreams such as the UI and API are not started,
-    so Caddy answers 502; the test checks host bindings, not the application.
+    ENV, UI_PORT and data paths. So that nothing is built, an override runs caddy as
+    the development overlay does, proxying the UI to an upstream that is not started:
+    Caddy answers 502; the test checks host bindings, not the application.
     """
     if os.environ.get("QDASH_COMPOSE_SMOKE") != "1":
         pytest.skip("set QDASH_COMPOSE_SMOKE=1 to start containers")
@@ -420,7 +1038,9 @@ def smoke_stacks(tmp_path: Path) -> Iterator[list[tuple[str, int]]]:
         directory = tmp_path / f"stack{index}"
         (directory / "config/caddy").mkdir(parents=True)
         shutil.copy(REPO_ROOT / "compose.yaml", directory / "compose.yaml")
-        shutil.copy(REPO_ROOT / "config/caddy/Caddyfile", directory / "config/caddy/Caddyfile")
+        for name in ("Caddyfile.dev", "Caddyfile.common"):
+            shutil.copy(REPO_ROOT / "config/caddy" / name, directory / "config/caddy" / name)
+        (directory / "compose.override.yaml").write_text(SMOKE_CADDY_OVERRIDE % ui_image_base())
         project = f"qdash-smoke-{run_id}-{index}"
         ui_port = free_port()
         env = LEGACY_ENV.replace('ENV="dev-fake"', f'ENV="{project}"').replace(

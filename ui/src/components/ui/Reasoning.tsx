@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * Collapsible "reasoning" block: a trigger row and content that animates its
  * height open and closed, and that opens by itself while something streams

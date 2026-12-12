@@ -1,0 +1,605 @@
+import math
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any, Literal
+
+from typing_extensions import override
+
+from qdash.plugin_sdk import (
+    DEFAULT_READOUT_DURATION,
+    BaseTask,
+    InputParameterModel,
+    InputParameterSpec,
+    ParameterModel,
+    PreProcessResult,
+    RunParameterSpec,
+    RunResult,
+    Unit,
+    batch_run_stub,
+    resolve_qid,
+)
+from qdash_qubex.tasks._runtime import context_restore
+from qdash_qubex.tasks._runtime.context_restore import (
+    CR_CONTEXT_INPUTS,
+    EF_RABI_CONTEXT_PARAMETERS,
+    RABI_CONTEXT_PARAMETERS,
+    ZX90_INPUTS,
+)
+from qdash_qubex.tasks._runtime.input_loading import (
+    RoleDataSources,
+    coupling_role_data_sources,
+    populate_input_parameters,
+    qubit_role_data_sources,
+    resolve_available_inputs,
+)
+from qdash_qubex.tasks._runtime.parameter_overrides import (
+    modified_qubit_readout_frequencies,
+    overridden_control_params,
+)
+from qdash_qubex.tasks._runtime.raw_data import extract_qubex_raw_data
+
+if TYPE_CHECKING:
+    from qdash_qubex.backend import QubexBackend
+
+__all__ = [
+    "EF_RABI_CONTEXT_PARAMETERS",
+    "RABI_CONTEXT_PARAMETERS",
+    "QubexTask",
+    "readout_duration_run_parameter",
+    "required_rabi_normalization_inputs",
+]
+
+
+def readout_duration_run_parameter() -> RunParameterSpec:
+    """Declare the shared Qubex readout duration for a measurement task."""
+    return RunParameterSpec(
+        unit=Unit.ns,
+        value_type="float",
+        default=DEFAULT_READOUT_DURATION,
+        description="Readout pulse duration shared by the Qubex calibration session.",
+    )
+
+
+def required_rabi_normalization_inputs(
+    *,
+    prefix: str = "",
+    qid_role: Literal["self", "control", "target", "coupling"] = "self",
+) -> dict[str, InputParameterSpec]:
+    """Declare the persisted Rabi parameters required for signal normalization."""
+    return {
+        f"{prefix}{parameter.name}": InputParameterSpec.required_database(
+            parameter_name=parameter.name,
+            qid_role=qid_role,
+            unit=parameter.unit,
+            ui_group="Rabi normalization",
+            ui_group_collapsed=True,
+        )
+        for parameter in RABI_CONTEXT_PARAMETERS
+    }
+
+
+class QubexTask(BaseTask):
+    """Base class for Qubex-based tasks.
+
+    This class provides common functionality for all tasks that use the Qubex backend.
+    It eliminates code duplication by providing shared helper methods and default implementations.
+    """
+
+    backend: str = "qubex"
+    # name is empty to prevent registration in BaseTask.registry
+    # Only concrete subclasses with a name should be registered
+
+    @override
+    def preprocess(self, backend: "QubexBackend", qid: str) -> PreProcessResult:
+        """Preprocess the task by loading calibration parameters from DB.
+
+        This method populates input_parameters with calibration values from QDash DB.
+
+        Behavior:
+        - If input_parameters is empty: No input dependencies (nothing to load)
+        - If input_parameters has declarations: Load values from QDash DB
+
+        Args:
+        ----
+            backend: Qubex backend object
+            qid: Qubit ID (or "control-target" for coupling tasks)
+
+        Returns:
+        -------
+            PreProcessResult with populated input_parameters
+
+        """
+        # System tasks don't need parameter preprocessing
+        if self.task_type == "system" or qid == "":
+            return PreProcessResult(
+                input_parameters=self.input_parameters,
+                run_parameters=self.run_parameters,
+            )
+
+        # Fresh executions resolve declarations from current calibration state.
+        # Re-executions arrive with a complete snapshot and must not read current DB values.
+        if self.input_parameters and not self.input_parameters_from_snapshot:
+            self._load_parameters_from_db(backend, qid)
+
+        return PreProcessResult(
+            input_parameters=self.input_parameters,
+            run_parameters=self.run_parameters,
+        )
+
+    @override
+    def resolve_run_parameters(self, backend: "QubexBackend", qid: str) -> None:
+        """Resolve and verify the session-scoped readout duration."""
+        parameter = self.run_parameters.get("readout_duration")
+        declaration = self.run_spec.get("readout_duration")
+        if parameter is None and declaration is not None:
+            # Snapshots created before readout_duration became a run parameter do not
+            # contain it. Restore the declaration so the effective session value is
+            # still recorded on re-execution.
+            parameter = declaration.create_model()
+            self.run_parameters["readout_duration"] = parameter
+        if parameter is None:
+            return
+        exp = self.get_experiment(backend)
+        session_duration = float(exp.readout_duration)
+        if parameter.value is None:
+            parameter.value = session_duration
+            return
+        requested_duration = float(parameter.get_value())
+        if not math.isfinite(requested_duration) or requested_duration <= 0:
+            raise ValueError("readout_duration must be finite and positive")
+        if not math.isclose(requested_duration, session_duration):
+            raise ValueError(
+                "readout_duration is session-scoped in Qubex; configure it through shared "
+                "default_run_parameters so the task value matches the Qubex session"
+            )
+
+    @override
+    def prepare_run(self, backend: "QubexBackend", qid: str) -> None:
+        """Synchronize final effective QDash inputs into the Qubex context."""
+        self._restore_calibration_context(backend, qid)
+
+    def _resolved_input_values(self, names: tuple[str, ...]) -> dict[str, float] | None:
+        """Return a complete group of numeric inputs, or None when it is undeclared."""
+        return context_restore.resolved_input_values(self.name, self.input_parameters, names)
+
+    def _restore_rabi_context(self, backend: "QubexBackend", qid: str) -> None:
+        """Restore Qubex Rabi context from successful QDash calibration inputs."""
+        rabi_params: dict[str, Any] = {}
+        for prefix, role_qid in context_restore.role_qids(qid).items():
+            names = context_restore.rabi_input_names(prefix)
+            values = self._resolved_input_values(names)
+            if values is None:
+                continue
+            label = self.get_qubit_label(backend, role_qid)
+            context_restore.require_rabi_r2(self.name, prefix, values[f"{prefix}rabi_r2"])
+            self._validate_rabi_readout_duration(backend, prefix, role_qid, names)
+            rabi_params[label] = context_restore.rabi_param_from_inputs(label, values, prefix)
+        if rabi_params:
+            self.get_experiment(backend).store_rabi_params(rabi_params)
+
+    def _restore_ef_rabi_context(self, backend: "QubexBackend", qid: str) -> None:
+        """Restore an EF Rabi fit persisted as transition-specific QDash inputs."""
+        names = context_restore.ef_rabi_input_names()
+        values = self._resolved_input_values(names)
+        if values is None:
+            return
+        context_restore.require_rabi_r2(self.name, "ef_", values["ef_rabi_r2"])
+        self._validate_rabi_readout_duration(backend, "ef_", qid, names)
+        exp = self.get_experiment(backend)
+        ef_label = exp.ctx.resolve_ef_label(self.get_qubit_label(backend, qid))
+        exp.store_rabi_params(
+            {ef_label: context_restore.ef_rabi_param_from_inputs(ef_label, values)}
+        )
+
+    @staticmethod
+    def _parameter_value(parameters: Mapping[str, Any], name: str) -> Any:
+        """Return a persisted parameter value from either a model or a dictionary."""
+        return context_restore.parameter_value(parameters, name)
+
+    def _validate_rabi_readout_duration(
+        self,
+        backend: "QubexBackend",
+        prefix: str,
+        role_qid: str,
+        names: tuple[str, ...],
+    ) -> None:
+        """Verify that restored Rabi parameters match the active readout duration."""
+        labels = context_restore.rabi_context_labels(prefix)
+        source_task_id = context_restore.rabi_source_task_id(
+            self.name, labels, self.input_parameters, prefix, role_qid, names
+        )
+        project_id = backend.config.get("project_id")
+        if not project_id:
+            raise ValueError(
+                f"{self.name} cannot validate {labels.context_name} readout duration "
+                "without project_id"
+            )
+        source_task = backend.get_task_result_parameters(source_task_id)
+        if source_task is None:
+            raise ValueError(
+                f"{self.name} cannot find source {labels.context_name} task {source_task_id} "
+                f"for qid {role_qid}"
+            )
+        source_duration = context_restore.recorded_readout_duration(
+            self.name, source_task_id, source_task
+        )
+        context_restore.require_matching_readout_duration(
+            self.name,
+            labels,
+            role_qid,
+            source_duration,
+            float(self.get_experiment(backend).readout_duration),
+        )
+
+    def _restore_qubit_pulse_context(self, backend: "QubexBackend", qid: str) -> None:
+        """Restore pulse parameters consumed implicitly by Qubex experiment methods."""
+        if not context_restore.has_pulse_inputs(self.input_parameters):
+            return
+        exp = self.get_experiment(backend)
+        role_labels = {
+            prefix: self.get_qubit_label(backend, role_qid)
+            for prefix, role_qid in context_restore.role_qids(qid).items()
+        }
+        context_restore.restore_qubit_pulse_params(
+            exp, role_labels, self._resolved_input_values, self.__class__.input_spec
+        )
+
+    def _resolved_zx90_kwargs(self) -> dict[str, float]:
+        """Return the resolved CR parameters accepted directly by Qubex ``zx90``."""
+        values = self._resolved_input_values(ZX90_INPUTS)
+        if values is None:
+            raise ValueError(f"{self.name} does not declare the inputs required to build ZX90")
+        return values
+
+    def _restore_cr_context(self, backend: "QubexBackend", qid: str) -> None:
+        """Restore CR parameters consumed implicitly by Qubex two-qubit methods."""
+        if "-" not in qid:
+            return
+        values = self._resolved_input_values(CR_CONTEXT_INPUTS)
+        if values is None:
+            return
+        exp = self.get_experiment(backend)
+        control_qid, target_qid = qid.split("-", maxsplit=1)
+        label = "-".join(
+            (
+                self.get_qubit_label(backend, control_qid),
+                self.get_qubit_label(backend, target_qid),
+            )
+        )
+        context_restore.restore_cr_param(exp.calib_note, label, values)
+
+    def _restore_calibration_context(self, backend: "QubexBackend", qid: str) -> None:
+        """Synchronize resolved task inputs into the Qubex in-memory context."""
+        self._restore_rabi_context(backend, qid)
+        self._restore_ef_rabi_context(backend, qid)
+        self._restore_qubit_pulse_context(backend, qid)
+        self._restore_cr_context(backend, qid)
+
+    def _load_parameters_from_db(self, backend: "QubexBackend", qid: str) -> None:
+        """Load declared input values from the QDash calibration database.
+
+        Coupling tasks (qid like "0-1") search the control and target QubitDocuments
+        for their respective roles, falling back to the CouplingDocument. Qubit tasks
+        search a single QubitDocument. See ``populate_input_parameters`` for how each
+        declaration's ``resolution`` treats found and missing values.
+        """
+        project_id = backend.config.get("project_id")
+        chip_id = backend.config.get("chip_id")
+        if not project_id or not chip_id:
+            return
+
+        if "-" in qid:
+            control_data = backend.get_qubit_calibration_data(resolve_qid(qid, "control"))
+            target_data = backend.get_qubit_calibration_data(resolve_qid(qid, "target"))
+            coupling_data = backend.get_coupling_calibration_data(qid)
+            role_data_sources = coupling_role_data_sources(control_data, target_data, coupling_data)
+        else:
+            role_data_sources = qubit_role_data_sources(backend.get_qubit_calibration_data(qid))
+        self._populate_parameters(role_data_sources)
+
+    @override
+    def resolve_distributed_inputs(
+        self, backend: "QubexBackend", qid: str
+    ) -> dict[str, InputParameterModel]:
+        """Resolve one MUX member's inputs from its own stored calibration.
+
+        Uses the same lookup, fallback names, and unit conversion as
+        ``preprocess`` but into fresh models, so the representative's
+        ``input_parameters`` stay unchanged. Explicit input overrides are not
+        applied: they set the representative's inputs, not each member's.
+        """
+        declarations = self.__class__.input_spec
+        project_id = backend.config.get("project_id")
+        chip_id = backend.config.get("chip_id")
+        if not declarations or not project_id or not chip_id or not qid or "-" in qid:
+            return {}
+        return resolve_available_inputs(
+            declarations, qubit_role_data_sources(backend.get_qubit_calibration_data(qid))
+        )
+
+    def _input_declarations(self) -> Mapping[str, InputParameterSpec | ParameterModel | None]:
+        """Return the class input_spec, or the instance parameters of a legacy task.
+
+        Legacy declarations may hold None entries, which the resolver still accepts.
+        """
+        return self.__class__.input_spec or self.input_parameters
+
+    def _populate_parameters(self, role_data_sources: RoleDataSources) -> None:
+        """Populate input_parameters from the data sources matching each ``qid_role``."""
+        populate_input_parameters(
+            self.input_parameters, self._input_declarations(), role_data_sources
+        )
+
+    @contextmanager
+    def _modified_qubit_readout_frequencies(
+        self,
+        exp: Any,
+        *,
+        qubit_label: str,
+        frequency_overrides: dict[str, float],
+        resonator_label: str | None = None,
+    ) -> Generator[None, None, None]:
+        """Apply Qubex backend settings and logical frequency overrides together."""
+        with modified_qubit_readout_frequencies(
+            exp,
+            qubit_label=qubit_label,
+            frequency_overrides=frequency_overrides,
+            resonator_label=resonator_label,
+        ):
+            yield
+
+    @override
+    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+        """Return NetCDF-serializable artifacts from the unprocessed Qubex result."""
+        return extract_qubex_raw_data(run_result.raw_result)
+
+    @override
+    def extract_batch_raw_data(
+        self, backend: "QubexBackend", run_result: RunResult, qids: list[str]
+    ) -> dict[str, list[Any]]:
+        """Return NetCDF artifacts grouped by the qid represented in a batch result."""
+        raw_result = run_result.raw_result
+        result_by_label = raw_result if isinstance(raw_result, Mapping) else None
+        if result_by_label is None:
+            nested_data = getattr(raw_result, "data", None)
+            if isinstance(nested_data, Mapping):
+                result_by_label = nested_data
+
+        artifacts: dict[str, list[Any]] = {}
+        for qid in qids:
+            label = self.get_qubit_label(backend, qid)
+            if result_by_label is not None and label in result_by_label:
+                artifacts[qid] = extract_qubex_raw_data(result_by_label[label])
+            elif len(qids) == 1:
+                artifacts[qid] = extract_qubex_raw_data(raw_result)
+            else:
+                artifacts[qid] = []
+        return artifacts
+
+    @override
+    @batch_run_stub
+    def batch_run(self, backend: "QubexBackend", qids: list[str]) -> RunResult:
+        """Default implementation for batch run.
+
+        Most Qubex tasks do not support batch execution and should use the run method instead.
+        Override this method in subclasses that support batch processing.
+
+        Args:
+        ----
+            backend: Qubex backend object
+            qids: list of qubit IDs
+
+        Raises:
+        ------
+            NotImplementedError: Always raised for tasks that don't support batch execution
+
+        """
+        raise NotImplementedError(
+            f"Batch run is not implemented for {self.name} task. Use run method instead."
+        )
+
+    def get_experiment(self, backend: "QubexBackend") -> Any:
+        """Get the experiment session from QubexBackend.
+
+        Args:
+        ----
+            backend: Qubex backend object
+
+        Returns:
+        -------
+            The underlying experiment session
+
+        """
+        return backend.get_instance()
+
+    def get_qubit_label(self, backend: "QubexBackend", qid: str) -> str:
+        """Get the qubit label for a given qubit ID.
+
+        Args:
+        ----
+            backend: Qubex backend object
+            qid: Qubit ID (as string)
+
+        Returns:
+        -------
+            The qubit label string
+
+        """
+        exp = self.get_experiment(backend)
+        return str(exp.get_qubit_label(int(qid)))
+
+    def get_resonator_label(self, backend: "QubexBackend", qid: str) -> str:
+        """Get the resonator label for a given qubit ID.
+
+        Args:
+        ----
+            backend: Qubex backend object
+            qid: Qubit ID (as string)
+
+        Returns:
+        -------
+            The resonator label string
+
+        """
+        exp = self.get_experiment(backend)
+        return str(exp.get_resonator_label(int(qid)))
+
+    def save_calibration(self, backend: "QubexBackend") -> None:
+        """Save calibration notes after task execution.
+
+        Args:
+        ----
+            backend: Qubex backend object
+
+        """
+        exp = self.get_experiment(backend)
+        exp.calib_note.save()
+
+    def _get_calibration_value(self, param_name: str) -> float:
+        """Get value from calibration input parameter.
+
+        Args:
+        ----
+            param_name: Name of the parameter
+
+        Returns:
+        -------
+            The parameter value as float
+
+        """
+        param = self.input_parameters[param_name]
+        if param is None or param.value is None:
+            raise ValueError(f"Parameter {param_name} not found or not loaded")
+        # ParameterModel has .value, RunParameterModel has .get_value()
+        if callable(get_value := getattr(param, "get_value", None)):
+            return float(get_value())
+        return float(param.value)
+
+    def _get_readout_amplitude_value(self) -> float:
+        """Return readout_amplitude from the resolved calibration inputs."""
+        input_param = self.input_parameters.get("readout_amplitude")
+        if input_param is not None and input_param.value is not None:
+            return float(input_param.value)
+
+        raise ValueError("readout_amplitude input parameter is required")
+
+    def _is_frequency_overridden(self, backend: "QubexBackend", qid: str) -> bool:
+        """Check if control_frequency was explicitly overridden from default.
+
+        This method compares the current control_frequency in input_parameters
+        with the default frequency from the quantum system. If they differ,
+        it indicates that the user explicitly provided a custom frequency.
+
+        Args:
+        ----
+            backend: Qubex backend object
+            qid: Qubit ID
+
+        Returns:
+        -------
+            True if frequency was explicitly provided (differs from default)
+
+        """
+        # If control_frequency is not in input_parameters, there's no override
+        if "control_frequency" not in self.input_parameters:
+            return False
+
+        exp = self.get_experiment(backend)
+        label = self.get_qubit_label(backend, qid)
+
+        # Get current frequency from input_parameters
+        current_freq = self._get_calibration_value("control_frequency")
+
+        # Get default frequency from quantum system
+        default_freq = exp.experiment_system.quantum_system.get_qubit(label).frequency
+
+        # Check if they differ (with small tolerance for floating point comparison)
+        return bool(abs(float(current_freq) - float(default_freq)) > 1e-9)
+
+    @contextmanager
+    def _apply_parameter_overrides(
+        self, backend: "QubexBackend", qid: str
+    ) -> Generator[None, None, None]:
+        """Apply readout_amplitude, control_amplitude, and control_frequency overrides.
+
+        Overrides are declared on the workflow ``TaskCall`` input and applied to
+        ``input_parameters`` by TaskExecutor after preprocess. Modified amplitudes are
+        restored on exit, even if an exception occurs.
+
+        readout_frequency is not handled here because ``resonator.frequency`` is
+        read-only in qubex; pass it as a method argument instead (for example
+        ``exp.qubit_spectroscopy(readout_frequency=...)``).
+
+        Example:
+        -------
+            ```python
+            with self._apply_parameter_overrides(backend, qid):
+                result = exp.chevron_pattern(...)
+            ```
+
+        """
+        exp = self.get_experiment(backend)
+        label = self.get_qubit_label(backend, qid)
+        readout_amplitude = (
+            self._get_calibration_value("readout_amplitude")
+            if "readout_amplitude" in self.input_parameters
+            else None
+        )
+        control_amplitude = (
+            self._get_calibration_value("control_amplitude")
+            if "control_amplitude" in self.input_parameters
+            else None
+        )
+        control_frequency = (
+            self._get_calibration_value("control_frequency")
+            if self._is_frequency_overridden(backend, qid)
+            else None
+        )
+        with overridden_control_params(
+            exp,
+            label,
+            readout_amplitude=readout_amplitude,
+            control_amplitude=control_amplitude,
+            control_frequency=control_frequency,
+        ):
+            yield
+
+    @contextmanager
+    def _apply_frequency_override(
+        self, backend: "QubexBackend", qid: str
+    ) -> Generator[None, None, None]:
+        """Context manager to apply frequency override if needed.
+
+        DEPRECATED: Use _apply_parameter_overrides() instead for better flexibility.
+
+        This method checks if the control_frequency was explicitly overridden
+        through a calibration input override. If so, it uses exp.modified_frequencies() to
+        temporarily modify the qubit frequency during task execution.
+
+        Args:
+        ----
+            backend: Qubex backend object
+            qid: Qubit ID
+
+        Yields:
+        ------
+            Context with modified frequencies (or no-op if not overridden)
+
+        Example:
+        -------
+            ```python
+            with self._apply_frequency_override(session, qid):
+                result = exp.obtain_rabi_params(...)
+            ```
+
+        """
+        exp = self.get_experiment(backend)
+        label = self.get_qubit_label(backend, qid)
+
+        if self._is_frequency_overridden(backend, qid):
+            override_freq = self._get_calibration_value("control_frequency")
+            with exp.modified_frequencies({label: override_freq}):
+                yield
+        else:
+            # No override: just execute normally
+            yield

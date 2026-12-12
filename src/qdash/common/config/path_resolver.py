@@ -2,20 +2,21 @@
 
 from __future__ import annotations
 
+import keyword
 import os
 from pathlib import Path
 
 from qdash.common.config.paths import (
     CALIB_DATA_BASE,
-    CALIBTASKS_DIR,
-    QUBEX_CONFIG_BASE,
+    CALIB_DATA_PATH_ENV,
     SERVICE_DIR,
     TEMPLATES_DIR,
-    USER_FLOWS_DIR,
+    env_dir,
+    resolve_calib_data_base,
 )
+from qdash.plugin_sdk import resolve_runtime_base_path
 
 REPO_WORKFLOW_DIR = Path("src/qdash/workflow")
-REPO_QUBEX_CONFIG_BASE = Path("config/qubex-config")
 
 
 def _env_path(name: str) -> Path | None:
@@ -33,46 +34,47 @@ def _first_existing_env_path(*names: str) -> Path | None:
     return None
 
 
-def _resolve_runtime_base_path(
-    *,
-    env_name: str | tuple[str, ...] | None,
-    container_path: Path,
-    repo_local_path: Path | None = None,
-) -> Path:
-    """Resolve a base path with explicit env, container, then repo-local fallback."""
-    if env_name is not None and len(env_name) > 0:
-        env_names = (env_name,) if isinstance(env_name, str) else env_name
-        env_value = _first_existing_env_path(*env_names)
-        if env_value is not None:
-            return env_value
-    if container_path.exists():
-        return container_path
-    if repo_local_path is not None:
-        return repo_local_path.resolve()
-    return container_path
+def resolve_custom_calibtasks_path() -> Path | None:
+    """Return the task directory an operator configured, or None for the built-in tasks.
+
+    ``CALIB_TASKS_PATH`` (or the legacy ``CALTASKS_PATH``) names it; a path that does not
+    exist is ignored. Without one, the API serves the built-in task catalog manifest and
+    never reads the workflow task sources.
+    """
+    return _first_existing_env_path("CALIB_TASKS_PATH", "CALTASKS_PATH")
 
 
-def resolve_config_base_path() -> Path:
-    """Resolve the Qubex backend configuration tree for host and container execution."""
-    return _resolve_runtime_base_path(
-        env_name="CONFIG_PATH",
-        container_path=QUBEX_CONFIG_BASE,
-        repo_local_path=REPO_QUBEX_CONFIG_BASE,
-    )
+CALIB_TASKS_EXTRA_PATHS_ENV = "CALIB_TASKS_EXTRA_PATHS"
 
 
-def resolve_calibtasks_base_path() -> Path:
-    """Resolve the calibration task directory for host and container execution."""
-    return _resolve_runtime_base_path(
-        env_name=("CALIB_TASKS_PATH", "CALTASKS_PATH"),
-        container_path=CALIBTASKS_DIR,
-        repo_local_path=REPO_WORKFLOW_DIR / "calibtasks",
-    )
+def resolve_extra_calibtasks_paths() -> tuple[Path, ...]:
+    """Return the custom task directories ``CALIB_TASKS_EXTRA_PATHS`` lists, in order.
+
+    The value is an ``os.pathsep``-separated list (``:`` on Linux and macOS). Each
+    directory mirrors the built-in layout, ``<backend>/**/*.py``, and adds to the built-in
+    tasks instead of replacing them. Empty entries are skipped and repeated directories are
+    kept once, at their first position. Directories that do not exist are returned too, so
+    callers can report them; they contribute no tasks.
+    """
+    value = os.getenv(CALIB_TASKS_EXTRA_PATHS_ENV, "")
+    entries = (entry.strip() for entry in value.split(os.pathsep))
+    paths = (Path(entry).expanduser().resolve() for entry in entries if entry)
+    return tuple(dict.fromkeys(paths))
+
+
+def is_extension_module_name(name: str) -> bool:
+    """Return whether a custom task directory loads a backend, package, or module of this name.
+
+    The workflow imports, and the API catalog parses, only entries whose name (a module's
+    without ``.py``) is a public Python identifier: hidden entries, names that start with
+    ``_``, keywords, and names such as ``my-tasks`` are skipped by both.
+    """
+    return name.isidentifier() and not keyword.iskeyword(name) and not name.startswith("_")
 
 
 def resolve_workflow_path(container_path: Path, relative_path: str) -> Path:
     """Resolve a workflow path for host and container execution."""
-    return _resolve_runtime_base_path(
+    return resolve_runtime_base_path(
         env_name=None,
         container_path=container_path,
         repo_local_path=REPO_WORKFLOW_DIR / relative_path,
@@ -87,19 +89,6 @@ def resolve_workflow_templates_dir() -> Path:
 def resolve_workflow_service_dir() -> Path:
     """Resolve the workflow service helpers directory."""
     return resolve_workflow_path(SERVICE_DIR, "service")
-
-
-def resolve_user_flows_dir() -> Path:
-    """Resolve the user flows directory used by the current runtime."""
-    return resolve_workflow_path(USER_FLOWS_DIR, "user_flows")
-
-
-def to_container_user_flow_path(file_path: Path, *, runtime_user_flows_dir: Path) -> Path:
-    """Map a runtime-local user flow path to the deployment service container path."""
-    try:
-        return USER_FLOWS_DIR / file_path.relative_to(runtime_user_flows_dir)
-    except ValueError:
-        return file_path
 
 
 def resolve_calib_data_path(path: str | Path) -> Path:
@@ -118,9 +107,17 @@ def resolve_calib_data_path(path: str | Path) -> Path:
     except ValueError:
         return candidate
 
-    local_base = Path(os.getenv("CALIB_DATA_PATH", "calib_data")).expanduser()
-    mapped = local_base / relative_path
+    mapped = _host_calib_data_base() / relative_path
     return mapped if mapped.exists() else candidate
+
+
+def _host_calib_data_base() -> Path:
+    """``CALIB_DATA_PATH``, normalized as the writers read it, else ``./calib_data``.
+
+    The same normalization as ``resolve_calib_data_base`` keeps the files a process writes
+    inside the tree it serves.
+    """
+    return env_dir(CALIB_DATA_PATH_ENV) or Path("calib_data").resolve()
 
 
 class PathOutsideCalibData(ValueError):
@@ -129,8 +126,9 @@ class PathOutsideCalibData(ValueError):
 
 def calib_data_roots() -> tuple[Path, ...]:
     """Directories whose files the API may serve back to clients."""
-    local_base = Path(os.getenv("CALIB_DATA_PATH", "calib_data")).expanduser()
-    return tuple(dict.fromkeys(root.resolve() for root in (CALIB_DATA_BASE, local_base)))
+    return tuple(
+        dict.fromkeys(root.resolve() for root in (CALIB_DATA_BASE, _host_calib_data_base()))
+    )
 
 
 def resolve_served_calib_data_path(path: str | Path) -> Path:
@@ -164,7 +162,7 @@ def execution_calib_data_dir(username: str, execution_id: str) -> Path:
 
     Returns:
         Path to the execution's calibration data directory
-        (``CALIB_DATA_BASE / username / date_str / index``).
+        (``<CALIB_DATA_PATH or /app/calib_data> / username / date_str / index``).
 
     Raises:
         ValueError: If execution_id does not contain a "-" separator.
@@ -175,4 +173,4 @@ def execution_calib_data_dir(username: str, execution_id: str) -> Path:
         raise ValueError(
             f"execution_id must be in the format 'YYYYMMDD-NNN', got: {execution_id!r}"
         )
-    return CALIB_DATA_BASE / username / date_str / index
+    return resolve_calib_data_base() / username / date_str / index

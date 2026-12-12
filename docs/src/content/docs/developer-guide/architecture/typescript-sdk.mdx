@@ -1,0 +1,79 @@
+---
+title: "TypeScript SDK"
+description: "How the TypeScript SDK combines a generated API client with QDash-specific helpers."
+---
+
+`@oqtopus-team/qdash-sdk` pairs a Fern-generated API client with handwritten helpers for
+calibrations, workflows, result inspection, and dashboards. It does not depend on
+`@oqtopus-team/qdash-client`; existing client applications remain supported independently. The
+server owns authorization and execution.
+
+For user-facing installation, profiles, transport options, polling, error classes, and compound
+reads, see the [TypeScript SDK reference](/reference/clients/typescript/).
+
+## Responsibility Boundary
+
+| Layer | Owns |
+| --- | --- |
+| Generated SDK code | API resources, wire types, HTTP request construction |
+| Handwritten SDK code | Configuration, authentication, retry policy, run handles, definitions, compound reads |
+| Host such as `pi-qdash` | User context, approvals, tool schemas, presentation |
+| API | Catalog, validation, project access, dispatch |
+
+Constructing a session, chip, or definition sends no request. Validation never dispatches work, and
+execution never runs an implicit validation request first. Unlike the Python SDK, TypeScript
+dispatch permits omitting an explicit project so the API falls back to the user's default project.
+
+Keep reusable multi-read logic—such as `taskResults.compareLatest` (result-identity checks before
+diffing) and `taskResults.evidence` (result/execution/target joins with explicit secondary-read
+states)—inside the SDK rather than duplicating it in tool hosts. See
+[Read a Result with Context](/reference/clients/typescript/#read-a-result-with-context).
+
+## Calibration Definitions and Sandbox Serialization
+
+`sdks/typescript/src/calibration.ts` owns pure definitions exported from both the package root and
+the `@oqtopus-team/qdash-sdk/calibration` subpath. The subpath carries no runtime, HTTP, or Node.js
+imports. `sdks/typescript/src/definitions.ts` preserves the earlier exports. See the
+[definition contract](/reference/clients/typescript/#define-a-calibration) for builder mappings.
+
+`calibrationDefinitionsSource()` serializes the self-contained builder factory for Code Mode
+sandboxes:
+
+- Keep the factory independent of module-level variables and transpiler helpers so it evaluates
+  cleanly in isolated sandboxes.
+- Both hosts evaluate this same serialized factory; do not introduce a separate sandbox copy.
+- Shared fixtures in `sdks/testdata/calibration_definitions.json` verify Python, TypeScript,
+  sandbox serialization, and server validation together.
+- Shared configuration fixtures in `sdks/testdata/` keep TOML/INI profile parsing and `qdash config
+  init` aligned with Python.
+
+## Generation
+
+`docs/oas/openapi.json` is the single API source. `sdks/typescript/fern/` pins the Fern CLI and
+TypeScript generator, configuring snake_case wire fields, global project headers, and zero retries.
+Run `task generate-typescript-sdk` (or `task generate` for all clients and SDKs) with Node.js
+(`npx`) and Docker available. Never edit `sdks/typescript/src/_generated/` manually.
+
+- `task check-typescript-sdk-generated` regenerates and verifies zero drift.
+- `task check-sdk-codegen-quality` verifies naming rules and isolation from `qdash-client` without
+  Docker.
+- New API operations become available on `qdash.api` automatically; reserve handwritten helpers for
+  composition and QDash-specific behavior.
+- The generator's inline-type option stays disabled to avoid unresolved nested types, and `tsc`
+  emits declarations to preserve generated namespaces.
+
+## Packaging and Release
+
+The package is ESM-only and requires Node.js 20 or later. It installs independently of the legacy
+client, using `ini` and `smol-toml` for profile parsing. Distribution tests install the packed
+tarball outside the workspace and verify Node.js, Bun, and TypeScript declarations, including the
+`/calibration` subpath. See [Pi Packages](/developer-guide/agent/packages/#distribution) for the
+release pipeline and [pi-qdash configuration](/reference/pi-qdash/#configuration) for how the Pi
+extension configures the SDK.
+
+## Entry Points and Tests
+
+- SDK runtime and definitions: `sdks/typescript/src/` (`sdks/typescript/src/_generated/` holds generated output)
+- Code generation and quality checks: `sdks/typescript/scripts/generate.mjs`, `scripts/codegen/`
+- Verification: run `task test-sdk-ts` (checks generated freshness, typechecks, and runs tests in
+  `sdks/typescript/tests/`) and `task check-sdk-codegen-quality` from the repository root.

@@ -14,8 +14,8 @@ from qdash.datamodel.task import (
     QubitTaskModel,
     SystemTaskModel,
     TaskResultModel,
-    TaskTypes,
 )
+from qdash.plugin_sdk import TaskTypes
 
 
 def find_task(
@@ -133,14 +133,13 @@ def create_task(
     """
     if task_type == TaskTypes.QUBIT:
         return QubitTaskModel(name=task_name, qid=qid, upstream_id=upstream_id)
-    elif task_type == TaskTypes.COUPLING:
+    if task_type == TaskTypes.COUPLING:
         return CouplingTaskModel(name=task_name, qid=qid, upstream_id=upstream_id)
-    elif task_type == TaskTypes.GLOBAL:
+    if task_type == TaskTypes.GLOBAL:
         return GlobalTaskModel(name=task_name, upstream_id=upstream_id)
-    elif task_type == TaskTypes.SYSTEM:
+    if task_type == TaskTypes.SYSTEM:
         return SystemTaskModel(name=task_name, upstream_id=upstream_id)
-    else:
-        raise ValueError(f"Unknown task type: {task_type}")
+    raise ValueError(f"Unknown task type: {task_type}")
 
 
 def ensure_task_exists(

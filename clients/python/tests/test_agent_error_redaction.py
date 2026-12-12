@@ -114,7 +114,6 @@ def _intervention() -> AgentInterventionResponse:
             "status": "open",
             "session_status": "waiting_for_human",
             "page_path": "/agent-sessions/session-1/interventions/intervention-1",
-            "notification": {"status": "pending"},
             "created_at": "2026-07-13T00:00:05Z",
             "updated_at": "2026-07-13T00:00:05Z",
         }

@@ -5,14 +5,24 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
+import type { BackendResponseModelSource } from './backendResponseModelSource';
 
 /**
- * Response model for backend operations.
- *
- * Inherits from BackendModel and is used to format the response
- * for backend-related API endpoints.
+ * One backend a project can run calibrations on.
  */
 export interface BackendResponseModel {
+  /** Backend name */
   name: string;
-  username: string;
+  /** Creator username for project database records, or empty for deployment-configured/plugin backends */
+  username?: string;
+  /** Human-readable backend display name from its manifest, or the backend name */
+  display_name?: string;
+  /** Backend description from plugins.yaml, when configured */
+  description?: string;
+  /** Where the backend comes from: an enabled plugin, a plugins.yaml entry, or only a project database record */
+  source?: BackendResponseModelSource;
+  /** Prefect work pool that runs this backend */
+  work_pool?: string;
+  /** Whether this backend is the deployment default backend */
+  is_default?: boolean;
 }

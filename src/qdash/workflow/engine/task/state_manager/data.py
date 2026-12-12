@@ -3,7 +3,8 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from qdash.datamodel.task import CalibDataModel, ParameterModel, TaskResultModel
+from qdash.datamodel.task import CalibDataModel, TaskResultModel
+from qdash.plugin_sdk import ParameterModel
 
 
 def expand_published_parameters(

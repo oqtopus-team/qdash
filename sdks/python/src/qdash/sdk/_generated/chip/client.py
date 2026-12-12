@@ -90,13 +90,15 @@ class ChipClient:
         """
         Create a new chip in the current project.
 
-        Besides the database records, this creates ``<chip_id>/`` in the Qubex
-        configuration tree (``system_id == chip_id``) unless ``config.create`` is
-        false or the directory already exists. Wiring and hardware files are copied
-        from ``config.source_system_id`` when given; parameter files always start
-        from QDash's templates. ``config.preset`` writes a complete virtual
-        configuration instead; the ``fake`` preset is accepted only when the
-        deployment backend is fake and the chip uses the preset's topology.
+        Besides the database records, this has the deployment backend create
+        ``<chip_id>/`` in its configuration tree (``system_id == chip_id``) unless
+        ``config.create`` is false, the backend keeps chips in the database only, or the
+        directory already exists. Hardware files are copied from
+        ``config.source_system_id`` when given; parameter files always start from the
+        backend's templates. ``config.preset`` writes a complete virtual
+        configuration instead; a preset is accepted only when the deployment backend
+        publishes it and the chip uses the preset's topology. ``config.deployment_backend``
+        selects another backend's configuration tree and presets.
 
         Parameters
         ----------
@@ -104,8 +106,8 @@ class ChipClient:
             Chip creation request containing chip_id, size and configuration options
         ctx : ProjectContext
             Project context with editor permission
-        scaffolder : ChipConfigScaffolder
-            Writer of the chip's configuration directory
+        config_setup : ChipConfigSetup
+            Creator of the chip's configuration directory
 
         Returns
         -------
@@ -117,6 +119,8 @@ class ChipClient:
         HTTPException
             If chip_id already exists, size is invalid, or the configuration
             source cannot be used
+        HTTP 500 with code ``chip_create_failed``
+            If the chip cannot be created for an unexpected reason
 
         Parameters
         ----------
@@ -128,7 +132,7 @@ class ChipClient:
         topology_id : typing.Optional[str]
 
         config : typing.Optional[ChipConfigOptions]
-            Qubex configuration directory to create; defaults to creating one
+            Configuration directory to create; defaults to creating one
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -157,16 +161,20 @@ class ChipClient:
         return _response.data
 
     def list_chip_config_sources(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> ListConfigSourcesResponse:
         """
-        List the systems in the Qubex configuration tree that have a wiring file.
+        List the systems in the backend's configuration tree a new chip can copy.
 
         QDash runs every chip with ``system_id == chip_id``, so each entry is also a
-        chip directory of the tree.
+        chip directory of the tree. The response also lists the controller backends a new
+        chip may run and the presets of the deployment backend.
 
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Deployment backend whose configuration sources and presets to inspect; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -186,7 +194,7 @@ class ChipClient:
         )
         client.chip.list_chip_config_sources()
         """
-        _response = self._raw_client.list_chip_config_sources(request_options=request_options)
+        _response = self._raw_client.list_chip_config_sources(backend=backend, request_options=request_options)
         return _response.data
 
     def get_chip(self, chip_id: str, *, request_options: typing.Optional[RequestOptions] = None) -> ChipResponse:
@@ -1112,7 +1120,7 @@ class ChipClient:
         - Coupling: zx90_gate_fidelity, bell_state_fidelity, static_zz_interaction,
                     qubit_qubit_coupling_strength
 
-        Coupling strength is stored, returned, and displayed in MHz.
+        Coupling strength is stored and returned in GHz, and scaled to MHz for display.
 
         Parameters
         ----------
@@ -1228,13 +1236,15 @@ class AsyncChipClient:
         """
         Create a new chip in the current project.
 
-        Besides the database records, this creates ``<chip_id>/`` in the Qubex
-        configuration tree (``system_id == chip_id``) unless ``config.create`` is
-        false or the directory already exists. Wiring and hardware files are copied
-        from ``config.source_system_id`` when given; parameter files always start
-        from QDash's templates. ``config.preset`` writes a complete virtual
-        configuration instead; the ``fake`` preset is accepted only when the
-        deployment backend is fake and the chip uses the preset's topology.
+        Besides the database records, this has the deployment backend create
+        ``<chip_id>/`` in its configuration tree (``system_id == chip_id``) unless
+        ``config.create`` is false, the backend keeps chips in the database only, or the
+        directory already exists. Hardware files are copied from
+        ``config.source_system_id`` when given; parameter files always start from the
+        backend's templates. ``config.preset`` writes a complete virtual
+        configuration instead; a preset is accepted only when the deployment backend
+        publishes it and the chip uses the preset's topology. ``config.deployment_backend``
+        selects another backend's configuration tree and presets.
 
         Parameters
         ----------
@@ -1242,8 +1252,8 @@ class AsyncChipClient:
             Chip creation request containing chip_id, size and configuration options
         ctx : ProjectContext
             Project context with editor permission
-        scaffolder : ChipConfigScaffolder
-            Writer of the chip's configuration directory
+        config_setup : ChipConfigSetup
+            Creator of the chip's configuration directory
 
         Returns
         -------
@@ -1255,6 +1265,8 @@ class AsyncChipClient:
         HTTPException
             If chip_id already exists, size is invalid, or the configuration
             source cannot be used
+        HTTP 500 with code ``chip_create_failed``
+            If the chip cannot be created for an unexpected reason
 
         Parameters
         ----------
@@ -1266,7 +1278,7 @@ class AsyncChipClient:
         topology_id : typing.Optional[str]
 
         config : typing.Optional[ChipConfigOptions]
-            Qubex configuration directory to create; defaults to creating one
+            Configuration directory to create; defaults to creating one
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1303,16 +1315,20 @@ class AsyncChipClient:
         return _response.data
 
     async def list_chip_config_sources(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> ListConfigSourcesResponse:
         """
-        List the systems in the Qubex configuration tree that have a wiring file.
+        List the systems in the backend's configuration tree a new chip can copy.
 
         QDash runs every chip with ``system_id == chip_id``, so each entry is also a
-        chip directory of the tree.
+        chip directory of the tree. The response also lists the controller backends a new
+        chip may run and the presets of the deployment backend.
 
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Deployment backend whose configuration sources and presets to inspect; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -1340,7 +1356,7 @@ class AsyncChipClient:
 
         asyncio.run(main())
         """
-        _response = await self._raw_client.list_chip_config_sources(request_options=request_options)
+        _response = await self._raw_client.list_chip_config_sources(backend=backend, request_options=request_options)
         return _response.data
 
     async def get_chip(self, chip_id: str, *, request_options: typing.Optional[RequestOptions] = None) -> ChipResponse:
@@ -2402,7 +2418,7 @@ class AsyncChipClient:
         - Coupling: zx90_gate_fidelity, bell_state_fidelity, static_zz_interaction,
                     qubit_qubit_coupling_strength
 
-        Coupling strength is stored, returned, and displayed in MHz.
+        Coupling strength is stored and returned in GHz, and scaled to MHz for display.
 
         Parameters
         ----------

@@ -32,8 +32,11 @@ params_updater:
     control_frequency_fh: control_frequency_fh.yaml
     qubit_anharmonicity: qubit_anharmonicity.yaml
     x90_gate_fidelity: x90_gate_fidelity.yaml
+    x90_gate_fidelity_v2: x90_gate_fidelity_v2.yaml
     x180_gate_fidelity: x180_gate_fidelity.yaml
+    x180_gate_fidelity_v2: x180_gate_fidelity_v2.yaml
     zx90_gate_fidelity: zx90_gate_fidelity.yaml
+    zx90_gate_fidelity_v2: zx90_gate_fidelity_v2.yaml
     average_gate_fidelity: average_gate_fidelity.yaml
     average_readout_fidelity: average_readout_fidelity.yaml
     purcell_filter_frequency: purcell_filter_frequency.yaml
@@ -77,7 +80,10 @@ github:
     - t2_star.yaml
     - t2_echo.yaml
     - x90_gate_fidelity.yaml
+    - x90_gate_fidelity_v2.yaml
+    - x180_gate_fidelity_v2.yaml
     - zx90_gate_fidelity.yaml
+    - zx90_gate_fidelity_v2.yaml
     - bell_state_fidelity.yaml
     - readout_fidelity.yaml
     - purcell_filter_frequency.yaml

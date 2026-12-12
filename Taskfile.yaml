@@ -19,7 +19,7 @@ tasks:
   restart-api:
     dir: "{{.USER_WORKING_DIR}}"
     cmds:
-      - echo "tRestarting API service..."
+      - echo "Restarting API service..."
       - docker compose restart api
     desc: Restart the API service
 
@@ -27,6 +27,7 @@ tasks:
     dotenv: [.env]
     cmds:
       - uv run --all-packages scripts/generate_task_catalog.py
+      - task: generate-triage-report-contract
       - |
         OPENAPI_TMP="$(mktemp)"
         ENV=test uv run python -c 'import json, os; from dotenv import load_dotenv; load_dotenv(".env"); os.environ["ENV"] = "test"; from qdash.api.main import app; print(json.dumps(app.openapi(), ensure_ascii=False, indent=2))' > "$OPENAPI_TMP"
@@ -34,14 +35,25 @@ tasks:
       - task: generate-python-schema
       - task: generate-python-sdk
       - task: generate-typescript-sdk
-      - cd clients/typescript && bun run generate:ui
+      - task: generate-ui-client
       - cd clients/typescript && bun run generate
       - cd ui && bun run fmt
       - cd ui && bun run lint:fix
     desc: Generate the OpenAPI document, the Python client and SDK, the TypeScript SDK, and the TypeScript clients
 
+  generate-ui-client:
+    desc: Generate the UI's React Query client and schemas from the OpenAPI document
+    dir: ui
+    cmds:
+      - bun run generate:api
+
+  generate-triage-report-contract:
+    desc: Generate pi-qdash's triage report contract from the Python triage report datamodel
+    cmds:
+      - uv run python scripts/generate_triage_report_contract.py
+
   generate-task-catalog:
-    desc: Generate task metadata catalog from workflow classes
+    desc: Generate the API's built-in task catalog manifest from the built-in task sources
     cmds:
       - uv run --all-packages scripts/generate_task_catalog.py
 
@@ -64,7 +76,7 @@ tasks:
       - docs/oas/openapi.json
       - sdks/python/fern/**/*
       - scripts/generate_python_sdk.py
-      - scripts/generate_python_client_models.py
+      - scripts/codegen/**/*
       - uv.lock
       - sdks/python/src/qdash/sdk/_generated/**/*
       - exclude: sdks/python/src/qdash/sdk/_generated/**/__pycache__/**
@@ -162,9 +174,15 @@ tasks:
   dev-services:
     desc: Start Caddy and the services behind the development API and UI
     cmds:
+      # Pending database migrations run first, in a one-off container of the api
+      # image, as the API container does at startup. Not on the host: they rewrite
+      # stored artifact paths under CALIB_DATA_PATH, which must stay the container
+      # path (/app/calib_data) the worker reads. The api service itself never starts.
+      - docker compose -f compose.yaml -f compose.dev-local.yaml up -d --wait mongo
+      - docker compose -f compose.yaml -f compose.dev-local.yaml run --rm --no-deps api python -m qdash.dbmodel.migration run --execute
       # compose.dev-local.yaml points Caddy on UI_PORT at the API and UI of
       # dev-api-local and dev-ui-local and publishes the loopback ports they use.
-      - docker compose -f compose.yaml -f compose.dev-local.yaml up -d mongo postgres prefect-server deployment-service user-flow-worker agent-runtime caddy
+      - docker compose -f compose.yaml -f compose.dev-local.yaml up -d mongo postgres prefect-server user-flow-worker agent-runtime caddy
 
   dev-local-down:
     desc: Stop host API/UI processes and Docker Compose services started for development
@@ -226,14 +244,15 @@ tasks:
     desc: Install dependencies and tools needed by local development
     cmds:
       - .devcontainer/install-lychee.sh
-      - uv sync --locked --all-groups --all-packages
+      - uv sync --locked --all-groups --all-packages --all-extras
       - mkdir -p "${CONFIG_PATH:-./config/qubex-config}"
-      - bun install --cwd ui --frozen-lockfile
+      # The UI, runtime, pi packages, TypeScript client, and SDK share the root bun.lock.
+      - bun install --frozen-lockfile
 
   upgrade-uv-lock:
     desc: Upgrade qubex and related qx packages in uv.lock
     cmds:
-      - uv sync --all-groups --all-packages --no-cache --upgrade
+      - uv sync --all-groups --all-packages --all-extras --no-cache --upgrade
 
   dev-api-local:
     desc: Start the API with hot reload behind the development Caddy
@@ -243,19 +262,20 @@ tasks:
       # Caddy reaches this listener at QDASH_DEV_HOST (see compose.dev-local.yaml):
       # host loopback through Docker Desktop or OrbStack on macOS, the Docker host
       # gateway on Linux, and custom_net in the DevContainer. QDASH_DEV_BIND overrides.
+      # This API is not in the api container, so it cannot reach the socket of the
+      # metric-runner container: run metric scripts as local subprocesses (development only).
+      # Keep apostrophes out of the single-quoted script below; one ends the quoted string.
       - |
         /bin/sh -c '
         mkdir -p .tmp
         echo "$$" > .tmp/dev-api-local.pid
-        # This API is not in the api container, so it cannot reach the metric-runner
-        # container's socket: run metric scripts as local subprocesses (development only).
         export METRIC_RUNNER_MODE="${METRIC_RUNNER_MODE:-local}"
         if [ "${QDASH_DEV_HOST:-}" = devcontainer ]; then
           bind="${QDASH_DEV_BIND:-0.0.0.0}"
-          export MONGO_HOST=mongo PREFECT_API_URL=http://prefect-server:4200/api DEPLOYMENT_SERVICE_URL=http://deployment-service:8001 PI_AGENT_RUNTIME_URL="http://agent-runtime:${AGENT_RUNTIME_PORT:-8002}"
+          export MONGO_HOST=mongo PREFECT_API_URL=http://prefect-server:4200/api PI_AGENT_RUNTIME_URL="http://agent-runtime:${AGENT_RUNTIME_PORT:-8002}"
         else
           if [ "$(uname -s)" = Darwin ]; then bind="${QDASH_DEV_BIND:-127.0.0.1}"; else bind="${QDASH_DEV_BIND:-0.0.0.0}"; fi
-          export MONGO_HOST="${MONGO_HOST:-localhost}" PREFECT_API_URL="http://127.0.0.1:${PREFECT_PORT:-4200}/api" DEPLOYMENT_SERVICE_URL="http://127.0.0.1:${DEPLOYMENT_SERVICE_PORT:-4006}" PI_AGENT_RUNTIME_URL="http://127.0.0.1:${AGENT_RUNTIME_PORT:-8002}"
+          export MONGO_HOST="${MONGO_HOST:-localhost}" PREFECT_API_URL="http://127.0.0.1:${PREFECT_PORT:-4200}/api" PI_AGENT_RUNTIME_URL="http://127.0.0.1:${AGENT_RUNTIME_PORT:-8002}"
         fi
         if [ -z "${AGENT_RUNTIME_TOKEN:-}" ]; then
           AGENT_RUNTIME_TOKEN="$(docker compose -f compose.yaml -f compose.dev-local.yaml exec -T agent-runtime cat /run/agent-runtime-auth/token 2>/dev/null)" \
@@ -266,19 +286,19 @@ tasks:
         '
 
   dev-ui-local:
-    desc: Start the Next.js dev server behind the development Caddy
+    desc: Start the Vite dev server behind the development Caddy
     dir: ui
     dotenv: [../.env]
     silent: true
     cmds:
-      # Browsers use Caddy on UI_PORT; Next.js listens on UI_DEV_PORT. The bind
+      # Browsers use Caddy on UI_PORT; Vite listens on UI_DEV_PORT. The bind
       # follows dev-api-local.
       - |
         /bin/sh -c '
         mkdir -p ../.tmp
         echo "$$" > ../.tmp/dev-ui-local.pid
         if [ "${QDASH_DEV_HOST:-}" = devcontainer ] || [ "$(uname -s)" != Darwin ]; then bind="${QDASH_DEV_BIND:-0.0.0.0}"; else bind="${QDASH_DEV_BIND:-127.0.0.1}"; fi
-        PORT="${UI_DEV_PORT:-5713}" exec bun run dev --hostname "$bind"
+        exec bun run dev --host "$bind" --port "${UI_DEV_PORT:-5713}"
         '
 
   dev-local:
@@ -297,7 +317,7 @@ tasks:
       PYTEST_XDIST:
         sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ plugins/qdash-slack/tests/ {{.PYTEST_XDIST}} -v
 
   test-fast:
     desc: Run tests, stop on first failure
@@ -305,7 +325,12 @@ tasks:
       PYTEST_XDIST:
         sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v -x --tb=short
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ plugins/qdash-slack/tests/ {{.PYTEST_XDIST}} -v -x --tb=short
+
+  test-compatibility:
+    desc: Run the frozen historical plugin compatibility suite
+    cmds:
+      - uv run pytest tests/compatibility/ -v
 
   test-api:
     desc: Run API router tests
@@ -322,6 +347,11 @@ tasks:
     cmds:
       - uv run --package qdash-sdk pytest sdks/python/tests/ -v
 
+  test-plugin-sdk:
+    desc: Run Python plugin SDK tests
+    cmds:
+      - uv run --package qdash-plugin-sdk pytest sdks/plugin-python/tests/ -v
+
   build-client-ts:
     desc: Build the local TypeScript client and SDK for pi packages and the runtime
     # Dependents running in parallel share one build instead of rewriting dist/ concurrently.
@@ -336,10 +366,9 @@ tasks:
     method: checksum
     sources:
       - clients/typescript/src/**/*
-      # The bundled declarations inline the UI's generated schemas.
-      - ui/src/schemas/**/*
       - clients/typescript/package.json
       - clients/typescript/tsconfig*.json
+      - clients/typescript/vite.config.ts
       # build:client is defined in the root package.json.
       - package.json
       - bun.lock
@@ -358,6 +387,7 @@ tasks:
       - sdks/typescript/src/**/*
       - sdks/typescript/package.json
       - sdks/typescript/tsconfig*.json
+      - sdks/typescript/vite.config.ts
       - package.json
       - bun.lock
     status:
@@ -373,7 +403,7 @@ tasks:
       - bun agent-runtime/src/local-cli.ts {{range .CLI_ARGS_LIST}}{{shellQuote .}} {{end}}
 
   validate-agent-fake-loop:
-    desc: Opt-in real-model agent loop validation against a local fake-backend QDash (args after --)
+    desc: Opt-in real-model agent loop validation against a local Qubex emulator QDash (args after --)
     deps: [build-client-ts]
     cmds:
       - bun agent-runtime/validation/fake-loop/run.ts {{range .CLI_ARGS_LIST}}{{shellQuote .}} {{end}}
@@ -399,7 +429,7 @@ tasks:
   test-workflow:
     desc: Run workflow engine tests
     cmds:
-      - uv run pytest tests/qdash/workflow/ -v
+      - uv run pytest tests/qdash/workflow/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ -v
 
   test-repository:
     desc: Run repository tests
@@ -415,12 +445,12 @@ tasks:
   test-coverage:
     desc: Run tests with coverage report
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov-report=term --cov-report=html
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ plugins/qdash-slack/tests/ --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov=sdks/plugin-python/src/qdash/plugin_sdk --cov=plugins/qdash-qubex/src/qdash_qubex --cov=plugins/qdash-qubex-emulator/src/qdash_qubex_emulator --cov=plugins/qdash-slack/src/qdash_slack --cov-report=term --cov-report=html
 
   test-parallel:
     desc: Run tests in parallel on every core
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v -n auto --dist loadgroup
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ plugins/qdash-slack/tests/ -v -n auto --dist loadgroup
 
   test-watch:
     desc: Run tests in watch mode (requires pytest-watch)
@@ -447,10 +477,19 @@ tasks:
   build-docs:
     dir: docs
     # check-docs-links and check-docs-mermaid run in one invocation share one build
-    # instead of writing .vitepress/dist concurrently.
+    # instead of writing dist concurrently.
     run: once
     cmds:
       - bun run docs:build
+
+  check-docs:
+    desc: Build docs, then run the Nimbus checks, the authoring lint, and the Astro type check
+    deps: [build-docs]
+    dir: docs
+    cmds:
+      - bun run docs:check
+      - bun run docs:lint
+      - bun run docs:typecheck
 
   check-docs-mermaid:
     desc: Build docs and render every Mermaid diagram in headless Chromium
@@ -468,17 +507,19 @@ tasks:
         LYCHEE_ROOT_DIR="$(mktemp -d)"
         trap 'rm -rf "${LYCHEE_ROOT_DIR}"' EXIT
         mkdir "${LYCHEE_ROOT_DIR}/source" "${LYCHEE_ROOT_DIR}/site"
-        ln -s "$(pwd)/docs/index.md" "${LYCHEE_ROOT_DIR}/source/index.md"
-        for asset in docs/public/*; do
-          ln -s "$(pwd)/${asset}" "${LYCHEE_ROOT_DIR}/source/$(basename "${asset}")"
+        # Pages link to site paths without the base (/user-guide/...) and embed assets with it
+        # (/qdash/images/...); resolve both against the built site.
+        for entry in docs/dist/*; do
+          ln -s "$(pwd)/${entry}" "${LYCHEE_ROOT_DIR}/source/$(basename "${entry}")"
         done
-        for section in developer-guide user-guide reference; do
-          ln -s "$(pwd)/docs/${section}" "${LYCHEE_ROOT_DIR}/source/${section}"
-        done
+        ln -s "$(pwd)/docs/dist" "${LYCHEE_ROOT_DIR}/source/qdash"
+        # Matches isDocsMarkdown in .github/scripts/docs-link-inputs.mjs.
         git ls-files --cached --others --exclude-standard docs |
           while IFS= read -r file; do
             case "${file}" in
-              *.md)
+              docs/src/content/docs/*.md | docs/src/content/docs/*.mdx | \
+                docs/src/content/docs-*/*.md | docs/src/content/docs-*/*.mdx | docs/demos/*.md | \
+                docs/CONTRIBUTING.md | docs/CODE_OF_CONDUCT.md | docs/SECURITY.md)
                 if [ -f "${file}" ]; then
                   printf '%s\n' "${file}"
                 fi
@@ -487,19 +528,20 @@ tasks:
           done > "${LYCHEE_ROOT_DIR}/inputs"
         lychee --config lychee.toml --root-dir "${LYCHEE_ROOT_DIR}/source" \
           --files-from "${LYCHEE_ROOT_DIR}/inputs"
-        ln -s "$(pwd)/docs/.vitepress/dist" "${LYCHEE_ROOT_DIR}/site/qdash"
+        ln -s "$(pwd)/docs/dist" "${LYCHEE_ROOT_DIR}/site/qdash"
         lychee --config lychee.toml --offline --scheme file --include-fragments=full \
-          --root-dir "${LYCHEE_ROOT_DIR}/site" -- 'docs/.vitepress/dist/**/*.html'
+          --root-dir "${LYCHEE_ROOT_DIR}/site" -- 'docs/dist/**/*.html'
 
   # =============================================================================
   # Linting & Formatting (local development - auto-fix)
   # =============================================================================
 
   lint:
-    desc: Run all linting and formatting (Python + UI)
+    desc: Run all linting and formatting (Python + UI + TypeScript packages)
     cmds:
       - task: lint-python
       - task: lint-ui
+      - task: lint-ts
 
   lint-python:
     desc: Run Python linting and formatting (auto-fix)
@@ -513,6 +555,12 @@ tasks:
     cmds:
       - bun run fmt
       - bun run lint:fix
+
+  lint-ts:
+    desc: Run linting and formatting of the TypeScript packages outside ui/ (auto-fix)
+    cmds:
+      - bun run fmt:ts
+      - bun run lint:ts:fix
 
   # =============================================================================
   # Secret Scanning
@@ -554,6 +602,21 @@ tasks:
       LEAKS_BASE: '{{.LEAKS_BASE | default "origin/develop"}}'
     cmds:
       - bash scripts/scan_local_leaks.sh
+
+  # =============================================================================
+  # Code Quality (CodeQL)
+  # =============================================================================
+
+  code-quality-local:
+    desc: Run GitHub Code Quality CodeQL suites locally (nix develop .#codeql -c task code-quality-local)
+    # LANGS rather than LANG, which would clobber the locale. Example: LANGS=python
+    # EXTENDED=true switches to the *-code-quality-extended suites.
+    cmds:
+      - >-
+        python3 "{{.ROOT_DIR}}/scripts/code_quality_local.py"
+        --languages "{{.LANGS | default "python,javascript"}}"
+        {{if eq .EXTENDED "true"}}--extended{{end}}
+        {{.CLI_ARGS}}
 
   # =============================================================================
   # Local Check (run before push)
@@ -635,6 +698,8 @@ tasks:
       # ci-lint without the Fern SDK check, which check-sdks-generated runs.
       - uv run --all-packages scripts/generate_task_catalog.py --check
       - uv run python scripts/generate_python_client_models.py --check
+      - task: check-sdk-codegen-quality
+      - task: check-plugin-sdk-api
       - uv run ruff check .
       - uv run ruff format --check .
 
@@ -655,7 +720,7 @@ tasks:
       # grouped log to the failures instead of a line per test. No test uses the coverage or
       # typeguard plugins; not loading them saves each xdist worker about 0.6 s.
       - >-
-        uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}}
+        uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ plugins/qdash-slack/tests/ {{.PYTEST_XDIST}}
         -q --tb=short -p no:cov -p no:typeguard
 
   check-lane-typescript:
@@ -667,7 +732,7 @@ tasks:
 
   check-lane-typescript-after-build:
     internal: true
-    deps: [test-client-ts, check-sdk-ts-package, ci-pi-packages, ci-agent-runtime]
+    deps: [ci-ts-lint, test-client-ts, check-sdk-ts-package, ci-pi-packages, ci-agent-runtime]
 
   # =============================================================================
   # CI Checks (check-only, no auto-fix)
@@ -685,14 +750,38 @@ tasks:
     cmds:
       - uv run --all-packages scripts/generate_task_catalog.py --check
       - uv run python scripts/generate_python_client_models.py --check
+      - task: check-sdk-codegen-quality
       - task: check-python-sdk-generated
+      - task: check-plugin-sdk-api
       - uv run ruff check .
       - uv run ruff format --check .
+
+  check-sdk-codegen-quality:
+    desc: Fail on numbered collision names, RootModel authoring types, private exports, or legacy client imports in the generated SDKs (no Docker)
+    cmds:
+      - uv run python scripts/codegen/validate_sdk.py --check
+
+  check-plugin-sdk-api:
+    desc: Fail if the stable qdash.plugin_sdk API breaks its committed baseline
+    cmds:
+      - uv run python scripts/check_plugin_sdk_api.py --check
+
+  update-plugin-sdk-api-baseline:
+    desc: Rewrite sdks/plugin-python/api_baseline.json from the installed plugin SDK (review the diff)
+    cmds:
+      - uv run python scripts/check_plugin_sdk_api.py --update-baseline
 
   ci-typecheck:
     desc: Run ty type checking
     cmds:
-      - uv run ty check src/qdash/common src/qdash/datamodel src/qdash/dbmodel src/qdash/repository src/qdash/api src/qdash/workflow clients/python/src/qdash/client sdks/python/src/qdash/sdk sdks/python/src/qdash/calibration clients/python/tests sdks/python/tests tests
+      - uv run ty check src/qdash/common src/qdash/datamodel src/qdash/dbmodel src/qdash/repository src/qdash/api src/qdash/workflow clients/python/src/qdash/client sdks/python/src/qdash/sdk sdks/python/src/qdash/calibration sdks/plugin-python/src/qdash/plugin_sdk clients/python/tests sdks/python/tests sdks/plugin-python/tests tests
+      # The qdash-qubex plugin has its own ty settings (task override rules, test imports).
+      - cd plugins/qdash-qubex && uv run --project ../.. ty check src tests
+      - cd plugins/qdash-qubex-emulator && uv run --project ../.. ty check src tests
+      # qdash-slack is type checked against the plugin SDK alone.
+      - cd plugins/qdash-slack && uv run --project ../.. ty check src tests
+      # The starter plugin example, outside the workspace, with its own ty settings.
+      - cd examples/minimal-backend-plugin && uv run --project ../.. ty check src tests
 
   ci-test:
     desc: Run all tests with coverage
@@ -700,7 +789,7 @@ tasks:
       PYTEST_XDIST:
         sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v --tb=short --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov-report=xml --cov-report=term
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ plugins/qdash-slack/tests/ {{.PYTEST_XDIST}} -v --tb=short --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov=sdks/plugin-python/src/qdash/plugin_sdk --cov=plugins/qdash-qubex/src/qdash_qubex --cov=plugins/qdash-qubex-emulator/src/qdash_qubex_emulator --cov=plugins/qdash-slack/src/qdash_slack --cov-report=xml --cov-report=term
 
   knip:
     desc: Check for unused exports, dependencies, and files in UI
@@ -732,9 +821,9 @@ tasks:
     internal: true
     dir: ui
     cmds:
-      # next typegen writes .next/types for the typecheck; Vitest reads neither .next/ nor its
-      # output.
-      - bunx next typegen
+      # routes:generate writes src/routeTree.gen.ts, which the typecheck reads; Vitest does
+      # not import it.
+      - bun run routes:generate
       # tsgo, the native TypeScript compiler preview, checks the same project several times
       # faster than tsc.
       - bun run typecheck
@@ -742,9 +831,16 @@ tasks:
       - bun run fmt:check
       - bun run knip
       # Bun <1.4 cannot read the current lockfile format, even when other UI commands succeed.
+      # The audit covers every package in the root bun.lock, not only the UI's.
       # The wrapper adds time-limited advisory exceptions and fails once any of them expires.
       - node --test ../.github/scripts/audit-exceptions.test.mjs
       - node ../.github/scripts/audit-exceptions.mjs -- bunx bun@1.4.0 audit
+
+  ci-ts-lint:
+    desc: Check linting and formatting of the TypeScript packages outside ui/ (no auto-fix)
+    cmds:
+      - bun run fmt:ts:check
+      - bun run lint:ts
 
   ci-pi-packages:
     desc: Typecheck and test the independently published pi packages
@@ -774,75 +870,97 @@ tasks:
     cmds:
       - bun run build
 
-  tbls-docs:
-    cmds:
-      - tbls doc -c .tbls.yml -f
-    desc: Generate DB Schema Docs
-
-  check-lock-api:
-    cmds:
-      - uv lock --check
-    desc: Check server dependency lock
-
-  check-lock-workflow:
-    cmds:
-      - uv lock --check
-    desc: Check workflow dependency lock
-
-  check-lock-dev:
-    cmds:
-      - uv lock --check
-    desc: Check dev dependency lock
-
   check-locks:
+    # One uv.lock covers the API, workflow, and dev dependencies of the workspace.
     cmds:
-      - task check-lock-api
-      - task check-lock-workflow
-      - task check-lock-dev
+      - uv lock --check
     desc: Check dependency locks
 
   build-api:
     cmds:
-      - task check-lock-api
+      - task: check-locks
       - docker compose build --no-cache api
 
   build-workflow:
     cmds:
-      - task check-lock-workflow
-      - docker compose build --no-cache user-flow-worker deployment-service
+      - task: check-locks
+      - docker compose build --no-cache user-flow-worker
+
+  check-deploy-config:
+    internal: true
+    cmds:
+      - task: check-plugins-config
+      - task: check-default-backend
+
+  # Releases stopped reading these settings; starting with them would fail later inside the
+  # containers, so the deploy tasks refuse them first.
+  check-plugins-config:
+    internal: true
+    silent: true
+    cmds:
+      - |
+        if [ -f config/app/backend.yaml ] && [ ! -f config/app/plugins.yaml ]; then
+          echo "config/app/backend.yaml is no longer loaded; rename it to config/app/plugins.yaml" >&2
+          exit 1
+        fi
+
+  check-default-backend:
+    internal: true
+    silent: true
+    cmds:
+      # Resolves DEFAULT_BACKEND as Compose does: the shell first, then .env with its quoting
+      # and ${VAR} interpolation.
+      - python3 "{{.ROOT_DIR}}/scripts/check_deploy_config.py"
 
   deploy-local:
     cmds:
+      - task: check-deploy-config
       - task: knowledge-pull
-      - docker compose up -d --build
+      # --remove-orphans stops the containers of services a release renamed or removed.
+      - docker compose up -d --build --remove-orphans
     desc: Deploy the application with Docker Compose in dev mode
 
-  deploy-local-fake:
+  deploy-image:
+    cmds:
+      - task: check-deploy-config
+      # The repository root is the project directory, so this stack reads the same .env and
+      # host data directories as deploy-local; with ENV set in .env both share one project.
+      - docker compose --project-directory . -f deploy/compose.yaml up -d
+    desc: Deploy the prebuilt images of deploy/compose.yaml with this checkout's .env and data
+
+  deploy-local-emulator:
     env:
-      DEFAULT_BACKEND: fake
+      DEFAULT_BACKEND: qubex_emulator
+      # The Compose project name stays dev-fake so existing local volumes and networks are kept.
       ENV: dev-fake
     cmds:
+      # DEFAULT_BACKEND is set above, so only the plugins file needs checking.
+      - task: check-plugins-config
       - task: knowledge-pull
-      - docker compose up -d --build
-    desc: Deploy the application locally with the fake QUBEX-compatible backend
+      - docker compose up -d --build --remove-orphans
+    desc: Deploy the application locally with the Qubex emulator backend
 
-  deploy-local-fake-down:
+  deploy-local-emulator-down:
+    env:
+      # The same Compose project as deploy-local-emulator, so this stops that stack.
+      ENV: dev-fake
     cmds:
       - docker compose down
-    desc: Stop the local fake Docker Compose stack
+    desc: Stop the local Qubex emulator Docker Compose stack
 
   dev-ui:
     cmds:
       - task: dev-ui-local
-    desc: Start the Next.js dev server behind the development Caddy (alias of dev-ui-local)
+    desc: Start the Vite dev server behind the development Caddy (alias of dev-ui-local)
 
   deploy:
     dotenv: [.env]
     cmds:
+      - task: check-deploy-config
       - task: knowledge-pull
+      # The API applies migrations before it reports healthy and the worker waits for it,
+      # so no restart follows; one would run the migrations again.
       - |
         COMPOSE_PROFILES="${COMPOSE_PROFILES:+${COMPOSE_PROFILES},}tunnel" \
-          docker compose up -d --build
-      - sleep 3
-      - docker compose restart api
+          docker compose up -d --build --remove-orphans
     desc: Deploy the application with Docker Compose

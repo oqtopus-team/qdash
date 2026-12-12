@@ -20,19 +20,28 @@ import {
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Type } from "typebox";
 
-import { BranchError, branchFrom, branchReceipt, openBranch, parseDurableId, unfinishedWork } from "../src/branch.ts";
-import { CHAT_QUEUE_SETTINGS } from "../src/chat-control.ts";
+import {
+  BranchError,
+  branchFrom,
+  branchReceipt,
+  openBranch,
+  parseDurableId,
+  unfinishedWork,
+} from "../src/chat/branch.ts";
+import { CHAT_QUEUE_SETTINGS } from "../src/chat/chat-control.ts";
 import {
   buildCodemodeExtensions,
   CODEMODE_TOOL_NAME,
   createCodemodeSandbox,
   runningScriptCount,
   TOOL_SEARCH_TOOL_NAME,
-} from "../src/codemode.ts";
-import { buildQDashExtension } from "../src/durable-tools.ts";
+} from "../src/tools/codemode.ts";
+import { buildQDashExtension } from "../src/durable/durable-tools.ts";
 
 const context = BACKGROUND_CONTEXT;
-const connection = { toolArgs: { profile: "runtime", configPath: "/private/config.ini", useEnv: false } };
+const connection = {
+  toolArgs: { profile: "runtime", configPath: "/private/config.ini", useEnv: false },
+};
 const modelRuntime = { getModel: () => undefined };
 
 /** A pi-qdash-style tool that answers `data` and records its calls. */
@@ -74,7 +83,9 @@ const waitTool = defineTool({
   execute: async (_args, _api, toolContext) => {
     await new Promise((resolve, reject) => {
       release = resolve;
-      toolContext.abortSignal?.addEventListener("abort", () => reject(new Error("cancelled")), { once: true });
+      toolContext.abortSignal?.addEventListener("abort", () => reject(new Error("cancelled")), {
+        once: true,
+      });
     });
     return { output: [{ type: "text", text: "finished" }] };
   },
@@ -99,7 +110,13 @@ async function openStore(path, { faux, responses, conversationId, resume = true 
   const cryostats = piTool("qdash_list_cryostats", [{ name: "fridge-1" }]);
   const cooldowns = piTool("qdash_list_cooldowns", [{ id: "cd1" }]);
   const qdash = buildQDashExtension(
-    [{ tools: new Map([cryostats, cooldowns].map((tool) => [tool.registered.definition.name, tool.registered])) }],
+    [
+      {
+        tools: new Map(
+          [cryostats, cooldowns].map((tool) => [tool.registered.definition.name, tool.registered]),
+        ),
+      },
+    ],
     modelRuntime,
     "/tmp/work",
     connection,
@@ -146,13 +163,19 @@ async function entryIds(conversation) {
 
 function lastUserText(transcript) {
   const message = transcript.messages.filter((m) => m.role === "user").at(-1);
-  return typeof message.content === "string" ? message.content : message.content.map((b) => b.text ?? "").join("");
+  return typeof message.content === "string"
+    ? message.content
+    : message.content.map((b) => b.text ?? "").join("");
 }
 
 const script = (code, id) =>
-  fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id })], { stopReason: "toolUse" });
+  fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id })], {
+    stopReason: "toolUse",
+  });
 const search = (query, id) =>
-  fauxAssistantMessage([fauxToolCall(TOOL_SEARCH_TOOL_NAME, { query }, { id })], { stopReason: "toolUse" });
+  fauxAssistantMessage([fauxToolCall(TOOL_SEARCH_TOOL_NAME, { query }, { id })], {
+    stopReason: "toolUse",
+  });
 
 async function refusal(promise) {
   try {
@@ -165,7 +188,8 @@ async function refusal(promise) {
 }
 
 async function scriptsDone() {
-  for (let i = 0; i < 100 && runningScriptCount() > 0; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  for (let i = 0; i < 100 && runningScriptCount() > 0; i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
 test("a branch starts from the answer's context, tools, and Code Mode store; the source is unchanged", async () => {
@@ -173,7 +197,11 @@ test("a branch starts from the answer's context, tools, and Code Mode store; the
   const path = join(dir, "session.sqlite");
   const seen = [];
   const record = (step) => (transcript) => {
-    seen.push({ tools: offeredTools(transcript), user: lastUserText(transcript), count: transcript.messages.length });
+    seen.push({
+      tools: offeredTools(transcript),
+      user: lastUserText(transcript),
+      count: transcript.messages.length,
+    });
     return typeof step === "function" ? step(transcript) : step;
   };
   const chat = await openStore(path, {
@@ -232,7 +260,9 @@ test("a branch starts from the answer's context, tools, and Code Mode store; the
       record(script("text(String(await load('k')));", "s3")),
       record((transcript) => {
         const result = transcript.messages.filter((m) => m.role === "toolResult").at(-1);
-        return fauxAssistantMessage(fauxText(`k=${result.content.map((b) => b.text ?? "").join("")}`));
+        return fauxAssistantMessage(
+          fauxText(`k=${result.content.map((b) => b.text ?? "").join("")}`),
+        );
       }),
     ],
   });
@@ -243,11 +273,16 @@ test("a branch starts from the answer's context, tools, and Code Mode store; the
     assert.equal(seen[0].user, "On the branch");
     assert.equal(seen[0].tools.has("qdash_list_cryostats"), true, "loaded before A1");
     assert.equal(seen[0].tools.has("qdash_list_cooldowns"), false, "loaded after A1");
-    const answer = await branchChat.conversation.commit((tx) => tx.entry(AssistantEntry, settled.answer), context);
+    const answer = await branchChat.conversation.commit(
+      (tx) => tx.entry(AssistantEntry, settled.answer),
+      context,
+    );
     assert.match(answer.model[0].content[0].text, /Output:\n1$/);
     // The model saw Q1/A1 and the new message, not Q2/A2.
     const view = await branchChat.conversation.context(context);
-    const users = view.entries.filter((entry) => UserEntry.is(entry)).map((entry) => entry.model[0].content);
+    const users = view.entries
+      .filter((entry) => UserEntry.is(entry))
+      .map((entry) => entry.model[0].content);
     assert.deepEqual(users, ["Q1", "On the branch"]);
   } finally {
     await branchChat.close();
@@ -265,8 +300,16 @@ test("a branch starts from the answer's context, tools, and Code Mode store; the
     assert.deepEqual((await entryIds(source.conversation)).slice(0, sourceIds.length), sourceIds);
     assert.equal((await ask(source.conversation, "Back on the source")).status, "done");
     assert.equal(seen[2].tools.has("qdash_list_cooldowns"), true);
-    const results = (await source.conversation.context(context)).entries.filter((entry) => ToolResultEntry.is(entry));
-    assert.match(results.at(-1).model[0].content.map((b) => b.text ?? "").join(""), /Output:\n2$/);
+    const results = (await source.conversation.context(context)).entries.filter((entry) =>
+      ToolResultEntry.is(entry),
+    );
+    assert.match(
+      results
+        .at(-1)
+        .model[0].content.map((b) => b.text ?? "")
+        .join(""),
+      /Output:\n2$/,
+    );
   } finally {
     await source.close();
     await scriptsDone();
@@ -286,7 +329,10 @@ test("a branch request is idempotent by target and refuses another answer for th
     const first = await branchFrom(chat.harness, chat.conversation, a1, "b1", context);
     const again = await branchFrom(chat.harness, chat.conversation, a1, "b1", context);
     assert.deepEqual(again, { conversationId: first.conversationId, created: false });
-    assert.equal(await refusal(branchFrom(chat.harness, chat.conversation, a2, "b1", context)), "conflict");
+    assert.equal(
+      await refusal(branchFrom(chat.harness, chat.conversation, a2, "b1", context)),
+      "conflict",
+    );
     // The same target from a branch of the source is another request too.
     const branch = await chat.harness.conversation(first.conversationId, context);
     assert.equal(await refusal(branchFrom(chat.harness, branch, a1, "b1", context)), "conflict");
@@ -297,7 +343,10 @@ test("a branch request is idempotent by target and refuses another answer for th
     // A branch of a branch, at an answer it inherited.
     const nested = await branchFrom(chat.harness, branch, a1, "b3", context);
     assert.equal(nested.created, true);
-    assert.equal((await entryIds(await chat.harness.conversation(nested.conversationId, context))).at(-1), a1);
+    assert.equal(
+      (await entryIds(await chat.harness.conversation(nested.conversationId, context))).at(-1),
+      a1,
+    );
   } finally {
     await chat.close();
     rmSync(dir, { recursive: true, force: true });
@@ -324,12 +373,14 @@ test("only a completed final answer with nothing waiting for the user can be bra
     const entries = (await chat.conversation.context(context)).entries;
     const user = entries.find((entry) => UserEntry.is(entry));
     const toolCall = entries.find(
-      (entry) => AssistantEntry.is(entry) && entry.model[0].content.some((b) => b.type === "toolCall"),
+      (entry) =>
+        AssistantEntry.is(entry) && entry.model[0].content.some((b) => b.type === "toolCall"),
     );
     const errored = entries.findLast((entry) => AssistantEntry.is(entry));
     assert.equal(errored.model[0].stopReason, "error");
 
-    const refuse = (at) => refusal(branchFrom(chat.harness, chat.conversation, at, `t${at}`, context));
+    const refuse = (at) =>
+      refusal(branchFrom(chat.harness, chat.conversation, at, `t${at}`, context));
     assert.equal(await refuse(user.id), "not_final_answer");
     assert.equal(await refuse(toolCall.id), "not_final_answer");
     assert.equal(await refuse(errored.id), "not_final_answer");
@@ -337,7 +388,10 @@ test("only a completed final answer with nothing waiting for the user can be bra
     assert.equal(await refuse(asked.answer), "awaiting_user");
     assert.equal(await refuse(999999), "entry_not_found");
     // Once the user answered, the next answer can be.
-    assert.equal((await branchFrom(chat.harness, chat.conversation, answered.answer, "ok", context)).created, true);
+    assert.equal(
+      (await branchFrom(chat.harness, chat.conversation, answered.answer, "ok", context)).created,
+      true,
+    );
     // Nothing was written for the refused requests.
     for (const at of [user.id, toolCall.id, errored.id, asked.answer]) {
       assert.equal(await branchReceipt(chat.harness, `t${at}`, context), undefined);
@@ -360,7 +414,10 @@ test("only an entry not visible from the source is entry_not_found; a storage fa
     const branch = await chat.harness.conversation(first.conversationId, context);
     const b2 = (await ask(branch, "Q2 on the branch")).answer;
     // An answer of a sibling conversation exists in the store but is not visible from the root.
-    assert.equal(await refusal(branchFrom(chat.harness, chat.conversation, b2, "t-sibling", context)), "entry_not_found");
+    assert.equal(
+      await refusal(branchFrom(chat.harness, chat.conversation, b2, "t-sibling", context)),
+      "entry_not_found",
+    );
     // A failing read of the store surfaces as itself, so the API reports a fault and may retry.
     const fault = new Error("disk I/O error");
     const failing = new Proxy(chat.conversation, {
@@ -370,7 +427,10 @@ test("only an entry not visible from the source is entry_not_found; a storage fa
         return typeof value === "function" ? value.bind(target) : value;
       },
     });
-    await assert.rejects(branchFrom(chat.harness, failing, a1, "t-fault", context), (error) => error === fault);
+    await assert.rejects(
+      branchFrom(chat.harness, failing, a1, "t-fault", context),
+      (error) => error === fault,
+    );
     assert.equal(await branchReceipt(chat.harness, "t-fault", context), undefined);
   } finally {
     await chat.close();
@@ -384,7 +444,9 @@ test("a running, queued, or dead run refuses a branch; a branch opens only by it
   const chat = await openStore(path, {
     responses: [
       fauxAssistantMessage(fauxText("A1")),
-      fauxAssistantMessage([fauxToolCall("wait_calibration", {}, { id: "w1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall("wait_calibration", {}, { id: "w1" })], {
+        stopReason: "toolUse",
+      }),
       fauxAssistantMessage(fauxText("never")),
     ],
   });
@@ -392,12 +454,22 @@ test("a running, queued, or dead run refuses a branch; a branch opens only by it
   try {
     a1 = (await ask(chat.conversation, "Q1")).answer;
     await chat.conversation.submit({ type: "input", content: "Run it" }, context);
-    for (let i = 0; i < 200 && !release; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    for (let i = 0; i < 200 && !release; i++)
+      await new Promise((resolve) => setTimeout(resolve, 10));
     assert.ok(release, "the tool started");
-    assert.equal(await refusal(branchFrom(chat.harness, chat.conversation, a1, "busy", context)), "busy");
+    assert.equal(
+      await refusal(branchFrom(chat.harness, chat.conversation, a1, "busy", context)),
+      "busy",
+    );
     // Another conversation of the store is not a branch: it does not open as one.
-    const other = await chat.harness.createConversation({ ownership: { kind: "ownerless" } }, context);
-    assert.equal(await refusal(openBranch(chat.harness, other.id, context)), "conversation_not_found");
+    const other = await chat.harness.createConversation(
+      { ownership: { kind: "ownerless" } },
+      context,
+    );
+    assert.equal(
+      await refusal(openBranch(chat.harness, other.id, context)),
+      "conversation_not_found",
+    );
   } finally {
     // Closing mid-run leaves the run as a crash would: unfinished in the store.
     await chat.close();
@@ -405,7 +477,10 @@ test("a running, queued, or dead run refuses a branch; a branch opens only by it
   }
   const reopened = await openStore(path, { resume: false });
   try {
-    assert.equal(await refusal(branchFrom(reopened.harness, reopened.conversation, a1, "dead", context)), "busy");
+    assert.equal(
+      await refusal(branchFrom(reopened.harness, reopened.conversation, a1, "dead", context)),
+      "busy",
+    );
     assert.equal(await branchReceipt(reopened.harness, "dead", context), undefined);
     assert.equal((await reopened.harness.inspect(context)).scheduling, "paused");
   } finally {
@@ -431,13 +506,16 @@ test("work a crash left in a sibling branch refuses a branch from any conversati
   const branch = await openStore(path, {
     conversationId: sibling,
     responses: [
-      fauxAssistantMessage([fauxToolCall("wait_calibration", {}, { id: "w1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall("wait_calibration", {}, { id: "w1" })], {
+        stopReason: "toolUse",
+      }),
       fauxAssistantMessage(fauxText("never")),
     ],
   });
   try {
     await branch.conversation.submit({ type: "input", content: "Run it" }, context);
-    for (let i = 0; i < 200 && !release; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    for (let i = 0; i < 200 && !release; i++)
+      await new Promise((resolve) => setTimeout(resolve, 10));
     assert.ok(release, "the tool started");
   } finally {
     await branch.close();
@@ -448,9 +526,14 @@ test("work a crash left in a sibling branch refuses a branch from any conversati
   try {
     assert.deepEqual(await unfinishedWork(reopened.harness, context), [sibling]);
     // The root itself is idle, yet the store is not.
-    assert.deepEqual(await unfinishedWork(reopened.harness, context, reopened.conversation.id), [sibling]);
+    assert.deepEqual(await unfinishedWork(reopened.harness, context, reopened.conversation.id), [
+      sibling,
+    ]);
     assert.deepEqual(await unfinishedWork(reopened.harness, context, sibling), []);
-    assert.equal(await refusal(branchFrom(reopened.harness, reopened.conversation, a1, "c", context)), "busy");
+    assert.equal(
+      await refusal(branchFrom(reopened.harness, reopened.conversation, a1, "c", context)),
+      "busy",
+    );
     assert.equal(await branchReceipt(reopened.harness, "c", context), undefined);
     assert.equal((await reopened.harness.inspect(context)).scheduling, "paused");
   } finally {
@@ -461,7 +544,18 @@ test("work a crash left in a sibling branch refuses a branch from any conversati
 
 test("durable IDs parse from their decimal wire form only", () => {
   assert.equal(parseDurableId("42"), 42);
-  for (const bad of ["", "-1", "1.5", "0x10", "1e3", " 4", "9999999999999999", 42, null, undefined]) {
+  for (const bad of [
+    "",
+    "-1",
+    "1.5",
+    "0x10",
+    "1e3",
+    " 4",
+    "9999999999999999",
+    42,
+    null,
+    undefined,
+  ]) {
     assert.equal(parseDurableId(bad), undefined, String(bad));
   }
 });

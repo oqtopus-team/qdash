@@ -10,7 +10,7 @@ from tests.qdash.workflow.calibration_session_fake import (
 )
 from tests.qdash.workflow.task_call_helpers import names
 
-check_waveform_module = importlib.import_module("qdash.workflow.templates.check_waveform")
+check_waveform_module = importlib.import_module("qdash_qubex.templates.check_waveform")
 
 
 FakeCalibService = fake_session_class()

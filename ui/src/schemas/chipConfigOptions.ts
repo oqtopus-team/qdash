@@ -6,19 +6,22 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { ChipConfigOptionsBackend } from './chipConfigOptionsBackend';
+import type { ChipConfigOptionsDeploymentBackend } from './chipConfigOptionsDeploymentBackend';
 import type { ChipConfigOptionsPreset } from './chipConfigOptionsPreset';
 import type { ChipConfigOptionsSourceSystemId } from './chipConfigOptionsSourceSystemId';
 
 /**
- * How to create ``<chip_id>/`` in the Qubex configuration tree (system_id == chip_id).
+ * How to create ``<chip_id>/`` in the backend's configuration tree (system_id == chip_id).
  */
 export interface ChipConfigOptions {
   /** Create the directory when it does not exist yet */
   create?: boolean;
   /** Existing system whose wiring and hardware files are copied; empty wiring when omitted */
   source_system_id?: ChipConfigOptionsSourceSystemId;
-  /** Backend of the new system; taken from the source system when one is given */
+  /** Controller backend of the new system, one of the controller_backends listChipConfigSources returns; taken from the source system when one is given */
   backend?: ChipConfigOptionsBackend;
-  /** Write a complete virtual configuration instead of hardware files. 'fake' is offered only when the deployment backend is fake and needs its preset topology */
+  /** Write a complete virtual configuration instead of hardware files. Accepts a preset_id the deployment backend publishes in listChipConfigSources; the chip must use the preset's topology */
   preset?: ChipConfigOptionsPreset;
+  /** Deployment backend whose configuration tree and presets to use; null, empty or whitespace-only uses the configured default backend */
+  deployment_backend?: ChipConfigOptionsDeploymentBackend;
 }

@@ -1,0 +1,105 @@
+---
+title: "Unit Handling"
+description: "How QDash stores calibration values with units and converts them at each boundary."
+---
+
+QDash stores each calibration parameter as `(value, error, unit)` in a human-scale unit and
+converts explicitly at every boundary, so stored data does not depend on one backend's
+internal units.
+
+```mermaid
+flowchart LR
+  backend["Backend native units<br/>(Qubex: GHz, ns)"] <-->|task and adapter conversion| stored["Stored value, error, unit"]
+  stored -->|convert to metric unit| api["Metric and chip aggregation"]
+  api -->|multiply by scale| views["UI metric views"]
+  stored -->|as recorded| raw["UI raw task tables"]
+```
+
+## Canonical storage units
+
+The registry in `plugins/qdash-qubex/src/qdash_qubex/tasks/params.py` fixes the storage unit of each
+shared parameter. `config/domain/metrics.yaml` sets how the UI shows it: `display = stored * scale`
+in the metric's `unit`.
+
+| Parameter | Stored unit | Display |
+| --- | --- | --- |
+| `qubit_frequency`, `charging_energy` | `GHz` | `GHz`, scale `1` |
+| `qubit_anharmonicity`, `qubit_qubit_coupling_strength` | `MHz` | `MHz`, scale `1` |
+| `static_zz_interaction` | `kHz` | `kHz`, scale `1` |
+| `t1`, `t2_echo`, `t2_star` | `μs` | `μs`, scale `1` |
+| `x90_gate_fidelity`, `average_readout_fidelity` | `a.u.` | `%`, scale `100` |
+
+Task-local or experimental parameters may declare a `unit` inline in their specs instead of a
+registry entry.
+
+## Unit vocabulary
+
+`qdash.plugin_sdk` owns the vocabulary, and `src/qdash/common/units/` owns the server-side
+conversions:
+
+- `Unit` in `sdks/plugin-python/src/qdash/plugin_sdk/units.py` lists every stored label;
+  `parse_unit()` also accepts `us` and `µs` as `μs`.
+- A parameter spec, a `ParameterDef`, and a metric in `metrics.yaml` may also declare a custom
+  unit label that `Unit` does not list, such as `mV`, `dBm`, or `MHz/V`.
+  `normalize_unit_label()` turns every spelling of a canonical unit into its `Unit` member,
+  keeps any other label as a string, and rejects a miscased frequency or time unit such as
+  `KHz`, and labels with non-printable characters or more than 32 characters. QDash stores and displays a custom label but never converts it, so
+  `resolve_metric_storage_unit()` returns `None` for it.
+- `convert_unit()` in `src/qdash/common/units/convert.py` converts through one shared `pint` registry. It raises
+  `ValueError` across dimensions, and `dB` converts only to itself.
+- `metrics.py` provides the metric helpers `resolve_metric_storage_unit()`,
+  `can_convert_metric_unit()`, `convert_metric_value()`, and `metric_value_in_unit()`. They
+  also read the legacy spelling `KHz` as `kHz`.
+
+Qubex unit rules live in `plugins/qdash-qubex/src/qdash_qubex/units.py`, outside `qdash.common`:
+`to_qubex_base()` converts to the Qubex base units `GHz` and `ns`, and
+`convert_param_value_for_yaml()` converts a value into the unit a Qubex params file reads.
+
+## Boundary responsibilities
+
+| Boundary | Code | Rule |
+| --- | --- | --- |
+| Qubex task values | `qdash_qubex/tasks/_runtime/output_units.py` | `from_ghz()` and `to_ghz()` convert between Qubex GHz and the declared unit |
+| Database inputs | `qdash_qubex/tasks/_runtime/input_units.py` | Convert the stored value and error to the input's declared unit |
+| Qubex params files | `plugins/qdash-qubex/src/qdash_qubex/config/params_updater.py` | Write in the file's `meta.unit`; without one, frequencies in `GHz` and times in `ns` |
+| `props.yaml` export | `workflow/worker/flows/push_props/processor.py` | Frequencies convert from the record's unit to `GHz`; `t*` fields from `μs` to `ns` |
+| Metric aggregation | `repository/task_result_history.py`, `api/services/metrics_service.py` | Convert each record to the unit `resolve_metric_storage_unit()` derives from `metrics.yaml` |
+| Chip heatmaps and averages | `repository/chip.py`, `api/services/chip/service.py` | `metric_value_in_unit()` drops values that do not convert |
+| UI metric views | `TimeSeriesView/displayPoint.ts`, `hooks/useMetricsConfig.ts` | Multiply by `scale` and flag incompatible points |
+| UI raw task tables | `features/metrics/ParametersTable.tsx` | Show the recorded value and unit |
+
+[Parameter Resolution](/developer-guide/workflow/parameter-resolution/#shared-parameter-definitions)
+covers how tasks declare registry units and how
+[database inputs](/developer-guide/workflow/parameter-resolution/#database-input-units) convert.
+
+## Invariants
+
+- Convert from the unit stored with the record. A metric can hold records in several units,
+  so a fixed factor per parameter name corrupts older records.
+- Group records by `(entity, metric, unit)` in MongoDB and convert or pool the groups in
+  Python with `merge_unit_average_buckets()`. Keep unit arithmetic out of aggregation pipelines
+  so one conversion table serves every path.
+- A record without a unit is treated as already in the target unit.
+- Heatmaps, chip averages, metric summaries (`latest`, `best`, `average`), and metric history
+  exclude values whose unit cannot convert to the target unit.
+- The timeseries API converts compatible records and returns others with their stored unit.
+  `toDisplayPoint()` marks them `unitMismatch`, which keeps them off the configured-unit chart
+  axis while tables and CSV still show them.
+- A point already labeled with the display unit, such as a fidelity stored as `%`, is not
+  scaled again.
+- `ParametersTable` does not read `metrics.yaml`. It formats non-zero values below `1e-3` in
+  magnitude in scientific notation so small values keep their precision.
+
+## Adding or changing a unit
+
+1. Set `unit=Unit.<MEMBER>` on the `ParameterDef` in `params.py`, or on the task's inline spec.
+2. Update the metric's `unit` and `scale` in `config/domain/metrics.yaml` so that `scale`
+   converts the stored unit to the display unit.
+3. Regenerate the plugin task catalogs, such as `qdash_qubex/task_catalog.json`, with
+   `task generate-task-catalog`.
+4. Run `plugins/qdash-qubex/tests/tasks/test_params.py`, which checks task units against
+   the registry and `metrics.yaml` scales against storage units, then `task test-workflow`,
+   `task test-api`, and `task test-ui`.
+
+Existing records keep their stored unit; the conversions above read them without a data
+migration.

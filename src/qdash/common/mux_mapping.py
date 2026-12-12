@@ -17,64 +17,40 @@ Resolution policy:
 * A chip whose ``topology_id`` cannot be loaded or validated raises
   ``MuxMappingError``. Callers must not schedule hardware from a guess; the
   execution lock claims the whole chip instead.
+
+This module stays free of persistence: ``qdash.repository.chip_mux_mapping``
+looks up a stored chip's ``topology_id`` and resolves it here.
 """
 
 from __future__ import annotations
 
-import logging
-import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from qdash.common.config.topology import LEGACY_QUBITS_PER_MUX, load_topology
+from qdash.plugin_sdk.qubit import MuxMappingError, canonical_qid, normalize_qid
+from qdash.plugin_sdk.qubit import qid_number as _qid_number
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from qdash.common.config.topology import TopologyDefinition
 
-logger = logging.getLogger(__name__)
+# MuxMappingError, canonical_qid and normalize_qid live in the plugin SDK; they are
+# re-exported here so existing callers keep the same exception class.
+__all__ = [
+    "MuxMapping",
+    "MuxMappingError",
+    "MuxMappingSnapshot",
+    "MuxMappingSource",
+    "canonical_qid",
+    "normalize_qid",
+    "resolve_topology_mux_mapping",
+]
 
 MuxMappingSource = Literal["explicit", "legacy_topology", "legacy"]
-
-
-class MuxMappingError(ValueError):
-    """MUX membership cannot be resolved, or a target is outside it."""
-
-
-def _qid_number(qid: str | int) -> int:
-    """Return the integer qubit index of ``qid`` (``"7"``, ``"Q07"`` or ``7``)."""
-    if isinstance(qid, int):
-        if qid < 0:
-            raise MuxMappingError(f"Invalid qubit ID: {qid}")
-        return qid
-    match = re.fullmatch(r"[A-Za-z]*0*(\d+)", str(qid).strip())
-    if match is None:
-        raise MuxMappingError(f"Invalid qubit ID: {qid!r}")
-    return int(match.group(1))
-
-
-def normalize_qid(qid: str | int) -> str:
-    """Canonical string form of a qubit ID: ``"Q07"``, ``"7"`` and ``7`` become ``"7"``.
-
-    Raises:
-        MuxMappingError: If ``qid`` is not a qubit ID.
-    """
-    return str(_qid_number(qid))
-
-
-def canonical_qid(qid: str | int) -> str:
-    """:func:`normalize_qid`, or ``str(qid)`` when it is not a qubit ID.
-
-    Use it to compare user-supplied IDs, such as exclusions, that may also hold
-    values no mapping knows.
-    """
-    try:
-        return normalize_qid(qid)
-    except MuxMappingError:
-        return str(qid)
 
 
 @dataclass(frozen=True)
@@ -243,7 +219,7 @@ class MuxMapping:
             return tuple(str(base + offset) for offset in range(LEGACY_QUBITS_PER_MUX))
         members = self.groups.get(mux_id)
         if members is None:
-            raise MuxMappingError(f"MUX {mux_id} is not defined in {self._label()}")
+            raise MuxMappingError(f"MUX {mux_id} is not defined in {self.label()}")
         return members
 
     def slots_of(self, mux_id: int) -> dict[int, str]:
@@ -284,7 +260,7 @@ class MuxMapping:
         if unknown:
             defined = ", ".join(str(mux_id) for mux_id in self.mux_ids) or "none"
             raise MuxMappingError(
-                f"MUX IDs {unknown} are not defined in {self._label()}"
+                f"MUX IDs {unknown} are not defined in {self.label()}"
                 + ("" if self.unbounded else f" (defined: {defined})")
             )
         return [number for mux_id in selected if (number := _mux_id_number(mux_id)) is not None]
@@ -303,7 +279,7 @@ class MuxMapping:
         standalone: set[str] = set()
         for qid in qids:
             if not self.is_known(qid):
-                raise MuxMappingError(f"Qubit {qid} is not defined in {self._label()}")
+                raise MuxMappingError(f"Qubit {qid} is not defined in {self.label()}")
             mux_id = self.find_mux(qid)
             if mux_id is None:
                 standalone.add(str(_qid_number(qid)))
@@ -334,8 +310,8 @@ class MuxMapping:
 
     def _not_in_mux_message(self, qid: str | int) -> str:
         if self.is_known(qid):
-            return f"Qubit {qid} is standalone (not multiplexed) in {self._label()}"
-        return f"Qubit {qid} is not defined in {self._label()}"
+            return f"Qubit {qid} is standalone (not multiplexed) in {self.label()}"
+        return f"Qubit {qid} is not defined in {self.label()}"
 
     # ----------------------------------------------------------------- wiring
 
@@ -353,12 +329,12 @@ class MuxMapping:
                 continue
             ctrl = entry.get("ctrl")
             ports = len(ctrl) if isinstance(ctrl, list) else 0
-            for qid in self.groups[mux_id]:
-                if self.slot_of(qid) >= ports:
-                    errors.append(
-                        f"MUX {mux_id} qubit {qid} uses slot {self.slot_of(qid)} but "
-                        f"wiring lists {ports} control port(s)"
-                    )
+            errors.extend(
+                f"MUX {mux_id} qubit {qid} uses slot {self.slot_of(qid)} but "
+                f"wiring lists {ports} control port(s)"
+                for qid in self.groups[mux_id]
+                if self.slot_of(qid) >= ports
+            )
         return errors
 
     def check_wiring(self, wiring_entries: Iterable[Mapping[str, Any]]) -> None:
@@ -367,7 +343,8 @@ class MuxMapping:
         if errors:
             raise MuxMappingError("; ".join(errors))
 
-    def _label(self) -> str:
+    def label(self) -> str:
+        """Name of the mapping's source for messages: its topology, or the MUX mapping."""
         return (
             f"topology {self.topology_id}"
             if self.topology_id is not None and self.topology_id != ""
@@ -449,86 +426,3 @@ def resolve_topology_mux_mapping(topology_id: str | None) -> MuxMapping:
     except (ValidationError, ValueError, TypeError) as exc:
         raise MuxMappingError(f"Topology {topology_id!r} is invalid: {exc}") from exc
     return MuxMapping.from_topology(topology)
-
-
-def resolve_chip_mux_mapping(project_id: str | None, chip_id: str) -> MuxMapping:
-    """Mapping for a chip via its ``topology_id``, scoped to ``project_id``.
-
-    Chips without a topology (or without project context) keep the legacy
-    convention; a configured but unusable topology raises ``MuxMappingError``.
-    """
-    if project_id is None or project_id == "" or chip_id == "":
-        logger.warning(
-            "No project context for chip %r; using the legacy qid // 4 MUX mapping", chip_id
-        )
-        return MuxMapping.legacy()
-    from qdash.dbmodel.chip import ChipDocument
-
-    try:
-        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
-    except Exception as exc:
-        raise MuxMappingError(f"Could not load chip {chip_id!r}: {exc}") from exc
-    if chip is None:
-        logger.warning(
-            "Chip %r not found in project %r; using the legacy qid // 4 MUX mapping",
-            chip_id,
-            project_id,
-        )
-        return MuxMapping.legacy()
-    return resolve_topology_mux_mapping(chip.topology_id)
-
-
-# ---------------------------------------------------------------------- Qubex
-
-QUBEX_MUX_SIZE = LEGACY_QUBITS_PER_MUX
-"""Qubits per MUX that Qubex assumes (``qubex.constants.MUX_SIZE``)."""
-
-
-def qubex_mux_mapping_errors(mapping: MuxMapping) -> list[str]:
-    """Ways ``mapping`` disagrees with the MUX layout Qubex derives on its own.
-
-    Qubex does not read QDash topologies. It places qubit index ``i`` in MUX
-    ``i // 4`` on control slot ``i % 4`` (``LatticeGraph.get_mux_of_qubit``,
-    ``get_indices_in_mux``), and binds each ``wiring.yaml`` ``ctrl`` port to
-    that qubit. A mapping is compatible only when no known qubit is standalone
-    and every MUX ``N`` lists a prefix of ``[4N, 4N+1, 4N+2, 4N+3]`` in that
-    order, so that QDash's MUX and slot for each qubit are the ones Qubex
-    drives. Qubex has no notion of a non-multiplexed qubit, so a standalone
-    qubit is never treated as if it were in MUX ``i // 4``.
-    """
-    if mapping.unbounded or mapping.source == "legacy_topology":
-        # The legacy conventions are Qubex's own layout by construction.
-        return []
-    errors: list[str] = []
-    standalone = mapping.standalone_qids
-    if standalone:
-        errors.append(
-            f"qubits [{', '.join(standalone)}] are standalone (in no MUX), which Qubex cannot drive"
-        )
-    for mux_id in mapping.mux_ids:
-        members = mapping.qids_of(mux_id)
-        expected = tuple(str(QUBEX_MUX_SIZE * mux_id + slot) for slot in range(QUBEX_MUX_SIZE))
-        if len(members) > QUBEX_MUX_SIZE or members != expected[: len(members)]:
-            errors.append(
-                f"MUX {mux_id} lists qubits [{', '.join(members)}] but Qubex drives "
-                f"[{', '.join(expected[: len(members)])}] in that slot order"
-            )
-    return errors
-
-
-def check_qubex_mux_mapping(mapping: MuxMapping) -> None:
-    """Raise ``MuxMappingError`` when Qubex would drive different MUXes or slots.
-
-    Call this before a Qubex ``Experiment`` is built or connected. Other
-    backends accept any valid mapping and must not call it.
-    """
-    errors = qubex_mux_mapping_errors(mapping)
-    if errors:
-        raise MuxMappingError(
-            f"The MUX layout of {mapping._label()} is not supported by the Qubex backend: "
-            + "; ".join(errors)
-            + ". Qubex assigns qubit i to MUX i // 4 on slot i % 4, so each MUX N must list "
-            "qubits 4N, 4N+1, 4N+2, 4N+3 in this order (trailing qubits may be omitted) and "
-            "every qubit must belong to a MUX. Edit muxes in the topology template, or run "
-            "the chip on a non-Qubex backend."
-        )

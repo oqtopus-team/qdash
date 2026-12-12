@@ -1,0 +1,202 @@
+import { useEffect, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useSearchParams } from "@/hooks/url-state/useSearchParams";
+
+import type { ListForumPostsParams } from "@/schemas";
+
+export const PAGE_SIZE = 30;
+
+export type CategoryFilter = "all" | NonNullable<ListForumPostsParams["category"]>;
+export type StatusFilter = "open" | "investigating" | "identified" | "resolved" | "all";
+
+function parseForumPage(value: string | null): number {
+  const page = Number.parseInt(value ?? "1", 10);
+  return Number.isFinite(page) && page > 0 ? page : 1;
+}
+
+function parseForumStatus(value: string | null): StatusFilter {
+  if (
+    value === "open" ||
+    value === "investigating" ||
+    value === "identified" ||
+    value === "resolved" ||
+    value === "all"
+  ) {
+    return value;
+  }
+  return "open";
+}
+
+/** Forum list filters and pagination, mirrored into the `forum_*` URL query parameters. */
+export function useForumListState() {
+  const navigate = useNavigate();
+  const searchParams = useSearchParams();
+  const [category, setCategory] = useState<CategoryFilter>(
+    () => (searchParams.get("forum_category") as CategoryFilter | null) ?? "all",
+  );
+  const [labelFilter, setLabelFilter] = useState<string>(
+    () => searchParams.get("forum_label") ?? "all",
+  );
+  const [cooldownFilter, setCooldownFilter] = useState(
+    () => searchParams.get("forum_cooldown") ?? "all",
+  );
+  const [status, setStatus] = useState<StatusFilter>(() =>
+    parseForumStatus(searchParams.get("forum_status")),
+  );
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get("forum_q") ?? "");
+  const [skip, setSkip] = useState(
+    () => (parseForumPage(searchParams.get("forum_page")) - 1) * PAGE_SIZE,
+  );
+
+  useEffect(() => {
+    const draftKeys = [
+      "title",
+      "content",
+      "category",
+      "chip_id",
+      "target_id",
+      "target_type",
+      "cooldown_id",
+      "labels",
+    ];
+    if (!draftKeys.some((key) => searchParams.has(key))) return;
+    void navigate({ href: `/forum/new?${searchParams.toString()}`, replace: true });
+  }, [navigate, searchParams]);
+
+  const params: ListForumPostsParams = {
+    skip,
+    limit: PAGE_SIZE,
+    category: category === "all" ? undefined : category,
+    label: labelFilter === "all" ? undefined : labelFilter,
+    cooldown_id: cooldownFilter === "all" ? undefined : cooldownFilter,
+    status: status === "all" ? null : status,
+    q: searchQuery.trim() || undefined,
+  };
+
+  const buildListQuery = (
+    nextState: {
+      category?: CategoryFilter;
+      labelFilter?: string;
+      cooldownFilter?: string;
+      status?: StatusFilter;
+      searchQuery?: string;
+      skip?: number;
+    } = {},
+  ) => {
+    const nextCategory = nextState.category ?? category;
+    const nextLabelFilter = nextState.labelFilter ?? labelFilter;
+    const nextCooldownFilter = nextState.cooldownFilter ?? cooldownFilter;
+    const nextStatus = nextState.status ?? status;
+    const nextSearchQuery = nextState.searchQuery ?? searchQuery;
+    const nextSkip = nextState.skip ?? skip;
+    const next = new URLSearchParams();
+    const page = Math.floor(nextSkip / PAGE_SIZE) + 1;
+    if (page > 1) next.set("forum_page", String(page));
+    if (nextCategory !== "all") next.set("forum_category", nextCategory);
+    if (nextLabelFilter !== "all") next.set("forum_label", nextLabelFilter);
+    if (nextCooldownFilter !== "all") next.set("forum_cooldown", nextCooldownFilter);
+    if (nextStatus !== "open") next.set("forum_status", nextStatus);
+    if (nextSearchQuery.trim()) next.set("forum_q", nextSearchQuery.trim());
+    return next.toString();
+  };
+
+  const replaceListQuery = (nextState: {
+    category?: CategoryFilter;
+    labelFilter?: string;
+    cooldownFilter?: string;
+    status?: StatusFilter;
+    searchQuery?: string;
+    skip?: number;
+  }) => {
+    const next = new URLSearchParams(searchParams.toString());
+    next.delete("forum_page");
+    next.delete("forum_category");
+    next.delete("forum_label");
+    next.delete("forum_cooldown");
+    next.delete("forum_status");
+    next.delete("forum_q");
+    const listQuery = buildListQuery(nextState);
+    new URLSearchParams(listQuery).forEach((value, key) => next.set(key, value));
+    const query = next.toString();
+    void navigate({
+      href: query ? `/forum?${query}` : "/forum",
+      replace: true,
+      resetScroll: false,
+    });
+  };
+
+  const listReturnQuery = buildListQuery();
+
+  const setCategoryFilter = (nextCategory: CategoryFilter) => {
+    setCategory(nextCategory);
+    setSkip(0);
+    replaceListQuery({ category: nextCategory, skip: 0 });
+  };
+
+  const setStatusFilter = (nextStatus: StatusFilter) => {
+    setStatus(nextStatus);
+    setSkip(0);
+    replaceListQuery({ status: nextStatus, skip: 0 });
+  };
+
+  const setLabelFilterValue = (nextLabel: string) => {
+    setLabelFilter(nextLabel);
+    setSkip(0);
+    replaceListQuery({ labelFilter: nextLabel, skip: 0 });
+  };
+
+  const setCooldownFilterValue = (nextCooldown: string) => {
+    setCooldownFilter(nextCooldown);
+    setSkip(0);
+    replaceListQuery({ cooldownFilter: nextCooldown, skip: 0 });
+  };
+
+  const setSearchFilter = (nextSearchQuery: string) => {
+    setSearchQuery(nextSearchQuery);
+    setSkip(0);
+    replaceListQuery({ searchQuery: nextSearchQuery, skip: 0 });
+  };
+
+  const clearFilters = () => {
+    setCategory("all");
+    setLabelFilter("all");
+    setCooldownFilter("all");
+    setSearchQuery("");
+    setSkip(0);
+    replaceListQuery({
+      category: "all",
+      labelFilter: "all",
+      cooldownFilter: "all",
+      searchQuery: "",
+      skip: 0,
+    });
+  };
+
+  const hasListFilters =
+    category !== "all" || labelFilter !== "all" || cooldownFilter !== "all" || !!searchQuery.trim();
+
+  const setPageSkip = (nextSkip: number) => {
+    const boundedSkip = Math.max(0, nextSkip);
+    setSkip(boundedSkip);
+    replaceListQuery({ skip: boundedSkip });
+  };
+
+  return {
+    category,
+    labelFilter,
+    cooldownFilter,
+    status,
+    searchQuery,
+    skip,
+    params,
+    listReturnQuery,
+    hasListFilters,
+    setCategoryFilter,
+    setStatusFilter,
+    setLabelFilterValue,
+    setCooldownFilterValue,
+    setSearchFilter,
+    clearFilters,
+    setPageSkip,
+  };
+}

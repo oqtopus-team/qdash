@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { buildSkillTool, expandSkillCommand, skillCommands } from "../src/skill-tool.ts";
+import { buildSkillTool, expandSkillCommand, skillCommands } from "../src/tools/skill-tool.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "skills-"));
 const filePath = join(dir, "SKILL.md");
@@ -30,7 +30,11 @@ writeFileSync(
 );
 const skills = [
   { name: "qdash-one-qubit-calibration", description: "Calibrate qubits.", filePath },
-  { name: "qdash-characterization", description: "Remeasure properties.", filePath: withFrontmatter },
+  {
+    name: "qdash-characterization",
+    description: "Remeasure properties.",
+    filePath: withFrontmatter,
+  },
 ];
 
 test("skillCommands lists names and descriptions only, sorted by name", () => {

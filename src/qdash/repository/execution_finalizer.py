@@ -1,14 +1,26 @@
-"""Finalize executions and their tasks by Prefect flow_run_id."""
+"""Finalize executions and their tasks by Prefect flow_run_id.
+
+This module stays in ``qdash.repository`` on purpose. Both the API
+(``qdash.api.services.execution_reconciliation`` and
+``qdash.api.services.execution.cancellation``) and the workflow
+(``qdash.workflow.service._internal.lifecycle``) call it, and it writes
+directly to the execution history, task result history, and execution lock
+collections. Moving it under ``qdash.api.services`` or
+``qdash.workflow.service`` would make one of those packages import the other,
+so the shared persistence layer is its home.
+"""
 
 from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING
 
+from qdash.common.plugins import emit_event
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.plugin_sdk import ExecutionCompletedEvent
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -30,6 +42,9 @@ def finalize_executions_by_flow_run_id(
     logger: logging.Logger | None = None,
 ) -> list[str]:
     """Find executions with the given flow_run_id in note and close them.
+
+    Each execution this call closes emits ``execution.completed`` to plugin hooks with
+    ``status``, as a run that closes its own Execution does.
 
     Args:
         project_id: Project ID the executions belong to
@@ -136,6 +151,15 @@ def finalize_executions_by_flow_run_id(
             )
 
         closed_execution_ids.append(execution_id)
+        emit_event(
+            ExecutionCompletedEvent(
+                project_id=project_id,
+                chip_id=execution.chip_id,
+                execution_id=execution_id,
+                username=execution.username,
+                status=status,
+            )
+        )
 
     lock_owner_ids = [
         execution.execution_id
@@ -146,7 +170,7 @@ def finalize_executions_by_flow_run_id(
     lock_owner_ids.append(f"flow:{flow_run_id}")
     if release_lock and lock_owner_ids:
         try:
-            collection = ExecutionLockDocument.get_motor_collection()
+            collection = ExecutionLockDocument.get_collection()
             result = collection.update_one(
                 {"project_id": project_id},
                 {"$pull": {"claims": {"execution_id": {"$in": lock_owner_ids}}}},
@@ -262,3 +286,55 @@ def mark_executions_cancelling_by_flow_run_id(
         marked_count += 1
 
     return marked_count
+
+
+def fail_open_executions(
+    *,
+    project_id: str,
+    execution_ids: Sequence[str],
+    open_statuses: Sequence[str],
+    message: str,
+) -> list[str]:
+    """Fail each listed execution still in ``open_statuses``, then fail its open tasks.
+
+    Each execution is closed with its own conditional update, so one that finished in the
+    meantime is left untouched, and each one closed emits ``execution.completed`` with status
+    ``failed``. Returns the IDs actually closed, sorted.
+    """
+    end_time = now()
+    closed: list[str] = []
+    for execution_id in execution_ids:
+        result = (
+            ExecutionHistoryDocument.find(
+                {
+                    "project_id": project_id,
+                    "status": {"$in": list(open_statuses)},
+                    "execution_id": execution_id,
+                }
+            )
+            .update_many({"$set": {"status": "failed", "end_at": end_time, "message": message}})
+            .run()
+        )
+        if result and result.modified_count:
+            closed.append(execution_id)
+    if closed:
+        TaskResultHistoryDocument.find(
+            {
+                "project_id": project_id,
+                "execution_id": {"$in": closed},
+                "status": {"$in": list(OPEN_TASK_STATUSES)},
+            }
+        ).update_many({"$set": {"status": "failed", "end_at": end_time, "message": message}}).run()
+        for execution in ExecutionHistoryDocument.find(
+            {"project_id": project_id, "execution_id": {"$in": closed}}
+        ).run():
+            emit_event(
+                ExecutionCompletedEvent(
+                    project_id=project_id,
+                    chip_id=execution.chip_id,
+                    execution_id=execution.execution_id,
+                    username=execution.username,
+                    status="failed",
+                )
+            )
+    return sorted(closed)

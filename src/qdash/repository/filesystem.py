@@ -4,17 +4,114 @@ This module provides concrete implementations of the CalibDataSaver protocol
 using the local filesystem as the backend.
 """
 
+from __future__ import annotations
+
 import json
 import logging
+import math
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import numpy as np
-import plotly.graph_objs as go
+from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact, figure_role_suffix
 
-from qdash.common.visualization.figure_metadata import figure_role_suffix
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from qdash.plugin_sdk.figures import FigureLike
+    from qdash.repository.protocols import NetCDFArtifact
 
 logger = logging.getLogger(__name__)
+
+# Errors Plotly raises when Kaleido or its browser is missing or fails to render.
+_IMAGE_EXPORT_ERRORS = (ValueError, ImportError, OSError, RuntimeError)
+
+
+def _json_compatible(value: Any) -> Any:
+    """Convert Plotly figure data to strict JSON values without importing Plotly or NumPy.
+
+    Array-likes become lists, NumPy scalars become Python numbers, and non-finite floats
+    become ``null`` as Plotly's own encoder writes them.
+    """
+    if isinstance(value, Mapping):
+        return {str(key): _json_compatible(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_json_compatible(item) for item in value]
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if value is None or isinstance(value, str | int | bool):
+        return value
+    tolist = getattr(value, "tolist", None)
+    if callable(tolist):
+        return _json_compatible(tolist())
+    isoformat = getattr(value, "isoformat", None)
+    if callable(isoformat):
+        return isoformat()
+    msg = f"Figure JSON value of type {type(value).__name__} is not JSON serializable"
+    raise TypeError(msg)
+
+
+def _write_plotly_json(figure: Mapping[str, Any], path: Path) -> str:
+    path.write_text(json.dumps(_json_compatible(figure), allow_nan=False), encoding="utf-8")
+    return str(path)
+
+
+def _write_png_bytes(data: bytes, path: Path) -> str:
+    path.write_bytes(data)
+    return str(path)
+
+
+def _is_png_file(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    with path.open("rb") as file:
+        return file.read(len(PNG_SIGNATURE)) == PNG_SIGNATURE
+
+
+def _write_plotly_png(fig: Any, path: Path) -> str | None:
+    """Export a Plotly figure to PNG; return ``None`` when no image renderer works."""
+    try:
+        fig.write_image(str(path))
+    except _IMAGE_EXPORT_ERRORS as err:
+        path.unlink(missing_ok=True)
+        logger.warning(
+            "Skipped PNG export of %s (%s); the figure JSON is saved. "
+            "Install kaleido and a Chromium browser to render PNG files.",
+            path.name,
+            type(err).__name__,
+        )
+        return None
+    if not _is_png_file(path):
+        path.unlink(missing_ok=True)
+        logger.warning("Skipped PNG export of %s: the renderer wrote no PNG data", path.name)
+        return None
+    return str(path)
+
+
+def _write_savefig_png(fig: Any, path: Path) -> str:
+    """Save a Matplotlib-like figure as PNG without importing Matplotlib.
+
+    Raises
+    ------
+    ValueError
+        If ``savefig`` returns without writing PNG data
+
+    """
+    try:
+        try:
+            fig.savefig(str(path), format="png", bbox_inches="tight")
+        except TypeError:
+            # Objects with a simpler savefig signature than Matplotlib's
+            path.unlink(missing_ok=True)
+            fig.savefig(str(path), format="png")
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+    if not _is_png_file(path):
+        path.unlink(missing_ok=True)
+        msg = f"savefig of {type(fig).__name__} wrote no PNG data to {path.name}"
+        raise ValueError(msg)
+    return str(path)
 
 
 class FilesystemCalibDataSaver:
@@ -114,20 +211,38 @@ class FilesystemCalibDataSaver:
 
         return "_".join(parts) + f".{extension}"
 
+    def _figure_path(
+        self,
+        fig_dir: Path,
+        task_name: str,
+        task_type: str,
+        qid: str,
+        suffix: str,
+        extension: str,
+        index: int,
+    ) -> Path:
+        filename = self._build_filename(task_name, task_type, qid, suffix, extension, index)
+        return self._resolve_conflict(fig_dir / filename)
+
     def save_figures(
         self,
-        figures: list[go.Figure | go.FigureWidget],
+        figures: Sequence[FigureLike],
         task_name: str,
         task_type: str,
         qid: str,
         output_dir: str | None = None,
     ) -> tuple[list[str], list[str]]:
-        """Save figures as PNG and JSON files.
+        """Save figures as PNG and Plotly JSON files.
+
+        Each figure is saved by type: a Plotly figure writes JSON and, when an image
+        renderer is available, PNG; a ``FigureArtifact`` writes the PNG bytes and Plotly
+        JSON it carries; a Plotly JSON mapping writes JSON; PNG ``bytes`` write PNG; an
+        object with ``savefig`` (Matplotlib-like) writes PNG.
 
         Parameters
         ----------
-        figures : list
-            List of plotly figures to save
+        figures : Sequence[FigureLike]
+            Figures to save; see ``qdash.plugin_sdk.figures`` for the accepted types
         task_name : str
             The name of the task
         task_type : str
@@ -141,6 +256,13 @@ class FilesystemCalibDataSaver:
         -------
         tuple[list[str], list[str]]
             Tuple of (png_paths, json_paths)
+
+        Raises
+        ------
+        TypeError
+            If a figure is of an unsupported type
+        ValueError
+            If raw ``bytes`` are not PNG data
 
         """
         if not figures:
@@ -157,26 +279,43 @@ class FilesystemCalibDataSaver:
         json_paths: list[str] = []
 
         for i, fig in enumerate(figures):
-            figure_suffix = figure_role_suffix(fig)
-            # Save PNG
-            png_filename = self._build_filename(task_name, task_type, qid, figure_suffix, "png", i)
-            png_path = self._resolve_conflict(fig_dir / png_filename)
-            fig.write_image(str(png_path))
-            png_paths.append(str(png_path))
+            suffix = figure_role_suffix(fig)
 
-            # Save JSON
-            json_filename = self._build_filename(
-                task_name, task_type, qid, figure_suffix, "json", i
-            )
-            json_path = self._resolve_conflict(fig_dir / json_filename)
-            fig.write_json(str(json_path))
-            json_paths.append(str(json_path))
+            def target(extension: str, index: int = i, role: str = suffix) -> Path:
+                return self._figure_path(fig_dir, task_name, task_type, qid, role, extension, index)
+
+            if isinstance(fig, FigureArtifact):
+                if fig.plotly_json is not None:
+                    json_paths.append(_write_plotly_json(fig.plotly_json, target("json")))
+                if fig.png_bytes is not None:
+                    png_paths.append(_write_png_bytes(fig.png_bytes, target("png")))
+            elif isinstance(fig, bytes | bytearray):
+                if not bytes(fig).startswith(PNG_SIGNATURE):
+                    msg = f"Figure {i} of {task_name} is bytes but not PNG data"
+                    raise ValueError(msg)
+                png_paths.append(_write_png_bytes(bytes(fig), target("png")))
+            elif isinstance(fig, Mapping):
+                json_paths.append(_write_plotly_json(fig, target("json")))
+            elif callable(getattr(fig, "write_json", None)) and callable(
+                getattr(fig, "write_image", None)
+            ):
+                json_path = target("json")
+                fig.write_json(str(json_path))
+                json_paths.append(str(json_path))
+                png_path = _write_plotly_png(fig, target("png"))
+                if png_path is not None:
+                    png_paths.append(png_path)
+            elif callable(getattr(fig, "savefig", None)):
+                png_paths.append(_write_savefig_png(fig, target("png")))
+            else:
+                msg = f"Unsupported figure type for {task_name}: {type(fig).__name__}"
+                raise TypeError(msg)
 
         return png_paths, json_paths
 
     def save_raw_data(
         self,
-        raw_data: list[Any],
+        raw_data: Sequence[NetCDFArtifact],
         task_name: str,
         task_type: str,
         qid: str,
@@ -187,7 +326,7 @@ class FilesystemCalibDataSaver:
         Parameters
         ----------
         raw_data : list
-            List of Qubex data models or NumPy-compatible arrays to save
+            NetCDF-savable artifacts; callers wrap plain arrays first
         task_name : str
             The name of the task
         task_type : str
@@ -218,13 +357,7 @@ class FilesystemCalibDataSaver:
         for i, data in enumerate(raw_data):
             nc_filename = self._build_filename(task_name, task_type, qid, "raw", "nc", i)
             nc_path = self._resolve_conflict(raw_data_dir / nc_filename)
-            save_netcdf = getattr(data, "save_netcdf", None)
-            if callable(save_netcdf):
-                save_netcdf(nc_path)
-            else:
-                from qdash.common.raw_data import ArrayRawData
-
-                ArrayRawData(data=np.asarray(data)).save_netcdf(nc_path)
+            data.save_netcdf(nc_path)
             paths.append(str(nc_path))
 
         return paths

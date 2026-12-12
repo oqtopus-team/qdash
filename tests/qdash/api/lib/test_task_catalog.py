@@ -4,9 +4,14 @@ from pathlib import Path
 
 import pytest
 
+from qdash.api.lib.backend_manifest import (
+    clear_backend_manifest_cache,
+    register_backend_manifest,
+)
 from qdash.api.lib.task_catalog import (
     RABI_NORMALIZATION_INPUT_UNITS,
     ConstantCollector,
+    TaskCatalog,
     TaskCatalogError,
     UnsupportedExpressionError,
     build_task_catalog,
@@ -20,7 +25,11 @@ from qdash.api.lib.task_catalog import catalog as catalog_module
 from qdash.api.lib.task_catalog.catalog import select_tasks_by_name
 from qdash.api.lib.task_catalog.constants import MAX_IMPORT_DEPTH
 from qdash.api.lib.task_catalog.expressions import MAX_EXPRESSION_NODES, validate_value
+from qdash.api.lib.task_catalog.registry import read_parameter_definitions
 from qdash.api.schemas.task_file import TaskInfo
+from qdash.plugin_sdk import BackendManifest
+
+QDASH_TASKS_DIR = Path(__file__).resolve().parents[4] / "src/qdash/workflow/calibtasks"
 
 
 def _expr(source: str) -> ast.expr:
@@ -388,6 +397,46 @@ def test_extract_parameter_metadata_understands_named_spec_constructors() -> Non
     }
 
 
+def test_extract_parameter_metadata_reads_unit_members_and_drops_unknown_ones() -> None:
+    node = _expr(
+        """{
+            "t1": OutputParameterSpec(unit=Unit.us),
+            "amplitude": OutputParameterSpec(unit=Unit.none),
+            "frequency": OutputParameterSpec(unit=Unit.GHz),
+            "typo": OutputParameterSpec(unit=Unit.KHz, description="kept"),
+            "foreign": OutputParameterSpec(unit=Other.GHz, description="kept"),
+        }"""
+    )
+
+    assert extract_parameter_metadata(node) == {
+        "t1": {"unit": "μs"},
+        "amplitude": {"unit": ""},
+        "frequency": {"unit": "GHz"},
+        "typo": {"description": "kept"},
+        "foreign": {"description": "kept"},
+    }
+
+
+def test_extract_parameter_metadata_normalizes_unit_labels() -> None:
+    node = _expr(
+        """{
+            "alias": OutputParameterSpec(unit="us"),
+            "custom": OutputParameterSpec(unit=" dBm "),
+            "constant": RunParameterSpec(unit=POWER_UNIT),
+            "control": OutputParameterSpec(unit="m\\nV", description="kept"),
+            "number": OutputParameterSpec(unit=3, description="kept"),
+        }"""
+    )
+
+    assert extract_parameter_metadata(node, {"POWER_UNIT": "mW"}) == {
+        "alias": {"unit": "μs"},
+        "custom": {"unit": "dBm"},
+        "constant": {"unit": "mW"},
+        "control": {"description": "kept"},
+        "number": {"description": "kept"},
+    }
+
+
 def test_extract_parameter_metadata_evaluates_defaults_and_drops_unreadable_values() -> None:
     node = _expr(
         """{
@@ -564,7 +613,9 @@ def test_select_tasks_by_name_prefers_the_most_complete_declaration() -> None:
 
 @pytest.fixture
 def catalog_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setattr(catalog_module, "get_tasks", lambda backend: ["Shared"])
+    monkeypatch.setattr(
+        catalog_module, "resolve_inherited_tasks", lambda backend, _lender_tasks: ["Shared"]
+    )
     _write(
         tmp_path / "qubex" / "tasks.py",
         "class Shared:\n"
@@ -574,21 +625,23 @@ def catalog_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "class Beta:\n"
         "    name = 'Beta'\n",
     )
-    _write(tmp_path / "fake" / "tasks.py", "class Own:\n    name = 'Own'\n")
+    _write(tmp_path / "qubex_emulator" / "tasks.py", "class Own:\n    name = 'Own'\n")
     _write(tmp_path / "_private" / "tasks.py", "class Hidden:\n    name = 'Hidden'\n")
     return tmp_path
 
 
-def test_build_task_catalog_is_deterministic_and_inherits_fake_tasks(catalog_tree: Path) -> None:
+def test_build_task_catalog_is_deterministic_and_inherits_emulator_tasks(
+    catalog_tree: Path,
+) -> None:
     rendered = render_task_catalog(build_task_catalog(catalog_tree))
 
     assert rendered == render_task_catalog(build_task_catalog(catalog_tree))
     catalog = json.loads(rendered)
     assert catalog["version"] == 1
-    assert set(catalog["backends"]) == {"fake", "qubex"}
+    assert set(catalog["backends"]) == {"qubex_emulator", "qubex"}
     assert [task["name"] for task in catalog["backends"]["qubex"]] == ["Beta", "Shared"]
-    assert [task["name"] for task in catalog["backends"]["fake"]] == ["Own", "Shared"]
-    assert catalog["backends"]["fake"][1] == catalog["backends"]["qubex"][1]
+    assert [task["name"] for task in catalog["backends"]["qubex_emulator"]] == ["Own", "Shared"]
+    assert catalog["backends"]["qubex_emulator"][1] == catalog["backends"]["qubex"][1]
     assert catalog["backends"]["qubex"][1]["run_parameters"] == {"shots": {"value": 1024}}
     assert "category" not in catalog["backends"]["qubex"][0]
     assert "enabled" not in catalog["backends"]["qubex"][0]
@@ -597,10 +650,69 @@ def test_build_task_catalog_is_deterministic_and_inherits_fake_tasks(catalog_tre
 def test_build_task_catalog_rejects_missing_inherited_task(
     catalog_tree: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(catalog_module, "get_tasks", lambda backend: ["Missing"])
+    monkeypatch.setattr(
+        catalog_module, "resolve_inherited_tasks", lambda backend, _lender_tasks: ["Missing"]
+    )
 
-    with pytest.raises(TaskCatalogError, match="'Missing' for the fake backend"):
+    with pytest.raises(TaskCatalogError, match="'Missing' for the qubex_emulator backend"):
         build_task_catalog(catalog_tree)
+
+
+@pytest.fixture
+def custom_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """``my_hw`` and ``my_sim`` sources, with ``Shared`` configured for every backend."""
+    monkeypatch.setattr(
+        catalog_module, "resolve_inherited_tasks", lambda backend, _lender_tasks: ["Shared"]
+    )
+    _write(
+        tmp_path / "my_hw" / "tasks.py",
+        "class Shared:\n    name = 'Shared'\n    task_type = 'qubit'\n",
+    )
+    _write(tmp_path / "my_sim" / "tasks.py", "class SimOnly:\n    name = 'SimOnly'\n")
+    return tmp_path
+
+
+def _names(catalog: TaskCatalog, backend: str) -> list[str]:
+    return [str(task["name"]) for task in catalog["backends"][backend]]
+
+
+def test_build_task_catalog_inherits_tasks_of_any_backend(custom_tree: Path) -> None:
+    catalog = build_task_catalog(custom_tree, inheritance={"my_sim": "my_hw"})
+
+    assert _names(catalog, "my_sim") == ["Shared", "SimOnly"]
+    assert catalog["backends"]["my_sim"][0] == catalog["backends"]["my_hw"][0]
+
+
+def test_build_task_catalog_reads_inheritance_from_the_registered_manifests(
+    custom_tree: Path,
+) -> None:
+    register_backend_manifest(BackendManifest(name="my_sim", inherits_tasks_from="my_hw"))
+    try:
+        catalog = build_task_catalog(custom_tree)
+    finally:
+        clear_backend_manifest_cache()
+
+    assert _names(catalog, "my_sim") == ["Shared", "SimOnly"]
+
+
+def test_build_task_catalog_inherits_nothing_without_inheritance(custom_tree: Path) -> None:
+    catalog = build_task_catalog(custom_tree, inheritance={})
+
+    assert _names(catalog, "my_sim") == ["SimOnly"]
+
+
+def test_build_task_catalog_inheritance_does_not_chain(
+    custom_tree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(custom_tree / "my_sim_lite" / "tasks.py", "class Lite:\n    name = 'Lite'\n")
+    monkeypatch.setattr(
+        catalog_module,
+        "resolve_inherited_tasks",
+        lambda backend, _lender_tasks: {"my_sim_lite": ["Shared"]}.get(backend, []),
+    )
+
+    with pytest.raises(TaskCatalogError, match="'Shared' for the my_sim_lite backend"):
+        build_task_catalog(custom_tree, inheritance={"my_sim_lite": "my_sim", "my_sim": "my_hw"})
 
 
 def test_build_task_catalog_rejects_unresolved_run_defaults(catalog_tree: Path) -> None:
@@ -623,3 +735,314 @@ def test_build_task_catalog_rejects_non_literal_documentation(catalog_tree: Path
 
     with pytest.raises(TaskCatalogError, match=r"documented\.py:Documented"):
         build_task_catalog(catalog_tree)
+
+
+REGISTRY_SOURCE = """
+from qdash.plugin_sdk import ParameterDef, Unit
+
+import qdash.workflow  # never executed by the catalog
+
+drag_hpi_duration = ParameterDef(name="drag_hpi_duration", unit=Unit.ns, description="Duration")
+qubit_frequency = ParameterDef("qubit_frequency", Unit.GHz, "Frequency")
+capture_word = ParameterDef(
+    name="capture_word", unit=Unit.word, description="Word", value_type="int"
+)
+dynamic = ParameterDef(name=NAME, unit=Unit.ns, description="Skipped")
+literal_unit = ParameterDef(name="literal_unit", unit="us", description="Alias")
+flux_bias = ParameterDef(name="flux_bias", unit="mV", description="Custom")
+bad_unit = ParameterDef(name="bad_unit", unit="m\\nV", description="Skipped")
+computed_unit = ParameterDef(name="computed_unit", unit=UNIT, description="Skipped")
+"""
+
+REGISTRY_TASK_SOURCE = """
+from qdash.plugin_sdk import inputs, outputs
+from qdash_qubex.tasks import params as qp
+
+DEFAULT = 0.25
+
+
+class RegistryTask:
+    name = "RegistryTask"
+    input_spec = inputs(
+        qp.qubit_frequency.or_default(DEFAULT, fallback_parameter_names=("resonator_frequency",)),
+        qp.capture_word.optional(less_than=8),
+        control_drag_hpi_duration=qp.drag_hpi_duration.role("control").required(
+            parameter_aliases=("drag_hpi_length",)
+        ),
+        target_qubit_frequency=qp.qubit_frequency.role("target").with_description("Target"),
+        shots=InputParameterSpec.default_only(default=1024),
+        published=qp.qubit_frequency.publish("control_frequency"),
+        unknown_modifier=qp.qubit_frequency.scaled(2),
+        unknown_override=qp.qubit_frequency.required(unit=Unit.MHz),
+        missing=qp.not_defined,
+        **required_rabi_normalization_inputs(prefix="control_", qid_role="control"),
+    )
+    output_spec = outputs(
+        qp.qubit_frequency.publish("control_frequency"),
+        qp.drag_hpi_duration.role("coupling").with_default(None),
+        custom=OutputParameterSpec(unit=Unit.au),
+    )
+"""
+
+
+def _registry_tree(tmp_path: Path) -> tuple[Path, Path]:
+    root = tmp_path / "root"
+    for package in ("qdash_qubex", "qdash_qubex/tasks"):
+        _write(root / package / "__init__.py", "raise RuntimeError('imported')\n")
+    _write(root / "qdash_qubex/tasks/params.py", REGISTRY_SOURCE)
+    task = _write(tmp_path / "tasks/qubex/registry_task.py", REGISTRY_TASK_SOURCE)
+    return root, task
+
+
+def test_registry_definitions_are_read_statically(tmp_path: Path) -> None:
+    root, _ = _registry_tree(tmp_path)
+    module = ast.parse((root / "qdash_qubex/tasks/params.py").read_text())
+
+    assert read_parameter_definitions(module) == {
+        "drag_hpi_duration": {"name": "drag_hpi_duration", "unit": "ns", "description": "Duration"},
+        "qubit_frequency": {"name": "qubit_frequency", "unit": "GHz", "description": "Frequency"},
+        "capture_word": {
+            "name": "capture_word",
+            "unit": "word",
+            "description": "Word",
+            "value_type": "int",
+        },
+        "literal_unit": {"name": "literal_unit", "unit": "μs", "description": "Alias"},
+        "flux_bias": {"name": "flux_bias", "unit": "mV", "description": "Custom"},
+    }
+
+
+def test_inputs_and_outputs_calls_resolve_registry_references(tmp_path: Path) -> None:
+    root, task = _registry_tree(tmp_path)
+    collector = ConstantCollector(import_roots=(root,))
+
+    result = extract_tasks_from_source(task.read_text(), "registry_task.py", collector, origin=task)
+
+    [info] = result.tasks
+    rabi = {
+        f"control_{name}": {
+            "resolution": "database_required",
+            "user_override": "allowed",
+            "default_value": None,
+            "parameter_name": name,
+            "qid_role": "control",
+            "unit": unit.value,
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": True,
+        }
+        for name, unit in RABI_NORMALIZATION_INPUT_UNITS.items()
+    }
+    assert info.input_parameters == {
+        "qubit_frequency": {
+            "resolution": "database_or_default",
+            "user_override": "allowed",
+            "default_value": 0.25,
+            "unit": "GHz",
+            "description": "Frequency",
+            "fallback_parameter_names": ("resonator_frequency",),
+        },
+        "capture_word": {
+            "resolution": "database_optional",
+            "user_override": "allowed",
+            "default_value": None,
+            "unit": "word",
+            "description": "Word",
+            "value_type": "int",
+            "less_than": 8,
+        },
+        "control_drag_hpi_duration": {
+            "resolution": "database_required",
+            "user_override": "allowed",
+            "default_value": None,
+            "unit": "ns",
+            "description": "Duration",
+            "qid_role": "control",
+            "parameter_aliases": ("drag_hpi_length",),
+            "parameter_name": "drag_hpi_duration",
+        },
+        "target_qubit_frequency": {
+            "resolution": "database_required",
+            "user_override": "allowed",
+            "default_value": None,
+            "unit": "GHz",
+            "description": "Target",
+            "qid_role": "target",
+            "parameter_name": "qubit_frequency",
+        },
+        "shots": {"resolution": "default_only", "user_override": "allowed", "default_value": 1024},
+        **rabi,
+    }
+    assert info.output_parameters == ["qubit_frequency", "drag_hpi_duration", "custom"]
+
+
+def test_registry_references_need_an_imported_registry_module(tmp_path: Path) -> None:
+    _, task = _registry_tree(tmp_path)
+
+    result = extract_tasks_from_source(
+        task.read_text(), "registry_task.py", ConstantCollector(()), origin=task
+    )
+
+    [info] = result.tasks
+    assert set(info.input_parameters) == {"shots"} | {
+        f"control_{name}" for name in RABI_NORMALIZATION_INPUT_UNITS
+    }
+    assert info.output_parameters == ["custom"]
+
+
+def test_registry_aliases_follow_relative_imports(tmp_path: Path) -> None:
+    root, _ = _registry_tree(tmp_path)
+    task = _write(
+        root / "qdash_qubex/tasks/local_task.py",
+        "from . import params\n\n"
+        "class LocalTask:\n"
+        '    name = "LocalTask"\n'
+        "    input_spec = inputs(params.qubit_frequency)\n",
+    )
+
+    result = extract_tasks_from_source(
+        task.read_text(), "local_task.py", ConstantCollector(import_roots=(root,)), origin=task
+    )
+
+    assert result.tasks[0].input_parameters["qubit_frequency"]["unit"] == "GHz"
+
+
+def test_catalog_modules_do_not_import_workflow_code() -> None:
+    """Locating bundled packages reads only the plugins' lightweight manifests, never tasks."""
+    import subprocess
+    import sys
+
+    forbidden = (
+        "qdash.workflow",
+        "prefect",
+        "qubex",
+        "qubecalib",
+        "qdash_qubex.tasks",
+        "qdash_qubex.backend",
+        "qdash_qubex_emulator.tasks",
+        "qdash_qubex_emulator.backend",
+        "qdash_qubex_emulator.simulator",
+    )
+    probe = (
+        "import sys\n"
+        "import qdash.api.lib.task_catalog\n"
+        "from qdash.api.lib.task_catalog import build_task_catalog, bundled_task_directories\n"
+        "packages = bundled_task_directories()\n"
+        "assert set(packages) == {'qubex', 'qubex_emulator'}, packages\n"
+        f"build_task_catalog(__import__('pathlib').Path({str(QDASH_TASKS_DIR)!r}), packages)\n"
+        f"forbidden = {forbidden!r}\n"
+        "loaded = [\n"
+        "    m for m in sys.modules\n"
+        "    if any(m == name or m.startswith(name + '.') for name in forbidden)\n"
+        "]\n"
+        "assert not loaded, loaded\n"
+    )
+    subprocess.run([sys.executable, "-c", probe], check=True)  # noqa: S603
+
+
+def test_unreadable_fallback_defaults_are_omitted(tmp_path: Path) -> None:
+    root, _ = _registry_tree(tmp_path)
+    task = _write(
+        tmp_path / "tasks/qubex/fallback_task.py",
+        "from qdash_qubex.tasks import params\n\n"
+        "class FallbackTask:\n"
+        '    name = "FallbackTask"\n'
+        "    input_spec = inputs(params.qubit_frequency.or_default(compute()))\n",
+    )
+
+    result = extract_tasks_from_source(
+        task.read_text(), "fallback_task.py", ConstantCollector(import_roots=(root,)), origin=task
+    )
+
+    assert result.tasks[0].input_parameters["qubit_frequency"] == {
+        "resolution": "database_or_default",
+        "user_override": "allowed",
+        "unit": "GHz",
+        "description": "Frequency",
+    }
+
+
+def _extract_registry_inputs(tmp_path: Path, entries: str) -> dict[str, dict[str, object]]:
+    root, _ = _registry_tree(tmp_path)
+    task = _write(
+        tmp_path / "tasks/qubex/entries_task.py",
+        "import qdash.datamodel.task as task\n"
+        "from qdash_qubex.tasks import params\n\n"
+        "class EntriesTask:\n"
+        '    name = "EntriesTask"\n'
+        f"    input_spec = inputs({entries})\n",
+    )
+    result = extract_tasks_from_source(
+        task.read_text(), "entries_task.py", ConstantCollector(import_roots=(root,)), origin=task
+    )
+    return result.tasks[0].input_parameters
+
+
+def test_qualified_spec_factories_are_read_and_unresolved_references_skipped(
+    tmp_path: Path,
+) -> None:
+    parameters = _extract_registry_inputs(
+        tmp_path,
+        "shots=task.InputParameterSpec.default_only(default=1024),"
+        "unknown=unknown_params.qubit_frequency,"
+        "unknown_chain=unknown_params.qubit_frequency.optional(),"
+        "missing=params.nonexistent",
+    )
+
+    assert parameters == {
+        "shots": {"resolution": "default_only", "user_override": "allowed", "default_value": 1024}
+    }
+
+
+@pytest.mark.parametrize(
+    "modifiers",
+    [
+        '.role("control").with_description("Local")',
+        '.role(qid_role="control").with_description(description="Local")',
+    ],
+)
+def test_shared_modifiers_accept_positional_or_keyword_arguments(
+    tmp_path: Path, modifiers: str
+) -> None:
+    parameters = _extract_registry_inputs(tmp_path, f"local=params.qubit_frequency{modifiers}")
+
+    assert parameters["local"]["qid_role"] == "control"
+    assert parameters["local"]["description"] == "Local"
+
+
+@pytest.mark.parametrize(
+    "modifier",
+    [
+        ".role()",
+        '.role("control", qid_role="control")',
+        '.role(other="control")',
+        '.with_description(text="Local")',
+        '.with_description("Local", "Extra")',
+    ],
+)
+def test_shared_modifiers_with_invalid_arguments_skip_the_input(
+    tmp_path: Path, modifier: str
+) -> None:
+    assert _extract_registry_inputs(tmp_path, f"local=params.qubit_frequency{modifier}") == {}
+
+
+def test_extraction_reads_evaluation_guidance_statically() -> None:
+    source = (
+        "class Spectroscopy:\n"
+        "    name = 'Spectroscopy'\n"
+        "    documentation = TaskDocumentation(\n"
+        "        description='Sweeps frequency.',\n"
+        "        evaluation_guidance=('Read the raw plot ' 'first.'),\n"
+        "    )\n"
+        "class Plain:\n"
+        "    name = 'Plain'\n"
+        "    documentation = TaskDocumentation(description='No guidance.')\n"
+    )
+
+    result = extract_tasks_from_source(source, "spectroscopy.py", ConstantCollector(()))
+
+    documentation = {task.name: task.documentation for task in result.tasks}
+    assert result.documentation_errors == []
+    assert documentation["Spectroscopy"] is not None
+    assert documentation["Spectroscopy"].evaluation_guidance == "Read the raw plot first."
+    assert documentation["Plain"] is not None
+    assert documentation["Plain"].evaluation_guidance == ""

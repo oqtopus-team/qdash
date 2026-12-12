@@ -8,7 +8,6 @@ export interface SettingsResponse {
     client_url?: string | undefined;
     api_cors_origins?: string[] | undefined;
     prefect_api_url: string;
-    slack_channel_id?: string | undefined;
     postgres_data_path: string;
     mongo_data_path: string;
     calib_data_path: string;

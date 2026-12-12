@@ -10,6 +10,7 @@ on:
       - "clients/typescript/**"
       - "sdks/typescript/**"
       - "package.json"
+      - "vite.config.ts"
       - "bun.lock"
       - "Taskfile.yaml"
       - "scripts/check_resources.py"
@@ -25,6 +26,7 @@ on:
       - "clients/typescript/**"
       - "sdks/typescript/**"
       - "package.json"
+      - "vite.config.ts"
       - "bun.lock"
       - "Taskfile.yaml"
       - "scripts/check_resources.py"
@@ -69,25 +71,31 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', 'ui/bun.lock') }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
 
       - name: Install dependencies
-        working-directory: ./ui
         run: bun install --frozen-lockfile
 
-      # next typegen writes .next/types for the typecheck.
+      # routes:generate writes src/routeTree.gen.ts, which the typecheck reads.
       - name: Run static checks
         working-directory: ./ui
         run: |
-          bunx next typegen
+          bun run routes:generate
           bun run typecheck
           bun run lint
           bun run fmt:check
           bun run knip
 
+      # The TypeScript packages outside ui/ use the root vite.config.ts lint and fmt settings.
+      - name: Run TypeScript package lint and format checks
+        run: |
+          bun run fmt:ts:check
+          bun run lint:ts
+
       # Bun <1.4 cannot read the current lockfile format, even when other UI commands succeed.
+      # The audit covers every package in the root bun.lock, not only the UI's.
       # The wrapper adds time-limited advisory exceptions and fails once any of them expires.
       - name: Run dependency audit
         working-directory: ./ui
@@ -124,12 +132,11 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', 'ui/bun.lock') }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
 
       - name: Install dependencies
-        working-directory: ./ui
         run: bun install --frozen-lockfile
 
       - name: Run Vitest
@@ -157,7 +164,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', 'ui/bun.lock') }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
 
@@ -168,7 +175,6 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install dependencies
-        working-directory: ./ui
         run: bun install --frozen-lockfile
 
       - name: Build
@@ -189,11 +195,17 @@ jobs:
         with:
           bun-version: "1.4.0"
 
+      # vp, which builds the client and SDK, needs Node.js 22.18 or later.
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26
+
       - name: Cache Bun packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', 'ui/bun.lock') }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
 
@@ -238,7 +250,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', 'ui/bun.lock') }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
 
@@ -249,7 +261,6 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install dependencies
-        working-directory: ./ui
         run: bun install --frozen-lockfile
 
       - name: Run knip

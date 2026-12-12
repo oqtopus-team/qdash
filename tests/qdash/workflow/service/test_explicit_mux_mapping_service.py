@@ -17,7 +17,7 @@ from qdash.workflow.service._internal.scheduling_tasks import (
 from qdash.workflow.service.targets import AllMuxTargets, MuxTargets, QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 GROUPS = {9: ["0", "17", "5", "2"], 4: ["12", "3", "30", "7"]}
 
@@ -72,7 +72,7 @@ def test_mux_targets_pass_the_mapping_to_the_scheduler() -> None:
 def test_all_mux_targets_use_topology_mux_ids() -> None:
     captured: list[list[int]] = []
 
-    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None) -> list[str]:
+    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None, **_: Any) -> list[str]:
         captured.append(list(self.mux_ids))
         return []
 
@@ -87,7 +87,10 @@ def test_all_mux_targets_use_topology_mux_ids() -> None:
 def test_configure_all_derives_mux_ids_from_the_mapping() -> None:
     from qdash.workflow.service.steps.box_setup import ConfigureAll
 
-    service = cast("ExecutionRuntime", SimpleNamespace(chip_id="chip-x", mux_mapping=_mapping()))
+    service = cast(
+        "ExecutionRuntime",
+        SimpleNamespace(chip_id="chip-x", backend_name="qubex", mux_mapping=_mapping()),
+    )
 
     mux_ids = ConfigureAll()._resolve_mux_ids(service, QubitTargets(["17", "3", "30"]))
 
@@ -97,7 +100,10 @@ def test_configure_all_derives_mux_ids_from_the_mapping() -> None:
 def test_qubit_targets_outside_the_topology_fail() -> None:
     from qdash.workflow.service.steps.box_setup import ConfigureAll
 
-    service = cast("ExecutionRuntime", SimpleNamespace(chip_id="chip-x", mux_mapping=_mapping()))
+    service = cast(
+        "ExecutionRuntime",
+        SimpleNamespace(chip_id="chip-x", backend_name="qubex", mux_mapping=_mapping()),
+    )
 
     with pytest.raises(MuxMappingError):
         ConfigureAll()._resolve_mux_ids(service, QubitTargets(["1"]))
@@ -110,7 +116,13 @@ def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:
     mapping = _mapping()
     calls: list[tuple[dict[str, Any], Any]] = []
 
-    def scope(chip_id: str, parameters: dict[str, Any], *, mux_mapping: Any = None):
+    def scope(
+        chip_id: str,
+        parameters: dict[str, Any],
+        *,
+        wiring_path: Any = None,
+        mux_mapping: Any = None,
+    ):
         calls.append((parameters, mux_mapping))
         return ExecutionResourceScope(chip_id, (f"p{len(calls)}",))
 
@@ -139,15 +151,15 @@ def test_pipeline_plan_reserves_the_chip_for_unresolvable_targets() -> None:
 
 
 def _session() -> ExecutionRuntime:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
-    from qdash.workflow.service._internal.settings import GitHubPolicy, SessionSettings
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
     return ExecutionRuntime(
-        SessionSettings(
+        RuntimeSettings(
             username="alice",
             chip_id="chip-x",
             project_id="project-1",
-            backend_name="fake",
+            backend_name="qubex_emulator",
             github=GitHubPolicy.disabled(),
         )
     )
@@ -157,7 +169,7 @@ def test_calib_session_scope_claims_chip_when_topology_is_unusable() -> None:
     session = _session()
 
     with patch(
-        "qdash.workflow.service._internal.session.resolve_chip_mux_mapping",
+        "qdash.workflow.service._internal.runtime.topology.resolve_chip_mux_mapping",
         side_effect=MuxMappingError("Topology 'gone' not found"),
     ):
         assert session.resource_scope({"qid": "0"}).exclusive
@@ -171,11 +183,11 @@ def test_calib_session_scope_uses_the_resolved_mapping() -> None:
 
     with (
         patch(
-            "qdash.workflow.service._internal.session.resolve_chip_mux_mapping",
+            "qdash.workflow.service._internal.runtime.topology.resolve_chip_mux_mapping",
             return_value=mapping,
         ) as resolve,
         patch(
-            "qdash.workflow.service._internal.session.resolve_execution_resource_scope",
+            "qdash.workflow.service._internal.runtime.topology.resolve_execution_resource_scope",
             return_value=ExecutionResourceScope("chip-x", ("mux:9",)),
         ) as scope,
     ):

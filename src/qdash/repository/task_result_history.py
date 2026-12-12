@@ -5,28 +5,218 @@ history persistence operations.
 """
 
 import logging
+import math
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, TypeAlias, TypeVar
 
-from bunnet import SortDirection
+from pydantic import BaseModel, Field
 
+from qdash.common.units.metrics import (
+    can_convert_metric_unit,
+    convert_metric_value,
+    is_compatible_metric_unit,
+    merge_unit_average_buckets,
+)
 from qdash.datamodel.execution import ExecutionModel
-from qdash.datamodel.task import BaseTaskResultModel
+from qdash.datamodel.field_types import ElapsedSeconds, TimezoneAwareDatetime
+from qdash.datamodel.task import (
+    BaseTaskResultModel,
+    TaskResultInputParameter,
+    TaskResultOutputParameter,
+)
+from qdash.datamodel.task_invocation import TaskInvocation
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.plugin_sdk import TaskWarning
+from qdash.repository.metric_pipeline import FINITE_METRIC_VALUE_STAGE
+from qdash.repository.types import MetricAggregateResult, MetricAggregates
 
 if TYPE_CHECKING:
-    from pymongo.results import UpdateResult
+    from collections.abc import Mapping, Sequence
+
+    from qdash.plugin_sdk import Unit
 
 logger = logging.getLogger(__name__)
 
+ProjectionT = TypeVar("ProjectionT")
 
-class MetricAggregateResult(TypedDict, total=False):
-    """Result type for metric aggregation."""
+# The stored task result this repository returns. Services name it through this alias so they
+# depend on the repository's contract, not on the persistence model.
+TaskResultHistoryRecord: TypeAlias = TaskResultHistoryDocument
 
-    value: float
-    task_id: str | None
+
+class TaskResultListRow(BaseModel):
+    """Projection of a task result to the fields an investigation list row shows.
+
+    Parameters, notes, figures and system info are left in MongoDB: a list page reads only
+    these, and the full document is read when one result is opened.
+    """
+
+    task_id: str
+    name: str
+    qid: str = ""
+    chip_id: str
+    status: str
     execution_id: str
-    stddev: float | None
+    user_id: str | None = None
+    username: str = ""
+    message: str | None = ""
+    stack_trace: str | None = ""
+    source_task_id: str | None = None
+    invocation: TaskInvocation | None = None
+    warnings: Annotated[list[TaskWarning] | None, Field(default_factory=list)]
+    start_at: TimezoneAwareDatetime = None
+    end_at: TimezoneAwareDatetime = None
+    elapsed_time: ElapsedSeconds = None
+
+    class Settings:
+        """Read only the list fields."""
+
+        projection: ClassVar[dict[str, int]] = {
+            "_id": 0,
+            "task_id": 1,
+            "name": 1,
+            "qid": 1,
+            "chip_id": 1,
+            "status": 1,
+            "execution_id": 1,
+            "user_id": 1,
+            "username": 1,
+            "message": 1,
+            "stack_trace": 1,
+            "source_task_id": 1,
+            "invocation": 1,
+            "warnings": 1,
+            "start_at": 1,
+            "end_at": 1,
+            "elapsed_time": 1,
+        }
+
+
+class MuxTaskRow(BaseModel):
+    """Projection of a task result to the fields a MUX detail cell shows.
+
+    Run parameters, system info, the stack trace and user notes stay in MongoDB.
+    """
+
+    task_id: str
+    qid: str = ""
+    name: str
+    status: str
+    message: str = ""
+    input_parameters: dict[str, TaskResultInputParameter] = Field(default_factory=dict)
+    output_parameters: dict[str, TaskResultOutputParameter] = Field(default_factory=dict)
+    output_parameter_names: list[str] = Field(default_factory=list)
+    note: dict[str, Any] = Field(default_factory=dict)
+    figure_path: list[str] = Field(default_factory=list)
+    json_figure_path: list[str] = Field(default_factory=list)
+    raw_data_path: list[str] = Field(default_factory=list)
+    start_at: TimezoneAwareDatetime = None
+    end_at: TimezoneAwareDatetime = None
+    elapsed_time: ElapsedSeconds = None
+    task_type: str | None = None
+    warnings: list[TaskWarning] = Field(default_factory=list)
+
+    class Settings:
+        """Read only the MUX cell fields."""
+
+        projection: ClassVar[dict[str, int]] = {
+            "_id": 0,
+            "task_id": 1,
+            "qid": 1,
+            "name": 1,
+            "status": 1,
+            "message": 1,
+            "input_parameters": 1,
+            "output_parameters": 1,
+            "output_parameter_names": 1,
+            "note": 1,
+            "figure_path": 1,
+            "json_figure_path": 1,
+            "raw_data_path": 1,
+            "start_at": 1,
+            "end_at": 1,
+            "elapsed_time": 1,
+            "task_type": 1,
+            "warnings": 1,
+        }
+
+
+def _latest_per_qid_and_name(
+    *,
+    project_id: str,
+    chip_id: str,
+    qids: list[str],
+    task_names: list[str],
+    fields: "Mapping[str, int] | None" = None,
+) -> list[dict[str, Any]]:
+    """Pipeline keeping the latest result (by ``end_at``) of each (qid, task name) pair.
+
+    ``fields`` projects each result before grouping, so the group stage carries only them.
+    """
+    pipeline: list[dict[str, Any]] = [
+        {
+            "$match": {
+                "project_id": project_id,
+                "chip_id": chip_id,
+                "qid": {"$in": qids},
+                "name": {"$in": task_names},
+            }
+        },
+        {"$sort": {"name": 1, "qid": 1, "end_at": -1}},
+    ]
+    if fields is not None:
+        # The grouping keys must survive the projection.
+        pipeline.append({"$project": {**fields, "qid": 1, "name": 1}})
+    pipeline += [
+        {"$group": {"_id": {"qid": "$qid", "name": "$name"}, "doc": {"$first": "$$ROOT"}}},
+        {"$replaceRoot": {"newRoot": "$doc"}},
+        # Coerce legacy null values so historical dirty rows still parse.
+        {
+            "$set": {
+                "upstream_id": {"$ifNull": ["$upstream_id", ""]},
+                "message": {"$ifNull": ["$message", ""]},
+                "warnings": {"$ifNull": ["$warnings", []]},
+            }
+        },
+    ]
+    return pipeline
+
+
+def _number(value: Any) -> float | None:
+    """Return ``value`` as a float, or ``None`` for nulls, NaN, infinities, and non-numbers."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
+def _to_target(
+    value: float | None,
+    unit: str | None,
+    metric: str,
+    target_units: "Mapping[str, Unit | None] | None",
+    expected_units: "Mapping[str, str] | None" = None,
+) -> float | None:
+    """Convert a value recorded in ``unit`` to the metric's target unit, if one is given.
+
+    Returns ``None`` for a value labeled with a unit that cannot convert to the target, or,
+    without a target, one incompatible with the metric's declared ``expected_units`` entry, so
+    callers never select or pool it as if it were in the metric's unit. Unlabeled values are
+    assumed to already be in the target unit.
+    """
+    if value is None:
+        return None
+    target = target_units.get(metric) if target_units is not None else None
+    labeled = isinstance(unit, str) and unit.strip() != ""
+    if target is None:
+        expected = expected_units.get(metric) if expected_units is not None else None
+        if labeled and not is_compatible_metric_unit(unit, expected):
+            return None
+        if target_units is None:
+            return value
+    elif labeled and not can_convert_metric_unit(unit, target):
+        return None
+    return convert_metric_value(value, unit if labeled else None, target)
 
 
 def _build_start_at_filter(
@@ -57,6 +247,8 @@ def _metric_match_stage(
         "task_type": entity_type,
         "status": "completed",
         "excluded": {"$ne": True},
+        # Test the stored outputs, not ``output_parameter_names``: legacy rows may carry
+        # outputs with an empty or missing name list.
         "$or": [{f"output_parameters.{m}": {"$exists": True}} for m in metric_keys],
     }
     start_at_filter = _build_start_at_filter(cutoff_time, end_time)
@@ -114,6 +306,14 @@ class MongoTaskResultHistoryRepository:
             doc.source_task_id = source_task_id
             doc.save()
 
+    def record_github_sync(
+        self, result: TaskResultHistoryDocument, sync: "Mapping[str, Any]"
+    ) -> None:
+        """Record on a stored task result how publishing its values to GitHub went."""
+        TaskResultHistoryDocument.get_collection().update_one(
+            {"_id": result.id}, {"$set": {"note.github_sync": dict(sync)}}
+        )
+
     def update_progress(
         self, *, project_id: str | None, task_id: str, progress: dict[str, object]
     ) -> None:
@@ -158,26 +358,9 @@ class MongoTaskResultHistoryRepository:
             One task result document per (qid, name) — the latest by end_at.
 
         """
-        pipeline: list[dict[str, Any]] = [
-            {
-                "$match": {
-                    "project_id": project_id,
-                    "chip_id": chip_id,
-                    "qid": {"$in": qids},
-                    "name": {"$in": task_names},
-                }
-            },
-            {"$sort": {"name": 1, "qid": 1, "end_at": -1}},
-            {"$group": {"_id": {"qid": "$qid", "name": "$name"}, "doc": {"$first": "$$ROOT"}}},
-            {"$replaceRoot": {"newRoot": "$doc"}},
-            # Coerce legacy null values so historical dirty rows still parse.
-            {
-                "$set": {
-                    "upstream_id": {"$ifNull": ["$upstream_id", ""]},
-                    "message": {"$ifNull": ["$message", ""]},
-                }
-            },
-        ]
+        pipeline = _latest_per_qid_and_name(
+            project_id=project_id, chip_id=chip_id, qids=qids, task_names=task_names
+        )
         results: list[TaskResultHistoryDocument] = list(
             TaskResultHistoryDocument.aggregate(
                 pipeline,
@@ -185,6 +368,28 @@ class MongoTaskResultHistoryRepository:
             ).run()
         )
         return results
+
+    def find_latest_mux_tasks(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        qids: list[str],
+        task_names: list[str],
+    ) -> list[MuxTaskRow]:
+        """The latest result of each (qid, task name) pair, read as MUX detail cells.
+
+        Same selection as ``find_latest_by_chip_and_qids``, but only the fields a MUX cell
+        returns leave MongoDB, and they are not parsed into full documents.
+        """
+        pipeline = _latest_per_qid_and_name(
+            project_id=project_id,
+            chip_id=chip_id,
+            qids=qids,
+            task_names=task_names,
+            fields=MuxTaskRow.Settings.projection,
+        )
+        return TaskResultHistoryDocument.aggregate(pipeline, projection_model=MuxTaskRow).run()
 
     def find(
         self,
@@ -222,27 +427,63 @@ class MongoTaskResultHistoryRepository:
             finder = finder.limit(limit)
         return list(finder.run())
 
+    def find_by_task_id(self, *, project_id: str, task_id: str) -> TaskResultHistoryDocument | None:
+        """The task result with ``task_id`` in a project, or None."""
+        return TaskResultHistoryDocument.find_one(
+            {"project_id": project_id, "task_id": task_id}
+        ).run()
+
+    def list_by_task_ids(
+        self, *, project_id: str, task_ids: "Sequence[str]"
+    ) -> list[TaskResultHistoryDocument]:
+        """A project's task results with the given IDs, in one query."""
+        return TaskResultHistoryDocument.find(
+            {"project_id": project_id, "task_id": {"$in": list(task_ids)}}
+        ).run()
+
+    def list_by_execution(
+        self,
+        *,
+        project_id: str,
+        execution_id: str,
+        order_by: Literal["start_at", "end_at"] = "start_at",
+        completed_only: bool = False,
+        limit: int | None = None,
+    ) -> list[TaskResultHistoryDocument]:
+        """An execution's task results in ascending ``order_by`` order.
+
+        ``completed_only`` keeps only results with status ``completed``; ``limit`` caps
+        the number of results read.
+        """
+        query: dict[str, Any] = {"project_id": project_id, "execution_id": execution_id}
+        if completed_only:
+            query["status"] = "completed"
+        finder = TaskResultHistoryDocument.find(query).sort([(order_by, SortDirection.ASCENDING)])
+        if limit is not None:
+            finder = finder.limit(limit)
+        return list(finder.run())
+
     def find_with_projection(
         self,
         query: dict[str, Any],
-        projection_model: type[Any],
+        projection_model: type[ProjectionT],
         sort: list[tuple[str, SortDirection]] | None = None,
-    ) -> list[Any]:
+    ) -> list[ProjectionT]:
         """Find task results with a projection.
 
         Parameters
         ----------
         query : dict[str, Any]
             MongoDB query dict
-        projection_model : type[Any]
+        projection_model : type[ProjectionT]
             The projection model class to use
         sort : list[tuple[str, SortDirection]] | None
             Optional sort specification
 
         Returns
         -------
-        list[Any]
-            List of projected documents
+        list[ProjectionT]
+            List of documents projected into ``projection_model``
 
         """
         finder = TaskResultHistoryDocument.find(query)
@@ -285,8 +526,7 @@ class MongoTaskResultHistoryRepository:
 
         # Use bulk update for better performance instead of individual saves
         # This updates all matching documents in a single database operation
-        result = cast(
-            "UpdateResult | None",
+        result = (
             TaskResultHistoryDocument.find(
                 {
                     "project_id": project_id,
@@ -303,11 +543,11 @@ class MongoTaskResultHistoryRepository:
                     }
                 }
             )
-            .run(),
+            .run()
         )
 
         # Return the number of documents modified
-        return result.modified_count if result is not None else 0
+        return result.modified_count
 
     def finalize_tasks_on_cancel(
         self,
@@ -340,8 +580,7 @@ class MongoTaskResultHistoryRepository:
 
         end_time = now()
 
-        result = cast(
-            "UpdateResult | None",
+        result = (
             TaskResultHistoryDocument.find(
                 {
                     "project_id": project_id,
@@ -358,10 +597,10 @@ class MongoTaskResultHistoryRepository:
                     }
                 }
             )
-            .run(),
+            .run()
         )
 
-        return result.modified_count if result is not None else 0
+        return result.modified_count
 
     def aggregate_latest_metrics(
         self,
@@ -372,7 +611,9 @@ class MongoTaskResultHistoryRepository:
         metric_keys: set[str],
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
-    ) -> dict[str, dict[str, MetricAggregateResult]]:
+        target_units: "Mapping[str, Unit | None] | None" = None,
+        expected_units: "Mapping[str, str] | None" = None,
+    ) -> MetricAggregates:
         """Aggregate latest metric values for each entity using MongoDB aggregation.
 
         Uses a single aggregation pipeline to efficiently get the most recent
@@ -393,10 +634,16 @@ class MongoTaskResultHistoryRepository:
             Optional datetime for filtering tasks (only include tasks after this time)
         end_time : datetime | None
             Optional inclusive upper bound on ``start_at``
+        target_units : Mapping[str, Unit | None] | None
+            Optional unit per metric; values and errors are converted from the unit each
+            record stored to this unit
+        expected_units : Mapping[str, str] | None
+            Declared unit per metric; without a target unit, values recorded in an
+            incompatible unit are skipped
 
         Returns
         -------
-        dict[str, dict[str, MetricAggregateResult]]
+        MetricAggregates
             Nested dict: metric_name -> entity_id -> {value, task_id, execution_id}
 
         """
@@ -437,6 +684,7 @@ class MongoTaskResultHistoryRepository:
                     "_id": {"qid": "$qid", "metric": "$metrics.k"},
                     "value": {"$first": "$metrics.v.value"},
                     "error": {"$first": "$metrics.v.error"},
+                    "unit": {"$first": "$metrics.v.unit"},
                     "task_id": {"$first": {"$ifNull": ["$metrics.v.task_id", "$task_id"]}},
                     "execution_id": {"$first": "$execution_id"},
                 }
@@ -446,22 +694,24 @@ class MongoTaskResultHistoryRepository:
         results = list(TaskResultHistoryDocument.aggregate(pipeline).run())
 
         # Transform results to nested dict structure
-        metrics_data: dict[str, dict[str, MetricAggregateResult]] = {key: {} for key in metric_keys}
+        metrics_data: MetricAggregates = {key: {} for key in metric_keys}
 
         for doc in results:
             metric_name = doc["_id"]["metric"]
             qid = doc["_id"]["qid"]
-            value = doc.get("value")
+            unit = doc.get("unit")
+            value = _to_target(
+                _number(doc.get("value")), unit, metric_name, target_units, expected_units
+            )
 
-            if value is not None and isinstance(value, (int, float)):
-                error = doc.get("error")
+            if value is not None:
                 metrics_data[metric_name][qid] = MetricAggregateResult(
-                    value=float(value),
+                    value=value,
                     task_id=doc.get("task_id"),
                     execution_id=doc.get("execution_id", ""),
-                    stddev=float(error)
-                    if error is not None and isinstance(error, (int, float))
-                    else None,
+                    stddev=_to_target(
+                        _number(doc.get("error")), unit, metric_name, target_units, expected_units
+                    ),
                 )
 
         return metrics_data
@@ -475,11 +725,15 @@ class MongoTaskResultHistoryRepository:
         metric_modes: dict[str, Literal["maximize", "minimize"]],
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
-    ) -> dict[str, dict[str, MetricAggregateResult]]:
+        target_units: "Mapping[str, Unit | None] | None" = None,
+        expected_units: "Mapping[str, str] | None" = None,
+    ) -> MetricAggregates:
         """Aggregate best metric values for each entity using MongoDB aggregation.
 
         Uses aggregation to get the optimal (max or min based on mode) value
-        for each (qid, metric) combination.
+        for each (qid, metric) combination. Records stored in different units are
+        ranked separately in MongoDB, then the per-unit winners are converted to the
+        target unit and compared in Python.
 
         Parameters
         ----------
@@ -495,10 +749,15 @@ class MongoTaskResultHistoryRepository:
             Optional datetime for filtering tasks
         end_time : datetime | None
             Optional inclusive upper bound on ``start_at``
+        target_units : Mapping[str, Unit | None] | None
+            Optional unit per metric to convert and compare values in
+        expected_units : Mapping[str, str] | None
+            Declared unit per metric; without a target unit, values recorded in an
+            incompatible unit are skipped
 
         Returns
         -------
-        dict[str, dict[str, MetricAggregateResult]]
+        MetricAggregates
             Nested dict: metric_name -> entity_id -> {value, task_id, execution_id}
 
         """
@@ -522,15 +781,19 @@ class MongoTaskResultHistoryRepository:
         maximize_metrics = {k for k, v in metric_modes.items() if v == "maximize"}
         minimize_metrics = {k for k, v in metric_modes.items() if v == "minimize"}
 
-        metrics_data: dict[str, dict[str, MetricAggregateResult]] = {key: {} for key in metric_keys}
+        metrics_data: MetricAggregates = {key: {} for key in metric_keys}
 
         # Run aggregation for maximize metrics
         if maximize_metrics:
-            self._aggregate_best_by_mode(match_stage, maximize_metrics, "max", metrics_data)
+            self._aggregate_best_by_mode(
+                match_stage, maximize_metrics, "max", metrics_data, target_units, expected_units
+            )
 
         # Run aggregation for minimize metrics
         if minimize_metrics:
-            self._aggregate_best_by_mode(match_stage, minimize_metrics, "min", metrics_data)
+            self._aggregate_best_by_mode(
+                match_stage, minimize_metrics, "min", metrics_data, target_units, expected_units
+            )
 
         return metrics_data
 
@@ -543,12 +806,15 @@ class MongoTaskResultHistoryRepository:
         metric_keys: set[str],
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
-    ) -> dict[str, dict[str, MetricAggregateResult]]:
+        target_units: "Mapping[str, Unit | None] | None" = None,
+        expected_units: "Mapping[str, str] | None" = None,
+    ) -> MetricAggregates:
         """Aggregate average metric values for each entity using MongoDB aggregation.
 
         Uses a single aggregation pipeline to efficiently compute the mean
-        value for each (qid, metric) combination. Null values are excluded
-        before averaging.
+        value for each (qid, metric, stored unit) combination. Null values are
+        excluded before averaging. The per-unit statistics are converted to the
+        target unit and pooled exactly in Python.
 
         Parameters
         ----------
@@ -564,10 +830,15 @@ class MongoTaskResultHistoryRepository:
             Optional datetime for filtering tasks (only include tasks after this time)
         end_time : datetime | None
             Optional inclusive upper bound on ``start_at``
+        target_units : Mapping[str, Unit | None] | None
+            Optional unit per metric to convert values to before pooling
+        expected_units : Mapping[str, str] | None
+            Declared unit per metric; without a target unit, values recorded in an
+            incompatible unit are skipped
 
         Returns
         -------
-        dict[str, dict[str, MetricAggregateResult]]
+        MetricAggregates
             Nested dict: metric_name -> entity_id -> {value, task_id, execution_id}
             task_id and execution_id are None since the average is not tied to a single task.
 
@@ -594,11 +865,11 @@ class MongoTaskResultHistoryRepository:
             },
             {"$unwind": "$metrics"},
             {"$match": {"metrics.k": {"$in": list(metric_keys)}}},
-            # Filter out null values before averaging
-            {"$match": {"metrics.v.value": {"$ne": None}}},
+            FINITE_METRIC_VALUE_STAGE,
             {
                 "$group": {
-                    "_id": {"qid": "$qid", "metric": "$metrics.k"},
+                    "_id": {"qid": "$qid", "metric": "$metrics.k", "unit": "$metrics.v.unit"},
+                    "count": {"$sum": 1},
                     "value": {"$avg": "$metrics.v.value"},
                     "stddev": {"$stdDevSamp": "$metrics.v.value"},
                 }
@@ -607,24 +878,28 @@ class MongoTaskResultHistoryRepository:
 
         results = list(TaskResultHistoryDocument.aggregate(pipeline).run())
 
-        # Transform results to nested dict structure
-        metrics_data: dict[str, dict[str, MetricAggregateResult]] = {key: {} for key in metric_keys}
-
+        buckets: dict[tuple[str, str], list[tuple[int, float, float | None]]] = {}
         for doc in results:
             metric_name = doc["_id"]["metric"]
             qid = doc["_id"]["qid"]
-            value = doc.get("value")
+            unit = doc["_id"].get("unit")
+            mean = _to_target(
+                _number(doc.get("value")), unit, metric_name, target_units, expected_units
+            )
+            count = doc.get("count")
+            if mean is None or not isinstance(count, int) or count <= 0:
+                continue
+            stddev = _to_target(
+                _number(doc.get("stddev")), unit, metric_name, target_units, expected_units
+            )
+            buckets.setdefault((metric_name, qid), []).append((count, mean, stddev))
 
-            if value is not None and isinstance(value, (int, float)):
-                stddev = doc.get("stddev")
-                metrics_data[metric_name][qid] = MetricAggregateResult(
-                    value=float(value),
-                    task_id=None,
-                    execution_id="",
-                    stddev=float(stddev)
-                    if stddev is not None and isinstance(stddev, (int, float))
-                    else None,
-                )
+        metrics_data: MetricAggregates = {key: {} for key in metric_keys}
+        for (metric_name, qid), unit_buckets in buckets.items():
+            value, stddev = merge_unit_average_buckets(unit_buckets)
+            metrics_data[metric_name][qid] = MetricAggregateResult(
+                value=value, task_id=None, execution_id="", stddev=stddev
+            )
 
         return metrics_data
 
@@ -633,7 +908,9 @@ class MongoTaskResultHistoryRepository:
         match_stage: dict[str, Any],
         metric_keys: set[str],
         mode: Literal["max", "min"],
-        metrics_data: dict[str, dict[str, MetricAggregateResult]],
+        metrics_data: MetricAggregates,
+        target_units: "Mapping[str, Unit | None] | None" = None,
+        expected_units: "Mapping[str, str] | None" = None,
     ) -> None:
         """Run aggregation for metrics with same optimization mode.
 
@@ -647,6 +924,11 @@ class MongoTaskResultHistoryRepository:
             Optimization mode
         metrics_data : dict
             Output dict to populate (mutated in place)
+        target_units : Mapping[str, Unit | None] | None
+            Optional unit per metric to convert and compare values in
+        expected_units : Mapping[str, str] | None
+            Declared unit per metric; without a target unit, values recorded in an
+            incompatible unit are skipped
 
         """
         # Pipeline to get best value per (qid, metric):
@@ -654,7 +936,7 @@ class MongoTaskResultHistoryRepository:
         # 2. Unwind metrics
         # 3. Filter to target metrics
         # 4. Sort by value (DESC for max, ASC for min)
-        # 5. Group and take first (which is best)
+        # 5. Group per stored unit and take first (the best within that unit)
         sort_direction = -1 if mode == "max" else 1
 
         pipeline: list[dict[str, Any]] = [
@@ -669,12 +951,11 @@ class MongoTaskResultHistoryRepository:
             },
             {"$unwind": "$metrics"},
             {"$match": {"metrics.k": {"$in": list(metric_keys)}}},
-            # Filter out null values before sorting
-            {"$match": {"metrics.v.value": {"$ne": None}}},
+            FINITE_METRIC_VALUE_STAGE,
             {"$sort": {"metrics.v.value": sort_direction}},
             {
                 "$group": {
-                    "_id": {"qid": "$qid", "metric": "$metrics.k"},
+                    "_id": {"qid": "$qid", "metric": "$metrics.k", "unit": "$metrics.v.unit"},
                     "value": {"$first": "$metrics.v.value"},
                     "task_id": {"$first": {"$ifNull": ["$metrics.v.task_id", "$task_id"]}},
                     "execution_id": {"$first": "$execution_id"},
@@ -687,11 +968,19 @@ class MongoTaskResultHistoryRepository:
         for doc in results:
             metric_name = doc["_id"]["metric"]
             qid = doc["_id"]["qid"]
-            value = doc.get("value")
-
-            if value is not None and isinstance(value, (int, float)):
-                metrics_data[metric_name][qid] = MetricAggregateResult(
-                    value=float(value),
-                    task_id=doc.get("task_id"),
-                    execution_id=doc.get("execution_id", ""),
-                )
+            unit = doc["_id"].get("unit")
+            value = _to_target(
+                _number(doc.get("value")), unit, metric_name, target_units, expected_units
+            )
+            if value is None:
+                continue
+            current = metrics_data[metric_name].get(qid)
+            if current is not None and not (
+                value > current["value"] if mode == "max" else value < current["value"]
+            ):
+                continue
+            metrics_data[metric_name][qid] = MetricAggregateResult(
+                value=value,
+                task_id=doc.get("task_id"),
+                execution_id=doc.get("execution_id", ""),
+            )

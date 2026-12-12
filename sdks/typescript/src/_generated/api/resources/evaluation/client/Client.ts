@@ -112,6 +112,9 @@ export class EvaluationClient {
      * With `knowledge_draft_id` the run reads that uploaded draft instead of the
      * task's shared knowledge.
      *
+     * The handler stays async because ``launch`` schedules the run on the event loop;
+     * the database and draft reads before it run in a worker thread.
+     *
      * @param {QDashApi.CreateEvaluationRunRequest} request
      * @param {EvaluationClient.RequestOptions} requestOptions - Request-specific configuration.
      *
@@ -395,6 +398,252 @@ export class EvaluationClient {
             _response.rawResponse,
             "POST",
             "/evaluations/runs/{run_id}/cancel",
+        );
+    }
+
+    /**
+     * List the project's read-only AI diagnoses of executions, newest first.
+     *
+     * Diagnoses requested at the same instant are ordered by ID, so paging with `skip` and
+     * `limit` neither repeats nor drops one.
+     *
+     * @param {QDashApi.ListExecutionTriagesRequest} request
+     * @param {EvaluationClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.evaluation.listExecutionTriages()
+     */
+    public listExecutionTriages(
+        request: QDashApi.ListExecutionTriagesRequest = {},
+        requestOptions?: EvaluationClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ListExecutionTriagesResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__listExecutionTriages(request, requestOptions));
+    }
+
+    private async __listExecutionTriages(
+        request: QDashApi.ListExecutionTriagesRequest = {},
+        requestOptions?: EvaluationClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ListExecutionTriagesResponse>> {
+        const { chip_id: chipId, execution_id: executionId, status, limit, skip } = request;
+        const _queryParams: Record<string, unknown> = {
+            chip_id: chipId,
+            execution_id: executionId,
+            status: status !== undefined ? status : undefined,
+            limit,
+            skip,
+        };
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                "evaluations/executions",
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return {
+                data: _response.body as QDashApi.ListExecutionTriagesResponse,
+                rawResponse: _response.rawResponse,
+            };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(_response.error, _response.rawResponse, "GET", "/evaluations/executions");
+    }
+
+    /**
+     * One read-only AI diagnosis of an execution, with its report and the tasks it cites.
+     *
+     * A diagnosis whose API process stopped is recorded ``failed`` before it is returned.
+     *
+     * @param {QDashApi.GetExecutionDiagnosisRequest} request
+     * @param {EvaluationClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.evaluation.getExecutionDiagnosis({
+     *         evaluation_id: "evaluation_id"
+     *     })
+     */
+    public getExecutionDiagnosis(
+        request: QDashApi.GetExecutionDiagnosisRequest,
+        requestOptions?: EvaluationClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ExecutionTriageResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getExecutionDiagnosis(request, requestOptions));
+    }
+
+    private async __getExecutionDiagnosis(
+        request: QDashApi.GetExecutionDiagnosisRequest,
+        requestOptions?: EvaluationClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ExecutionTriageResponse>> {
+        const { evaluation_id: evaluationId } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `evaluations/executions/${core.url.encodePathParam(evaluationId, errors.ApiError)}`,
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.ExecutionTriageResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/evaluations/executions/{evaluation_id}",
+        );
+    }
+
+    /**
+     * One AI diagnosis with the evidence its Agent turn worked from, as one JSON document.
+     *
+     * Holds the diagnosis's settings, usage, report, and cited tasks, plus the triage context
+     * the Agent was given and the ordered trace of its tool calls, for post-analysis.
+     *
+     * @param {QDashApi.GetExecutionDiagnosisBundleRequest} request
+     * @param {EvaluationClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.evaluation.getExecutionDiagnosisBundle({
+     *         evaluation_id: "evaluation_id"
+     *     })
+     */
+    public getExecutionDiagnosisBundle(
+        request: QDashApi.GetExecutionDiagnosisBundleRequest,
+        requestOptions?: EvaluationClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ExecutionDiagnosisBundleResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getExecutionDiagnosisBundle(request, requestOptions));
+    }
+
+    private async __getExecutionDiagnosisBundle(
+        request: QDashApi.GetExecutionDiagnosisBundleRequest,
+        requestOptions?: EvaluationClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ExecutionDiagnosisBundleResponse>> {
+        const { evaluation_id: evaluationId } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `evaluations/executions/${core.url.encodePathParam(evaluationId, errors.ApiError)}/bundle`,
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return {
+                data: _response.body as QDashApi.ExecutionDiagnosisBundleResponse,
+                rawResponse: _response.rawResponse,
+            };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/evaluations/executions/{evaluation_id}/bundle",
         );
     }
 

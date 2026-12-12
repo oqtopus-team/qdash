@@ -11,6 +11,6 @@ import type * as QDashApi from "../../../../index.js";
 export interface UpdateAgentChatSessionRequest {
     session_id: string;
     title?: string | null;
-    context?: Record<string, unknown> | null;
+    context?: QDashApi.AgentChatContext | null;
     messages?: QDashApi.AgentChatMessageSchema[] | null;
 }

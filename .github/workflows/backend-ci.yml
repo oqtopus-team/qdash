@@ -8,13 +8,23 @@ on:
       - "scripts/generate_task_catalog.py"
       - "scripts/generate_python_client_models.py"
       - "scripts/generate_python_sdk.py"
+      - "scripts/codegen/**"
       - "scripts/check_resources.py"
       - "scripts/pytest_shard.py"
       - "scripts/dist_manifest.py"
+      - "scripts/verify_core_without_qubex.py"
+      - "scripts/check_plugin_sdk_api.py"
+      - "scripts/check_frozen_plugin_fixtures.py"
       - "docs/oas/openapi.json"
       - "clients/python/**"
       - "sdks/python/**"
+      - "sdks/plugin-python/**"
       - "sdks/testdata/**"
+      - "plugins/qdash-qubex/**"
+      - "plugins/qdash-qubex-emulator/**"
+      - "plugins/qdash-qibocal-emulator/**"
+      - "plugins/qdash-slack/**"
+      - "examples/minimal-backend-plugin/**"
       - "tests/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -22,6 +32,7 @@ on:
       - "compose.yaml"
       - "compose.dev-local.yaml"
       - "config/caddy/**"
+      - "ui/Dockerfile"
       - ".github/workflows/backend-ci.yml"
   pull_request:
     branches: [main, develop]
@@ -30,13 +41,23 @@ on:
       - "scripts/generate_task_catalog.py"
       - "scripts/generate_python_client_models.py"
       - "scripts/generate_python_sdk.py"
+      - "scripts/codegen/**"
       - "scripts/check_resources.py"
       - "scripts/pytest_shard.py"
       - "scripts/dist_manifest.py"
+      - "scripts/verify_core_without_qubex.py"
+      - "scripts/check_plugin_sdk_api.py"
+      - "scripts/check_frozen_plugin_fixtures.py"
       - "docs/oas/openapi.json"
       - "clients/python/**"
       - "sdks/python/**"
+      - "sdks/plugin-python/**"
       - "sdks/testdata/**"
+      - "plugins/qdash-qubex/**"
+      - "plugins/qdash-qubex-emulator/**"
+      - "plugins/qdash-qibocal-emulator/**"
+      - "plugins/qdash-slack/**"
+      - "examples/minimal-backend-plugin/**"
       - "tests/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -44,6 +65,7 @@ on:
       - "compose.yaml"
       - "compose.dev-local.yaml"
       - "config/caddy/**"
+      - "ui/Dockerfile"
       - ".github/workflows/backend-ci.yml"
 
 permissions:
@@ -84,7 +106,7 @@ jobs:
         run: uv python install 3.11
 
       - name: Install dependencies
-        run: uv sync --all-packages --all-groups
+        run: uv sync --all-packages --all-groups --all-extras
 
       # ci-lint regenerates qdash.sdk._generated with the pinned Fern CLI (npx) and its
       # generator image (Docker, preinstalled on the runner) to check it is fresh.
@@ -95,6 +117,17 @@ jobs:
 
       - name: Run lint check
         run: task ci-lint
+
+      # A pull request is also checked against its base commit, so regenerating the API
+      # baseline or editing a frozen fixture in the same change cannot hide a plugin break.
+      - name: Check plugin compatibility against the base commit
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          uv run python scripts/check_plugin_sdk_api.py --check --base-ref "$BASE_SHA"
+          uv run python scripts/check_frozen_plugin_fixtures.py --base-ref "$BASE_SHA"
 
   typecheck:
     name: Type Check
@@ -123,7 +156,7 @@ jobs:
         run: uv python install 3.11
 
       - name: Install dependencies
-        run: uv sync --all-packages --all-groups
+        run: uv sync --all-packages --all-groups --all-extras
 
       - name: Run type check
         run: task ci-typecheck
@@ -134,10 +167,14 @@ jobs:
     timeout-minutes: 60
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13"]
         # scripts/pytest_shard.py splits the test files; keep its --total in step with this.
         shard: [1, 2]
       fail-fast: false
+    # Without UV_PYTHON, uv sync would pick the lowest interpreter allowed by requires-python
+    # instead of the matrix version.
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
 
     steps:
       - name: Checkout code
@@ -156,14 +193,16 @@ jobs:
         run: uv python install ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: uv sync --all-packages --all-groups
+        run: uv sync --all-packages --all-groups --all-extras
 
       # Only shard 1 runs the proxy tests (scripts/pytest_shard.py keeps them there).
+      # The caddy service builds its image from ui/Dockerfile; the development overlay names
+      # the same Caddy release as a plain image (tests/infra/test_compose_ingress.py checks).
       - name: Install deployment Caddy for proxy tests
         if: matrix.shard == 1
         shell: bash
         run: |
-          image=$(docker compose --env-file .env.example config --format json --no-env-resolution | jq -r '.services.caddy.image')
+          image=$(docker compose --env-file .env.example -f compose.yaml -f compose.dev-local.yaml config --format json --no-env-resolution | jq -r '.services.caddy.image')
           container=$(docker create "$image")
           trap 'docker rm "$container"' EXIT
           docker cp "$container:/usr/bin/caddy" "$RUNNER_TEMP/caddy"
@@ -177,14 +216,26 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          paths="$(python3 scripts/pytest_shard.py --shard "$SHARD" --total 2 tests clients/python/tests sdks/python/tests)"
+          paths="$(python3 scripts/pytest_shard.py --shard "$SHARD" --total 2 tests clients/python/tests sdks/python/tests sdks/plugin-python/tests plugins/qdash-qubex/tests plugins/qdash-qubex-emulator/tests plugins/qdash-slack/tests)"
           mapfile -t files <<< "$paths"
           xdist="$(python3 scripts/check_resources.py --pytest-xdist-args)"
           read -ra xdist_args <<< "$xdist"
           echo "Shard $SHARD/2: ${#files[@]} test files, pytest ${xdist_args[*]}"
           uv run pytest "${files[@]}" "${xdist_args[@]}" -v --tb=short \
             --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk \
+            --cov=sdks/plugin-python/src/qdash/plugin_sdk --cov=plugins/qdash-qubex/src/qdash_qubex \
+            --cov=plugins/qdash-qubex-emulator/src/qdash_qubex_emulator \
+            --cov=plugins/qdash-slack/src/qdash_slack \
             --cov-report=xml --cov-report=term
+
+      # The Qibocal emulator plugin has its own pytest config and is not a workspace
+      # member, so it runs on its own against the plugin SDK and QDash installed above. Qibo,
+      # Qibolab, and Qibocal are not installed; the real-Qibocal test skips itself.
+      - name: Run qdash-qibocal-emulator plugin tests
+        if: matrix.shard == 1
+        env:
+          PYTHONPATH: plugins/qdash-qibocal-emulator/src
+        run: uv run --no-sync pytest plugins/qdash-qibocal-emulator/tests -q
 
       # Codecov merges the uploads of both shards for the commit.
       - name: Upload coverage to Codecov
@@ -194,3 +245,44 @@ jobs:
           files: ./coverage.xml
           fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
+
+  # QDash core must run with neither Qubex plugin installed: a deployment on another backend
+  # does not install them. Uninstalling both after the workspace sync catches a core module
+  # that starts importing, or assuming, a Qubex plugin.
+  core-without-qubex:
+    name: Core Without Qubex
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "latest"
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+
+      - name: Set up Python
+        run: uv python install 3.11
+
+      - name: Install dependencies
+        run: uv sync --all-packages --all-groups --all-extras
+
+      - name: Uninstall the Qubex plugins
+        run: uv pip uninstall qdash-qubex qdash-qubex-emulator
+
+      # --no-sync keeps uv run from reinstalling the workspace plugins removed above.
+      # The task listing check deploys the in-repository qdash-qibocal-emulator plugin.
+      - name: Verify core without Qubex
+        env:
+          PYTHONPATH: plugins/qdash-qibocal-emulator/src
+        run: uv run --no-sync python scripts/verify_core_without_qubex.py
+
+      - name: Run qdash-qibocal-emulator plugin tests without Qubex
+        env:
+          PYTHONPATH: plugins/qdash-qibocal-emulator/src
+        run: uv run --no-sync pytest plugins/qdash-qibocal-emulator/tests -q

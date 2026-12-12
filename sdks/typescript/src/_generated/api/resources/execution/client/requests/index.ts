@@ -5,7 +5,9 @@ export type { ExecutionAvailabilityRequest } from "./ExecutionAvailabilityReques
 export type { GetAgentSessionGraphRequest } from "./GetAgentSessionGraphRequest.js";
 export type { GetExecutionActivityRequest } from "./GetExecutionActivityRequest.js";
 export type { GetExecutionRequest } from "./GetExecutionRequest.js";
+export type { GetExecutionTriageRequest } from "./GetExecutionTriageRequest.js";
 export type { GetFigureByPathRequest } from "./GetFigureByPathRequest.js";
 export type { ListExecutionGroupsRequest } from "./ListExecutionGroupsRequest.js";
 export type { ListExecutionsRequest } from "./ListExecutionsRequest.js";
 export type { PreviewArtifactByPathRequest } from "./PreviewArtifactByPathRequest.js";
+export type { TriageExecutionBody } from "./TriageExecutionBody.js";

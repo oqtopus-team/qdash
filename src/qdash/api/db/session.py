@@ -2,16 +2,21 @@
 
 import asyncio
 import os
+import threading
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from bunnet import init_bunnet
 from fastapi import FastAPI
 from pymongo import MongoClient
 from pymongo.database import Database
+from pymongo.errors import DuplicateKeyError
 
+from qdash.api.lib.auth_cache import clear_auth_caches
+from qdash.api.middleware.timing import RequestDbTimingListener
 from qdash.dbmodel.document_models import document_models
+from qdash.dbmodel.initialize import _prepare_flow_indexes
+from qdash.dbmodel.odm import init_odm
 
 # Global client and database references
 _client: MongoClient[Any] | None = None
@@ -38,6 +43,17 @@ def get_mongo_client() -> MongoClient[Any]:
             port=mongo_port,
             username=os.getenv("MONGO_INITDB_ROOT_USERNAME"),
             password=os.getenv("MONGO_INITDB_ROOT_PASSWORD"),
+            event_listeners=[RequestDbTimingListener()],
+            # Sync routes run their queries on AnyIO's 40 worker threads and the background
+            # sweepers add a few more callers; the pool covers them all with headroom.
+            maxPoolSize=100,
+            maxIdleTimeMS=300_000,
+            # Fail a request when MongoDB is unreachable or stalls instead of hanging it on
+            # the driver's 30 s selection default and unbounded socket reads.
+            serverSelectionTimeoutMS=10_000,
+            connectTimeoutMS=10_000,
+            socketTimeoutMS=120_000,
+            waitQueueTimeoutMS=30_000,
         )
     return _client
 
@@ -59,7 +75,7 @@ def get_database() -> Database[Any]:
 
 
 def init_db(database: Database[Any] | None = None) -> None:
-    """Initialize Bunnet with given or default database.
+    """Initialize the ODM with given or default database.
 
     Parameters
     ----------
@@ -82,7 +98,8 @@ def init_db(database: Database[Any] | None = None) -> None:
         return
     db = database or get_database()
     _database = db
-    init_bunnet(database=db, document_models=document_models())
+    _prepare_flow_indexes(db)
+    init_odm(database=db, document_models=document_models())
 
 
 def set_test_client(client: MongoClient[Any], db_name: str = "test_db") -> None:
@@ -99,7 +116,9 @@ def set_test_client(client: MongoClient[Any], db_name: str = "test_db") -> None:
     global _client, _database
     _client = client
     _database = client[db_name]
-    init_bunnet(database=_database, document_models=document_models())
+    # Entries read from the previous database must not answer for the new one.
+    clear_auth_caches()
+    init_odm(database=_database, document_models=document_models())
 
 
 def close_db() -> None:
@@ -125,7 +144,7 @@ def create_initial_admin() -> None:
     import secrets
 
     from qdash.api.lib.auth import get_password_hash
-    from qdash.api.lib.project_service import ProjectService
+    from qdash.api.services.project_service import ProjectService
     from qdash.datamodel.system_info import SystemInfoModel
     from qdash.datamodel.user import SystemRole, generate_user_id
     from qdash.dbmodel.user import UserDocument
@@ -141,7 +160,7 @@ def create_initial_admin() -> None:
     # Check if user already exists
     existing_user = UserDocument.find_one({"username": admin_username}).run()
     if existing_user:
-        logger.debug(f"Initial admin user '{admin_username}' already exists")
+        logger.debug("Initial admin user '%s' already exists", admin_username)
         return
 
     # Create password hash
@@ -158,8 +177,13 @@ def create_initial_admin() -> None:
         system_role=SystemRole.ADMIN,
         system_info=SystemInfoModel(),
     )
-    user.insert()
-    logger.info(f"Created initial admin user: {admin_username}")
+    try:
+        user.insert()
+    except DuplicateKeyError:
+        # Another API worker booting on the same empty database created it first.
+        logger.debug("Initial admin user '%s' was created by another worker", admin_username)
+        return
+    logger.info("Created initial admin user: %s", admin_username)
 
     # Create default project for admin
     service = ProjectService()
@@ -169,7 +193,7 @@ def create_initial_admin() -> None:
     )
     user.default_project_id = project.project_id
     user.save()
-    logger.info(f"Created default project for admin: {admin_username}")
+    logger.info("Created default project for admin: %s", admin_username)
 
 
 @asynccontextmanager
@@ -183,20 +207,28 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     """
     from qdash.api.logging_config import setup_logging
-    from qdash.api.services.agent_intervention_service import run_notification_sweeper
+    from qdash.api.services.agent_intervention import run_intervention_sweeper
+    from qdash.api.services.agent_intervention.sweeper import SHUTDOWN_WAIT_SECONDS
     from qdash.api.services.calibration_session_lifecycle import run_lifecycle_sweeper
 
     setup_logging()
     init_db()
     create_initial_admin()
-    sweeper = run_notification_sweeper()
+    stop_sweeping = threading.Event()
+    sweeper = run_intervention_sweeper(stop=stop_sweeping)
     # Closes automatic calibration sessions whose work ended, including after a crash.
     lifecycle_sweeper = run_lifecycle_sweeper()
     try:
         yield
     finally:
+        stop_sweeping.set()
         sweeper.cancel()
         lifecycle_sweeper.cancel()
-        # Lets a sweep in progress stop (bounded) before its database connection closes.
-        await asyncio.wait({lifecycle_sweeper})
+        # The intervention sweep gets a bounded wait. The lifecycle sweeper bounds its own wait
+        # and then records the failure of a cancelled triage claim, so it is awaited to the end:
+        # closing the database first would lose that write.
+        await asyncio.gather(
+            asyncio.wait({sweeper}, timeout=SHUTDOWN_WAIT_SECONDS + 1),
+            asyncio.wait({lifecycle_sweeper}),
+        )
         close_db()

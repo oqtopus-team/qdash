@@ -23,10 +23,9 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.api.schemas.calibration_pipeline import PipelineProblem
 from qdash.api.services.catalog_task_run import matches_parameter_type, run_override_parts
-from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
 from qdash.datamodel.calibration_pipeline import STEP_CATALOG, ConfigureAllStep, step_calls
-from qdash.datamodel.task import compatible_value_type
 from qdash.datamodel.task_settings import UPDATE_CALIBRATION_PARAMETERS
+from qdash.plugin_sdk import DEFAULT_READOUT_DURATION, compatible_value_type
 
 if TYPE_CHECKING:
     from qdash.api.schemas.task_file import TaskInfo
@@ -85,15 +84,12 @@ def _problem(path: str, message: str) -> PipelineProblem:
 def _call_path(step_index: int, step: PipelineStep, call_index: int) -> str:
     """The spec path of a call from ``step_calls``.
 
-    The calls may start with the implicit Configure call, and a ConfigureAll
-    step's only call is its ``call`` field, or the step itself when that is unset.
+    A ConfigureAll step's only call is its ``call`` field, or the step itself when
+    that is unset.
     """
     if isinstance(step, ConfigureAllStep):
         return f"steps[{step_index}].call" if step.call is not None else f"steps[{step_index}]"
-    offset = 1 if getattr(step, "configure", False) else 0
-    if call_index < offset:
-        return f"steps[{step_index}].configure"
-    return f"steps[{step_index}].tasks[{call_index - offset}]"
+    return f"steps[{step_index}].tasks[{call_index}]"
 
 
 def _explicit_calls(spec: CalibrationPipelineSpec) -> list[tuple[str, TaskCall]]:
@@ -116,7 +112,7 @@ def _explicit_calls(spec: CalibrationPipelineSpec) -> list[tuple[str, TaskCall]]
 def _persists_outputs(effective: Mapping[str, Any]) -> bool:
     """Whether a call publishes its outputs to the calibration data.
 
-    Mirrors ``CalibOrchestrator._should_update_calibration_parameters`` for a
+    Mirrors ``task_parameters.should_update_calibration_parameters`` for a
     pipeline, whose workflow policy persists outputs: the call's own setting,
     then ``task_parameters``, then True.
     """

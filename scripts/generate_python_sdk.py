@@ -8,10 +8,13 @@ The package has two generated parts, both derived from the OpenAPI document in p
 * ``_authoring.py``: strict Pydantic models of the request bodies the SDK builds locally
   (pipeline specs, dashboards, metric scripts). Fern's models accept unknown fields and drop
   ``pattern``, ``const`` and default constraints, so these schemas are generated again with
-  datamodel-code-generator, with the options of the qdash-client models, from the subset of
-  the document they reference.
+  datamodel-code-generator from the subset of the document they reference, using
+  ``PYTHON_SDK_AUTHORING_CODEGEN_OPTIONS``: inline types are named after their parent, as
+  Fern names them, and constrained values stay plain annotated types instead of root models.
 
-``--check`` regenerates into a temporary tree and fails when the committed package differs.
+Both parts are checked with ``codegen.validate_sdk`` as they are rendered, so a numbered
+collision name or a ``RootModel`` fails generation. ``--check`` regenerates into a temporary
+tree and fails when the committed package differs.
 """
 
 from __future__ import annotations
@@ -25,6 +28,9 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+
+from codegen.python_options import PYTHON_SDK_AUTHORING_CODEGEN_OPTIONS, run_datamodel_codegen
+from codegen.validate_sdk import validate_python_sdk_files
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 OPENAPI = REPO_ROOT / "docs/oas/openapi.json"
@@ -123,32 +129,33 @@ def authoring_document(openapi: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _render_authoring() -> bytes:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from generate_python_client_models import CODEGEN_OPTIONS
+def render_authoring_from_document(document: dict[str, Any]) -> bytes:
+    """``_authoring.py`` generated from an OpenAPI ``document`` with the production options.
 
-    document = authoring_document(json.loads(OPENAPI.read_text(encoding="utf-8")))
+    The schemas are generated in name order, so the output does not depend on the order of
+    ``components.schemas`` in the input.
+    """
+    schemas: dict[str, Any] = document.get("components", {}).get("schemas", {})
+    ordered = {
+        **document,
+        "components": {
+            **document.get("components", {}),
+            "schemas": {name: schemas[name] for name in sorted(schemas)},
+        },
+    }
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / "openapi.json"
-        source.write_text(json.dumps(document, indent=2), encoding="utf-8")
+        source.write_text(json.dumps(ordered, indent=2), encoding="utf-8")
         output = Path(tmp) / AUTHORING_MODULE
-        subprocess.run(  # noqa: S603
-            [
-                sys.executable,
-                "-W",
-                "ignore::FutureWarning",
-                "-m",
-                "datamodel_code_generator",
-                *CODEGEN_OPTIONS,
-                "--input",
-                str(source),
-                "--output",
-                str(output),
-            ],
-            cwd=tmp,
-            check=True,
+        run_datamodel_codegen(
+            source, output, options=PYTHON_SDK_AUTHORING_CODEGEN_OPTIONS, cwd=Path(tmp)
         )
         return output.read_bytes()
+
+
+def _render_authoring() -> bytes:
+    document = authoring_document(json.loads(OPENAPI.read_text(encoding="utf-8")))
+    return render_authoring_from_document(document)
 
 
 def render() -> dict[str, bytes]:
@@ -156,6 +163,10 @@ def render() -> dict[str, bytes]:
     if AUTHORING_MODULE in files:
         raise SystemExit(f"Fern generated {AUTHORING_MODULE}; rename the authoring module")
     files[AUTHORING_MODULE] = _render_authoring()
+    violations = validate_python_sdk_files(files)
+    if violations:
+        listed = "".join(f"\n  {violation}" for violation in violations)
+        raise SystemExit(f"the generated qdash.sdk package breaks the SDK codegen rules:{listed}")
     return files
 
 

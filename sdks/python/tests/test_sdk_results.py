@@ -20,7 +20,7 @@ from qdash.sdk import (
     QDashTransportError,
     TaskResult,
 )
-from qdash.sdk.pipeline import CustomOneQubit, Pipeline, Qubits, TaskCall
+from qdash.sdk.pipeline import OneQubit, Pipeline, Qubits, TaskCall
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -93,7 +93,7 @@ def test_execution_handle_and_result_metadata_send_no_request() -> None:
         assert isinstance(handle, Execution)
         assert repr(handle) == "Execution(execution_id='exec-1')"
         assert server.requests == []
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="execution_id must be a non-empty string"):
             qdash.execution("")
 
         result = handle.get()
@@ -205,7 +205,7 @@ def test_task_result_reads_the_full_saved_result() -> None:
     server = Server({("GET", "/tasks/t-1/result"): [httpx.Response(200, json=saved_result())]})
     with server.session() as qdash:
         task = qdash.task_result("t-1")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="task_id must be a non-empty string"):
             qdash.task_result("")
     assert isinstance(task, TaskResult)
     assert (task.name, task.execution_id, task.chip_id) == ("CheckT1", "exec-9", CHIP)
@@ -335,7 +335,7 @@ def test_show_displays_the_png_with_ipython(monkeypatch: pytest.MonkeyPatch) -> 
     shown: list[Any] = []
 
     class Image:
-        def __init__(self, *, data: bytes, format: str) -> None:
+        def __init__(self, *, data: bytes, format: str) -> None:  # noqa: A002
             self.data, self.format = data, format
 
     display_module = types.ModuleType("IPython.display")
@@ -454,7 +454,7 @@ def pipeline() -> Pipeline:
     return Pipeline(
         name="coherence",
         targets=Qubits(["0"]),
-        steps=[CustomOneQubit(step_name="coherence", tasks=[TaskCall(name="CheckT1")])],
+        steps=[OneQubit(step_id="coherence", tasks=[TaskCall(name="CheckT1")])],
     )
 
 

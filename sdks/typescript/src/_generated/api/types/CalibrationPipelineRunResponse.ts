@@ -44,4 +44,6 @@ export interface CalibrationPipelineRunResponse {
     pipeline?: (QDashApi.PipelineProgress | null) | undefined;
     /** Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run */
     executions?: QDashApi.ExecutionResponseSummary[] | undefined;
+    /** The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one. Its structured report is left out here; read the run for it */
+    triage?: (QDashApi.RunTriageListItem | null) | undefined;
 }

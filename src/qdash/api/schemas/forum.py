@@ -284,3 +284,57 @@ class ListForumPostsResponse(BaseModel):
     total: int
     skip: int
     limit: int
+
+
+class ForumPostPaginationParams(BaseModel):
+    """Page of the forum thread list."""
+
+    skip: int = Field(default=0, ge=0, description="Number of items to skip")
+    limit: int = Field(default=50, ge=1, le=200, description="Max items to return")
+
+
+class ForumPostFilterParams(BaseModel):
+    """Query filters of the forum thread list."""
+
+    category: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$",
+        description="Filter by category key",
+    )
+    label: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=32,
+        pattern=r"^[a-z0-9][a-z0-9_-]{0,31}$",
+        description="Filter by thread label",
+    )
+    chip_id: str | None = Field(
+        default=None, max_length=128, description="Filter by linked chip ID"
+    )
+    target_type: str | None = Field(
+        default=None, pattern=r"^(qubit|coupling)$", description="Filter by linked target type"
+    )
+    target_id: str | None = Field(
+        default=None, max_length=128, description="Filter by linked target ID"
+    )
+    cooldown_id: str | None = Field(
+        default=None, max_length=128, description="Filter by linked cool-down ID"
+    )
+    task_id: str | None = Field(
+        default=None, max_length=128, description="Only threads about this task result"
+    )
+    number: int | None = Field(
+        default=None, ge=1, description="Filter by project-scoped forum thread number"
+    )
+    status: str | None = Field(
+        default="open",
+        pattern=r"^(open|investigating|identified|resolved|all)$",
+        description="Filter by workflow status. Default open; 'all' lists every status.",
+    )
+    q: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Search title, content, number, target, assignee, or status",
+    )

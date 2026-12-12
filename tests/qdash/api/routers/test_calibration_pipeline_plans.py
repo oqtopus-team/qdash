@@ -14,13 +14,14 @@ from qdash.api.schemas.calibration_pipeline import (
     RequestFieldError,
 )
 from qdash.api.services.calibration_pipeline_service import CalibrationPipelineService
-from qdash.api.services.flow_service.prefect_gateway import (
+from qdash.api.services.orchestration import (
     SystemDeployment,
     SystemDeploymentUnavailable,
 )
 from qdash.common.config import topology as topology_config
 from qdash.common.config.topology import load_topology
 from qdash.common.utils.datetime import now
+from qdash.datamodel.calibration_pipeline import SPEC_V3_CHANGES
 from qdash.datamodel.calibration_plan import APPROVED_PLAN_CONTRACT_KEY, review_digest
 from qdash.dbmodel.calibration_pipeline_plan import CalibrationPipelinePlanDocument
 from qdash.dbmodel.calibration_session import CalibrationSessionDocument
@@ -126,7 +127,7 @@ def _execute(test_client, plan: dict[str, Any], key: str | None = "run-1", **fie
 
 
 def _drop_qubit(chip_id: str, qid: str) -> None:
-    QubitDocument.get_motor_collection().delete_one(
+    QubitDocument.get_collection().delete_one(
         {"project_id": "lab-a", "chip_id": chip_id, "qid": qid}
     )
 
@@ -134,7 +135,7 @@ def _drop_qubit(chip_id: str, qid: str) -> None:
 def _expire(plan_id: str) -> None:
     doc = CalibrationPipelinePlanDocument.find_one({"plan_id": plan_id}).run()
     assert doc is not None
-    CalibrationPipelinePlanDocument.get_motor_collection().update_one(
+    CalibrationPipelinePlanDocument.get_collection().update_one(
         {"plan_id": plan_id}, {"$set": {"expires_at": now() - timedelta(seconds=1)}}
     )
 
@@ -248,9 +249,8 @@ class TestCreate:
         assert response.json()["detail"]["problems"][0]["path"] == "targets.mux_ids"
         assert CalibrationPipelinePlanDocument.find_all().count() == 0
 
-    def test_written_out_default_tasks_are_checked_unlike_validate(self, test_client):
-        # /validate leaves an omitted task list to the template; a plan names its calls,
-        # so a default task the backend does not provide refuses the plan.
+    def test_listed_tasks_the_backend_lacks_refuse_the_plan(self, test_client):
+        # A OneQubit step lists every call, so validation and plan creation judge each one.
         original = CalibrationPipelineService.task_types
 
         def without_hpi(self, project_id, backend_name):
@@ -265,7 +265,11 @@ class TestCreate:
                 json={"chip_id": CHIP, "spec": good_spec()},
             )
             response = _create(test_client)
-        assert validated.status_code == 200 and validated.json()["valid"] is True
+        assert validated.status_code == 200
+        assert validated.json()["valid"] is False
+        assert [problem["path"] for problem in validated.json()["problems"]] == [
+            "steps[0].tasks[1]"
+        ]
         assert response.status_code == 422
         [problem] = response.json()["detail"]["problems"]
         assert problem["path"] == "steps[0].tasks[1]"
@@ -277,6 +281,21 @@ class TestCreate:
         response = _create(test_client, spec)
         assert response.status_code == 422
         assert response.json()["detail"]["problems"][0]["path"] == "targets.qids[0]"
+        assert CalibrationPipelinePlanDocument.find_all().count() == 0
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"spec_version": 2},
+            {"steps": [{"type": "OneQubitCheck"}]},
+        ],
+        ids=["version-2", "removed-step-type"],
+    )
+    def test_legacy_spec_stores_nothing(self, test_client, change):
+        response = _create(test_client, {**good_spec(), **change})
+        assert response.status_code == 422, response.text
+        problems = response.json()["detail"]["problems"]
+        assert problems[-1] == {"path": "spec_version", "message": SPEC_V3_CHANGES}
         assert CalibrationPipelinePlanDocument.find_all().count() == 0
 
     def test_oversized_spec_stores_nothing(self, test_client):
@@ -493,7 +512,10 @@ class TestExecute:
         with prefect() as create_flow_run:
             assert _execute(test_client, plan, digest=other).status_code == 409
             assert _execute(test_client, plan, key="k2", chip_id=OTHER_CHIP).status_code == 422
-            assert _execute(test_client, plan, key="k3", backend_name="fake").status_code == 422
+            assert (
+                _execute(test_client, plan, key="k3", backend_name="qubex_emulator").status_code
+                == 422
+            )
             assert _execute(test_client, plan, key="k4", digest="abc").status_code == 422
         create_flow_run.assert_not_awaited()
         assert RunDocument.find({"status": "dispatched"}).count() == 0
@@ -517,8 +539,8 @@ class TestExecute:
         plan = _create(test_client, spec).json()
         original = CalibrationPipelineService.initial_target_qids
 
-        def fewer(self, project_id, chip_id, parsed):
-            qids, problem = original(self, project_id, chip_id, parsed)
+        def fewer(self, project_id, chip_id, parsed, backend=None):
+            qids, problem = original(self, project_id, chip_id, parsed, backend)
             return (qids or [])[:-1], problem
 
         with (
@@ -534,7 +556,7 @@ class TestExecute:
         plan = _create(test_client).json()
         spec = plan["spec"]
         spec["steps"][2]["tasks"][0]["run"] = {"shots": 1}
-        CalibrationPipelinePlanDocument.get_motor_collection().update_one(
+        CalibrationPipelinePlanDocument.get_collection().update_one(
             {"plan_id": plan["plan_id"]}, {"$set": {"spec": spec}}
         )
         with prefect() as create_flow_run:
@@ -551,7 +573,7 @@ class TestExecute:
             _release_locks()
             _expire(plan["plan_id"])
             expired = _execute(test_client, plan)
-            CalibrationPipelinePlanDocument.get_motor_collection().delete_many({})
+            CalibrationPipelinePlanDocument.get_collection().delete_many({})
             deleted = _execute(test_client, plan)
         assert first.status_code == 202, first.text
         for again in (expired, deleted):

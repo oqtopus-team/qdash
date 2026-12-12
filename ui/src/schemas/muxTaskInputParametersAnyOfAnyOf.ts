@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { MuxTaskInputParametersAnyOfAnyOfCalibratedAt } from './muxTaskInputParametersAnyOfAnyOfCalibratedAt';
+import type { MuxTaskInputParametersAnyOfAnyOfError } from './muxTaskInputParametersAnyOfAnyOfError';
 import type { MuxTaskInputParametersAnyOfAnyOfSource } from './muxTaskInputParametersAnyOfAnyOfSource';
 
 /**
@@ -18,7 +19,7 @@ export type MuxTaskInputParametersAnyOfAnyOf = {
   required?: boolean;
   value?: unknown;
   value_type?: string;
-  error?: number;
+  error?: MuxTaskInputParametersAnyOfAnyOfError;
   unit?: string;
   description?: string;
   calibrated_at?: MuxTaskInputParametersAnyOfAnyOfCalibratedAt;

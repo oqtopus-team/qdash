@@ -14,15 +14,18 @@ from test_sdk_session import Server
 from qdash.sdk import (
     ExecutionHistory,
     ExecutionPage,
+    QDash,
     QDashApiError,
     QDashAuthError,
     QDashNotFoundError,
+    QDashTransportError,
     QDashValidationError,
     TaskResultHistory,
     TaskResultPage,
+    TaskResultTimeSeries,
 )
-from qdash.sdk._history import EXECUTION_COLUMNS, TASK_RESULT_COLUMNS
-from qdash.sdk.types import ExecutionResponseSummary, TaskResultListItem
+from qdash.sdk._history import EXECUTION_COLUMNS, TASK_RESULT_COLUMNS, TIMESERIES_COLUMNS
+from qdash.sdk.types import ExecutionResponseSummary, ParameterModel, TaskResultListItem
 
 EXECUTIONS = "/executions"
 TASK_RESULTS = "/task-results"
@@ -465,8 +468,8 @@ def test_task_results_list_maps_every_filter() -> None:
 @pytest.mark.parametrize(
     ("kwargs", "error", "match"),
     [
-        ({"start_from": dt.datetime(2026, 11, 24, 9)}, ValueError, "no time zone"),
-        ({"start_to": dt.datetime(2026, 11, 24, 9)}, ValueError, "no time zone"),
+        ({"start_from": dt.datetime(2026, 11, 24, 9)}, ValueError, "no time zone"),  # noqa: DTZ001 - naive on purpose
+        ({"start_to": dt.datetime(2026, 11, 24, 9)}, ValueError, "no time zone"),  # noqa: DTZ001 - naive on purpose
         ({"start_from": dt.date(2026, 11, 24)}, TypeError, "start_from"),
         ({"start_from": "2026-11-24T00:00:00Z"}, TypeError, "start_from"),
         (
@@ -705,3 +708,234 @@ def test_to_dataframe_without_pandas_says_how_to_install_it(
     with pytest.raises(ImportError, match="pip install pandas"):
         page.to_dataframe()
     assert page.to_records() == []
+
+
+# Time series
+
+TIMESERIES = "/task-results/timeseries"
+START = dt.datetime(2026, 11, 24, 9, tzinfo=TOKYO)
+END = dt.datetime(2026, 11, 25, tzinfo=dt.UTC)
+
+
+def point(value: float, **extra: Any) -> dict[str, Any]:
+    return {
+        "value": value,
+        "unit": "us",
+        "error": 0.5,
+        "value_type": "float",
+        "description": "T1 time",
+        "calibrated_at": "2026-11-24T01:00:00Z",
+        "execution_id": "exec-1",
+        "task_id": "task-1",
+        **extra,
+    }
+
+
+def timeseries_server(body: dict[str, Any]) -> Server:
+    return Server({("GET", TIMESERIES): [httpx.Response(200, json=body)]})
+
+
+def read_t1(qdash: QDash, **kwargs: Any) -> TaskResultTimeSeries:
+    return qdash.task_results.timeseries(
+        chip_id="64Qv3", parameter="t1", start_at=START, end_at=END, **kwargs
+    )
+
+
+def test_timeseries_sends_the_range_and_leaves_out_unset_filters() -> None:
+    server = timeseries_server({"data": {}})
+    with server.session(project_id="project-b") as qdash:
+        read_t1(qdash)
+
+    assert server.paths() == [("GET", TIMESERIES)]
+    assert params(server) == {
+        "chip_id": "64Qv3",
+        "parameter": "t1",
+        "start_at": "2026-11-24T09:00:00+09:00",
+        "end_at": "2026-11-25T00:00:00+00:00",
+    }
+    assert server.requests[0].headers["X-Project-Id"] == "project-b"
+
+
+def test_timeseries_sends_tag_and_qid_when_given() -> None:
+    server = timeseries_server({"data": {}})
+    read_t1(server.session(), tag="daily", qid="3")
+
+    assert params(server)["tag"] == "daily"
+    assert params(server)["qid"] == "3"
+
+
+def test_timeseries_keeps_the_values_per_qubit() -> None:
+    server = timeseries_server(
+        {"data": {"0": [point(30.0, extra="kept"), point(32.5)], "1": [point(41.0)]}}
+    )
+    series = read_t1(server.session(), tag="daily")
+
+    assert isinstance(series, TaskResultTimeSeries)
+    assert list(series.data) == ["0", "1"]
+    assert all(isinstance(p, ParameterModel) for points in series.data.values() for p in points)
+    assert [p.value for p in series.data["0"]] == [30.0, 32.5]
+    assert series.data["0"][0].model_extra == {"extra": "kept"}
+    assert (series.chip_id, series.parameter, series.tag, series.qid) == (
+        "64Qv3",
+        "t1",
+        "daily",
+        None,
+    )
+    assert (series.start_at, series.end_at) == (START, END)
+    assert repr(series) == (
+        "TaskResultTimeSeries(chip_id='64Qv3', parameter='t1', qids=2, points=3)"
+    )
+
+
+def test_timeseries_without_data_is_empty() -> None:
+    series = read_t1(timeseries_server({"data": None}).session())
+
+    assert series.data == {}
+    assert series.to_records() == []
+    assert repr(series).endswith("qids=0, points=0)")
+
+
+def test_timeseries_records_flatten_each_value_with_its_qid() -> None:
+    series = read_t1(
+        timeseries_server({"data": {"0": [point(30.0)], "1": [{"value": 41.0}]}}).session()
+    )
+    records = series.to_records()
+
+    assert [tuple(record) for record in records] == [TIMESERIES_COLUMNS] * 2
+    assert records[0] == {
+        "qid": "0",
+        "value": 30.0,
+        "unit": "us",
+        "error": 0.5,
+        "value_type": "float",
+        "calibrated_at": dt.datetime(2026, 11, 24, 1, tzinfo=dt.UTC),
+        "execution_id": "exec-1",
+        "task_id": "task-1",
+        "description": "T1 time",
+    }
+    assert records[1]["qid"] == "1"
+    assert records[1]["value"] == 41.0
+    assert all(records[1][column] is None for column in TIMESERIES_COLUMNS[2:])
+
+
+def test_timeseries_to_dataframe_has_stable_columns() -> None:
+    pandas = pytest.importorskip("pandas")
+    frame = read_t1(
+        timeseries_server({"data": {"0": [point(30.0)], "1": [point(41.0)]}}).session()
+    ).to_dataframe()
+    empty = read_t1(timeseries_server({"data": {}}).session()).to_dataframe()
+
+    assert isinstance(frame, pandas.DataFrame)
+    assert list(frame.columns) == list(TIMESERIES_COLUMNS)
+    assert list(frame["qid"]) == ["0", "1"]
+    assert list(frame["value"]) == [30.0, 41.0]
+    assert list(empty.columns) == list(TIMESERIES_COLUMNS)
+    assert len(empty) == 0
+
+
+def test_timeseries_to_dataframe_without_pandas_says_how_to_install_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    series = read_t1(timeseries_server({"data": {"0": [point(30.0)]}}).session())
+    monkeypatch.setitem(sys.modules, "pandas", None)
+
+    with pytest.raises(ImportError, match="pip install pandas"):
+        series.to_dataframe()
+    assert len(series.to_records()) == 1
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "error", "match"),
+    [
+        ({"chip_id": ""}, ValueError, "chip_id"),
+        ({"chip_id": None}, ValueError, "chip_id"),
+        ({"chip_id": 64}, TypeError, "chip_id"),
+        ({"parameter": ""}, ValueError, "parameter"),
+        ({"parameter": None}, ValueError, "parameter"),
+        ({"parameter": ["t1"]}, TypeError, "parameter"),
+        ({"tag": ""}, ValueError, "tag"),
+        ({"tag": 1}, TypeError, "tag"),
+        ({"qid": ""}, ValueError, "qid"),
+        ({"qid": 0}, TypeError, "qid"),
+        ({"start_at": None}, TypeError, "start_at"),
+        ({"end_at": None}, TypeError, "end_at"),
+        ({"start_at": dt.datetime(2026, 11, 24, 9)}, ValueError, "no time zone"),  # noqa: DTZ001 - naive on purpose
+        ({"end_at": dt.datetime(2026, 11, 25)}, ValueError, "no time zone"),  # noqa: DTZ001 - naive on purpose
+        ({"start_at": dt.date(2026, 11, 24)}, TypeError, "start_at"),
+        ({"end_at": "2026-11-25T00:00:00Z"}, TypeError, "end_at"),
+        # 09:00 in Tokyo is 00:00Z, after 23:00Z the day before.
+        (
+            {"end_at": dt.datetime(2026, 11, 23, 23, tzinfo=dt.UTC)},
+            ValueError,
+            "start_at must not be later than end_at",
+        ),
+    ],
+)
+def test_timeseries_rejects_invalid_arguments_before_a_request(
+    kwargs: dict[str, Any], error: type[Exception], match: str
+) -> None:
+    server = Server()
+    arguments: dict[str, Any] = {
+        "chip_id": "64Qv3",
+        "parameter": "t1",
+        "start_at": START,
+        "end_at": END,
+        **kwargs,
+    }
+    with pytest.raises(error, match=match):
+        server.session().task_results.timeseries(**arguments)
+    assert server.requests == []
+
+
+def test_timeseries_accepts_equal_instants_in_different_zones() -> None:
+    server = timeseries_server({"data": {}})
+    server.session().task_results.timeseries(
+        chip_id="64Qv3",
+        parameter="t1",
+        start_at=START,
+        end_at=dt.datetime(2026, 11, 24, tzinfo=dt.UTC),
+    )
+    assert len(server.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (401, QDashAuthError),
+        (403, QDashAuthError),
+        (404, QDashNotFoundError),
+        (422, QDashValidationError),
+        (500, QDashApiError),
+    ],
+)
+def test_timeseries_errors_are_translated(status: int, error: type[QDashApiError]) -> None:
+    server = Server({("GET", TIMESERIES): [httpx.Response(status, json={"detail": "nope"})]})
+    config = server.config().model_copy(update={"read_attempts": 1})
+    with pytest.raises(error, match="nope") as raised:
+        read_t1(QDash(config, http_client=server.http_client()))
+    assert raised.value.status_code == status
+
+
+def test_timeseries_response_that_does_not_parse_is_a_transport_error() -> None:
+    server = timeseries_server({"data": {"0": "not a list"}})
+    with pytest.raises(QDashTransportError):
+        read_t1(server.session())
+
+
+def test_timeseries_retries_transient_statuses_within_read_attempts() -> None:
+    server = Server(
+        {
+            ("GET", TIMESERIES): [
+                httpx.Response(503, headers={"retry-after-ms": "1"}),
+                httpx.Response(200, json={"data": {"0": [point(30.0)]}}),
+            ]
+        }
+    )
+    assert len(read_t1(server.session()).data["0"]) == 1
+    assert len(server.requests) == 2
+
+    server = Server({("GET", TIMESERIES): [httpx.Response(503, headers={"retry-after-ms": "1"})]})
+    config = server.config().model_copy(update={"read_attempts": 1})
+    with pytest.raises(QDashApiError):
+        read_t1(QDash(config, http_client=server.http_client()))
+    assert len(server.requests) == 1

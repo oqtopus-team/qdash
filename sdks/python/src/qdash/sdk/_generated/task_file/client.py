@@ -94,7 +94,7 @@ class TaskFileClient:
 
     def get_backend_config(self, *, request_options: typing.Optional[RequestOptions] = None) -> BackendConfigResponse:
         """
-        Get backend configuration from config/app/backend.yaml.
+        Get backend configuration from config/app/plugins.yaml.
 
         Returns
         -------
@@ -137,7 +137,7 @@ class TaskFileClient:
 
         Args:
         ----
-            backend: Backend name (e.g., "qubex", "fake")
+            backend: Backend name (e.g., "qubex", "qubex_emulator")
             sort_order: Sort order for tasks
             enabled_only: If True, only return tasks that are enabled
 
@@ -283,7 +283,7 @@ class AsyncTaskFileClient:
         self, *, request_options: typing.Optional[RequestOptions] = None
     ) -> BackendConfigResponse:
         """
-        Get backend configuration from config/app/backend.yaml.
+        Get backend configuration from config/app/plugins.yaml.
 
         Returns
         -------
@@ -334,7 +334,7 @@ class AsyncTaskFileClient:
 
         Args:
         ----
-            backend: Backend name (e.g., "qubex", "fake")
+            backend: Backend name (e.g., "qubex", "qubex_emulator")
             sort_order: Sort order for tasks
             enabled_only: If True, only return tasks that are enabled
 

@@ -4,7 +4,7 @@ Defines data structures for business logic.
 These are pure Pydantic models without database dependencies.
 
 Related modules:
-- dbmodel: MongoDB persistence models (Bunnet Documents)
+- dbmodel: MongoDB persistence models (ODM Documents)
 - api/schemas: API request/response models
 - repository: Handles conversion between datamodel and dbmodel
 """

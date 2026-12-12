@@ -1,0 +1,105 @@
+---
+title: "Running Calibrations"
+description: "How to run, schedule, and monitor workflows and single tasks, and inspect their results."
+---
+
+Run a saved workflow from **Workflow**, or one task from **Tasks**. Both require project edit
+permission. Confirm the active project and chip before starting.
+
+## Choose a Run Mode
+
+| Goal | Start from |
+| --- | --- |
+| Run or schedule a task sequence | **Workflow** |
+| Run one measurement | **Tasks** |
+| Repeat earlier work | Its execution or task result |
+
+## Run a Workflow
+
+<Steps>
+
+1. Open **Workflow** and choose a flow, or [create one](/user-guide/creating-workflows/).
+2. Save any source changes before selecting **Execute**.
+3. Review the chip and **Calibration targets**. Leave them unchanged to use saved defaults,
+   or enter MUX IDs, qubit IDs, or directed **Coupling pairs** when offered.
+4. Confirm **Execute**, then follow the run on **Execution**.
+
+</Steps>
+
+Target edits apply only to this run. **Use code defaults** clears them. Coupling pairs use
+`control-target`, such as `0-1`; reversing a pair changes the operation. Manual-round workflows
+use their saved rounds and do not accept target overrides.
+
+## Triage and Diagnose with AI
+
+When [AI endpoints](/user-guide/setup/ai/) are configured, you can enable post-run **Agent Triage**
+in **Execute Flow** to review failed or warned tasks automatically, or run a read-only
+**AI Diagnosis** on any finished execution or task result. See
+[AI Evaluations](/user-guide/ai-evaluations/#triage-a-run-with-the-agent) for triage modes,
+execution diagnosis, and report review.
+
+## Schedule a Workflow
+
+Save and test the workflow with its intended default targets first; schedules use those defaults.
+
+<Steps>
+
+1. Open the saved workflow, select **Properties**, and find **Schedule**.
+2. Choose **Cron** for recurring runs or **One-time** for a single future run. Times are in
+   **Asia/Tokyo (JST)**. For example, `0 2 * * *` means daily at 02:00 JST.
+3. For a recurring run, check **Enable schedule immediately** only when ready.
+4. Select **Add Cron Schedule** or **Create One-time Schedule** and confirm it appears under
+   **Active Schedules**.
+
+</Steps>
+
+Use the recurring schedule's toggle to pause it, or **Delete schedule** to remove it.
+These actions do not cancel a run that has already started; inspect that run on **Execution**.
+
+## Run One Task
+
+<Steps>
+
+1. Open **Tasks** and select a task, **Chip**, and **Qubit or coupling**.
+2. Select **Reload** to check hardware availability and load inputs.
+3. Review **Input parameter overrides** and **Run parameters**.
+4. Enable **Reconfigure hardware first** if the saved configuration must be applied first.
+5. Enable **Update calibration values** only if successful outputs should become current values.
+6. Select **Run task** and follow **Results**.
+
+</Steps>
+
+An occupied hardware resource blocks the run. See [Task Parameters](/user-guide/task-parameters/) for
+input resolution and exploratory runs.
+
+## Monitor a Run
+
+On **Execution**, open a run or task to inspect status, progress, parameters, and artifacts.
+For a pipeline, each step reached has its own execution, including filters and schedule
+generation. Open its calibration session to see the pipeline status and step outcomes.
+Cancellation requests can take time to stop an uninterruptible hardware operation.
+
+**Group sessions** collects runs under their calibration objective or agent session. Expand a
+row to inspect its runs. **Open** and **Closed** describe whether an objective accepts more work,
+not whether it succeeded. Runs started without an objective get an **Automatic** session.
+QDash closes these sessions after all their work ends, including failed or cancelled runs.
+An agent's automatic session stays open until the agent and its in-flight operations end.
+Closure can take longer than a minute; no additional setting is needed.
+
+Objectives you create remain open until you close them. To continue a closed objective, create
+a new session. If an automatic session stays open, inspect its runs for retries, uncertain launch
+outcomes, or missing status. Resolve uncertainty before closing it manually; closing does not
+stop work that may already have started.
+
+Switch to **Calibration sessions** to find objectives. Their pages show runs, recorded search
+progress, and an **Audit** with **Export JSON**. Recommendations are recorded statements;
+they do not prove which values are currently on hardware. Missing evidence is **Not recorded**.
+
+For agent sessions, use **Open session graph** and follow
+[Agent Calibration](/user-guide/agent-calibration/#follow-a-session-on-the-execution-page).
+
+## Inspect a Result
+
+Use **Task Results** to search by chip, task, execution, target, or status. Open a result for
+its figures, raw data, and notes. See [Reviewing and Sharing Results](/user-guide/reviewing-results/).
+To edit Qubex configuration files on **Config**, see [Qubex Backend Setup](/user-guide/setup/qubex-backend/).

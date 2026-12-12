@@ -11,7 +11,7 @@ from tests.qdash.workflow.calibration_session_fake import (
 )
 from tests.qdash.workflow.task_call_helpers import call_ids, effective_settings, names, settings
 
-one_qubit_module = importlib.import_module("qdash.workflow.templates.one_qubit")
+one_qubit_module = importlib.import_module("qdash_qubex.templates.one_qubit")
 
 
 FakeCalibService = fake_session_class()
@@ -54,8 +54,8 @@ def test_one_qubit_template_requires_explicit_targets(monkeypatch) -> None:
 def test_one_qubit_template_passes_template_task_lists(monkeypatch) -> None:
     from qdash.workflow.service.steps import FilterByStatus
 
-    coarse_one_module = importlib.import_module("qdash.workflow.templates.coarse_one")
-    fine_one_module = importlib.import_module("qdash.workflow.templates.fine_one")
+    coarse_one_module = importlib.import_module("qdash_qubex.templates.coarse_one")
+    fine_one_module = importlib.import_module("qdash_qubex.templates.fine_one")
     for module in (one_qubit_module, coarse_one_module, fine_one_module):
         install_fake_session(monkeypatch, module, FakeCalibService)
 
@@ -133,9 +133,9 @@ def test_one_qubit_template_check_calibrates_and_checks_all_pulses(monkeypatch, 
 def test_fine_one_optimizes_readout_before_classification_in_fine_tune_stage(
     monkeypatch, use_mux
 ) -> None:
-    from qdash.workflow.service.steps import OneQubitFineTune
+    from qdash.workflow.service.steps import OneQubit
 
-    fine_one_module = importlib.import_module("qdash.workflow.templates.fine_one")
+    fine_one_module = importlib.import_module("qdash_qubex.templates.fine_one")
     install_fake_session(monkeypatch, fine_one_module, FakeCalibService)
     install_fake_session(monkeypatch, one_qubit_module, FakeCalibService)
     result = fine_one_module.fine_one(
@@ -158,7 +158,7 @@ def test_fine_one_optimizes_readout_before_classification_in_fine_tune_stage(
         assert result["targets"].qids == ["8"]
     assert len(result["steps"]) == 1
     step = result["steps"][0]
-    assert isinstance(step, OneQubitFineTune)
+    assert isinstance(step, OneQubit) and step.step_id == "one_qubit_fine_tune"
     assert step.execution_mode == "parallel_by_round"
     assert step.tasks is not None
     tasks = names(step.tasks)
@@ -220,14 +220,14 @@ def test_fine_one_optimizes_readout_before_classification_in_fine_tune_stage(
 
 
 def test_fine_one_requires_explicit_targets(monkeypatch) -> None:
-    fine_one_module = importlib.import_module("qdash.workflow.templates.fine_one")
+    fine_one_module = importlib.import_module("qdash_qubex.templates.fine_one")
     install_fake_session(monkeypatch, fine_one_module, FakeCalibService)
     with pytest.raises(ValueError, match="mux_ids or qids is required"):
         fine_one_module.fine_one(username="alice", chip_id="64Q")
 
 
 def test_fine_one_names_every_call_after_its_round(monkeypatch) -> None:
-    fine_one_module = importlib.import_module("qdash.workflow.templates.fine_one")
+    fine_one_module = importlib.import_module("qdash_qubex.templates.fine_one")
     install_fake_session(monkeypatch, fine_one_module, FakeCalibService)
 
     result = fine_one_module.fine_one(username="alice", chip_id="64Q", qids=["0"])

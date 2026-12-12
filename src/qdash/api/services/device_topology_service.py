@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import io
 import logging
-from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import matplotlib.colors as mcolors
@@ -27,11 +26,15 @@ from qdash.api.schemas.device_topology import (
     QubitLifetime,
 )
 from qdash.common.config.topology import load_topology
-from qdash.common.domain.qubit import qid_to_label
 from qdash.common.utils.datetime import ensure_timezone, now, to_datetime
+from qdash.plugin_sdk import qid_to_label
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from datetime import datetime
+
     from qdash.repository.protocols import CalibrationNoteRepository, ChipRepository
+    from qdash.repository.types import CalibrationEntity
 
 logger = logging.getLogger(__name__)
 
@@ -39,15 +42,12 @@ logger = logging.getLogger(__name__)
 POSITION_SCALE = 50
 POSITION_DIVISOR = 30
 
-assert POSITION_DIVISOR != 0, "POSITION_DIVISOR must not be zero"
 
-
-def _is_within_24h(calibrated_at: str | None) -> bool:
-    """Check if the calibrated timestamp is within 24 hours."""
+def _is_calibrated_since(calibrated_at: str | None, cutoff: datetime) -> bool:
+    """Check whether the calibrated timestamp is at or after ``cutoff``."""
     if calibrated_at is None or calibrated_at == "":
         return False
     try:
-        cutoff = now() - timedelta(hours=24)
         calibrated_at_dt = to_datetime(calibrated_at)
         if calibrated_at_dt is None:
             return False
@@ -56,15 +56,19 @@ def _is_within_24h(calibrated_at: str | None) -> bool:
         return False
 
 
-def _get_value_within_24h_fallback(data: dict[str, Any], use_24h: bool, fallback: float) -> float:
-    """Get calibrated value with optional 24h freshness check."""
+def _get_value_with_cutoff_fallback(
+    data: dict[str, Any], cutoff: datetime | None, fallback: float
+) -> float:
+    """Get a calibrated value, or ``fallback`` when it is missing or older than ``cutoff``.
+
+    A ``cutoff`` of ``None`` disables the freshness check.
+    """
     value = data.get("value")
-    calibrated_at = data.get("calibrated_at")
     if value is None:
         return fallback
-    if use_24h:
-        return float(value) if _is_within_24h(calibrated_at) else fallback
-    return float(value)
+    if cutoff is None or _is_calibrated_since(data.get("calibrated_at"), cutoff):
+        return float(value)
+    return fallback
 
 
 def _search_coupling_data_by_control_qid(
@@ -90,8 +94,8 @@ def _split_q_string(cr_label: str) -> tuple[str, str]:
     parts = cr_label.split("-")
     if len(parts) != 2:
         raise ValueError("Invalid format. Expected 'Q31-Q29'.")
-    left = parts[0][1:] if parts[0].startswith("Q") else parts[0]
-    right = parts[1][1:] if parts[1].startswith("Q") else parts[1]
+    left = parts[0].removeprefix("Q")
+    right = parts[1].removeprefix("Q")
     return str(int(left)), str(int(right))
 
 
@@ -167,10 +171,19 @@ class DeviceTopologyService:
         sorted_physical_ids = sorted(request.qubits, key=int)
         id_mapping = {pid: idx for idx, pid in enumerate(sorted_physical_ids)}
 
+        reference = now()
         qubits = self._build_qubits(
-            request, qubit_models, topology, id_mapping, drag_hpi_params, drag_pi_params
+            request,
+            qubit_models,
+            topology,
+            id_mapping,
+            drag_hpi_params,
+            drag_pi_params,
+            reference=reference,
         )
-        couplings = self._build_couplings(request, cr_params, coupling_models, topology, id_mapping)
+        couplings = self._build_couplings(
+            request, cr_params, coupling_models, topology, id_mapping, reference=reference
+        )
 
         filtered_qubits, filtered_couplings = self._apply_filters(qubits, couplings, request)
 
@@ -185,37 +198,45 @@ class DeviceTopologyService:
     def _build_qubits(
         self,
         request: DeviceTopologyRequest,
-        qubit_models: dict[str, Any],
+        qubit_models: Mapping[str, CalibrationEntity],
         topology: Any,
         id_mapping: dict[str, int],
         drag_hpi_params: dict[str, Any],
         drag_pi_params: dict[str, Any],
+        reference: datetime | None = None,
     ) -> list[Qubit]:
-        """Build qubit list from calibration data."""
+        """Build qubit list from calibration data.
+
+        ``reference`` is the time freshness windows are measured from; it defaults to now.
+        """
+        reference = reference or now()
+        qubit_cutoff = request.condition.qubit_fidelity.resolve_cutoff(reference)
+        readout_cutoff = request.condition.readout_fidelity.resolve_cutoff(reference)
+        qubit_fidelity_metric = request.condition.qubit_fidelity.metric or "x90_gate_fidelity"
         qubits = []
         for qid in request.qubits:
             qubit_doc = qubit_models.get(qid)
             if qubit_doc is None:
                 continue
 
-            use_24h = request.condition.qubit_fidelity.is_within_24h
-            qubit_fidelity_metric = request.condition.qubit_fidelity.metric or "x90_gate_fidelity"
-            x90_gate_fidelity = _get_value_within_24h_fallback(
-                qubit_doc.data.get(qubit_fidelity_metric, {}), use_24h, 0.25
+            x90_gate_fidelity = _get_value_with_cutoff_fallback(
+                qubit_doc.data.get(qubit_fidelity_metric, {}), qubit_cutoff, 0.25
             )
-            t1 = _get_value_within_24h_fallback(qubit_doc.data.get("t1", {}), use_24h, 100.0)
-            t2 = _get_value_within_24h_fallback(qubit_doc.data.get("t2_echo", {}), use_24h, 100.0)
+            t1 = _get_value_with_cutoff_fallback(qubit_doc.data.get("t1", {}), qubit_cutoff, 100.0)
+            t2 = _get_value_with_cutoff_fallback(
+                qubit_doc.data.get("t2_echo", {}), qubit_cutoff, 100.0
+            )
             drag_hpi_duration = drag_hpi_params.get(
                 qid_to_label(qid, topology.num_qubits), {"duration": 20}
             )["duration"]
             drag_pi_duration = drag_pi_params.get(
                 qid_to_label(qid, topology.num_qubits), {"duration": 20}
             )["duration"]
-            readout_fidelity_0 = _get_value_within_24h_fallback(
-                qubit_doc.data.get("readout_fidelity_0", {}), use_24h, 0.25
+            readout_fidelity_0 = _get_value_with_cutoff_fallback(
+                qubit_doc.data.get("readout_fidelity_0", {}), readout_cutoff, 0.25
             )
-            readout_fidelity_1 = _get_value_within_24h_fallback(
-                qubit_doc.data.get("readout_fidelity_1", {}), use_24h, 0.25
+            readout_fidelity_1 = _get_value_with_cutoff_fallback(
+                qubit_doc.data.get("readout_fidelity_1", {}), readout_cutoff, 0.25
             )
 
             prob_meas1_prep0 = 1 - readout_fidelity_0
@@ -257,11 +278,16 @@ class DeviceTopologyService:
         self,
         request: DeviceTopologyRequest,
         cr_params: dict[str, Any],
-        coupling_models: dict[str, Any],
+        coupling_models: Mapping[str, CalibrationEntity],
         topology: Any,
         id_mapping: dict[str, int],
+        reference: datetime | None = None,
     ) -> list[Coupling]:
-        """Build coupling list from calibration data."""
+        """Build coupling list from calibration data.
+
+        ``reference`` is the time freshness windows are measured from; it defaults to now.
+        """
+        coupling_cutoff = request.condition.coupling_fidelity.resolve_cutoff(reference or now())
         couplings = []
         allowed_direction_pairs = _directional_topology_pairs(
             topology, request.condition.cr_direction
@@ -293,10 +319,8 @@ class DeviceTopologyService:
                 coupling_data = (
                     coupling_doc.data.get(coupling_fidelity_metric, {}) if coupling_doc else {}
                 )
-                zx90_gate_fidelity = _get_value_within_24h_fallback(
-                    coupling_data,
-                    request.condition.coupling_fidelity.is_within_24h,
-                    fallback=0.25,
+                zx90_gate_fidelity = _get_value_with_cutoff_fallback(
+                    coupling_data, coupling_cutoff, fallback=0.25
                 )
 
                 if control in id_mapping and target in id_mapping:

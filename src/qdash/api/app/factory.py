@@ -1,6 +1,8 @@
 """FastAPI application factory for QDash API."""
 
-from copy import deepcopy
+import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI
@@ -8,18 +10,26 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.models import Schema
 from fastapi.routing import APIRoute
-from fastapi.utils import deep_dict_update
 from pydantic import BaseModel, TypeAdapter
 from pydantic.json_schema import GenerateJsonSchema
 
-from qdash.api.app.metadata import API_METADATA, OPENAPI_EXTRA
+from qdash.api.app.error_handlers import register_error_handlers
+from qdash.api.app.metadata import API_METADATA
 from qdash.api.app.router_registry import register_routers
 from qdash.api.db.session import lifespan
-from qdash.api.lib.errors import register_error_handlers
+from qdash.api.lib.request_limits import (
+    DEFAULT_MAX_BODY_BYTES,
+    FORM_MAX_FIELDS,
+    FORM_MAX_FILES,
+    FORM_MAX_PART_BYTES,
+)
 from qdash.api.middleware.request_id import RequestIdMiddleware
+from qdash.api.middleware.timing import ServerTimingMiddleware
+from qdash.common.plugins import shutdown_event_bus
 from qdash.config import Settings, get_settings, resolve_api_cors_origins
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
 from qdash.datamodel.dashboard import MetricScriptPanelConfig
+from qdash.repository.plugin_services import ensure_server_services
 
 # Models that request bodies carry as plain JSON objects but that clients should still get as
 # typed models. Publishing them as components changes no route: ValidatePipelineRequest.spec
@@ -111,7 +121,7 @@ def _add_component_models(schema: dict[str, Any], models: tuple[type[BaseModel],
 
 
 def _configure_openapi_schema(app: FastAPI) -> None:
-    """Add API security metadata and normalize OpenAPI 3.1 schema details."""
+    """Publish extra component models and normalize OpenAPI 3.1 schema details."""
     generate_openapi = app.openapi
 
     def openapi() -> dict[str, Any]:
@@ -121,7 +131,6 @@ def _configure_openapi_schema(app: FastAPI) -> None:
         # FastAPI has already cached ``schema``; drop a partly transformed copy on failure
         # so the next call regenerates it and fails the same way.
         try:
-            deep_dict_update(schema, deepcopy(OPENAPI_EXTRA))
             _add_component_models(schema, OPENAPI_COMPONENT_MODELS)
             _add_binary_formats(schema)
             _plain_optional_query_arrays(schema)
@@ -133,14 +142,37 @@ def _configure_openapi_schema(app: FastAPI) -> None:
     app.openapi = openapi
 
 
+@asynccontextmanager
+async def app_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    """Run the database lifespan, then close the plugin hooks the API process loaded."""
+    try:
+        async with lifespan(app):
+            yield
+    finally:
+        # Lets a hook such as the Slack plugin post its queued messages before exit. Runs off
+        # the event loop: closing waits for the hooks' worker threads.
+        await asyncio.to_thread(shutdown_event_bus)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
-    """Create and configure the QDash API app."""
+    """Create and configure the QDash API app.
+
+    QDash's server services are installed first, so plugin code the API runs, such as a
+    route or a manifest callback, can reach them through ``qdash.plugin_sdk.get_services``.
+    """
+    ensure_server_services()
     app = FastAPI(
         **API_METADATA,
         generate_unique_id_function=custom_generate_unique_id,
         separate_input_output_schemas=False,
-        lifespan=lifespan,
+        lifespan=app_lifespan,
         swagger_ui_parameters={"defaultModelsExpandDepth": -1},
+        max_body_size=DEFAULT_MAX_BODY_BYTES,
+        form_limits={
+            "max_fields": FORM_MAX_FIELDS,
+            "max_files": FORM_MAX_FILES,
+            "max_part_size": FORM_MAX_PART_BYTES,
+        },
     )
     # FastAPI deprecated the ``root_path`` constructor argument, but ``__call__`` still
     # injects ``app.root_path`` into every scope. Assigning it keeps the /api prefix for
@@ -155,6 +187,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    # Added before RequestIdMiddleware so it runs inside it and its slow-request log
+    # carries the request ID.
+    app.add_middleware(ServerTimingMiddleware)
     app.add_middleware(RequestIdMiddleware)
     register_error_handlers(app)
     register_routers(app)

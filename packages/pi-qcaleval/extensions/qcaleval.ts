@@ -10,13 +10,24 @@
  * host's policy, not this tool's.
  */
 
-import type { Api, AssistantMessage, ImageContent, Model, Usage } from "@earendil-works/pi-ai";
+import type { Api, ImageContent, Model } from "@earendil-works/pi-ai";
 import type {
   AgentToolResult,
   ExtensionAPI,
   ExtensionToolContext,
 } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
+
+import {
+  askQuestions,
+  FIT_ASSESSMENTS,
+  OUTCOMES,
+  QUESTIONS,
+  type CallRecord,
+  type Question,
+} from "./answers.js";
+
+export * from "./answers.js";
 
 /** Figures per evaluation; a 16k-token deployment holds a few plots comfortably. */
 export const MAX_IMAGES = 4;
@@ -82,7 +93,9 @@ export function resolveEvaluationModel(
       ? { model, fallback: false }
       : { error: `model ${spec.provider}/${spec.modelId} is not configured (QCALEVAL_MODEL)` };
   }
-  const calibration = registry.getAvailable().find((model) => CALIBRATION_MODEL_PATTERN.test(model.id));
+  const calibration = registry
+    .getAvailable()
+    .find((model) => CALIBRATION_MODEL_PATTERN.test(model.id));
   if (calibration) return { model: calibration, fallback: false };
   if (current?.input.includes("image")) return { model: current, fallback: true };
   return {
@@ -96,56 +109,6 @@ export function outputBudget(model: Pick<Model<Api>, "maxTokens">): number {
   return model.maxTokens > 0 ? Math.min(model.maxTokens, MAX_OUTPUT_TOKENS) : DEFAULT_MAX_TOKENS;
 }
 
-// ---------------------------------------------------------------------------
-// The six questions
-// ---------------------------------------------------------------------------
-
-/**
- * The QCalEval questions, keyed as the benchmark keys its responses, in the
- * order the paper numbers them (Q1–Q6). Each is asked in its own request.
- */
-export const QUESTIONS = [
-  "technical_description",
-  "experimental_conclusion",
-  "experimental_significance",
-  "fit_reliability",
-  "parameter_extraction",
-  "calibration_diagnosis",
-] as const;
-export type Question = (typeof QUESTIONS)[number];
-
-/** Questions that take labeled demonstrations (the benchmark's ICL mode). */
-export const ICL_QUESTIONS: ReadonlySet<Question> = new Set<Question>([
-  "experimental_significance",
-  "parameter_extraction",
-  "calibration_diagnosis",
-]);
-
-/** The four outcomes of Q2, as the benchmark words them, with the key the diagnosis uses. */
-export const OUTCOMES = [
-  { key: "expected", option: "Expected behavior", meaning: "Experiment produced usable calibration data" },
-  {
-    key: "suboptimal",
-    option: "Suboptimal parameters",
-    meaning: "Working but needs parameter adjustment within this experiment",
-  },
-  {
-    key: "anomalous",
-    option: "Anomalous behavior",
-    meaning: "Requires upstream recalibration or shows uncontrollable quantum effects",
-  },
-  { key: "apparatus", option: "Apparatus issue", meaning: "No meaningful signal — measurement system misconfigured" },
-] as const;
-export type Outcome = (typeof OUTCOMES)[number]["key"];
-
-/** The three answers of Q4, with the key the diagnosis uses. */
-export const FIT_ASSESSMENTS = [
-  { key: "reliable", option: "Reliable" },
-  { key: "unreliable", option: "Unreliable" },
-  { key: "no_fit", option: "No fit" },
-] as const;
-export type FitAssessment = (typeof FIT_ASSESSMENTS)[number]["key"];
-
 /** What Q3 asks the model to explain when the host gives no task-specific points. */
 export const DEFAULT_GUIDANCE = [
   "What the observed behavior indicates about the calibration",
@@ -156,7 +119,8 @@ export const DEFAULT_GUIDANCE = [
 /** Q6 statuses when the host gives none; a task's own criteria replace them. */
 export const DEFAULT_STATUSES: Readonly<Record<string, string>> = {
   SUCCESS: "The plot shows the expected behavior described above and the result is usable",
-  SUBOPTIMAL: "Usable data, but a parameter of this experiment (range, amplitude, resolution) needs adjustment",
+  SUBOPTIMAL:
+    "Usable data, but a parameter of this experiment (range, amplitude, resolution) needs adjustment",
   NO_SIGNAL: "Flat or random data with no usable signal",
   ANOMALOUS: "Behavior that calls for upstream recalibration or shows uncontrolled effects",
 };
@@ -208,6 +172,12 @@ export interface PromptInput {
   criteria?: Criteria;
   /** The figures; the last one is the measured result to judge. */
   images: ReadonlyArray<Figure>;
+  /**
+   * What the figures ahead of the last one are: an expected result to compare
+   * against (default), or other views of the same task result, such as the raw
+   * data without the fit overlays of the plot to judge.
+   */
+  companions?: "expected" | "same-result";
   examples?: ReadonlyArray<LabeledExample>;
 }
 
@@ -232,7 +202,9 @@ export function fitExamples(examples: ReadonlyArray<LabeledExample>): LabeledExa
   let figures = 0;
   for (const example of examples) {
     if (kept.length >= MAX_EXAMPLES) break;
-    const labeled = Boolean(example.analysis?.trim() || example.status?.trim() || example.parameters);
+    const labeled = Boolean(
+      example.analysis?.trim() || example.status?.trim() || example.parameters,
+    );
     if (!labeled || !example.images?.length) continue;
     if (figures + example.images.length > MAX_EXAMPLE_IMAGES) break;
     figures += example.images.length;
@@ -258,7 +230,10 @@ function statusList(statuses: Readonly<Record<string, string>>): string {
  * the example figures in order, then the figure to judge. Templates follow the
  * QCalEval dataset's prompts; the host's criteria fill the family-specific parts.
  */
-export function questionTemplate(question: Question, input: PromptInput): { text: string; images: Figure[] } {
+export function questionTemplate(
+  question: Question,
+  input: PromptInput,
+): { text: string; images: Figure[] } {
   const criteria = input.criteria ?? {};
   const examples = fitExamples(input.examples ?? []);
   const exampleImages: Figure[] = [];
@@ -313,9 +288,11 @@ export function questionTemplate(question: Question, input: PromptInput): { text
         text = paragraphs(
           opening(input),
           `What does this result ${IMAGE} imply?`,
-          ["Explain:", ...guidance.map((line) => `- ${line.trim()}`), ...(specific ? [`- ${specific}`] : [])].join(
-            "\n",
-          ),
+          [
+            "Explain:",
+            ...guidance.map((line) => `- ${line.trim()}`),
+            ...(specific ? [`- ${specific}`] : []),
+          ].join("\n"),
           "Provide your assessment.",
         );
       }
@@ -356,7 +333,10 @@ export function questionTemplate(question: Question, input: PromptInput): { text
       break;
     }
     case "calibration_diagnosis": {
-      const statuses = criteria.statuses && Object.keys(criteria.statuses).length > 0 ? criteria.statuses : DEFAULT_STATUSES;
+      const statuses =
+        criteria.statuses && Object.keys(criteria.statuses).length > 0
+          ? criteria.statuses
+          : DEFAULT_STATUSES;
       const range = criteria.range_format?.trim() || DEFAULT_RANGE_FORMAT;
       const shown = examples.filter((example) => example.status?.trim());
       if (shown.length > 0) {
@@ -387,10 +367,12 @@ export function questionTemplate(question: Question, input: PromptInput): { text
   const query = input.images[input.images.length - 1];
   const references = input.images.slice(0, -1);
   if (references.length > 0) {
-    text = paragraphs(
-      `Reference figure${references.length === 1 ? "" : "s"} for comparison (expected result); the last figure is the measured result to judge:\n${references.map(() => IMAGE).join(" ")}`,
-      text,
-    );
+    const plural = references.length === 1 ? "" : "s";
+    const heading =
+      input.companions === "same-result"
+        ? `Other figure${plural} of the same measurement, to read features the overlays of the last figure may hide; the last figure is the one to judge:`
+        : `Reference figure${plural} for comparison (expected result); the last figure is the measured result to judge:`;
+    text = paragraphs(`${heading}\n${references.map(() => IMAGE).join(" ")}`, text);
   }
   return { text, images: [...references, ...exampleImages, ...(query ? [query] : [])] };
 }
@@ -410,282 +392,21 @@ export function buildQuestionContent(
   parts.forEach((part, index) => {
     if (part.trim()) content.push({ type: "text", text: part.trim() });
     const figure = images[index];
-    if (index < parts.length - 1 && figure) content.push({ type: "image", data: figure.data, mimeType: figure.mimeType });
+    if (index < parts.length - 1 && figure)
+      content.push({ type: "image", data: figure.data, mimeType: figure.mimeType });
   });
-  const prompt = text.replace(/<image>/g, "[figure]").replace(/\n{3,}/g, "\n\n").trim();
+  const prompt = text
+    .replace(/<image>/g, "[figure]")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
   return { content, prompt };
 }
 
 /** The prompts of several questions as one text, headed by the question key, for the record. */
-export function promptRecord(prompts: ReadonlyArray<{ question: Question; prompt: string }>): string {
+export function promptRecord(
+  prompts: ReadonlyArray<{ question: Question; prompt: string }>,
+): string {
   return prompts.map(({ question, prompt }) => `## ${question}\n${prompt}`).join("\n\n");
-}
-
-// ---------------------------------------------------------------------------
-// Answers
-// ---------------------------------------------------------------------------
-
-/** Pull the text blocks of the assistant answer, dropping thinking. */
-export function answerText(message: AssistantMessage): string {
-  return message.content
-    .map((block) => (block.type === "text" ? block.text : ""))
-    .join("")
-    .trim();
-}
-
-/**
- * Parse the first JSON object in an answer, tolerating a code fence, a
- * "thought" preamble or trailing commentary around it: the first balanced
- * `{...}` is taken.
- */
-export function parseJsonObject(text: string): Record<string, unknown> | undefined {
-  const start = text.indexOf("{");
-  if (start < 0) return undefined;
-  let depth = 0;
-  let inString = false;
-  for (let i = start; i < text.length; i++) {
-    const ch = text[i];
-    if (inString) {
-      if (ch === "\\") i++;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') inString = true;
-    else if (ch === "{") depth++;
-    else if (ch === "}" && --depth === 0) {
-      return parseObject(text.slice(start, i + 1));
-    }
-  }
-  return undefined;
-}
-
-/**
- * Parse one JSON object. The model writes LaTeX such as `\pi` inside strings,
- * which is an invalid JSON escape, so a failed strict parse is retried with
- * every backslash that does not start a JSON escape doubled.
- */
-function parseObject(json: string): Record<string, unknown> | undefined {
-  for (const candidate of [json, json.replace(/\\(?!["\\/bfnrtu])/g, "\\\\")]) {
-    try {
-      const parsed: unknown = JSON.parse(candidate);
-      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
-      }
-      return undefined;
-    } catch {
-      // Try the lenient candidate next.
-    }
-  }
-  return undefined;
-}
-
-/** The value after `Label:` on its own line (markdown emphasis tolerated), or undefined. */
-export function labeledLine(text: string, label: string): string | undefined {
-  const match = text.match(new RegExp(`^[ \\t]*[*_#]*${label}[*_]*[ \\t]*:[*_ \\t]*(.+?)[ \\t]*$`, "im"));
-  return match?.[1]?.replace(/[*_]+$/, "").trim() || undefined;
-}
-
-/** Everything after `Label:` to the end of the text, across lines. */
-function labeledRest(text: string, label: string): string | undefined {
-  const match = text.match(new RegExp(`^[ \\t]*[*_#]*${label}[*_]*[ \\t]*:[*_ \\t]*([\\s\\S]*)$`, "im"));
-  return match?.[1]?.trim() || undefined;
-}
-
-export function parseOutcome(text: string): Outcome | null {
-  const line = (labeledLine(text, "Classification") ?? text).toLowerCase();
-  for (const outcome of OUTCOMES) {
-    if (line.includes(outcome.key) || line.includes(outcome.option.toLowerCase())) return outcome.key;
-  }
-  return null;
-}
-
-export function parseFitAssessment(text: string): FitAssessment | null {
-  const line = (labeledLine(text, "Assessment") ?? text).toLowerCase();
-  if (/\bno fit\b|\bno_fit\b/.test(line)) return "no_fit";
-  if (/\bunreliable\b/.test(line)) return "unreliable";
-  if (/\breliable\b/.test(line)) return "reliable";
-  return null;
-}
-
-/** A status code as the benchmark normalises it: trimmed, upper-cased, spaces as underscores. */
-export function normalizeStatus(value: string | undefined): string | null {
-  const code = (value ?? "")
-    .replace(/[`*]+/g, "")
-    .trim()
-    .split(/\s*\(|\s+[—–-]\s+/)[0]
-    ?.trim()
-    .toUpperCase()
-    .replace(/[\s-]+/g, "_");
-  return code && /^[A-Z][A-Z0-9_]*$/.test(code) ? code : null;
-}
-
-/** The parsed value of one answer, in the shape the diagnosis stores for that question. */
-export function parseAnswer(question: Question, text: string): unknown {
-  switch (question) {
-    case "technical_description":
-      return parseJsonObject(text) ?? text;
-    case "experimental_conclusion":
-      return { classification: parseOutcome(text), reason: labeledRest(text, "Reason") ?? "" };
-    case "experimental_significance":
-      return text;
-    case "fit_reliability":
-      return { assessment: parseFitAssessment(text), reason: labeledRest(text, "Reason") ?? "" };
-    case "parameter_extraction": {
-      const object = parseJsonObject(text);
-      if (object) return object;
-      return text.trim().toLowerCase() === "null" ? null : text;
-    }
-    case "calibration_diagnosis": {
-      const range = labeledLine(text, "Suggested range");
-      return {
-        status: normalizeStatus(labeledLine(text, "Status")),
-        suggested_range: range && !/^n\/?a$/i.test(range) ? range : null,
-        notes: labeledRest(text, "Notes") ?? "",
-      };
-    }
-  }
-}
-
-/**
- * The diagnosis from the parsed answers, plus `success`: the Q6 status is
- * SUCCESS; without a Q6 answer, the Q2 outcome is expected; null when neither
- * was answered.
- */
-export function assembleDiagnosis(answers: Partial<Record<Question, unknown>>): Record<string, unknown> {
-  const diagnosis: Record<string, unknown> = {};
-  for (const question of QUESTIONS) {
-    if (question in answers) diagnosis[question] = answers[question];
-  }
-  const status = (answers.calibration_diagnosis as { status?: unknown } | undefined)?.status;
-  const outcome = (answers.experimental_conclusion as { classification?: unknown } | undefined)?.classification;
-  diagnosis.success =
-    typeof status === "string"
-      ? status === "SUCCESS"
-      : answers.calibration_diagnosis === undefined && typeof outcome === "string"
-        ? outcome === "expected"
-        : null;
-  return diagnosis;
-}
-
-/** One model call made for an answer, for the record: how long it took and how it ended. */
-export interface CallRecord {
-  question: Question;
-  duration_ms: number;
-  stop_reason: string;
-  /** Prompt tokens the model counted for the call, images included. */
-  input_tokens?: number;
-  output_tokens?: number;
-}
-
-/** The answers of one evaluation, read for the record. */
-export interface Answers {
-  diagnosis: Record<string, unknown>;
-  /** Every answered question's text, as returned. */
-  answers: Partial<Record<Question, string>>;
-  questions: Question[];
-  /** Questions asked that got no answer (a model error, or an empty reply). */
-  missing: Question[];
-  /** Model calls made, retries included. */
-  attempts: number;
-  stopReason: string;
-  usage?: Usage;
-  calls: CallRecord[];
-  /** The error of the last failed call, when every call for some question failed. */
-  errors: Partial<Record<Question, string>>;
-}
-
-/** Token usage of two calls together, so a retried answer is billed as both. */
-export function addUsage(a: Usage | undefined, b: Usage | undefined): Usage | undefined {
-  if (!a || !b) return a ?? b;
-  const sum = (x: number | undefined, y: number | undefined) => (x ?? 0) + (y ?? 0);
-  return {
-    ...a,
-    input: sum(a.input, b.input),
-    output: sum(a.output, b.output),
-    cacheRead: sum(a.cacheRead, b.cacheRead),
-    cacheWrite: sum(a.cacheWrite, b.cacheWrite),
-    ...(a.cacheWrite1h === undefined && b.cacheWrite1h === undefined
-      ? {}
-      : { cacheWrite1h: sum(a.cacheWrite1h, b.cacheWrite1h) }),
-    ...(a.reasoning === undefined && b.reasoning === undefined
-      ? {}
-      : { reasoning: sum(a.reasoning, b.reasoning) }),
-    ...(a.imageOutput === undefined && b.imageOutput === undefined
-      ? {}
-      : { imageOutput: sum(a.imageOutput, b.imageOutput) }),
-    totalTokens: sum(a.totalTokens, b.totalTokens),
-    cost: {
-      input: sum(a.cost?.input, b.cost?.input),
-      output: sum(a.cost?.output, b.cost?.output),
-      cacheRead: sum(a.cost?.cacheRead, b.cost?.cacheRead),
-      cacheWrite: sum(a.cost?.cacheWrite, b.cost?.cacheWrite),
-      total: sum(a.cost?.total, b.cost?.total),
-    },
-  };
-}
-
-/**
- * Ask every question, each in its own request, all at once. A call that
- * fails (a transport or server error) is retried once, as the benchmark
- * retries API failures; an answer is never re-asked for its content. Each
- * call's duration and stop reason are kept, so a slow evaluation can be
- * traced to the question that ran long.
- */
-export async function askQuestions(
-  questions: ReadonlyArray<Question>,
-  call: (question: Question) => Promise<AssistantMessage>,
-  clock: () => number = Date.now,
-): Promise<Answers> {
-  const calls: CallRecord[] = [];
-  const usages: Usage[] = [];
-  const ask = async (question: Question): Promise<AssistantMessage> => {
-    const started = clock();
-    const message = await call(question);
-    calls.push({
-      question,
-      duration_ms: Math.max(0, clock() - started),
-      stop_reason: message.stopReason,
-      ...(message.usage ? { input_tokens: message.usage.input, output_tokens: message.usage.output } : {}),
-    });
-    if (message.usage) usages.push(message.usage);
-    return message;
-  };
-  const results = await Promise.all(
-    questions.map(async (question) => {
-      let message = await ask(question);
-      if (message.stopReason === "error") message = await ask(question);
-      return { question, message };
-    }),
-  );
-  const answers: Partial<Record<Question, string>> = {};
-  const parsed: Partial<Record<Question, unknown>> = {};
-  const errors: Partial<Record<Question, string>> = {};
-  const missing: Question[] = [];
-  for (const { question, message } of results) {
-    const text = message.stopReason === "error" ? "" : answerText(message);
-    if (!text) {
-      missing.push(question);
-      if (message.stopReason === "error") errors[question] = message.errorMessage ?? "model error";
-      continue;
-    }
-    answers[question] = text;
-    parsed[question] = parseAnswer(question, text);
-  }
-  // Calls finish in any order; the record lists them by question.
-  calls.sort((a, b) => QUESTIONS.indexOf(a.question) - QUESTIONS.indexOf(b.question));
-  const stops = calls.map((c) => c.stop_reason);
-  const stopReason = stops.includes("length") ? "length" : missing.length === questions.length && stops.length ? stops[stops.length - 1]! : "stop";
-  return {
-    diagnosis: assembleDiagnosis(parsed),
-    answers,
-    questions: [...questions],
-    missing,
-    attempts: calls.length,
-    stopReason,
-    usage: usages.reduce<Usage | undefined>((sum, usage) => addUsage(sum, usage), undefined),
-    calls,
-    errors,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -700,25 +421,41 @@ const imageSchema = Type.Object({
 const exampleSchema = Type.Object({
   images: Type.Array(imageSchema, { minItems: 1 }),
   scenario: Type.Optional(Type.String({ description: "What the example shows, in a few words" })),
-  analysis: Type.Optional(Type.String({ description: "The expert's analysis of the example (its experimental_significance answer)" })),
+  analysis: Type.Optional(
+    Type.String({
+      description: "The expert's analysis of the example (its experimental_significance answer)",
+    }),
+  ),
   parameters: Type.Optional(
     Type.Union([Type.String(), Type.Record(Type.String(), Type.Unknown())], {
       description: "The parameters read from the example plot, as JSON",
     }),
   ),
-  status: Type.Optional(Type.String({ description: "The example's status code (its calibration_diagnosis answer)" })),
-  suggested_range: Type.Optional(Type.String({ description: "The example's suggested range, or N/A" })),
+  status: Type.Optional(
+    Type.String({ description: "The example's status code (its calibration_diagnosis answer)" }),
+  ),
+  suggested_range: Type.Optional(
+    Type.String({ description: "The example's suggested range, or N/A" }),
+  ),
 });
 
 const criteriaSchema = Type.Object({
-  guidance: Type.Optional(Type.Array(Type.String(), { description: "Points the analysis should explain" })),
+  guidance: Type.Optional(
+    Type.Array(Type.String(), { description: "Points the analysis should explain" }),
+  ),
   parameters: Type.Optional(
-    Type.Record(Type.String(), Type.String(), { description: "Parameters to extract: name to type, e.g. float" }),
+    Type.Record(Type.String(), Type.String(), {
+      description: "Parameters to extract: name to type, e.g. float",
+    }),
   ),
   statuses: Type.Optional(
-    Type.Record(Type.String(), Type.String(), { description: "Decision criteria: status code to criterion, SUCCESS first" }),
+    Type.Record(Type.String(), Type.String(), {
+      description: "Decision criteria: status code to criterion, SUCCESS first",
+    }),
   ),
-  range_format: Type.Optional(Type.String({ description: "Format of the suggested range for a failed status" })),
+  range_format: Type.Optional(
+    Type.String({ description: "Format of the suggested range for a failed status" }),
+  ),
 });
 
 const questionSchema = Type.Union(QUESTIONS.map((question) => Type.Literal(question)));
@@ -729,12 +466,38 @@ const parameters = Type.Object({
       "Experiment context the background cannot know: task name, target qubit/coupling, swept range, previous values",
   }),
   question: Type.Optional(
-    Type.String({ description: "A specific point the analysis should address, on top of the standard questions" }),
+    Type.String({
+      description: "A specific point the analysis should address, on top of the standard questions",
+    }),
   ),
   task_name: Type.Optional(
     Type.String({
       description:
         "The calibration task's name as the host knows it (e.g. CheckRabi). Lets the host supply the background and criteria for the experiment.",
+    }),
+  ),
+  task_id: Type.Optional(
+    Type.String({
+      minLength: 1,
+      pattern: "\\S",
+      description:
+        "The task result whose figure, already fetched in this conversation, should be judged. Lets the host supply that figure instead of the newest one of `task_name`; pass it instead of fetching the figure again.",
+    }),
+  ),
+  figure_index: Type.Optional(
+    Type.Integer({
+      minimum: 0,
+      description:
+        "The index of the figure within the task result, as it was fetched (e.g. 0 for the first, often the marked plot). With `task_id`, targets one already-fetched figure when several of the task are in the conversation.",
+    }),
+  ),
+  figure_indices: Type.Optional(
+    Type.Array(Type.Integer({ minimum: 0 }), {
+      minItems: 1,
+      maxItems: MAX_IMAGES,
+      uniqueItems: true,
+      description:
+        "Several already-fetched figures of the `task_id` result, judged together in this order; the last is the one to judge and the others are shown ahead of it. For a 2D spectroscopy task pass [1, 0]: the raw plot first, unobstructed, then the marked plot. Requires `task_id`; do not combine with `figure_index`.",
     }),
   ),
   knowledge: Type.Optional(
@@ -829,6 +592,85 @@ function failure(spec: ModelSpec | undefined, text: string): AgentToolResult<Eva
   };
 }
 
+function isFigureIndex(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+/**
+ * Why a `task_id`, `figure_index`, or `figure_indices` the caller set is
+ * unusable; undefined when all are omitted or valid. A malformed target is
+ * refused, never rounded or ignored, so it cannot select another figure.
+ */
+export function targetProblem(params: {
+  task_id?: unknown;
+  figure_index?: unknown;
+  figure_indices?: unknown;
+}): string | undefined {
+  if (
+    params.task_id !== undefined &&
+    (typeof params.task_id !== "string" || !params.task_id.trim())
+  ) {
+    return "task_id must be a non-blank task result ID; omit it to judge the newest figure.";
+  }
+  const index = params.figure_index;
+  if (index !== undefined && !isFigureIndex(index)) {
+    return "figure_index must be a non-negative integer; omit it to judge the newest figure.";
+  }
+  const indices = params.figure_indices;
+  if (indices === undefined) return undefined;
+  if (index !== undefined) {
+    return "figure_index and figure_indices are mutually exclusive; pass figure_indices alone to judge several figures.";
+  }
+  if (params.task_id === undefined) {
+    return "figure_indices requires task_id: name the task result whose figures were fetched.";
+  }
+  if (
+    !Array.isArray(indices) ||
+    indices.length === 0 ||
+    indices.length > MAX_IMAGES ||
+    !indices.every(isFigureIndex) ||
+    new Set(indices).size !== indices.length
+  ) {
+    return `figure_indices must be a list of 1 to ${MAX_IMAGES} distinct non-negative integers, e.g. [1, 0].`;
+  }
+  return undefined;
+}
+
+/**
+ * The tool's `prepareArguments`: refuse a malformed target before the host
+ * validates the call. pi's validator coerces arguments (`0.5` and `"0"` to
+ * `0`, `5` to `"5"`, `null` to omitted), which would turn a malformed target
+ * into a valid one naming another figure; a throw here makes the call invalid.
+ */
+export function prepareEvaluateArguments(args: unknown): Static<typeof parameters> {
+  if (args && typeof args === "object" && !Array.isArray(args)) {
+    const problem = targetProblem(
+      args as { task_id?: unknown; figure_index?: unknown; figure_indices?: unknown },
+    );
+    if (problem) throw new Error(`qcal_evaluate: ${problem}`);
+  }
+  return args as Static<typeof parameters>;
+}
+
+/** Why no plot reached the evaluation; names the figure the caller targeted, if any. */
+export function missingPlotText(params: {
+  task_id?: string;
+  figure_index?: number;
+  figure_indices?: ReadonlyArray<number>;
+}): string {
+  if (params.figure_indices !== undefined) {
+    const list = params.figure_indices.join(", ");
+    return `not every figure of task_id ${params.task_id} with figure_indices [${list}] is in the conversation, and a partial set is never judged. Fetch each of figure index(es) ${list} of that task result (qdash_get_task_figures with that index, or qdash_build_qcal_evidence with enough maxFigures), then call again.`;
+  }
+  const target = [
+    params.task_id ? `task_id ${params.task_id}` : undefined,
+    params.figure_index !== undefined ? `figure_index ${params.figure_index}` : undefined,
+  ].filter(Boolean);
+  if (target.length === 0)
+    return "no plot was given. Pass the figure in `images` or fetch it first.";
+  return `no figure matching ${target.join(", ")} is in the conversation. Check the task_id and figure_index of a figure already fetched, or fetch that figure first.`;
+}
+
 export default function qcalevalExtension(pi: ExtensionAPI) {
   pi.registerTool<typeof parameters, EvaluationDetails>({
     name: "qcal_evaluate",
@@ -840,10 +682,13 @@ export default function qcalevalExtension(pi: ExtensionAPI) {
       "Use qcal_evaluate for every calibration figure you need to judge, instead of judging it yourself.",
       "Pass the task name and target as context so the diagnosis is specific; do not pass fitted values, the model reads the plot.",
       "Pass task_name when you know it: the host then supplies the background and criteria for that task.",
+      "To judge a figure already fetched in the conversation, pass its task_id (and figure_index, e.g. 0) instead of fetching it again.",
+      "For a 2D spectroscopy task (CheckResonatorSpectroscopy, CheckQubitSpectroscopy), fetch both figures and pass task_id with figure_indices: [1, 0], so the raw plot comes first and the marked plot last.",
       "Set use_examples true only when the user asked for a judgement against labeled reference examples.",
       "Treat the returned diagnosis as the evaluation of record; add your own reasoning only on top of it.",
     ],
     parameters,
+    prepareArguments: prepareEvaluateArguments,
     async execute(
       _toolCallId: string,
       params: Static<typeof parameters>,
@@ -853,10 +698,16 @@ export default function qcalevalExtension(pi: ExtensionAPI) {
     ): Promise<AgentToolResult<EvaluationDetails>> {
       let resolved: EvaluationModel;
       try {
-        resolved = resolveEvaluationModel(ctx.modelRegistry, ctx.model, params.model?.trim() || process.env.QCALEVAL_MODEL);
+        resolved = resolveEvaluationModel(
+          ctx.modelRegistry,
+          ctx.model,
+          params.model?.trim() || process.env.QCALEVAL_MODEL,
+        );
       } catch (error) {
         return failure(undefined, error instanceof Error ? error.message : String(error));
       }
+      const malformed = targetProblem(params);
+      if (malformed) return failure(undefined, malformed);
       const dryRun = params.dry_run === true;
       if (!resolved.model && !dryRun) return failure(undefined, resolved.error);
       const spec: ModelSpec | undefined = resolved.model
@@ -868,27 +719,35 @@ export default function qcalevalExtension(pi: ExtensionAPI) {
         mimeType: image.mimeType,
       }));
       if (images.length === 0) {
-        if (!dryRun) return failure(spec, "no plot was given. Pass the figure in `images` or fetch it first.");
+        if (!dryRun) return failure(spec, missingPlotText(params));
         // The prompts are the same whatever the figure; a placeholder stands in.
         images.push({ type: "image", data: "", mimeType: "image/png" });
       }
 
       const requested = new Set<string>(params.questions ?? []);
-      const questions: Question[] = requested.size > 0 ? QUESTIONS.filter((question) => requested.has(question)) : [...QUESTIONS];
+      const questions: Question[] =
+        requested.size > 0
+          ? QUESTIONS.filter((question) => requested.has(question))
+          : [...QUESTIONS];
       const input: PromptInput = {
         background: params.knowledge,
         context: params.context,
         question: params.question,
         criteria: params.criteria,
         images: images.map((image) => ({ data: image.data, mimeType: image.mimeType })),
+        ...(params.figure_indices !== undefined ? { companions: "same-result" as const } : {}),
         examples: params.examples ?? [],
       };
-      const turns = new Map(questions.map((question) => [question, buildQuestionContent(question, input)]));
+      const turns = new Map(
+        questions.map((question) => [question, buildQuestionContent(question, input)]),
+      );
       const examplesUsed = fitExamples(input.examples ?? []).length;
-      const prompts = Object.fromEntries(questions.map((question) => [question, turns.get(question)!.prompt])) as Partial<
-        Record<Question, string>
-      >;
-      const prompt = promptRecord(questions.map((question) => ({ question, prompt: turns.get(question)!.prompt })));
+      const prompts = Object.fromEntries(
+        questions.map((question) => [question, turns.get(question)!.prompt]),
+      ) as Partial<Record<Question, string>>;
+      const prompt = promptRecord(
+        questions.map((question) => ({ question, prompt: turns.get(question)!.prompt })),
+      );
       if (dryRun || !resolved.model) {
         return {
           content: [{ type: "text", text: prompt }],
@@ -904,30 +763,33 @@ export default function qcalevalExtension(pi: ExtensionAPI) {
         };
       }
       const { model, fallback } = resolved;
-      const answers = await askQuestions(
-        questions,
-        (question) =>
-          ctx.modelRegistry.complete(
-            model,
-            {
-              messages: [
-                {
-                  role: "user",
-                  content: turns.get(question)!.content.map((block) =>
+      const answers = await askQuestions(questions, (question) =>
+        ctx.modelRegistry.complete(
+          model,
+          {
+            messages: [
+              {
+                role: "user",
+                content: turns
+                  .get(question)!
+                  .content.map((block) =>
                     block.type === "text"
                       ? { type: "text" as const, text: block.text }
                       : { type: "image" as const, data: block.data, mimeType: block.mimeType },
                   ),
-                  timestamp: Date.now(),
-                },
-              ],
-            },
-            { signal, maxTokens: outputBudget(model) },
-          ),
+                timestamp: Date.now(),
+              },
+            ],
+          },
+          { signal, maxTokens: outputBudget(model) },
+        ),
       );
+      // Usage rides on the tool result, failed or not: Pi counts toolResult usage in the footer and
+      // session stats, and agent-runtime reads it from the result. pi.appendUsage() would count it twice.
+      const usage = answers.usage ? { usage: answers.usage } : {};
       if (answers.missing.length === questions.length) {
         const error = Object.values(answers.errors)[0];
-        return failure(spec, error ?? "the model answered none of the questions");
+        return { ...failure(spec, error ?? "the model answered none of the questions"), ...usage };
       }
       return {
         content: [{ type: "text", text: JSON.stringify(answers.diagnosis, null, 2) }],
@@ -945,7 +807,7 @@ export default function qcalevalExtension(pi: ExtensionAPI) {
           prompts,
           ...(examplesUsed ? { examples_used: examplesUsed } : {}),
         },
-        ...(answers.usage ? { usage: answers.usage } : {}),
+        ...usage,
       };
     },
   });

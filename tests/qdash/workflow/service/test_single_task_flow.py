@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import MagicMock
 
 import pytest
 from typing_extensions import override
 
-from qdash.workflow.service._internal.session import ExecutionRuntime
+from qdash.workflow.service._internal.runtime import ExecutionRuntime
 from tests.qdash.workflow.context_helpers import grant_all_contexts
 
 
@@ -27,7 +27,7 @@ class TerminationSignal(ExternalSignal):
 class RecordingSession(ExecutionRuntime):
     """A real ExecutionRuntime lifecycle with hardware, database and handlers stubbed."""
 
-    instances: list[RecordingSession] = []
+    instances: ClassVar[list[RecordingSession]] = []
     error: BaseException | None = None
     failing_handler: str | None = None
 
@@ -82,7 +82,7 @@ def _session(sessions: type[RecordingSession]) -> RecordingSession:
 @pytest.mark.parametrize("persist", [False, True])
 @pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.parametrize("force", [False, True])
-@pytest.mark.parametrize("backend", ["qubex", "fake"])
+@pytest.mark.parametrize("backend", ["qubex", "qubex_emulator"])
 def test_single_task_publication_follows_persistence_and_integration(
     monkeypatch, sessions, persist, enabled, force, backend
 ):
@@ -191,7 +191,7 @@ def test_single_task_executor_accepts_quick_run_parameters(sessions, source_task
         qid="0",
         task_name="CheckRabi",
         project_id="project-1",
-        backend_name="fake",
+        backend_name="qubex_emulator",
         source_task_id=source_task_id,
         task_run_parameters=defaults,
         update_calibration_parameters=False,
@@ -202,7 +202,7 @@ def test_single_task_executor_accepts_quick_run_parameters(sessions, source_task
     assert settings.snapshot.execution_id is None
     assert settings.snapshot.task_id == source_task_id
     assert settings.snapshot.exempt_tasks == frozenset({"CheckRabi"})
-    assert settings.backend_name == "fake"
+    assert settings.backend_name == "qubex_emulator"
     assert settings.task_defaults == {
         "CheckRabi": {
             "run": {"shots": {"value": 100}},
@@ -223,7 +223,7 @@ def test_single_task_executor_scopes_request_overrides_to_the_task(sessions):
         source_execution_id="exec-1",
         source_task_id="source-task",
         project_id="project-1",
-        backend_name="fake",
+        backend_name="qubex_emulator",
         parameter_overrides={"input": {"control_amplitude": 0.05}, "run": {"shots": 2000}},
     )
 
@@ -260,7 +260,11 @@ def test_single_task_executor_rejects_an_unauthorized_context(monkeypatch):
 
 
 def _run_single_task(
-    monkeypatch: pytest.MonkeyPatch, sessions: type[RecordingSession], **request: Any
+    monkeypatch: pytest.MonkeyPatch,
+    sessions: type[RecordingSession],
+    *,
+    task_name: str = "CheckRabi",
+    **request: Any,
 ) -> RecordingSession:
     """Run the flow with GitHub enabled and return its session."""
     from qdash.workflow.service.single_task_flow import single_task_executor
@@ -273,7 +277,7 @@ def _run_single_task(
         username="alice",
         chip_id="chip-1",
         qid="0",
-        task_name="CheckRabi",
+        task_name=task_name,
         project_id="project-1",
         backend_name="qubex",
         **request,
@@ -290,6 +294,32 @@ def _writeback(session: RecordingSession) -> dict[str, Any]:
             applied["Configure"] = parameters["update_calibration_parameters"]
     applied["github"] = settings.github.push.enabled
     return applied
+
+
+@pytest.mark.parametrize(
+    ("name", "mode"), [("CheckEFChevron", "ge-ef-cr"), ("CheckFHChevron", "ge-ef-fh")]
+)
+@pytest.mark.parametrize("reconfigure", [False, True])
+def test_fixed_chevron_uses_transition_layout(
+    monkeypatch, sessions, name: str, mode: str, reconfigure: bool
+) -> None:
+    session = _run_single_task(
+        monkeypatch,
+        sessions,
+        task_name=name,
+        reconfigure=reconfigure,
+        update_calibration_parameters=False,
+    )
+
+    assert session.configuration_mode == mode
+    assert session.settings.task_defaults[name]["update_calibration_parameters"] is False
+    if reconfigure:
+        assert session.calls[0] == (
+            "Configure",
+            "0",
+            {"update_calibration_parameters": False, "run": {"configuration_mode": mode}},
+        )
+    assert session.calls[-1] == (name, "0", None)
 
 
 @pytest.mark.parametrize(
@@ -375,7 +405,7 @@ def test_single_task_executor_rejects_conflicts_before_hardware(sessions, reques
             qid="0",
             task_name="CheckRabi",
             project_id="project-1",
-            backend_name="fake",
+            backend_name="qubex_emulator",
             **request_fields,
         )
 
@@ -401,7 +431,7 @@ def test_single_task_executor_rejects_legacy_alias_conflicting_with_nested_value
             qid="0",
             task_name="CheckRabi",
             project_id="project-1",
-            backend_name="fake",
+            backend_name="qubex_emulator",
             **request_fields,
         )
 

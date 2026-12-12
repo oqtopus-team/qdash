@@ -1,16 +1,7 @@
-"use client";
+import { useMemo } from "react";
 
-import Select from "react-select";
-
-import { useSelectStyles } from "@/hooks/useSelectStyles";
-
+import { Combobox } from "@/components/ui/Combobox";
 import type { Tag } from "@/schemas/tag";
-import type { SingleValue } from "react-select";
-
-interface TagOption {
-  value: string;
-  label: string;
-}
 
 interface TagSelectorProps {
   tags: Tag[];
@@ -25,26 +16,17 @@ export function TagSelector({
   onTagSelect,
   disabled = false,
 }: TagSelectorProps) {
-  const styles = useSelectStyles<TagOption>();
-  const options: TagOption[] = tags.map((tag) => ({
-    value: tag.name,
-    label: tag.name,
-  }));
-
-  const handleChange = (option: SingleValue<TagOption>) => {
-    onTagSelect(option ? option.value : "");
-  };
+  const options = useMemo(() => tags.map((tag) => ({ value: tag.name, label: tag.name })), [tags]);
 
   return (
-    <Select<TagOption>
-      styles={styles}
-      isClearable
+    <Combobox
+      clearable
       options={options}
-      value={options.find((option) => option.value === selectedTag) ?? null}
-      onChange={handleChange}
+      value={selectedTag || null}
+      onValueChange={(tag) => onTagSelect(tag ?? "")}
       placeholder="Select tag"
-      className="text-base-content w-full"
-      isDisabled={disabled}
+      disabled={disabled}
+      aria-label="Tag"
     />
   );
 }

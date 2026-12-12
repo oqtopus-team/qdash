@@ -11,12 +11,10 @@ import pytest
 from qdash.workflow import sweep
 from qdash.workflow.service.steps import (
     ConfigureAll,
-    CustomOneQubit,
-    CustomTwoQubit,
     FilterByStatus,
     GenerateCRSchedule,
-    OneQubitCheck,
-    OneQubitFineTune,
+    OneQubit,
+    TwoQubit,
 )
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
@@ -25,7 +23,7 @@ from tests.qdash.workflow.calibration_session_fake import (
 )
 from tests.qdash.workflow.task_call_helpers import effective_settings, names, settings
 
-characterization_module = importlib.import_module("qdash.workflow.templates.characterization")
+characterization_module = importlib.import_module("qdash_qubex.templates.characterization")
 
 
 FakeCalibService = fake_session_class()
@@ -46,15 +44,24 @@ def test_characterization_builds_full_pipeline_in_dependency_order() -> None:
     steps = result["steps"]
     assert [type(step) for step in steps] == [
         ConfigureAll,
-        OneQubitCheck,
+        OneQubit,
         FilterByStatus,
         GenerateCRSchedule,
-        CustomOneQubit,
-        OneQubitFineTune,
+        OneQubit,
+        OneQubit,
         FilterByStatus,
-        CustomOneQubit,
-        CustomTwoQubit,
+        OneQubit,
+        TwoQubit,
     ]
+    assert [steps[i].step_id for i in (1, 4, 5, 7)] == [
+        "one_qubit_check",
+        "ge_characterization",
+        "one_qubit_fine_tune",
+        "ef_characterization",
+    ]
+    # Each filter reads the calibration step just before it, not a characterization step.
+    assert steps[2].step == "one_qubit_check"
+    assert steps[6].step == "one_qubit_fine_tune"
     assert names(steps[1].tasks) == names(characterization_module.GE_CALIBRATION_TASKS)
     assert steps[3].inverse is False
     assert names(steps[4].tasks) == names(characterization_module.GE_CHARACTERIZATION_TASKS)
@@ -66,7 +73,7 @@ def test_characterization_builds_full_pipeline_in_dependency_order() -> None:
     assert steps[7].continue_on_failure is True
     assert all(call.on_failure is None for call in steps[7].tasks)
     assert names(steps[8].tasks) == ["CheckCouplingStrength"]
-    assert steps[8].step_name == "coupling_characterization"
+    assert steps[8].step_id == "coupling_characterization"
     assert steps[8].continue_on_failure is True
     assert _configure_all_mode(result) == "ge-ef-fh"
     assert "configuration_mode" not in result["kwargs"]
@@ -85,9 +92,9 @@ def test_ge_only_characterization_uses_ge_configuration() -> None:
     steps = result["steps"]
     assert [type(step) for step in steps] == [
         ConfigureAll,
-        OneQubitCheck,
+        OneQubit,
         FilterByStatus,
-        CustomOneQubit,
+        OneQubit,
     ]
     assert names(steps[1].tasks) == names(characterization_module.GE_CALIBRATION_TASKS)
     assert names(steps[3].tasks) == names(characterization_module.GE_CHARACTERIZATION_TASKS)
@@ -135,16 +142,16 @@ def test_coupling_characterization_does_not_imply_ef_calibration() -> None:
     steps = result["steps"]
     assert [type(step) for step in steps] == [
         ConfigureAll,
-        OneQubitCheck,
+        OneQubit,
         FilterByStatus,
         GenerateCRSchedule,
-        CustomTwoQubit,
+        TwoQubit,
     ]
     assert names(steps[1].tasks) == names(characterization_module.GE_CALIBRATION_TASKS)
     assert steps[3].inverse is True
     assert steps[3].max_parallel_ops == 3
     assert names(steps[4].tasks) == ["CheckCouplingStrength"]
-    assert steps[4].step_name == "coupling_characterization"
+    assert steps[4].step_id == "coupling_characterization"
     assert steps[4].max_parallel_ops == 3
     assert _configure_all_mode(result) == "ge-cr-cr"
 
@@ -208,7 +215,7 @@ def test_characterization_sets_the_configure_all_mode_on_its_call(
     # Every setting lives on a call; the template no longer passes per-task defaults.
     assert "task_parameters" not in result["kwargs"]
     # The pipeline runs later steps and their workers in the ConfigureAll layout.
-    from qdash.workflow.service._internal.session import configured_layout
+    from qdash.workflow.service._internal.runtime import configured_layout
 
     assert configured_layout(configure_all) == configuration_mode
     assert result["kwargs"]["default_run_parameters"] == {
@@ -287,8 +294,8 @@ def test_characterization_calls_carry_their_acquisition_settings() -> None:
 
 
 def test_characterization_task_parameters_match_task_specs() -> None:
+    from qdash.plugin_sdk import BaseTask
     from qdash.workflow.calibtasks.active_protocols import generate_task_instances
-    from qdash.workflow.calibtasks.base import BaseTask
     from qdash.workflow.engine.task_parameters import (
         normalize_task_settings,
         validate_task_settings,

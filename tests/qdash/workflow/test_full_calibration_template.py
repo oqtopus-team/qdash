@@ -9,9 +9,8 @@ from qdash.workflow.service.steps import (
     FilterByMetric,
     FilterByStatus,
     GenerateCRSchedule,
-    OneQubitCheck,
-    OneQubitFineTune,
-    TwoQubitCalibration,
+    OneQubit,
+    TwoQubit,
 )
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -19,7 +18,7 @@ from tests.qdash.workflow.calibration_session_fake import (
 )
 from tests.qdash.workflow.task_call_helpers import names, settings
 
-full_module = importlib.import_module("qdash.workflow.templates.full_calibration")
+full_module = importlib.import_module("qdash_qubex.templates.full_calibration")
 
 
 FakeCalibService = fake_session_class()
@@ -33,13 +32,22 @@ def test_full_calibration_passes_template_task_lists(monkeypatch) -> None:
     steps = result["steps"]
     assert [type(step) for step in steps] == [
         ConfigureAll,
-        OneQubitCheck,
+        OneQubit,
         FilterByStatus,
-        OneQubitFineTune,
+        OneQubit,
         FilterByMetric,
         GenerateCRSchedule,
-        TwoQubitCalibration,
+        TwoQubit,
     ]
+    # The steps keep the former step ids, and the X90 filter reads the fine-tune IRB call.
+    assert steps[1].step_id == "one_qubit_check"
+    assert steps[2].step == "one_qubit_check"
+    assert steps[3].step_id == "one_qubit_fine_tune"
+    metric_filter = steps[4]
+    assert metric_filter.step == "one_qubit_fine_tune"
+    assert metric_filter.call_id == "X90InterleavedRandomizedBenchmarking"
+    assert metric_filter.metric == "x90_gate_fidelity"
+    assert steps[6].step_id == "two_qubit_calibration"
     assert names(steps[1].tasks) == names(full_module.FULL_1Q_CHECK_TASKS)
     assert names(steps[3].tasks) == names(full_module.FULL_1Q_FINE_TUNE_TASKS)
     assert names(steps[6].tasks) == names(full_module.FULL_2Q_TASKS)

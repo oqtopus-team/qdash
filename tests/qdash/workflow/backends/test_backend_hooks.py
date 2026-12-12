@@ -1,0 +1,395 @@
+"""A custom backend runs through the workflow core on `BaseBackend` hooks alone.
+
+The backends here have no ``wiring.yaml``, no ``qubex-config`` checkout and a MUX
+layout Qubex would reject, so any Qubex-specific path in the engine, the runtime
+or the run settings would fail them.
+"""
+
+from __future__ import annotations
+
+from typing import Any, ClassVar
+from unittest.mock import MagicMock
+
+import pytest
+from typing_extensions import override
+
+from qdash.common.mux_mapping import MuxMapping, MuxMappingError
+from qdash.plugin_sdk import (
+    BaseBackend,
+    BaseTask,
+    ConfigRepositoryLayout,
+    MuxMappingProtocol,
+    batch_run_stub,
+)
+from qdash.workflow.backends import registry
+from qdash.workflow.backends.registry import backend_class, register_backend
+from qdash_qubex.backend import QubexBackend
+from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
+
+SESSION = "qdash.workflow.service._internal.runtime.runtime"
+TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
+PIPELINE = "qdash.workflow.service._internal.runtime.pipeline"
+
+# Qubex drives MUX N as qubits 4N..4N+3; these pairs are fine for the lab backend.
+PAIRED_LAYOUT = {0: [0, 2], 1: [1, 3]}
+
+
+class _Session(BaseBackend):
+    """Backend instance methods the tests never call."""
+
+    def __init__(self, config: Any) -> None:
+        self.config = config
+
+    @override
+    def connect(self) -> None:
+        raise AssertionError("the tests never connect")
+
+    @override
+    def disconnect(self) -> None:
+        pass
+
+    @property
+    @override
+    def is_connected(self) -> bool:
+        return False
+
+    @override
+    def version(self) -> str:
+        return "0"
+
+    @override
+    def get_instance(self) -> object:
+        return None
+
+
+class LabBackend(_Session):
+    """A backend with every hook left at its default."""
+
+    name = "lab"
+
+
+class PairedLabBackend(_Session):
+    """A backend that only drives MUXes of exactly two qubits."""
+
+    name = "paired_lab"
+    requires_mux_mapping: ClassVar[bool] = True
+
+    @override
+    @classmethod
+    def validate_mux_mapping(cls, mapping: MuxMappingProtocol) -> None:
+        odd = [mux for mux in mapping.mux_ids if len(mapping.qids_of(mux)) != 2]
+        if odd:
+            raise MuxMappingError(f"paired_lab drives two qubits per MUX, not MUXes {odd}")
+
+
+class UnsyncedLabBackend(_Session):
+    """A backend that keeps a config checkout but opts out of GitHub sync."""
+
+    name = "unsynced_lab"
+
+    @override
+    @classmethod
+    def config_repository_layout(cls) -> ConfigRepositoryLayout:
+        return get_qubex_paths()
+
+    @override
+    @classmethod
+    def supports_config_sync(cls) -> bool:
+        return False
+
+
+def make_lab(config: Any) -> BaseBackend:
+    return LabBackend(config)
+
+
+@pytest.fixture(autouse=True)
+def lab_backends(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(registry, "_registered", {})
+    register_backend("lab", LabBackend)
+    register_backend("paired_lab", PairedLabBackend)
+    register_backend("lab_factory", make_lab)
+    register_backend("unsynced_lab", UnsyncedLabBackend)
+
+
+def test_base_backend_defaults_describe_a_backend_without_qubex_files() -> None:
+    mapping = MuxMapping.from_groups(PAIRED_LAYOUT)
+
+    assert LabBackend.requires_mux_mapping is False
+    assert LabBackend.validate_mux_mapping(mapping) is None
+    assert LabBackend.default_wiring_config_path("chip-1") is None
+    assert LabBackend.resource_wiring_path("chip-1") is None
+    assert LabBackend.config_repository_layout() is None
+    assert LabBackend.supports_config_sync() is False
+    assert LabBackend.default_configuration_mode() is None
+    assert LabBackend.task_configuration_mode("CheckEFChevron") is None
+
+
+def test_qubex_backend_declares_its_files_layout_and_modes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("QUBEX_CONFIGURATION_MODE", "ge-ef-cr")
+
+    assert QubexBackend.requires_mux_mapping is True
+    with pytest.raises(MuxMappingError, match="not supported by the Qubex backend"):
+        QubexBackend.validate_mux_mapping(MuxMapping.from_groups(PAIRED_LAYOUT))
+    assert QubexBackend.default_wiring_config_path("chip-1") == get_qubex_paths().wiring_yaml(
+        "chip-1"
+    )
+    assert QubexBackend.resource_wiring_path("chip-1") == qubex_wiring_path("chip-1")
+    assert QubexBackend.config_repository_layout() is get_qubex_paths()
+    assert QubexBackend.supports_config_sync() is True
+    assert QubexBackend.default_configuration_mode() == "ge-ef-cr"
+    assert QubexBackend.task_configuration_mode("CheckFHChevron") == "ge-ef-fh"
+    assert QubexBackend.task_configuration_mode("CheckRabi") is None
+
+
+def test_backend_class_resolves_classes_factories_and_unknown_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert backend_class("lab") is LabBackend
+    assert backend_class("qubex") is QubexBackend
+    # A factory or an unknown name keeps the default hooks; building still validates.
+    assert backend_class("lab_factory") is BaseBackend
+    assert backend_class("not_configured") is BaseBackend
+    monkeypatch.setenv("DEFAULT_BACKEND", "paired_lab")
+    assert backend_class() is PairedLabBackend
+
+
+def test_calib_config_leaves_the_layout_to_the_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qdash.workflow.engine.config import CalibConfig
+
+    monkeypatch.setenv("QUBEX_CONFIGURATION_MODE", "ge-ef-cr")
+    config = CalibConfig(
+        username="alice",
+        chip_id="chip-1",
+        qids=["0"],
+        execution_id="20240101-001",
+        project_id="project-1",
+        backend_name="lab",
+    )
+
+    assert config.configuration_mode is None
+    assert config.backend_options == {}
+
+
+def _runtime(
+    monkeypatch: pytest.MonkeyPatch, backend_name: str, mapping: MuxMapping
+) -> tuple[Any, MagicMock]:
+    """An owner runtime whose chip topology resolves to ``mapping``, and its runner mock."""
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime, RuntimeRepositories
+    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
+
+    lock_repo = MagicMock()
+    lock_repo.try_lock.return_value = True
+    runner = MagicMock()
+    monkeypatch.setattr(f"{SESSION}.ExecutionRunner", runner)
+    monkeypatch.setattr(f"{SESSION}.GitHubIntegration", MagicMock())
+    monkeypatch.setattr(f"{TOPOLOGY}.resolve_chip_mux_mapping", lambda project_id, chip_id: mapping)
+    runtime = ExecutionRuntime(
+        RuntimeSettings(
+            username="alice",
+            chip_id="chip-1",
+            project_id="project-1",
+            backend_name=backend_name,
+            github=GitHubPolicy.disabled(),
+        ),
+        repositories=RuntimeRepositories(lock_repo=lock_repo),
+    )
+    runtime.execution_id = "20240101-001"
+    return runtime, runner
+
+
+def test_runtime_runs_a_custom_backend_on_a_layout_qubex_rejects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("QUBEX_CONFIGURATION_MODE", "ge-ef-cr")
+    mapping = MuxMapping.from_groups(PAIRED_LAYOUT)
+    runtime, runner = _runtime(monkeypatch, "paired_lab", mapping)
+
+    runtime._initialize(["0"])
+
+    config = runner.call_args.kwargs["config"]
+    assert config.mux_mapping is mapping
+    # The Qubex environment default does not leak into another backend's session.
+    assert config.configuration_mode is None
+    assert runtime.worker_spec().settings.configuration_mode is None
+
+
+def test_runtime_applies_the_custom_mux_check_before_locking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime, runner = _runtime(monkeypatch, "paired_lab", MuxMapping.from_groups({0: [0, 1, 2]}))
+
+    with pytest.raises(MuxMappingError, match="two qubits per MUX"):
+        runtime._initialize(["0"])
+
+    runtime._reservation.lock_repo.try_lock.assert_not_called()
+    runner.assert_not_called()
+
+
+def test_pipeline_applies_the_custom_mux_check_before_reserving(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qdash.workflow.service.targets import QubitTargets
+
+    runtime, runner = _runtime(monkeypatch, "paired_lab", MuxMapping.from_groups({0: [0, 1, 2]}))
+    monkeypatch.setattr(f"{SESSION}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{PIPELINE}.get_run_logger", MagicMock())
+
+    with pytest.raises(MuxMappingError, match="two qubits per MUX"):
+        runtime.run_pipeline(QubitTargets(["0"]), [])
+
+    runtime._reservation.lock_repo.try_lock.assert_not_called()
+    runner.assert_not_called()
+
+
+def test_github_sync_follows_the_backend_layout(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qdash.common.config.loader import ConfigLoader
+    from qdash.workflow.service._internal.settings import GitHubPolicy
+
+    monkeypatch.setattr(ConfigLoader, "load_workflow", lambda: {"github": {"enabled": True}})
+
+    assert GitHubPolicy.from_deployment("lab") == GitHubPolicy.disabled()
+    assert GitHubPolicy.from_deployment("qubex") == GitHubPolicy.pull_and_push()
+
+
+def test_github_integration_skips_a_backend_without_a_config_repository(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qdash.workflow.service.github import ConfigFileType, GitHubIntegration, GitHubPushConfig
+
+    monkeypatch.setattr("qdash.workflow.service.github.get_run_logger", MagicMock())
+    monkeypatch.setattr("qdash.workflow.service.github.ConfigLoader.load_workflow", dict)
+    integration = GitHubIntegration("alice", "chip-1", "20240101-001", backend_name="lab")
+    push = GitHubPushConfig(enabled=True, file_types=[ConfigFileType.CALIB_NOTE])
+
+    assert integration.pull_config() is None
+    assert integration.push_files(push) == {}
+    with pytest.raises(RuntimeError, match="'lab' does not sync configuration"):
+        _ = integration.layout
+
+
+def test_single_task_layout_comes_from_the_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qdash.workflow.service._internal import runs
+
+    seen: list[str | None] = []
+
+    class Runtime:
+        def __init__(self, settings: Any, **_: Any) -> None:
+            seen.append(settings.configuration_mode)
+
+        def owned_execution(self, qids: list[str]) -> Any:
+            return MagicMock()
+
+        def execute_task(self, name: str, qid: str, **_: Any) -> dict[str, Any]:
+            return {}
+
+    from qdash.workflow.service._internal.settings import RuntimeSettings
+
+    monkeypatch.setattr(runs, "ExecutionRuntime", Runtime)
+    for backend_name in ("lab", "qubex"):
+        runs.run_single_task(
+            RuntimeSettings(
+                username="alice", chip_id="chip-1", project_id="p", backend_name=backend_name
+            ),
+            qid="0",
+            task_name="CheckEFChevron",
+            reconfigure=False,
+            update_calibration_parameters=False,
+        )
+
+    assert seen == [None, "ge-ef-cr"]
+
+
+class _StubBatchTask(BaseTask):
+    """A task base that declares ``batch_run`` without implementing it."""
+
+    backend = "lab"
+    name = ""  # unregistered intermediate base
+
+    @override
+    @batch_run_stub
+    def batch_run(self, backend: BaseBackend, qids: list[str]) -> Any:
+        raise NotImplementedError
+
+
+class _BatchTask(_StubBatchTask):
+    @override
+    def batch_run(self, backend: BaseBackend, qids: list[str]) -> Any:
+        return None
+
+
+def test_batch_capability_is_read_from_the_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
+
+    monkeypatch.setitem(BaseTask.registry, "lab", {"Single": _StubBatchTask, "Batch": _BatchTask})
+
+    assert BaseTask.supports_batch_run() is False
+    assert batch_capable_tasks("lab") == {"Single": False, "Batch": True}
+
+
+def test_pipeline_resolves_targets_through_the_runtime_backend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qdash.workflow.service.targets import QubitTargets
+
+    seen: list[str | None] = []
+
+    class RecordingTargets(QubitTargets):
+        @override
+        def to_qids(
+            self,
+            chip_id: str,
+            *,
+            mux_mapping: MuxMapping | None = None,
+            backend_name: str | None = None,
+        ) -> list[str]:
+            seen.append(backend_name)
+            raise RuntimeError("stop after target resolution")
+
+    runtime, _ = _runtime(monkeypatch, "lab", MuxMapping.from_groups(PAIRED_LAYOUT))
+    monkeypatch.setattr(f"{SESSION}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{PIPELINE}.get_run_logger", MagicMock())
+
+    with pytest.raises(RuntimeError, match="stop after target resolution"):
+        runtime.run_pipeline(RecordingTargets(["0"]), [])
+
+    assert seen == ["lab"]
+
+
+def test_a_layout_without_config_sync_skips_every_sync_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qdash.common.config.loader import ConfigLoader
+    from qdash.workflow.service._internal.settings import GitHubPolicy
+    from qdash.workflow.service.github import ConfigFileType, GitHubIntegration, GitHubPushConfig
+    from qdash.workflow.worker.tasks import pull_github, push_github
+
+    monkeypatch.setattr(ConfigLoader, "load_workflow", lambda: {"github": {"enabled": True}})
+    monkeypatch.setattr("qdash.workflow.service.github.get_run_logger", MagicMock())
+    pull = MagicMock()
+    monkeypatch.setattr(pull_github, "pull_github", pull)
+    push = MagicMock()
+    monkeypatch.setattr(push_github, "push_github", push)
+    monkeypatch.setattr(push_github, "push_github_batch", push)
+    integration = GitHubIntegration("alice", "chip-1", "20240101-001", backend_name="unsynced_lab")
+    push_config = GitHubPushConfig(
+        enabled=True, file_types=[ConfigFileType.PARAMS, ConfigFileType.ALL_PARAMS]
+    )
+
+    assert UnsyncedLabBackend.synced_config_layout() is None
+    assert GitHubPolicy.from_deployment("unsynced_lab") == GitHubPolicy.disabled()
+    assert integration.pull_config() is None
+    assert integration.push_files(push_config) == {}
+    with pytest.raises(RuntimeError, match="'unsynced_lab' does not sync configuration"):
+        _ = integration.layout
+    pull.assert_not_called()
+    push.assert_not_called()
+
+    # The worker tasks' default checkout follows the same rule for the default backend.
+    monkeypatch.setenv("DEFAULT_BACKEND", "unsynced_lab")
+    assert push_github._default_local_repo_path() is None
+    with pytest.raises(RuntimeError, match="does not sync configuration"):
+        pull_github._default_target_dir()
+    monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
+    assert push_github._default_local_repo_path() == get_qubex_paths().config_base

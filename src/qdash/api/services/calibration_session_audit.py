@@ -78,7 +78,6 @@ from qdash.api.services.calibration_audit_records import (
 )
 from qdash.api.services.calibration_audit_search import (
     MAX_DETAIL_DECISIONS,
-    MEASURED_PARAMETERS,
     OPEN_TASK_STATUSES,
     STOPPED_STATUSES,
     SearchView,
@@ -86,12 +85,7 @@ from qdash.api.services.calibration_audit_search import (
     search_view,
 )
 from qdash.common.utils.datetime import now
-from qdash.datamodel.calibration_session import CalibrationRunKind
-from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import (
-    CalibrationDecisionDocument,
-    CalibrationPipelineRunDocument,
-)
+from qdash.repository import calibration_audit
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -101,7 +95,7 @@ if TYPE_CHECKING:
         CalibrationDecisionResponse,
         RecordCalibrationDecisionRequest,
     )
-    from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+    from qdash.repository.calibration_session import CalibrationSessionRecord
 
 __all__ = [
     "CALIBRATION_AUDIT_NOTES",
@@ -110,7 +104,6 @@ __all__ = [
     "MAX_DETAIL_DECISIONS",
     "MAX_SNAPSHOT_TASKS",
     "MAX_TASKS_PER_EVENT",
-    "MEASURED_PARAMETERS",
     "OPEN_TASK_STATUSES",
     "PAIR_STEP_TYPES",
     "STOPPED_STATUSES",
@@ -124,27 +117,41 @@ __all__ = [
 ]
 
 CALIBRATION_AUDIT_NOTES = [
-    "Every event comes from a QDash record; nothing is inferred to fill a gap, and no causal "
-    "link is drawn from timestamps. A fact the records do not hold is listed in the event's "
-    "`missing`.",
-    "A pipeline run carries out a decision only when the request that started it named the "
-    "decision (`decision_id`). Execution outcomes are the server's records; decision text is "
-    "the recorder's statement (`agent_reported` when the client reported a model, otherwise "
-    "`client_reported`).",
-    "QDash records the request the signed-in user's client sent. A host's approval card or "
-    "dialog, and an approval that was declined, never reach QDash: an approved run shows as "
-    "its request, a declined one only as a decision no run carries out. `host_approval` in "
-    "`missing` says so for a run an agent tool reported.",
-    "`model` and the launch origin are what the client reported; QDash does not verify them. "
-    "The signed-in user stays responsible for every request.",
-    "An admitted agent session's events appear with `agent_session_id`, exactly as its own "
-    "audit shows them; that audit keeps its own snapshot and export.",
-    "Closing the session records no verdict, and no status says the objective was met. A "
-    "recommendation is a decision's conclusion, never inferred.",
-    "A response is one snapshot: two consecutive reads of every record agreed. Pages of one "
-    "snapshot share its `snapshot_id`; a page is refused when the records changed since the "
-    "first page. Records are append-only through the QDash API; this is an application audit, "
-    "not a tamper-proof ledger.",
+    (
+        "Every event comes from a QDash record; nothing is inferred to fill a gap, and no causal "
+        "link is drawn from timestamps. A fact the records do not hold is listed in the event's "
+        "`missing`."
+    ),
+    (
+        "A pipeline run carries out a decision only when the request that started it named the "
+        "decision (`decision_id`). Execution outcomes are the server's records; decision text is "
+        "the recorder's statement (`agent_reported` when the client reported a model, otherwise "
+        "`client_reported`)."
+    ),
+    (
+        "QDash records the request the signed-in user's client sent. A host's approval card or "
+        "dialog, and an approval that was declined, never reach QDash: an approved run shows as "
+        "its request, a declined one only as a decision no run carries out. `host_approval` in "
+        "`missing` says so for a run an agent tool reported."
+    ),
+    (
+        "`model` and the launch origin are what the client reported; QDash does not verify them. "
+        "The signed-in user stays responsible for every request."
+    ),
+    (
+        "An admitted agent session's events appear with `agent_session_id`, exactly as its own "
+        "audit shows them; that audit keeps its own snapshot and export."
+    ),
+    (
+        "Closing the session records no verdict, and no status says the objective was met. A "
+        "recommendation is a decision's conclusion, never inferred."
+    ),
+    (
+        "A response is one snapshot: two consecutive reads of every record agreed. Pages of one "
+        "snapshot share its `snapshot_id`; a page is refused when the records changed since the "
+        "first page. Records are append-only through the QDash API; this is an application audit, "
+        "not a tamper-proof ledger."
+    ),
 ]
 
 
@@ -184,24 +191,23 @@ class CalibrationSessionAuditService:
 
     # ------------------------------------------------------------------ search view
 
-    def search(self, session: CalibrationSessionDocument) -> SearchView:
+    def search(self, session: CalibrationSessionRecord) -> SearchView:
         """Experiments, decisions, the recommendation, and the latest requested run."""
         return search_view(session)
 
     # ------------------------------------------------------------------ timeline
 
-    def timeline(self, session: CalibrationSessionDocument) -> list[AgentAuditEvent]:
+    def timeline(self, session: CalibrationSessionRecord) -> list[AgentAuditEvent]:
         """Every event of the calibration session, in stable chronological order."""
         return session_timeline(session)
 
     # ------------------------------------------------------------------ reads
 
     @staticmethod
-    def _header(session: CalibrationSessionDocument) -> CalibrationAuditSessionHeader:
-        scope = {
-            "project_id": session.project_id,
-            "calibration_session_id": session.calibration_session_id,
-        }
+    def _header(session: CalibrationSessionRecord) -> CalibrationAuditSessionHeader:
+        counts = calibration_audit.count_children(
+            session.project_id, session.calibration_session_id
+        )
         return CalibrationAuditSessionHeader(
             calibration_session_id=session.calibration_session_id,
             project_id=session.project_id,
@@ -210,11 +216,9 @@ class CalibrationSessionAuditService:
             created_by=session.created_by,
             created_at=cast("datetime", utc(session.created_at)),
             status=session.status,
-            pipeline_run_total=CalibrationPipelineRunDocument.find(
-                {**scope, "run_kind": {"$ne": CalibrationRunKind.AGENT_ACTION.value}}
-            ).count(),
-            agent_session_total=AgentSessionDocument.find(scope).count(),
-            decision_total=CalibrationDecisionDocument.find(scope).count(),
+            pipeline_run_total=counts["pipeline_runs"],
+            agent_session_total=counts["agent_sessions"],
+            decision_total=counts["decisions"],
         )
 
     def _read_once(

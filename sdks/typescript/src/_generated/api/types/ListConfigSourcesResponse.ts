@@ -6,11 +6,15 @@ import type * as QDashApi from "../index.js";
  * Systems available as wiring sources for a new chip.
  */
 export interface ListConfigSourcesResponse {
-    /** Whether a Qubex configuration tree is mounted */
+    /** Whether the deployment backend sets up chips in a configuration tree and the tree is mounted */
     available: boolean;
     sources: QDashApi.ConfigSourceResponse[];
-    /** Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or fake */
+    /** Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or qubex_emulator */
     deployment_backend?: (string | null) | undefined;
-    /** Presets of the deployment backend, listed even when no tree is mounted; the fake preset only on the fake backend */
+    /** Controller backends a new chip may run, for ChipConfigOptions.backend; empty when the deployment backend has none */
+    controller_backends?: string[] | undefined;
+    /** Controller backend a new chip runs when the request names none */
+    default_controller_backend?: (string | null) | undefined;
+    /** Presets of the deployment backend, listed even when no tree is mounted */
     presets?: QDashApi.ConfigPresetResponse[] | undefined;
 }
