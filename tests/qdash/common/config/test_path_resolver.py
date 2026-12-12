@@ -1,13 +1,18 @@
 """Tests for runtime path resolution helpers."""
 
+import logging
+import shutil
 from pathlib import Path
 
 import pytest
 
+from qdash.common.config import path_resolver
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
     execution_calib_data_dir,
+    is_core_calibtasks_package,
     resolve_calib_data_path,
+    resolve_custom_calibtasks_path,
     resolve_served_calib_data_path,
     resolve_workflow_path,
 )
@@ -119,3 +124,100 @@ def test_a_padded_calib_data_path_still_refuses_paths_outside_it(
 
     with pytest.raises(PathOutsideCalibData):
         resolve_served_calib_data_path(outside)
+
+
+CORE_CALIBTASKS = Path(__file__).parents[4] / "src" / "qdash" / "workflow" / "calibtasks"
+
+
+def _copy_core_calibtasks(root: Path) -> Path:
+    """Copy the core package's modules to ``root/qdash/workflow/calibtasks``, as a mount would."""
+    target = root / "qdash" / "workflow" / "calibtasks"
+    target.mkdir(parents=True)
+    for module in CORE_CALIBTASKS.glob("*.py"):
+        shutil.copy(module, target / module.name)
+    (target / "__pycache__").mkdir()
+    return target
+
+
+@pytest.fixture
+def clean_task_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    for name in ("CALIB_TASKS_PATH", "CALTASKS_PATH"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(path_resolver, "_warned_core_calibtasks", set())
+    return monkeypatch
+
+
+def test_the_repository_task_package_is_the_core_package() -> None:
+    """The 1.11.0 .env.example value, ./src/qdash/workflow/calibtasks, names this directory."""
+    assert is_core_calibtasks_package(CORE_CALIBTASKS)
+
+
+def test_the_legacy_task_path_falls_back_to_the_plugin_catalog(
+    tmp_path: Path, clean_task_env: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The API container sees the core package at /app/source/qdash/workflow/calibtasks."""
+    core = _copy_core_calibtasks(tmp_path / "app" / "source")
+    clean_task_env.setenv("CALIB_TASKS_PATH", str(core))
+
+    with caplog.at_level(logging.WARNING, logger=path_resolver.__name__):
+        assert resolve_custom_calibtasks_path() is None
+        assert resolve_custom_calibtasks_path() is None
+
+    warnings = [r for r in caplog.records if "core qdash.workflow.calibtasks" in r.message]
+    assert len(warnings) == 1
+    assert "Remove CALIB_TASKS_PATH" in warnings[0].getMessage()
+
+
+def test_the_repository_task_package_falls_back_too(clean_task_env: pytest.MonkeyPatch) -> None:
+    clean_task_env.setenv("CALIB_TASKS_PATH", f"{CORE_CALIBTASKS}/")
+
+    assert resolve_custom_calibtasks_path() is None
+
+
+def test_a_legacy_calib_tasks_path_gives_way_to_caltasks_path(
+    tmp_path: Path, clean_task_env: pytest.MonkeyPatch
+) -> None:
+    custom = tmp_path / "custom"
+    custom.mkdir()
+    clean_task_env.setenv("CALIB_TASKS_PATH", str(_copy_core_calibtasks(tmp_path)))
+    clean_task_env.setenv("CALTASKS_PATH", str(custom))
+
+    assert resolve_custom_calibtasks_path() == custom.resolve()
+
+
+def test_a_core_package_copy_with_a_backend_directory_stays_custom(
+    tmp_path: Path, clean_task_env: pytest.MonkeyPatch
+) -> None:
+    """An operator who kept tasks under the old path keeps them."""
+    core = _copy_core_calibtasks(tmp_path)
+    (core / "qubex").mkdir()
+    clean_task_env.setenv("CALIB_TASKS_PATH", str(core))
+
+    assert resolve_custom_calibtasks_path() == core.resolve()
+
+
+@pytest.mark.parametrize(
+    "layout",
+    [
+        # A custom directory mounted at the same container path, without the core modules.
+        ("qdash/workflow/calibtasks/qubex/my_task.py",),
+        ("qdash/workflow/calibtasks/README.md",),
+        # The core modules under another directory name.
+        (
+            "lab_tasks/__init__.py",
+            "lab_tasks/loader.py",
+            "lab_tasks/extensions.py",
+        ),
+    ],
+)
+def test_custom_task_directories_are_kept(
+    tmp_path: Path, clean_task_env: pytest.MonkeyPatch, layout: tuple[str, ...]
+) -> None:
+    for relative in layout:
+        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / relative).write_text("")
+    root = tmp_path / Path(layout[0]).parts[0]
+    configured = root if root.name == "lab_tasks" else tmp_path / "qdash/workflow/calibtasks"
+    clean_task_env.setenv("CALIB_TASKS_PATH", str(configured))
+
+    assert resolve_custom_calibtasks_path() == configured.resolve()
