@@ -1,5 +1,9 @@
 """``qdash upgrade``: back up, move ``QDASH_VERSION`` to a new tag, pull, and restart.
 
+``compose.yaml`` is replaced by this qdash-cli's template when it differs, so the stack
+gets the services and mounts the new images expect; local changes belong in
+``compose.override.yaml``, which Docker Compose reads next to it.
+
 ``MONGO_VERSION`` is never changed here: a MongoDB upgrade must step through feature
 compatibility versions and is a separate, deliberate procedure.
 """
@@ -16,6 +20,7 @@ from qdash_cli.domain.errors import CliError
 from qdash_cli.domain.models import BackupOptions, UpgradeOptions, UpgradePlan, UpgradeResult
 from qdash_cli.infra.github import LATEST_RELEASE_URL, latest_release_tag
 from qdash_cli.infra.project import Project
+from qdash_cli.infra.templates import compose_template
 from qdash_cli.usecases.backup import ARCHIVE, WRITER_SERVICES, execute_backup, plan_backup
 from qdash_cli.usecases.lifecycle import start
 
@@ -80,6 +85,18 @@ def plan_upgrade(options: UpgradeOptions, runtime: RuntimeContext) -> UpgradePla
         if options.skip_backup
         else plan_backup(BackupOptions(directory=options.directory), runtime)
     )
+    try:
+        current_compose = project.compose_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        raise CliError(f"cannot read {project.compose_path}: {err}") from err
+    # Unlike QDASH_VERSION, upgrade never writes this setting, so an export is simply the
+    # directory Compose mounts, and that is the one to check and create.
+    override_dir = project.host_path(config.effective_config_override_path(runtime.environ))
+    if override_dir.exists() and not override_dir.is_dir():
+        raise CliError(
+            f"{override_dir} is not a directory; the services mount it as the configuration "
+            "override directory. Move it away, or set QDASH_CONFIG_OVERRIDE_PATH in .env"
+        )
     return UpgradePlan(
         directory=project.root,
         previous_version=config.qdash_version or "latest",
@@ -90,13 +107,25 @@ def plan_upgrade(options: UpgradeOptions, runtime: RuntimeContext) -> UpgradePla
         up_display=project.describe(project.compose("up", "-d")),
         wait=options.wait,
         target_discovered=options.to is None,
+        compose_updated=current_compose != compose_template(),
+        config_override_dir=override_dir,
     )
 
 
-def rollback_steps(project: Project, previous: str, backup_dir: Path | None) -> tuple[str, ...]:
+def rollback_steps(
+    project: Project,
+    previous: str,
+    backup_dir: Path | None,
+    *,
+    compose_updated: bool = False,
+) -> tuple[str, ...]:
     """Return the steps back to ``previous``, with every path shell-quoted."""
     root = shlex.quote(str(project.root))
     steps = [f"Set QDASH_VERSION={previous} in {project.env_path}"]
+    if compose_updated and backup_dir is not None:
+        steps.append(f"Restore compose.yaml from {backup_dir / 'compose.yaml'}")
+    elif compose_updated:
+        steps.append("compose.yaml was replaced by the qdash-cli template; restore your own copy")
     if backup_dir is not None:
         archive = shlex.quote(str(backup_dir / ARCHIVE))
         # The API restarts on its own (restart: always) and would migrate again mid-restore.
@@ -140,27 +169,71 @@ def run_upgrade(
     project = Project.at(options.directory)
     previous = plan.previous_version
 
+    if plan.config_override_dir is not None:
+        # First, so a failure here leaves .env and compose.yaml as they were and stops no
+        # service for a backup. Docker would create a missing bind-mount source owned by root.
+        try:
+            plan.config_override_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as err:
+            raise CliError(
+                f"cannot create the configuration override directory "
+                f"{plan.config_override_dir}: {err.strerror or err}"
+            ) from err
     backup = None if plan.backup is None else execute_backup(plan.backup, project, runtime, events)
     original = project.read_env_text()
-    updated = update_env_text(original, {EnvKey.QDASH_VERSION: plan.target_version})
-    project.env_path.write_text(updated, encoding="utf-8")
-    events.info(f"Set QDASH_VERSION={plan.target_version} in {project.env_path}")
+    original_compose = project.compose_path.read_text(encoding="utf-8")
+
+    def restore() -> str:
+        """Put both files back; never raises, so the caller's own error is what surfaces."""
+        files = [("QDASH_VERSION", project.env_path, original)]
+        if plan.compose_updated:
+            files.append(("compose.yaml", project.compose_path, original_compose))
+        restored: list[str] = []
+        failed: list[str] = []
+        # Each file separately: a failure on .env must not leave compose.yaml replaced.
+        for label, path, text in files:
+            try:
+                path.write_text(text, encoding="utf-8")
+            except OSError as err:
+                failed.append(f"cannot restore {path}: {err.strerror or err}")
+            else:
+                restored.append(label)
+        message = f"{' and '.join(restored)} restored to {previous}" if restored else ""
+        if failed:
+            where = "" if backup is None else f" (a copy is in {backup.plan.target})"
+            failure = f"{'; '.join(failed)}; restore it by hand{where}"
+            return f"{message}; {failure}" if message else failure
+        return message
+
+    try:
+        updated = update_env_text(original, {EnvKey.QDASH_VERSION: plan.target_version})
+        project.env_path.write_text(updated, encoding="utf-8")
+        events.info(f"Set QDASH_VERSION={plan.target_version} in {project.env_path}")
+        if plan.compose_updated:
+            project.compose_path.write_text(compose_template(), encoding="utf-8")
+            events.info(
+                f"Replaced {project.compose_path} with this qdash-cli's template; keep local "
+                "changes in compose.override.yaml"
+            )
+    except BaseException:
+        # A write failed or was interrupted half-way: put both files back before reporting.
+        events.warning(f"the upgrade did not finish updating the files; {restore()}")
+        raise
 
     try:
         pulled = runtime.runner.run_interactive(project.compose("pull"), cwd=project.root)
     except BaseException:
-        # Ctrl-C during a long pull: nothing restarted, so put the old tag back.
-        project.env_path.write_text(original, encoding="utf-8")
-        events.warning(f"interrupted; QDASH_VERSION restored to {previous}")
+        # Ctrl-C during a long pull: nothing restarted, so put the old files back.
+        events.warning(f"interrupted; {restore()}")
         raise
     if pulled != 0:
-        # Nothing restarted yet, so the old release keeps running with its old .env.
-        project.env_path.write_text(original, encoding="utf-8")
+        # Nothing restarted yet, so the old release keeps running with its old files.
         return UpgradeResult(
             plan=plan,
             exit_code=1,
+            compose_updated=False,
             backup=backup,
-            error=f"docker compose pull failed; QDASH_VERSION restored to {previous}",
+            error=f"docker compose pull failed; {restore()}",
         )
 
     started = start(runtime, project, events, wait=options.wait, timeout=options.timeout)
@@ -169,8 +242,13 @@ def run_upgrade(
         return UpgradeResult(
             plan=plan,
             exit_code=started.exit_code,
+            compose_updated=plan.compose_updated,
             backup=backup,
             failure=started.failure,
-            rollback=rollback_steps(project, previous, backup_dir),
+            rollback=rollback_steps(
+                project, previous, backup_dir, compose_updated=plan.compose_updated
+            ),
         )
-    return UpgradeResult(plan=plan, exit_code=0, backup=backup)
+    return UpgradeResult(
+        plan=plan, exit_code=0, compose_updated=plan.compose_updated, backup=backup
+    )

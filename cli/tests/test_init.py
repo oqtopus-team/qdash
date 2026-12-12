@@ -29,7 +29,7 @@ def test_init_local_writes_files_with_generated_secrets(harness, tmp_path):
         env[k] for k in ("QDASH_ADMIN_PASSWORD", "MONGO_INITDB_ROOT_PASSWORD", "POSTGRES_PASSWORD")
     }
     assert len(secrets) == 3
-    for name in ("mongo_data/data/db", "postgres_data", "calib_data", "qubex-config"):
+    for name in ("mongo_data/data/db", "postgres_data", "calib_data", "qubex-config", "config"):
         assert (target / name).is_dir()
     assert f"password: {env['QDASH_ADMIN_PASSWORD']}" in harness.out
     assert f"qdash doctor {target}" in harness.out

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import shlex
 
 import pytest
 
 from qdash_cli.domain.env import parse_env, update_env_text
 from qdash_cli.infra.runner import CommandResult
+from qdash_cli.infra.templates import compose_template
 
 
 def _env(installed):
@@ -127,3 +129,148 @@ def test_upgrade_rollback_help_quotes_paths(harness, tmp_path, skip_backup):
         [backup] = (site / "backups").iterdir()
         assert f"(cd {shlex.quote(str(site))} && " in harness.err
         assert f"< {shlex.quote(str(backup / 'mongo.archive.gz'))}\n" in harness.err
+
+
+def test_upgrade_dry_run_reports_a_compose_refresh(harness, installed):
+    (installed / "compose.yaml").write_text("services: {}\n")
+    assert harness("upgrade", "--to", "1.2.3", "--dry-run", str(installed)) == 0
+    assert (installed / "compose.yaml").read_text() == "services: {}\n"
+    assert "compose.yaml: replace with this qdash-cli's template" in harness.out
+    assert "compose.override.yaml" in harness.out
+
+
+def test_upgrade_dry_run_json_marks_the_compose_refresh(harness, installed):
+    (installed / "compose.yaml").write_text("services: {}\n")
+    assert harness("upgrade", "--to", "1.2.3", "--dry-run", "--json", str(installed)) == 0
+    assert json.loads(harness.out)["plan"]["compose_updated"] is True
+
+
+def test_upgrade_leaves_a_current_compose_alone(harness, installed):
+    before = (installed / "compose.yaml").read_text()
+    assert harness("upgrade", "--to", "1.2.3", "--skip-backup", "--no-wait", str(installed)) == 0
+    assert (installed / "compose.yaml").read_text() == before
+    assert "compose.yaml" not in harness.out
+
+
+def test_upgrade_refreshes_compose_and_creates_the_override_dir(harness, installed):
+    (installed / "compose.yaml").write_text("services: {}\n")
+    (installed / "config").rmdir()
+    assert harness("upgrade", "--to", "1.2.3", str(installed)) == 0
+    assert (installed / "compose.yaml").read_text() == compose_template()
+    assert (installed / "config").is_dir()
+    backups = list((installed / "backups").iterdir())
+    assert (backups[0] / "compose.yaml").read_text() == "services: {}\n"
+    assert "keep local changes in compose.override.yaml" in harness.out
+
+
+def test_upgrade_creates_a_custom_override_dir(harness, installed, tmp_path):
+    custom = tmp_path / "site-config"
+    path = installed / ".env"
+    path.write_text(update_env_text(path.read_text(), {"QDASH_CONFIG_OVERRIDE_PATH": str(custom)}))
+    assert harness("upgrade", "--to", "1.2.3", "--skip-backup", "--no-wait", str(installed)) == 0
+    assert custom.is_dir()
+
+
+def test_upgrade_pull_failure_restores_compose_too(harness, installed):
+    (installed / "compose.yaml").write_text("services: {}\n")
+    harness.runner.results[("docker", "compose", "pull")] = CommandResult(1)
+    assert harness("upgrade", "--to", "1.2.3", "--skip-backup", str(installed)) == 1
+    assert (installed / "compose.yaml").read_text() == "services: {}\n"
+    assert "QDASH_VERSION and compose.yaml restored to latest" in harness.err
+
+
+def test_upgrade_interrupted_pull_restores_compose(harness, installed):
+    (installed / "compose.yaml").write_text("services: {}\n")
+    before = (installed / ".env").read_text()
+
+    def interrupt(argv, *, cwd=None):
+        raise KeyboardInterrupt
+
+    harness.runner.run_interactive = interrupt
+    assert harness("upgrade", "--to", "1.2.3", "--skip-backup", str(installed)) == 130
+    assert (installed / "compose.yaml").read_text() == "services: {}\n"
+    assert (installed / ".env").read_text() == before
+
+
+def test_upgrade_health_failure_rollback_restores_compose(harness, installed):
+    (installed / "compose.yaml").write_text("services: {}\n")
+    clock = iter(range(0, 1000, 10))
+    harness.runtime.monotonic = lambda: float(next(clock))
+    harness.runtime.http_ok = lambda _url: False
+    assert harness("upgrade", "--to", "1.2.3", "--timeout", "15", str(installed)) == 1
+    assert "Restore compose.yaml from" in harness.err
+
+
+def test_upgrade_refuses_an_override_path_that_is_a_file(harness, installed):
+    (installed / "compose.yaml").write_text("services: {}\n")
+    (installed / "config").rmdir()
+    (installed / "config").write_text("not a directory\n")
+    before_env = (installed / ".env").read_text()
+
+    assert harness("upgrade", "--to", "1.2.3", "--skip-backup", str(installed)) == 1
+
+    assert "is not a directory" in harness.err
+    assert (installed / ".env").read_text() == before_env
+    assert (installed / "compose.yaml").read_text() == "services: {}\n"
+    assert harness.runner.calls == []
+
+
+def test_upgrade_leaves_files_alone_when_the_override_dir_cannot_be_created(harness, installed):
+    (installed / "compose.yaml").write_text("services: {}\n")
+    (installed / "blocker").write_text("a file\n")
+    path = installed / ".env"
+    path.write_text(
+        update_env_text(path.read_text(), {"QDASH_CONFIG_OVERRIDE_PATH": "./blocker/sub"})
+    )
+    before_env = path.read_text()
+
+    assert harness("upgrade", "--to", "1.2.3", str(installed)) == 1
+
+    assert "cannot create the configuration override directory" in harness.err
+    assert path.read_text() == before_env
+    assert (installed / "compose.yaml").read_text() == "services: {}\n"
+    # It fails before the backup stops any service.
+    assert harness.runner.calls == []
+    assert not (installed / "backups").exists()
+
+
+def test_upgrade_creates_the_override_dir_a_shell_export_names(harness, installed, tmp_path):
+    exported = tmp_path / "exported-config"
+    harness.runtime.environ = {"QDASH_CONFIG_OVERRIDE_PATH": str(exported)}
+    assert harness("upgrade", "--to", "1.2.3", "--skip-backup", "--no-wait", str(installed)) == 0
+    # Compose mounts the exported directory, not the one .env names.
+    assert exported.is_dir()
+
+
+def test_upgrade_checks_the_override_dir_a_shell_export_names(harness, installed, tmp_path):
+    exported = tmp_path / "exported-config"
+    exported.write_text("not a directory\n")
+    harness.runtime.environ = {"QDASH_CONFIG_OVERRIDE_PATH": str(exported)}
+    assert harness("upgrade", "--to", "1.2.3", "--skip-backup", str(installed)) == 1
+    assert f"{exported} is not a directory" in harness.err
+    assert harness.runner.calls == []
+
+
+def test_upgrade_restores_compose_when_restoring_env_fails(harness, installed, monkeypatch):
+    (installed / "compose.yaml").write_text("services: {}\n")
+    env_path = installed / ".env"
+    real_write_text = type(env_path).write_text
+    writes = {"env": 0}
+
+    def write_text(self, *args, **kwargs):
+        if self == env_path:
+            writes["env"] += 1
+            if writes["env"] > 1:
+                raise PermissionError(13, "Permission denied")
+        return real_write_text(self, *args, **kwargs)
+
+    def interrupt(argv, *, cwd=None):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(type(env_path), "write_text", write_text)
+    harness.runner.run_interactive = interrupt
+    # The interruption still surfaces; the failed .env restore does not replace it.
+    assert harness("upgrade", "--to", "1.2.3", "--skip-backup", str(installed)) == 130
+    assert (installed / "compose.yaml").read_text() == "services: {}\n"
+    assert "compose.yaml restored to latest" in harness.err
+    assert f"cannot restore {env_path}: Permission denied" in harness.err

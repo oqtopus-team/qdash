@@ -34,6 +34,11 @@ class Project:
         """Path of ``.env``."""
         return self.root / ENV_FILE
 
+    def host_path(self, value: str) -> Path:
+        """Return the host path a ``.env`` path setting names; relative to the root, as in Compose."""
+        path = Path(value).expanduser()
+        return path if path.is_absolute() else self.root / path
+
     def require_files(self) -> None:
         """Raise CliError unless ``compose.yaml`` and ``.env`` both exist."""
         missing = [p.name for p in (self.compose_path, self.env_path) if not p.is_file()]

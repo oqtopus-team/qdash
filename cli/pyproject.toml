@@ -12,6 +12,8 @@ dependencies = [
     # PEP 440 ordering for update checks, pre-releases included.
     "packaging>=24.0",
     "pydantic>=2.7.0",
+    # doctor parses the configuration override files.
+    "pyyaml>=6.0",
     "rich>=13.0.0",
     "typer>=0.15.0",
 ]
@@ -22,6 +24,7 @@ dev = [
     "pytest==9.0.3",
     "ruff==0.15.14",
     "ty==1.0.0",
+    "types-pyyaml>=6.0.12.20250809",
 ]
 
 [project.scripts]

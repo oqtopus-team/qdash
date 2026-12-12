@@ -31,6 +31,8 @@ x-workflow-environment: &workflow-environment
   # at /app/calib_data, and a host worker reads both variables instead of /app.
   CALIB_DATA_PATH: /app/calib_data
   QDASH_CONFIG_DIR: /app/config
+  # Files under QDASH_CONFIG_OVERRIDE_PATH are merged over the image's /app/config.
+  QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
 
 # The sandbox shared by agent-exec and metric-runner: no network, a read-only
 # root, and root only to prepare per-user directories and drop to that uid.
@@ -95,8 +97,10 @@ services:
       # Legacy: a full copy of the task package that replaces the built-in tasks (also in
       # user-flow-worker), with CALIB_TASKS_PATH uncommented in the environment above:
       # - ./calibtasks:/app/source/qdash/workflow/calibtasks:ro
-      # QDash config overrides, one file or directory at a time:
-      # - ./config/app/settings.yaml:/app/config/app/settings.yaml:ro
+      # QDash config overrides (also in user-flow-worker and agent-runtime): a file under
+      # ./config, such as ./config/app/settings.yaml, is merged over the image's file at the
+      # same path; defaults it does not name stay in effect.
+      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config.d:ro
     depends_on:
       mongo:
         condition: service_healthy
@@ -123,6 +127,7 @@ services:
     volumes:
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./qubex-config}:/app/config/qubex-config
+      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config.d:ro
       - worker-logs:/app/logs
       # Custom calibration tasks added to the built-in ones (also in api):
       # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
@@ -219,11 +224,15 @@ services:
       # Writable: the runtime creates the API-to-runtime credential here on first start.
       - agent-runtime-auth:/run/agent-runtime-auth
       - agent-exec-socket:/run/agent-exec:ro
-      # Agent model and language settings (chat.yaml, evaluation.yaml, config.yaml):
-      # - ./config/agent:/app/config/agent:ro
+      # Agent settings under ./config/agent (config.yaml, chat.yaml, evaluation.yaml,
+      # classifier.yaml, profiles/) are merged over the image's files.
+      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config.d:ro
     # Per-turn credential profiles are transient, including on crashes.
     tmpfs:
       - /tmp
+    # Keep above AGENT_RUNTIME_SHUTDOWN_GRACE_MS (default 10s) plus the 2s force-exit margin,
+    # or Compose kills the runtime before running turns finish draining.
+    stop_grace_period: ${AGENT_RUNTIME_STOP_GRACE_PERIOD:-15s}
     environment:
       PORT: ${AGENT_RUNTIME_PORT:-8002}
       AGENT_RUNTIME_TOKEN: ${AGENT_RUNTIME_TOKEN:-}
@@ -232,11 +241,19 @@ services:
       CHAT_PING_MS: ${AGENT_RUNTIME_PING_MS:-15000}
       MODEL_STREAM_TIMEOUT_MS: ${AGENT_RUNTIME_MODEL_STREAM_TIMEOUT_MS:-180000}
       QDASH_BASE_URL: http://api:${API_PORT:-5715}
+      QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
       # Links in Agent answers point at the browser-facing address.
       QDASH_WEB_URL: ${CLIENT_URL:-http://localhost:${UI_PORT:-5714}}
       # Pi hides models without a credential; the placeholder keeps keyless endpoints usable.
       OPENAI_COMPATIBLE_API_KEY_CHAT: ${OPENAI_COMPATIBLE_API_KEY_CHAT:-openai-compatible}
       OPENAI_COMPATIBLE_API_KEY_EVALUATION: ${OPENAI_COMPATIBLE_API_KEY_EVALUATION:-openai-compatible}
+    healthcheck:
+      # node:http ignores proxy settings; /health answers 503 while the runtime drains.
+      test: ["CMD", "bun", "-e", "require('node:http').get('http://127.0.0.1:${AGENT_RUNTIME_PORT:-8002}/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
     depends_on:
       api:
         condition: service_started

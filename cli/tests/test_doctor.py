@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 
 import pytest
@@ -239,3 +240,124 @@ def test_doctor_malformed_compose_ls_does_not_claim_ownership(harness, installed
     checks = _checks(harness, str(installed))[1]
     assert checks["ENV"]["status"] == "ok"
     assert checks["UI_PORT"]["status"] == "warn"
+
+
+def _override(installed, relative, text):
+    path = installed / "config" / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def test_doctor_accepts_valid_config_overrides(harness, installed):
+    _override(installed, "app/settings.yaml", "ui:\n  theme: dark\n")
+    _override(installed, "domain/topologies/lab.yml", "id: lab\n")
+    _override(installed, "app/workflow.yaml", "")
+    _, checks = _checks(harness, str(installed))
+    assert checks["config overrides"]["status"] == "ok"
+    assert "(3 YAML file(s))" in checks["config overrides"]["detail"]
+
+
+def test_doctor_warns_when_the_override_dir_is_missing(harness, installed):
+    (installed / "config").rmdir()
+    code, checks = _checks(harness, str(installed))
+    assert code == 0
+    assert checks["config overrides"]["status"] == "warn"
+    assert "owned by root" in checks["config overrides"]["detail"]
+
+
+def test_doctor_follows_qdash_config_override_path(harness, installed, tmp_path):
+    custom = tmp_path / "site-config"
+    custom.mkdir()
+    _set(installed, QDASH_CONFIG_OVERRIDE_PATH=str(custom))
+    _, checks = _checks(harness, str(installed))
+    assert checks["config overrides"]["detail"].startswith(str(custom))
+
+
+def test_doctor_checks_the_override_dir_a_shell_export_names(harness, installed, tmp_path):
+    exported = tmp_path / "exported-config"
+    exported.mkdir()
+    harness.runtime.environ = {"QDASH_CONFIG_OVERRIDE_PATH": str(exported)}
+    _, checks = _checks(harness, str(installed))
+    assert checks["config overrides"]["detail"].startswith(str(exported))
+
+
+def test_doctor_fails_on_invalid_override_yaml_without_quoting_it(harness, installed):
+    _override(installed, "agent/chat.yaml", "chat_models: [\n  api_key: s3cret-value\n")
+    code, checks = _checks(harness, str(installed))
+    assert code == 1
+    detail = checks["config overrides"]["detail"]
+    assert checks["config overrides"]["status"] == "fail"
+    assert detail.startswith("agent/chat.yaml: invalid YAML at line ")
+    assert "s3cret-value" not in harness.out
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "app/plugins.yaml",
+        "app/settings.yaml",
+        "app/workflow.yaml",
+        "domain/metrics.yaml",
+        "agent/config.yaml",
+        "agent/chat.yaml",
+        "agent/evaluation.yaml",
+        "agent/classifier.yaml",
+    ],
+)
+def test_doctor_fails_on_a_non_mapping_settings_override(harness, installed, relative):
+    _override(installed, relative, "- qubex\n")
+    code, checks = _checks(harness, str(installed))
+    assert code == 1
+    assert (
+        f"{relative}: must hold a mapping of settings, not a list"
+        in (checks["config overrides"]["detail"])
+    )
+
+
+def test_doctor_allows_a_list_root_in_other_override_files(harness, installed):
+    _override(installed, "agent/notes.yaml", "- one\n")
+    _, checks = _checks(harness, str(installed))
+    assert checks["config overrides"]["status"] == "ok"
+
+
+def test_doctor_fails_on_an_invalid_yaml_value_without_quoting_it(harness, installed):
+    # PyYAML raises ValueError, not YAMLError, for a date it cannot build.
+    _override(installed, "app/settings.yaml", "token: s3cret-value\nsince: 2026-99-99\n")
+    code, checks = _checks(harness, str(installed))
+    assert code == 1
+    assert checks["config overrides"]["status"] == "fail"
+    assert checks["config overrides"]["detail"] == "app/settings.yaml: invalid YAML value"
+    assert "s3cret-value" not in harness.out
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a directory without permissions")
+def test_doctor_fails_when_an_override_directory_cannot_be_read(harness, installed):
+    _override(installed, "agent/chat.yaml", "- not a mapping\n")
+    locked = installed / "config" / "agent"
+    locked.chmod(0)
+    try:
+        code, checks = _checks(harness, str(installed))
+    finally:
+        locked.chmod(0o755)
+    assert code == 1
+    assert checks["config overrides"]["status"] == "fail"
+    assert checks["config overrides"]["detail"].startswith(f"cannot read {locked}")
+
+
+def test_doctor_fails_on_a_legacy_backend_yaml_override(harness, installed):
+    _override(installed, "app/backend.yaml", "default_backend: qubex\n")
+    code, checks = _checks(harness, str(installed))
+    assert code == 1
+    assert "rename it to app/plugins.yaml" in checks["config overrides"]["detail"]
+    _override(installed, "app/plugins.yaml", "default_backend: qubex\n")
+    harness.reset()
+    _, checks = _checks(harness, str(installed))
+    assert checks["config overrides"]["status"] == "ok"
+
+
+def test_doctor_warns_about_copilot_config_path(harness, installed):
+    _set(installed, COPILOT_CONFIG_PATH="/app/config/copilot/config.yaml")
+    code, checks = _checks(harness, str(installed))
+    assert code == 0
+    assert checks["COPILOT_CONFIG_PATH"]["status"] == "warn"
+    assert "AGENT_CONFIG_PATH" in checks["COPILOT_CONFIG_PATH"]["detail"]

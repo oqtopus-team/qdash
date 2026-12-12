@@ -4,6 +4,10 @@ The constants name the container layout. ``resolve_config_dir`` and
 ``resolve_calib_data_base`` let a process outside the container, such as a standalone
 worker on a lab host, read ``QDASH_CONFIG_DIR`` and ``CALIB_DATA_PATH`` instead, so the
 host needs no ``/app`` symbolic links.
+
+``resolve_config_override_dir`` names the optional override layer: YAML files in it are
+deep-merged over the bundled configuration of the same relative path, so a deployment can
+change one key or add one file without copying the whole tree.
 """
 
 from __future__ import annotations
@@ -21,6 +25,12 @@ LOCAL_CONFIG_DIR: Path = Path(__file__).resolve().parents[4] / "config"
 
 CONFIG_DIR_ENV = "QDASH_CONFIG_DIR"
 """Environment variable naming the configuration directory outside the container."""
+
+CONFIG_OVERRIDE_DIR: Path = Path("/app/config.d")
+"""Container mount point of the host-managed configuration override layer."""
+
+CONFIG_OVERRIDE_DIR_ENV = "QDASH_CONFIG_OVERRIDE_DIR"
+"""Environment variable naming the configuration override directory."""
 
 CALIB_DATA_BASE: Path = Path("/app/calib_data")
 """Base directory for calibration data storage."""
@@ -65,6 +75,24 @@ def resolve_config_dir() -> Path:
     if LOCAL_CONFIG_DIR.exists():
         return LOCAL_CONFIG_DIR
     return CONFIG_DIR
+
+
+def resolve_config_override_dir(config_dir: Path | None = None) -> Path | None:
+    """The configuration override directory of this process, or None when there is none.
+
+    ``QDASH_CONFIG_OVERRIDE_DIR`` wins when set, even when the directory does not exist
+    (its files are then simply absent). Otherwise the container's ``/app/config.d``
+    is used when it exists and ``config_dir``, the base configuration directory the caller
+    reads, is omitted or is the container's ``/app/config``: a process reading another
+    configuration tree, such as a test or a host worker with ``QDASH_CONFIG_DIR``, never
+    picks up a stray container override. The environment is read on every call.
+    """
+    configured = env_dir(CONFIG_OVERRIDE_DIR_ENV)
+    if configured is not None:
+        return configured
+    if config_dir is not None and config_dir != CONFIG_DIR:
+        return None
+    return CONFIG_OVERRIDE_DIR if CONFIG_OVERRIDE_DIR.is_dir() else None
 
 
 def resolve_calib_data_base() -> Path:
