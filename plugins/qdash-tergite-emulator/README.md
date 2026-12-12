@@ -1,0 +1,238 @@
+# qdash-tergite-emulator
+
+This experimental QDash plugin adds a `tergite_emulator` backend whose calibration tasks run
+[Tergite Tuner](https://github.com/tergite/tergite-tuner) nodes in its official dummy
+measurement mode. Each task calls `tergite_tuner.run_node()` with `MeasurementMode.dummy` for
+one node and one qubit: Tergite compiles the node's schedule with quantify-scheduler for a
+dummy Qblox cluster, replaces the acquisitions with the node's model data, fits them with its
+own analysis, and the task writes the fitted values to QDash. Nothing touches hardware.
+
+The plugin imports only `qdash.plugin_sdk` from QDash and registers through the
+`qdash.plugins` entry point with no manifest, so the API treats the backend as database-only.
+
+## Python versions and environments
+
+The plugin works today in two separate environments. A full QDash workflow worker that runs
+these tasks against tergite-tuner is not possible yet, because the two Python ranges do not
+overlap.
+
+| Environment | Python | Installs | What works |
+| --- | --- | --- | --- |
+| QDash API and development | 3.11, 3.12 | QDash and `qdash-tergite-emulator` (no extra) | Plugin discovery, the AST task catalog, `plugins.yaml` wiring, and the unit, conformance, and integration tests on the in-memory Tergite double |
+| Standalone Tergite | 3.13 | `qdash-plugin-sdk` and `qdash-tergite-emulator[backend]`, no QDash server | Real tergite-tuner 2026.10.0 dummy runs through the backend and tasks, and `tests/test_real_tergite.py` |
+| QDash workflow worker with Tergite | no overlap | QDash and the extra together | Not supported yet; see below |
+
+The base package requires Python `>=3.11` and does not depend on tergite-tuner, so the API can
+discover the backend and list its tasks. The `backend` extra pins
+`tergite-tuner>=2026.10.0,<2027`, which requires Python `>=3.13,<3.14`.
+
+The compatibility boundary is unresolved. The `qdash` package, which holds the API and the
+workflow worker, requires Python `>=3.11,<3.13`, and tergite-tuner 2026.10.0 requires
+`>=3.13,<3.14`, so no single interpreter can host both. The older tergite-tuner 2026.6.0 runs on
+Python 3.12 but keeps the device state in an external Redis server with Lua scripting and has no
+dummy dataset for the T1 node, so this plugin does not support it. Running these tasks inside a
+QDash worker needs QDash to support Python 3.13, or tergite-tuner to support Python 3.12 without
+Redis.
+
+## Install
+
+In the QDash API or development environment (Python 3.11 or 3.12), install the package
+without the extra:
+
+```bash
+uv pip install -e plugins/qdash-tergite-emulator
+```
+
+In a separate Python 3.13 environment, install the plugin SDK and the extra:
+
+```bash
+uv venv --python 3.13 .venv-tergite
+uv pip install --python .venv-tergite -e sdks/plugin-python \
+  -e 'plugins/qdash-tergite-emulator[backend]'
+```
+
+Connecting the backend without tergite-tuner raises an `ImportError` that names the extra.
+
+## Configure
+
+The entry point registers the backend. To set options or group its tasks, add it to
+`config/app/plugins.yaml`:
+
+```yaml
+backends:
+  tergite_emulator:
+    description: "Tergite Tuner dummy mode (experimental)"
+    options:
+      save_plot: true
+      keep_data_files: false
+    tasks:
+      One Qubit:
+        - CheckResonatorSpectroscopy
+        - CheckQubitSpectroscopy
+        - CheckRabi
+        - CheckRamsey
+        - CheckT1
+```
+
+QDash merges these `options` into each run's `backend_options`, and a run's own
+`backend_options` override them key by key. Unknown keys and wrong types are rejected.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `cluster_mode` | `dummy` | Tergite measurement mode. Only `dummy` is accepted. |
+| `device_config` | generated | Path to a Tergite `device_config.toml`. |
+| `cluster_config` | generated | Path to a quantify-scheduler hardware compilation config (JSON). |
+| `node_config` | built in | Path to a Tergite `node_config.toml`. |
+| `qubit_map` | see below | QDash qid to Tergite qubit name, such as `{"0": "q16"}`. |
+| `save_plot` | `true` | Save Tergite's analysis plot as each task's PNG figure. |
+| `keep_data_files` | `false` | Keep Tergite's run folders (HDF5 dataset, plots, log, `results.json`). |
+| `data_dir` | temporary | Folder for Tergite's run folders. |
+
+Tergite names a qubit `q` followed by digits. An unmapped numeric qid becomes `q` plus two
+digits (`"0"` is `q00`, `"6"` is `q06`), and a qid that is already a Tergite name passes
+through. Any other qid needs a `qubit_map` entry.
+
+Without `device_config`, each run generates a device with the target qubit and its resonator.
+The dummy models place the resonator at `VNA_frequency` and the qubit at `VNA_f01_frequency`,
+so qubit `qNN` gets deterministic priors from a 20-slot comb: the resonator at
+`6.0 GHz + 50 MHz × (NN mod 20)` and the qubit at `4.2 GHz + 80 MHz × (NN mod 20)`. The other
+element defaults (`rxy.duration = 28 ns`, readout pulse and integration times) come from
+Tergite's `device_config.example.toml`. Without `cluster_config`, each run wires the qubit to
+its own dummy QCM-RF and QRM-RF modules, with local oscillators just above the priors. A user
+`device_config` must contain every qubit the tasks run on, and a user `cluster_config` must
+wire them.
+
+## Run a dummy calibration
+
+Once a QDash worker can load tergite-tuner (see
+[Python versions and environments](#python-versions-and-environments)), a flow that selects the
+backend runs the tasks in order on a chip of the `tergite_emulator` backend. Until then, a flow
+on the Python 3.12 worker fails when the backend connects, with the `ImportError` above:
+
+```python
+from qdash.calibration import OneQubit, QubitTargets, TaskCall
+from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
+
+
+@calibration_flow(session_name="Tergite Dummy Bring-up")
+def tergite_bringup(username: str, chip_id: str, project_id: str | None = None):
+    context = resolve_calib_context(
+        username, chip_id, project_id=project_id, backend="tergite_emulator"
+    )
+    session = CalibrationSession.from_context(context)
+    return session.run(
+        targets=QubitTargets(qids=["0", "6"]),
+        steps=[
+            OneQubit(
+                step_id="bringup",
+                tasks=[
+                    TaskCall(name="CheckResonatorSpectroscopy"),
+                    TaskCall(name="CheckQubitSpectroscopy"),
+                    TaskCall(name="CheckRabi"),
+                    TaskCall(name="CheckRamsey"),
+                    TaskCall(name="CheckT1"),
+                ],
+            )
+        ],
+    )
+```
+
+## Tasks
+
+| Task | Tergite node | Inputs | Outputs |
+| --- | --- | --- | --- |
+| `CheckResonatorSpectroscopy` | `resonator_spectroscopy` | none | `readout_frequency` (GHz) |
+| `CheckQubitSpectroscopy` | `qubit_01_spectroscopy` | `readout_frequency` | `qubit_frequency` (GHz) |
+| `CheckRabi` | `rabi_oscillations` | `readout_frequency`, `qubit_frequency` | `pi_amplitude` (a.u.), `pi_duration` (ns) |
+| `CheckRamsey` | `ramsey_correction` | the four above | `qubit_frequency` (GHz), refined |
+| `CheckT1` | `t1` | the four above | `t1` (μs) |
+
+The parameter names, units, and descriptions match the Qubex tasks, so results from either
+backend land on the same metrics. The sweeps are Tergite's defaults for each node; a
+`node_config` file can change node settings such as reset durations and spectroscopy amplitude.
+
+Each task returns one `FigureArtifact` with Tergite's PNG (when `save_plot` is on) and a Plotly
+JSON figure of `|S21|` against the node's main sweep, one trace per value of any other sweep.
+Each task also saves the complex S21 and its sweeps, in Tergite units, as a `PreFitRawData`
+NetCDF artifact before postprocessing.
+
+## Provenance and units
+
+QDash owns the calibration state. Before each node runs, the task resolves its inputs from the
+QDash database and supplies them, converted to Tergite units, as the qubit's Tergite device
+state (`clock_freqs:readout`, `clock_freqs:f01`, `rxy:amp180`, `rxy:duration`). Every run
+starts a fresh Tergite session from those values, so a node never sees state an earlier run
+left behind, and the session never calls `tune_device`.
+
+Conversions happen only in `qdash_tergite_emulator/units.py`: GHz and Hz for frequencies, ns
+and s for pulse durations. Tergite's T1 analysis already stores `t1_time` in μs, so T1 passes
+through unchanged. Bools, NaN, and infinity are rejected in both directions.
+
+`pi_duration` is not fitted: it is the `rxy.duration` the Rabi sweep used, from the device
+config or a stored `pi_duration`. `CheckRamsey` writes Tergite's corrected `clock_freqs:f01`,
+the stored qubit frequency plus the detuning it measured.
+
+A task rejects its result with `validation_error`, and stores no output, when the node records
+`not_calibrated` or no status for the qubit, or a value it stored is missing, not finite, or not
+positive. The figure and raw data are still saved. A task whose required input is not stored
+fails in preprocess, and a node run without its upstream values fails when quantify-scheduler
+cannot compile its schedule.
+
+## Dummy mode and real hardware
+
+Dummy data come from fixed models, not from a simulated transmon: the resonator and qubit sit
+exactly at the device priors, the Rabi pi amplitude is always 0.5, Ramsey always finds a
+200 kHz detuning, and T1 is always 60 μs. The QDash inputs decide which schedules compile and
+which values Ramsey corrects, not what the models return. Use this backend to exercise QDash
+flows, provenance, and figures with Tergite's real compilation and analysis code, not to
+evaluate calibration quality.
+
+The plugin never drives hardware: `cluster_mode` accepts only `dummy`. Running Tergite on a
+real Qblox cluster needs the cluster's IP address, a measured device config, and a cluster
+config that matches its wiring, and is out of scope.
+
+## Known limitations
+
+- Nodes run one at a time per process, across every backend instance, because Tergite opens
+  its dummy cluster and `lab_ic` instrument coordinator under process-global QCoDeS names; a
+  process-wide lock serializes the runs.
+- Tasks run one qubit at a time; batch execution is not supported.
+- Only the five one-qubit nodes above are wrapped. Couplers and two-qubit nodes are not.
+- Stored frequencies far from the device priors (beyond the Qblox IF range of a few hundred
+  MHz) fail to compile; supply a `device_config` and `cluster_config` that match the chip.
+- tergite-tuner pins its own scientific stack (for example quantify-scheduler 0.22 and
+  xarray), so install the extra in a dedicated Python 3.13 environment.
+- Qblox's dummy transport writes `tmp.q1asm` and `tmp.hex` into the current directory, so each
+  run changes the process's working directory to its own run folder while it holds the lock.
+  Code on other threads that relies on the working directory during a run sees that folder.
+  A relative `data_dir` is resolved when the backend connects.
+
+## Develop
+
+The tests replace the Tergite session with an in-memory double, so they run in the QDash
+development environment (Python 3.11 or 3.12) without tergite-tuner. From the repository root:
+
+```bash
+nix develop -c env PYTHONPATH=plugins/qdash-tergite-emulator/src \
+  uv run --no-sync pytest plugins/qdash-tergite-emulator/tests -q
+nix develop -c uv run --no-sync ruff check plugins/qdash-tergite-emulator
+nix develop -c sh -c 'cd plugins/qdash-tergite-emulator && uv run --project ../.. --no-sync ty check --python ../../.venv src tests'
+```
+
+`tests/test_real_tergite.py` runs the tasks on real tergite-tuner in dummy mode and is skipped
+without it. Run it on Python 3.13 with the extra:
+
+```bash
+uv run --no-project --python 3.13 --with pytest \
+  --with-editable sdks/plugin-python \
+  --with-editable 'plugins/qdash-tergite-emulator[backend]' \
+  pytest plugins/qdash-tergite-emulator/tests/test_real_tergite.py \
+    plugins/qdash-tergite-emulator/tests/test_tergite_emulator_conformance.py \
+    plugins/qdash-tergite-emulator/tests/test_backend.py \
+    plugins/qdash-tergite-emulator/tests/test_tasks.py \
+    plugins/qdash-tergite-emulator/tests/test_units.py
+```
+
+`backend/runtime.py` is the only module that imports `tergite_tuner`, `xarray`, or
+`matplotlib`, and `tests/test_backend.py` checks that the plugin imports only
+`qdash.plugin_sdk` from QDash.
