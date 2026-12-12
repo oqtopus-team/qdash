@@ -2,6 +2,9 @@
 
 A lab builds it with ``--target worker-base --build-arg WORKFLOW_UV_EXTRAS=""`` and starts
 its own backend worker image FROM it; the default build adds the workspace plugins on top.
+
+The workflow and API images install the workspace plugins as editable packages before their
+sources are copied, so each package must exist, with a file in it, when ``uv sync`` runs.
 """
 
 from __future__ import annotations
@@ -9,8 +12,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = REPO_ROOT / "src/qdash/workflow/Dockerfile"
+API_DOCKERFILE = REPO_ROOT / "src/qdash/api/Dockerfile"
 
 
 @dataclass
@@ -28,11 +34,11 @@ class Stage:
         return [line for line in self.instructions if line.startswith(f"{keyword} ")][-1]
 
 
-def stages() -> list[Stage]:
+def stages(dockerfile: Path = DOCKERFILE) -> list[Stage]:
     """The Dockerfile's stages, in order, without comments."""
     joined: list[str] = []
     pending = ""
-    for raw in DOCKERFILE.read_text().splitlines():
+    for raw in dockerfile.read_text().splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -100,3 +106,31 @@ def test_the_builder_syncs_the_extras_the_build_arg_names() -> None:
     assert 'ARG WORKFLOW_UV_EXTRAS="--extra qubex --extra slack"' in builder.instructions
     (sync,) = [line for line in builder.instructions if "uv sync --locked" in line]
     assert sync.endswith("--package qdash-workflow --no-dev ${WORKFLOW_UV_EXTRAS}")
+
+
+@pytest.mark.parametrize("dockerfile", [DOCKERFILE, API_DOCKERFILE], ids=["workflow", "api"])
+def test_the_builder_stands_in_for_each_copied_plugin_package_before_uv_sync(
+    dockerfile: Path,
+) -> None:
+    """hatchling writes an editable install's .pth only for a package that holds a file.
+
+    Without it the image carries the plugin sources but cannot import them, and every
+    workspace plugin is reported unavailable.
+    """
+    all_stages = stages(dockerfile)
+    copied = {
+        line.split()[1]
+        for candidate in all_stages
+        for line in candidate.copies()
+        if line.startswith("COPY plugins/") and "/src/" in line
+    }
+    (builder,) = [candidate for candidate in all_stages if candidate.name == "builder"]
+    (placeholder,) = [line for line in builder.instructions if "__init__.py" in line]
+    stand_ins = {
+        f"plugins/{package}" for package in placeholder.split(" in ", 1)[1].split(";", 1)[0].split()
+    }
+    sync = next(index for index, line in enumerate(builder.instructions) if "uv sync" in line)
+
+    assert len(copied) == 3
+    assert stand_ins == copied
+    assert builder.instructions.index(placeholder) < sync
