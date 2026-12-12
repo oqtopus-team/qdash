@@ -4,11 +4,14 @@ description: "Commands to start, stop, inspect, restart, and troubleshoot a Dock
 ---
 
 Run these commands in the installation directory, or in the repository root of a source
-checkout, to operate a Docker Compose deployment.
+checkout, to operate a Docker Compose deployment. A raw `docker compose` command takes `ENV` and
+`COMPOSE_PROJECT_NAME` from shell exports before `.env`, while `qdash` always uses the `ENV` in
+`.env`; unset both in the shell, or use the `qdash` commands, to stay on the right installation.
 
 ## Start QDash
 
-Start an installation with `qdash up ~/qdash`. In a checkout, build and start the stack:
+Start an installation with `qdash up DIR`, such as `qdash up ~/qdash`, or run `qdash up` in the
+installation directory. In a checkout, build and start the stack:
 
 ```bash
 docker compose up -d --build

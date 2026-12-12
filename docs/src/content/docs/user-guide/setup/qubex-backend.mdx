@@ -24,8 +24,10 @@ then, before starting it:
    services:
      user-flow-worker:
        volumes:
-         - ~/.config/quelware-client:/root/.config/quelware-client:ro
+         - ${QUELWARE_CLIENT_PATH:-~/.config/quelware-client}:/root/.config/quelware-client:ro
    ```
+
+   `QUELWARE_CLIENT_PATH` in `.env`, when set, names another credential directory.
 
 4. Optional: put the QDash configuration files you change, such as `app/settings.yaml`, under
    `~/qdash/config/` at the path they have in QDash's `config/`; each file is merged over the

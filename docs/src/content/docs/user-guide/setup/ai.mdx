@@ -27,6 +27,8 @@ Set the credentials needed by your models in `.env`. Endpoint base URLs end with
 Models are configured in `config/agent/chat.yaml` and `config/agent/evaluation.yaml`. To change
 them, write the keys you change to a file at the same path in the
 [configuration override directory](/user-guide/setup/#configure-shared-deployment-settings).
+Mappings merge key by key, but a list such as `chat_models` or `evaluation_models` replaces the
+bundled list, so include every model entry you want to keep.
 Chat and evaluation model menus hide models whose credentials are missing. The first available model
 in configuration order is the default. Each user can pick another **Default chat model** and
 **Default evaluation model** in **Settings → Agent**, and an evaluation request can override its model

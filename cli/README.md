@@ -27,7 +27,7 @@ uvx qdash-cli --help             # or: uvx --from qdash-cli qdash --help
 To try the build of the `develop` branch, install the latest pre-release and run its images, which carry the `beta` tag:
 
 ```sh
-uv tool install --prerelease=allow qdash-cli
+uv tool install --upgrade --prerelease=allow qdash-cli
 qdash init --local --qdash-version beta ~/qdash
 ```
 

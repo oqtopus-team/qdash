@@ -49,7 +49,7 @@ Pre-releases of `qdash-cli` and the `beta` images follow the `develop` branch. I
 pre-release and select the `beta` images when creating the installation:
 
 ```bash
-uv tool install --prerelease=allow qdash-cli
+uv tool install --upgrade --prerelease=allow qdash-cli
 qdash init --local --qdash-version beta ~/qdash
 ```
 
@@ -178,8 +178,15 @@ data in place:
 qdash init --from ~/src/qdash ~/qdash
 (cd ~/src/qdash && docker compose down)
 qdash doctor ~/qdash
-qdash up ~/qdash
 ```
+
+The prebuilt stack does not mount the QuEL credentials that the checkout's `compose.yaml` mounts.
+For QuEL hardware, add the
+[credential mount](/user-guide/setup/qubex-backend/#prepare-a-qubex-installation) to
+`~/qdash/compose.override.yaml` before starting; it reads the checkout's `QUELWARE_CLIENT_PATH`,
+which `init --from` copies to `.env` as written. A relative path then resolves from `~/qdash`, so
+change it to an absolute path in `~/qdash/.env`. Then start the installation with
+`qdash up ~/qdash`.
 
 The [CLI README](https://github.com/oqtopus-team/qdash/blob/develop/cli/README.md#move-from-a-source-checkout)
 lists what it keeps and how to switch back.
@@ -247,10 +254,12 @@ is logged without altering the recorded session or intervention.
 
 ### Run Several Deployments on One Host
 
-Give each deployment its own directory: `qdash init` names it after the directory, refuses a
-name another installation uses, picks the next free `UI_PORT`, and keeps data under the directory. Checkouts need distinct `ENV` and `UI_PORT` values
-and separate database and artifact directories; different Compose names alone do not separate
-data.
+Give each deployment its own directory, which keeps its data. `qdash init` names the deployment
+after the directory and picks the first free `UI_PORT`, checking the Compose projects on the host
+for the name and listening ports for the port. It does not see an installation that has never
+started, so start each one before creating the next, or pass distinct `--name` and `--port`
+values. Checkouts need distinct `ENV` and `UI_PORT` values and separate database and artifact
+directories; different Compose names alone do not separate data.
 
 ### Enable Remote Access
 
