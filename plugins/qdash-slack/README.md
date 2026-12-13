@@ -44,10 +44,18 @@ plugins:
 | `bot_token` | `QDASH_SLACK_BOT_TOKEN` | unset | Bot token for `chat.postMessage`. Used with the channel ID when no webhook is set. |
 | `channel_id` | `QDASH_SLACK_CHANNEL_ID` | unset | Channel the bot posts to. |
 | `agent_channel_id` | `QDASH_SLACK_AGENT_CHANNEL_ID` | unset | Channel the bot posts `agent.intervention` and `agent.session` to; unset posts them to `channel_id`. A webhook always posts to its own channel. |
-| `events` | `QDASH_SLACK_EVENTS` | `task.failed,parameters.updated,forum.post.created,forum.reply.created,forum.status.changed,agent.intervention,agent.session` | Events to post: a list, or a comma-separated string. `*` posts every subscribed event, including `task.completed`, `execution.started`, and `execution.completed`. Unset or blank uses the default. |
+| `events` | `QDASH_SLACK_EVENTS` | `task.failed,parameters.updated,forum.post.created,forum.reply.created,forum.status.changed,agent.intervention,agent.session` | Events to post: a list, or a comma-separated string. `*` posts every subscribed event, including `task.completed`, `execution.started`, and `execution.completed`. Unset or blank uses the default; an explicit empty list, `events: []`, posts nothing. |
 | `timeout_seconds` | `QDASH_SLACK_TIMEOUT_SECONDS` | `5` | Timeout of one Slack request, a positive number. |
+| `include_error_details` | `QDASH_SLACK_INCLUDE_ERROR_DETAILS` | `false` | Whether a `task.failed` message quotes the task's error text: `true` or `false` (`1`/`0`, `yes`/`no`, and `on`/`off` also work). |
 
 Set `enabled: false` under `plugins.slack` to turn the plugin off without uninstalling it.
+`events: []` keeps the plugin loaded but posts no event. An empty `QDASH_SLACK_EVENTS`, an
+empty string, or an unset `events` posts the default events instead.
+
+A `task.failed` message names the task, target, backend, and execution, and points to QDash
+for the error. The error text can carry a credential, such as a URL with a password, or private
+data, so the message quotes it only when `include_error_details` is `true`. Turn it on only when
+everyone in the channel may read task errors.
 
 Everyone in the channel that receives `agent.intervention` sees the project, chip, targets,
 reason, and question of every project's intervention, with a link to its QDash page. Point

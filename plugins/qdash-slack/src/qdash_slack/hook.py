@@ -251,7 +251,9 @@ class SlackEventHook:
         event_type = type(event).event_type
         if not self.config.posts(event_type):
             return
-        payload = format_event_payload(event)
+        payload = format_event_payload(
+            event, include_error_details=self.config.include_error_details
+        )
         if not self._background:
             with self._cond:
                 if self._closed:

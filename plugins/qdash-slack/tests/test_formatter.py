@@ -1,5 +1,6 @@
 """Slack messages built from each event type."""
 
+import json
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -62,14 +63,56 @@ def test_task_completed() -> None:
     assert "*Chip*\n64Qv3" in texts
 
 
-def test_task_failed_shows_the_error() -> None:
-    payload = format_event_payload(
-        TaskFailedEvent(task_name="CheckT1", qid="3", error="fit did not converge")
+# Task output an exception can carry: a URL with a password and a token.
+SECRET_ERROR = (
+    "connect failed: https://lab:hunter2-pw@instrument.example/api token=xoxb-123456-secret-token"
+)
+SECRET_PARTS = ("hunter2-pw", "xoxb-123456-secret-token", "instrument.example", "connect failed")
+
+
+def _failed(error: str = SECRET_ERROR) -> TaskFailedEvent:
+    return TaskFailedEvent(
+        chip_id="64Qv3",
+        execution_id="20260101-001",
+        task_name="CheckT1",
+        qid="3",
+        backend="qubex",
+        error=error,
     )
+
+
+def test_task_failed_leaves_the_error_out_by_default() -> None:
+    payload = format_event_payload(_failed())
+
+    posted = json.dumps(payload)
+    for part in SECRET_PARTS:
+        assert part not in posted
+    assert _header(payload) == "Task failed: CheckT1"
+    assert payload["text"] == "Task failed: CheckT1: CheckT1 on 3"
+    texts = _texts(payload)
+    for expected in (
+        "*Task*\nCheckT1",
+        "*Target*\n3",
+        "*Backend*\nqubex",
+        "*Execution*\n20260101-001",
+    ):
+        assert expected in texts
+    assert texts[-1] == "The task failed. Open the execution in QDash for the error details."
+
+
+def test_task_failed_shows_the_error_when_the_deployment_opts_in() -> None:
+    payload = format_event_payload(_failed("fit did not converge"), include_error_details=True)
 
     assert _header(payload) == "Task failed: CheckT1"
     assert "Error:\nfit did not converge" in _texts(payload)
-    assert "*Chip*\n" not in "".join(_texts(payload))
+    assert "*Project*\n" not in "".join(_texts(payload))
+
+
+def test_opted_in_error_details_quote_the_whole_error() -> None:
+    posted = json.dumps(format_event_payload(_failed(), include_error_details=True))
+
+    for part in SECRET_PARTS:
+        assert part in posted
 
 
 def test_parameters_updated() -> None:
@@ -151,7 +194,8 @@ def test_user_text_cannot_inject_slack_markup() -> None:
 
 def test_long_values_are_trimmed_below_slack_limits() -> None:
     payload = format_event_payload(
-        TaskFailedEvent(task_name="T" * 500, qid="Q" * 5000, error="e" * 10_000)
+        TaskFailedEvent(task_name="T" * 500, qid="Q" * 5000, error="e" * 10_000),
+        include_error_details=True,
     )
 
     assert len(_header(payload)) == 150

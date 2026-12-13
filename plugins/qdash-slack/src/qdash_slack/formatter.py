@@ -231,7 +231,13 @@ def _task_completed(event: TaskCompletedEvent) -> dict[str, Any]:
     )
 
 
-def _task_failed(event: TaskFailedEvent) -> dict[str, Any]:
+def _task_failed(event: TaskFailedEvent, *, include_error_details: bool) -> dict[str, Any]:
+    # The error text is task output and can carry a credential or private data, so it is
+    # posted only when the deployment opts in.
+    if include_error_details:
+        body = f"Error:\n{event.error}" if event.error else ""
+    else:
+        body = "The task failed. Open the execution in QDash for the error details."
     return _message(
         f"Task failed: {event.task_name}",
         f"{event.task_name} on {event.qid}",
@@ -242,7 +248,7 @@ def _task_failed(event: TaskFailedEvent) -> dict[str, Any]:
             ("Execution", event.execution_id),
             *_scope(event),
         ],
-        f"Error:\n{event.error}" if event.error else "",
+        body,
     )
 
 
@@ -309,10 +315,13 @@ def _generic(event: PluginEvent) -> dict[str, Any]:
     return _message(f"QDash event: {event_type}", "", details)
 
 
-def format_event_payload(event: PluginEvent) -> dict[str, Any]:
+def format_event_payload(
+    event: PluginEvent, *, include_error_details: bool = False
+) -> dict[str, Any]:
     """Return the Slack message for ``event`` as ``{"text": ..., "blocks": [...]}``.
 
     Events the plugin has no layout for are rendered as a list of their non-empty fields.
+    A ``task.failed`` message quotes the task's error only with ``include_error_details``.
     """
     if isinstance(event, AgentInterventionEvent):
         return _agent_intervention(event)
@@ -323,7 +332,7 @@ def format_event_payload(event: PluginEvent) -> dict[str, Any]:
     if isinstance(event, ExecutionCompletedEvent):
         return _execution_completed(event)
     if isinstance(event, TaskFailedEvent):
-        return _task_failed(event)
+        return _task_failed(event, include_error_details=include_error_details)
     if isinstance(event, TaskCompletedEvent):
         return _task_completed(event)
     if isinstance(event, ParametersUpdatedEvent):
