@@ -83,11 +83,15 @@ language. The components are registered in `docs/src/components.ts`.
 
 ### Diagrams and Media
 
-Add a diagram only when it makes a relationship easier to understand. Use a fenced `mermaid`
-block for small flows, or `<Diagram name="..." caption="..." />` in an `.mdx` page with SVGs in
-`docs/diagrams/`. SVGs use the VitePress-named theme variables (`--vp-c-text-1`, `--vp-c-divider`,
-and the others mapped in `docs/src/styles/globals.css`), `role="img"`, a descriptive
-`aria-label`, and unique marker IDs.
+Add a diagram only when it makes a relationship easier to understand. Draw every diagram as an
+SVG in `docs/diagrams/` and embed it in an `.mdx` page with
+`<Diagram name="..." caption="..." />`; do not add fenced `mermaid` blocks. The component inlines
+the SVG so it follows the light and dark themes. Each SVG uses the VitePress-named theme variables
+(`--vp-c-text-1`, `--vp-c-text-2`, `--vp-c-divider`, `--vp-font-family-base`, and the others
+mapped in `docs/src/styles/globals.css`), `role="img"`, an `aria-label` that states what the
+diagram shows, and marker IDs unique across all diagrams, because a page can inline several.
+Reuse the box and edge classes of an existing diagram, keep text inside its box with room to
+spare, and check the result in both themes.
 
 Use screenshots or short GIFs when readers need to recognize a screen or follow an interaction.
 Store them in `docs/public/images/guides/` and embed them with the base,
@@ -111,8 +115,8 @@ MDX, and link checks), `docs:lint` (Nimbus's `Authoring` findings for every `.md
 `docs:typecheck`. CI runs the same steps. `task check-docs-links` checks the links of every page
 in the built site.
 
-After Mermaid changes, also run `task check-docs-mermaid`; the build alone does not parse diagrams.
-Use `#59;` for semicolons in sequence messages. `task dev-local-setup` installs the link checker.
+`task check-docs-mermaid` renders the Mermaid diagrams that remain in older docs versions.
+`task dev-local-setup` installs the link checker.
 
 ## Sidebar
 

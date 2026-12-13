@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1090 420" role="img" aria-label="A task produces an output. If the output is not valid, only the task result history records it. If it is valid and not applied to calibration (measurement only), the history records it too. If it is applied, the history records it, the current calibration in MongoDB qubit.data or coupling.data is updated, and the active workflow state CalibDataModel is updated. The history feeds the Task Result and metrics views; the current calibration feeds the Qubex parameter files and the inputs of a future execution; the workflow state feeds the inputs of the next task in the same workflow.">
+  <style>
+    .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
+    .qd-title { fill: var(--vp-c-text-1, #1f2328); font-size: 14px; font-weight: 600; text-anchor: middle; }
+    .qd-sub { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; text-anchor: middle; }
+    .qd-label { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; }
+    .qd-edge { stroke: var(--vp-c-text-2, #59636e); stroke-width: 1.4; fill: none; }
+    .qd-head { fill: var(--vp-c-text-2, #59636e); }
+    .qd-wf { fill: rgba(130, 80, 223, 0.12); stroke: #8250df; stroke-width: 1.5; }
+    .qd-data { fill: rgba(9, 105, 218, 0.10); stroke: #0969da; stroke-width: 1.5; }
+    .qd-step { fill: rgba(110, 118, 129, 0.08); stroke: var(--vp-c-text-3, #8c959f); stroke-width: 1.5; }
+    .qd-ext { fill: none; stroke: var(--vp-c-text-2, #59636e); stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .qd-use { fill: rgba(46, 160, 67, 0.12); stroke: #2ea043; stroke-width: 1.5; }
+  </style>
+  <defs>
+    <marker id="qd-lifecycle-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="qd-head"/>
+    </marker>
+  </defs>
+
+  <g class="qd-root">
+    <!-- Producer and decisions -->
+    <rect x="20" y="172" width="130" height="56" rx="8" class="qd-wf"/>
+    <text x="85" y="196" class="qd-title">Task</text>
+    <text x="85" y="214" class="qd-sub">produces output</text>
+
+    <polygon points="255,156 325,200 255,244 185,200" class="qd-step"/>
+    <text x="255" y="196" class="qd-title">Output</text>
+    <text x="255" y="212" class="qd-title">valid?</text>
+
+    <polygon points="470,146 562,200 470,254 378,200" class="qd-step"/>
+    <text x="470" y="196" class="qd-title">Apply to</text>
+    <text x="470" y="212" class="qd-title">calibration?</text>
+
+    <!-- Stores -->
+    <path d="M600,44 v52 a100,8 0 0,0 200,0 v-52" class="qd-data"/>
+    <ellipse cx="700" cy="44" rx="100" ry="8" class="qd-data"/>
+    <text x="700" y="72" class="qd-title">Task result history</text>
+    <text x="700" y="88" class="qd-sub">what each task measured</text>
+
+    <path d="M600,176 v52 a100,8 0 0,0 200,0 v-52" class="qd-data"/>
+    <ellipse cx="700" cy="176" rx="100" ry="8" class="qd-data"/>
+    <text x="700" y="204" class="qd-title">Current calibration</text>
+    <text x="700" y="220" class="qd-sub">qubit.data · coupling.data</text>
+
+    <rect x="600" y="302" width="200" height="56" rx="8" class="qd-wf"/>
+    <text x="700" y="326" class="qd-title">Active workflow state</text>
+    <text x="700" y="344" class="qd-sub">CalibDataModel</text>
+
+    <!-- Where values are used -->
+    <rect x="870" y="45" width="200" height="50" rx="8" class="qd-use"/>
+    <text x="970" y="66" class="qd-title">Task Result · Metrics</text>
+    <text x="970" y="83" class="qd-sub">history and metric views</text>
+
+    <rect x="870" y="148" width="200" height="50" rx="8" class="qd-ext"/>
+    <text x="970" y="169" class="qd-title">Qubex parameter files</text>
+    <text x="970" y="186" class="qd-sub">derived hardware config</text>
+
+    <rect x="870" y="214" width="200" height="50" rx="8" class="qd-use"/>
+    <text x="970" y="235" class="qd-title">Future executions</text>
+    <text x="970" y="252" class="qd-sub">read it as their inputs</text>
+
+    <rect x="870" y="305" width="200" height="50" rx="8" class="qd-use"/>
+    <text x="970" y="326" class="qd-title">Next task</text>
+    <text x="970" y="343" class="qd-sub">input in the same workflow</text>
+
+    <!-- Edges -->
+    <line x1="150" y1="200" x2="183" y2="200" class="qd-edge" marker-end="url(#qd-lifecycle-arrow)"/>
+
+    <path d="M255,156 V58 H598" class="qd-edge" marker-end="url(#qd-lifecycle-arrow)"/>
+    <text x="265" y="110" class="qd-label">No: rejected,</text>
+    <text x="265" y="125" class="qd-label">diagnostics kept</text>
+
+    <line x1="325" y1="200" x2="376" y2="200" class="qd-edge" marker-end="url(#qd-lifecycle-arrow)"/>
+    <text x="350" y="192" class="qd-label" text-anchor="middle">Yes</text>
+
+    <path d="M470,146 V82 H598" class="qd-edge" marker-end="url(#qd-lifecycle-arrow)"/>
+    <text x="480" y="114" class="qd-label">Yes or No:</text>
+    <text x="480" y="129" class="qd-label">always recorded</text>
+
+    <line x1="562" y1="200" x2="598" y2="200" class="qd-edge" marker-end="url(#qd-lifecycle-arrow)"/>
+    <text x="580" y="192" class="qd-label" text-anchor="middle">Yes</text>
+
+    <path d="M470,254 V330 H598" class="qd-edge" marker-end="url(#qd-lifecycle-arrow)"/>
+    <text x="480" y="296" class="qd-label">Yes</text>
+
+    <line x1="800" y1="70" x2="868" y2="70" class="qd-edge" marker-end="url(#qd-lifecycle-arrow)"/>
+    <path d="M800,192 H834 V173 H868" class="qd-edge" marker-end="url(#qd-lifecycle-arrow)"/>
+    <path d="M800,214 H834 V239 H868" class="qd-edge" marker-end="url(#qd-lifecycle-arrow)"/>
+    <line x1="800" y1="330" x2="868" y2="330" class="qd-edge" marker-end="url(#qd-lifecycle-arrow)"/>
+
+    <!-- Legend -->
+    <g transform="translate(20,392)">
+      <rect x="0" y="0" width="22" height="14" rx="3" class="qd-wf"/>
+      <text x="30" y="11" class="qd-label">Workflow</text>
+      <rect x="105" y="0" width="22" height="14" rx="3" class="qd-step"/>
+      <text x="135" y="11" class="qd-label">Decision</text>
+      <rect x="210" y="0" width="22" height="14" rx="3" class="qd-data"/>
+      <text x="240" y="11" class="qd-label">MongoDB</text>
+      <rect x="315" y="0" width="22" height="14" rx="3" class="qd-ext"/>
+      <text x="345" y="11" class="qd-label">File export</text>
+      <rect x="430" y="0" width="22" height="14" rx="3" class="qd-use"/>
+      <text x="460" y="11" class="qd-label">Where the value is used</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" role="img" aria-label="A triage report travels in five steps. The Agent investigates flagged results and calls the qdash_submit_triage_report tool in pi-qdash, which redacts and validates the report and returns it. The agent runtime copies it onto the tool_end SSE event as triage_report. ToolTrace in the API accepts it again through accepted_triage_report, where the last valid report wins. The owning service stores it as RunTriageState.report or ExecutionTriageDocument.report.">
+  <style>
+    .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
+    .qd-title { fill: var(--vp-c-text-1, #1f2328); font-size: 14px; font-weight: 600; text-anchor: middle; }
+    .qd-sub { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; text-anchor: middle; }
+    .qd-label { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; }
+    .qd-edge { stroke: var(--vp-c-text-2, #59636e); stroke-width: 1.4; fill: none; }
+    .qd-head { fill: var(--vp-c-text-2, #59636e); }
+    .qd-ext { fill: none; stroke: var(--vp-c-text-2, #59636e); stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .qd-client { fill: rgba(46, 160, 67, 0.12); stroke: #2ea043; stroke-width: 1.5; }
+    .qd-step { fill: rgba(110, 118, 129, 0.08); stroke: var(--vp-c-text-3, #8c959f); stroke-width: 1.5; }
+    .qd-api { fill: rgba(219, 109, 40, 0.12); stroke: #db6d28; stroke-width: 1.5; }
+    .qd-data { fill: rgba(9, 105, 218, 0.10); stroke: #0969da; stroke-width: 1.5; }
+  </style>
+  <defs>
+    <marker id="qd-triage-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="qd-head"/>
+    </marker>
+  </defs>
+
+  <g class="qd-root">
+    <!-- Row 1 -->
+    <rect x="20" y="20" width="240" height="76" rx="8" class="qd-ext"/>
+    <text x="140" y="45" class="qd-title">Agent</text>
+    <text x="140" y="65" class="qd-sub">investigates the</text>
+    <text x="140" y="81" class="qd-sub">flagged results</text>
+
+    <rect x="360" y="20" width="240" height="76" rx="8" class="qd-client"/>
+    <text x="480" y="45" class="qd-title">Triage tool</text>
+    <text x="480" y="65" class="qd-sub">qdash_submit_triage_report</text>
+    <text x="480" y="81" class="qd-sub">redacts · validates</text>
+
+    <rect x="700" y="20" width="240" height="76" rx="8" class="qd-step"/>
+    <text x="820" y="45" class="qd-title">Agent runtime</text>
+    <text x="820" y="65" class="qd-sub">tool_end SSE event</text>
+    <text x="820" y="81" class="qd-sub">field triage_report</text>
+
+    <!-- Row 2 -->
+    <rect x="20" y="172" width="240" height="76" rx="8" class="qd-api"/>
+    <text x="140" y="197" class="qd-title">ToolTrace</text>
+    <text x="140" y="217" class="qd-sub">accepted_triage_report</text>
+    <text x="140" y="233" class="qd-sub">last valid report wins</text>
+
+    <rect x="360" y="172" width="240" height="76" rx="8" class="qd-data"/>
+    <text x="480" y="197" class="qd-title">Stored report</text>
+    <text x="480" y="217" class="qd-sub">RunTriageState.report</text>
+    <text x="480" y="233" class="qd-sub">ExecutionTriageDocument.report</text>
+
+    <!-- Edges -->
+    <line x1="260" y1="58" x2="358" y2="58" class="qd-edge" marker-end="url(#qd-triage-arrow)"/>
+    <text x="310" y="50" class="qd-label" text-anchor="middle">calls</text>
+
+    <line x1="600" y1="58" x2="698" y2="58" class="qd-edge" marker-end="url(#qd-triage-arrow)"/>
+    <text x="650" y="50" class="qd-label" text-anchor="middle">returns</text>
+
+    <path d="M820,96 V134 H140 V170" class="qd-edge" marker-end="url(#qd-triage-arrow)"/>
+    <text x="480" y="126" class="qd-label" text-anchor="middle">forwards the report on the SSE stream</text>
+
+    <line x1="260" y1="210" x2="358" y2="210" class="qd-edge" marker-end="url(#qd-triage-arrow)"/>
+    <text x="310" y="202" class="qd-label" text-anchor="middle">accepted</text>
+
+    <!-- Legend -->
+    <g transform="translate(20,276)">
+      <rect x="0" y="0" width="22" height="14" rx="3" class="qd-ext"/>
+      <text x="30" y="11" class="qd-label">Agent</text>
+      <rect x="90" y="0" width="22" height="14" rx="3" class="qd-client"/>
+      <text x="120" y="11" class="qd-label">pi-qdash</text>
+      <rect x="195" y="0" width="22" height="14" rx="3" class="qd-step"/>
+      <text x="225" y="11" class="qd-label">Agent runtime</text>
+      <rect x="330" y="0" width="22" height="14" rx="3" class="qd-api"/>
+      <text x="360" y="11" class="qd-label">QDash API</text>
+      <rect x="445" y="0" width="22" height="14" rx="3" class="qd-data"/>
+      <text x="475" y="11" class="qd-label">Stored with the summary</text>
+    </g>
+  </g>
+</svg>

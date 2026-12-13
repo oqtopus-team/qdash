@@ -57,12 +57,11 @@ Google style, applied to this repository:
 - **Tables for parallel structured items** (settings, questions, files, triggers), prose for
   argument. A table cell holds a phrase, not a paragraph; if cells grow past two lines, the
   content wants prose or its own section.
-- **Diagrams for relationships that prose hides.** Use a small Mermaid flowchart, sequence
-  diagram, state diagram, or class diagram when the reader must track at least three components,
-  branches, transitions, or parallel and sequential phases. For dense architecture and lifecycle
-  views that need deliberate layout, add a theme-aware SVG under `docs/diagrams/` and embed it in
-  an `.mdx` page as `<Diagram name="..." caption="..." />`; follow the accessibility and styling rules in
-  `docs/src/content/docs/developer-guide/docs-guidelines.mdx`. Keep labels concrete, explain the consequence in
+- **Diagrams for relationships that prose hides.** Add a diagram when the reader must track at
+  least three components, branches, transitions, or parallel and sequential phases. Draw it as a
+  theme-aware SVG under `docs/diagrams/` and embed it in an `.mdx` page as
+  `<Diagram name="..." caption="..." />`; do not add fenced `mermaid` blocks. Follow the
+  accessibility and styling rules in `docs/src/content/docs/developer-guide/docs-guidelines.mdx`. Keep labels concrete, explain the consequence in
   nearby prose, and make the surrounding text sufficient for readers who cannot see the diagram.
   Do not diagram a list, a single linear action, or the same information already clear in a table.
 - **Keep markdown compact.** Tables use `| --- |` separators without column padding; docs are

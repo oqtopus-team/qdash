@@ -131,31 +131,7 @@ The backend is available as soon as the package is installed, with every task en
 Two QDash processes read a plugin. Both import the entry point to get the `PluginSpec`; each
 then imports only the parts it uses, when it first uses them.
 
-```mermaid
-flowchart LR
-    EP["qdash.plugins entry point"] --> PS["PluginSpec"]
-    PS --> API
-    PS --> W
-    Y["config/app/plugins.yaml"] --> API
-    Y --> W
-    subgraph API["API process"]
-        direction TB
-        M["BackendManifest"]
-        C["Parsed task source, or the task_catalog module"]
-        K["KnowledgeSpec"]
-        R["ApiRouteSpec"]
-        T["AgentToolSpec"]
-        HA["HookSpec, ExporterSpec for API events"]
-    end
-    subgraph W["Workflow worker"]
-        direction TB
-        B["BackendSpec adapter"]
-        TS["task_modules and TaskSpec"]
-        HW["HookSpec, ExporterSpec for task and execution events"]
-        BH["BeforeHookSpec"]
-        S["SchedulerSpec"]
-    end
-```
+<Diagram name="plugin-loading" caption="What the API process and the workflow worker each load from a plugin." />
 
 - The worker builds the backend from its `adapter` and imports the task modules the first time
   a run selects the backend. Importing a module registers every `BaseTask` subclass it defines.

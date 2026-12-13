@@ -21,13 +21,7 @@ started, binding each report to its owning attempt.
 
 ## How a report travels
 
-```mermaid
-flowchart LR
-  agent["Agent investigates<br/>flagged results"] --> tool["qdash_submit_triage_report<br/>redact, validate"]
-  tool --> runtime["agent-runtime<br/>tool_end: triage_report"]
-  runtime --> trace["ToolTrace<br/>accepted_triage_report<br/>last valid wins"]
-  trace --> store["RunTriageState.report<br/>ExecutionTriageDocument.report"]
-```
+<Diagram name="agent-triage" caption="A triage report from the Agent's tool call to the stored run or execution triage." />
 
 The tool calls no QDash API; it hands the checked report back in its result details. The runtime
 copies it onto the `tool_end` SSE event as `triage_report`, dropping it above the byte limit.

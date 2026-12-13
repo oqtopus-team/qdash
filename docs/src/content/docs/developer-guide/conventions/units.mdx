@@ -7,13 +7,7 @@ QDash stores each calibration parameter as `(value, error, unit)` in a human-sca
 converts explicitly at every boundary, so stored data does not depend on one backend's
 internal units.
 
-```mermaid
-flowchart LR
-  backend["Backend native units<br/>(Qubex: GHz, ns)"] <-->|task and adapter conversion| stored["Stored value, error, unit"]
-  stored -->|convert to metric unit| api["Metric and chip aggregation"]
-  api -->|multiply by scale| views["UI metric views"]
-  stored -->|as recorded| raw["UI raw task tables"]
-```
+<Diagram name="units-conversion" caption="Where QDash converts units between the backend, storage, the API, and the UI." />
 
 ## Canonical storage units
 
