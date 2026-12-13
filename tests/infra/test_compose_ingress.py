@@ -357,7 +357,15 @@ def _run_task_script(name: str, cwd: Path, env: dict[str, str]) -> subprocess.Co
     clean = {
         key: value
         for key, value in os.environ.items()
-        if key not in {"DEFAULT_BACKEND", "SELECTED_BACKEND", "FALLBACK_BACKEND"}
+        if key
+        not in {
+            "DEFAULT_BACKEND",
+            "SELECTED_BACKEND",
+            "FALLBACK_BACKEND",
+            "CALIB_TASKS_PATH",
+            "CALIBTASKS_PATH",
+            "TASKS_ROOT",
+        }
     }
     script = _task_script(name).replace("{{.ROOT_DIR}}", str(REPO_ROOT))
     return subprocess.run(  # noqa: S603 - a fixed interpreter and a Taskfile command
@@ -375,11 +383,14 @@ def test_deploy_tasks_check_the_config_first() -> None:
     tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
     for name in ("deploy", "deploy-local", "deploy-image"):
         assert tasks[name]["cmds"][0] == {"task": "check-deploy-config"}, name
-    # The emulator task sets DEFAULT_BACKEND itself, so only the plugins file is checked.
-    assert tasks["deploy-local-emulator"]["cmds"][0] == {"task": "check-plugins-config"}
+    # The emulator task sets DEFAULT_BACKEND itself, so it checks everything else.
+    assert tasks["deploy-local-emulator"]["cmds"][:2] == [
+        {"task": "check-plugins-config"},
+        {"task": "check-calib-tasks-path"},
+    ]
     assert tasks["check-deploy-config"]["cmds"] == [
         {"task": "check-plugins-config"},
-        {"task": "check-default-backend"},
+        {"task": "check-env-config"},
     ]
 
 
@@ -444,12 +455,127 @@ def test_check_default_backend_refuses_fake(
     (tmp_path / ".env").write_text(env_text)
     env = shell
 
-    result = _run_task_script("check-default-backend", tmp_path, env)
+    result = _run_task_script("check-env-config", tmp_path, env)
 
     assert (result.returncode == 0) is ok
     if not ok:
         assert "DEFAULT_BACKEND=fake is no longer supported" in result.stderr
         assert "keep ENV unchanged" in result.stderr
+
+
+# The 1.11.0 .env.example set CALIB_TASKS_PATH="./src/qdash/workflow/calibtasks", which now
+# names the core package without tasks and hides the plugins' built-in task catalog.
+@pytest.mark.parametrize(
+    ("env_text", "shell", "ok"),
+    [
+        ('CALIB_TASKS_PATH="./src/qdash/workflow/calibtasks"\n', {}, False),
+        ("CALIB_TASKS_PATH=src/qdash/workflow/calibtasks\n", {}, False),
+        ("CALIB_TASKS_PATH=./src/qdash/workflow/calibtasks/  # tasks\n", {}, False),
+        ("CALIB_TASKS_PATH=./src/qdash/../qdash/workflow/calibtasks\n", {}, False),
+        ("CALIB_TASKS_PATH={root}/src/qdash/workflow/calibtasks\n", {}, False),
+        (
+            "CALIB_TASKS_PATH=${{TASKS_ROOT}}/workflow/calibtasks\n",
+            {"TASKS_ROOT": "./src/qdash"},
+            False,
+        ),
+        ("CALIBTASKS_PATH=./src/qdash/workflow/calibtasks\n", {}, False),
+        # Compose mounts ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-...}}: the legacy name counts
+        # only while CALIB_TASKS_PATH is unset or empty.
+        (
+            "CALIB_TASKS_PATH=./custom_tasks\nCALIBTASKS_PATH=./src/qdash/workflow/calibtasks\n",
+            {},
+            True,
+        ),
+        (
+            'CALIB_TASKS_PATH=""\nCALIBTASKS_PATH=./src/qdash/workflow/calibtasks\n',
+            {},
+            False,
+        ),
+        (
+            "CALIBTASKS_PATH=./src/qdash/workflow/calibtasks\n",
+            {"CALIB_TASKS_PATH": "/opt/lab/calibtasks"},
+            True,
+        ),
+        (
+            "CALIB_TASKS_PATH=./src/qdash/workflow/calibtasks\nCALIBTASKS_PATH=./custom_tasks\n",
+            {},
+            False,
+        ),
+        ("", {"CALIB_TASKS_PATH": "./src/qdash/workflow/calibtasks"}, False),
+        ("CALIB_TASKS_PATH=./my_custom_tasks\n", {}, True),
+        ("CALIB_TASKS_PATH=/opt/lab/calibtasks\n", {}, True),
+        ("CALIB_TASKS_PATH=./src/qdash/workflow/calibtasks/qubex\n", {}, True),
+        ('CALIB_TASKS_PATH=""\n', {}, True),
+        ("CALIB_TASKS_PATH=\n", {}, True),
+        ("", {}, True),
+        # A shell value wins over .env, even when it is empty.
+        ("CALIB_TASKS_PATH=./src/qdash/workflow/calibtasks\n", {"CALIB_TASKS_PATH": ""}, True),
+        (
+            "CALIB_TASKS_PATH=./src/qdash/workflow/calibtasks\n",
+            {"CALIB_TASKS_PATH": "/opt/lab/calibtasks"},
+            True,
+        ),
+    ],
+)
+@pytest.mark.parametrize("task", ["check-env-config", "check-calib-tasks-path"])
+def test_check_calib_tasks_path_refuses_the_legacy_task_directory(
+    tmp_path: Path, task: str, env_text: str, shell: dict[str, str], *, ok: bool
+) -> None:
+    (tmp_path / ".env").write_text(env_text.format(root=tmp_path))
+
+    result = _run_task_script(task, tmp_path, shell)
+
+    assert (result.returncode == 0) is ok, result.stderr
+    if not ok:
+        assert "holds no tasks since QDash 1.12.0" in result.stderr
+        assert "remove" in result.stderr
+        assert "set it to another directory" in result.stderr
+
+
+# Absolute paths tell the bases apart: resolving against the link target's directory
+# (project/config) would accept the first and refuse the second.
+@pytest.mark.parametrize(
+    ("value", "ok"),
+    [
+        ("{project}/src/qdash/workflow/calibtasks", False),
+        ("{project}/config/src/qdash/workflow/calibtasks", True),
+        ("./src/qdash/workflow/calibtasks", False),
+        ("./custom_tasks", True),
+    ],
+)
+def test_check_calib_tasks_path_resolves_against_the_env_files_directory(
+    tmp_path: Path, value: str, *, ok: bool
+) -> None:
+    """A .env linked to another directory still resolves paths against the project."""
+    project = tmp_path / "project"
+    (project / "config").mkdir(parents=True)
+    (project / "config" / "qdash.env").write_text(
+        f"CALIB_TASKS_PATH={value.format(project=project)}\n"
+    )
+    (project / ".env").symlink_to(Path("config") / "qdash.env")
+
+    result = _run_task_script("check-env-config", project, {})
+
+    assert (result.returncode == 0) is ok, result.stderr
+
+
+def test_the_emulator_check_skips_only_default_backend(tmp_path: Path) -> None:
+    """deploy-local-emulator sets DEFAULT_BACKEND itself, but still refuses the task path."""
+    (tmp_path / ".env").write_text("DEFAULT_BACKEND=fake\n")
+    assert _run_task_script("check-calib-tasks-path", tmp_path, {}).returncode == 0
+
+    (tmp_path / ".env").write_text(
+        'DEFAULT_BACKEND=fake\nCALIB_TASKS_PATH="./src/qdash/workflow/calibtasks"\n'
+    )
+    emulator = _run_task_script("check-calib-tasks-path", tmp_path, {})
+    full = _run_task_script("check-env-config", tmp_path, {})
+
+    assert emulator.returncode == 1
+    assert "DEFAULT_BACKEND" not in emulator.stderr
+    assert "CALIB_TASKS_PATH" in emulator.stderr
+    assert full.returncode == 1
+    assert "DEFAULT_BACKEND=fake" in full.stderr
+    assert "CALIB_TASKS_PATH" in full.stderr
 
 
 @pytest.mark.parametrize(

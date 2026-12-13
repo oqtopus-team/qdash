@@ -890,7 +890,7 @@ tasks:
     internal: true
     cmds:
       - task: check-plugins-config
-      - task: check-default-backend
+      - task: check-env-config
 
   # Releases stopped reading these settings; starting with them would fail later inside the
   # containers, so the deploy tasks refuse them first.
@@ -904,13 +904,21 @@ tasks:
           exit 1
         fi
 
-  check-default-backend:
+  # Refuses DEFAULT_BACKEND=fake and a CALIB_TASKS_PATH that names the old built-in task
+  # directory, resolving each as Compose does: the shell first, then .env with its quoting
+  # and ${VAR} interpolation.
+  check-env-config:
     internal: true
     silent: true
     cmds:
-      # Resolves DEFAULT_BACKEND as Compose does: the shell first, then .env with its quoting
-      # and ${VAR} interpolation.
       - python3 "{{.ROOT_DIR}}/scripts/check_deploy_config.py"
+
+  # check-env-config for a task that sets DEFAULT_BACKEND itself.
+  check-calib-tasks-path:
+    internal: true
+    silent: true
+    cmds:
+      - python3 "{{.ROOT_DIR}}/scripts/check_deploy_config.py" --skip-default-backend
 
   deploy-local:
     cmds:
@@ -934,8 +942,9 @@ tasks:
       # The Compose project name stays dev-fake so existing local volumes and networks are kept.
       ENV: dev-fake
     cmds:
-      # DEFAULT_BACKEND is set above, so only the plugins file needs checking.
+      # DEFAULT_BACKEND is set above, so it is the one setting not checked.
       - task: check-plugins-config
+      - task: check-calib-tasks-path
       - task: knowledge-pull
       - docker compose up -d --build --remove-orphans
     desc: Deploy the application locally with the Qubex emulator backend

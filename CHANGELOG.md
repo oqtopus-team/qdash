@@ -35,6 +35,11 @@ before starting anything while `DEFAULT_BACKEND` is `fake`.
 - A backend with a `tasks` list in `plugins.yaml` still exposes only the listed tasks. If you
   copied a custom list from `backend.yaml`, tasks added in this release stay hidden until you add
   them; a backend without a list exposes every task it defines.
+- Remove `CALIB_TASKS_PATH="./src/qdash/workflow/calibtasks"`, which the 1.11.0 `.env.example`
+  set, from `.env`. That directory no longer holds the built-in tasks, so the setting would hide
+  them. Set `CALIB_TASKS_PATH` only to a directory of your own tasks, or add custom tasks with
+  `CALIB_TASKS_EXTRA_PATHS`. The deploy tasks refuse the old value, and an API started with
+  `docker compose up` ignores it with a warning.
 - Qubex is the `qdash-qubex` plugin, and the `qdash.workflow.engine.backend` package is gone.
   Custom tasks and adapters that imported `qdash.workflow.calibtasks.qubex.*` or
   `qdash.workflow.engine.backend.*` must import `qdash.plugin_sdk` (for example `BaseBackend`)

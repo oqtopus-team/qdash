@@ -63,6 +63,22 @@ def test_container_calibtasks_directory_does_not_select_the_sources(
     ]
 
 
+def test_the_legacy_core_task_path_serves_the_plugin_catalog(monkeypatch) -> None:
+    """The 1.11.0 .env.example CALIB_TASKS_PATH no longer hides the plugins' built-in tasks."""
+    core = Path(__file__).parents[4] / "src" / "qdash" / "workflow" / "calibtasks"
+    monkeypatch.setenv("CALIB_TASKS_PATH", str(core))
+    monkeypatch.delenv("CALTASKS_PATH", raising=False)
+
+    service = TaskFileService()
+
+    assert service._base_path is None
+    assert [backend.name for backend in service.list_backends().backends] == [
+        "qubex",
+        "qubex_emulator",
+    ]
+    assert service.list_task_info("qubex").tasks
+
+
 def test_ignores_nonexistent_caltasks_path_from_environment(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setenv("CALIB_TASKS_PATH", str(tmp_path / "missing"))
     monkeypatch.delenv("CALTASKS_PATH", raising=False)
