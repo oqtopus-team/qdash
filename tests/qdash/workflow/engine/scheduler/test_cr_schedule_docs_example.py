@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import itertools
+import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -37,6 +38,11 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.xdist_group("cr_schedule_docs_example")
 
 _DEMO = Path(__file__).resolve().parents[5] / "docs" / "demos" / "two_qubit_cr_schedule.py"
+_SVG = _DEMO.parents[1] / "diagrams" / "cr-schedule-conflict-graph.svg"
+# A pair chip in the SVG's execution-group panel: <rect ... class="qd-crs-g1"/><text ...>0 → 1</text>
+_GROUP_CHIP = re.compile(
+    r'class="qd-crs-g(\d)"/><text [^>]*class="qd-crs-pair">(\d+) → (\d+)</text>'
+)
 
 
 @pytest.fixture(scope="module")
@@ -156,11 +162,22 @@ def test_docs_conflict_edges(demo: ModuleType) -> None:
 
 
 def test_docs_group_colors(demo: ModuleType) -> None:
-    """Each execution group has its own color, and the SVG uses the GIF's light colors."""
+    """The GIF gives each execution group its own color."""
     assert len(demo.GROUP_COLOR) == len(demo.GROUPS)
     assert len(set(demo.GROUP_COLOR)) == len(demo.GROUP_COLOR)
 
-    svg = (_DEMO.parents[1] / "diagrams" / "cr-schedule-conflict-graph.svg").read_text()
-    for index, (red, green, blue) in enumerate(demo.GROUP_COLOR, start=1):
-        rule = f".qd-crs-g{index} {{ fill: rgba({red}, {green}, {blue}, 0.14);"
-        assert rule in svg, rule
+
+def test_docs_svg_groups(demo: ModuleType) -> None:
+    """The SVG tells groups apart by their G1-G4 tags and draws them in the neutral palette."""
+    svg = _SVG.read_text()
+
+    chips: dict[int, list[tuple[str, str]]] = {}
+    for index, control, target in _GROUP_CHIP.findall(svg):
+        chips.setdefault(int(index), []).append((control, target))
+    assert [tuple(chips[index]) for index in sorted(chips)] == list(demo.GROUPS)
+
+    for index in range(1, len(demo.GROUPS) + 1):
+        assert f'class="qd-crs-text qd-crs-gt{index}">G{index}</text>' in svg
+        assert f".qd-crs-g{index} {{ fill: var(--qd-diag-surface," in svg
+    for red, green, blue in demo.GROUP_COLOR:
+        assert f"rgba({red}, {green}, {blue}" not in svg

@@ -795,10 +795,12 @@ body:not(:has([data-mobile-sidebar])) [data-menu-btn] {
 
 /* ---- QDash ---- */
 
-/* The SVGs in docs/diagrams/ were drawn against VitePress theme variables.
- * Map those names to Nimbus tokens so the diagrams follow light and dark mode
- * without editing every file. The lightbox dialog sits outside the figure, so it
- * maps the same names. */
+/* The SVGs in docs/diagrams/ read these variables, so they follow light and
+ * dark mode and the Nimbus palette. The lightbox dialog sits outside the
+ * figure, so it maps the same names. Older diagrams use the VitePress names;
+ * newer ones use the --qd-diag-* tokens: neutral cards and lines, one quiet
+ * brand accent for a diagram's focal element, and muted status colors only for
+ * an explicit reject or accept state. */
 .qd-diagram,
 .qd-diagram-dialog {
 	--vp-c-bg: var(--nb-background);
@@ -807,19 +809,24 @@ body:not(:has([data-mobile-sidebar])) [data-menu-btn] {
 	--vp-c-text-2: var(--nb-muted-foreground);
 	--vp-c-text-3: color-mix(in oklch, var(--nb-muted-foreground) 70%, transparent);
 	--vp-c-divider: var(--nb-border-strong);
-	--vp-c-brand-1: #1f1fdd;
-	--vp-c-brand-soft: rgba(31, 31, 221, 0.14);
+	--vp-c-brand-1: var(--nb-brand);
+	--vp-c-brand-soft: var(--nb-brand-wash);
 	--vp-font-family-base: var(--nb-font-sans);
-	/* Small colored labels; each value keeps at least 4.5:1 contrast on its theme. */
-	--qd-c-danger-text: #c62a2f;
-	--qd-c-violet-text: #8250df;
-}
 
-[data-mode="dark"] :is(.qd-diagram, .qd-diagram-dialog) {
-	--vp-c-brand-1: #8080f8;
-	--vp-c-brand-soft: rgba(85, 85, 240, 0.16);
-	--qd-c-danger-text: #ff8182;
-	--qd-c-violet-text: #b392f0;
+	--qd-diag-surface: var(--nb-card);
+	--qd-diag-surface-muted: var(--nb-muted);
+	--qd-diag-border: var(--nb-border-strong);
+	--qd-diag-border-subtle: var(--nb-border);
+	--qd-diag-edge: var(--nb-muted-foreground);
+	--qd-diag-accent: var(--nb-brand);
+	--qd-diag-accent-fill: var(--nb-brand-wash);
+	--qd-diag-accent-border: color-mix(in oklch, var(--nb-brand) 42%, var(--nb-border-strong));
+	--qd-diag-danger: var(--nb-danger-foreground);
+	--qd-diag-danger-fill: var(--nb-danger-muted);
+	--qd-diag-danger-border: color-mix(in oklch, var(--nb-danger) 42%, var(--nb-border-strong));
+	--qd-diag-ok: var(--nb-success-foreground);
+	--qd-diag-ok-fill: var(--nb-success-muted);
+	--qd-diag-ok-border: color-mix(in oklch, var(--nb-success) 42%, var(--nb-border-strong));
 }
 
 .qd-diagram {

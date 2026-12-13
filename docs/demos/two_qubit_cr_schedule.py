@@ -13,9 +13,9 @@ waiting for the other pairs between tasks; a pair that finishes early waits unti
 of its group is done. The four worker lanes are reused by later groups, and each bar is
 labeled with its pair. The durations are illustrative units, not measurements.
 
-Colors identify execution groups G1 to G4, the scheduler output, and match the group colors of
-``docs/diagrams/cr-schedule-conflict-graph.svg``. Task state is drawn independently of the group
-color: dashed outline for not started, hatched fill for running, solid fill for done, and gray
+Colors identify execution groups G1 to G4, the scheduler output; the monochrome
+``docs/diagrams/cr-schedule-conflict-graph.svg`` tells the same groups apart by their tags. Task
+state is drawn independently of the group color: dashed outline for not started, hatched fill for running, solid fill for done, and gray
 hatching for a pair that waits for its group.
 
 The output is deterministic: the timeline is fixed below and the text uses the font bundled
@@ -182,8 +182,7 @@ PLAYHEAD = INK
 WHITE = (255, 255, 255)
 # Neutral sample for the task-state legend, so no group color stands for a state.
 STATE_SAMPLE = (75, 85, 99)
-# One color per execution group, in GROUPS order: blue, orange, teal, purple. Shared with
-# the light-theme group colors in docs/diagrams/cr-schedule-conflict-graph.svg.
+# One color per execution group, in GROUPS order: blue, orange, teal, purple.
 GROUP_COLOR: tuple[Color, ...] = (
     (37, 99, 235),
     (194, 65, 12),
