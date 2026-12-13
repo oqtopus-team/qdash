@@ -21,6 +21,8 @@ packages:
 ``Chip.calibrate(pipeline)``; it accepts these definitions too.
 """
 
+from typing import TYPE_CHECKING, Any
+
 from qdash.calibration import (
     BringUp,
     CalibrationResult,
@@ -45,6 +47,7 @@ from qdash.calibration import (
     TwoQubitExecutionMode,
     sweep,
 )
+from qdash.calibration.steps import removed_step_getattr
 from qdash.sdk.pipeline import Pipeline
 
 __all__ = [
@@ -72,3 +75,10 @@ __all__ = [
     "TwoQubitExecutionMode",
     "sweep",
 ]
+
+
+if not TYPE_CHECKING:
+    # Spec v2 step classes raise ImportError with migration guidance; see removed_step_getattr.
+
+    def __getattr__(name: str) -> Any:
+        return removed_step_getattr(__name__, name)

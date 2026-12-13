@@ -14,7 +14,7 @@ the worker before anything is reserved.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from typing import Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -261,3 +261,44 @@ STEP_TYPES: dict[str, type[ExecutionStep]] = {
     )
 }
 """Every built-in step definition by its spec ``type``."""
+
+SPEC_V2_MIGRATION_URL = (
+    "https://oqtopus-team.github.io/qdash/developer-guide/workflow/calibration-pipeline/"
+    "#migrating-from-version-2"
+)
+
+_REMOVED_SPEC_V2_STEPS: dict[str, str] = {
+    "OneQubitCheck": 'OneQubit(step_id="one_qubit_check", tasks=[...])',
+    "OneQubitFineTune": 'OneQubit(step_id="one_qubit_fine_tune", tasks=[...])',
+    "CustomOneQubit": "OneQubit(tasks=[...])",
+    "TwoQubitCalibration": 'TwoQubit(step_id="two_qubit_calibration", tasks=[...])',
+    "CustomTwoQubit": "TwoQubit(tasks=[...])",
+}
+"""Step classes of pipeline spec version 2 and what replaces each in version 3."""
+
+
+def removed_step_getattr(module_name: str, name: str) -> Any:
+    """Resolve a missing attribute of a module that exports the built-in steps.
+
+    A spec v2 step class raises ``ImportError`` rather than ``AttributeError``: for a missing
+    name ``from module import name`` replaces an ``AttributeError`` with its own bare
+    "cannot import name" message, which would hide the migration hint from the operator whose
+    saved flow still imports it.
+    """
+    replacement = _REMOVED_SPEC_V2_STEPS.get(name)
+    if replacement is None:
+        raise AttributeError(f"module {module_name!r} has no attribute {name!r}")
+    raise ImportError(
+        f"{name} was removed in pipeline spec v3 (QDash 1.12.0). "
+        f"Use {replacement} from qdash.calibration instead. "
+        "From QDash 1.12.0 saved flows are stored in MongoDB: update the flow that imports "
+        f"{name} and save it again in QDash. Migration guide: {SPEC_V2_MIGRATION_URL}",
+        name=module_name,
+    )
+
+
+if not TYPE_CHECKING:
+    # Hidden from type checkers so a misspelled step name still fails static checks.
+
+    def __getattr__(name: str) -> Any:
+        return removed_step_getattr(__name__, name)

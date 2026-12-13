@@ -76,6 +76,14 @@ deploy 1.12.0 from the checkout (`task deploy` or `task deploy-local`), then con
 `migration_ledger` collection that the migration is `completed` with `stats.files_missing` of 0
 before switching. A run that misses a file stays `incomplete` and runs again at the next start.
 
+The migration copies a flow's source unchanged. A saved flow that still imports a pipeline spec
+version 2 step class (`OneQubitCheck`, `OneQubitFineTune`, `CustomOneQubit`,
+`TwoQubitCalibration`, or `CustomTwoQubit`) fails with an `ImportError` that names its
+replacement; change it to `OneQubit` or `TwoQubit` as described in
+[Migrating from version 2](https://oqtopus-team.github.io/qdash/developer-guide/workflow/calibration-pipeline/#migrating-from-version-2)
+and save it again in QDash. Import `BaseTask` and its result types from `qdash.plugin_sdk`
+instead of `qdash.workflow.calibtasks`.
+
 #### Compose services removed or renamed
 
 The `ui`, `deployment-service`, `calibration-migration`, `mongo-express`, and

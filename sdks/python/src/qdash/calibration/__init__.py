@@ -35,6 +35,8 @@ and ``validate`` return; :class:`CalibrationRunError` is what the SDK raises for
 did not complete.
 """
 
+from typing import TYPE_CHECKING, Any
+
 from qdash.calibration import sweep
 from qdash.calibration._spec import SPEC_VERSION, pipeline_spec, step_spec, targets_spec
 from qdash.calibration._task_call import OnFailure, TaskCall
@@ -57,6 +59,7 @@ from qdash.calibration.steps import (
     OneQubitStepExecutionMode,
     TwoQubit,
     TwoQubitExecutionMode,
+    removed_step_getattr,
 )
 from qdash.calibration.targets import (
     CalibrationTargets,
@@ -94,3 +97,10 @@ __all__ = [
     "sweep",
     "targets_spec",
 ]
+
+
+if not TYPE_CHECKING:
+    # Spec v2 step classes raise ImportError with migration guidance; see removed_step_getattr.
+
+    def __getattr__(name: str) -> Any:
+        return removed_step_getattr(__name__, name)
