@@ -1,130 +1,126 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 744" role="img" aria-label="QDash in three layers. Interfaces: the web UI, the Python and TypeScript SDKs with the pi CLI, and the optional AI Agent in agent-runtime call the QDash API. QDash core: the FastAPI service handles auth, projects, the task catalog, and provenance; it dispatches runs to the Prefect-based workflow engine and reads and writes storage in MongoDB and calib_data. Core and every plugin depend on the qdash-plugin-sdk contract (PluginSpec, BackendManifest, BaseBackend, BaseTask, optional capabilities, and events); core never imports a plugin. Plugins, Bring Your Own Control: control backends qdash-qubex (the default), qdash-qubex-emulator, qdash-qibocal-emulator, qdash-tergite-emulator, or a lab's own control stack, and extensions such as qdash-slack event hooks and custom hooks, API routes, and Agent tools.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 736" role="img" aria-label="QDash in three layers. Interfaces: the web UI, the Python and TypeScript SDKs with the pi CLI, and the optional AI Agent in agent-runtime call the QDash API. QDash core: the FastAPI service handles auth, projects, the task catalog, and provenance; it dispatches runs to the Prefect-based workflow engine and reads and writes storage in MongoDB and calib_data. Core and every plugin depend on the qdash-plugin-sdk contract (PluginSpec, BackendManifest, BaseBackend, BaseTask, optional capabilities, and events); core never imports a plugin. Plugins, Bring Your Own Control: control backends qdash-qubex (the default), qdash-qubex-emulator, qdash-qibocal-emulator, qdash-tergite-emulator, or a lab's own control stack, and extensions such as qdash-slack event hooks and custom hooks, API routes, and Agent tools.">
   <style>
     .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
-    .qd-title { fill: var(--vp-c-text-1, #1f2328); font-size: 15px; font-weight: 600; text-anchor: middle; }
-    .qd-sub { fill: var(--vp-c-text-2, #59636e); font-size: 12.5px; text-anchor: middle; }
-    .qd-chip-t { fill: var(--vp-c-text-1, #1f2328); font-size: 13.5px; font-weight: 600; text-anchor: middle; }
-    .qd-chip-s { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; text-anchor: middle; }
-    .qd-label { fill: var(--vp-c-text-2, #59636e); font-size: 12px; }
-    .qd-section { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; }
-    .qd-group-title { fill: var(--vp-c-text-1, #1f2328); font-size: 13px; font-weight: 600; }
-    .qd-edge { stroke: var(--vp-c-text-2, #59636e); stroke-width: 1.4; fill: none; }
-    .qd-head { fill: var(--vp-c-text-2, #59636e); }
-    .qd-ui { fill: rgba(46, 160, 67, 0.12); stroke: #2ea043; stroke-width: 1.5; }
-    .qd-ui-opt { fill: rgba(46, 160, 67, 0.06); stroke: #2ea043; stroke-width: 1.5; stroke-dasharray: 5 4; }
-    .qd-api { fill: rgba(219, 109, 40, 0.12); stroke: #db6d28; stroke-width: 1.5; }
-    .qd-wf { fill: rgba(130, 80, 223, 0.12); stroke: #8250df; stroke-width: 1.5; }
-    .qd-data { fill: rgba(9, 105, 218, 0.10); stroke: #0969da; stroke-width: 1.5; }
-    .qd-lane { fill: rgba(128, 128, 128, 0.06); stroke: var(--vp-c-text-3, #8c959f); stroke-width: 1.2; stroke-dasharray: 5 4; }
-    .qd-group { fill: none; stroke: var(--vp-c-divider, #d0d7de); stroke-width: 1.2; }
-    .qd-sdk { fill: var(--vp-c-brand-soft, rgba(31, 31, 221, 0.14)); stroke: var(--vp-c-brand-1, #1f1fdd); stroke-width: 2; }
-    .qd-sdk-title { fill: var(--vp-c-brand-1, #1f1fdd); font-size: 16px; font-weight: 700; text-anchor: middle; }
-    .qd-sdk-note { fill: var(--vp-c-text-2, #59636e); font-size: 12px; font-style: italic; text-anchor: middle; }
-    .qd-dep { stroke: var(--vp-c-brand-1, #1f1fdd); stroke-width: 1.6; fill: none; }
-    .qd-dep-head { fill: var(--vp-c-brand-1, #1f1fdd); }
-    .qd-dep-label { fill: var(--vp-c-brand-1, #1f1fdd); font-size: 12px; font-weight: 600; }
-    .qd-plugin { fill: rgba(191, 135, 0, 0.14); stroke: #bf8700; stroke-width: 1.5; }
-    .qd-plugin-own { fill: none; stroke: #bf8700; stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .qd-title { fill: var(--vp-c-text-1, #1c1c1c); font-size: 15px; font-weight: 600; text-anchor: middle; }
+    .qd-sub { fill: var(--vp-c-text-2, #6b6b6b); font-size: 12.5px; text-anchor: middle; }
+    .qd-chip-t { fill: var(--vp-c-text-1, #1c1c1c); font-size: 13.5px; font-weight: 600; text-anchor: middle; }
+    .qd-chip-s { fill: var(--vp-c-text-2, #6b6b6b); font-size: 11.5px; text-anchor: middle; }
+    .qd-label { fill: var(--vp-c-text-2, #6b6b6b); font-size: 12px; }
+    .qd-section { fill: var(--vp-c-text-2, #6b6b6b); font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; }
+    .qd-group-title { fill: var(--vp-c-text-1, #1c1c1c); font-size: 13px; font-weight: 600; }
+    .qd-edge { fill: none; stroke: var(--qd-diag-edge, #6b6b6b); stroke-width: 1.25; }
+    .qd-head { fill: var(--qd-diag-edge, #6b6b6b); }
+    .qd-frame { fill: var(--qd-diag-surface-muted, #fafafa); stroke: var(--qd-diag-border-subtle, #ebebeb); stroke-width: 1; }
+    .qd-group { fill: none; stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-card { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-optional { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-edge, #6b6b6b); stroke-opacity: 0.6; stroke-width: 1; stroke-dasharray: 4 3; }
+    .qd-accent { fill: var(--qd-diag-accent-fill, rgba(61, 74, 184, 0.07)); stroke: var(--qd-diag-accent-border, #9ca1cf); stroke-width: 1.25; }
+    .qd-accent-title { fill: var(--qd-diag-accent, #3d4ab8); font-size: 16px; font-weight: 600; text-anchor: middle; }
+    .qd-accent-edge { fill: none; stroke: var(--qd-diag-accent, #3d4ab8); stroke-width: 1.25; }
+    .qd-accent-head { fill: var(--qd-diag-accent, #3d4ab8); }
+    .qd-accent-label { fill: var(--qd-diag-accent, #3d4ab8); font-size: 12px; font-weight: 600; }
+    .qd-note { fill: var(--vp-c-text-2, #6b6b6b); font-size: 12px; font-style: italic; text-anchor: middle; }
   </style>
   <defs>
     <marker id="qd-overview-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" class="qd-head"/>
     </marker>
     <marker id="qd-overview-dep" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" class="qd-dep-head"/>
+      <path d="M0,0 L10,5 L0,10 z" class="qd-accent-head"/>
     </marker>
   </defs>
 
   <g class="qd-root">
     <!-- Interfaces -->
-    <text x="20" y="18" class="qd-section">INTERFACES</text>
+    <rect x="20" y="10" width="1000" height="112" rx="12" class="qd-frame"/>
+    <text x="36" y="34" class="qd-section">INTERFACES</text>
 
-    <rect x="20" y="30" width="320" height="64" rx="10" class="qd-ui"/>
-    <text x="180" y="56" class="qd-title">Web UI</text>
-    <text x="180" y="78" class="qd-sub">Dashboards · Reanalysis · Provenance</text>
+    <rect x="40" y="46" width="306" height="58" rx="8" class="qd-card"/>
+    <text x="193" y="70" class="qd-title">Web UI</text>
+    <text x="193" y="91" class="qd-sub">Dashboards · Reanalysis · Provenance</text>
 
-    <rect x="360" y="30" width="320" height="64" rx="10" class="qd-ui"/>
-    <text x="520" y="56" class="qd-title">SDKs and CLI</text>
-    <text x="520" y="78" class="qd-sub">Python and TypeScript SDKs · pi CLI</text>
+    <rect x="367" y="46" width="306" height="58" rx="8" class="qd-card"/>
+    <text x="520" y="70" class="qd-title">SDKs and CLI</text>
+    <text x="520" y="91" class="qd-sub">Python and TypeScript SDKs · pi CLI</text>
 
-    <rect x="700" y="30" width="320" height="64" rx="10" class="qd-ui-opt"/>
-    <text x="860" y="56" class="qd-title">AI Agent (optional)</text>
-    <text x="860" y="78" class="qd-sub">agent-runtime · QDash tools</text>
+    <rect x="694" y="46" width="306" height="58" rx="8" class="qd-optional"/>
+    <text x="847" y="70" class="qd-title">AI Agent (optional)</text>
+    <text x="847" y="91" class="qd-sub">agent-runtime · QDash tools</text>
 
-    <line x1="180" y1="94" x2="180" y2="174" class="qd-edge" marker-end="url(#qd-overview-arrow)"/>
-    <text x="190" y="118" class="qd-label">REST</text>
-    <line x1="520" y1="94" x2="520" y2="174" class="qd-edge" marker-end="url(#qd-overview-arrow)"/>
-    <text x="530" y="118" class="qd-label">REST</text>
-    <line x1="860" y1="94" x2="860" y2="174" class="qd-edge" marker-end="url(#qd-overview-arrow)"/>
-    <text x="870" y="118" class="qd-label">tool calls</text>
+    <line x1="193" y1="104" x2="193" y2="186" class="qd-edge" marker-end="url(#qd-overview-arrow)"/>
+    <text x="203" y="140" class="qd-label">REST</text>
+    <line x1="520" y1="104" x2="520" y2="186" class="qd-edge" marker-end="url(#qd-overview-arrow)"/>
+    <text x="530" y="140" class="qd-label">REST</text>
+    <line x1="847" y1="104" x2="847" y2="186" class="qd-edge" marker-end="url(#qd-overview-arrow)"/>
+    <text x="857" y="140" class="qd-label">tool calls</text>
 
     <!-- QDash core -->
-    <rect x="20" y="134" width="1000" height="236" rx="12" class="qd-lane"/>
-    <text x="36" y="156" class="qd-section">QDASH CORE</text>
+    <rect x="20" y="152" width="1000" height="226" rx="12" class="qd-frame"/>
+    <text x="36" y="176" class="qd-section">QDASH CORE</text>
 
-    <rect x="40" y="176" width="960" height="60" rx="10" class="qd-api"/>
-    <text x="520" y="201" class="qd-title">API · FastAPI</text>
-    <text x="520" y="222" class="qd-sub">Auth · Projects · Task catalog · Provenance</text>
+    <rect x="40" y="188" width="960" height="58" rx="8" class="qd-card"/>
+    <text x="520" y="212" class="qd-title">API · FastAPI</text>
+    <text x="520" y="233" class="qd-sub">Auth · Projects · Task catalog · Provenance</text>
 
-    <rect x="40" y="276" width="440" height="74" rx="10" class="qd-wf"/>
-    <text x="260" y="306" class="qd-title">Workflow engine · Prefect</text>
-    <text x="260" y="328" class="qd-sub">Resource-aware scheduling · Execution</text>
+    <rect x="40" y="284" width="440" height="72" rx="8" class="qd-card"/>
+    <text x="260" y="314" class="qd-title">Workflow engine · Prefect</text>
+    <text x="260" y="336" class="qd-sub">Resource-aware scheduling · Execution</text>
 
-    <path d="M560,282 v60 a220,8 0 0,0 440,0 v-60" class="qd-data"/>
-    <ellipse cx="780" cy="282" rx="220" ry="8" class="qd-data"/>
-    <text x="780" y="312" class="qd-title">Storage</text>
-    <text x="780" y="334" class="qd-sub">MongoDB · calib_data · Cool-downs</text>
+    <path d="M560,290 v58 a220,8 0 0,0 440,0 v-58" class="qd-card"/>
+    <ellipse cx="780" cy="290" rx="220" ry="8" class="qd-card"/>
+    <text x="780" y="320" class="qd-title">Storage</text>
+    <text x="780" y="342" class="qd-sub">MongoDB · calib_data · Cool-downs</text>
 
-    <line x1="260" y1="236" x2="260" y2="274" class="qd-edge" marker-end="url(#qd-overview-arrow)"/>
-    <text x="270" y="260" class="qd-label">dispatch runs</text>
-    <line x1="780" y1="236" x2="780" y2="272" class="qd-edge" marker-start="url(#qd-overview-arrow)" marker-end="url(#qd-overview-arrow)"/>
-    <text x="790" y="260" class="qd-label">read · write</text>
-    <line x1="480" y1="313" x2="558" y2="313" class="qd-edge" marker-end="url(#qd-overview-arrow)"/>
-    <text x="519" y="305" class="qd-label" text-anchor="middle">results</text>
+    <line x1="260" y1="246" x2="260" y2="282" class="qd-edge" marker-end="url(#qd-overview-arrow)"/>
+    <text x="270" y="269" class="qd-label">dispatch runs</text>
+    <line x1="780" y1="246" x2="780" y2="280" class="qd-edge" marker-start="url(#qd-overview-arrow)" marker-end="url(#qd-overview-arrow)"/>
+    <text x="790" y="269" class="qd-label">read · write</text>
+    <line x1="480" y1="320" x2="558" y2="320" class="qd-edge" marker-end="url(#qd-overview-arrow)"/>
+    <text x="519" y="312" class="qd-label" text-anchor="middle">results</text>
 
     <!-- Contract boundary -->
-    <line x1="520" y1="370" x2="520" y2="410" class="qd-dep" marker-end="url(#qd-overview-dep)"/>
-    <text x="530" y="394" class="qd-dep-label">depends on</text>
+    <line x1="520" y1="378" x2="520" y2="414" class="qd-accent-edge" marker-end="url(#qd-overview-dep)"/>
+    <text x="530" y="401" class="qd-accent-label">depends on</text>
 
-    <rect x="20" y="412" width="1000" height="84" rx="12" class="qd-sdk"/>
-    <text x="520" y="440" class="qd-sdk-title">qdash-plugin-sdk · the contract</text>
-    <text x="520" y="462" class="qd-sub">PluginSpec · BackendManifest · BaseBackend · BaseTask · Optional capabilities · Events</text>
-    <text x="520" y="483" class="qd-sdk-note">Core and plugins both depend on the SDK; core never imports a plugin.</text>
+    <rect x="20" y="416" width="1000" height="84" rx="12" class="qd-accent"/>
+    <text x="520" y="444" class="qd-accent-title">qdash-plugin-sdk · the contract</text>
+    <text x="520" y="466" class="qd-sub">PluginSpec · BackendManifest · BaseBackend · BaseTask · Optional capabilities · Events</text>
+    <text x="520" y="487" class="qd-note">Core and plugins both depend on the SDK; core never imports a plugin.</text>
 
     <!-- Plugins -->
-    <rect x="20" y="534" width="1000" height="190" rx="12" class="qd-lane"/>
-    <text x="36" y="556" class="qd-section">PLUGINS · BRING YOUR OWN CONTROL</text>
+    <rect x="20" y="536" width="1000" height="190" rx="12" class="qd-frame"/>
+    <text x="36" y="560" class="qd-section">PLUGINS · BRING YOUR OWN CONTROL</text>
 
-    <line x1="380" y1="568" x2="380" y2="498" class="qd-dep" marker-end="url(#qd-overview-dep)"/>
-    <text x="390" y="520" class="qd-dep-label">implement</text>
-    <line x1="870" y1="568" x2="870" y2="498" class="qd-dep" marker-end="url(#qd-overview-dep)"/>
-    <text x="880" y="520" class="qd-dep-label">implement</text>
+    <line x1="380" y1="572" x2="380" y2="502" class="qd-accent-edge" marker-end="url(#qd-overview-dep)"/>
+    <text x="390" y="524" class="qd-accent-label">implement</text>
+    <line x1="870" y1="572" x2="870" y2="502" class="qd-accent-edge" marker-end="url(#qd-overview-dep)"/>
+    <text x="880" y="524" class="qd-accent-label">implement</text>
 
-    <rect x="40" y="568" width="680" height="140" rx="10" class="qd-group"/>
-    <text x="56" y="590" class="qd-group-title">Control backends</text>
-    <rect x="56" y="602" width="208" height="46" rx="8" class="qd-plugin"/>
-    <text x="160" y="622" class="qd-chip-t">qdash-qubex</text>
-    <text x="160" y="639" class="qd-chip-s">default · Qubex</text>
-    <rect x="276" y="602" width="208" height="46" rx="8" class="qd-plugin"/>
-    <text x="380" y="622" class="qd-chip-t">qdash-qubex-emulator</text>
-    <text x="380" y="639" class="qd-chip-s">Qubex simulator</text>
-    <rect x="496" y="602" width="208" height="46" rx="8" class="qd-plugin"/>
-    <text x="600" y="622" class="qd-chip-t">qdash-qibocal-emulator</text>
-    <text x="600" y="639" class="qd-chip-s">experimental · Qibocal</text>
-    <rect x="56" y="652" width="208" height="46" rx="8" class="qd-plugin"/>
-    <text x="160" y="672" class="qd-chip-t">qdash-tergite-emulator</text>
-    <text x="160" y="689" class="qd-chip-s">experimental · Tergite</text>
-    <rect x="276" y="652" width="428" height="46" rx="8" class="qd-plugin-own"/>
-    <text x="490" y="672" class="qd-chip-t">Your lab's control stack</text>
-    <text x="490" y="689" class="qd-chip-s">a backend plugin you build on the SDK</text>
+    <rect x="40" y="572" width="680" height="138" rx="10" class="qd-group"/>
+    <text x="56" y="594" class="qd-group-title">Control backends</text>
+    <rect x="56" y="606" width="208" height="46" rx="8" class="qd-card"/>
+    <text x="160" y="626" class="qd-chip-t">qdash-qubex</text>
+    <text x="160" y="643" class="qd-chip-s">default · Qubex</text>
+    <rect x="276" y="606" width="208" height="46" rx="8" class="qd-card"/>
+    <text x="380" y="626" class="qd-chip-t">qdash-qubex-emulator</text>
+    <text x="380" y="643" class="qd-chip-s">Qubex simulator</text>
+    <rect x="496" y="606" width="208" height="46" rx="8" class="qd-card"/>
+    <text x="600" y="626" class="qd-chip-t">qdash-qibocal-emulator</text>
+    <text x="600" y="643" class="qd-chip-s">experimental · Qibocal</text>
+    <rect x="56" y="656" width="208" height="46" rx="8" class="qd-card"/>
+    <text x="160" y="676" class="qd-chip-t">qdash-tergite-emulator</text>
+    <text x="160" y="693" class="qd-chip-s">experimental · Tergite</text>
+    <rect x="276" y="656" width="428" height="46" rx="8" class="qd-optional"/>
+    <text x="490" y="676" class="qd-chip-t">Your lab's control stack</text>
+    <text x="490" y="693" class="qd-chip-s">a backend plugin you build on the SDK</text>
 
-    <rect x="740" y="568" width="260" height="140" rx="10" class="qd-group"/>
-    <text x="756" y="590" class="qd-group-title">Extensions</text>
-    <rect x="756" y="602" width="228" height="46" rx="8" class="qd-plugin"/>
-    <text x="870" y="622" class="qd-chip-t">qdash-slack</text>
-    <text x="870" y="639" class="qd-chip-s">event hooks</text>
-    <rect x="756" y="652" width="228" height="46" rx="8" class="qd-plugin-own"/>
-    <text x="870" y="672" class="qd-chip-t">Custom extensions</text>
-    <text x="870" y="689" class="qd-chip-s">hooks · API routes · Agent tools</text>
+    <rect x="740" y="572" width="260" height="138" rx="10" class="qd-group"/>
+    <text x="756" y="594" class="qd-group-title">Extensions</text>
+    <rect x="756" y="606" width="228" height="46" rx="8" class="qd-card"/>
+    <text x="870" y="626" class="qd-chip-t">qdash-slack</text>
+    <text x="870" y="643" class="qd-chip-s">event hooks</text>
+    <rect x="756" y="656" width="228" height="46" rx="8" class="qd-optional"/>
+    <text x="870" y="676" class="qd-chip-t">Custom extensions</text>
+    <text x="870" y="693" class="qd-chip-s">hooks · API routes · Agent tools</text>
   </g>
 </svg>

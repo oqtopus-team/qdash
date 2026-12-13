@@ -86,12 +86,27 @@ language. The components are registered in `docs/src/components.ts`.
 Add a diagram only when it makes a relationship easier to understand. Draw every diagram as an
 SVG in `docs/diagrams/` and embed it in an `.mdx` page with
 `<Diagram name="..." caption="..." />`; do not add fenced `mermaid` blocks. The component inlines
-the SVG so it follows the light and dark themes. Each SVG uses the VitePress-named theme variables
-(`--vp-c-text-1`, `--vp-c-text-2`, `--vp-c-divider`, `--vp-font-family-base`, and the others
-mapped in `docs/src/styles/globals.css`), `role="img"`, an `aria-label` that states what the
-diagram shows, and marker IDs unique across all diagrams, because a page can inline several.
-Reuse the box and edge classes of an existing diagram, keep text inside its box with room to
-spare, and check the result in both themes.
+the SVG so it follows the light and dark themes. Each SVG has `role="img"`, an `aria-label` that
+states what the diagram shows, and marker IDs unique across all diagrams, because a page can
+inline several.
+
+Diagrams follow the site's quiet palette, which `docs/src/styles/globals.css` derives from the
+Nimbus tokens. Color never encodes a category; labels, shape, and position do.
+
+| Token | Use |
+| --- | --- |
+| `--qd-diag-surface`, `--qd-diag-border` | Every box, store, and step: a neutral card with a 1px border |
+| `--qd-diag-surface-muted`, `--qd-diag-border-subtle` | Frames that group cards into a layer or process |
+| `--qd-diag-edge` | Arrows and connectors, 1.25px; dashed at 60% opacity for optional or external parts |
+| `--qd-diag-accent`, `--qd-diag-accent-fill`, `--qd-diag-accent-border` | The one focal element or path of a diagram, at most |
+| `--qd-diag-danger`, `--qd-diag-danger-fill`, `--qd-diag-danger-border` | An explicit reject, stop, or failure state |
+| `--qd-diag-ok`, `--qd-diag-ok-fill`, `--qd-diag-ok-border` | An explicit accept state |
+
+Text uses `--vp-c-text-1` and `--vp-c-text-2`, and the font `--vp-font-family-base`. Give every
+`var()` a light-theme fallback so the file still renders on its own. Do not hard-code colors, and
+keep colored text at 4.5:1 contrast in both themes. Copy the style block of a recent diagram such
+as `docs/diagrams/qdash-overview-architecture.svg`, keep text inside its box with room to spare,
+and check the result in both themes.
 
 Use screenshots or short GIFs when readers need to recognize a screen or follow an interaction.
 Store them in `docs/public/images/guides/` and embed them with the base,

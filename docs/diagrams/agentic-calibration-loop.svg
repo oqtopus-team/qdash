@@ -4,17 +4,17 @@
     .qd-title { fill: var(--vp-c-text-1, #1f2328); font-size: 14px; font-weight: 600; text-anchor: middle; }
     .qd-sub { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; text-anchor: middle; }
     .qd-label { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; }
-    .qd-edge { stroke: var(--vp-c-text-2, #59636e); stroke-width: 1.4; fill: none; }
-    .qd-head { fill: var(--vp-c-text-2, #59636e); }
+    .qd-edge { fill: none; stroke: var(--qd-diag-edge, #6b6b6b); stroke-width: 1.25; }
+    .qd-head { fill: var(--qd-diag-edge, #6b6b6b); }
     .qd-dash { stroke-dasharray: 5 4; }
-    .qd-api { fill: rgba(219, 109, 40, 0.12); stroke: #db6d28; stroke-width: 1.5; }
-    .qd-wf { fill: rgba(130, 80, 223, 0.12); stroke: #8250df; stroke-width: 1.5; }
-    .qd-data { fill: rgba(9, 105, 218, 0.10); stroke: #0969da; stroke-width: 1.5; }
-    .qd-client { fill: rgba(46, 160, 67, 0.12); stroke: #2ea043; stroke-width: 1.5; }
-    .qd-ext { fill: none; stroke: var(--vp-c-text-2, #59636e); stroke-width: 1.5; stroke-dasharray: 5 4; }
-    .qd-reject { stroke: #e5484d; stroke-width: 1.4; fill: none; stroke-dasharray: 4 3; }
-    .qd-reject-head { fill: #e5484d; }
-    .qd-reject-text { fill: #e5484d; font-size: 11.5px; text-anchor: middle; }
+    .qd-api { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-wf { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-data { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-client { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-ext { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-edge, #6b6b6b); stroke-opacity: 0.6; stroke-width: 1; stroke-dasharray: 4 3; }
+    .qd-reject { fill: none; stroke: var(--qd-diag-danger, #c4161c); stroke-width: 1.25; stroke-dasharray: 4 3; }
+    .qd-reject-head { fill: var(--qd-diag-danger, #c4161c); }
+    .qd-reject-text { fill: var(--qd-diag-danger, #c4161c); font-size: 11.5px; text-anchor: middle; }
   </style>
   <defs>
     <marker id="qd-agcal-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -131,18 +131,10 @@
 
     <!-- Legend -->
     <g transform="translate(25,598)">
-      <rect x="0" y="0" width="22" height="14" rx="3" class="qd-client"/>
-      <text x="30" y="11" class="qd-label">Python client</text>
-      <rect x="125" y="0" width="22" height="14" rx="3" class="qd-api"/>
-      <text x="155" y="11" class="qd-label">API</text>
-      <rect x="210" y="0" width="22" height="14" rx="3" class="qd-wf"/>
-      <text x="240" y="11" class="qd-label">Prefect deployment</text>
-      <rect x="375" y="0" width="22" height="14" rx="3" class="qd-data"/>
-      <text x="405" y="11" class="qd-label">Data</text>
-      <rect x="460" y="0" width="22" height="14" rx="3" class="qd-ext"/>
-      <text x="490" y="11" class="qd-label">Outside QDash</text>
-      <line x1="600" y1="7" x2="622" y2="7" class="qd-reject"/>
-      <text x="630" y="11" class="qd-label">Rejected</text>
+      <rect x="0" y="0" width="22" height="14" rx="3" class="qd-ext"/>
+      <text x="30" y="11" class="qd-label">Outside QDash</text>
+      <line x1="150" y1="7" x2="172" y2="7" class="qd-reject"/>
+      <text x="180" y="11" class="qd-label">Rejected</text>
     </g>
   </g>
 </svg>

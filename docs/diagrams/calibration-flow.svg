@@ -5,19 +5,19 @@
     .qd-sub { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; text-anchor: middle; }
     .qd-label { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; }
     .qd-calflow-lane-label { fill: var(--vp-c-text-2, #59636e); font-size: 12.5px; font-weight: 600; }
-    .qd-calflow-lane { fill: rgba(128, 128, 128, 0.07); }
-    .qd-edge { stroke: var(--vp-c-text-2, #59636e); stroke-width: 1.4; fill: none; }
-    .qd-head { fill: var(--vp-c-text-2, #59636e); }
+    .qd-calflow-lane { fill: var(--qd-diag-surface-muted, #fafafa); stroke: var(--qd-diag-border-subtle, #ebebeb); stroke-width: 1; }
+    .qd-edge { fill: none; stroke: var(--qd-diag-edge, #6b6b6b); stroke-width: 1.25; }
+    .qd-head { fill: var(--qd-diag-edge, #6b6b6b); }
     .qd-dash { stroke-dasharray: 5 4; }
-    .qd-cancel { stroke: #cf222e; stroke-width: 1.4; fill: none; stroke-dasharray: 5 4; }
-    .qd-cancel-head { fill: #cf222e; }
-    .qd-cancel-label { fill: #cf222e; font-size: 11.5px; }
-    .qd-api { fill: rgba(219, 109, 40, 0.12); stroke: #db6d28; stroke-width: 1.5; }
-    .qd-wf { fill: rgba(130, 80, 223, 0.12); stroke: #8250df; stroke-width: 1.5; }
-    .qd-data { fill: rgba(9, 105, 218, 0.10); stroke: #0969da; stroke-width: 1.5; }
-    .qd-ext { fill: none; stroke: var(--vp-c-text-2, #59636e); stroke-width: 1.5; stroke-dasharray: 5 4; }
-    .qd-loop { fill: none; stroke: #8250df; stroke-width: 1.2; stroke-dasharray: 6 4; }
-    .qd-loop-label { fill: #8250df; font-size: 12px; font-weight: 600; }
+    .qd-cancel { fill: none; stroke: var(--qd-diag-danger, #c4161c); stroke-width: 1.25; stroke-dasharray: 5 4; }
+    .qd-cancel-head { fill: var(--qd-diag-danger, #c4161c); }
+    .qd-cancel-label { fill: var(--qd-diag-danger, #c4161c); font-size: 11.5px; }
+    .qd-api { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-wf { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-data { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-ext { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-edge, #6b6b6b); stroke-opacity: 0.6; stroke-width: 1; stroke-dasharray: 4 3; }
+    .qd-loop { fill: none; stroke: var(--qd-diag-accent, #3d4ab8); stroke-width: 1.25; stroke-dasharray: 6 4; }
+    .qd-loop-label { fill: var(--qd-diag-accent, #3d4ab8); font-size: 12px; font-weight: 600; }
   </style>
   <defs>
     <marker id="qd-calflow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -143,7 +143,7 @@
     <line x1="812" y1="437" x2="842" y2="437" class="qd-edge" marker-end="url(#qd-calflow-arrow)"/>
 
     <line x1="398" y1="462" x2="398" y2="558" class="qd-edge" marker-end="url(#qd-calflow-arrow)"/>
-    <text x="408" y="530" class="qd-label">measure via qubex</text>
+    <text x="408" y="530" class="qd-label">measure via backend plugin</text>
 
     <line x1="880" y1="462" x2="770" y2="558" class="qd-edge" marker-end="url(#qd-calflow-arrow)"/>
     <text x="808" y="508" class="qd-label" text-anchor="end">results · params</text>
