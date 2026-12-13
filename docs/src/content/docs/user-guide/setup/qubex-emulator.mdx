@@ -7,6 +7,10 @@ The Qubex emulator backend (`qubex_emulator`) simulates calibration without hard
 saves results and calibration values. Create an installation for it with
 `DEFAULT_BACKEND=qubex_emulator` in `.env` as described in [Setup](/user-guide/setup/).
 
+The emulator runs the tasks of the `qubex` backend, so keep the `qubex` plugin enabled: do not
+set `plugins: {qubex: {enabled: false}}` in `config/app/plugins.yaml`. Without it, the emulator
+has no tasks, and the **Plugins** tab of the **Admin** page reports a `task_lender_missing` error.
+
 ## What the Qubex Emulator Runs
 
 **QubexEmulatorBringUp** seeds the inputs required by the supported Qubex tasks. Run it first on

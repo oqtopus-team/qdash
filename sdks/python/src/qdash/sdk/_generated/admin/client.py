@@ -43,6 +43,10 @@ class AdminClient:
         """
         Reload cached YAML configuration (admin only).
 
+        `app/plugins.yaml` is not reloaded: the API and the workflow workers load the enabled
+        plugins, their event hooks, and the backend configuration once per process. Restart both
+        after changing it.
+
         Parameters
         ----------
         request_options : typing.Optional[RequestOptions]
@@ -618,6 +622,10 @@ class AsyncAdminClient:
     ) -> ConfigReloadResponse:
         """
         Reload cached YAML configuration (admin only).
+
+        `app/plugins.yaml` is not reloaded: the API and the workflow workers load the enabled
+        plugins, their event hooks, and the backend configuration once per process. Restart both
+        after changing it.
 
         Parameters
         ----------

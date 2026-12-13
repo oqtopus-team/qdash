@@ -129,6 +129,19 @@ class TestAdminUsersEndpoints:
         assert "app/workflow.yaml" in data["cleared"]
         assert "domain/metrics.yaml" in data["cleared"]
 
+    def test_reload_config_caches_says_plugins_yaml_needs_a_restart(
+        self, test_client, admin_user, admin_headers
+    ):
+        """The plugin configuration is loaded once per process, so a reload cannot apply it."""
+        response = test_client.post("/admin/config/reload", headers=admin_headers)
+
+        assert response.status_code == 200
+        data = response.json()
+        assert "app/plugins.yaml" not in data["cleared"]
+        assert data["restart_required"] == ["app/plugins.yaml"]
+        assert "restart" in data["message"]
+        assert "app/plugins.yaml" in data["message"]
+
     def test_reload_config_caches_rereads_plugin_topologies(
         self, test_client, admin_user, admin_headers, monkeypatch, tmp_path
     ):

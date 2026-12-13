@@ -1923,6 +1923,17 @@ class ConfigReloadResponse(BaseModel):
     """
 
     cleared: Annotated[list[str] | None, Field(title="Cleared")] = None
+    """
+    Configuration files whose cached contents the API reads again
+    """
+    restart_required: Annotated[list[str] | None, Field(title="Restart Required")] = None
+    """
+    Configuration files a reload does not apply; restart the API and the workflow workers after changing them
+    """
+    message: Annotated[str, Field(title="Message")] = ""
+    """
+    What the reload applied and what it did not
+    """
 
 
 class ConfigSourceResponse(BaseModel):

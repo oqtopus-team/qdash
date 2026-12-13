@@ -229,7 +229,9 @@ one whose spec never loaded; a malformed contract version is always reported as 
 or `unknown`, and its `warnings` repeat the warning issues whose source is the plugin.
 
 `doctor` reports what would fail when QDash loads the plugins and exits with status 1 when any
-problem is an error. Disabled plugins are left out of the checks. `--check-modules` also checks,
+problem is an error. Disabled plugins are left out of the checks. When `plugins.yaml` cannot be
+read, neither command loads any plugin, since the report cannot tell which ones it disables; the
+configuration error is the only issue. `--check-modules` also checks,
 without importing them, that every adapter, task module, scheduler, hook, before-hook, route,
 agent tool, exporter, knowledge root, catalog, and config schema module an enabled plugin or
 `plugins.yaml` names is well formed and can be found. Both commands accept `--json`.
@@ -244,6 +246,8 @@ uv run python -m qdash.common.plugins doctor --check-modules
 | `plugin_load_error` | error | A `qdash.plugins` entry point cannot be imported, its factory raises, it is not a `PluginSpec`, or its id differs from the entry point name |
 | `incompatible_plugin` | error | A plugin requires an SDK contract version this QDash cannot honor, or declares a malformed one; the message names both versions, or says the version is malformed without quoting it |
 | `incompatible_manifest` | error | A `BackendManifest` pins an `sdk_api_version` this QDash cannot honor |
+| `default_backend_provider_disabled` | error | The default backend has no enabled provider and no `adapter` in `plugins.yaml`, and a plugin `plugins.yaml` disables would provide it, such as `qubex` for `DEFAULT_BACKEND=qubex` |
+| `task_lender_missing` | error | A backend manifest's `inherits_tasks_from` names a backend that no enabled plugin and no `plugins.yaml` `adapter` provides, such as `qubex_emulator` with the `qubex` plugin disabled |
 | `invalid_backend_name` | error | A `plugins.yaml` backend with an `adapter` is not a lowercase identifier such as `my_backend` |
 | `duplicate_backend`, `duplicate_manifest`, `duplicate_scheduler` | error | Two sources claim one name, or a plugin claims a built-in scheduler |
 | `reserved_plugin_id` | error | A plugin id is reserved for core API routes, such as `agent-tools`; its routes are not mounted |
