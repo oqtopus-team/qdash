@@ -14,14 +14,7 @@ their `ctrl`, `read_out`, `read_in`, and `pump` channels overlap. The scheduler 
 conflict graph into stages (waves): MUXes in one stage share no module, so a stage can mix Box A,
 Box B, and MIXED MUXes. Standalone qubits run last, one at a time.
 
-```mermaid
-flowchart LR
-    targets[Qubit or MUX targets] --> modules[Modules per MUX from wiring]
-    modules --> conflict_graph["Conflict graph: MUXes sharing a module"]
-    conflict_graph --> color[Color each connected component]
-    color --> waves[Balanced stages without shared modules]
-    waves --> order[Execution order]
-```
+<Diagram name="one-qubit-scheduler" caption="How the scheduler turns targets and wiring into an execution order." />
 
 Each connected component is colored on its own: a bipartite component by 2-coloring, any other
 by DSATUR. Color classes then fill the stages, largest class into the stage with the fewest

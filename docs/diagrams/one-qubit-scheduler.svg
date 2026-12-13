@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 268" role="img" aria-label="The 1-qubit scheduler in six steps: take the qubit or MUX targets; find the controller modules of each MUX from its ctrl, read_out, read_in, and pump channels; build a conflict graph that joins MUXes sharing a module; color each connected component, by 2-coloring when bipartite and by DSATUR otherwise; fill balanced stages, largest color class first into the stage with the fewest MUXes; and emit the execution order: no stage holds two MUXes that share a module, and standalone qubits run last, one at a time.">
+  <style>
+    .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
+    .qd-title { fill: var(--vp-c-text-1, #1f2328); font-size: 14px; font-weight: 600; text-anchor: middle; }
+    .qd-sub { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; text-anchor: middle; }
+    .qd-edge { stroke: var(--vp-c-text-2, #59636e); stroke-width: 1.4; fill: none; }
+    .qd-head { fill: var(--vp-c-text-2, #59636e); }
+    .qd-wf { fill: rgba(130, 80, 223, 0.12); stroke: #8250df; stroke-width: 1.5; }
+    .qd-step { fill: rgba(110, 118, 129, 0.08); stroke: var(--vp-c-text-3, #8c959f); stroke-width: 1.5; }
+    .qd-badge { fill: var(--vp-c-bg, #ffffff); stroke: #8250df; stroke-width: 1.5; }
+    .qd-badge-t { fill: var(--qd-c-violet-text, #8250df); font-size: 12px; font-weight: 700; text-anchor: middle; }
+  </style>
+  <defs>
+    <marker id="qd-oqs-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="qd-head"/>
+    </marker>
+  </defs>
+
+  <g class="qd-root">
+    <!-- Row 1 -->
+    <rect x="20" y="20" width="240" height="80" rx="8" class="qd-step"/>
+    <circle cx="40" cy="40" r="11" class="qd-badge"/>
+    <text x="40" y="44" class="qd-badge-t">1</text>
+    <text x="150" y="46" class="qd-title">Targets</text>
+    <text x="150" y="66" class="qd-sub">qubits or MUXes, with MUX</text>
+    <text x="150" y="82" class="qd-sub">membership from the topology</text>
+
+    <rect x="360" y="20" width="240" height="80" rx="8" class="qd-wf"/>
+    <circle cx="380" cy="40" r="11" class="qd-badge"/>
+    <text x="380" y="44" class="qd-badge-t">2</text>
+    <text x="490" y="46" class="qd-title">Modules per MUX</text>
+    <text x="490" y="66" class="qd-sub">from the ctrl, read_out, read_in,</text>
+    <text x="490" y="82" class="qd-sub">and pump channel names</text>
+
+    <rect x="700" y="20" width="240" height="80" rx="8" class="qd-wf"/>
+    <circle cx="720" cy="40" r="11" class="qd-badge"/>
+    <text x="720" y="44" class="qd-badge-t">3</text>
+    <text x="830" y="46" class="qd-title">Conflict graph</text>
+    <text x="830" y="66" class="qd-sub">an edge joins two MUXes</text>
+    <text x="830" y="82" class="qd-sub">that share a module</text>
+
+    <!-- Row 2 -->
+    <rect x="20" y="168" width="240" height="80" rx="8" class="qd-wf"/>
+    <circle cx="40" cy="188" r="11" class="qd-badge"/>
+    <text x="40" y="192" class="qd-badge-t">4</text>
+    <text x="150" y="194" class="qd-title">Color each component</text>
+    <text x="150" y="214" class="qd-sub">bipartite: 2-coloring</text>
+    <text x="150" y="230" class="qd-sub">otherwise: DSATUR</text>
+
+    <rect x="360" y="168" width="240" height="80" rx="8" class="qd-wf"/>
+    <circle cx="380" cy="188" r="11" class="qd-badge"/>
+    <text x="380" y="192" class="qd-badge-t">5</text>
+    <text x="490" y="194" class="qd-title">Balanced stages</text>
+    <text x="490" y="214" class="qd-sub">largest class into the stage</text>
+    <text x="490" y="230" class="qd-sub">with the fewest MUXes</text>
+
+    <rect x="700" y="168" width="240" height="80" rx="8" class="qd-step"/>
+    <circle cx="720" cy="188" r="11" class="qd-badge"/>
+    <text x="720" y="192" class="qd-badge-t">6</text>
+    <text x="830" y="194" class="qd-title">Execution order</text>
+    <text x="830" y="214" class="qd-sub">no shared modules within a stage;</text>
+    <text x="830" y="230" class="qd-sub">standalone qubits run last</text>
+
+    <!-- Edges -->
+    <line x1="260" y1="60" x2="358" y2="60" class="qd-edge" marker-end="url(#qd-oqs-arrow)"/>
+    <line x1="600" y1="60" x2="698" y2="60" class="qd-edge" marker-end="url(#qd-oqs-arrow)"/>
+    <path d="M820,100 V134 H140 V166" class="qd-edge" marker-end="url(#qd-oqs-arrow)"/>
+    <line x1="260" y1="208" x2="358" y2="208" class="qd-edge" marker-end="url(#qd-oqs-arrow)"/>
+    <line x1="600" y1="208" x2="698" y2="208" class="qd-edge" marker-end="url(#qd-oqs-arrow)"/>
+  </g>
+</svg>

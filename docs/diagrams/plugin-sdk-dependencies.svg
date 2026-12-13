@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 324" role="img" aria-label="Dependencies point at the SDK. QDash core (API, workflow, repositories), the official plugins such as qdash-qubex and qdash-slack, and external plugins from a lab's own package all depend on qdash-plugin-sdk (qdash.plugin_sdk), which depends only on Pydantic and typing-extensions. Core never imports a plugin.">
+  <style>
+    .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
+    .qd-title { fill: var(--vp-c-text-1, #1f2328); font-size: 14px; font-weight: 600; text-anchor: middle; }
+    .qd-sub { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; text-anchor: middle; }
+    .qd-label { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; }
+    .qd-api { fill: rgba(219, 109, 40, 0.12); stroke: #db6d28; stroke-width: 1.5; }
+    .qd-plugin { fill: rgba(191, 135, 0, 0.14); stroke: #bf8700; stroke-width: 1.5; }
+    .qd-plugin-own { fill: none; stroke: #bf8700; stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .qd-sdk { fill: var(--vp-c-brand-soft, rgba(31, 31, 221, 0.14)); stroke: var(--vp-c-brand-1, #1f1fdd); stroke-width: 2; }
+    .qd-sdk-title { fill: var(--vp-c-brand-1, #1f1fdd); font-size: 15px; font-weight: 700; text-anchor: middle; }
+    .qd-dep { stroke: var(--vp-c-brand-1, #1f1fdd); stroke-width: 1.6; fill: none; }
+    .qd-dep-head { fill: var(--vp-c-brand-1, #1f1fdd); }
+    .qd-dep-label { fill: var(--vp-c-brand-1, #1f1fdd); font-size: 11.5px; font-weight: 600; }
+    .qd-reject { stroke: #e5484d; stroke-width: 1.4; fill: none; stroke-dasharray: 4 3; }
+    .qd-reject-head { fill: #e5484d; }
+    .qd-reject-text { fill: var(--qd-c-danger-text, #c62a2f); font-size: 11.5px; font-weight: 600; }
+  </style>
+  <defs>
+    <marker id="qd-sdkdep-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="qd-dep-head"/>
+    </marker>
+    <marker id="qd-sdkdep-reject" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="qd-reject-head"/>
+    </marker>
+  </defs>
+
+  <g class="qd-root">
+    <rect x="20" y="20" width="260" height="64" rx="8" class="qd-api"/>
+    <text x="150" y="47" class="qd-title">QDash core</text>
+    <text x="150" y="67" class="qd-sub">API · workflow · repositories</text>
+
+    <rect x="20" y="130" width="260" height="64" rx="8" class="qd-plugin"/>
+    <text x="150" y="157" class="qd-title">Official plugins</text>
+    <text x="150" y="177" class="qd-sub">qdash-qubex · qdash-slack · …</text>
+
+    <rect x="20" y="240" width="260" height="64" rx="8" class="qd-plugin-own"/>
+    <text x="150" y="267" class="qd-title">External plugins</text>
+    <text x="150" y="287" class="qd-sub">a lab's own package</text>
+
+    <rect x="580" y="112" width="280" height="100" rx="10" class="qd-sdk"/>
+    <text x="720" y="142" class="qd-sdk-title">qdash-plugin-sdk</text>
+    <text x="720" y="162" class="qd-sub">qdash.plugin_sdk</text>
+    <text x="720" y="184" class="qd-sub">runtime dependencies: Pydantic</text>
+    <text x="720" y="200" class="qd-sub">and typing-extensions only</text>
+
+    <path d="M280,52 C430,52 450,140 578,146" class="qd-dep" marker-end="url(#qd-sdkdep-arrow)"/>
+    <line x1="280" y1="162" x2="578" y2="162" class="qd-dep" marker-end="url(#qd-sdkdep-arrow)"/>
+    <path d="M280,272 C430,272 450,184 578,178" class="qd-dep" marker-end="url(#qd-sdkdep-arrow)"/>
+    <text x="429" y="154" class="qd-dep-label" text-anchor="middle">depends on</text>
+
+    <line x1="80" y1="84" x2="80" y2="128" class="qd-reject" marker-end="url(#qd-sdkdep-reject)"/>
+    <text x="92" y="105" class="qd-reject-text">✕ core never imports</text>
+    <text x="92" y="120" class="qd-reject-text">a plugin</text>
+  </g>
+</svg>

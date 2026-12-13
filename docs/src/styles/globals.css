@@ -797,8 +797,10 @@ body:not(:has([data-mobile-sidebar])) [data-menu-btn] {
 
 /* The SVGs in docs/diagrams/ were drawn against VitePress theme variables.
  * Map those names to Nimbus tokens so the diagrams follow light and dark mode
- * without editing every file. */
-.qd-diagram {
+ * without editing every file. The lightbox dialog sits outside the figure, so it
+ * maps the same names. */
+.qd-diagram,
+.qd-diagram-dialog {
 	--vp-c-bg: var(--nb-background);
 	--vp-c-bg-soft: var(--nb-muted);
 	--vp-c-text-1: var(--nb-foreground);
@@ -808,19 +810,99 @@ body:not(:has([data-mobile-sidebar])) [data-menu-btn] {
 	--vp-c-brand-1: #1f1fdd;
 	--vp-c-brand-soft: rgba(31, 31, 221, 0.14);
 	--vp-font-family-base: var(--nb-font-sans);
+	/* Small colored labels; each value keeps at least 4.5:1 contrast on its theme. */
+	--qd-c-danger-text: #c62a2f;
+	--qd-c-violet-text: #8250df;
+}
 
+[data-mode="dark"] :is(.qd-diagram, .qd-diagram-dialog) {
+	--vp-c-brand-1: #8080f8;
+	--vp-c-brand-soft: rgba(85, 85, 240, 0.16);
+	--qd-c-danger-text: #ff8182;
+	--qd-c-violet-text: #b392f0;
+}
+
+.qd-diagram {
+	max-width: 100%;
 	margin: 1.5rem 0;
 }
 
-[data-mode="dark"] .qd-diagram {
-	--vp-c-brand-1: #8080f8;
-	--vp-c-brand-soft: rgba(85, 85, 240, 0.16);
+.qd-diagram-frame {
+	position: relative;
+	border: 1px solid transparent;
+	border-radius: var(--nb-radius);
+	transition: border-color 0.15s ease;
 }
 
-.qd-diagram svg {
+.qd-diagram-frame:hover {
+	border-color: var(--nb-border);
+}
+
+.qd-diagram-scroll {
+	cursor: zoom-in;
+	border-radius: var(--nb-radius);
+}
+
+.qd-diagram-scroll > svg {
 	display: block;
 	width: 100%;
 	height: auto;
+}
+
+/* Narrow screens: Diagram.astro sets --qd-diagram-min-width from the SVG's
+   viewBox, so the diagram scrolls sideways instead of shrinking its labels. */
+@media (max-width: 47.99rem) {
+	.qd-diagram-scroll {
+		overflow-x: auto;
+		overscroll-behavior-x: contain;
+	}
+
+	.qd-diagram-scroll > svg {
+		min-width: var(--qd-diagram-min-width, 0);
+	}
+}
+
+.qd-diagram-expand {
+	position: absolute;
+	top: 0.5rem;
+	right: 0.5rem;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 1px solid var(--nb-border);
+	border-radius: 6px;
+	background: var(--nb-card);
+	color: var(--nb-muted-foreground);
+	cursor: zoom-in;
+	opacity: 0;
+	transition:
+		opacity 0.15s ease,
+		background 0.15s ease,
+		color 0.15s ease;
+}
+
+.qd-diagram-frame:hover .qd-diagram-expand,
+.qd-diagram-expand:focus-visible {
+	opacity: 1;
+}
+
+.qd-diagram-expand:hover {
+	background: var(--nb-accent);
+	color: var(--nb-foreground);
+}
+
+.qd-diagram-expand:focus-visible {
+	outline: 2px solid var(--nb-foreground);
+	outline-offset: 2px;
+}
+
+@media (hover: none) {
+	.qd-diagram-expand {
+		opacity: 1;
+	}
 }
 
 .qd-diagram figcaption {
@@ -828,6 +910,135 @@ body:not(:has([data-mobile-sidebar])) [data-menu-btn] {
 	font-size: 0.875rem;
 	color: var(--nb-muted-foreground);
 	text-align: center;
+}
+
+/* Lightbox (src/scripts/diagram-lightbox.ts), styled after the Mermaid dialog. */
+.qd-diagram-dialog {
+	max-width: none;
+	max-height: none;
+	margin: auto;
+	padding: 0;
+	color: var(--nb-foreground);
+	border: none;
+	background: transparent;
+	overflow: visible;
+}
+
+.qd-diagram-dialog::backdrop {
+	background: rgba(0, 0, 0, 0.8);
+	backdrop-filter: blur(4px);
+}
+
+.qd-diagram-dialog-panel {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	width: min(92vw, 1280px);
+	max-height: 85vh;
+	padding: 3rem 1.5rem 1rem;
+	border: 1px solid var(--nb-border);
+	border-radius: 10px;
+	background: var(--nb-card);
+	box-shadow: 0 24px 80px rgba(0, 0, 0, 0.4);
+}
+
+.qd-diagram-dialog-body {
+	min-height: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+
+/* The whole diagram fits the viewport; only a narrow screen scrolls it. */
+.qd-diagram-dialog-body > svg {
+	display: block;
+	width: 100%;
+	height: auto;
+	max-height: calc(85vh - 7rem);
+	margin: 0 auto;
+}
+
+@media (max-width: 47.99rem) {
+	.qd-diagram-dialog-panel {
+		width: 96vw;
+		max-height: 90vh;
+		padding-inline: 0.75rem;
+	}
+
+	.qd-diagram-dialog-body > svg {
+		min-width: var(--qd-diagram-min-width, 0);
+		max-height: none;
+	}
+}
+
+.qd-diagram-dialog-caption {
+	margin: 0.75rem 0 0;
+	font-size: 0.875rem;
+	color: var(--nb-muted-foreground);
+	text-align: center;
+}
+
+.qd-diagram-dialog-close {
+	position: absolute;
+	top: 0.625rem;
+	right: 0.625rem;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 1px solid var(--nb-border);
+	border-radius: 6px;
+	background: var(--nb-card);
+	color: var(--nb-muted-foreground);
+	cursor: pointer;
+}
+
+.qd-diagram-dialog-close:hover {
+	background: var(--nb-accent);
+	color: var(--nb-foreground);
+}
+
+.qd-diagram-dialog-close:focus-visible {
+	outline: 2px solid var(--nb-foreground);
+	outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.qd-diagram-dialog[open] .qd-diagram-dialog-panel {
+		animation: qd-diagram-dialog-in 150ms ease-out;
+	}
+
+	.qd-diagram-dialog[open]::backdrop {
+		animation: qd-diagram-backdrop-in 150ms ease-out;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.qd-diagram-frame,
+	.qd-diagram-expand {
+		transition: none;
+	}
+}
+
+@keyframes qd-diagram-dialog-in {
+	from {
+		opacity: 0;
+		transform: scale(0.96);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+@keyframes qd-diagram-backdrop-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
 }
 
 /* Home page hero: the OQTOPUS mark beside the name and the guides. The latest
@@ -927,6 +1138,30 @@ body:not(:has([data-mobile-sidebar])) [data-menu-btn] {
 	color: var(--nb-muted-foreground);
 }
 
+.qd-landing-lead {
+	max-width: 48rem;
+	margin: 0.5rem 0 0;
+	line-height: 1.7;
+	color: var(--nb-muted-foreground);
+	text-wrap: pretty;
+}
+
+.qd-landing-lead code {
+	white-space: nowrap;
+}
+
+.qd-landing-diagram {
+	margin-top: 1rem;
+	padding: 1.5rem;
+	border: 1px solid var(--nb-border);
+	border-radius: 1rem;
+	background: var(--nb-card);
+}
+
+.qd-landing-diagram .qd-diagram {
+	margin: 0;
+}
+
 .qd-landing-video {
 	margin-top: 1rem;
 	overflow: hidden;
@@ -958,6 +1193,9 @@ body:not(:has([data-mobile-sidebar])) [data-menu-btn] {
 	}
 	.qd-hero--landing {
 		padding: 1.5rem;
+	}
+	.qd-landing-diagram {
+		padding: 0.75rem;
 	}
 	.qd-landing {
 		padding-top: 2rem;

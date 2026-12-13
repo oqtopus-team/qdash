@@ -42,12 +42,7 @@ The same principles appear in other extensible systems:
 
 Every package depends on the SDK; nothing depends on a plugin.
 
-```mermaid
-flowchart LR
-    Core["QDash Core<br/>(API, workflow, repositories)"] --> SDK["qdash-plugin-sdk<br/>(qdash.plugin_sdk)"]
-    Official["Official plugins<br/>(qdash-qubex, qdash-slack, ...)"] --> SDK
-    External["External plugins<br/>(a lab's own package)"] --> SDK
-```
+<Diagram name="plugin-sdk-dependencies" caption="Dependency direction between QDash core, plugins, and the plugin SDK." />
 
 | Owner | Responsibility |
 | --- | --- |

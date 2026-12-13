@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 290" role="img" aria-label="Unit conversion at each boundary. Task and adapter code convert between a backend's native units, such as Qubex GHz and ns, and the stored value, error, and unit. The API converts stored values to each metric's unit for metric and chip aggregation, and the UI metric views show values in the metric's display unit, applying its scale only when the stored unit differs. The UI raw task tables show values as recorded.">
+  <style>
+    .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
+    .qd-title { fill: var(--vp-c-text-1, #1f2328); font-size: 14px; font-weight: 600; text-anchor: middle; }
+    .qd-sub { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; text-anchor: middle; }
+    .qd-label { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; }
+    .qd-edge { stroke: var(--vp-c-text-2, #59636e); stroke-width: 1.4; fill: none; }
+    .qd-head { fill: var(--vp-c-text-2, #59636e); }
+    .qd-plugin { fill: rgba(191, 135, 0, 0.14); stroke: #bf8700; stroke-width: 1.5; }
+    .qd-data { fill: rgba(9, 105, 218, 0.10); stroke: #0969da; stroke-width: 1.5; }
+    .qd-api { fill: rgba(219, 109, 40, 0.12); stroke: #db6d28; stroke-width: 1.5; }
+    .qd-ui { fill: rgba(46, 160, 67, 0.12); stroke: #2ea043; stroke-width: 1.5; }
+  </style>
+  <defs>
+    <marker id="qd-units-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="qd-head"/>
+    </marker>
+  </defs>
+
+  <g class="qd-root">
+    <!-- Row 1 -->
+    <rect x="20" y="30" width="200" height="66" rx="8" class="qd-plugin"/>
+    <text x="120" y="57" class="qd-title">Backend native units</text>
+    <text x="120" y="77" class="qd-sub">Qubex: GHz, ns</text>
+
+    <path d="M340,36 v56 a100,8 0 0,0 200,0 v-56" class="qd-data"/>
+    <ellipse cx="440" cy="36" rx="100" ry="8" class="qd-data"/>
+    <text x="440" y="66" class="qd-title">Stored record</text>
+    <text x="440" y="84" class="qd-sub">value · error · unit</text>
+
+    <rect x="660" y="30" width="200" height="66" rx="8" class="qd-api"/>
+    <text x="760" y="57" class="qd-title">Metric aggregation</text>
+    <text x="760" y="77" class="qd-sub">per metric and per chip</text>
+
+    <!-- Row 2 -->
+    <rect x="340" y="176" width="200" height="56" rx="8" class="qd-ui"/>
+    <text x="440" y="200" class="qd-title">UI raw task tables</text>
+    <text x="440" y="218" class="qd-sub">values as recorded</text>
+
+    <rect x="660" y="176" width="200" height="56" rx="8" class="qd-ui"/>
+    <text x="760" y="200" class="qd-title">UI metric views</text>
+    <text x="760" y="218" class="qd-sub">in the metric's display unit</text>
+
+    <!-- Edges -->
+    <line x1="222" y1="66" x2="338" y2="66" class="qd-edge" marker-start="url(#qd-units-arrow)" marker-end="url(#qd-units-arrow)"/>
+    <text x="280" y="38" class="qd-label" text-anchor="middle">task and adapter</text>
+    <text x="280" y="52" class="qd-label" text-anchor="middle">conversion</text>
+
+    <line x1="540" y1="66" x2="658" y2="66" class="qd-edge" marker-end="url(#qd-units-arrow)"/>
+    <text x="600" y="38" class="qd-label" text-anchor="middle">convert to</text>
+    <text x="600" y="52" class="qd-label" text-anchor="middle">metric unit</text>
+
+    <line x1="440" y1="102" x2="440" y2="174" class="qd-edge" marker-end="url(#qd-units-arrow)"/>
+    <text x="450" y="142" class="qd-label">as recorded</text>
+
+    <line x1="760" y1="96" x2="760" y2="174" class="qd-edge" marker-end="url(#qd-units-arrow)"/>
+    <text x="750" y="142" class="qd-label" text-anchor="end">apply scale if needed</text>
+
+    <!-- Legend -->
+    <g transform="translate(20,262)">
+      <rect x="0" y="0" width="22" height="14" rx="3" class="qd-plugin"/>
+      <text x="30" y="11" class="qd-label">Backend plugin</text>
+      <rect x="135" y="0" width="22" height="14" rx="3" class="qd-data"/>
+      <text x="165" y="11" class="qd-label">MongoDB</text>
+      <rect x="240" y="0" width="22" height="14" rx="3" class="qd-api"/>
+      <text x="270" y="11" class="qd-label">API</text>
+      <rect x="315" y="0" width="22" height="14" rx="3" class="qd-ui"/>
+      <text x="345" y="11" class="qd-label">UI</text>
+    </g>
+  </g>
+</svg>
