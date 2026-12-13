@@ -43,6 +43,7 @@
     "typescript": "^5.9.3"
   },
   "overrides": {
+    "@astrojs/astro2tsx": "0.1.5",
     "cross-spawn": "^7.1.1",
     "fflate": "^0.8.3",
     "katex": "^0.18.2"
