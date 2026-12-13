@@ -18,6 +18,7 @@ from qdash.api.services.execution_reconciliation import (
     PREFECT_TERMINAL_STATES,
     ReconcileOutcome,
     close_reconciled_docs,
+    extract_error_summary,
     is_uuid,
     older_than,
     reconcile_outcome,
@@ -44,6 +45,8 @@ RECONCILE_TIMEOUT_SECONDS = 5.0
 # every poll, and conflicts and the lifecycle sweep reconcile everything unthrottled.
 RUNNING_LOCK_RECONCILE_INTERVAL_SECONDS = 30.0
 _RECONCILED_ON_EVERY_POLL = (ExecutionStatusModel.SCHEDULED, ExecutionStatusModel.CANCELLING)
+# Flow run states whose Prefect error logs explain why the execution is being failed.
+_STATES_WITH_ERROR_LOGS = frozenset({"CRASHED", "FAILED"})
 
 
 def read_flow_run_states(
@@ -89,7 +92,8 @@ def reconcile_with_prefect(
         if not targets:
             return
 
-        run_states = read_flow_run_states(list(targets), flow_runs)
+        controller = flow_runs or default_flow_run_controller()
+        run_states = read_flow_run_states(list(targets), controller)
         current = now()
 
         for flow_run_id, docs in targets.items():
@@ -111,6 +115,14 @@ def reconcile_with_prefect(
                 if outcome is not None:
                     by_outcome.setdefault(outcome, []).append(doc)
 
+            if by_outcome and state in _STATES_WITH_ERROR_LOGS:
+                summary = _read_error_summary(controller, flow_run_id)
+                if summary is not None:
+                    by_outcome = {
+                        outcome._replace(message=f"{outcome.message}: {summary}"): outcome_docs
+                        for outcome, outcome_docs in by_outcome.items()
+                    }
+
             for outcome, outcome_docs in by_outcome.items():
                 close_reconciled_docs(
                     project_id=project_id,
@@ -120,6 +132,24 @@ def reconcile_with_prefect(
                 )
     except Exception:
         logger.warning("Prefect reconciliation failed", exc_info=True)
+
+
+def _read_error_summary(controller: FlowRunController, flow_run_id: str) -> str | None:
+    """A summary of a flow run's Prefect error logs, or None when none can be read.
+
+    A crash before the flow body runs (an import error, for example) leaves its cause only in
+    Prefect's logs. Reading them is best effort: a failure never keeps the execution open.
+    """
+    try:
+        messages = controller.read_flow_run_error_logs(
+            flow_run_id, timeout=RECONCILE_TIMEOUT_SECONDS
+        )
+    except Exception:
+        logger.warning(
+            "Could not read the Prefect error logs of flow run %s", flow_run_id, exc_info=True
+        )
+        return None
+    return extract_error_summary(messages)
 
 
 class LockReconciler:

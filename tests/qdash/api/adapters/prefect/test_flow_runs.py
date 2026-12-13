@@ -137,3 +137,37 @@ def test_request_cancellation_blocking_uses_the_sync_client(
     kwargs = client.set_flow_run_state.call_args.kwargs
     assert (kwargs["flow_run_id"], kwargs["force"]) == (run_id, True)
     assert kwargs["state"] is _CANCELLING
+
+
+def test_read_flow_run_error_logs_reads_error_logs_newest_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run_id = uuid.uuid4()
+    client = MagicMock()
+    client.read_logs.return_value = [
+        SimpleNamespace(message="Process exited with status code 1"),
+        SimpleNamespace(message=""),
+        SimpleNamespace(message="ImportError: boom"),
+    ]
+    opened: list[dict[str, Any]] = []
+
+    def get_client(**kwargs: Any) -> _SyncClientContext:
+        opened.append(kwargs)
+        return _SyncClientContext(client)
+
+    # Prefect is stubbed in tests, so the filter models just record their arguments.
+    monkeypatch.setattr(flow_runs, "get_client", get_client)
+    monkeypatch.setattr(flow_runs, "LogFilter", lambda **kwargs: kwargs)
+    monkeypatch.setattr(flow_runs, "LogFilterFlowRunId", lambda **kwargs: kwargs)
+    monkeypatch.setattr(flow_runs, "LogFilterLevel", lambda **kwargs: kwargs)
+    monkeypatch.setattr(flow_runs, "LogSort", SimpleNamespace(TIMESTAMP_DESC="timestamp-desc"))
+
+    messages = PrefectFlowRunClient().read_flow_run_error_logs(str(run_id), timeout=3.0, limit=5)
+
+    assert messages == ["Process exited with status code 1", "ImportError: boom"]
+    assert opened == [{"sync_client": True, "httpx_settings": {"timeout": 3.0}}]
+    client.read_logs.assert_called_once_with(
+        log_filter={"flow_run_id": {"any_": [run_id]}, "level": {"ge_": 40}},
+        limit=5,
+        sort="timestamp-desc",
+    )
