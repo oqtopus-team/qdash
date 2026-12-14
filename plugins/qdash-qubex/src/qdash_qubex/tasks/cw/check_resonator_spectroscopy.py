@@ -45,7 +45,13 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_RESONATOR_SPECTROSCOPY_INTERVAL = 0.0
+# Temporary workaround: with shot_interval <= 0, qubex's Quel1BackendAdapter adds only a
+# fixed 1-wave-block guard (64 samples / 128 ns). When a readout port's skew.yaml leading
+# padding (wait + port_wait) exceeds 64 samples, qxdriver_quel1 rejects the sequence with
+# "interval_words must be greater than or equal to waveform duration". 256 ns (2 blocks /
+# 128 samples) covers wait + port_wait <= 128 samples at negligible cost (~1 s per MUX).
+# Revert to 0.0 once qubex derives the zero-interval margin from the actual skew padding.
+DEFAULT_RESONATOR_SPECTROSCOPY_INTERVAL = 256.0
 
 _guess_sorted_slots_for_partial_mux = guess_sorted_slots_for_partial_mux
 
@@ -121,7 +127,10 @@ class CheckResonatorSpectroscopy(QubexTask):
             unit=Unit.ns,
             value_type="float",
             default=DEFAULT_RESONATOR_SPECTROSCOPY_INTERVAL,
-            description="Time interval between shots",
+            description=(
+                "Time interval between shots. The 256 ns default leaves room for readout "
+                "skew padding on QuEL-1; 0 can fail when that padding exceeds 64 samples."
+            ),
         ),
         "resonator_assignment_order": RunParameterSpec(
             unit=Unit.none,
