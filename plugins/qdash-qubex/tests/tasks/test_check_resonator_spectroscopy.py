@@ -513,14 +513,18 @@ def test_default_interval_leaves_headroom_for_quel1_skew_padding() -> None:
     assert CheckResonatorSpectroscopy().run_parameters["interval"].get_value() == 256.0
 
 
-def test_default_interval_is_forwarded_to_qubex(monkeypatch) -> None:
+@pytest.mark.parametrize("batch", [False, True])
+def test_default_interval_is_forwarded_to_qubex(monkeypatch, batch: bool) -> None:
     task = CheckResonatorSpectroscopy()
     exp = MagicMock()
     monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
-    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
+    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, qid: f"Q{int(qid):02d}")
     monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
 
-    task.run(MagicMock(), "0")
+    if batch:
+        task.batch_run(MagicMock(), ["0", "1"])
+    else:
+        task.run(MagicMock(), "0")
 
     assert exp.resonator_spectroscopy.call_args.kwargs["shot_interval"] == 256.0
 

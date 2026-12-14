@@ -77,7 +77,7 @@ def test_bringup_template_preserves_task_specific_acquisition_settings(monkeypat
     }
     # Call settings take precedence over the shared interval default.
     assert effective_settings(result["steps"][1].tasks) == [
-        ("CheckResonatorSpectroscopy", settings(run={"shots": 1024, "interval": 0})),
+        ("CheckResonatorSpectroscopy", settings(run={"shots": 1024, "interval": 256})),
         ("CheckQubitSpectroscopy", settings(run={"shots": 1024, "interval": 1024})),
         ("CheckControlAmplitude", settings(run={"shots": 8192})),
         ("CheckAdaptiveChevron", settings(run={"shots": 256})),
