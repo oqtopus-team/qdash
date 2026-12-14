@@ -613,7 +613,16 @@ def test_crosstalk_ambiguity_retries_at_lower_power_until_resolved(monkeypatch) 
     run_result = task.run(backend, "0")
 
     assert _measured_powers(exp) == [[-15.0, 0.0], [-25.0]]  # stops before -35 dB
-    assert len(exp.calls) == 32
+    # The ambiguous C0 and C2 columns are first retried at a lower readout power, at the
+    # initial drive powers only; crosstalk does not depend on it, so the retry is discarded
+    # and the lower drive power reads out with the stored amplitudes.
+    readout_retry = exp.calls[16:24]
+    assert {kwargs["readout_frequency"] for _target, kwargs in readout_retry} == {10.10, 10.30}
+    assert all(kwargs["readout_amplitude"] < 0.10 for _target, kwargs in readout_retry)
+    stored = {values[0]: values[1] for values in STORED.values()}
+    for _target, kwargs in exp.calls[24:]:
+        assert kwargs["readout_amplitude"] == stored[kwargs["readout_frequency"]]
+    assert len(exp.calls) == 40
     raw = run_result.raw_result
     assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
     np.testing.assert_array_equal(raw["power_range"], [-25.0, -15.0, 0.0])
@@ -1153,7 +1162,9 @@ def test_multiplex_readout_retries_lower_power_like_pairs(monkeypatch) -> None:
     raw = task.run(backend, "0").raw_result
 
     powers = [np.asarray(call["power_range"]).tolist() for call in calls]
-    assert powers == [[-15.0, 0.0]] * 4 + [[-25.0]] * 4
+    # Initial sweep, the discarded readout-power retry of C0 and C2, then -25 dB.
+    assert powers == [[-15.0, 0.0]] * 8 + [[-25.0]] * 4
+    assert [len(call["readouts"]) for call in calls] == [4] * 4 + [2] * 4 + [4] * 4
     assert raw["mapping"].mapped_qids == legacy["mapping"].mapped_qids == ("0", "1", "2", "3")
     np.testing.assert_array_equal(raw["power_range"], [-25.0, -15.0, 0.0])
     assert set(raw["spectroscopy"]) == set(legacy["spectroscopy"])
@@ -1226,11 +1237,12 @@ def test_persistent_multiplexed_crosstalk_falls_back_to_single_pairs(monkeypatch
     with caplog.at_level("INFO", logger=mapping_measurement.logger.name):
         run_result = task.run(backend, "0")
 
-    # Initial powers and both retries stay ambiguous when multiplexed.
+    # Initial powers, the discarded readout-power retry of the two ambiguous columns, and
+    # both drive-power retries stay ambiguous when multiplexed.
     assert [np.asarray(call["power_range"]).tolist() for call in calls] == (
-        [[-15.0, 0.0]] * 4 + [[-25.0]] * 4 + [[-35.0]] * 4
+        [[-15.0, 0.0]] * 8 + [[-25.0]] * 4 + [[-35.0]] * 4
     )
-    assert exp.modes == ["multiplexed"] * 48 + ["pair"] * 16  # 4 readouts per multiplexed call
+    assert exp.modes == ["multiplexed"] * 56 + ["pair"] * 16
     assert "falling back to single-pair readout" in caplog.text
     raw = run_result.raw_result
     assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
@@ -1288,3 +1300,58 @@ def test_single_resonator_readout_groups_do_not_fall_back(monkeypatch) -> None:
     assert all(len(call["readouts"]) == 1 for call in calls)
     assert set(exp.modes) == {"multiplexed"}
     assert has_crosstalk_ambiguity(raw["mapping"])
+
+
+def test_pair_fallback_reuses_columns_already_read_out_alone(monkeypatch) -> None:
+    exp = MultiplexOnlyCrosstalkExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["multiplex_readout"].value = True
+    task.run_parameters["max_readout_span_ghz"].value = 0.25  # C0-C2 together, C3 alone
+    calls = _install_flagged_multiplexing(monkeypatch, task, allow_pairs=True)
+
+    run_result = task.run(backend, "0")
+
+    assert _group_layout(calls, "Q00")[0] == [("RQ00", 10.10), ("RQ01", 10.20), ("RQ02", 10.30)]
+    pairs = [
+        kwargs
+        for (_target, kwargs), mode in zip(exp.calls, exp.modes, strict=True)
+        if mode == "pair"
+    ]
+    # Only the three multiplexed columns are remeasured, and only at the initial powers.
+    assert len(pairs) == 12
+    assert {kwargs["readout_frequency"] for kwargs in pairs} == {10.10, 10.20, 10.30}
+    for kwargs in pairs:
+        np.testing.assert_array_equal(kwargs["power_range"], [-15.0, 0.0])
+    raw = run_result.raw_result
+    assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
+    np.testing.assert_array_equal(raw["power_range"], [-15.0, 0.0])
+    assert set(raw["spectroscopy"]) == {
+        f"{label}@C{index}" for label in TRUE_RESONATOR for index in range(4)
+    }
+    for row, label in enumerate(TRUE_RESONATOR):
+        _frequencies, reused = extract_phase_traces(raw["spectroscopy"][f"{label}@C3"], 2)
+        for power_index, grid in enumerate(raw["traces_by_power"]):
+            np.testing.assert_array_equal(grid[row][3], reused[power_index])
+
+
+class ShiftedPairGridExperiment(MultiplexOnlyCrosstalkExperiment):
+    """Single-pair readout reports a drive grid shifted from the multiplexed one."""
+
+    @override
+    def qubit_spectroscopy(self, target: str, **kwargs: Any) -> dict[str, Any]:
+        result = super().qubit_spectroscopy(target, **kwargs)
+        if self.multiplexed:
+            return result
+        return {**result, "frequency_range": result["frequency_range"] + 0.001}
+
+
+def test_pair_fallback_rejects_a_grid_that_differs_from_reused_columns(monkeypatch) -> None:
+    exp = ShiftedPairGridExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["multiplex_readout"].value = True
+    task.run_parameters["max_readout_span_ghz"].value = 0.25  # C3 alone is reused
+    _install_flagged_multiplexing(monkeypatch, task, allow_pairs=True)
+
+    with pytest.raises(ValueError, match="swept different frequencies"):
+        task.run(backend, "0")
+    assert "pair" in exp.modes
