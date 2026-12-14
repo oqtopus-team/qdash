@@ -201,6 +201,7 @@ function dayFormatter(timezone: string): Intl.DateTimeFormat | null {
   }
 }
 
+/** The request filters and limits of valid `summarize` options, or `QDashValidationError` listing every problem. */
 function checkOptions(options: TaskResultSummaryOptions): {
   filters: TaskResultSummaryFilters;
   /** Epoch milliseconds of the start-time bounds sent. */
@@ -209,7 +210,7 @@ function checkOptions(options: TaskResultSummaryOptions): {
   pageSize: number;
   timezone: string;
 } {
-  const raw = (options ?? {}) as unknown as Record<string, unknown>;
+  const raw: TaskResultSummaryOptions = options ?? {};
   const problems: string[] = [];
   if (!isRecord(options)) problems.push("options must be an object");
   for (const field of FILTERS) {
@@ -270,8 +271,9 @@ function checkOptions(options: TaskResultSummaryOptions): {
       `timezone must be an IANA time zone such as "UTC" or "Asia/Tokyo" (got ${JSON.stringify(raw.timezone)})`,
     );
   }
-  const unknown = Object.keys(raw).filter(
-    (key) => raw[key] !== undefined && !SUMMARIZE_OPTIONS.has(key),
+  const given: Record<string, unknown> = { ...raw };
+  const unknown = Object.keys(given).filter(
+    (key) => given[key] !== undefined && !SUMMARIZE_OPTIONS.has(key),
   );
   if (unknown.length > 0) {
     problems.push(
@@ -310,6 +312,12 @@ function checkOptions(options: TaskResultSummaryOptions): {
 
 /** The page, or `QDashApiError` naming what is wrong with it; never an empty page in place of a malformed one. */
 function checkPage(payload: unknown, skip: number, limit: number): Page {
+  assertPage(payload, skip, limit);
+  return payload;
+}
+
+/** Throws `QDashApiError` naming what is wrong with the page. */
+function assertPage(payload: unknown, skip: number, limit: number): asserts payload is Page {
   const problems: string[] = [];
   if (!isRecord(payload)) problems.push("the body is not an object");
   else {
@@ -349,7 +357,6 @@ function checkPage(payload: unknown, skip: number, limit: number): Page {
       body: payload,
     });
   }
-  return payload as unknown as Page;
 }
 
 function sameCounts(a: Record<string, number>, b: Record<string, number>): boolean {

@@ -318,9 +318,16 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     update_calibration_parameters: { check: boolean, nullable: true },
     on_failure: { check: oneOf(ON_FAILURE), nullable: true },
   };
-  const readTaskCall = (owner: string, value: unknown): Fields =>
-    readFields(owner, value, TASK_CALL_RULES);
+  /** True for fields `TASK_CALL_RULES` passed, which need a string name. */
+  const isTaskCall = (fields: Fields): fields is Fields & TaskCall =>
+    typeof fields.name === "string";
+  /** One task call's fields, checked against `TASK_CALL_RULES`. */
+  const readTaskCall = (owner: string, value: unknown): TaskCall => {
+    const fields = readFields(owner, value, TASK_CALL_RULES);
+    return isTaskCall(fields) ? fields : fail(owner, "needs name", "type");
+  };
 
+  /** One task call from a name and fields, or from one object of fields. */
   function taskCall(nameOrFields: unknown, more?: unknown): TaskCall {
     if (typeof nameOrFields === "string") {
       if (more !== undefined && !isRecord(more))
@@ -330,11 +337,11 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
       return readTaskCall("taskCall", {
         name: nameOrFields,
         ...(more ?? {}),
-      }) as unknown as TaskCall;
+      });
     }
     if (more !== undefined)
       fail("taskCall", "takes either a task name and fields or one object of fields", "type");
-    return readTaskCall("taskCall", nameOrFields) as unknown as TaskCall;
+    return readTaskCall("taskCall", nameOrFields);
   }
 
   const calls =
@@ -513,11 +520,18 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
       ? "generateCRSchedule"
       : type.charAt(0).toLowerCase() + type.slice(1);
 
-  function buildStep(
+  /** True for a step whose `type` is the given one; the step's fields were checked against its rules. */
+  const isStep = <T extends string>(
+    step: Fields,
+    type: T,
+  ): step is Fields & Extract<CalibrationPipelineSpecStepsItem, { type: T }> => step.type === type;
+
+  /** A step of `type` with its fields checked against the step's rules. */
+  function buildStep<T extends string>(
     owner: string,
-    type: string,
+    type: T,
     fields: unknown,
-  ): CalibrationPipelineSpecStepsItem {
+  ): Extract<CalibrationPipelineSpecStepsItem, { type: T }> {
     const step = STEPS[type];
     if (step === undefined) {
       return fail(
@@ -530,12 +544,22 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     }
     const out = readFields(owner, fields, step.rules);
     step.check?.(owner, out);
-    return { type, ...out } as unknown as CalibrationPipelineSpecStepsItem;
+    const built: Fields = { type, ...out };
+    return isStep(built, type)
+      ? built
+      : fail(owner, "sets the step type itself; leave out type", "type");
   }
-  const stepBuilder = (type: string) => (fields?: unknown) =>
-    buildStep(builderName(type), type, fields);
+  /** The builder of one step type, such as `oneQubit` for `OneQubit`. */
+  const stepBuilder =
+    <T extends string>(type: T) =>
+    (fields?: unknown) =>
+      buildStep(builderName(type), type, fields);
 
-  function calibrationStep(type: unknown, fields?: unknown): CalibrationPipelineSpecStepsItem {
+  /** A step by its spec `type`; the type is checked at run time for JavaScript callers. */
+  function calibrationStep<T extends string>(
+    type: T,
+    fields?: unknown,
+  ): Extract<CalibrationPipelineSpecStepsItem, { type: T }> {
     if (typeof type !== "string")
       return fail("calibrationStep", `takes a step type name first, got ${show(type)}`, "type");
     return buildStep(`calibrationStep(${show(type)})`, type, fields);
@@ -662,7 +686,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     },
   });
 
-  return Object.freeze({
+  return Object.freeze<CalibrationDefinitions>({
     SPEC_VERSION: 3,
     STEP_TYPES: Object.freeze([...STEP_TYPES]),
     sweep,
@@ -679,7 +703,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     twoQubit: stepBuilder("TwoQubit"),
     calibrationStep,
     calibrationSpec,
-  }) as unknown as CalibrationDefinitions;
+  });
 }
 
 const definitions = createCalibrationDefinitions();
