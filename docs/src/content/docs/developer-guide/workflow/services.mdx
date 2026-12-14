@@ -130,7 +130,9 @@ running unchanged. Filters still narrow candidates, and separate nested flows ke
 Preview reads saved source and chip configuration without imports, writes, reservations, or
 hardware access. Bounded static inspection returns no partial plan when source is unresolved.
 Manual rounds expose validation issues; automatic groups form at runtime. Runtime revalidates.
-QDash has 16 worker slots per group; external Prefect limits can reduce actual concurrency.
+Each parallel step starts `min(tasks, QDASH_MAX_PARALLEL_WORKERS)` Dask workers (default 16) in
+`_internal/scheduling_tasks.py`. It submits one task per MUX group, qubit, or coupling pair; an
+isolated batch is one task on one worker. External Prefect limits can reduce actual concurrency.
 
 ## Manage Schedules
 

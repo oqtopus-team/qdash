@@ -27,6 +27,7 @@ returns, per target, the ordered call results built by ``call_runner``.
 from __future__ import annotations
 
 import logging
+import os
 from importlib import import_module
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -492,18 +493,42 @@ def calibrate_qubit_batch(
     )
 
 
+MAX_PARALLEL_WORKERS_ENV = "QDASH_MAX_PARALLEL_WORKERS"
 _DEFAULT_DASK_WORKERS = 16
 
 
-def _get_dask_task_runner(n_workers: int = _DEFAULT_DASK_WORKERS) -> Any:
+def _resolve_max_parallel_workers() -> int:
+    """Return the per-step Dask worker cap from ``QDASH_MAX_PARALLEL_WORKERS``.
+
+    An unset or empty variable selects the default of 16 workers.
+
+    Raises:
+        ValueError: If the variable is not a base-10 integer of at least 1.
+    """
+    raw = os.environ.get(MAX_PARALLEL_WORKERS_ENV)
+    if raw is None or raw == "":
+        return _DEFAULT_DASK_WORKERS
+    text = raw.strip()
+    value = int(text) if text.isascii() and text.isdecimal() else 0
+    if value < 1:
+        msg = f"{MAX_PARALLEL_WORKERS_ENV} must be an integer of at least 1, got {raw!r}"
+        raise ValueError(msg)
+    return value
+
+
+def _get_dask_task_runner(n_workers: int | None = None) -> Any:
     """Get DaskTaskRunner configured for multiprocess execution.
 
     Args:
-        n_workers: Number of Dask workers (parallel processes). Default: 16.
+        n_workers: Number of Dask workers (parallel processes). ``None`` uses
+            ``QDASH_MAX_PARALLEL_WORKERS`` (default 16).
 
     Raises:
         ImportError: If prefect-dask is not installed
+        ValueError: If ``QDASH_MAX_PARALLEL_WORKERS`` is invalid
     """
+    if n_workers is None:
+        n_workers = _resolve_max_parallel_workers()
     if not _DASK_AVAILABLE:
         msg = (
             "prefect-dask is required for multiprocess parallel execution. "
@@ -515,13 +540,22 @@ def _get_dask_task_runner(n_workers: int = _DEFAULT_DASK_WORKERS) -> Any:
     )
 
 
-def _run_dask_flow(flow_fn: Callable[..., TargetResultsMap], *args: Any) -> TargetResultsMap:
+def _run_dask_flow(
+    flow_fn: Callable[..., TargetResultsMap], task_count: int, *args: Any
+) -> TargetResultsMap:
     """Run ``flow_fn`` as a Prefect flow on a multiprocess Dask task runner.
+
+    The cluster gets ``min(task_count, QDASH_MAX_PARALLEL_WORKERS)`` workers, so
+    a step never starts processes it has no task for. With no tasks the flow
+    does not run and no cluster starts.
 
     The runner is built at call time so importing this module does not need
     prefect-dask. Prefect names the flow after ``flow_fn``.
     """
-    return flow(task_runner=_get_dask_task_runner())(flow_fn)(*args)
+    if task_count < 1:
+        return {}
+    n_workers = min(task_count, _resolve_max_parallel_workers())
+    return flow(task_runner=_get_dask_task_runner(n_workers))(flow_fn)(*args)
 
 
 def _log_subprocess_failures(logger: Any, kind: str, results: TargetResultsMap) -> None:
@@ -604,7 +638,7 @@ def run_qubit_batch_calibration_isolated(
     ``execute_task_batch`` call, while still avoiding qubex global state in the
     parent flow process.
     """
-    return _run_dask_flow(_run_qubit_batch_flow, qids, plan, worker)
+    return _run_dask_flow(_run_qubit_batch_flow, 1 if qids else 0, qids, plan, worker)
 
 
 def run_mux_calibrations_parallel(
@@ -626,7 +660,7 @@ def run_mux_calibrations_parallel(
     Returns:
         Dictionary mapping qid to results (combined from all MUX groups)
     """
-    return _run_dask_flow(_run_mux_parallel_flow, mux_groups, plan, worker)
+    return _run_dask_flow(_run_mux_parallel_flow, len(mux_groups), mux_groups, plan, worker)
 
 
 def run_qubit_calibrations_parallel(
@@ -647,7 +681,7 @@ def run_qubit_calibrations_parallel(
     Returns:
         Dictionary mapping qid to results
     """
-    return _run_dask_flow(_run_qubit_parallel_flow, qids, plan, worker)
+    return _run_dask_flow(_run_qubit_parallel_flow, len(qids), qids, plan, worker)
 
 
 def run_coupling_calibrations_parallel(
@@ -668,4 +702,6 @@ def run_coupling_calibrations_parallel(
     Returns:
         Dictionary mapping coupling_qid to results
     """
-    return _run_dask_flow(_run_coupling_parallel_flow, coupling_qids, plan, worker)
+    return _run_dask_flow(
+        _run_coupling_parallel_flow, len(coupling_qids), coupling_qids, plan, worker
+    )

@@ -204,6 +204,22 @@ stopped runner blocks metric validation, saves, and previews. See the
 [isolation model](/developer-guide/architecture/metric-scripts/) before granting script access to
 untrusted users.
 
+### Limit Parallel Calibration Workers
+
+A parallel calibration step starts one worker process per task, up to
+`QDASH_MAX_PARALLEL_WORKERS` (default `16`). A task is one MUX group, qubit, or coupling pair;
+a batch step runs as one task on one worker. Additional tasks wait for a free worker. Lower
+the value when the worker host runs short of memory or CPU. Set it in `.env`, then run
+`docker compose up -d user-flow-worker`:
+
+```bash title=".env"
+QDASH_MAX_PARALLEL_WORKERS=8
+```
+
+The value must be an integer of at least 1. An invalid value fails every parallel step that has
+tasks, before any worker starts; a step with no targets skips without reading it. Hardware
+limits still apply; see [parallel-execution checks](/user-guide/setup/qubex-backend/#check-parallel-execution-on-quel-3).
+
 ### Notify Experts of Agent Interventions in Slack
 
 The `qdash-slack` plugin (installed in the default API and worker images) posts agent session
