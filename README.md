@@ -32,30 +32,36 @@ built on `qdash-plugin-sdk`.
 
 ## Getting Started
 
-Try QDash with the Qubex emulator — no quantum hardware required. With Docker running, download
-a release's deployment files (replace `X.Y.Z` with a release from
-[GitHub Releases](https://github.com/oqtopus-team/qdash/releases)):
+Deploy QDash from a source checkout with Docker Compose. You need Git, Docker with Compose
+v2.24.4 or later, Python 3, and [Task](https://taskfile.dev/). Clone the repository and create
+`.env`:
 
 ```sh
-mkdir -p ~/qdash && cd ~/qdash
-curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.yaml
-curl -fsSL -o .env https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/.env.example
-mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config
+git clone --branch main https://github.com/oqtopus-team/qdash.git
+cd qdash
+cp .env.example .env
 ```
 
-In `.env`, set `QDASH_VERSION=X.Y.Z` and replace every `change-me` value with a unique password;
-the example already selects the Qubex emulator (`DEFAULT_BACKEND="qubex_emulator"`). Then start QDash from prebuilt images:
+The example selects the Qubex emulator (`DEFAULT_BACKEND="qubex_emulator"`), so you can try QDash
+without quantum hardware. Replace the example passwords in `.env`, such as
+`QDASH_ADMIN_PASSWORD`. For laboratory hardware, set `DEFAULT_BACKEND="qubex"` and
+[prepare the Qubex configuration](https://oqtopus-team.github.io/qdash/user-guide/setup/qubex-backend/)
+first. Then build and start the stack:
 
 ```sh
-docker compose up -d
+task deploy-local
 ```
 
+`task deploy-local` checks the configuration, pulls the configured knowledge repository, and runs
+`docker compose up -d --build --remove-orphans`. Use `task deploy` instead to also start the
+`tunnel` profile for
+[remote access](https://oqtopus-team.github.io/qdash/user-guide/setup/#enable-remote-access).
 Open http://localhost:5714 and sign in with `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD`
 from `.env`.
 
-Deployment from prebuilt images (`deploy/compose.yaml`) is a preview in v1.12: use it to evaluate
-QDash with the Qubex emulator. For production and laboratory hardware, deploy from a source
-checkout: clone the repository and run `task deploy-local` or `task deploy`.
+Prebuilt container images (`deploy/compose.yaml`) are a preview in v1.12 for trying QDash with
+the Qubex emulator without building from source; see the
+[prebuilt image guide](./deploy/README.md).
 
 - [Set up QDash](https://oqtopus-team.github.io/qdash/user-guide/setup/)
 - [Run your first calibration](https://oqtopus-team.github.io/qdash/user-guide/first-calibration/)
