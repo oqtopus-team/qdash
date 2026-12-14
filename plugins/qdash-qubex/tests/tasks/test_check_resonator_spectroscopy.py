@@ -508,6 +508,27 @@ def test_measurement_settings_are_forwarded_to_qubex(monkeypatch) -> None:
     assert kwargs["shot_interval"] == 654.0
 
 
+def test_default_interval_leaves_headroom_for_quel1_skew_padding() -> None:
+    assert CheckResonatorSpectroscopy.run_spec["interval"].default == 256.0
+    assert CheckResonatorSpectroscopy().run_parameters["interval"].get_value() == 256.0
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_default_interval_is_forwarded_to_qubex(monkeypatch, batch: bool) -> None:
+    task = CheckResonatorSpectroscopy()
+    exp = MagicMock()
+    monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
+    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, qid: f"Q{int(qid):02d}")
+    monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
+
+    if batch:
+        task.batch_run(MagicMock(), ["0", "1"])
+    else:
+        task.run(MagicMock(), "0")
+
+    assert exp.resonator_spectroscopy.call_args.kwargs["shot_interval"] == 256.0
+
+
 def test_frequency_range_can_be_overridden_per_task() -> None:
     task = CheckResonatorSpectroscopy()
     task.run_parameters = copy.deepcopy(task.run_parameters)

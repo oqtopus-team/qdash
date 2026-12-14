@@ -5543,9 +5543,9 @@
             "value_type": "np.arange"
           },
           "interval": {
-            "description": "Time interval between shots",
+            "description": "Time interval between shots. The 256 ns default leaves room for readout skew padding on QuEL-1; 0 can fail when that padding exceeds 64 samples.",
             "unit": "ns",
-            "value": 0.0,
+            "value": 256.0,
             "value_type": "float"
           },
           "power_range": {

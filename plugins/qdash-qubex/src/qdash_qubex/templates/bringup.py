@@ -31,7 +31,10 @@ BRINGUP_TASKS: list[TaskCall] = [
         name="CheckResonatorSpectroscopy",
         run={
             "shots": 1024,
-            "interval": 0,
+            # Matches DEFAULT_RESONATOR_SPECTROSCOPY_INTERVAL: a temporary workaround for
+            # qubex adding only a 1-block zero-interval guard on QuEL-1, which fails when
+            # skew.yaml wait + port_wait exceeds 64 samples.
+            "interval": 256,
             # resonator_assignment_order lists the four qid offsets within each MUX
             # in increasing resonator-frequency order. The default is [3, 0, 2, 1].
             # For 16Q, override it with [0, 3, 1, 2] because the order is

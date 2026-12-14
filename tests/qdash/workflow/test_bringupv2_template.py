@@ -84,7 +84,7 @@ def test_bringupv2_enables_every_multiplexed_measurement_by_default(monkeypatch)
         "interval": 150 * 1024,
     }
     assert effective_settings(result["steps"][1].tasks) == [
-        ("CheckResonatorSpectroscopy", settings(run={"shots": 1024, "interval": 0})),
+        ("CheckResonatorSpectroscopy", settings(run={"shots": 1024, "interval": 256})),
         ("CheckResonatorQubitMapping", settings(run={**MAPPING_RUN, "multiplex_readout": True})),
         (
             "CheckQubitSpectroscopy",
