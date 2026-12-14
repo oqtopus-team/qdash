@@ -30,7 +30,7 @@ from qdash_qubex.analysis.spectroscopy import (
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.cw import multiplexed_multi_qubit_spectroscopy
-from qdash_qubex.tasks._multiplexed.sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
+from qdash_qubex.tasks._multiplexed.sweep import default_max_readout_span_ghz
 from qdash_qubex.tasks._runtime.batch_inputs import (
     mux_units,
     required,
@@ -157,11 +157,13 @@ class CheckQubitSpectroscopy(QubexTask):
         "max_readout_span_ghz": RunParameterSpec(
             unit=Unit.GHz,
             value_type="float",
-            default=DEFAULT_MAX_READOUT_SPAN_GHZ,
+            default=None,
             description=(
                 "Largest readout frequency span in GHz of qubits measured together when "
-                "multiplex_qubits is true; a wider pair is measured one qubit at a time. The "
-                "default 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered carrier."
+                "multiplex_qubits is true; a wider pair is measured one qubit at a time. Leave "
+                "blank to use the backend default, recorded before the run: 0.375 GHz fits "
+                "QuEL-1's +/-200 MHz AWG range around a centered carrier, and 0.95 GHz fits "
+                "QuEL-3's 1.0 GHz readout bandwidth with a 50 MHz margin."
             ),
         ),
         "allow_adjacent_multiplex": RunParameterSpec(
@@ -348,6 +350,19 @@ class CheckQubitSpectroscopy(QubexTask):
             parameter = self.run_spec[name].create_model()
         return None if parameter.value is None else parameter.get_value()
 
+    def _max_readout_span(self, exp: Any) -> float:
+        """The explicit readout span override, or the backend default when it is blank."""
+        span = self._run_value("max_readout_span_ghz")
+        return default_max_readout_span_ghz(exp) if span is None else float(span)
+
+    def _resolve_max_readout_span(self, backend: QubexBackend) -> None:
+        """Record the backend's default readout span when multiplexing leaves it blank."""
+        parameter = self.run_parameters.get("max_readout_span_ghz")
+        if parameter is None or parameter.value is not None:
+            return
+        if self._run_value("multiplex_qubits"):
+            parameter.value = default_max_readout_span_ghz(self.get_experiment(backend))
+
     def _frequency_range(self) -> Any:
         """Return an explicit override, or let qubex select by control box type."""
         parameter = self.run_parameters["frequency_range"]
@@ -384,6 +399,7 @@ class CheckQubitSpectroscopy(QubexTask):
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
         """Populate the effective device-specific sweep before it is recorded."""
         super().resolve_run_parameters(backend, qid)
+        self._resolve_max_readout_span(backend)
         parameter = self.run_parameters["frequency_range"]
         if parameter.value is not None and not self._auto_resolved_frequency_range:
             return
@@ -497,7 +513,7 @@ class CheckQubitSpectroscopy(QubexTask):
                     simultaneous_drive=bool(self.run_parameters["simultaneous_drive"].get_value()),
                     shots=int(self.run_parameters["shots"].get_value()),
                     interval=float(self.run_parameters["interval"].get_value()),
-                    max_readout_span_ghz=float(self._run_value("max_readout_span_ghz")),
+                    max_readout_span_ghz=self._max_readout_span(exp),
                     allow_adjacent=bool(self._run_value("allow_adjacent_multiplex")),
                     mux_slots=(
                         {labels[qid]: slots[qid] for qid in unit} if unit[0] in slots else None

@@ -12,8 +12,10 @@ import pytest
 
 from qdash_qubex.tasks._multiplexed.sweep import (
     DEFAULT_MAX_READOUT_SPAN_GHZ,
+    QUEL3_MAX_READOUT_SPAN_GHZ,
     MultiplexedReadout,
     centered_readout_group,
+    default_max_readout_span_ghz,
     group_qubits_by_readout_band,
     group_resonators_by_readout_band,
     multiplexed_qubit_spectroscopy,
@@ -65,6 +67,33 @@ def test_mux_spanning_326_mhz_stays_one_group() -> None:
     groups = group_resonators_by_readout_band(resonators, frequency_of=_frequency)
 
     assert _names(groups) == [["R0", "R1", "R2", "R3"]]
+
+
+@pytest.mark.parametrize(
+    ("exp", "expected"),
+    [
+        (SimpleNamespace(system_manager=SimpleNamespace(backend_kind="quel1")), 0.375),
+        (SimpleNamespace(system_manager=SimpleNamespace(backend_kind="quel3")), 0.95),
+        (SimpleNamespace(), 0.375),
+    ],
+    ids=["quel1", "quel3", "unknown-backend"],
+)
+def test_default_span_follows_backend_readout_bandwidth(exp: Any, expected: float) -> None:
+    assert default_max_readout_span_ghz(exp) == pytest.approx(expected)
+
+
+def test_quel3_reads_a_416_mhz_mux_in_one_group_that_quel1_splits() -> None:
+    resonators = [Resonator(f"R{i}", 10.0 + 0.416 * i / 3) for i in range(4)]
+
+    quel1 = group_resonators_by_readout_band(
+        resonators, frequency_of=_frequency, max_span_ghz=DEFAULT_MAX_READOUT_SPAN_GHZ
+    )
+    quel3 = group_resonators_by_readout_band(
+        resonators, frequency_of=_frequency, max_span_ghz=QUEL3_MAX_READOUT_SPAN_GHZ
+    )
+
+    assert len(quel1) == 2
+    assert _names(quel3) == [["R0", "R1", "R2", "R3"]]
 
 
 def test_grouping_ignores_chip_resonator_order() -> None:

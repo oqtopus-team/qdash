@@ -191,16 +191,19 @@ def test_postprocess_publishes_swapped_readout_parameters(monkeypatch) -> None:
     )
 
 
+UNVERIFIED_RESPONSES = {
+    ("Q00", 10.20): 0.5,
+    ("Q01", 10.10): 0.5,
+    # Q02 responds equally at two candidates; Q03 never responds.
+    ("Q02", 10.30): 0.5,
+    ("Q02", 10.40): 0.5,
+}
+
+
 def test_unverified_qubits_get_validation_error_and_no_outputs(monkeypatch) -> None:
-    responses = {
-        ("Q00", 10.20): 0.5,
-        ("Q01", 10.10): 0.5,
-        # Q02 responds equally at two candidates; Q03 never responds.
-        ("Q02", 10.30): 0.5,
-        ("Q02", 10.40): 0.5,
-    }
-    exp = FakeExperiment(responses)
+    exp = FakeExperiment(UNVERIFIED_RESPONSES)
     task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["continue_on_ambiguous"].value = False
     run_result = task.run(backend, "0")
 
     ambiguous = task.postprocess(backend, "exec-1", run_result, "2")
@@ -1053,7 +1056,7 @@ def test_multiplex_readout_defaults_off_and_measures_pairs(monkeypatch) -> None:
     task.run(backend, "0")
 
     assert task.run_parameters["multiplex_readout"].get_value() is False
-    assert task.run_parameters["max_readout_span_ghz"].get_value() == pytest.approx(0.375)
+    assert task.run_parameters["max_readout_span_ghz"].value is None
     assert measure_pair.call_count == 16
     assert len(exp.calls) == 16
 
@@ -1355,3 +1358,115 @@ def test_pair_fallback_rejects_a_grid_that_differs_from_reused_columns(monkeypat
     with pytest.raises(ValueError, match="swept different frequencies"):
         task.run(backend, "0")
     assert "pair" in exp.modes
+
+
+def test_ambiguous_qubit_continues_with_warning_and_keeps_stored_values(monkeypatch) -> None:
+    exp = FakeExperiment(UNVERIFIED_RESPONSES)
+    task, backend = _make_task(monkeypatch, exp)
+    assert task.run_parameters["continue_on_ambiguous"].get_value() is True
+    run_result = task.run(backend, "0")
+
+    ambiguous = task.postprocess(backend, "exec-1", run_result, "2")
+    silent = task.postprocess(backend, "exec-1", run_result, "3")
+
+    assert run_result.raw_result["mapping"].outcomes["2"].status == "ambiguous"
+    assert ambiguous.validation_error is None
+    assert ambiguous.output_parameters == {}
+    assert len(ambiguous.figures) == 1
+    [warning] = ambiguous.warnings
+    assert warning.code == "ambiguous_resonator_mapping"
+    assert "ambiguous for qid=2" in warning.message
+    assert "provisional readout settings" in warning.message
+    assert silent.validation_error is not None
+    assert "no_response" in silent.validation_error
+    assert silent.warnings == []
+
+
+def test_snapshot_without_continue_on_ambiguous_continues(monkeypatch) -> None:
+    exp = FakeExperiment(UNVERIFIED_RESPONSES)
+    task, backend = _make_task(monkeypatch, exp)
+    del task.run_parameters["continue_on_ambiguous"]
+
+    result = task.postprocess(backend, "exec-1", task.run(backend, "0"), "2")
+
+    assert result.validation_error is None
+    assert [warning.code for warning in result.warnings] == ["ambiguous_resonator_mapping"]
+
+
+class Quel3Experiment(FakeExperiment):
+    """A QuEL-3 experiment whose ports hold only the swept target."""
+
+    system_manager = SimpleNamespace(
+        backend_kind="quel3",
+        backend_controller=SimpleNamespace(
+            get_instrument_configuration=lambda: SimpleNamespace(instruments=())
+        ),
+    )
+
+
+WIDE_STORED: dict[str, StoredReadout] = {
+    "0": (10.000, 0.10, -20.0),
+    "1": (10.139, 0.11, -19.0),
+    "2": (10.277, 0.12, -18.0),
+    "3": (10.416, 0.13, -17.0),
+}
+
+
+@pytest.mark.parametrize(
+    ("exp_type", "explicit", "groups"),
+    [(FakeExperiment, None, 2), (Quel3Experiment, None, 1), (Quel3Experiment, 0.375, 2)],
+    ids=["quel1-default", "quel3-default", "quel3-explicit-override"],
+)
+def test_multiplexed_readout_span_follows_backend_unless_set(
+    monkeypatch, exp_type: type[FakeExperiment], explicit: float | None, groups: int
+) -> None:
+    responses = {(f"Q{int(qid):02d}", values[0]): 0.5 for qid, values in WIDE_STORED.items()}
+    exp = exp_type(responses)
+    task, backend = _make_task(monkeypatch, exp, WIDE_STORED)
+    task.run_parameters["multiplex_readout"].value = True
+    task.run_parameters["max_readout_span_ghz"].value = explicit
+    calls = _install_fake_multiplexing(monkeypatch, task)
+
+    task.resolve_run_parameters(backend, "0")
+    raw = task.run(backend, "0").raw_result
+
+    expected_span = 0.95 if exp_type is Quel3Experiment and explicit is None else 0.375
+    assert task.run_parameters["max_readout_span_ghz"].get_value() == pytest.approx(expected_span)
+    assert len(_group_layout(calls, "Q00")) == groups
+    assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
+
+
+class WeakQubitExperiment(FakeExperiment):
+    """MUX10-like: Q00 responds only at 0 dB, and Q02's 0 dB drive couples into every readout."""
+
+    @override
+    def qubit_spectroscopy(self, target: str, **kwargs: Any) -> dict[str, Any]:
+        result = super().qubit_spectroscopy(target, **kwargs)
+        frequencies = result["frequency_range"]
+        rows = []
+        for power, phases in zip(result["power_range"], result["data"], strict=True):
+            readout = round(kwargs["readout_frequency"], 6)
+            line = 1.0 / (1.0 + ((frequencies - F01[target]) / 0.05) ** 2)
+            row = phases.copy()
+            if target == "Q00" and power < 0.0:
+                row -= self.responses.get((target, readout), 0.0) * line
+            if target == "Q02" and power >= 0.0:
+                row += 1.5 * line
+            rows.append(row)
+        return {**result, "data": np.asarray(rows)}
+
+
+def test_qubit_responding_only_at_higher_power_is_published(monkeypatch) -> None:
+    exp = WeakQubitExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["retry_lower_power_offsets_db"].value = []
+    task.run_parameters["readout_power_retry_step"].value = None
+
+    run_result = task.run(backend, "0")
+    selection_mapping = run_result.raw_result["mapping"]
+    published = task.postprocess(backend, "exec-1", run_result, "0")
+
+    assert selection_mapping.mapped_qids == ("0", "1", "2", "3")
+    assert "at 0 dB" in selection_mapping.outcomes["0"].reason
+    assert published.validation_error is None
+    assert published.output_parameters["resonator_frequency"].value == 10.20

@@ -21,6 +21,7 @@ from qdash_qubex.analysis.spectroscopy import (
     MultiPowerMappingResult,
     ResonatorCandidate,
     ResonatorQubitMappingResult,
+    publishable_qids,
     replace_candidate_columns,
     solve_resonator_qubit_mapping_multi_power,
 )
@@ -42,6 +43,8 @@ if TYPE_CHECKING:
 
     PairMeasurement = Callable[[Any, str, ResonatorCandidate, Any, np.ndarray], Any]
     """``(exp, label, candidate, frequency_range, powers)`` to one ``qubit_spectroscopy``."""
+
+    WithholdPolicy = Callable[[ResonatorQubitMappingResult], Mapping[str, str]]
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +121,13 @@ class MappingSweep:
     max_readout_span_ghz: float
     measure_pair: PairMeasurement
     task_name: str
+    withhold: WithholdPolicy | None = None
+    """Mapped qubits that must not publish; mappings are ranked by the qubits that do."""
+
+    def publication_rank(self, mapping: ResonatorQubitMappingResult) -> tuple[int, int]:
+        """``(publishable, mapped)`` qubit counts of ``mapping``, compared in that order."""
+        withheld = self.withhold(mapping) if self.withhold is not None else {}
+        return len(publishable_qids(mapping, withheld)), len(mapping.mapped_qids)
 
     def readout_groups(self, candidates: list[ResonatorCandidate]) -> ReadoutGroups | None:
         """Return the simultaneous readout groups, or None to measure one pair at a time."""
@@ -262,8 +272,8 @@ class MappingSweep:
         read out alone was already a single pair at every measured power, so its
         traces and spectroscopy are reused. The fallback starts at the settings'
         powers and adds retry powers while crosstalk stays ambiguous. Its result
-        replaces ``measurement`` only when it maps more qubits, or as many
-        without crosstalk ambiguity.
+        replaces ``measurement`` only when it publishes more qubits (then maps
+        more), or as many without crosstalk ambiguity.
         """
         if (
             readout_groups is None
@@ -291,10 +301,10 @@ class MappingSweep:
         fallback = self._retry_lower_drive_powers(
             self._measure_initial(candidates, settings, measure), candidates, settings, measure
         )
-        fallback_mapped = len(fallback.selection.mapping.mapped_qids)
-        mapped = len(measurement.selection.mapping.mapped_qids)
-        if fallback_mapped > mapped or (
-            fallback_mapped == mapped and not has_crosstalk_ambiguity(fallback.selection.mapping)
+        fallback_rank = self.publication_rank(fallback.selection.mapping)
+        rank = self.publication_rank(measurement.selection.mapping)
+        if fallback_rank > rank or (
+            fallback_rank == rank and not has_crosstalk_ambiguity(fallback.selection.mapping)
         ):
             return fallback
         return measurement
@@ -376,6 +386,7 @@ class MappingSweep:
             powers=powers.tolist(),
             min_response_score=settings.min_response_score,
             min_margin_ratio=settings.min_margin_ratio,
+            withhold=self.withhold,
         )
 
     def _measure_initial(

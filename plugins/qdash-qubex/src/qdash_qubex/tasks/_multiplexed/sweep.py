@@ -60,7 +60,27 @@ QuEL-1 keeps every tone within ``AWG_SAFE_MAX_HZ`` = 200 MHz of the mixed
 carrier, and the carrier is quantized to ``NCO_STEP_HZ`` = 23.4375 MHz, so a
 centered group may land up to ``NCO_STEP_HZ / 2`` (about 11.7 MHz) off center.
 ``2 * (200 - 11.7)`` MHz is about 376.6 MHz, rounded down to 0.375 GHz.
+This is the safe default for any backend.
 """
+
+QUEL3_MAX_READOUT_SPAN_GHZ = 0.95
+"""Widest readout group on QuEL-3, in GHz: its 1.0 GHz readout bandwidth less 50 MHz margin.
+
+With the QuEL-1 limit, a QuEL-3 MUX whose resonators span about 410 MHz splits
+into two readout groups and doubles the multiplexed measurement time.
+"""
+
+
+def default_max_readout_span_ghz(exp: Any) -> float:
+    """Return the default readout group span in GHz for ``exp``'s backend.
+
+    QuEL-3 (``system_manager.backend_kind == "quel3"``) gets
+    ``QUEL3_MAX_READOUT_SPAN_GHZ``; every other backend, or an experiment that
+    does not report its backend, gets ``DEFAULT_MAX_READOUT_SPAN_GHZ``.
+    """
+    backend_kind = getattr(getattr(exp, "system_manager", None), "backend_kind", None)
+    return QUEL3_MAX_READOUT_SPAN_GHZ if backend_kind == "quel3" else DEFAULT_MAX_READOUT_SPAN_GHZ
+
 
 # Mirrors of the Qubex scan_qubit_frequencies constants
 # (qubex/experiment/services/characterization_service.py). Keep them in step

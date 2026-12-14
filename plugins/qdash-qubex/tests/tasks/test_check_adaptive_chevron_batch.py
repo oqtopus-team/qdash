@@ -105,7 +105,7 @@ def _fake_chevron(ratios: dict[tuple[str, float], float] | None = None):
 def test_multiplexing_is_off_by_default() -> None:
     spec = CheckAdaptiveChevron.run_spec
     assert spec["multiplex_qubits"].default is False
-    assert spec["max_readout_span_ghz"].default == pytest.approx(0.375)
+    assert spec["max_readout_span_ghz"].default is None
     assert spec["allow_adjacent_multiplex"].default is False
     task = CheckAdaptiveChevron()
     assert task.run_parameters["multiplex_qubits"].get_value() is False

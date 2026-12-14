@@ -131,7 +131,7 @@ def _backend(exp: FakeExperiment | None = None) -> QubexBackend:
 def test_multiplexing_is_off_by_default_and_restored_for_old_snapshots() -> None:
     spec = CheckControlAmplitude.run_spec
     assert spec["multiplex_qubits"].default is False
-    assert spec["max_readout_span_ghz"].default == pytest.approx(0.375)
+    assert spec["max_readout_span_ghz"].default is None
     assert spec["allow_adjacent_multiplex"].default is False
     task = CheckControlAmplitude()
     for name in ("multiplex_qubits", "max_readout_span_ghz", "allow_adjacent_multiplex"):
@@ -140,7 +140,35 @@ def test_multiplexing_is_off_by_default_and_restored_for_old_snapshots() -> None
     task.resolve_run_parameters(_backend(), "0")
 
     assert task.run_parameters["multiplex_qubits"].get_value() is False
-    assert task.run_parameters["max_readout_span_ghz"].get_value() == pytest.approx(0.375)
+    # Without multiplexing the span is unused, so it is not resolved from the backend.
+    assert task.run_parameters["max_readout_span_ghz"].value is None
+
+
+class Quel3Experiment(FakeExperiment):
+    system_manager = SimpleNamespace(backend_kind="quel3")
+
+
+@pytest.mark.parametrize(
+    ("exp", "explicit", "expected"),
+    [
+        (FakeExperiment(), None, 0.375),
+        (Quel3Experiment(), None, 0.95),
+        (Quel3Experiment(), 0.2, 0.2),
+    ],
+    ids=["quel1-default", "quel3-default", "quel3-explicit-override"],
+)
+def test_blank_readout_span_resolves_from_backend_and_override_is_kept(
+    monkeypatch, exp: FakeExperiment, explicit: float | None, expected: float
+) -> None:
+    task, _ = _task(monkeypatch)
+    task.run_parameters["max_readout_span_ghz"].value = explicit
+    calls = _fake_shim(monkeypatch)
+
+    task.resolve_run_parameters(_backend(exp), "0")
+    task.batch_run(_backend(exp), ["0", "1", "2", "3"])
+
+    assert task.run_parameters["max_readout_span_ghz"].get_value() == pytest.approx(expected)
+    assert calls[0]["max_readout_span_ghz"] == pytest.approx(expected)
 
 
 def test_batch_run_scans_each_mux_with_its_own_inputs(monkeypatch) -> None:

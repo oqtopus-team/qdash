@@ -101,7 +101,7 @@ def _run(task: CheckQubitSpectroscopy, backend: Any, qids: list[str]) -> Any:
 def test_multiplexing_is_off_by_default() -> None:
     spec = CheckQubitSpectroscopy.run_spec
     assert spec["multiplex_qubits"].default is False
-    assert spec["max_readout_span_ghz"].default == pytest.approx(0.375)
+    assert spec["max_readout_span_ghz"].default is None
     assert spec["allow_adjacent_multiplex"].default is False
 
 

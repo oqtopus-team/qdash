@@ -15,10 +15,13 @@ MUX-level tasks run once per MUX, not per qubit.
 CheckResonatorQubitMapping runs with ``multiplex_readout=True``. Instead of
 reading out one resonator candidate per measurement, it groups the MUX's
 candidates by readout band (each group spans at most ``max_readout_span_ghz``,
-0.375 GHz by default) and reads out every candidate of a group at once while
-it drives a qubit. The grouping uses only the candidate frequencies, so it
-works for any chip regardless of resonator order: a MUX whose resonators span
-326 MHz is read out in one group, one spanning 526 MHz in two.
+by default 0.375 GHz on QuEL-1 and 0.95 GHz on QuEL-3) and reads out every
+candidate of a group at once while it drives a qubit. The grouping uses only the candidate frequencies, so it
+works for any chip regardless of resonator order: on QuEL-1 a MUX whose
+resonators span 326 MHz is read out in one group, one spanning 526 MHz in two;
+on QuEL-3 both fit in one group. A qubit whose mapping stays ambiguous keeps
+its provisional readout settings from resonator spectroscopy and completes with
+a warning (``continue_on_ambiguous``), so the later tasks still run for it.
 
 CheckQubitSpectroscopy, CheckControlAmplitude and CheckAdaptiveChevron run
 with ``multiplex_qubits=True``. The step then runs the qubits of each MUX call
@@ -107,9 +110,15 @@ BRINGUPV2_TASKS: list[TaskCall] = [
             # Set to False (or comment out) to measure one qubit x candidate pair
             # at a time.
             "multiplex_readout": True,
-            # Widest readout band read out at once; 0.375 GHz fits QuEL-1's
-            # +/-200 MHz AWG range around a centered carrier.
+            # Widest readout band read out at once. Left unset, it follows the
+            # backend: 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a
+            # centered carrier, and 0.95 GHz fits QuEL-3's 1.0 GHz readout
+            # bandwidth with a 50 MHz margin. Uncomment to override it.
             # "max_readout_span_ghz": 0.375,
+            # A qubit whose mapping stays ambiguous keeps its provisional readout
+            # settings and completes with a warning so the later tasks still run;
+            # set to False to fail it instead.
+            # "continue_on_ambiguous": True,
             # Decision thresholds; see the task's run parameter descriptions.
             # "min_response_score": 5.0,
             # "min_margin_ratio": 2.0,
@@ -154,8 +163,9 @@ BRINGUPV2_TASKS: list[TaskCall] = [
             # readout-band pair at a time. Set to False (or comment out) to
             # measure one qubit at a time.
             "multiplex_qubits": True,
-            # Widest readout band measured at once, and whether adjacent MUX
-            # slots may pair when the diagonal pairs do not fit.
+            # Widest readout band measured at once (left unset: 0.375 GHz on
+            # QuEL-1, 0.95 GHz on QuEL-3), and whether adjacent MUX slots may
+            # pair when the diagonal pairs do not fit.
             # "max_readout_span_ghz": 0.375,
             # "allow_adjacent_multiplex": False,
         },
