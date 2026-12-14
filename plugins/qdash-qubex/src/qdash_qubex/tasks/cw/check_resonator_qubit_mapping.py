@@ -43,6 +43,7 @@ from qdash_qubex.tasks.cw._mapping.candidates import (
     describe_readout_groups,
     parse_mux_readouts,
     read_stored_readouts,
+    restrict_readout_groups,
 )
 from qdash_qubex.tasks.cw._mapping.measurement import MappingSweep, loaded_labels
 from qdash_qubex.tasks.cw._mapping.readout_retry import (
@@ -63,12 +64,15 @@ from qdash_qubex.tasks.cw._mapping.settings import (
 from qdash_qubex.tasks.cw._mapping.windows import estimate_mapped_windows
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     import numpy as np
     import plotly.graph_objs as go
 
     from qdash_qubex.backend import QubexBackend
+    from qdash_qubex.tasks.cw._mapping.candidates import ReadoutGroups
+    from qdash_qubex.tasks.cw._mapping.measurement import MappingMeasurement
+    from qdash_qubex.tasks.cw._mapping.settings import MappingSettings
 
 logger = logging.getLogger(__name__)
 
@@ -120,12 +124,13 @@ class CheckResonatorQubitMapping(QubexTask):
             "and candidate pair one at a time, and solves the one-to-one assignment with the "
             "strongest responses averaged over powers. When a single power, tried from the "
             "lowest, maps more qubits than the average (for example because crosstalk "
-            "saturates the highest power), that power's assignment is used. When a qubit wins a "
-            "candidate but stays ambiguous, typically from drive crosstalk, the MUX is "
+            "saturates the highest power), that power's assignment is used. Candidate columns "
+            "that are ambiguous or show telegraph noise are first remeasured once at a lower "
+            "readout power (readout_power_retry_step) at those drive powers, and that result "
+            "is kept only when more qubits publish and none is lost. When a qubit still wins "
+            "a candidate but stays ambiguous, typically from drive crosstalk, the MUX is then "
             "remeasured at lower drive powers (retry_lower_power_offsets_db) until it is "
-            "not. Candidate columns that stay ambiguous or show telegraph noise are then "
-            "remeasured once at a lower readout power (readout_power_retry_step), and that "
-            "result is kept only when more qubits publish and none is lost. Each qubit "
+            "not. Each qubit "
             "whose mapping is unambiguous gets its candidate's resonator_frequency (also "
             "published as "
             "readout_frequency), readout_amplitude and optimal_power, plus "
@@ -133,7 +138,9 @@ class CheckResonatorQubitMapping(QubexTask):
             "locates a frequency window. It does not estimate qubit frequencies. With "
             "multiplex_readout (Beta), the candidates within one readout band "
             "(max_readout_span_ghz) are read out together while each qubit is driven, "
-            "instead of one pair at a time."
+            "instead of one pair at a time; if crosstalk stays ambiguous after the lower "
+            "drive powers, the candidates that shared a band are remeasured one pair at a "
+            "time."
         ),
         when_to_use=(
             "Run it after CheckResonatorSpectroscopy and before CheckQubitSpectroscopy when "
@@ -453,6 +460,53 @@ class CheckResonatorQubitMapping(QubexTask):
             task_name=self.name,
         )
 
+    def _measure_mapping(
+        self,
+        sweep: MappingSweep,
+        candidates: list[ResonatorCandidate],
+        settings: MappingSettings,
+        readout_groups: ReadoutGroups | None,
+        withhold: Callable[[ResonatorQubitMappingResult], dict[str, str]],
+    ) -> tuple[list[ResonatorCandidate], MappingMeasurement]:
+        """Measure the MUX, running the retries from the cheapest to the costliest.
+
+        A too-high stored readout power is fixed first, at the settings' powers
+        only, so the lower drive powers and the single-pair fallback that follow
+        (each only while crosstalk stays ambiguous) read out with the improved
+        settings. Returns the candidates as last read out with the measurement.
+        """
+        measurement = sweep.measure_initial(candidates, settings, readout_groups)
+        state = retry_noisy_columns_at_lower_readout_power(
+            MappingState(
+                candidates,
+                measurement.traces_by_power,
+                measurement.selection,
+                withhold(measurement.selection.mapping),
+            ),
+            frequencies=measurement.frequencies,
+            powers=measurement.powers,
+            qids=list(sweep.labels),
+            step_db=settings.readout_power_retry_step,
+            thresholds=settings.thresholds,
+            measure=sweep.retried_column_measurement(readout_groups),
+            withhold=withhold,
+            spectroscopy=measurement.spectroscopy,
+            task_name=self.name,
+        )
+        candidates = state.candidates
+        measurement = measurement._replace(
+            traces_by_power=state.traces_by_power, selection=state.selection
+        )
+        if readout_groups is not None:
+            # Carry an accepted retry's lower readout amplitude into the groups.
+            readout_groups = restrict_readout_groups(readout_groups, candidates)
+        measurement = sweep.retry_lower_drive_powers(
+            measurement, candidates, settings, readout_groups
+        )
+        return candidates, sweep.fall_back_to_single_pairs(
+            measurement, candidates, settings, readout_groups
+        )
+
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Measure every (qubit, candidate) pair of the MUX and solve the mapping."""
@@ -484,28 +538,12 @@ class CheckResonatorQubitMapping(QubexTask):
                 f"[{self.name}] multiplexed readout groups: "
                 + describe_readout_groups(readout_groups)
             )
-        frequencies, powers, traces_by_power, selection, spectroscopy = (
-            sweep.measure_with_pair_fallback(candidates, settings, readout_groups)
-        )
         withhold = withholding_policy(stored, mux_qids, WITHHELD_OVERRIDE_RATIO)
-        state = retry_noisy_columns_at_lower_readout_power(
-            MappingState(candidates, traces_by_power, selection, withhold(selection.mapping)),
-            frequencies=frequencies,
-            powers=powers,
-            qids=measured_qids,
-            step_db=settings.readout_power_retry_step,
-            thresholds=settings.thresholds,
-            measure=sweep.measure_retried_columns,
-            withhold=withhold,
-            spectroscopy=spectroscopy,
-            task_name=self.name,
+        candidates, measurement = self._measure_mapping(
+            sweep, candidates, settings, readout_groups, withhold
         )
-        candidates, traces_by_power, selection = (
-            state.candidates,
-            state.traces_by_power,
-            state.selection,
-        )
-        withheld = state.withheld
+        frequencies, powers, traces_by_power, selection, spectroscopy = measurement
+        withheld = withhold(selection.mapping)
         mapping = selection.mapping
         if selection.selected_power is not None:
             run_logger(logger).info(

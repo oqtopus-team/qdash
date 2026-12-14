@@ -7,8 +7,10 @@ from typing import Any
 import numpy as np
 import pytest
 from test_check_resonator_qubit_mapping import (
+    F01,
     FakeExperiment,
     _install_fake_multiplexing,
+    _install_flagged_multiplexing,
     _make_task,
     _published_window,
 )
@@ -208,3 +210,108 @@ def test_multiplex_readout_retries_the_column_through_multiplexed_readout(monkey
         assert readout.frequency == 10.10
         assert readout.readout_amplitude == pytest.approx(RETRIED_AMPLITUDE)
     assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
+
+
+class ReadoutPowerCrosstalkExperiment(FakeExperiment):
+    """Q01 and Q02 cross-respond on each other's resonator only when it is read out too hard.
+
+    C0 (0.10) and C2 (0.12) are stored above ``crosstalk_amplitude``; 5 dB lower
+    both read out cleanly, so only the readout-power retry resolves the ambiguity.
+    """
+
+    crosstalk_amplitude = 0.09
+
+    @override
+    def qubit_spectroscopy(self, target: str, **kwargs: Any) -> dict[str, Any]:
+        result = super().qubit_spectroscopy(target, **kwargs)
+        readout = round(kwargs["readout_frequency"], 6)
+        if (target, readout) not in {("Q01", 10.30), ("Q02", 10.10)} or (
+            kwargs["readout_amplitude"] < self.crosstalk_amplitude
+        ):
+            return result
+        frequencies = result["frequency_range"]
+        crosstalk = 0.4 / (1.0 + ((frequencies - F01[target]) / 0.05) ** 2)
+        return {**result, "data": np.asarray(result["data"]) + crosstalk}
+
+
+def test_readout_retry_that_resolves_crosstalk_skips_drive_retries_and_fallback(
+    monkeypatch,
+) -> None:
+    exp = ReadoutPowerCrosstalkExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["multiplex_readout"].value = True
+    calls = _install_fake_multiplexing(monkeypatch, task)  # pair measurements fail
+
+    raw = task.run(backend, "0").raw_result
+
+    # The initial sweep, then only the C0 and C2 columns at the initial drive powers.
+    assert [len(call["readouts"]) for call in calls] == [4] * 4 + [2] * 4
+    for call in calls:
+        np.testing.assert_array_equal(call["power_range"], [-15.0, 0.0])
+    assert {readout.frequency for call in calls[4:] for readout in call["readouts"]} == {
+        10.10,
+        10.30,
+    }
+    assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
+    np.testing.assert_array_equal(raw["power_range"], [-15.0, 0.0])
+    assert len(raw["traces_by_power"]) == 2
+    assert not any(key.endswith("dB") for key in raw["spectroscopy"])
+    assert len(raw["spectroscopy"]) == 16
+
+
+class NoisyReadoutWithMultiplexCrosstalkExperiment(NoisyReadoutExperiment):
+    """C0 is noisy at its stored readout power; Q02 and Q03 crosstalk only when multiplexed."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.multiplexed = False
+        self.modes: list[str] = []
+
+    @override
+    def qubit_spectroscopy(self, target: str, **kwargs: Any) -> dict[str, Any]:
+        self.modes.append("multiplexed" if self.multiplexed else "pair")
+        result = super().qubit_spectroscopy(target, **kwargs)
+        readout = round(kwargs["readout_frequency"], 6)
+        if not self.multiplexed or (target, readout) not in {("Q02", 10.40), ("Q03", 10.30)}:
+            return result
+        frequencies = result["frequency_range"]
+        crosstalk = 0.4 / (1.0 + ((frequencies - F01[target]) / 0.05) ** 2)
+        return {**result, "data": np.asarray(result["data"]) + crosstalk}
+
+
+def test_accepted_readout_retry_carries_into_drive_retries_and_pair_fallback(
+    monkeypatch,
+) -> None:
+    exp = NoisyReadoutWithMultiplexCrosstalkExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["multiplex_readout"].value = True
+    calls = _install_flagged_multiplexing(monkeypatch, task, allow_pairs=True)
+
+    run_result = task.run(backend, "0")
+
+    def c0_amplitudes(call: dict[str, Any]) -> list[float]:
+        return [r.readout_amplitude for r in call["readouts"] if r.frequency == 10.10]
+
+    powers = [np.asarray(call["power_range"]).tolist() for call in calls]
+    assert powers == [[-15.0, 0.0]] * 8 + [[-25.0]] * 4 + [[-35.0]] * 4
+    assert all(c0_amplitudes(call) == [0.10] for call in calls[:4])
+    # The retry of C0, C2 and C3 recovers Q01 and is kept, so every later
+    # measurement reads C0 out at the lower readout power.
+    for call in calls[4:]:
+        assert c0_amplitudes(call) == [pytest.approx(RETRIED_AMPLITUDE)]
+    pairs = [
+        kwargs
+        for (_target, kwargs), mode in zip(exp.calls, exp.modes, strict=True)
+        if mode == "pair"
+    ]
+    assert len(pairs) == 16
+    for kwargs in pairs:
+        np.testing.assert_array_equal(kwargs["power_range"], [-15.0, 0.0])
+        if kwargs["readout_frequency"] == 10.10:
+            assert kwargs["readout_amplitude"] == pytest.approx(RETRIED_AMPLITUDE)
+    raw = run_result.raw_result
+    assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
+    np.testing.assert_array_equal(raw["power_range"], [-15.0, 0.0])
+    outputs = task.postprocess(backend, "exec-1", run_result, "1").output_parameters
+    assert outputs["readout_amplitude"].value == pytest.approx(RETRIED_AMPLITUDE)
+    assert outputs["optimal_power"].value == pytest.approx(-25.0)

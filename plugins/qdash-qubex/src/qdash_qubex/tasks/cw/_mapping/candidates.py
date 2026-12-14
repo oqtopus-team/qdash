@@ -7,6 +7,7 @@ candidates by readout band and assigns each a distinct capture channel.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import math
@@ -279,6 +280,43 @@ def assign_readout_groups(
             ]
         )
     return readout_groups
+
+
+def restrict_readout_groups(
+    groups: ReadoutGroups, candidates: list[ResonatorCandidate]
+) -> ReadoutGroups:
+    """Keep only ``candidates`` in ``groups``, with their current readout settings.
+
+    Candidates stay in the group and on the capture channel they were assigned,
+    so a candidate measured alone is never multiplexed with another on a retry.
+    Groups left empty are dropped.
+    """
+    by_index = {candidate.candidate_index: candidate for candidate in candidates}
+    restricted: ReadoutGroups = []
+    for group in groups:
+        kept: list[tuple[ResonatorCandidate, MultiplexedReadout]] = []
+        for candidate, readout in group:
+            current = by_index.get(candidate.candidate_index)
+            if current is None:
+                continue
+            kept.append(
+                (
+                    current,
+                    dataclasses.replace(
+                        readout,
+                        frequency=current.frequency,
+                        readout_amplitude=current.readout_amplitude,
+                    ),
+                )
+            )
+        if kept:
+            restricted.append(kept)
+    return restricted
+
+
+def singleton_candidate_indices(groups: ReadoutGroups) -> set[int]:
+    """Candidate indices read out alone, that is as single pairs, in ``groups``."""
+    return {group[0][0].candidate_index for group in groups if len(group) == 1}
 
 
 def describe_readout_groups(groups: ReadoutGroups) -> str:
