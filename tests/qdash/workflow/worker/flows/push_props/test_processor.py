@@ -3,12 +3,17 @@ from typing import Any
 
 import pytest
 
+from qdash.common.config.metrics import EvaluationConfig, MetricMetadata
 from qdash.workflow.worker.flows.push_props.create_props import (
     coupling_field_map,
     qubit_field_map,
 )
 from qdash.workflow.worker.flows.push_props.models import CouplingProperties, QubitProperties
-from qdash.workflow.worker.flows.push_props.processor import _process_data
+from qdash.workflow.worker.flows.push_props.processor import (
+    _process_data,
+    metric_unit_families,
+    metric_unit_family,
+)
 
 
 @pytest.mark.parametrize("t1", [math.nan, math.inf, -math.inf, True])
@@ -136,3 +141,84 @@ def test_times_are_converted_from_their_stored_unit(
     props = _process_data({"t1": record}, qubit_field_map, QubitProperties)
 
     assert props.t1 == (None if expected is None else pytest.approx(expected))
+
+
+def test_fields_are_routed_by_their_metric_unit_family_not_their_name() -> None:
+    # A time-like name is not a time, and a frequency need not be in a fixed name set.
+    field_map = {"temperature": "t1", "relaxation": "t2_echo", "drive": "qubit_frequency"}
+    raw = {
+        "temperature": {"value": 12.0, "unit": "a.u."},
+        "relaxation": {"value": 25.5, "unit": "μs"},
+        "drive": {"value": 7500.0, "unit": "MHz"},
+    }
+
+    props = _process_data(
+        raw,
+        field_map,
+        QubitProperties,
+        unit_families={"temperature": None, "relaxation": "time", "drive": "frequency"},
+    )
+
+    assert props.t1 == 12.0
+    assert props.t2_echo == pytest.approx(25500.0)
+    assert props.qubit_frequency == pytest.approx(7.5)
+
+
+def test_exported_fields_take_their_unit_family_from_metrics_yaml() -> None:
+    families = metric_unit_families()
+
+    assert {key: families.get(key) for key in qubit_field_map} == {
+        "qubit_frequency": "frequency",
+        "qubit_anharmonicity": "frequency",
+        "t1": "time",
+        "t1_average": "time",
+        "t2_echo": "time",
+        "t2_echo_average": "time",
+        "t2_star": "time",
+        "average_readout_fidelity": None,
+        "x90_gate_fidelity": None,
+        "x180_gate_fidelity": None,
+    }
+    assert {key: families.get(key) for key in coupling_field_map} == {
+        "static_zz_interaction": "frequency",
+        "qubit_qubit_coupling_strength": "frequency",
+        "zx90_gate_fidelity": None,
+        "bell_state_fidelity": None,
+    }
+
+
+def _metric(unit: str, scale: float) -> MetricMetadata:
+    return MetricMetadata(
+        title="metric", unit=unit, scale=scale, evaluation=EvaluationConfig(mode="none")
+    )
+
+
+@pytest.mark.parametrize(
+    ("unit", "expected"),
+    [("GHz", "frequency"), ("MHz", "frequency"), ("μs", "time"), ("%", None), ("dBm", None)],
+)
+def test_a_metric_family_depends_on_its_unit_not_its_display_scale(
+    unit: str, expected: str | None
+) -> None:
+    # A display scale that no unit of the family produces must not hide the family.
+    assert metric_unit_family(_metric(unit, scale=2)) == expected
+
+
+def test_a_ghz_metric_with_an_unusual_scale_still_exports_in_ghz() -> None:
+    families = {"qubit_frequency": metric_unit_family(_metric("GHz", scale=2))}
+
+    converted = _process_data(
+        {"qubit_frequency": {"value": 5000.0, "unit": "MHz"}},
+        qubit_field_map,
+        QubitProperties,
+        unit_families=families,
+    )
+    unitless = _process_data(
+        {"qubit_frequency": {"value": 5.0}},
+        qubit_field_map,
+        QubitProperties,
+        unit_families=families,
+    )
+
+    assert converted.qubit_frequency == pytest.approx(5.0)
+    assert unitless.qubit_frequency is None

@@ -4,10 +4,10 @@ A backend's calibration parameters each have one canonical storage unit, such as
 for ``qubit_anharmonicity``. Core never imports a plugin, so the unit is read from the
 input declarations of the backend's task catalog, which records it statically.
 
-Qubex parameter files are written in Qubex's base units, ``GHz`` for frequencies and
-``ns`` for times, and some omit ``meta.unit``. Such a value is read in the base unit of
-its parameter's family, never assumed to already be in the storage unit, and frequency
-and time values are stored converted to the canonical unit.
+The backend's ``SeedImportSpec`` reports the unit of each parameter file, including any
+unit its files imply when they name none. Core converts frequency and time values from that
+unit to the canonical unit and never guesses the unit of a frequency or time file that
+reports none.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import math
 from typing import TYPE_CHECKING, Final, TypeVar
 
 from qdash.common.units.convert import convert_unit, pint_unit_name
-from qdash.plugin_sdk import Unit, UnitFamily, parse_unit, unit_family
+from qdash.plugin_sdk import Unit, parse_unit, unit_family
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -27,8 +27,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _Value = TypeVar("_Value")
-
-QUBEX_BASE_UNITS: Final[dict[UnitFamily, Unit]] = {"frequency": Unit.GHz, "time": Unit.ns}
 
 # Seed files hold human-entered decimals; converting -0.35953 GHz must store -359.53 MHz,
 # not -359.53000000000003.
@@ -87,21 +85,16 @@ def canonical_parameter_units(
 
 
 def seed_file_unit(declared_unit: str, canonical_unit: str | None) -> str:
-    """Return the unit of a parameter file's values.
+    """Return the unit of a parameter file's values as the backend reports it.
 
-    A file without ``meta.unit`` holds a frequency or time parameter in Qubex's base unit
-    and any other parameter in its canonical unit. Without a canonical unit, the unit stays
-    unknown (empty).
+    A file reported without a unit holds a dimensionless parameter, such as an ``a.u.``
+    amplitude, in its canonical unit. A frequency or time file without a unit keeps an empty
+    unit: its scale is unknown, so its values are stored as given and never converted.
     """
     if declared_unit.strip():
         return declared_unit.strip()
-    if canonical_unit is None:
+    if canonical_unit is None or parse_frequency_or_time_unit(canonical_unit) is not None:
         return ""
-    canonical = parse_frequency_or_time_unit(canonical_unit)
-    if canonical is not None:
-        family = unit_family(canonical)
-        if family is not None:
-            return QUBEX_BASE_UNITS[family].value
     return canonical_unit
 
 

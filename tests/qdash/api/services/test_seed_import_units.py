@@ -1,11 +1,16 @@
 """Unit inference and canonical-unit normalization in seed import and comparison."""
 
+from collections.abc import Iterator
 from typing import Any, cast
 from unittest.mock import MagicMock
 
 import pytest
-import yaml
 
+from qdash.api.lib.backend_manifest import (
+    BackendManifest,
+    clear_backend_manifest_cache,
+    register_backend_manifest,
+)
 from qdash.api.schemas.calibration import SeedImportRequest, SeedImportSource
 from qdash.api.schemas.task_file import TaskInfo
 from qdash.api.services.seed_import_service import SeedImportService
@@ -15,9 +20,7 @@ from qdash.api.services.seed_units import (
     seed_file_unit,
     to_canonical_unit,
 )
-from qdash.api.services.task_file_service import TaskFileService
-from qdash.common.config.metrics import load_metrics_config, metric_storage_units
-from qdash.plugin_sdk import Unit
+from qdash.plugin_sdk import ConfigTreeSpec, SeedImportSpec, SeedParameterFile, Unit
 
 _CANONICAL_UNITS = {
     "qubit_anharmonicity": "MHz",
@@ -25,6 +28,36 @@ _CANONICAL_UNITS = {
     "t1": "μs",
     "readout_amplitude": "a.u.",
 }
+
+# The parameter files of a test backend: whatever unit its reader reports, keyed by name.
+_FILES: dict[str, SeedParameterFile] = {}
+
+
+def _lab_backend(root) -> BackendManifest:
+    """A backend whose reader reports the units of ``_FILES`` as they are."""
+    return BackendManifest(
+        name="unit_lab",
+        capabilities=(
+            ConfigTreeSpec(root_resolver=lambda: root),
+            SeedImportSpec(
+                params_dir_resolver=lambda tree, chip_id: tree / chip_id,
+                parameter_lister=lambda _params_dir: sorted(_FILES),
+                parameter_reader=lambda _params_dir, name: _FILES.get(name),
+                qid_parser=lambda label: label.removeprefix("lab:"),
+            ),
+        ),
+    )
+
+
+@pytest.fixture(autouse=True)
+def lab_backend(tmp_path, monkeypatch) -> Iterator[None]:
+    (tmp_path / "chip001").mkdir()
+    monkeypatch.setenv("DEFAULT_BACKEND", "unit_lab")
+    clear_backend_manifest_cache()
+    register_backend_manifest(_lab_backend(tmp_path))
+    yield
+    clear_backend_manifest_cache()
+    _FILES.clear()
 
 
 def _service(tmp_path, stored: dict[str, dict[str, Any]] | None = None) -> SeedImportService:
@@ -42,10 +75,8 @@ def _service(tmp_path, stored: dict[str, dict[str, Any]] | None = None) -> SeedI
     return service
 
 
-def _write_params(tmp_path, name: str, document: dict[str, Any]) -> None:
-    params_dir = tmp_path / "chip001" / "params"
-    params_dir.mkdir(parents=True, exist_ok=True)
-    (params_dir / f"{name}.yaml").write_text(yaml.safe_dump(document), encoding="utf-8")
+def _write_params(name: str, unit: str, values: dict[str, object]) -> None:
+    _FILES[name] = SeedParameterFile(unit=unit, values=values)
 
 
 def _stored_parameters(service: SeedImportService) -> dict[str, dict[str, Any]]:
@@ -57,21 +88,21 @@ def _stored_parameters(service: SeedImportService) -> dict[str, dict[str, Any]]:
     }
 
 
-@pytest.mark.parametrize("meta", [{}, {"unit": ""}, {"unit": "GHz"}])
-def test_backend_anharmonicity_in_ghz_is_stored_in_mhz(tmp_path, meta: dict[str, str]) -> None:
-    # Production seed files list anharmonicity in GHz, some without meta.unit.
-    _write_params(tmp_path, "qubit_anharmonicity", {"meta": meta, "data": {"Q00": -0.35953}})
-    service = _service(tmp_path)
-
-    response = service.import_seeds(
+def _import(service: SeedImportService, name: str) -> Any:
+    return service.import_seeds(
         SeedImportRequest(
-            chip_id="chip001",
-            source=SeedImportSource.BACKEND_PARAMS,
-            parameters=["qubit_anharmonicity"],
+            chip_id="chip001", source=SeedImportSource.BACKEND_PARAMS, parameters=[name]
         ),
         "project-001",
         "alice",
     )
+
+
+def test_a_reported_ghz_anharmonicity_is_stored_in_mhz(tmp_path) -> None:
+    _write_params("qubit_anharmonicity", "GHz", {"lab:0": -0.35953})
+    service = _service(tmp_path)
+
+    response = _import(service, "qubit_anharmonicity")
 
     stored = _stored_parameters(service)["0"]["qubit_anharmonicity"]
     assert (stored["value"], stored["unit"]) == (-359.53, "MHz")
@@ -81,31 +112,28 @@ def test_backend_anharmonicity_in_ghz_is_stored_in_mhz(tmp_path, meta: dict[str,
 
 
 @pytest.mark.parametrize(
-    ("name", "meta", "value", "expected"),
+    ("name", "unit", "value", "expected"),
     [
-        ("control_frequency", {}, 5.0, (5.0, "GHz")),
-        ("t1", {}, 25500.0, (25.5, "μs")),
-        ("t1", {"unit": "us"}, 25.5, (25.5, "μs")),
-        ("readout_amplitude", {}, 0.1, (0.1, "a.u.")),
+        ("control_frequency", "GHz", 5.0, (5.0, "GHz")),
+        ("t1", "ns", 25500.0, (25.5, "μs")),
+        ("t1", "us", 25.5, (25.5, "μs")),
+        ("readout_amplitude", "", 0.1, (0.1, "a.u.")),
+        # Core never guesses a backend's base unit: an unlabeled frequency or time stays so.
+        ("qubit_anharmonicity", "", -0.35953, (-0.35953, "")),
+        ("t1", "", 25500.0, (25500.0, "")),
         # A parameter no task declares keeps the unit it was given, even none.
-        ("unknown_parameter", {}, 3.0, (3.0, "")),
+        ("unknown_parameter", "", 3.0, (3.0, "")),
         # A unit in another dimension is not converted on a guess.
-        ("qubit_anharmonicity", {"unit": "ns"}, 4.0, (4.0, "ns")),
+        ("qubit_anharmonicity", "ns", 4.0, (4.0, "ns")),
     ],
 )
-def test_backend_values_are_stored_in_the_canonical_unit(
-    tmp_path, name: str, meta: dict[str, str], value: float, expected: tuple[float, str]
+def test_reported_values_are_stored_in_the_canonical_unit(
+    tmp_path, name: str, unit: str, value: float, expected: tuple[float, str]
 ) -> None:
-    _write_params(tmp_path, name, {"meta": meta, "data": {"Q01": value}})
+    _write_params(name, unit, {"lab:1": value})
     service = _service(tmp_path)
 
-    service.import_seeds(
-        SeedImportRequest(
-            chip_id="chip001", source=SeedImportSource.BACKEND_PARAMS, parameters=[name]
-        ),
-        "project-001",
-        "alice",
-    )
+    _import(service, name)
 
     stored = _stored_parameters(service)["1"][name]
     assert (stored["value"], stored["unit"]) == expected
@@ -156,7 +184,7 @@ def test_manual_values_are_stored_in_the_canonical_unit(
 def test_compare_converts_the_stored_value_to_the_seed_unit(
     tmp_path, stored: dict[str, Any], status: str
 ) -> None:
-    _write_params(tmp_path, "qubit_anharmonicity", {"meta": {}, "data": {"Q00": -0.35953}})
+    _write_params("qubit_anharmonicity", "GHz", {"lab:0": -0.35953})
     service = _service(tmp_path, {"0": {"qubit_anharmonicity": stored}})
 
     result = service.compare_seed_values("chip001", "project-001", "alice")
@@ -170,7 +198,7 @@ def test_compare_converts_the_stored_value_to_the_seed_unit(
 
 
 def test_compare_keeps_plain_equality_for_dimensionless_parameters(tmp_path) -> None:
-    _write_params(tmp_path, "readout_amplitude", {"meta": {}, "data": {"Q00": 0.1}})
+    _write_params("readout_amplitude", "", {"lab:0": 0.1})
     service = _service(tmp_path, {"0": {"readout_amplitude": {"value": 0.1}}})
 
     row = service.compare_seed_values("chip001", "project-001", "alice")
@@ -216,8 +244,8 @@ def test_a_parameter_declared_in_two_units_has_no_canonical_unit() -> None:
 @pytest.mark.parametrize(
     ("declared", "canonical", "expected"),
     [
-        ("", "MHz", "GHz"),
-        ("  ", "μs", "ns"),
+        ("", "MHz", ""),
+        ("  ", "μs", ""),
         ("", "a.u.", "a.u."),
         ("", None, ""),
         ("MHz", "MHz", "MHz"),
@@ -266,38 +294,3 @@ def test_a_metric_unit_that_disagrees_with_an_input_leaves_no_canonical_unit() -
     )
 
     assert units == {}
-
-
-def test_the_bundled_qubex_catalog_and_metrics_resolve_seed_parameter_units() -> None:
-    tasks = TaskFileService(calibtasks_base_path=None, extra_paths=()).list_task_info("qubex")
-    metrics = load_metrics_config()
-    units = canonical_parameter_units(
-        tasks.tasks,
-        {
-            **metric_storage_units(metrics.coupling_metrics),
-            **metric_storage_units(metrics.qubit_metrics),
-        },
-    )
-
-    assert {
-        name: units.get(name)
-        for name in (
-            "qubit_anharmonicity",
-            "t1",
-            "t2_echo",
-            "t2_star",
-            "qubit_frequency",
-            "control_frequency",
-            "readout_frequency",
-            "resonator_frequency",
-        )
-    } == {
-        "qubit_anharmonicity": "MHz",
-        "t1": "μs",
-        "t2_echo": "μs",
-        "t2_star": "μs",
-        "qubit_frequency": "GHz",
-        "control_frequency": "GHz",
-        "readout_frequency": "GHz",
-        "resonator_frequency": "GHz",
-    }
