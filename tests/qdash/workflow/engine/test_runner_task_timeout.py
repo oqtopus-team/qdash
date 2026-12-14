@@ -75,6 +75,12 @@ class TimedOutRun:
         task = self.context.state.get_task(TASK, TaskTypes.QUBIT, qid)
         return task.status, task.message
 
+    def end_times(self, *qids: str) -> bool:
+        """Whether every qid's run was ended (its end time recorded)."""
+        assert self.context is not None
+        state = self.context.state
+        return all(state.get_task(TASK, TaskTypes.QUBIT, qid).end_at for qid in qids)
+
     def recorded(self) -> dict[str, TaskStatusModel]:
         """Status of each history write, keyed by qid (the last write wins)."""
         return {
@@ -173,6 +179,30 @@ def test_failure_already_recorded_by_the_executor_is_not_recorded_again(
     record.merge_calib_data.assert_not_called()
     assert run.runner._execution_record is record
     assert events == []
+
+
+def test_history_error_on_one_qid_still_fails_the_others(
+    run: TimedOutRun, record: MagicMock, events: list[PluginEvent]
+) -> None:
+    def record_task_result(task: Any, _execution: Any) -> None:
+        if task.qid == "0":
+            raise RuntimeError("history store unavailable")
+
+    run.history.record_task_result.side_effect = record_task_result
+
+    with pytest.raises(TaskRunTimeoutError, match="Scope timed out") as raised:
+        run.runner.run_task_batch(TASK, ["0", "1"])
+
+    assert raised.value.__cause__ is None
+    assert run.status("1") == (TaskStatusModel.FAILED, TIMEOUT_MESSAGE)
+    assert run.status("0") == (TaskStatusModel.FAILED, TIMEOUT_MESSAGE)
+    assert run.end_times("0", "1")
+    assert [call.args[0].qid for call in run.history.record_task_result.call_args_list] == [
+        "0",
+        "1",
+    ]
+    assert sorted(event.qid for event in _failed(events)) == ["0", "1"]
+    record.merge_calib_data.assert_called_once()
 
 
 @pytest.mark.parametrize(

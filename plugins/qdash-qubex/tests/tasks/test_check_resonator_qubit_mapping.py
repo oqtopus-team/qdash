@@ -1498,3 +1498,109 @@ def test_ambiguous_holder_of_a_published_resonator_fails_instead_of_continuing(
     assert holder.validation_error is not None
     assert "ambiguous for qid=1" in holder.validation_error
     assert "published by qid=0" in holder.validation_error
+
+
+# Q00 maps to 10.20 GHz; Q01 ties between 10.10 and 10.40 and stays ambiguous.
+CLAIMED_HOLDER_RESPONSES = {
+    ("Q00", 10.20): 0.5,
+    ("Q01", 10.10): 0.3,
+    ("Q01", 10.40): 0.3,
+    ("Q02", 10.30): 0.5,
+}
+
+
+def _snapshot_task(
+    monkeypatch: pytest.MonkeyPatch,
+    exp: FakeExperiment,
+    snapshot: dict[str, StoredReadout],
+    calibration: dict[str, StoredReadout],
+) -> tuple[CheckResonatorQubitMapping, QubexBackend]:
+    """Measure the explicit ``snapshot`` candidates while the calibration holds ``calibration``."""
+    task, backend = _make_task(monkeypatch, exp, calibration)
+    task.input_parameters["readout_frequency"].value = None
+    task.input_parameters["readout_amplitude"].value = None
+    task.run_parameters["resonator_candidates"].value = json.dumps(
+        [
+            {
+                "qid": qid,
+                "readout_frequency": frequency,
+                "readout_amplitude": amplitude,
+                "optimal_power": power,
+            }
+            for qid, (frequency, amplitude, power) in snapshot.items()
+        ]
+    )
+    return task, backend
+
+
+def _run_with_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+    snapshot: dict[str, StoredReadout],
+    calibration: dict[str, StoredReadout],
+) -> tuple[Any, Any]:
+    exp = FakeExperiment(CLAIMED_HOLDER_RESPONSES)
+    task, backend = _snapshot_task(monkeypatch, exp, snapshot, calibration)
+    run_result = task.run(backend, "0")
+    assert run_result.raw_result["mapping"].outcomes["1"].status == "ambiguous"
+    assert task.postprocess(backend, "exec-1", run_result, "0").validation_error is None
+    return task.postprocess(backend, "exec-1", run_result, "1"), run_result
+
+
+def test_ambiguous_qubit_fails_when_its_current_resonator_is_published(monkeypatch) -> None:
+    # The snapshot gives Q01 10.10 GHz, but the calibration now holds Q00's published 10.20.
+    snapshot = {**STORED, "0": (10.20, 0.11, -19.0), "1": (10.10, 0.10, -20.0)}
+
+    holder, run_result = _run_with_snapshot(monkeypatch, snapshot, STORED)
+
+    assert run_result.raw_result["retained_frequencies"]["1"] == 10.20
+    assert holder.warnings == []
+    assert holder.validation_error is not None
+    assert "published by qid=0" in holder.validation_error
+
+
+def test_ambiguous_qubit_continues_when_only_the_snapshot_conflicts(monkeypatch) -> None:
+    # The snapshot gives Q01 Q00's published 10.20 GHz; the calibration now holds 10.10.
+    calibration = {**STORED, "0": (10.20, 0.11, -19.0), "1": (10.10, 0.10, -20.0)}
+
+    holder, run_result = _run_with_snapshot(monkeypatch, STORED, calibration)
+
+    assert run_result.raw_result["retained_frequencies"]["1"] == 10.10
+    assert holder.validation_error is None
+    assert [warning.code for warning in holder.warnings] == ["ambiguous_resonator_mapping"]
+
+
+# Q01 is not loaded, so it cannot be overridden: whatever resonator it holds is kept.
+UNMEASURED_HOLDER_RESPONSES = {
+    ("Q00", 10.20): 0.5,
+    ("Q02", 10.30): 0.5,
+    ("Q03", 10.40): 0.5,
+}
+HOLDS_10_20 = {**STORED, "0": (10.10, 0.10, -20.0), "1": (10.20, 0.11, -19.0)}
+HOLDS_10_10 = {**STORED, "0": (10.20, 0.11, -19.0), "1": (10.10, 0.10, -20.0)}
+
+
+@pytest.mark.parametrize(
+    ("snapshot", "calibration", "withheld"),
+    [(HOLDS_10_10, HOLDS_10_20, True), (HOLDS_10_20, HOLDS_10_10, False)],
+    ids=["only-calibration-conflicts", "only-snapshot-conflicts"],
+)
+def test_withholding_follows_what_an_unmeasured_holder_holds_now(
+    monkeypatch,
+    snapshot: dict[str, StoredReadout],
+    calibration: dict[str, StoredReadout],
+    withheld: bool,
+) -> None:
+    exp = FakeExperiment(UNMEASURED_HOLDER_RESPONSES, qubit_labels=["Q00", "Q02", "Q03"])
+    task, backend = _snapshot_task(monkeypatch, exp, snapshot, calibration)
+
+    run_result = task.run(backend, "0")
+    result = task.postprocess(backend, "exec-1", run_result, "0")
+
+    assert run_result.raw_result["mapping"].mapped_candidate("0").frequency == 10.20
+    if withheld:
+        assert result.validation_error is not None
+        assert "withheld" in result.validation_error
+        assert "qid=1" in result.validation_error
+    else:
+        assert result.validation_error is None
+        assert result.output_parameters["resonator_frequency"].value == 10.20

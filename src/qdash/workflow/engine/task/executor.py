@@ -345,7 +345,8 @@ class TaskExecutor:
         ``running`` and Prefect raises the timeout to the caller instead. The
         caller passes that error here. Qids already completed, failed or never
         started are left alone, so an error ``execute`` has already recorded is
-        not recorded or emitted twice.
+        not recorded or emitted twice. A storage error while recording one qid is
+        logged and the remaining qids are still failed and recorded.
 
         Call it from the ``except`` block handling ``error`` so the active
         traceback is recorded.
@@ -364,11 +365,15 @@ class TaskExecutor:
         if backend is not None:
             self._set_event_scope(backend, execution_record)
         for qid in running:
-            result = TaskExecutionResult(task_name=task_name, task_type=task_type, qid=qid)
-            self._record_failure(result, error)
-            self.state_manager.end_task(task_name, task_type, qid)
-            if execution_record is not None:
-                self._record_task_history(task_name, task_type, qid, execution_record)
+            # One qid's storage error must not leave the other timed-out runs running.
+            try:
+                result = TaskExecutionResult(task_name=task_name, task_type=task_type, qid=qid)
+                self._record_failure(result, error)
+                self.state_manager.end_task(task_name, task_type, qid)
+                if execution_record is not None:
+                    self._record_task_history(task_name, task_type, qid, execution_record)
+            except Exception:
+                logger.exception("Failed to record %s failure for qid=%s", task_name, qid)
         if execution_record is not None:
             execution_record = self._finalize_execution(execution_record)
         return execution_record

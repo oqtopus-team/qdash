@@ -32,21 +32,22 @@ logger = logging.getLogger(__name__)
 
 
 def withholding_policy(
-    stored: Sequence[StoredReadout], mux_qids: Sequence[str], min_override_ratio: float | None
+    retained: Mapping[str, float | None],
+    mux_qids: Sequence[str],
+    min_override_ratio: float | None,
 ) -> Callable[[ResonatorQubitMappingResult], dict[str, str]]:
     """Return the mapped qubits that must not publish, with the reason for each.
 
-    Unpublished qubits keep their stored resonator, so a mapped qubit must not
-    publish a resonator that one of them still holds, unless the holder was
-    measured unmapped and scores ``min_override_ratio`` times below the mapped
-    qubit on it.
+    Unpublished qubits keep the resonator ``retained`` gives them (in GHz, from
+    the current calibration), so a mapped qubit must not publish a resonator
+    that one of them still holds, unless the holder was measured unmapped and
+    scores ``min_override_ratio`` times below the mapped qubit on it.
     """
-    retained: dict[str, float | None] = {}
-    retained.update(dict.fromkeys(mux_qids))
-    retained.update({readout.qid: readout.readout_frequency for readout in stored})
+    # A MUX qubit without a stored resonator holds none.
+    retained_by_qid = {qid: retained.get(qid) for qid in mux_qids}
     return functools.partial(
         withheld_mapped_qids,
-        retained_frequencies=retained,
+        retained_frequencies=retained_by_qid,
         tolerance=DUPLICATE_CANDIDATE_TOLERANCE,
         min_override_ratio=min_override_ratio,
     )

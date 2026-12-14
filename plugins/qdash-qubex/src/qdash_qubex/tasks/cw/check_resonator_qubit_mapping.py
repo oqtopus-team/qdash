@@ -435,6 +435,21 @@ class CheckResonatorQubitMapping(QubexTask):
         parameter.value = json.dumps([readout.to_json() for readout in readouts])
         return readouts
 
+    def _current_retained_frequencies(
+        self, backend: QubexBackend, mux_qids: list[str]
+    ) -> dict[str, float | None]:
+        """Resonator frequency each MUX qubit holds in the current calibration, keyed by qid.
+
+        ``resonator_candidates`` may be an explicit or replayed snapshot that no
+        longer matches the calibration. A qubit that does not publish keeps what
+        the calibration holds, so withholding and the ambiguous-qubit conflict
+        check both read that.
+        """
+        current = read_stored_readouts(
+            mux_qids, functools.partial(self._stored_calibration, backend)
+        )
+        return retained_frequencies(current)
+
     def _effective_readouts(self, qid: str, stored: list[StoredReadout]) -> list[StoredReadout]:
         """Apply the representative's explicit input overrides to the stored settings."""
         return apply_readout_override(
@@ -577,7 +592,10 @@ class CheckResonatorQubitMapping(QubexTask):
             )
         )
 
-        withhold = withholding_policy(stored, mux_qids, WITHHELD_OVERRIDE_RATIO)
+        # Candidates come from the recorded snapshot; what an unpublished qubit keeps
+        # is what the calibration holds now, for withholding and postprocess alike.
+        retained = self._current_retained_frequencies(backend, mux_qids)
+        withhold = withholding_policy(retained, mux_qids, WITHHELD_OVERRIDE_RATIO)
         sweep = self._sweep(exp, labels, withhold)
         readout_groups = sweep.readout_groups(candidates)
         if readout_groups is not None:
@@ -629,7 +647,7 @@ class CheckResonatorQubitMapping(QubexTask):
                 "mapping": mapping,
                 "summary": mapping.summary(),
                 "withheld": withheld,
-                "retained_frequencies": retained_frequencies(stored),
+                "retained_frequencies": retained,
                 "windows": windows,
                 "fig": figure,
                 "frequency_range": frequencies,
