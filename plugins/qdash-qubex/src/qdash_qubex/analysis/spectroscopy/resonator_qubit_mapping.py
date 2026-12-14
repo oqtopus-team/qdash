@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
@@ -119,6 +119,12 @@ class ResonatorQubitMappingResult:
             disagree on; ``inf`` when there is no runner-up.
         min_response_score: Threshold used for significant responses.
         min_margin_ratio: Threshold used for unambiguous assignments.
+        override_score_matrices: Full score matrix of the power each qubit was
+            solved at, keyed by qid, for qubits whose row in ``score_matrix``
+            comes from another power than the other rows. Comparisons between a
+            qubit and another row (such as overriding an unmapped holder) read
+            both rows from this matrix so they compare one power; empty when
+            every row shares ``score_matrix``.
     """
 
     qids: tuple[str, ...]
@@ -130,6 +136,7 @@ class ResonatorQubitMappingResult:
     margin_ratio: float
     min_response_score: float
     min_margin_ratio: float
+    override_score_matrices: Mapping[str, np.ndarray] = field(default_factory=dict)
 
     def outcome(self, qid: str) -> QubitMappingOutcome | None:
         """Return the outcome for ``qid``, or ``None`` when it was not measured."""
@@ -866,8 +873,11 @@ def _overrides_unmapped_holder(
     position = result.outcomes[qid].candidate_position
     if position is None:
         return False
-    winner_score = float(result.score_matrix[result.qids.index(qid), position])
-    holder_score = float(result.score_matrix[result.qids.index(holder), position])
+    # Both scores come from one power: a qubit promoted at a higher power is
+    # compared with the holder's score at that power, not the base power.
+    matrix = result.override_score_matrices.get(qid, result.score_matrix)
+    winner_score = float(matrix[result.qids.index(qid), position])
+    holder_score = float(matrix[result.qids.index(holder), position])
     if not math.isfinite(winner_score):
         return False
     return winner_score / max(holder_score, 1e-9) >= min_override_ratio

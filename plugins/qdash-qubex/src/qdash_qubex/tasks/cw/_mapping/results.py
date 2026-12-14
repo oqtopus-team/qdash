@@ -104,6 +104,34 @@ def publication_error(
     return None
 
 
+def retained_frequencies(stored: Sequence[StoredReadout]) -> dict[str, float | None]:
+    """Resonator frequency in GHz each MUX qubit held before the mapping, keyed by qid."""
+    return {readout.qid: readout.readout_frequency for readout in stored}
+
+
+def reassigned_to(
+    member: str,
+    mapping: ResonatorQubitMappingResult,
+    withheld: Mapping[str, str],
+    retained: Mapping[str, float | None],
+) -> str | None:
+    """Return the publishing qubit that took ``member``'s retained resonator, or None.
+
+    A qubit that keeps its stored readout settings must not keep a resonator
+    another qubit publishes, or both would read the same resonator downstream.
+    """
+    frequency = retained.get(member)
+    if frequency is None:
+        return None
+    for other in mapping.mapped_qids:
+        candidate = mapping.mapped_candidate(other)
+        if other == member or other in withheld or candidate is None:
+            continue
+        if abs(candidate.frequency - frequency) < DUPLICATE_CANDIDATE_TOLERANCE:
+            return other
+    return None
+
+
 def fill_outputs(
     output_parameters: dict[str, OutputParameterModel],
     candidate: ResonatorCandidate,

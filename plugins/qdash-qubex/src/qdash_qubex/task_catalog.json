@@ -5385,7 +5385,7 @@
           "prerequisites": [
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored on at least two qubits of the MUX, normally by CheckResonatorSpectroscopy. The representative qubit may have none."
           ],
-          "when_to_use": "Run it after CheckResonatorSpectroscopy and before CheckQubitSpectroscopy when the MUX's resonator frequency order is unknown or suspected to be wrong. It replaces CheckQubitFrequencyWindow for mapped qubits. A qubit with no response, or whose mapping is withheld, fails and keeps its stored values. A qubit whose mapping stays ambiguous keeps its stored values too; with continue_on_ambiguous (default true) it completes with a warning so downstream tasks run on the provisional readout settings from CheckResonatorSpectroscopy, and with continue_on_ambiguous false it fails."
+          "when_to_use": "Run it after CheckResonatorSpectroscopy and before CheckQubitSpectroscopy when the MUX's resonator frequency order is unknown or suspected to be wrong. It replaces CheckQubitFrequencyWindow for mapped qubits. A qubit with no response, or whose mapping is withheld, fails and keeps its stored values. A qubit whose mapping stays ambiguous keeps its stored values too; with continue_on_ambiguous (default true) it completes with a warning so downstream tasks run on the provisional readout settings from CheckResonatorSpectroscopy, unless another published qubit takes its provisional resonator; with continue_on_ambiguous false it fails."
         },
         "file_path": "cw/check_resonator_qubit_mapping.py",
         "input_parameters": {
@@ -5417,7 +5417,7 @@
         ],
         "run_parameters": {
           "continue_on_ambiguous": {
-            "description": "What to do with a measured qubit whose mapping stays ambiguous. True completes it with a warning and keeps its stored readout settings, normally the provisional ones from CheckResonatorSpectroscopy, so downstream bring-up tasks still run. False fails it with a validation error. Qubits with no response or a withheld mapping fail either way.",
+            "description": "What to do with a measured qubit whose mapping stays ambiguous. True completes it with a warning and keeps its stored readout settings, normally the provisional ones from CheckResonatorSpectroscopy, so downstream bring-up tasks still run. False fails it with a validation error. Qubits with no response or a withheld mapping fail either way, and so does an ambiguous qubit whose provisional resonator another published qubit takes.",
             "unit": "",
             "value": true,
             "value_type": "bool"

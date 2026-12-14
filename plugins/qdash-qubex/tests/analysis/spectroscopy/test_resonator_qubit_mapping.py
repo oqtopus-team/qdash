@@ -23,6 +23,9 @@ from qdash_qubex.analysis.spectroscopy import (
     solve_resonator_qubit_mapping_multi_power,
     withheld_mapped_qids,
 )
+from qdash_qubex.analysis.spectroscopy import (
+    resonator_qubit_mapping_multi_power as mapping_multi_power,
+)
 from qdash_qubex.analysis.spectroscopy.resonator_qubit_mapping import (
     _TELEGRAPH_MIN_DIFF_SIGMA,
     PHASE_NOISE_FLOOR,
@@ -681,6 +684,57 @@ def test_residual_promotion_that_would_withhold_a_publishable_qubit_is_rejected(
     assert guarded.mapping.mapped_qids == ("0", "2")
     assert withhold(guarded.mapping) == {}
     assert guarded.mapping.outcomes["1"].status == "no_response"
+
+
+@pytest.mark.parametrize(
+    ("holder_high_score", "promoted"),
+    [(40.0, False), (10.0, True)],
+    ids=["same-power-ratio-2.5-rejected", "same-power-ratio-10-published"],
+)
+def test_promoted_qubit_overrides_a_holder_only_on_same_power_scores(
+    monkeypatch: pytest.MonkeyPatch, holder_high_score: float, promoted: bool
+) -> None:
+    # Low power maps Q0 and Q1; Q2 and Q3 are silent there. At high power Q2 scores 100
+    # on C2, which Q3 keeps, and Q3 scores holder_high_score on it; Q0's crosstalk keeps
+    # the high and averaged matrices from beating the low one. Against Q3's stale
+    # low-power 0, any ratio would pass min_override_ratio=5.
+    low = np.zeros((4, 4))
+    low[0, 0] = low[1, 1] = 50.0
+    high = np.zeros((4, 4))
+    high[0, :2] = 150.0
+    high[2, 2] = 100.0
+    high[3, 2] = holder_high_score
+    monkeypatch.setattr(
+        mapping_multi_power, "score_mapping_grids_per_power", lambda *_args, **_kwargs: [low, high]
+    )
+    candidates = _candidates()
+    retained = {
+        "0": candidates[0].frequency,
+        "1": candidates[1].frequency,
+        "2": candidates[3].frequency,
+        "3": candidates[2].frequency,
+    }
+    withhold = functools.partial(
+        withheld_mapped_qids, retained_frequencies=retained, tolerance=1e-6, min_override_ratio=5.0
+    )
+
+    selection = solve_resonator_qubit_mapping_multi_power(
+        FREQUENCIES,
+        [[[None] * 4] * 4] * 2,
+        QIDS,
+        candidates,
+        powers=[-15.0, 0.0],
+        withhold=withhold,
+    )
+
+    assert selection.selected_power == -15.0
+    if promoted:
+        assert dict(selection.promoted_power_indices) == {"2": 1}
+        assert selection.mapping.mapped_qids == ("0", "1", "2")
+        assert withhold(selection.mapping) == {}
+    else:
+        assert selection.promoted_power_indices == {}
+        assert selection.mapping.mapped_qids == ("0", "1")
 
 
 # ---------------------------------------------------------------------------

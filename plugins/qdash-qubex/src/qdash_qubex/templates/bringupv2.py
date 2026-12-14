@@ -90,8 +90,11 @@ BRINGUPV2_TASKS: list[TaskCall] = [
     # MUX-level few-power 1D mapping. With multiplex_readout, the resonator
     # candidates of each readout band are read out together while a qubit is
     # driven; without it, each qubit x candidate pair is measured on its own.
-    # A qubit whose response is missing or ambiguous fails and keeps its
-    # provisional readout settings. A mapped qubit also gets
+    # A qubit whose response is missing fails and keeps its provisional
+    # readout settings. With the default continue_on_ambiguous=True, a qubit
+    # whose response is ambiguous keeps them and completes with a warning; it
+    # fails only when continuation is disabled or a published qubit takes its
+    # provisional resonator. A mapped qubit also gets
     # qubit_frequency_window_min/max from the same traces, which narrows the
     # CheckQubitSpectroscopy sweep.
     TaskCall(

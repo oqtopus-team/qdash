@@ -252,7 +252,9 @@ def _promote(
 
     ``outcome`` comes from the residual submatrix of ``power_scores``; the
     qubit's score row is replaced by its row of ``power_scores`` so the merged
-    score matrix agrees with its outcome. Every other qubit, and the aggregate
+    score matrix agrees with its outcome, and ``power_scores`` is recorded in
+    ``override_score_matrices`` so a holder override compares the qubit with the
+    holder at the same power. Every other qubit, and the aggregate
     ``best_total_score``, ``runner_up_total_score`` and ``margin_ratio`` of the
     base assignment, are kept as they are.
     """
@@ -272,4 +274,9 @@ def _promote(
     )
     scores = mapping.score_matrix.copy()
     scores[row] = power_scores[row]
-    return dataclasses.replace(mapping, outcomes=outcomes, score_matrix=scores)
+    return dataclasses.replace(
+        mapping,
+        outcomes=outcomes,
+        score_matrix=scores,
+        override_score_matrices={**mapping.override_score_matrices, qid: power_scores},
+    )

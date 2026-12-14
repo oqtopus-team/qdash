@@ -1470,3 +1470,31 @@ def test_qubit_responding_only_at_higher_power_is_published(monkeypatch) -> None
     assert "at 0 dB" in selection_mapping.outcomes["0"].reason
     assert published.validation_error is None
     assert published.output_parameters["resonator_frequency"].value == 10.20
+
+
+def test_ambiguous_holder_of_a_published_resonator_fails_instead_of_continuing(
+    monkeypatch,
+) -> None:
+    # Q00 maps onto Q01's stored 10.20 GHz resonator and publishes over Q01, which ties
+    # between 10.10 and 10.40 and stays ambiguous; keeping 10.20 would put both on it.
+    responses = {
+        ("Q00", 10.20): 0.5,
+        ("Q01", 10.10): 0.3,
+        ("Q01", 10.40): 0.3,
+        ("Q02", 10.30): 0.5,
+    }
+    exp = FakeExperiment(responses)
+    task, backend = _make_task(monkeypatch, exp)
+    run_result = task.run(backend, "0")
+
+    published = task.postprocess(backend, "exec-1", run_result, "0")
+    holder = task.postprocess(backend, "exec-1", run_result, "1")
+
+    assert run_result.raw_result["mapping"].outcomes["1"].status == "ambiguous"
+    assert published.validation_error is None
+    assert published.output_parameters["resonator_frequency"].value == 10.20
+    assert holder.output_parameters == {}
+    assert holder.warnings == []
+    assert holder.validation_error is not None
+    assert "ambiguous for qid=1" in holder.validation_error
+    assert "published by qid=0" in holder.validation_error

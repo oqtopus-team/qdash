@@ -56,6 +56,8 @@ from qdash_qubex.tasks.cw._mapping.results import (
     log_outcomes,
     mapping_figure,
     publication_error,
+    reassigned_to,
+    retained_frequencies,
     withholding_policy,
 )
 from qdash_qubex.tasks.cw._mapping.settings import (
@@ -153,8 +155,9 @@ class CheckResonatorQubitMapping(QubexTask):
             "or whose mapping is withheld, fails and keeps its stored values. A qubit whose "
             "mapping stays ambiguous keeps its stored values too; with continue_on_ambiguous "
             "(default true) it completes with a warning so downstream tasks run on the "
-            "provisional readout settings from CheckResonatorSpectroscopy, and with "
-            "continue_on_ambiguous false it fails."
+            "provisional readout settings from CheckResonatorSpectroscopy, unless another "
+            "published qubit takes its provisional resonator; with continue_on_ambiguous "
+            "false it fails."
         ),
         prerequisites=(
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored on "
@@ -331,7 +334,8 @@ class CheckResonatorQubitMapping(QubexTask):
                 "it with a warning and keeps its stored readout settings, normally the "
                 "provisional ones from CheckResonatorSpectroscopy, so downstream bring-up tasks "
                 "still run. False fails it with a validation error. Qubits with no response or "
-                "a withheld mapping fail either way."
+                "a withheld mapping fail either way, and so does an ambiguous qubit whose "
+                "provisional resonator another published qubit takes."
             ),
         ),
     }
@@ -625,6 +629,7 @@ class CheckResonatorQubitMapping(QubexTask):
                 "mapping": mapping,
                 "summary": mapping.summary(),
                 "withheld": withheld,
+                "retained_frequencies": retained_frequencies(stored),
                 "windows": windows,
                 "fig": figure,
                 "frequency_range": frequencies,
@@ -647,7 +652,8 @@ class CheckResonatorQubitMapping(QubexTask):
         the mapping did not verify are never overwritten. Each fails with a
         validation error, except an ambiguous qubit under ``continue_on_ambiguous``,
         which completes with a warning so downstream tasks run on its provisional
-        readout settings. A mapped
+        readout settings, unless a published qubit took its provisional resonator.
+        A mapped
         qubit is also withheld when its resonator is still held by a qubit that
         does not publish, so two qubits never end up on one resonator. A published
         qubit also gets its frequency window when one was located.
@@ -657,11 +663,18 @@ class CheckResonatorQubitMapping(QubexTask):
         figures = [cast("go.Figure", raw["fig"])]
         member = canonical_qid(qid)
         candidate = mapping.mapped_candidate(member)
-        error = publication_error(qid, member, mapping, raw.get("withheld", {}).get(member))
+        withheld = cast("dict[str, str]", raw.get("withheld", {}))
+        error = publication_error(qid, member, mapping, withheld.get(member))
         if error is not None or candidate is None:
             message = error or f"Resonator mapping failed for qid={qid}"
             outcome = mapping.outcome(member)
-            if (
+            claimant = reassigned_to(member, mapping, withheld, raw.get("retained_frequencies", {}))
+            if claimant is not None:
+                message += (
+                    f"; its provisional resonator is published by qid={claimant}, so it "
+                    "cannot keep the provisional readout settings"
+                )
+            elif (
                 outcome is not None
                 and outcome.status == "ambiguous"
                 and bool(self._run_value("continue_on_ambiguous"))
