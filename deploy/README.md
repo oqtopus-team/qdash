@@ -3,6 +3,12 @@
 This directory runs QDash from published container images, without a repository checkout or
 a local build. The repository-root `compose.yaml` remains the development stack.
 
+Prebuilt image deployment is a preview in v1.12. Use it to try QDash with the Qubex emulator or
+for staged evaluation. Until it stabilizes, deploy production and laboratory hardware
+installations from a source checkout with `task deploy-local` or `task deploy`, as
+[Setup](https://oqtopus-team.github.io/qdash/user-guide/setup/#run-from-a-source-checkout)
+describes.
+
 ## Start QDash
 
 Download this directory's `compose.yaml` and `.env.example` from the release you deploy (the

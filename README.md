@@ -51,7 +51,11 @@ docker compose up -d
 ```
 
 Open http://localhost:5714 and sign in with `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD`
-from `.env`. To build from source instead, clone the repository and run `task deploy-local`.
+from `.env`.
+
+Deployment from prebuilt images (`deploy/compose.yaml`) is a preview in v1.12: use it to evaluate
+QDash with the Qubex emulator. For production and laboratory hardware, deploy from a source
+checkout: clone the repository and run `task deploy-local` or `task deploy`.
 
 - [Set up QDash](https://oqtopus-team.github.io/qdash/user-guide/setup/)
 - [Run your first calibration](https://oqtopus-team.github.io/qdash/user-guide/first-calibration/)
