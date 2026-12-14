@@ -100,3 +100,39 @@ def test_values_without_a_frequency_unit_are_unchanged() -> None:
 
     assert props.x90_gate_fidelity == 0.99
     assert props.average_readout_fidelity == 0.97
+
+
+@pytest.mark.parametrize("unit", [None, "", "  "])
+def test_frequency_and_time_without_a_stored_unit_are_dropped(unit: str | None) -> None:
+    # A seed import without a unit stored -0.35953 GHz; its scale cannot be trusted.
+    unlabeled: dict[str, Any] = {"value": -0.35953}
+    if unit is not None:
+        unlabeled["unit"] = unit
+    raw = {
+        "qubit_anharmonicity": unlabeled,
+        "t1": {**unlabeled, "value": 12.3},
+        "qubit_frequency": {"value": 7.5, "unit": "GHz"},
+    }
+
+    props = _process_data(raw, qubit_field_map, QubitProperties)
+
+    assert props.qubit_anharmonicity is None
+    assert props.t1 is None
+    assert props.qubit_frequency == 7.5
+
+
+@pytest.mark.parametrize(
+    ("record", "expected"),
+    [
+        ({"value": 12.3, "unit": "μs"}, 12300.0),
+        ({"value": 12.3, "unit": "us"}, 12300.0),
+        ({"value": 12300.0, "unit": "ns"}, 12300.0),
+        ({"value": 12.3, "unit": "GHz"}, None),
+    ],
+)
+def test_times_are_converted_from_their_stored_unit(
+    record: dict[str, Any], expected: float | None
+) -> None:
+    props = _process_data({"t1": record}, qubit_field_map, QubitProperties)
+
+    assert props.t1 == (None if expected is None else pytest.approx(expected))

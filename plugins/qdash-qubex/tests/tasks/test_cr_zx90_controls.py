@@ -22,6 +22,10 @@ from qubex.experiment.models.result import Result
 from typing_extensions import override
 
 from qdash.plugin_sdk import InputParameterModel
+from qdash_qubex.tasks._runtime.input_loading import (
+    coupling_role_data_sources,
+    populate_input_parameters,
+)
 from qdash_qubex.tasks._runtime.input_units import stored_input_in_declared_unit
 from qdash_qubex.tasks.two_qubit.check_cross_resonance import (
     CheckCrossResonance,
@@ -550,6 +554,46 @@ def test_check_cr_rejects_anharmonicity_stored_in_a_non_frequency_unit() -> None
         stored_input_in_declared_unit(
             "control_qubit_anharmonicity", declaration, {"value": -0.25, "unit": "ns"}
         )
+
+
+@pytest.mark.parametrize(
+    ("control_data", "expected"),
+    [
+        ({"qubit_anharmonicity": {"value": -0.35953, "unit": ""}}, None),
+        ({"qubit_anharmonicity": {"value": -0.35953}}, None),
+        (
+            {
+                "qubit_anharmonicity": {"value": -0.35953, "unit": ""},
+                "anharmonicity": {"value": -0.36, "unit": "GHz"},
+            },
+            None,
+        ),
+        ({"anharmonicity": {"value": -0.36, "unit": "GHz"}}, -360.0),
+        # A numeric string is read as the number it becomes, never as an unlabeled MHz value.
+        ({"qubit_anharmonicity": {"value": "-0.35953"}}, None),
+        ({"qubit_anharmonicity": {"value": "-0.35953", "unit": ""}}, None),
+        ({"qubit_anharmonicity": {"value": "-0.35953", "unit": "GHz"}}, -359.53),
+        # A malformed optional record leaves the input unset instead of failing the task.
+        ({"qubit_anharmonicity": {"value": "oops", "unit": "a.u."}}, None),
+        ({"qubit_anharmonicity": {"value": "oops", "unit": "MHz"}}, None),
+    ],
+)
+def test_check_cr_unitless_anharmonicity_is_left_unset(
+    control_data: dict[str, Any], expected: float | None
+) -> None:
+    # A unitless record has an unknown scale; reading GHz as MHz would be 1000x off.
+    declaration = CheckCrossResonance.input_spec["control_qubit_anharmonicity"]
+    inputs = {"control_qubit_anharmonicity": declaration.create_model()}
+    populate_input_parameters(
+        inputs,
+        {"control_qubit_anharmonicity": declaration},
+        coupling_role_data_sources(control_data, {}, {}),
+    )
+    if expected is None:
+        assert inputs["control_qubit_anharmonicity"].value is None
+    else:
+        assert inputs["control_qubit_anharmonicity"].value == pytest.approx(expected)
+        assert inputs["control_qubit_anharmonicity"].unit == "MHz"
 
 
 @pytest.mark.parametrize("ramptime", [None, 24.0])

@@ -147,8 +147,10 @@ def test_merge_unit_average_buckets_requires_values() -> None:
     [
         (-0.3, "GHz", Unit.MHz, -300.0),
         (100.0, "KHz", Unit.kHz, 100.0),
-        (-310.0, "", Unit.MHz, -310.0),
-        (-310.0, None, Unit.MHz, -310.0),
+        (-0.35953, "", Unit.MHz, None),
+        (-0.35953, "   ", Unit.MHz, None),
+        (-0.35953, None, Unit.MHz, None),
+        (-310.0, "", None, -310.0),
         (-310.0, "ns", None, -310.0),
         (-300.0, "ns", Unit.MHz, None),
         (-300.0, "furlong", Unit.MHz, None),

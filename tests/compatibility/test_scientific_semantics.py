@@ -347,8 +347,15 @@ class TestMetricUnits:
 
     def test_values_convert_to_the_metric_storage_unit(self) -> None:
         assert metric_value_in_unit(-230.0, "MHz", Unit.GHz) == pytest.approx(-0.23)
-        assert metric_value_in_unit(-0.23, None, Unit.GHz) == pytest.approx(-0.23)
         assert metric_value_in_unit(-0.23, "s", Unit.GHz) is None
+
+    @pytest.mark.parametrize("unit", [None, "", "  "])
+    def test_unitless_frequency_and_time_values_are_never_read_as_the_target(
+        self, unit: str | None
+    ) -> None:
+        # The scale of an unlabeled value is unknown; -0.35953 GHz read as MHz is 1000x off.
+        assert metric_value_in_unit(-0.35953, unit, Unit.MHz) is None
+        assert metric_value_in_unit(0.99, unit, None) == 0.99
 
     @pytest.mark.parametrize(
         ("recorded", "expected", "compatible"),

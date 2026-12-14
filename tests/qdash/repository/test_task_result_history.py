@@ -494,26 +494,30 @@ def test_latest_metric_in_an_incompatible_unit_is_omitted(init_db) -> None:
     assert raw["qubit_anharmonicity"]["0"]["value"] == -0.1
 
 
-@pytest.mark.parametrize("unit", [None, "  "])
-def test_latest_unlabeled_metric_is_kept_as_the_target_unit(init_db, unit: str | None) -> None:
+@pytest.mark.parametrize("unit", [None, "", "  "])
+def test_latest_unlabeled_metric_is_skipped_for_a_target_unit(init_db, unit: str | None) -> None:
     _seed_anharmonicity((-0.22, unit))
+    repo = MongoTaskResultHistoryRepository()
 
-    latest = MongoTaskResultHistoryRepository().aggregate_latest_metrics(
+    converted = repo.aggregate_latest_metrics(
         metric_keys={"qubit_anharmonicity"}, target_units=_TARGET_GHZ, **_COMMON
-    )["qubit_anharmonicity"]["0"]
+    )
+    raw = repo.aggregate_latest_metrics(metric_keys={"qubit_anharmonicity"}, **_COMMON)
 
-    assert latest["value"] == pytest.approx(-0.22)
+    # The scale of an unlabeled value is unknown, so it is never read as the target unit.
+    assert converted["qubit_anharmonicity"] == {}
+    assert raw["qubit_anharmonicity"]["0"]["value"] == pytest.approx(-0.22)
 
 
 @pytest.mark.parametrize(
     ("mode", "expected_value", "expected_task"),
-    [("maximize", -0.21, "task-1"), ("minimize", -0.22, "task-3")],
+    [("maximize", -0.21, "task-1"), ("minimize", -0.22, "task-4")],
 )
-def test_best_metric_skips_incompatible_units_and_keeps_unlabeled_values(
+def test_best_metric_skips_incompatible_and_unlabeled_units(
     init_db, mode: Literal["maximize", "minimize"], expected_value: float, expected_task: str
 ) -> None:
-    # 5 s would win "maximize" if it were read as GHz.
-    _seed_anharmonicity((-0.21, "GHz"), (5.0, "s"), (-0.22, None))
+    # 5 s would win "maximize" and the unlabeled -9.0 "minimize" if they were read as GHz.
+    _seed_anharmonicity((-0.21, "GHz"), (5.0, "s"), (-9.0, None), (-220.0, "MHz"))
 
     best = MongoTaskResultHistoryRepository().aggregate_best_metrics(
         metric_modes={"qubit_anharmonicity": mode}, target_units=_TARGET_GHZ, **_COMMON
@@ -552,9 +556,14 @@ def test_best_metric_filters_scalar_numbers_before_sorting_and_grouping() -> Non
     assert numeric < stages.index("$sort") < stages.index("$group")
 
 
-def test_average_metric_skips_incompatible_unit_buckets() -> None:
+def test_average_metric_skips_incompatible_and_unlabeled_unit_buckets() -> None:
     average, _ = _average_with_buckets(
-        [_bucket_doc([-0.21], "GHz"), _bucket_doc([-5.0, -6.0], "s"), _bucket_doc([-0.23], None)],
+        [
+            _bucket_doc([-0.21], "GHz"),
+            _bucket_doc([-5.0, -6.0], "s"),
+            _bucket_doc([-230.0], "MHz"),
+            _bucket_doc([-300.0], None),
+        ],
         _TARGET_GHZ,
     )
 

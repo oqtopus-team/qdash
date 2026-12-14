@@ -4,11 +4,14 @@ The functions here are free of repository access: ``QubexTask`` reads the stored
 calibration through its backend and passes it in as role-keyed data sources.
 """
 
+import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from qdash.plugin_sdk import InputParameterModel, InputParameterSpec, ParameterModel, Unit
 from qdash_qubex.tasks._runtime.input_units import stored_input_in_declared_unit
+
+logger = logging.getLogger(__name__)
 
 RoleDataSources = Mapping[str, Sequence[Mapping[str, Any]]]
 InputDeclaration = InputParameterSpec | ParameterModel | None
@@ -99,21 +102,37 @@ def _apply_stored_value(
     if isinstance(declaration, InputParameterSpec):
         if declaration.resolution == "default_only":
             return
-        value, error, unit = stored_input_in_declared_unit(resolved_name, declaration, db_value)
-        input_parameters[param_name] = InputParameterModel(
-            parameter_name=resolved_name,
-            qid_role=declaration.qid_role,
-            value=value,
-            value_type=declaration.value_type,
-            error=error,
-            unit=unit,
-            description=db_value.get("description", declaration.description),
-            ui_group=declaration.ui_group,
-            ui_group_collapsed=declaration.ui_group_collapsed,
-            calibrated_at=db_value.get("calibrated_at", param.calibrated_at),
-            execution_id=db_value.get("execution_id", ""),
-            task_id=db_value.get("task_id", ""),
-        )
+        try:
+            value, error, unit = stored_input_in_declared_unit(resolved_name, declaration, db_value)
+            # Pydantic's ValidationError is a ValueError, so a malformed record is caught too.
+            resolved = InputParameterModel(
+                parameter_name=resolved_name,
+                qid_role=declaration.qid_role,
+                value=value,
+                value_type=declaration.value_type,
+                error=error,
+                unit=unit,
+                description=db_value.get("description", declaration.description),
+                ui_group=declaration.ui_group,
+                ui_group_collapsed=declaration.ui_group_collapsed,
+                calibrated_at=db_value.get("calibrated_at", param.calibrated_at),
+                execution_id=db_value.get("execution_id", ""),
+                task_id=db_value.get("task_id", ""),
+            )
+        except ValueError as exc:
+            if declaration.resolution != "database_optional":
+                raise
+            # An optional input whose stored record is malformed, or whose unit is missing or
+            # unconvertible, is treated as absent: the task skips what depends on it instead
+            # of failing or misreading it.
+            logger.warning(
+                "Ignoring optional input %r for role %r: %s",
+                param_name,
+                declaration.qid_role,
+                exc,
+            )
+            return
+        input_parameters[param_name] = resolved
     elif declaration is None:
         input_parameters[param_name] = InputParameterModel(
             value=db_value.get("value", 0),

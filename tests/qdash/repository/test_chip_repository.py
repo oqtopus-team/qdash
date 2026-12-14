@@ -143,8 +143,10 @@ def test_metric_heatmap_drops_incompatible_units_and_non_numeric_values(init_db)
     _insert_qubit("1", {"qubit_anharmonicity": {"value": "bad", "unit": "MHz"}})
     _insert_qubit("2", {"qubit_anharmonicity": {"value": True, "unit": "MHz"}})
     _insert_qubit("3", {"qubit_anharmonicity": {"value": -0.3, "unit": "GHz"}})
-    # Unlabeled records are taken to be in the target unit already.
-    _insert_qubit("4", {"qubit_anharmonicity": {"value": -310.0, "unit": ""}})
+    # A seed import without a unit stored GHz values; their scale is unknown, so they are
+    # dropped rather than shown as -0.35953 MHz.
+    _insert_qubit("4", {"qubit_anharmonicity": {"value": -0.35953, "unit": ""}})
+    _insert_qubit("5", {"qubit_anharmonicity": {"value": -0.35953}})
 
     result = MongoChipRepository().aggregate_metric_heatmap(
         "project-1", "64Qv3", "qubit_anharmonicity", target_unit=Unit.MHz
@@ -157,15 +159,17 @@ def test_metric_heatmap_drops_incompatible_units_and_non_numeric_values(init_db)
         "1": None,
         "2": None,
         "3": pytest.approx(-300.0),
-        "4": pytest.approx(-310.0),
+        "4": None,
+        "5": None,
     }
 
 
-def test_metrics_summary_skips_incompatible_units(init_db) -> None:
+def test_metrics_summary_skips_incompatible_and_missing_units(init_db) -> None:
     _insert_chip()
     _insert_qubit("0", {"qubit_anharmonicity": {"value": -0.3, "unit": "GHz"}})
     _insert_qubit("1", {"qubit_anharmonicity": {"value": 100.0, "unit": "ns"}})
-    _insert_qubit("2", {"qubit_anharmonicity": {"value": -320.0, "unit": ""}})
+    _insert_qubit("2", {"qubit_anharmonicity": {"value": -0.35953, "unit": ""}})
+    _insert_qubit("3", {"qubit_anharmonicity": {"value": -320.0, "unit": "MHz"}})
 
     result = MongoChipRepository().aggregate_metrics_summary(
         "project-1",

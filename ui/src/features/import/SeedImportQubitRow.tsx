@@ -7,9 +7,11 @@ import {
   formatComparisonValue,
   formatValue,
   parseImportValue,
+  proposedUnit,
   type ParameterData,
   type QubitData,
 } from "./seedParameters";
+import { CurrentValue } from "./SeedUnitLabels";
 import type { SeedParametersState } from "./useSeedParameters";
 
 interface SeedImportQubitRowProps {
@@ -51,6 +53,7 @@ export function SeedImportQubitRow({
   const inputValue = editedRaw ?? String(qubitData.yaml_value ?? "");
   const isInvalid = isEditing && parseImportValue(editingDraft) === null;
   const selectable = qubitData.status !== "same" || isEdited;
+  const valueUnit = proposedUnit(qubitData, paramData.unit);
 
   return (
     <tr
@@ -88,9 +91,11 @@ export function SeedImportQubitRow({
         </span>
       </td>
       <td className="font-mono text-xs font-medium">
-        <span title={String(qubitData.qdash_value ?? "-")}>
-          {formatComparisonValue(qubitData.qdash_value, qubitData.status === "different")}
-        </span>
+        <CurrentValue
+          value={qubitData.qdash_value}
+          unit={qubitData.qdash_unit}
+          detailed={qubitData.status === "different"}
+        />
       </td>
       <td className="min-w-48">
         {isEditing ? (
@@ -113,6 +118,7 @@ export function SeedImportQubitRow({
                 if (event.key === "Escape") setEditingCell(null);
               }}
             />
+            {valueUnit && <span className="text-xs text-base-content/50">{valueUnit}</span>}
             <button
               type="button"
               className="btn btn-xs btn-primary"
@@ -135,7 +141,7 @@ export function SeedImportQubitRow({
                     parameterName: paramName,
                     qid,
                     value: qubitData.qdash_value as number | string,
-                    unit: paramData.unit,
+                    unit: qubitData.qdash_unit ?? "",
                   });
                 }}
               >
@@ -156,6 +162,9 @@ export function SeedImportQubitRow({
             <span className={`font-mono text-xs ${selectable ? "font-medium text-success" : ""}`}>
               {formatValue(isEdited ? parsedValue : qubitData.yaml_value)}
             </span>
+            {valueUnit && (isEdited || qubitData.yaml_value !== null) && (
+              <span className="text-xs text-base-content/50">{valueUnit}</span>
+            )}
             {isEdited && <span className="badge badge-info badge-xs">Edited</span>}
           </div>
         )}

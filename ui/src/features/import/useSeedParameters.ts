@@ -12,7 +12,8 @@ import {
   calibrationValue,
   normalizeImportValue,
   parseImportValue,
-  valuesEqual,
+  proposedUnit,
+  seedValueMatches,
   type CompareData,
   type DeleteTarget,
   type ImportEntry,
@@ -93,14 +94,12 @@ export function useSeedParameters() {
       Object.entries(qubit.data ?? {}).forEach(([parameterName, raw]) => {
         const current = calibrationValue(raw);
         if (!current) return;
-        const parameter = (parameters[parameterName] ??= {
-          unit: current.unit,
-          qubits: {},
-        });
-        if (!parameter.unit && current.unit) parameter.unit = current.unit;
+        // The database view has no YAML unit; each value carries its own stored unit.
+        const parameter = (parameters[parameterName] ??= { unit: "", qubits: {} });
         parameter.qubits[qubit.qid] = {
           yaml_value: null,
           qdash_value: current.value,
+          qdash_unit: current.unit,
           status: "same",
         };
       });
@@ -118,11 +117,11 @@ export function useSeedParameters() {
         if (!parameter) return;
         const current = calibrationValue(raw);
         if (!current) return;
-        if (!parameter.unit && current.unit) parameter.unit = current.unit;
+        // `parameter.unit` stays the YAML unit: it labels the YAML values that are imported.
         const existing = parameter.qubits[qubit.qid];
         const status =
           existing?.yaml_value !== null && existing?.yaml_value !== undefined
-            ? valuesEqual(existing.yaml_value, current.value)
+            ? seedValueMatches(existing.yaml_value, parameter.unit, current.value, current.unit)
               ? "same"
               : "different"
             : "same";
@@ -130,6 +129,7 @@ export function useSeedParameters() {
           ...existing,
           yaml_value: existing?.yaml_value ?? null,
           qdash_value: current.value,
+          qdash_unit: current.unit,
           status,
         };
       });
@@ -335,7 +335,8 @@ export function useSeedParameters() {
             value,
             yamlValue: qubitData.yaml_value,
             currentValue: qubitData.qdash_value,
-            unit: paramData.unit,
+            currentUnit: qubitData.qdash_unit ?? "",
+            unit: proposedUnit(qubitData, paramData.unit),
             edited,
           });
         });

@@ -15,6 +15,8 @@ import re
 import uuid
 from typing import TYPE_CHECKING, Any, Literal
 
+from fastapi import HTTPException
+
 from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.schemas.calibration import (
     SeedCompareResponse,
@@ -25,7 +27,16 @@ from qdash.api.schemas.calibration import (
     SeedParameterComparison,
     SeedQubitComparison,
 )
+from qdash.api.services.seed_units import (
+    canonical_parameter_units,
+    convert_seed_value,
+    parse_frequency_or_time_unit,
+    seed_file_unit,
+    to_canonical_unit,
+)
+from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.loader import ConfigLoader
+from qdash.common.config.metrics import load_metrics_config, metric_storage_units
 from qdash.common.utils.datetime import now
 from qdash.repository.provenance import (
     MongoActivityRepository,
@@ -96,6 +107,8 @@ class SeedImportService:
 
     # The backend whose manifest reads the parameter files; None is the default backend.
     _backend: str | None = None
+    # Storage unit per parameter, read from the backend's task catalog on first use.
+    _canonical_unit_cache: dict[str, str] | None = None
 
     def __init__(
         self,
@@ -182,6 +195,29 @@ class SeedImportService:
     def _user_id_for_username(self, username: str) -> str | None:
         user = self._user_repository.find_by_username(username)
         return user.user_id if user is not None else None
+
+    def _canonical_units(self) -> dict[str, str]:
+        """The storage unit of each parameter, read once from tasks and metrics.
+
+        Task input declarations give the unit of the parameters tasks read; the frequency
+        and time metrics of ``metrics.yaml`` cover parameters tasks only write. A parameter
+        neither declares keeps the unit it was given.
+        """
+        if self._canonical_unit_cache is not None:
+            return self._canonical_unit_cache
+        backend = get_backend_manifest(self._backend).name
+        try:
+            tasks = TaskFileService().list_task_info(backend).tasks
+        except HTTPException as exc:
+            logger.warning("No task catalog for backend %s: %s", backend, exc.detail)
+            tasks = []
+        metrics = load_metrics_config()
+        metric_units = {
+            **metric_storage_units(metrics.coupling_metrics),
+            **metric_storage_units(metrics.qubit_metrics),
+        }
+        self._canonical_unit_cache = canonical_parameter_units(tasks, metric_units)
+        return self._canonical_unit_cache
 
     def import_seeds(
         self,
@@ -282,9 +318,10 @@ class SeedImportService:
                     logger.warning("Parameter file not found: %s in %s", param_name, params_dir)
                     skipped_count += 1
                     continue
-                unit = param_file.unit
+                canonical_unit = self._canonical_units().get(param_name)
+                file_unit = seed_file_unit(param_file.unit, canonical_unit)
 
-                for yaml_qid, value in param_file.values.items():
+                for yaml_qid, raw_value in param_file.values.items():
                     parsed_qid = spec.qid_parser(yaml_qid)
                     # Seed import only handles qubit parameters, not couplings
                     if parsed_qid is None:
@@ -296,15 +333,19 @@ class SeedImportService:
                         continue
 
                     # Skip null values
-                    if value is None:
+                    if raw_value is None:
                         skipped_count += 1
                         continue
-                    if not isinstance(value, (int, float, str)):
+                    if not isinstance(raw_value, (int, float, str)):
                         logger.warning(
-                            "Skipping %s for %s: %r is not a scalar", param_name, yaml_qid, value
+                            "Skipping %s for %s: %r is not a scalar",
+                            param_name,
+                            yaml_qid,
+                            raw_value,
                         )
                         error_count += 1
                         continue
+                    value, unit = to_canonical_unit(raw_value, file_unit, canonical_unit)
 
                     try:
                         # Upsert the stored qubit
@@ -480,10 +521,16 @@ class SeedImportService:
                 # Handle both simple values and dict with value/unit
                 if isinstance(value_data, dict):
                     value = value_data["value"]
-                    unit = value_data.get("unit", "")
+                    raw_unit = value_data.get("unit")
+                    unit = raw_unit if isinstance(raw_unit, str) else ""
                 else:
                     value = value_data
                     unit = ""
+                # A manual value without a unit is entered in the parameter's storage unit.
+                canonical_unit = self._canonical_units().get(param_name)
+                if not unit.strip() and canonical_unit is not None:
+                    unit = canonical_unit
+                value, unit = to_canonical_unit(value, unit, canonical_unit)
 
                 # Skip null values
                 if value is None:
@@ -752,6 +799,7 @@ class SeedImportService:
                             "Q0": {
                                 "yaml_value": float | None,
                                 "qdash_value": float | None,
+                                "qdash_unit": str,
                                 "status": "new" | "same" | "different" | "missing"
                             }
                         }
@@ -776,14 +824,18 @@ class SeedImportService:
             project_id=project_id, chip_id=chip_id
         )
 
-        # Build QDash values lookup: {normalized_qid: {param_name: value}}
+        # Build QDash values lookup: {normalized_qid: {param_name: (value, unit)}}
         # Key is the numeric qid stored in DB (e.g. "24", "0")
-        qdash_values: dict[str, dict[str, Any]] = {}
+        qdash_values: dict[str, dict[str, tuple[Any, str]]] = {}
         for stored_qid, data in stored_data.items():
             qdash_values[stored_qid] = {}
             for param_name, param_data in data.items():
                 if isinstance(param_data, dict) and "value" in param_data:
-                    qdash_values[stored_qid][param_name] = param_data["value"]
+                    stored_unit = param_data.get("unit")
+                    qdash_values[stored_qid][param_name] = (
+                        param_data["value"],
+                        stored_unit if isinstance(stored_unit, str) else "",
+                    )
 
         # Build comparison data
         result = SeedCompareResponse(chip_id=chip_id)
@@ -794,7 +846,8 @@ class SeedImportService:
                 if param_file is None:
                     continue
 
-                param_comparison = SeedParameterComparison(unit=param_file.unit)
+                yaml_unit = seed_file_unit(param_file.unit, self._canonical_units().get(param_name))
+                param_comparison = SeedParameterComparison(unit=yaml_unit)
 
                 for qid, yaml_value in param_file.values.items():
                     if yaml_value is None:
@@ -804,13 +857,15 @@ class SeedImportService:
                     normalized_qid = spec.qid_parser(qid)
                     if normalized_qid is None:
                         continue
-                    qdash_value = qdash_values.get(normalized_qid, {}).get(param_name)
+                    qdash_value, qdash_unit = qdash_values.get(normalized_qid, {}).get(
+                        param_name, (None, "")
+                    )
 
                     # Determine status
                     status: Literal["new", "same", "different"]
                     if qdash_value is None:
                         status = "new"
-                    elif self._values_equal(yaml_value, qdash_value):
+                    elif self._seed_matches_stored(yaml_value, yaml_unit, qdash_value, qdash_unit):
                         status = "same"
                     else:
                         status = "different"
@@ -819,6 +874,7 @@ class SeedImportService:
                         yaml_qid=str(qid),
                         yaml_value=yaml_value,
                         qdash_value=qdash_value,
+                        qdash_unit=qdash_unit,
                         status=status,
                     )
 
@@ -829,6 +885,23 @@ class SeedImportService:
                 continue
 
         return result
+
+    def _seed_matches_stored(
+        self, yaml_value: object, yaml_unit: str, qdash_value: object, qdash_unit: str
+    ) -> bool:
+        """Whether a seed value equals the stored one once both are in the seed's unit.
+
+        A frequency or time seed never matches a stored value without a unit, or in a unit
+        that does not convert, since its scale is unknown.
+        """
+        if parse_frequency_or_time_unit(yaml_unit) is None:
+            return self._values_equal(yaml_value, qdash_value)
+        stored = convert_seed_value(qdash_value, qdash_unit, yaml_unit)
+        if stored is None:
+            return False
+        if isinstance(yaml_value, int) and not isinstance(yaml_value, bool):
+            yaml_value = float(yaml_value)
+        return self._values_equal(yaml_value, stored)
 
     def _values_equal(self, v1: object, v2: object, tolerance: float = 1e-9) -> bool:
         """Check if two values are equal within tolerance.

@@ -37,6 +37,20 @@ describe("toDisplayPoint", () => {
     expect(point).toMatchObject({ value: -230, unit: "MHz", unitMismatch: true });
   });
 
+  it("flags an unlabeled frequency point instead of assuming the raw unit", () => {
+    // A seed import stored -0.35953 GHz without a unit; read as GHz-raw it would show as MHz.
+    expect(toDisplayPoint({ value: -0.35953, unit: "" }, ANHARMONICITY)).toEqual({
+      value: -0.35953,
+      error: undefined,
+      unit: "",
+      unitMismatch: true,
+    });
+    expect(toDisplayPoint({ value: 40 }, { unit: "μs", scale: 1 })).toMatchObject({
+      unit: "",
+      unitMismatch: true,
+    });
+  });
+
   it("shows an unlabeled percent metric in percent", () => {
     expect(toDisplayPoint({ value: 0.995, unit: "" }, FIDELITY)).toEqual({
       value: 99.5,
@@ -100,7 +114,10 @@ describe("isUnitCompatible", () => {
     ["ms", { unit: "μs", scale: 1000 }, true],
     ["s", { unit: "ms", scale: 1000 }, true],
     ["GHz", { unit: "ns", scale: 1 }, false],
-    [undefined, ANHARMONICITY, true],
+    [undefined, ANHARMONICITY, false],
+    ["", ANHARMONICITY, false],
+    ["  ", { unit: "μs", scale: 1 }, false],
+    [undefined, FIDELITY, true],
     ["", FIDELITY, true],
     ["a.u.", FIDELITY, true],
     ["%", FIDELITY, true],
@@ -126,9 +143,9 @@ describe("plotSeries", () => {
       ANHARMONICITY,
     );
 
-    expect(series?.x).toHaveLength(2);
+    // The unlabeled point has an unknown scale and is left out like the volt one.
+    expect(series?.x).toHaveLength(1);
     expect(series?.y[0]).toBeCloseTo(-230);
-    expect(series?.y[1]).toBeCloseTo(-210);
   });
 
   it("returns null when every point is in an incompatible unit", () => {

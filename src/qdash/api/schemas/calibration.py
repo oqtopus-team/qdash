@@ -177,6 +177,10 @@ class SeedQubitComparison(BaseModel):
     yaml_qid: str
     yaml_value: Any
     qdash_value: Any
+    qdash_unit: str = Field(
+        default="",
+        description="Unit QDash stores the value in; empty when the stored record has none.",
+    )
     status: Literal["new", "same", "different"]
 
 

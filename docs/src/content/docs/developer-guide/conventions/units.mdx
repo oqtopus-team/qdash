@@ -54,12 +54,14 @@ Qubex unit rules live in `plugins/qdash-qubex/src/qdash_qubex/units.py`, outside
 | Boundary | Code | Rule |
 | --- | --- | --- |
 | Qubex task values | `qdash_qubex/tasks/_runtime/output_units.py` | `from_ghz()` and `to_ghz()` convert between Qubex GHz and the declared unit |
-| Database inputs | `qdash_qubex/tasks/_runtime/input_units.py` | Convert the stored value and error to the input's declared unit |
+| Database inputs | `qdash_qubex/tasks/_runtime/input_units.py` | Convert the stored value and error to the input's declared unit; reject a frequency or time value stored without a unit |
+| Seed import | `api/services/seed_import_service.py`, `api/services/seed_units.py` | Read a file without `meta.unit` in Qubex base units (`GHz`, `ns`) and store frequencies and times in the canonical unit |
 | Qubex params files | `plugins/qdash-qubex/src/qdash_qubex/config/params_updater.py` | Write in the file's `meta.unit`; without one, frequencies in `GHz` and times in `ns` |
-| `props.yaml` export | `workflow/worker/flows/push_props/processor.py` | Frequencies convert from the record's unit to `GHz`; `t*` fields from `μs` to `ns` |
+| `props.yaml` export | `workflow/worker/flows/push_props/processor.py` | Frequencies convert from the record's unit to `GHz` and `t*` fields to `ns`; a value without a unit is skipped |
 | Metric aggregation | `repository/task_result_history.py`, `api/services/metrics_service.py` | Convert each record to the unit `resolve_metric_storage_unit()` derives from `metrics.yaml` |
 | Chip heatmaps and averages | `repository/chip.py`, `api/services/chip/service.py` | `metric_value_in_unit()` drops values that do not convert |
-| UI metric views | `TimeSeriesView/displayPoint.ts`, `hooks/useMetricsConfig.ts` | Multiply by `scale` and flag incompatible points |
+| UI metric views | `TimeSeriesView/displayPoint.ts`, `hooks/useMetricsConfig.ts` | Multiply by `scale` and flag incompatible or unitless frequency and time points |
+| UI calibration data | `features/import/SeedParameterCard.tsx` | Show each qubit's stored unit and flag mixed or missing units |
 | UI raw task tables | `features/metrics/ParametersTable.tsx` | Show the recorded value and unit |
 
 [Parameter Resolution](/developer-guide/workflow/parameter-resolution/#shared-parameter-definitions)
@@ -73,9 +75,25 @@ covers how tasks declare registry units and how
 - Group records by `(entity, metric, unit)` in MongoDB and convert or pool the groups in
   Python with `merge_unit_average_buckets()`. Keep unit arithmetic out of aggregation pipelines
   so one conversion table serves every path.
-- A record without a unit is treated as already in the target unit.
+- A frequency or time record without a unit is never assumed to be in the target unit: its
+  scale is unknown, and a `GHz` value read as `MHz` is 1000 times too small.
 - Heatmaps, chip averages, metric summaries (`latest`, `best`, `average`), and metric history
-  exclude values whose unit cannot convert to the target unit.
+  exclude frequency and time values stored without a unit or in a unit that cannot convert to
+  the target unit.
+- A task input declared in a frequency or time unit fails preprocessing when its stored value
+  has no unit. A numeric string, such as `"-0.35953"`, is checked and converted like the
+  number it becomes. An optional input (`database_optional`) whose stored unit is missing or
+  does not convert, or whose record is malformed, stays unset and logs a warning, so the task
+  skips what depends on it.
+- Seed import reads a Qubex parameter file without `meta.unit` in Qubex's base unit (`GHz` or
+  `ns`) for a frequency or time parameter, and in the canonical unit for any other parameter.
+  It converts frequency and time values to the canonical unit, which it reads from the input
+  declarations in the backend's task catalog and, for parameters tasks only write, from the
+  storage unit `metrics.yaml` implies. A parameter whose sources disagree is not converted. A manual value without a unit is taken to be in
+  the canonical unit. For a frequency or time parameter, seed comparison
+  converts the stored value to the file's unit and never reports a stored value without a
+  unit, or in a unit that does not convert, as the same. Other parameters compare values as
+  stored.
 - The timeseries API converts compatible records and returns others with their stored unit.
   `toDisplayPoint()` marks them `unitMismatch`, which keeps them off the configured-unit chart
   axis while tables and CSV still show them.

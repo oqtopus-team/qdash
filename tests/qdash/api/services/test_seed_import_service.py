@@ -702,7 +702,7 @@ def test_compare_seed_values_normalizes_supported_qubex_keys(tmp_path, yaml_key,
         {"meta": {"unit": "GHz"}, "data": {yaml_key: 5.0}},
         (params_dir / "qubit_frequency.yaml").open("w", encoding="utf-8"),
     )
-    qubit = MagicMock(qid="24", data={"qubit_frequency": {"value": 4.9}})
+    qubit = MagicMock(qid="24", data={"qubit_frequency": {"value": 4.9, "unit": "GHz"}})
 
     with patch("qdash.repository.qubit.QubitDocument") as qubit_document:
         qubit_document.find.return_value.run.return_value = [qubit]
@@ -716,6 +716,7 @@ def test_compare_seed_values_normalizes_supported_qubex_keys(tmp_path, yaml_key,
             "yaml_qid": yaml_qid,
             "yaml_value": 5.0,
             "qdash_value": 4.9,
+            "qdash_unit": "GHz",
             "status": "different",
         }
     }
@@ -832,7 +833,7 @@ def test_a_backend_spec_locates_reads_and_labels_its_parameter_files(tmp_path, m
     try:
         qubit_repo = MagicMock()
         qubit_repo.get_calibration_data_by_chip.return_value = {
-            "3": {"qubit_frequency": {"value": 5.5}}
+            "3": {"qubit_frequency": {"value": 5.5, "unit": "GHz"}}
         }
         service = SeedImportService(qubit_repo=qubit_repo)
         service._importable_parameters = None
@@ -845,5 +846,11 @@ def test_a_backend_spec_locates_reads_and_labels_its_parameter_files(tmp_path, m
 
     rows = compared.model_dump()["parameters"]["qubit_frequency"]["qubits"]
     assert rows == {
-        "3": {"yaml_qid": "lab:3", "yaml_value": 5.5, "qdash_value": 5.5, "status": "same"}
+        "3": {
+            "yaml_qid": "lab:3",
+            "yaml_value": 5.5,
+            "qdash_value": 5.5,
+            "qdash_unit": "GHz",
+            "status": "same",
+        }
     }

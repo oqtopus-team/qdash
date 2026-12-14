@@ -129,8 +129,9 @@ def metric_value_in_unit(
 
     Non-numeric values, including bools, NaN, and infinities, and values recorded in a unit
     that does not convert to ``target_unit`` give ``None``, so they never enter an average or
-    a chart. A record without a unit is taken to be in ``target_unit`` already, as in
-    :func:`convert_metric_value`. With no target, a number is returned unchanged unless its
+    a chart. A record without a unit also gives ``None`` when there is a target: a frequency or
+    time value whose scale is unknown must not be read as if it were in ``target_unit``. With
+    no target, a number is returned unchanged unless its
     recorded unit is incompatible with the metric's ``expected_unit``
     (see :func:`is_compatible_metric_unit`).
     """
@@ -155,7 +156,10 @@ def metric_value_in_unit(
             return None
         return number
     if not isinstance(unit, str) or not unit.strip():
-        return number
+        logger.warning(
+            "Skipping metric value %r without a unit for a metric in %s", number, target_unit
+        )
+        return None
     if not can_convert_metric_unit(unit, target_unit):
         return None
     return convert_metric_value(number, unit, target_unit)
