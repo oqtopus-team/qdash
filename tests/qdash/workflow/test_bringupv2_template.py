@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -26,6 +27,36 @@ bringup_module = importlib.import_module("qdash_qubex.templates.bringup")
 
 FakeCalibService = fake_session_class()
 
+MAPPING_RUN = {
+    "power_range": {"value": (-15, 5, 15), "value_type": "np.arange"},
+    "frequency_step": 0.020,
+    "shots": 512,
+    "interval": 1024,
+}
+# The run parameter that switches multiplexed measurement on, by task.
+MULTIPLEX_PARAMETERS = {
+    "CheckResonatorQubitMapping": "multiplex_readout",
+    "CheckQubitSpectroscopy": "multiplex_qubits",
+    "CheckControlAmplitude": "multiplex_qubits",
+    "CheckAdaptiveChevron": "multiplex_qubits",
+}
+
+
+def _instances(calls: Any) -> dict[str, BaseTask]:
+    registry = BaseTask.registry["qubex"]
+    instances = {}
+    for call, (task_name, task_settings) in zip(calls, effective_settings(calls), strict=True):
+        normalized = normalize_task_settings(task_name, task_settings)
+        validate_task_settings(registry[task_name], task_name, normalized, source=call.name)
+        instances.update(
+            generate_task_instances(
+                [task_name],
+                {task_name: {"run": normalized["run"], "input": normalized["input"]}},
+                "qubex",
+            )
+        )
+    return instances
+
 
 def test_bringupv2_configures_muxes_then_maps_between_spectroscopies(monkeypatch) -> None:
     install_fake_session(monkeypatch, bringupv2_module, FakeCalibService)
@@ -42,7 +73,7 @@ def test_bringupv2_configures_muxes_then_maps_between_spectroscopies(monkeypatch
     ]
 
 
-def test_bringupv2_keeps_bringup_settings_and_adds_mapping_settings(monkeypatch) -> None:
+def test_bringupv2_enables_every_multiplexed_measurement_by_default(monkeypatch) -> None:
     install_fake_session(monkeypatch, bringupv2_module, FakeCalibService)
 
     result = bringupv2_module.bringupv2(username="alice", chip_id="16Q-test", mux_ids=[0])
@@ -54,33 +85,28 @@ def test_bringupv2_keeps_bringup_settings_and_adds_mapping_settings(monkeypatch)
     }
     assert effective_settings(result["steps"][1].tasks) == [
         ("CheckResonatorSpectroscopy", settings(run={"shots": 1024, "interval": 0})),
+        ("CheckResonatorQubitMapping", settings(run={**MAPPING_RUN, "multiplex_readout": True})),
         (
-            "CheckResonatorQubitMapping",
-            settings(
-                run={
-                    "power_range": {"value": (-15, 5, 15), "value_type": "np.arange"},
-                    "frequency_step": 0.020,
-                    "shots": 512,
-                    "interval": 1024,
-                }
-            ),
+            "CheckQubitSpectroscopy",
+            settings(run={"shots": 1024, "interval": 1024, "multiplex_qubits": True}),
         ),
-        ("CheckQubitSpectroscopy", settings(run={"shots": 1024, "interval": 1024})),
-        ("CheckControlAmplitude", settings(run={"shots": 8192})),
-        ("CheckAdaptiveChevron", settings(run={"shots": 256})),
+        ("CheckControlAmplitude", settings(run={"shots": 8192, "multiplex_qubits": True})),
+        ("CheckAdaptiveChevron", settings(run={"shots": 256, "multiplex_qubits": True})),
     ]
 
 
-def test_bringupv2_shares_every_other_call_with_bringup() -> None:
-    v2_calls = [
-        call
-        for call in bringupv2_module.BRINGUPV2_TASKS
-        if call.name != "CheckResonatorQubitMapping"
-    ]
+def test_bringupv2_differs_from_bringup_only_in_mapping_and_multiplexing() -> None:
+    v2_calls = []
+    for call in bringupv2_module.BRINGUPV2_TASKS:
+        if call.name == "CheckResonatorQubitMapping":
+            continue
+        dumped = call.model_dump()
+        parameter = MULTIPLEX_PARAMETERS.get(call.name)
+        if parameter is not None:
+            assert dumped["run"].pop(parameter) is True
+        v2_calls.append(dumped)
 
-    assert [call.model_dump() for call in v2_calls] == [
-        call.model_dump() for call in bringup_module.BRINGUP_TASKS
-    ]
+    assert v2_calls == [call.model_dump() for call in bringup_module.BRINGUP_TASKS]
 
 
 def test_bringupv2_requires_explicit_mux_ids(monkeypatch) -> None:
@@ -94,21 +120,10 @@ def test_bringupv2_task_settings_match_task_specs(monkeypatch) -> None:
     install_fake_session(monkeypatch, bringupv2_module, FakeCalibService)
     result = bringupv2_module.bringupv2(username="alice", chip_id="16Q-test", mux_ids=[0])
     calls = result["steps"][1].calls()
-    registry = BaseTask.registry["qubex"]
 
     assert set(names(calls)) <= set(get_tasks("qubex"))
     assert is_mux_task("CheckResonatorQubitMapping", "qubex")
-    instances = {}
-    for call, (task_name, task_settings) in zip(calls, effective_settings(calls), strict=True):
-        normalized = normalize_task_settings(task_name, task_settings)
-        validate_task_settings(registry[task_name], task_name, normalized, source=call.name)
-        instances.update(
-            generate_task_instances(
-                [task_name],
-                {task_name: {"run": normalized["run"], "input": normalized["input"]}},
-                "qubex",
-            )
-        )
+    instances = _instances(calls)
 
     mapping = instances["CheckResonatorQubitMapping"]
     np.testing.assert_array_equal(mapping.run_parameters["power_range"].get_value(), [-15, 0])
@@ -116,6 +131,15 @@ def test_bringupv2_task_settings_match_task_specs(monkeypatch) -> None:
     assert mapping.run_parameters["frequency_step"].get_value() == pytest.approx(0.020)
     assert mapping.run_parameters["shots"].get_value() == 512
     assert mapping.run_parameters["interval"].get_value() == 1024.0
+    assert mapping.run_parameters["multiplex_readout"].get_value() is True
+    assert mapping.run_parameters["max_readout_span_ghz"].get_value() == pytest.approx(0.375)
+
+    for name in ("CheckQubitSpectroscopy", "CheckControlAmplitude"):
+        assert instances[name].run_parameters["multiplex_qubits"].get_value() is True, name
+    chevron = instances["CheckAdaptiveChevron"]
+    assert chevron.run_parameters["multiplex_qubits"].get_value() is True
+    assert chevron.run_parameters["max_readout_span_ghz"].get_value() == pytest.approx(0.375)
+    assert chevron.run_parameters["allow_adjacent_multiplex"].get_value() is False
 
 
 def test_bringupv2_source_passes_flow_validation() -> None:
@@ -127,7 +151,7 @@ def test_bringupv2_source_passes_flow_validation() -> None:
     assert declared_session_name(code, "bringupv2") == "Bring-up v2"
 
 
-def test_bringupv2_is_listed_as_a_template() -> None:
+def test_bringupv2_is_listed_as_an_experimental_template() -> None:
     module_file = bringupv2_module.__file__
     assert module_file is not None
     templates = json.loads(Path(module_file).with_name("templates.json").read_text())
@@ -138,10 +162,15 @@ def test_bringupv2_is_listed_as_a_template() -> None:
     assert entry["filename"] == "bringupv2.py"
     assert entry["function_name"] == "bringupv2"
     assert entry["backend"] == "qubex"
-    assert entry["category"] == "production"
+    assert entry["name"] == "Bring-up v2 (Experimental)"
+    assert entry["category"] == "experimental"
+    assert entry["description"].startswith("Experimental: do not use in production.")
+    assert "multiplex_readout" in entry["description"]
+    assert "multiplex_qubits" in entry["description"]
+    assert "bringupv3" not in {template["id"] for template in templates}
 
 
-def test_bringupv2_documents_that_batch_mode_cannot_run_its_tasks() -> None:
+def test_bringupv2_documents_experimental_shim_and_batch_limits() -> None:
     from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
 
     capable = batch_capable_tasks("qubex")
@@ -151,3 +180,8 @@ def test_bringupv2_documents_that_batch_mode_cannot_run_its_tasks() -> None:
     docstring = bringupv2_module.bringupv2.__doc__ or ""
     batch_note = docstring.split('"simultaneous_spectroscopy"', 1)[1]
     assert all(name in batch_note for name in unsupported)
+    module_doc = bringupv2_module.__doc__ or ""
+    assert "Experimental" in module_doc
+    assert "Experimental" in docstring
+    assert "qdash_qubex.tasks._multiplexed" in module_doc
+    assert all(name in module_doc for name in ("``sweep``", "``cw``", "``chevron``"))
