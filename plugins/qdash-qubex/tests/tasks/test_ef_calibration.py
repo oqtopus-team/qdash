@@ -56,9 +56,12 @@ def _set_inputs(task: Any) -> None:
         "ef_rabi_reference_phase": 0.4,
         "ef_rabi_r2": 0.98,
     }
-    for name in task.input_parameters:
+    for name, parameter in task.input_parameters.items():
         if name in values:
-            task.input_parameters[name] = InputParameterModel(value=values[name])
+            # Keep the declared unit: a stored frequency or time without one is rejected.
+            task.input_parameters[name] = InputParameterModel(
+                value=values[name], unit=parameter.unit
+            )
 
 
 def _experiment() -> Any:

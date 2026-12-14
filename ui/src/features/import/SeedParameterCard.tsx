@@ -1,7 +1,8 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 
 import { SeedImportQubitRow } from "./SeedImportQubitRow";
-import { formatComparisonValue, type ParameterData } from "./seedParameters";
+import type { ParameterData } from "./seedParameters";
+import { CurrentValue, ParameterUnitLabel } from "./SeedUnitLabels";
 import type { SeedParametersState } from "./useSeedParameters";
 
 interface SeedParameterCardProps {
@@ -46,9 +47,7 @@ export function SeedParameterCard({ paramName, paramData, state }: SeedParameter
         <div className="flex flex-wrap items-center gap-2 pl-6 sm:pl-0">
           {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
           <span className="font-medium">{paramName}</span>
-          {paramData.unit && (
-            <span className="text-xs text-base-content/50">({paramData.unit})</span>
-          )}
+          <ParameterUnitLabel paramData={paramData} />
         </div>
         <div className="flex items-center gap-2">
           {viewMode === "import" && (
@@ -117,7 +116,7 @@ export function SeedParameterCard({ paramName, paramData, state }: SeedParameter
                       <th className="w-8">
                         <span className="sr-only">Select</span>
                       </th>
-                      <th>YAML</th>
+                      <th>YAML{paramData.unit && ` (${paramData.unit})`}</th>
                       <th>Current QDash</th>
                       <th>Proposed</th>
                       <th>Status</th>
@@ -135,9 +134,11 @@ export function SeedParameterCard({ paramName, paramData, state }: SeedParameter
                       <tr key={qid}>
                         <td className="font-mono">{qid}</td>
                         <td className="font-mono text-xs font-medium">
-                          <span title={String(qubitData.qdash_value ?? "-")}>
-                            {formatComparisonValue(qubitData.qdash_value, false)}
-                          </span>
+                          <CurrentValue
+                            value={qubitData.qdash_value}
+                            unit={qubitData.qdash_unit}
+                            detailed={false}
+                          />
                         </td>
                       </tr>
                     );

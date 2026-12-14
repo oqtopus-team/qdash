@@ -90,10 +90,12 @@ becomes 5 GHz for a GHz input, and 25500 ns becomes 25.5 μs for a μs input. Th
 spellings `KHz` and `us` are read as kHz and μs. A stored error is converted with its
 value, so 5000 ± 20 MHz becomes 5 ± 0.02 GHz.
 
-- A stored unit in another dimension, or one QDash does not recognize, raises `ValueError`
-  and fails preprocessing.
-- A value stored without a unit, a value that is not a finite number, or an input whose
-  declared unit is not a frequency or time unit is used as stored.
+- A stored unit in another dimension, one QDash does not recognize, or a missing or empty unit
+  on a finite value raises `ValueError` and fails preprocessing. A numeric string is checked
+  and converted like the number it becomes. For a `database_optional` input, this error, or
+  a malformed record, is logged as a warning and the input stays unset instead.
+- A value that is not a finite number, or an input whose declared unit is not a frequency or
+  time unit, is used as stored.
 - A record without a value resolves to the declared default, which is already in the
   declared unit, with zero error.
 

@@ -521,8 +521,8 @@ def test_coarse_control_amplitude_override_survives_database_resolution() -> Non
     # What QubexTask.preprocess does for a fresh execution.
     calibration_data = {
         "coarse_control_amplitude": {"value": 0.2},
-        "control_frequency": {"value": 7.0},
-        "readout_frequency": {"value": 10.0},
+        "control_frequency": {"value": 7.0, "unit": "GHz"},
+        "readout_frequency": {"value": 10.0, "unit": "GHz"},
         "readout_amplitude": {"value": 0.1},
     }
     task._populate_parameters({"": [calibration_data], "self": [calibration_data]})

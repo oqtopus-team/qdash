@@ -14,5 +14,7 @@ export interface SeedQubitComparison {
   yaml_qid: string;
   yaml_value: unknown;
   qdash_value: unknown;
+  /** Unit QDash stores the value in; empty when the stored record has none. */
+  qdash_unit?: string;
   status: SeedQubitComparisonStatus;
 }

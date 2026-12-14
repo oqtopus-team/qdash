@@ -15,6 +15,11 @@ class SeedQubitComparison(UniversalBaseModel):
     yaml_qid: str
     yaml_value: typing.Any
     qdash_value: typing.Any
+    qdash_unit: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Unit QDash stores the value in; empty when the stored record has none.
+    """
+
     status: SeedQubitComparisonStatus
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

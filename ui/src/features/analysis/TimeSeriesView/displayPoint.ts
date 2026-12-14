@@ -1,5 +1,6 @@
 import type { MetricConfig } from "@/hooks/useMetricsConfig";
 import { formatDateTime } from "@/lib/utils/datetime";
+import { scaledUnit } from "@/lib/utils/units";
 
 export interface RawTimeSeriesPoint {
   value: number | string;
@@ -18,22 +19,6 @@ export interface DisplayTimeSeriesPoint {
   unitMismatch: boolean;
 }
 
-type ScaledFamily = "frequency" | "time";
-
-// Size of each unit in its family's SI base unit (Hz or s).
-const SCALED_UNITS: Record<string, { family: ScaledFamily; factor: number }> = {
-  Hz: { family: "frequency", factor: 1 },
-  kHz: { family: "frequency", factor: 1e3 },
-  MHz: { family: "frequency", factor: 1e6 },
-  GHz: { family: "frequency", factor: 1e9 },
-  s: { family: "time", factor: 1 },
-  ms: { family: "time", factor: 1e-3 },
-  μs: { family: "time", factor: 1e-6 },
-  µs: { family: "time", factor: 1e-6 },
-  us: { family: "time", factor: 1e-6 },
-  ns: { family: "time", factor: 1e-9 },
-};
-
 function isClose(a: number, b: number): boolean {
   return Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b));
 }
@@ -41,21 +26,21 @@ function isClose(a: number, b: number): boolean {
 /**
  * Whether a value stored in `pointUnit` becomes `config.unit` when multiplied by `config.scale`.
  *
- * An empty unit is a legacy or dimensionless record and is assumed to be in the raw unit.
- * A dimensionless metric, such as `%` or `a.u.`, also accepts `a.u.` and its own unit, since
- * the API never converts those.
+ * A frequency or time metric never accepts a point without a unit: its scale is unknown, and
+ * reading a GHz value as MHz would be 1000x off. A dimensionless metric, such as `%` or
+ * `a.u.`, accepts an empty unit, `a.u.`, and its own unit, since the API never converts those.
  */
 export function isUnitCompatible(
   pointUnit: string | undefined,
   config: Pick<MetricConfig, "unit" | "scale">,
 ): boolean {
   const unit = pointUnit?.trim() ?? "";
-  if (unit === "") return true;
-  const target = SCALED_UNITS[config.unit];
+  const target = scaledUnit(config.unit);
   if (!target) {
-    return unit === config.unit || unit === "a.u.";
+    return unit === "" || unit === config.unit || unit === "a.u.";
   }
-  const source = SCALED_UNITS[unit];
+  if (unit === "") return false;
+  const source = scaledUnit(unit);
   if (!source || source.family !== target.family) return false;
   return isClose(source.factor / target.factor, config.scale);
 }
@@ -78,7 +63,9 @@ export function toDisplayPoint(
   metricConfig: Pick<MetricConfig, "unit" | "scale"> | null | undefined,
 ): DisplayTimeSeriesPoint {
   const value = numericValue(point.value);
-  const stored = { value, error: point.error, unit: point.unit || "a.u." };
+  // An unlabeled frequency or time keeps an empty unit rather than reading as "a.u.".
+  const fallbackUnit = metricConfig && scaledUnit(metricConfig.unit) ? "" : "a.u.";
+  const stored = { value, error: point.error, unit: point.unit || fallbackUnit };
   if (!metricConfig) {
     return { ...stored, unitMismatch: false };
   }

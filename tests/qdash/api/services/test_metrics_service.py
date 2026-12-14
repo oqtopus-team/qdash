@@ -282,8 +282,7 @@ def test_metric_history_normalizes_each_record_to_the_raw_unit():
     repository.find.return_value = [
         _history_doc(3, {"value": -230.0, "unit": "MHz"}),
         _history_doc(2, {"value": -0.21, "unit": "GHz"}),
-        # A record without a unit is taken to be in the raw unit already.
-        _history_doc(1, {"value": -200.0}),
+        _history_doc(1, {"value": -200.0, "unit": "MHz"}),
     ]
     service = MetricsService(repository, MagicMock())
 
@@ -432,7 +431,7 @@ def test_metric_history_reads_legacy_ghz_records_in_the_new_storage_unit(
     assert [item.value for item in response.history] == pytest.approx([new, converted])
 
 
-def test_metric_history_omits_records_in_an_incompatible_unit():
+def test_metric_history_omits_records_in_an_incompatible_or_missing_unit():
     repository = MagicMock()
     repository.find.return_value = [
         _history_doc(4, {"value": -0.2, "unit": "V"}),
@@ -446,5 +445,7 @@ def test_metric_history_omits_records_in_an_incompatible_unit():
         "chip-1", "0", "project-1", "alice", "qubit_anharmonicity", "qubit"
     )
 
-    assert [item.execution_id for item in response.history] == ["exec-3", "exec-2", "exec-1"]
-    assert [item.value for item in response.history] == pytest.approx([-230.0, -210.0, -220.0])
+    # A record without a unit has an unknown scale (a GHz seed value read as MHz would be
+    # 1000x off), so only the record in a convertible unit is kept.
+    assert [item.execution_id for item in response.history] == ["exec-3"]
+    assert [item.value for item in response.history] == pytest.approx([-230.0])

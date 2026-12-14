@@ -359,9 +359,9 @@ export function SeedParametersPanel() {
             deleteTarget ? (
               <>
                 Delete <strong>{deleteTarget.parameterName}</strong> for qubit {deleteTarget.qid} (
-                {formatValue(deleteTarget.value)} {deleteTarget.unit}) from the current calibration
-                database. Historical results are retained, but tasks requiring this value may fail
-                until it is calibrated or imported again.
+                {[formatValue(deleteTarget.value), deleteTarget.unit].filter(Boolean).join(" ")})
+                from the current calibration database. Historical results are retained, but tasks
+                requiring this value may fail until it is calibrated or imported again.
               </>
             ) : null
           }

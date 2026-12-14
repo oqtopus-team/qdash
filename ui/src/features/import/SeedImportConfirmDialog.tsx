@@ -65,6 +65,7 @@ export function SeedImportConfirmDialog({
                 <td className="font-mono text-base-content/60">{formatValue(entry.yamlValue)}</td>
                 <td className="font-mono text-base-content/60">
                   {formatValue(entry.currentValue)}
+                  {entry.currentValue !== null && ` ${entry.currentUnit || "(no unit)"}`}
                 </td>
                 <td className="font-mono font-medium text-success">
                   {formatValue(entry.value)} {entry.unit}

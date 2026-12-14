@@ -11,7 +11,7 @@ from qdash.workflow.worker.flows.push_props.models import (
     CouplingProperties,
     QubitProperties,
 )
-from qdash.workflow.worker.flows.push_props.processor import _process_data
+from qdash.workflow.worker.flows.push_props.processor import _process_data, metric_unit_families
 
 
 @runtime_checkable
@@ -137,6 +137,8 @@ def get_chip_properties(
         )
     for i in range(n):
         props.qubits[exp.get_qubit_label(i)] = QubitProperties()
+    # Read metrics.yaml once for every qubit and coupling.
+    unit_families = metric_unit_families()
 
     # Use individual QubitDocument models (scalable for 256+ qubits)
     for qid, q in qubit_models.items():
@@ -147,6 +149,7 @@ def get_chip_properties(
             QubitProperties,
             within_24hrs,
             cutoff_hours,
+            unit_families=unit_families,
         )
         props.qubits[exp.get_qubit_label(int(qid))] = qubit_props
 
@@ -162,7 +165,12 @@ def get_chip_properties(
         cid_str = f"{exp.get_qubit_label(int(source))}-{exp.get_qubit_label(int(target))}"
         stats["total_couplings"] += 1
         coupling_props = _process_data(
-            c.data, coupling_field_map, CouplingProperties, within_24hrs, cutoff_hours
+            c.data,
+            coupling_field_map,
+            CouplingProperties,
+            within_24hrs,
+            cutoff_hours,
+            unit_families=unit_families,
         )
         props.couplings[cid_str] = coupling_props
 

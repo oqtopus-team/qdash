@@ -14,6 +14,9 @@ const comparisonOverrides = vi.hoisted(() => ({
     string,
     { yaml_qid: string; yaml_value: number | string; qdash_value: null; status: "new" }
   >,
+  extraParameters: {} as Record<string, unknown>,
+  // Extra stored parameters per qid, merged into the chip's qubit list.
+  extraQubitData: {} as Record<string, Record<string, { value: number; unit?: string }>>,
 }));
 
 vi.mock("@/components/selectors/ChipSelector", () => ({
@@ -72,6 +75,7 @@ vi.mock("@/client/calibration/calibration", () => ({
               ...comparisonOverrides.extraQubits,
             },
           },
+          ...comparisonOverrides.extraParameters,
         },
       },
     },
@@ -128,9 +132,16 @@ vi.mock("@/client/chip/chip", () => ({
             data: {
               readout_frequency: { value: 5, unit: "GHz" },
               coherence_time: { value: 42, unit: "us" },
+              ...comparisonOverrides.extraQubitData["0"],
             },
           },
-          { qid: "1", data: { readout_frequency: { value: 5.2, unit: "GHz" } } },
+          {
+            qid: "1",
+            data: {
+              readout_frequency: { value: 5.2, unit: "GHz" },
+              ...comparisonOverrides.extraQubitData["1"],
+            },
+          },
           { qid: "2", data: { readout_frequency: { value: 5.1234564, unit: "GHz" } } },
           { qid: "3", data: { readout_frequency: { value: 10.0005, unit: "GHz" } } },
         ],
@@ -149,6 +160,8 @@ afterEach(() => {
   refetchComparison.mockClear();
   refetchQubits.mockClear();
   comparisonOverrides.extraQubits = {};
+  comparisonOverrides.extraParameters = {};
+  comparisonOverrides.extraQubitData = {};
 });
 
 function openImportView() {
@@ -250,7 +263,7 @@ describe("SeedParametersPanel", () => {
     expect(headers).toEqual([
       "Qubit",
       "Select",
-      "YAML",
+      "YAML (GHz)",
       "Current QDash",
       "Proposed",
       "Status",
@@ -333,7 +346,7 @@ describe("SeedParametersPanel", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Review all YAML changes (3)" }));
 
     expect(screen.getByText("Review calibration updates")).toBeTruthy();
-    expect(screen.getByText("5.00000")).toBeTruthy();
+    expect(screen.getByText("5.00000 GHz")).toBeTruthy();
     expect(screen.getByText(/5.10000 GHz/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Apply 3 values" }));
@@ -496,5 +509,78 @@ describe("SeedParametersPanel", () => {
     expect(
       screen.getByRole("checkbox", { name: "Select readout_frequency for qubit 0" }),
     ).toHaveProperty("checked", false);
+  });
+
+  it("flags mixed stored units instead of labeling the parameter with one qubit's unit", () => {
+    comparisonOverrides.extraQubitData = {
+      "0": { qubit_anharmonicity: { value: -0.203, unit: "GHz" } },
+      "1": { qubit_anharmonicity: { value: -190.26, unit: "MHz" } },
+    };
+    render(<SeedParametersPanel />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose chip" }));
+    const header = screen.getByText("qubit_anharmonicity").closest("button") as HTMLElement;
+    expect(within(header).getByText("Mixed units: GHz, MHz")).toBeTruthy();
+    expect(within(header).queryByText("(GHz)")).toBeNull();
+
+    fireEvent.click(header);
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(rows.map((row) => row.textContent)).toEqual(["0-0.203000GHz", "1-190.260MHz"]);
+  });
+
+  it("flags a stored value without a unit", () => {
+    comparisonOverrides.extraQubitData = {
+      "0": { qubit_anharmonicity: { value: -0.35953, unit: "" } },
+      "1": { qubit_anharmonicity: { value: -190.26, unit: "MHz" } },
+    };
+    render(<SeedParametersPanel />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose chip" }));
+    const header = screen.getByText("qubit_anharmonicity").closest("button") as HTMLElement;
+    expect(within(header).getByText("Mixed units: MHz, no unit")).toBeTruthy();
+
+    fireEvent.click(header);
+    const row = screen.getByText("-0.359530").closest("tr") as HTMLTableRowElement;
+    expect(within(row).getByText("no unit")).toBeTruthy();
+  });
+
+  it("compares and acts on each qubit in its own stored unit", async () => {
+    comparisonOverrides.extraParameters = {
+      qubit_anharmonicity: {
+        unit: "GHz",
+        qubits: {
+          "0": { yaml_qid: "Q00", yaml_value: -0.203, qdash_value: -203, status: "same" },
+          "1": { yaml_qid: "Q01", yaml_value: -0.203, qdash_value: -0.203, status: "different" },
+        },
+      },
+    };
+    comparisonOverrides.extraQubitData = {
+      "0": { qubit_anharmonicity: { value: -203, unit: "MHz" } },
+      "1": { qubit_anharmonicity: { value: -0.203, unit: "" } },
+    };
+    render(<SeedParametersPanel />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose chip" }));
+    openImportView();
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "all" } });
+    fireEvent.click(screen.getByText("qubit_anharmonicity"));
+
+    // -203 MHz equals -0.203 GHz; the unitless -0.203 has an unknown scale.
+    const sameRow = screen.getByText("-203.000").closest("tr") as HTMLTableRowElement;
+    expect(within(sameRow).getByText("Same")).toBeTruthy();
+    expect(within(sameRow).getByText("MHz")).toBeTruthy();
+    const unitlessRow = screen
+      .getByRole("checkbox", { name: "Select qubit_anharmonicity for qubit 1" })
+      .closest("tr") as HTMLTableRowElement;
+    expect(within(unitlessRow).getByText("Diff")).toBeTruthy();
+    expect(within(unitlessRow).getByText("no unit")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit qubit_anharmonicity for qubit 0" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete current qubit_anharmonicity for qubit 0" }),
+    );
+    expect(screen.getByText(/\(-203\.000 MHz\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await expectNoA11yViolations();
   });
 });

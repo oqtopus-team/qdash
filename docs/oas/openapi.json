@@ -48885,6 +48885,12 @@
           "qdash_value": {
             "title": "Qdash Value"
           },
+          "qdash_unit": {
+            "type": "string",
+            "title": "Qdash Unit",
+            "description": "Unit QDash stores the value in; empty when the stored record has none.",
+            "default": ""
+          },
           "status": {
             "type": "string",
             "enum": [

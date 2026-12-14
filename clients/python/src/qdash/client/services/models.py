@@ -6579,6 +6579,10 @@ class SeedQubitComparison(BaseModel):
     yaml_qid: Annotated[str, Field(title="Yaml Qid")]
     yaml_value: Annotated[Any, Field(title="Yaml Value")]
     qdash_value: Annotated[Any, Field(title="Qdash Value")]
+    qdash_unit: Annotated[str, Field(title="Qdash Unit")] = ""
+    """
+    Unit QDash stores the value in; empty when the stored record has none.
+    """
     status: Annotated[Status16, Field(title="Status")]
 
 

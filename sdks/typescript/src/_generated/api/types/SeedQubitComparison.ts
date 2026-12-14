@@ -9,5 +9,7 @@ export interface SeedQubitComparison {
     yaml_qid: string;
     yaml_value?: unknown | undefined;
     qdash_value?: unknown | undefined;
+    /** Unit QDash stores the value in; empty when the stored record has none. */
+    qdash_unit?: string | undefined;
     status: QDashApi.SeedQubitComparisonStatus;
 }

@@ -199,10 +199,10 @@ def _to_target(
 ) -> float | None:
     """Convert a value recorded in ``unit`` to the metric's target unit, if one is given.
 
-    Returns ``None`` for a value labeled with a unit that cannot convert to the target, or,
-    without a target, one incompatible with the metric's declared ``expected_units`` entry, so
-    callers never select or pool it as if it were in the metric's unit. Unlabeled values are
-    assumed to already be in the target unit.
+    Returns ``None`` for a value labeled with a unit that cannot convert to the target, for an
+    unlabeled value of a metric that has a target (its scale is unknown), or, without a target,
+    for one incompatible with the metric's declared ``expected_units`` entry, so callers never
+    select or pool it as if it were in the metric's unit.
     """
     if value is None:
         return None
@@ -214,7 +214,7 @@ def _to_target(
             return None
         if target_units is None:
             return value
-    elif labeled and not can_convert_metric_unit(unit, target):
+    elif not labeled or not can_convert_metric_unit(unit, target):
         return None
     return convert_metric_value(value, unit if labeled else None, target)
 
