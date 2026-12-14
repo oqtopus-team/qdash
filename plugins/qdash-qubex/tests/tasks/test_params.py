@@ -6,7 +6,6 @@ from typing import Any
 import pytest
 import yaml
 
-import qdash_qubex.tasks  # noqa: F401 - registers the qubex tasks
 from qdash.api.lib.task_catalog import RABI_NORMALIZATION_INPUT_UNITS
 from qdash.common.units import convert_unit
 from qdash.plugin_sdk import BaseTask, ParameterDef, Unit, unit_family

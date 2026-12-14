@@ -98,6 +98,7 @@ class MuxAwareBackend(CustomBackend):
 
 class ImportFailingBackend(CustomBackend):
     def __init__(self, config: Mapping[str, Any]) -> None:
+        super().__init__(config)
         raise ImportError("hardware_sdk")
 
 

@@ -119,6 +119,8 @@ def test_mark_deleted_keeps_the_row_and_remove_drops_it(init_db: Any) -> None:
 
     assert repo.mark_deleted(PROJECT_ID, "agent")
     assert not repo.mark_deleted(PROJECT_ID, "agent")
-    assert repo.remove(PROJECT_ID, "custom")
-    assert not repo.remove(PROJECT_ID, "custom")
+    first_remove = repo.remove(PROJECT_ID, "custom")
+    second_remove = repo.remove(PROJECT_ID, "custom")
+    assert first_remove
+    assert not second_remove
     assert {d.key for d in repo.list_all(PROJECT_ID)} == {"agent"}

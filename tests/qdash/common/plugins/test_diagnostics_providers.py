@@ -180,14 +180,19 @@ def test_a_disabled_entry_point_named_after_the_default_backend_is_an_error(
     assert len(_issues(report, "default_backend_provider_disabled")) == 1
 
 
+_ADAPTER_PROVIDES_DISABLED_BACKEND_YAML = (
+    "default_backend: qubex\nplugins: {qubex: {enabled: false}}\n"
+    "backends: {qubex: {adapter: 'lab.own:Backend'}}\n"
+)
+
+
 @pytest.mark.parametrize(
     "plugins_yaml",
     [
         # A lightweight image without the backend's plugin: nothing turned it off.
         "default_backend: qubex\nbackends: {qubex: {}}\n",
         # An adapter in plugins.yaml provides the backend.
-        "default_backend: qubex\nplugins: {qubex: {enabled: false}}\n"
-        "backends: {qubex: {adapter: 'lab.own:Backend'}}\n",
+        _ADAPTER_PROVIDES_DISABLED_BACKEND_YAML,
         # Another plugin is disabled, not the default backend's.
         "default_backend: qubex\nplugins: {other: {enabled: false}}\nbackends: {qubex: {}}\n",
     ],

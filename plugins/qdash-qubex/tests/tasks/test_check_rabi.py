@@ -11,14 +11,13 @@ from qubex.analysis.fit_result import FitResult, FitStatus
 import qdash_qubex.tasks.one_qubit_coarse.check_rabi as check_rabi_module
 from qdash.plugin_sdk import InputParameterModel, RunResult
 from qdash.workflow.engine.task.result_processor import R2ValidationError, TaskResultProcessor
-from qdash_qubex.tasks.one_qubit_coarse.check_rabi import CheckRabi
 
 if TYPE_CHECKING:
     from qdash_qubex.backend import QubexBackend
 
 
 def test_check_rabi_uses_r2_threshold_0_6() -> None:
-    task = CheckRabi()
+    task = check_rabi_module.CheckRabi()
     processor = TaskResultProcessor()
 
     assert task.r2_threshold == 0.6
@@ -28,11 +27,11 @@ def test_check_rabi_uses_r2_threshold_0_6() -> None:
 
 
 def test_check_rabi_reports_angle_in_radians() -> None:
-    assert CheckRabi.output_spec["rabi_angle"].unit == "rad"
+    assert check_rabi_module.CheckRabi.output_spec["rabi_angle"].unit == "rad"
 
 
 def test_check_rabi_run_uses_data_fit_r2_for_validation(monkeypatch: pytest.MonkeyPatch) -> None:
-    task = CheckRabi()
+    task = check_rabi_module.CheckRabi()
     task.input_parameters["qubit_frequency"] = InputParameterModel(value=5.0, unit="GHz")
     task.input_parameters["control_amplitude"] = InputParameterModel(value=0.01, unit="a.u.")
     monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
@@ -72,7 +71,7 @@ def test_check_rabi_run_uses_data_fit_r2_for_validation(monkeypatch: pytest.Monk
 def test_check_rabi_run_does_not_store_rejected_rabi_params(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    task = CheckRabi()
+    task = check_rabi_module.CheckRabi()
     task.input_parameters["qubit_frequency"] = InputParameterModel(value=5.0, unit="GHz")
     task.input_parameters["control_amplitude"] = InputParameterModel(value=0.01, unit="a.u.")
     store_rabi_params = MagicMock()
@@ -115,7 +114,7 @@ def test_check_rabi_run_does_not_store_rejected_rabi_params(
 def test_check_rabi_postprocess_marks_non_finite_frequency_failed_after_artifacts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    task = CheckRabi()
+    task = check_rabi_module.CheckRabi()
     task.input_parameters["control_amplitude"] = InputParameterModel(value=0.0125, unit="a.u.")
 
     class DummyIQPlotter:
@@ -180,7 +179,7 @@ def test_check_rabi_postprocess_marks_non_finite_frequency_failed_after_artifact
 def test_check_rabi_postprocess_rejects_low_rabi_param_r2(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    task = CheckRabi()
+    task = check_rabi_module.CheckRabi()
     task.input_parameters["control_amplitude"] = InputParameterModel(value=0.0125, unit="a.u.")
 
     class DummyIQPlotter:
