@@ -36,19 +36,12 @@ def test_intermediate_base_without_backend_is_not_registered() -> None:
 
 def test_concrete_task_without_backend_is_rejected() -> None:
     with pytest.raises(ValueError, match="MyTask must define a non-empty 'backend'"):
-
-        class MyTask(BaseTask):
-            name = "MyTask"
-            task_type = "qubit"
+        type("MyTask", (BaseTask,), {"name": "MyTask", "task_type": "qubit"})
 
 
 def test_concrete_task_with_non_string_backend_is_rejected() -> None:
     with pytest.raises(ValueError, match="must define a non-empty 'backend'"):
-
-        class MyTask(BaseTask):
-            name = "MyTask"
-            backend = None  # ty: ignore[invalid-assignment]
-            task_type = "qubit"
+        type("MyTask", (BaseTask,), {"name": "MyTask", "backend": None, "task_type": "qubit"})
 
 
 def test_concrete_task_registers_under_its_backend() -> None:

@@ -19,7 +19,6 @@ from qdash.plugin_sdk import (
     is_sdk_api_compatible,
 )
 from qdash_slack.formatter import format_event_payload
-from qdash_slack.hook import SlackDeliveryError, SlackEventHook
 from qdash_slack.plugin import PLUGIN, REQUIRED_SDK_API_VERSION
 
 WEBHOOK = "https://hooks.slack.com/services/T000/B000/secret"
@@ -39,11 +38,11 @@ def posted(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, Any], f
 
 
 @pytest.fixture
-def built_hooks(monkeypatch: pytest.MonkeyPatch) -> list[SlackEventHook]:
+def built_hooks(monkeypatch: pytest.MonkeyPatch) -> list[hook_module.SlackEventHook]:
     """Record each hook the bus builds, so a test can wait for its background posts."""
-    hooks: list[SlackEventHook] = []
+    hooks: list[hook_module.SlackEventHook] = []
 
-    class RecordedHook(SlackEventHook):
+    class RecordedHook(hook_module.SlackEventHook):
         def __init__(self) -> None:
             super().__init__()
             hooks.append(self)
@@ -52,7 +51,7 @@ def built_hooks(monkeypatch: pytest.MonkeyPatch) -> list[SlackEventHook]:
     return hooks
 
 
-def _flush(hooks: list[SlackEventHook]) -> None:
+def _flush(hooks: list[hook_module.SlackEventHook]) -> None:
     assert all(hook.flush(timeout=5) for hook in hooks)
 
 
@@ -67,7 +66,7 @@ def test_discovery_finds_the_installed_plugin() -> None:
 
 
 def test_unconfigured_plugin_receives_events_and_does_nothing(
-    posted: list[Any], built_hooks: list[SlackEventHook]
+    posted: list[Any], built_hooks: list[hook_module.SlackEventHook]
 ) -> None:
     invoked, errors = _slack_hook_errors(EventBus(), FAILED)
 
@@ -79,7 +78,9 @@ def test_unconfigured_plugin_receives_events_and_does_nothing(
 
 
 def test_configured_plugin_posts_through_the_bus(
-    monkeypatch: pytest.MonkeyPatch, posted: list[Any], built_hooks: list[SlackEventHook]
+    monkeypatch: pytest.MonkeyPatch,
+    posted: list[Any],
+    built_hooks: list[hook_module.SlackEventHook],
 ) -> None:
     monkeypatch.setenv("QDASH_SLACK_WEBHOOK_URL", WEBHOOK)
     monkeypatch.setenv("QDASH_SLACK_TIMEOUT_SECONDS", "3")
@@ -95,7 +96,9 @@ def test_configured_plugin_posts_through_the_bus(
 
 
 def test_events_the_hook_does_not_subscribe_to_never_reach_it(
-    monkeypatch: pytest.MonkeyPatch, posted: list[Any], built_hooks: list[SlackEventHook]
+    monkeypatch: pytest.MonkeyPatch,
+    posted: list[Any],
+    built_hooks: list[hook_module.SlackEventHook],
 ) -> None:
     monkeypatch.setenv("QDASH_SLACK_WEBHOOK_URL", WEBHOOK)
     monkeypatch.setenv("QDASH_SLACK_EVENTS", "*")
@@ -112,13 +115,13 @@ def test_events_the_hook_does_not_subscribe_to_never_reach_it(
 
 def test_a_failed_post_is_logged_and_does_not_fail_the_emitter(
     monkeypatch: pytest.MonkeyPatch,
-    built_hooks: list[SlackEventHook],
+    built_hooks: list[hook_module.SlackEventHook],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.setenv("QDASH_SLACK_WEBHOOK_URL", WEBHOOK)
 
     def fail(url: str, payload: dict[str, Any], *, timeout: float) -> None:
-        raise SlackDeliveryError("Slack webhook answered HTTP 500")
+        raise hook_module.SlackDeliveryError("Slack webhook answered HTTP 500")
 
     monkeypatch.setattr(hook_module, "post_to_webhook", fail)
 

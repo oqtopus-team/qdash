@@ -101,10 +101,13 @@ class CheckRabi(QibocalEmulatorTask):
         target = self.qibocal_backend(backend).target(qid)
         trace = qubit_entry(output.data.data, target)
         try:
-            amplitude = finite_or_none(qubit_entry(output.results.amplitude, target))
-            duration = finite_or_none(qubit_entry(output.results.length, target))
+            fit = (
+                finite_or_none(qubit_entry(output.results.amplitude, target)),
+                finite_or_none(qubit_entry(output.results.length, target)),
+            )
         except KeyError:
-            amplitude = duration = None
+            fit = (None, None)
+        amplitude, duration = fit
         # Qibocal fits the first principal component of (I, Q), so the data are plotted in
         # that space whenever the fit can be drawn; otherwise the IQ magnitude is shown.
         fit_y = rabi_amplitude_curve(fitted_entry(output.results, target), trace.amp)

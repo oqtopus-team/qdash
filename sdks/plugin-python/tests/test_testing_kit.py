@@ -768,6 +768,7 @@ def test_run_plugin_conformance_checks_a_function_built_task_another_class_repla
         name = "Generated"
         backend = "fn_lab"
 
+    assert BaseTask.registry["fn_lab"]["Generated"] is Impostor
     with pytest.raises(AssertionError, match=r"Task Generated is not .*; .*Impostor replaced it"):
         run_plugin_conformance(
             fn_lab_attr("plugin", "PLUGIN"),
