@@ -367,6 +367,7 @@ class ExecutionRunner:
         try:
             executed_context = self._run_prefect_task(task_instance, exec_context, qid)
         except Exception as exc:
+            self._fail_running_tasks(exec_context, task_name, task_type, [qid], exc)
             _attach_task_ids(exc, planned_ids)
             # A representative rejected after MUX distribution has already recorded
             # its siblings' runs on the context it was given.
@@ -415,6 +416,7 @@ class ExecutionRunner:
         try:
             executed_context = self._run_prefect_batch_task(task_instance, exec_context, qids)
         except Exception as exc:
+            self._fail_running_tasks(exec_context, task_name, task_type, qids, exc)
             _attach_task_ids(exc, planned_ids)
             self._track_distributed_runs(exec_context, task_name, task_type, qids, invocation)
             raise
@@ -582,6 +584,38 @@ class ExecutionRunner:
             )
 
         return exec_context
+
+    def _fail_running_tasks(
+        self,
+        exec_context: TaskContext,
+        task_name: str,
+        task_type: str,
+        qids: list[str],
+        error: Exception,
+    ) -> None:
+        """Fail the runs a Prefect timeout left running, keeping ``error`` as the cause.
+
+        On ``timeout_seconds`` Prefect cancels the task with a ``BaseException`` the
+        executor does not catch, then raises ``TaskRunTimeoutError`` here. Without
+        this, the runs stay ``running`` and the execution's completion later
+        overwrites the timeout with a generic message. A failure here is logged and
+        never replaces ``error``; termination signals are ``BaseException`` and do
+        not reach this path.
+        """
+        try:
+            record = exec_context.executor.fail_running_tasks(
+                task_name,
+                task_type,
+                qids,
+                error,
+                self._execution_record,
+                backend=self._backend,
+            )
+        except Exception:
+            logger.exception("Failed to record %s failure for qids %s", task_name, qids)
+            return
+        if record is not None:
+            self._execution_record = record
 
     def _run_prefect_task(
         self,

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.common.plugins import emit_event, require_allowed
 from qdash.datamodel.quality_metrics import QUALITY_METRIC_R2
+from qdash.datamodel.task import BaseTaskResultModel, TaskStatusModel
 from qdash.plugin_sdk import (
     BeforeTaskEvent,
     InterceptDecision,
@@ -55,6 +56,8 @@ from qdash.workflow.engine.task.types import (
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from qdash.common.mux_mapping import MuxMapping
     from qdash.plugin_sdk import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
@@ -324,6 +327,58 @@ class TaskExecutor:
             result.calib_data_delta = self.state_manager.calib_data
 
         return execution_record, results
+
+    def fail_running_tasks(
+        self,
+        task_name: str,
+        task_type: str,
+        qids: "Sequence[str]",
+        error: Exception,
+        execution_record: "ExecutionRecord | None" = None,
+        *,
+        backend: "BaseBackend | None" = None,
+    ) -> "ExecutionRecord | None":
+        """Record ``error`` on the qids whose task is still running, and end them.
+
+        A Prefect task timeout cancels the task with a ``BaseException`` that
+        ``execute`` and ``execute_batch`` do not catch, so their runs stay
+        ``running`` and Prefect raises the timeout to the caller instead. The
+        caller passes that error here. Qids already completed, failed or never
+        started are left alone, so an error ``execute`` has already recorded is
+        not recorded or emitted twice.
+
+        Call it from the ``except`` block handling ``error`` so the active
+        traceback is recorded.
+
+        Returns:
+            ``execution_record``, finalized when a run was failed.
+        """
+        running = [
+            qid
+            for qid in qids
+            if (task := self._find_task(task_name, task_type, qid)) is not None
+            and task.status == TaskStatusModel.RUNNING
+        ]
+        if not running:
+            return execution_record
+        if backend is not None:
+            self._set_event_scope(backend, execution_record)
+        for qid in running:
+            result = TaskExecutionResult(task_name=task_name, task_type=task_type, qid=qid)
+            self._record_failure(result, error)
+            self.state_manager.end_task(task_name, task_type, qid)
+            if execution_record is not None:
+                self._record_task_history(task_name, task_type, qid, execution_record)
+        if execution_record is not None:
+            execution_record = self._finalize_execution(execution_record)
+        return execution_record
+
+    def _find_task(self, task_name: str, task_type: str, qid: str) -> BaseTaskResultModel | None:
+        """Return the qid's task, or None when it was never created."""
+        try:
+            return self.state_manager.get_task(task_name, task_type, qid)
+        except ValueError:
+            return None
 
     def _prepare_inputs(
         self,
