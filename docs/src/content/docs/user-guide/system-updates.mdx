@@ -63,14 +63,17 @@ The next sections cover a source checkout instead.
 
 Before deploying a newer release with `task deploy` or `task deploy-local`, check these settings.
 The deploy tasks stop before building when `DEFAULT_BACKEND` is `fake`, when `CALIB_TASKS_PATH`
-names `./src/qdash/workflow/calibtasks`, or when only `config/app/backend.yaml` exists.
+names `./src/qdash/workflow/calibtasks`, or when only `config/app/backend.yaml` exists. They also
+stop when `CALIB_TASKS_PATH` names a path that is missing, such as the pre-rename
+`./src/qdash/workflow/caltasks`, is not a directory, or holds neither a `task_catalog.json` nor a
+backend directory; Docker Compose would mount such a path in place of the built-in tasks.
 
 | Setting | Change |
 | --- | --- |
 | `config/app/backend.yaml` | Rename it to `config/app/plugins.yaml`; QDash refuses to start with only the old file |
 | `SLACK_*` in `.env` | Rename them as in [Move Slack settings](#move-slack-settings) |
 | `DEFAULT_BACKEND=fake` in `.env` | Set `DEFAULT_BACKEND=qubex_emulator`; keep `ENV` unchanged so the existing Docker volumes stay in use |
-| `CALIB_TASKS_PATH="./src/qdash/workflow/calibtasks"` in `.env` | Remove it; the 1.11.0 example set it, and the directory no longer holds the built-in tasks. Set `CALIB_TASKS_PATH` only to a directory of your own tasks |
+| `CALIB_TASKS_PATH="./src/qdash/workflow/calibtasks"` or `"./src/qdash/workflow/caltasks"` in `.env` | Remove it; earlier examples set it, and neither directory holds the built-in tasks. Set `CALIB_TASKS_PATH` only to a directory of your own tasks, or add them with `CALIB_TASKS_EXTRA_PATHS` |
 | `MONGO_VERSION` in `.env` | Keep the running release |
 | `compose.override.yaml` | Remove entries for services the release no longer has: `ui`, `deployment-service`, `calibration-migration`, `mongo-express`, `agent-runtime-auth`, and `agent-exec` (now `agent-sandbox`) |
 

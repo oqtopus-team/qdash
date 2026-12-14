@@ -15,6 +15,7 @@ import {
   newFlowSearchSchema,
 } from "@/hooks/url-state/useNewFlowUrlState";
 import { stringifySearch } from "@/lib/router/search";
+import { expectNoA11yViolations } from "@/test/a11y";
 import { renderAtRoute } from "@/test/router";
 
 const mocks = vi.hoisted(() => ({
@@ -23,6 +24,9 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   projectId: "project-1",
   currentUsername: "alice",
+  backends: [{ name: "qubex_emulator" }] as { name: string }[],
+  defaultBackend: "qubex_emulator" as string | null,
+  listFlowTemplates: vi.fn(),
   query: {
     chip_id: "chip-a",
     backend: "qubex_emulator",
@@ -84,8 +88,9 @@ vi.mock("@/client/flow/flow", () => ({
         function_name: "qubex_emulator_calibration",
       },
     }),
-  listFlowTemplates: () =>
-    Promise.resolve({
+  listFlowTemplates: (params: { backend?: string }) => {
+    mocks.listFlowTemplates(params);
+    return Promise.resolve({
       data: [
         {
           id: "qubex_emulator_calibration",
@@ -97,13 +102,14 @@ vi.mock("@/client/flow/flow", () => ({
           function_name: "qubex_emulator_calibration",
         },
       ],
-    }),
+    });
+  },
   useListFlows: () => ({ data: { data: { flows: [] } } }),
 }));
 
 vi.mock("@/client/task-file/task-file", () => ({
-  getTaskFileSettings: () => Promise.resolve({ data: { default_backend: "qubex_emulator" } }),
-  listTaskFileBackends: () => Promise.resolve({ data: { backends: [{ name: "qubex_emulator" }] } }),
+  getTaskFileSettings: () => Promise.resolve({ data: { default_backend: mocks.defaultBackend } }),
+  listTaskFileBackends: () => Promise.resolve({ data: { backends: mocks.backends } }),
 }));
 
 /** Renders the page at a URL holding `mocks.query`. */
@@ -426,6 +432,61 @@ describe("NewFlowPageContent metadata form", () => {
       default_parameters: { username: "bob", chip_id: "chip-a" },
     });
     expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
+  // A CALIB_TASKS_PATH directory without backend directories lists no backends, while the
+  // plugins still serve the configured default backend's templates.
+  describe("when the task directory lists no backends", () => {
+    beforeEach(() => {
+      mocks.backends = [];
+      mocks.query.backend = null;
+    });
+
+    afterEach(() => {
+      mocks.backends = [{ name: "qubex_emulator" }];
+      mocks.defaultBackend = "qubex_emulator";
+      mocks.query.backend = "qubex_emulator";
+    });
+
+    it("falls back to the configured default backend and loads its template", async () => {
+      const { urlUpdates } = await renderPage();
+      await waitForTemplate();
+
+      const backend = screen.getByLabelText("Backend") as HTMLSelectElement;
+      expect(backend.value).toBe("qubex_emulator");
+      expect(backend).toBeEnabled();
+      expect(mocks.listFlowTemplates).toHaveBeenCalledWith({ backend: "qubex_emulator" });
+      expect(urlUpdates[urlUpdates.length - 1]?.searchStr).toContain("backend=qubex_emulator");
+      await expectNoA11yViolations();
+    });
+
+    it("selects nothing when the default backend is blank", async () => {
+      mocks.defaultBackend = "   ";
+      await renderPage();
+
+      const backend = screen.getByLabelText("Backend") as HTMLSelectElement;
+      await waitFor(() => expect(backend).toBeDisabled());
+      expect(backend.value).toBe("");
+      expect(mocks.listFlowTemplates).not.toHaveBeenCalled();
+    });
+  });
+
+  it("keeps a URL backend the task directory does not list", async () => {
+    mocks.query.backend = "qubex";
+    try {
+      await renderPage();
+
+      const backend = screen.getByLabelText("Backend") as HTMLSelectElement;
+      await waitFor(() =>
+        expect(mocks.listFlowTemplates).toHaveBeenCalledWith({ backend: "qubex" }),
+      );
+      expect(backend.value).toBe("qubex");
+      expect(Array.from(backend.options, (option) => option.value)).toEqual(
+        expect.arrayContaining(["qubex", "qubex_emulator"]),
+      );
+    } finally {
+      mocks.query.backend = "qubex_emulator";
+    }
   });
 
   it("leaves an empty entrypoint out of the request", async () => {

@@ -463,6 +463,18 @@ def test_check_default_backend_refuses_fake(
         assert "keep ENV unchanged" in result.stderr
 
 
+def _make_custom_task_dirs(root: Path) -> None:
+    """Create the custom task directories the accepted cases name, each with a backend."""
+    for directory in (
+        "custom_tasks",
+        "my_custom_tasks",
+        "lab/calibtasks",
+        "src/qdash/workflow/calibtasks/qubex",
+        "config/src/qdash/workflow/calibtasks",
+    ):
+        (root / directory / "qubex").mkdir(parents=True)
+
+
 # The 1.11.0 .env.example set CALIB_TASKS_PATH="./src/qdash/workflow/calibtasks", which now
 # names the core package without tasks and hides the plugins' built-in task catalog.
 @pytest.mark.parametrize(
@@ -493,7 +505,7 @@ def test_check_default_backend_refuses_fake(
         ),
         (
             "CALIBTASKS_PATH=./src/qdash/workflow/calibtasks\n",
-            {"CALIB_TASKS_PATH": "/opt/lab/calibtasks"},
+            {"CALIB_TASKS_PATH": "{root}/lab/calibtasks"},
             True,
         ),
         (
@@ -503,7 +515,7 @@ def test_check_default_backend_refuses_fake(
         ),
         ("", {"CALIB_TASKS_PATH": "./src/qdash/workflow/calibtasks"}, False),
         ("CALIB_TASKS_PATH=./my_custom_tasks\n", {}, True),
-        ("CALIB_TASKS_PATH=/opt/lab/calibtasks\n", {}, True),
+        ("CALIB_TASKS_PATH={root}/lab/calibtasks\n", {}, True),
         ("CALIB_TASKS_PATH=./src/qdash/workflow/calibtasks/qubex\n", {}, True),
         ('CALIB_TASKS_PATH=""\n', {}, True),
         ("CALIB_TASKS_PATH=\n", {}, True),
@@ -512,7 +524,7 @@ def test_check_default_backend_refuses_fake(
         ("CALIB_TASKS_PATH=./src/qdash/workflow/calibtasks\n", {"CALIB_TASKS_PATH": ""}, True),
         (
             "CALIB_TASKS_PATH=./src/qdash/workflow/calibtasks\n",
-            {"CALIB_TASKS_PATH": "/opt/lab/calibtasks"},
+            {"CALIB_TASKS_PATH": "{root}/lab/calibtasks"},
             True,
         ),
     ],
@@ -521,7 +533,9 @@ def test_check_default_backend_refuses_fake(
 def test_check_calib_tasks_path_refuses_the_legacy_task_directory(
     tmp_path: Path, task: str, env_text: str, shell: dict[str, str], *, ok: bool
 ) -> None:
+    _make_custom_task_dirs(tmp_path)
     (tmp_path / ".env").write_text(env_text.format(root=tmp_path))
+    shell = {key: value.format(root=tmp_path) for key, value in shell.items()}
 
     result = _run_task_script(task, tmp_path, shell)
 
@@ -548,7 +562,7 @@ def test_check_calib_tasks_path_resolves_against_the_env_files_directory(
 ) -> None:
     """A .env linked to another directory still resolves paths against the project."""
     project = tmp_path / "project"
-    (project / "config").mkdir(parents=True)
+    _make_custom_task_dirs(project)
     (project / "config" / "qdash.env").write_text(
         f"CALIB_TASKS_PATH={value.format(project=project)}\n"
     )
@@ -557,6 +571,137 @@ def test_check_calib_tasks_path_resolves_against_the_env_files_directory(
     result = _run_task_script("check-env-config", project, {})
 
     assert (result.returncode == 0) is ok, result.stderr
+
+
+# The pre-rename CALIB_TASKS_PATH="./src/qdash/workflow/caltasks" passed the legacy check, and
+# Compose then mounted an empty directory it created in place of the built-in tasks.
+@pytest.mark.parametrize(
+    ("entries", "reason"),
+    [
+        (None, "does not exist"),
+        ((), "holds neither a task_catalog.json nor a backend directory"),
+        (
+            (".hidden/", "__pycache__/", "_private/", "my-tasks/", "class/", "README.md"),
+            "holds neither a task_catalog.json nor a backend directory",
+        ),
+        # A task_catalog.json directory is not a file, so it is not the catalog the API reads.
+        (("task_catalog.json/",), "holds neither a task_catalog.json nor a backend directory"),
+    ],
+    ids=["missing", "empty", "no-backend-directory", "catalog-is-a-directory"],
+)
+@pytest.mark.parametrize("task", ["check-env-config", "check-calib-tasks-path"])
+def test_check_calib_tasks_path_refuses_a_directory_without_tasks(
+    tmp_path: Path, task: str, entries: tuple[str, ...] | None, reason: str
+) -> None:
+    tasks_dir = tmp_path / "src/qdash/workflow/caltasks"
+    if entries is not None:
+        tasks_dir.mkdir(parents=True)
+        for entry in entries:
+            if entry.endswith("/"):
+                (tasks_dir / entry).mkdir()
+            else:
+                (tasks_dir / entry).write_text("")
+    (tmp_path / ".env").write_text('CALIB_TASKS_PATH="./src/qdash/workflow/caltasks"\n')
+
+    result = _run_task_script(task, tmp_path, {})
+
+    assert result.returncode == 1
+    assert f"CALIB_TASKS_PATH=./src/qdash/workflow/caltasks names {tasks_dir}" in result.stderr
+    assert reason in result.stderr
+    assert "remove CALIB_TASKS_PATH from .env" in result.stderr
+    assert "CALIB_TASKS_EXTRA_PATHS" in result.stderr
+
+
+# The API refuses a backend directory that resolves outside the task directory, and the link
+# dangles inside the container's bind mount.
+@pytest.mark.parametrize(
+    ("link", "target"),
+    [
+        ("qubex", "../outside"),
+        ("task_catalog.json", "../outside.json"),
+        ("qubex", "missing"),
+        ("qubex", "."),
+    ],
+    ids=["backend-outside", "catalog-outside", "dangling", "the-root-itself"],
+)
+def test_check_calib_tasks_path_refuses_links_out_of_the_directory(
+    tmp_path: Path, link: str, target: str
+) -> None:
+    (tmp_path / "outside" / "qubex").mkdir(parents=True)
+    (tmp_path / "outside.json").write_text("{}")
+    tasks_dir = tmp_path / "lab_tasks"
+    tasks_dir.mkdir()
+    (tasks_dir / link).symlink_to(target)
+    (tmp_path / ".env").write_text("CALIB_TASKS_PATH=./lab_tasks\n")
+
+    result = _run_task_script("check-env-config", tmp_path, {})
+
+    assert result.returncode == 1
+    assert "holds neither a task_catalog.json nor a backend directory" in result.stderr
+
+
+def test_check_calib_tasks_path_accepts_a_link_inside_the_directory(tmp_path: Path) -> None:
+    tasks_dir = tmp_path / "lab_tasks"
+    (tasks_dir / "shared" / "qubex_v2").mkdir(parents=True)
+    (tasks_dir / "qubex").symlink_to(Path("shared") / "qubex_v2")
+    (tmp_path / ".env").write_text("CALIB_TASKS_PATH=./lab_tasks\n")
+
+    result = _run_task_script("check-env-config", tmp_path, {})
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root reads any directory"
+)
+def test_check_calib_tasks_path_reports_an_unreadable_directory(tmp_path: Path) -> None:
+    tasks_dir = tmp_path / "lab_tasks"
+    (tasks_dir / "qubex").mkdir(parents=True)
+    tasks_dir.chmod(0o000)
+    (tmp_path / ".env").write_text("CALIB_TASKS_PATH=./lab_tasks\n")
+    try:
+        result = _run_task_script("check-env-config", tmp_path, {})
+    finally:
+        tasks_dir.chmod(0o755)
+
+    assert result.returncode == 1
+    assert "Traceback" not in result.stderr
+    assert f"CALIB_TASKS_PATH=./lab_tasks names {tasks_dir}, which cannot be read" in (
+        result.stderr
+    )
+    assert "remove CALIB_TASKS_PATH from .env" in result.stderr
+
+
+def test_check_calib_tasks_path_refuses_a_file(tmp_path: Path) -> None:
+    (tmp_path / "tasks.py").write_text("")
+    (tmp_path / ".env").write_text("CALIBTASKS_PATH=./tasks.py\n")
+
+    result = _run_task_script("check-env-config", tmp_path, {})
+
+    assert result.returncode == 1
+    assert "is not a directory" in result.stderr
+    assert "remove CALIBTASKS_PATH from .env" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("entry", "is_dir"),
+    [("qubex", True), ("qubex_emulator", True), ("task_catalog.json", False)],
+)
+def test_check_calib_tasks_path_accepts_a_directory_with_tasks(
+    tmp_path: Path, entry: str, *, is_dir: bool
+) -> None:
+    tasks_dir = tmp_path / "lab_tasks"
+    tasks_dir.mkdir()
+    (tasks_dir / "__pycache__").mkdir()
+    if is_dir:
+        (tasks_dir / entry).mkdir()
+    else:
+        (tasks_dir / entry).write_text("{}")
+    (tmp_path / ".env").write_text("CALIB_TASKS_PATH=./lab_tasks\n")
+
+    result = _run_task_script("check-env-config", tmp_path, {})
+
+    assert result.returncode == 0, result.stderr
 
 
 def test_the_emulator_check_skips_only_default_backend(tmp_path: Path) -> None:

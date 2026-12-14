@@ -192,7 +192,7 @@ export function NewFlowPageContent() {
       getTaskFileSettings().then((response: AxiosResponse<TaskFileSettings>) => response.data),
   });
 
-  const { data: backendsData } = useQuery({
+  const { data: backendsData, isPending: isBackendsPending } = useQuery({
     queryKey: ["taskFileBackends"],
     queryFn: () =>
       listTaskFileBackends().then(
@@ -200,19 +200,33 @@ export function NewFlowPageContent() {
       ),
   });
 
-  // Start on the configured default backend unless the URL already names one.
+  const configuredBackend = settingsData?.default_backend?.trim() || undefined;
+
+  // Start on the configured default backend unless the URL already names one. A task
+  // directory without backend directories lists none, yet the plugins still serve the
+  // configured backend's templates, so fall back to it instead of leaving the page empty.
   useEffect(() => {
-    if (isSettingsPending || !backendsData?.backends.length || selectedBackend) return;
-    const configuredBackend = settingsData?.default_backend;
-    const backend = backendsData.backends.find((item) => item.name === configuredBackend);
-    setSelectedBackend(backend?.name ?? backendsData.backends[0].name);
+    if (isSettingsPending || isBackendsPending || selectedBackend) return;
+    const backends = backendsData?.backends ?? [];
+    const listed = backends.find((item) => item.name === configuredBackend);
+    const initialBackend = listed?.name ?? backends[0]?.name ?? configuredBackend;
+    if (initialBackend) setSelectedBackend(initialBackend);
   }, [
     backendsData?.backends,
+    configuredBackend,
+    isBackendsPending,
     isSettingsPending,
     selectedBackend,
     setSelectedBackend,
-    settingsData?.default_backend,
   ]);
+
+  const backendOptions = useMemo(() => {
+    const names = (backendsData?.backends ?? []).map((backend: TaskFileBackend) => backend.name);
+    for (const name of [selectedBackend, configuredBackend]) {
+      if (name) names.push(name);
+    }
+    return [...new Set(names)];
+  }, [backendsData?.backends, configuredBackend, selectedBackend]);
 
   // Fetch the templates written for the selected backend
   const { data: templatesData, isLoading: isTemplatesLoading } = useQuery({
@@ -567,12 +581,12 @@ export function NewFlowPageContent() {
                     setSelectedBackend(e.target.value);
                     setSelectedTemplateId("");
                   }}
-                  disabled={!backendsData?.backends.length}
+                  disabled={backendOptions.length === 0}
                 >
                   <SelectedLabel />
-                  {backendsData?.backends.map((backend: TaskFileBackend) => (
-                    <option key={backend.name} value={backend.name}>
-                      {backend.name}
+                  {backendOptions.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
                     </option>
                   ))}
                 </select>
