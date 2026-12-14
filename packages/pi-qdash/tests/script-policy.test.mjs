@@ -261,9 +261,11 @@ test("a script gets an audited read's redacted data, bounded per call", async ()
 });
 
 test("session start activates tool_search and codemode for a new user, or offers deferred tools directly", async () => {
+  // Since Pi 1.10 codemode reaches no tools by name (it waits for pending namespaces itself);
+  // declaring reachesTools still marks it as a loader.
   const reaching = [
     { name: "tool_search", reachesTools: () => "all" },
-    { name: "codemode", reachesTools: () => "all" },
+    { name: "codemode", reachesTools: () => [] },
   ];
   let pi = fakePi({ allTools: reaching, active: ["read"] });
   let api = installQDashToolPolicy(pi, policy());
@@ -302,7 +304,7 @@ test("session start keeps a selection the user made: reload, branch records, set
   clearHandoffs();
   const reaching = [
     { name: "tool_search", reachesTools: () => "all" },
-    { name: "codemode", reachesTools: () => "all" },
+    { name: "codemode", reachesTools: () => [] },
   ];
   const start = async ({ reason = "startup", active = ["read"], settings, branch = [], env, ctx } = {}) => {
     const pi = fakePi({ allTools: reaching, active, settings });

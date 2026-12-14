@@ -323,9 +323,10 @@ export const SCRIPT_DATA_DESCRIPTION =
 /**
  * The code mode namespace of the pi-qdash tools, the same in both hosts: the
  * QDash Agent Runtime declares it on its `qdash` durable extension, and the pi
- * CLI on each tool pi-qdash registers. Code mode lists `description` once
- * above the tools scripts may call; a script reads `instructions` with
- * `describeNamespace("qdash")`, and `searchTools()` searches both. It names
+ * CLI on each tool pi-qdash registers. Code mode lists `description` on the
+ * namespace's line of its prompt section; a script reads the tools with
+ * `api("qdash")` and `instructions` with `describeNamespace("qdash")`, and
+ * `searchTools()` searches both. It names
  * no tools: which tools a script may call stays the policy above.
  */
 export const QDASH_TOOL_NAMESPACE = {

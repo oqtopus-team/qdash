@@ -294,7 +294,8 @@ test("a script reads task-result pages as parsed objects and pages with skip, wi
     "  const page = await tools.qdash_list_task_results({ limit: 2, skip: items.length });",
     "  items.push(...page.items);",
     "}",
-    "text(JSON.stringify({ type: typeof first, isArray: Array.isArray(first.items), parseError, ids: items.map((row) => row.task_id), status_counts: first.status_counts, mergedCounts: items.status_counts ?? null }));",
+    "const declaration = await api('qdash_list_task_results');",
+    "text(JSON.stringify({ type: typeof first, isArray: Array.isArray(first.items), parseError, ids: items.map((row) => row.task_id), status_counts: first.status_counts, mergedCounts: items.status_counts ?? null, declaration }));",
   ].join("\n");
   let section;
   const chat = await openChat({
@@ -313,10 +314,10 @@ test("a script reads task-result pages as parsed objects and pages with skip, wi
   });
   try {
     assert.equal((await ask(chat.conversation, "summarize T1 task results")).status, "done");
-    // The script's declaration shows the page object, with status_counts across all pages.
+    // The section names the page object; api() shows its declaration, with status_counts
+    // across all pages (Pi 1.9 lists no declarations in the section by default).
     assert.match(section, /qdash_list_task_results/);
     assert.match(section, /status_counts/);
-    assert.match(section, /Rows per status across all pages/);
 
     const [script] = await results(chat.conversation);
     assert.equal(script.isError, false, resultText(script));
@@ -334,6 +335,7 @@ test("a script reads task-result pages as parsed objects and pages with skip, wi
     // status_counts lives on each page object; an array of merged items has none.
     assert.deepEqual(output.status_counts, statusCounts);
     assert.equal(output.mergedCounts, null);
+    assert.match(output.declaration, /Rows per status across all pages/);
   } finally {
     await chat.close();
   }
@@ -991,9 +993,11 @@ test("QDash tools form the qdash code mode namespace, limited to what scripts ma
     assert.equal(chat.qdash.extension.namespace, QDASH_TOOL_NAMESPACE);
     assert.equal((await ask(chat.conversation, "which tools?")).status, "done");
 
-    // The prompt lists the namespace once, with its one-line description, above the script tools.
-    assert.ok(section.includes(`## qdash\n${QDASH_TOOL_NAMESPACE.description}\n`), section);
-    assert.ok(section.indexOf("## qdash") < section.indexOf("qdash_list_chips"));
+    // The prompt lists the namespace once, on one line with its description; the offered
+    // script tools are named in the line above it.
+    assert.ok(section.includes(`\n- qdash: ${QDASH_TOOL_NAMESPACE.description}`), section);
+    assert.equal(section.split("- qdash:").length, 2, section);
+    assert.match(section, /qdash_list_chips/);
     assert.match(section, /qdash_get_chip_metrics/);
     // The section tells scripts the data is a parsed value, not a JSON string; so does the
     // schema of a tool without its own output schema (shown by describeTool()).

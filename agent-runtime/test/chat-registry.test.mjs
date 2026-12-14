@@ -23,7 +23,11 @@ import { Type } from "typebox";
 
 import { askUserTool } from "../src/tools/ask-tool.ts";
 import { chartTool } from "../src/tools/chart-tool.ts";
-import { buildChatRegistry, buildAgentExtension } from "../src/chat/chat-registry.ts";
+import {
+  buildAgentExtension,
+  buildChatRegistry,
+  MODEL_SECTION,
+} from "../src/chat/chat-registry.ts";
 import {
   CODEMODE_TOOL_NAME,
   createCodemodeSandbox,
@@ -540,5 +544,72 @@ test("a read-only chat registry offers no reviewed or session-granted write tool
     "qdash_request_agent_human",
   ]) {
     assert.ok(!readOnly.has(write), `${write} is left out of a read-only chat`);
+  }
+});
+
+test("the system prompt names the request's model in Pi's model section and follows a model switch", async () => {
+  const faux = fauxProvider({
+    tokensPerSecond: 0,
+    models: [
+      { id: "qwen4-35b-a3b", name: "Qwen4 35B A3B" },
+      { id: "plain" },
+      { id: "uncataloged" },
+    ],
+  });
+  const models = createModels();
+  models.setProvider(faux.provider);
+  const [named, plain, uncataloged] = faux.models;
+  // The runtime's catalog knows the first two; the third is named by its ID.
+  const catalog = {
+    getModel: (_provider, id) => (id === uncataloged.id ? undefined : faux.getModel(id)),
+  };
+  const chat = buildChatRegistry(
+    {
+      extensions: [],
+      modelRuntime: catalog,
+      workDir: "/tmp/work",
+      extensionPaths: [],
+      agent: buildAgentExtension("QDash test prompt", []),
+      internalCalls: {},
+      codingTools: false,
+    },
+    connection,
+  );
+  const shown = [];
+  const called = [];
+  const reply = (transcript, _options, _state, model) => {
+    called.push(model.id);
+    // A changed section comes as a later system message; the last one is in effect.
+    shown.push(
+      transcript.messages.findLast(
+        (message) => message.role === "system" && message.sections?.[MODEL_SECTION],
+      )?.sections[MODEL_SECTION],
+    );
+    return fauxAssistantMessage(fauxText("ok"));
+  };
+  faux.setResponses([reply, reply, reply]);
+  const { harness, conversation } = await open(chat.registry, models, named);
+  try {
+    assert.equal((await ask(conversation, "hi")).status, "done");
+    for (const model of [plain, uncataloged]) {
+      await conversation.configure(
+        { model: { provider: model.provider, modelId: model.id } },
+        context,
+      );
+      assert.equal((await ask(conversation, "again")).status, "done");
+    }
+    assert.deepEqual(called, [named.id, plain.id, uncataloged.id]);
+    assert.deepEqual(shown, [
+      `<model>\nYou are powered by the model Qwen4 35B A3B (id: qwen4-35b-a3b, provider: ${named.provider}).\n</model>`,
+      `<model>\nYou are powered by the model plain (provider: ${plain.provider}).\n</model>`,
+      `<model>\nYou are powered by the model uncataloged (provider: ${uncataloged.provider}).\n</model>`,
+    ]);
+
+    // Without a model the section is left out.
+    const [modelSection] = chat.registry.snapshot().extension("qdash-model").sections;
+    assert.equal(await modelSection.render({ agent: {} }, context), undefined);
+  } finally {
+    await harness.close(context);
+    await chat.close();
   }
 });

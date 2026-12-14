@@ -252,7 +252,10 @@ export function installQDashToolPolicy(pi: ExtensionAPI, options: QDashToolPolic
     parents.clear();
   });
 
-  /** Managed tools this session can activate: registered, able to reach tools, and not hidden. */
+  /**
+   * Managed tools this session can activate: registered, able to reach tools, and not hidden.
+   * Only whether a tool declares `reachesTools` counts: codemode's returns `[]` since Pi 1.10.
+   */
   const loaders = (tools: ToolInfoLike[]): ManagedTool[] =>
     MANAGED_TOOLS.filter((name) =>
       tools.some((tool) => tool.name === name && Boolean(tool.reachesTools) && tool.exposure !== "hidden"),

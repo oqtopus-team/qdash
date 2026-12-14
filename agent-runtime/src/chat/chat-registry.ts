@@ -40,6 +40,41 @@ import { buildUserInstructionsSection } from "../context/prompt.ts";
 /** Section key of the user's preferences in the system prompt. */
 export const USER_PREFERENCES_SECTION = "user-preferences";
 
+/** Section key naming the conversation's model in the system prompt, as Pi's coding agent does. */
+export const MODEL_SECTION = "model";
+
+/**
+ * The `model` section text, in Pi's own wording (pi-coding-agent 1.9.1): some
+ * models, such as Qwen4, reason far less on agent turns when the prompt does
+ * not name them.
+ */
+export function renderModelSection(model: { id: string; name: string; provider: string }): string {
+  const details =
+    model.name === model.id
+      ? `provider: ${model.provider}`
+      : `id: ${model.id}, provider: ${model.provider}`;
+  return `You are powered by the model ${model.name} (${details}).`;
+}
+
+/**
+ * The `model` section for the model each request resolves to, so it follows a
+ * model switch. A model missing from the catalog is named by its ID; without a
+ * model the section is left out.
+ */
+function buildModelExtension(modelRuntime: Pick<ModelRuntime, "getModel">): Extension {
+  return defineExtension({
+    name: "qdash-model",
+    sections: [
+      section(MODEL_SECTION, ({ agent }) => {
+        if (!agent.model) return undefined;
+        const { provider, modelId } = agent.model;
+        const model = modelRuntime.getModel(provider, modelId);
+        return renderModelSection({ id: modelId, name: model?.name ?? modelId, provider });
+      }),
+    ],
+  });
+}
+
 /**
  * The agent's own tools with QDash's system prompt. They render in the chat
  * or end the turn, so they are model-only, except an internal tool that
@@ -139,6 +174,9 @@ export function buildChatRegistry(
       ),
     );
   }
+  // The model the request goes to, after the page as in Pi's prompt order
+  // (project context and skills, then the model).
+  registry.install(buildModelExtension(parts.modelRuntime));
   // The workspace's read/write/edit/bash, which run in the agent-sandbox
   // container through the environment `openSession` gives the harness.
   // The model calls them; Code Mode scripts do not.
