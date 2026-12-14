@@ -6,8 +6,8 @@ QDash release notes cover changes to calibration workflows, deployments, and dai
 
 QDash 1.12.0 moves backends, calibration tasks, and Slack notifications into plugins built on
 `qdash-plugin-sdk`, stores saved flows in MongoDB, and publishes prebuilt images with a
-`deploy/compose.yaml` bundle for installations without a source checkout. Read every item below
-before updating; the [System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/)
+`deploy/compose.yaml` bundle, as a preview, for installations without a source checkout. Read
+every item below before updating; the [System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/)
 guide has the procedures.
 
 ### Breaking changes and upgrade requirements
@@ -117,6 +117,9 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
 
 - Run QDash from multi-architecture images on GHCR with `deploy/compose.yaml` and
   `deploy/.env.example`, without a source checkout; `task deploy-image` runs them from a checkout.
+  Prebuilt image deployment is a preview: use it for emulator evaluation and staged testing, and
+  keep production and laboratory hardware installations on a source checkout (`task deploy` or
+  `task deploy-local`).
 - Build backend, task, and notification plugins on the published `qdash-plugin-sdk`, with a
   conformance kit, plugin-contributed topologies, metrics, units, and Prefect work pools.
 - Run QDash and its plugins on Python 3.13.

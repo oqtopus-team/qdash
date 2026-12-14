@@ -7,8 +7,32 @@ Prepare Qubex hardware configuration before starting a lab deployment.
 
 ## Prepare a Qubex Installation
 
-Create the installation with `DEFAULT_BACKEND=qubex` in `.env` as in [Setup](/user-guide/setup/),
-then, before starting it:
+In v1.12, deploy a hardware installation from a
+[source checkout](/user-guide/setup/#run-from-a-source-checkout). Create the checkout and its
+`.env` as in [Setup](/user-guide/setup/#run-from-a-source-checkout), then, before starting it:
+
+<Steps>
+
+1. Set `DEFAULT_BACKEND="qubex"` in `.env`.
+2. Put the [configuration tree](#place-the-qubex-configuration) in `config/qubex-config/`, or set
+   `CONFIG_PATH` in `.env` to its directory.
+3. Optional: set `QUBEX_CONFIGURATION_MODE` in `.env`, such as `ge-ef-cr`; unset, Qubex uses its
+   default mode.
+4. For QuEL hardware, keep the `quelware-client` credentials in `~/.config/quelware-client`, which
+   `compose.yaml` mounts into the worker, or set `QUELWARE_CLIENT_PATH` in `.env` to another
+   credential directory.
+5. Start QDash with `task deploy-local`, or with `task deploy` to also run the
+   [remote-access tunnel](/user-guide/setup/#enable-remote-access).
+
+</Steps>
+
+### Prepare a Prebuilt Installation
+
+<Badge text="Preview" variant="caution" />
+
+An installation from prebuilt images is a preview in v1.12; use it for evaluation, not for
+production and laboratory hardware installations. Create the installation with
+`DEFAULT_BACKEND=qubex` in `.env` as in [Setup](/user-guide/setup/), then, before starting it:
 
 <Steps>
 
@@ -34,10 +58,6 @@ then, before starting it:
 5. Start QDash with `docker compose up -d` in `~/qdash`.
 
 </Steps>
-
-In a [source checkout](/user-guide/setup/#run-from-a-source-checkout), set
-`DEFAULT_BACKEND="qubex"` in `.env` instead. The tree defaults to `./config/qubex-config`, and
-`compose.yaml` already mounts `~/.config/quelware-client`, or `QUELWARE_CLIENT_PATH` when set.
 
 ## Place the Qubex Configuration
 

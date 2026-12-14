@@ -1,10 +1,16 @@
 ---
 title: "Setup"
-description: "How to install QDash from prebuilt images with Docker Compose, configure it, and verify the installation."
+description: "How to install QDash with Docker Compose from a source checkout or from prebuilt images, configure it, and verify the installation."
 ---
 
-Download a release's `deploy/compose.yaml` and `.env.example`, configure `.env`, and start QDash
-from prebuilt container images with Docker Compose.
+Install QDash with Docker Compose from a [source checkout](#run-from-a-source-checkout) or from
+prebuilt container images. In v1.12, deploy production and laboratory hardware installations
+from a source checkout with `task deploy-local` or `task deploy`. Prebuilt images, started from a
+release's `deploy/compose.yaml`, are a preview: use them for a quick evaluation with the Qubex
+emulator or for staged testing until prebuilt image deployment stabilizes. The procedure below
+creates a prebuilt installation; the checkout shares its
+[deployment settings](#configure-shared-deployment-settings) and
+[verification](#verify-the-installation).
 
 ## Choose a Backend
 
@@ -62,7 +68,7 @@ Edit `.env`:
    `openssl rand -hex 24`.
 3. Keep `DEFAULT_BACKEND="qubex_emulator"`, the example's value, to try QDash without hardware.
    For real hardware, set it to `qubex` and complete the
-   [Qubex installation steps](/user-guide/setup/qubex-backend/#prepare-a-qubex-installation)
+   [prebuilt Qubex installation steps](/user-guide/setup/qubex-backend/#prepare-a-prebuilt-installation)
    before starting.
 
 To enable optional services, set `COMPOSE_PROFILES` in `.env`: `agent` for the
