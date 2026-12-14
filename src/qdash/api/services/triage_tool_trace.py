@@ -148,6 +148,15 @@ def _redact_text(text: str, secrets: tuple[str, ...]) -> str:
     return _BARE_KEY.sub(REDACTED, text)
 
 
+def redact_secrets(text: str) -> str:
+    """``text`` with credentials written inside it redacted.
+
+    Covers URL userinfo passwords, authorization headers and bearer tokens, secret-named
+    ``key=value`` and ``key: value`` pairs, and bare provider API keys.
+    """
+    return _redact_text(text, ())
+
+
 def sanitize(value: Any, secrets: Iterable[str] = ()) -> Any:
     """``value`` with secret-named keys, credentials in strings, and ``secrets`` redacted."""
     known = tuple(secret for secret in secrets if secret)

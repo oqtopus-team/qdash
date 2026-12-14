@@ -199,6 +199,15 @@ class FlowRunController(Protocol):
         """Move a flow run to Cancelling with a blocking request."""
         ...
 
+    def read_flow_run_error_logs(
+        self, flow_run_id: str, *, timeout: float, limit: int = 10
+    ) -> list[str]:
+        """The messages of a flow run's ERROR (or worse) logs, newest first, in one request.
+
+        Empty messages are dropped. Raises when the orchestrator cannot be read.
+        """
+        ...
+
 
 class ScheduleSession(Protocol):
     """Schedule operations that share one orchestrator connection."""

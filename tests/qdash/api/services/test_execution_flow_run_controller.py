@@ -57,6 +57,11 @@ class _FakeFlowRuns:
     def request_cancellation_blocking(self, flow_run_id: UUID, *, timeout: float) -> None:
         self.cancelled.append(flow_run_id)
 
+    def read_flow_run_error_logs(
+        self, flow_run_id: str, *, timeout: float, limit: int = 10
+    ) -> list[str]:
+        return []
+
 
 def _snapshot(run_id: UUID, state: str | None, project_id: str = "proj-1") -> FlowRunSnapshot:
     return FlowRunSnapshot(

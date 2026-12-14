@@ -125,17 +125,24 @@ def _make_run(flow_run_id: str, state_type: str | None) -> SimpleNamespace:
 
 
 class _FakeSyncClient:
-    """A fake Prefect sync client that returns a fixed list of flow runs."""
+    """A fake Prefect sync client that returns a fixed list of flow runs and logs."""
 
-    def __init__(self, runs: list[SimpleNamespace]) -> None:
-        """Store the flow runs to return and initialize the call log."""
+    def __init__(self, runs: list[SimpleNamespace], logs: list[str] | None = None) -> None:
+        """Store the flow runs and log messages to return and initialize the call logs."""
         self._runs = runs
+        self._logs = logs or []
         self.calls: list[dict[str, Any]] = []
+        self.log_calls: list[dict[str, Any]] = []
 
     def read_flow_runs(self, **kwargs: Any) -> list[SimpleNamespace]:
         """Record the call kwargs and return the configured flow runs."""
         self.calls.append(kwargs)
         return self._runs
+
+    def read_logs(self, **kwargs: Any) -> list[SimpleNamespace]:
+        """Record the call kwargs and return the configured log messages."""
+        self.log_calls.append(kwargs)
+        return [SimpleNamespace(message=message) for message in self._logs]
 
 
 class _RaisingSyncClient:
@@ -227,9 +234,11 @@ def test_list_executions_closes_running_execution_on_failed_flow_run(
 
     executions = _list_executions_after_reconciliation()
 
-    assert len(call_count) == 1
-    assert call_count[0]["sync_client"] is True
-    assert call_count[0]["httpx_settings"] == {"timeout": reconciliation.RECONCILE_TIMEOUT_SECONDS}
+    # One request reads the run states, a second reads the failed run's error logs.
+    assert len(call_count) == 2
+    for call in call_count:
+        assert call["sync_client"] is True
+        assert call["httpx_settings"] == {"timeout": reconciliation.RECONCILE_TIMEOUT_SECONDS}
     assert len(executions) == 1
     assert executions[0].status == "failed"
 
@@ -587,7 +596,8 @@ def test_get_lock_status_releases_a_claimed_lock_whose_flow_run_crashed(
 
     result = _make_service().get_lock_status(PROJECT_ID)
 
-    assert len(calls) == 1
+    assert len(client.calls) == 1
+    assert len(client.log_calls) == 1
     assert result.lock is False
     assert result.status == "failed"
     assert MongoExecutionLockRepository().is_locked(PROJECT_ID) is False
