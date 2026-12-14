@@ -10,21 +10,12 @@
   },
   {
     "id": "bringupv2",
-    "name": "Bring-up v2 (Beta)",
-    "description": "Beta: do not use in production. MUX-level bring-up that verifies the resonator-to-qubit mapping: ConfigureAll, then resonator spectroscopy, then CheckResonatorQubitMapping drives each qubit at high power while reading out at each resonator candidate one pair at a time and writes only verified readout settings, followed by qubit spectroscopy, control amplitude and adaptive Chevron. Requires explicit mux_ids and runs once per selected MUX.",
-    "category": "production",
+    "name": "Bring-up v2 (Experimental)",
+    "description": "Experimental: do not use in production. Multiplexed MUX-level bring-up that verifies the resonator-to-qubit mapping: ConfigureAll, then resonator spectroscopy, then CheckResonatorQubitMapping groups the MUX's resonator candidates by readout band (at most 0.375 GHz per group by default) and reads out each group at once while it drives a qubit, writing only verified readout settings, then CheckQubitSpectroscopy, CheckControlAmplitude and CheckAdaptiveChevron each measure every readout-band pair of the MUX's qubits at once. The multiplexed measurements use temporary QDash-side shims on lower-level Qubex APIs, pending upstreaming to Qubex; set multiplex_readout or multiplex_qubits to False in BRINGUPV2_TASKS to measure that task one at a time. Requires explicit mux_ids and runs once per selected MUX.",
+    "category": "experimental",
     "backend": "qubex",
     "filename": "bringupv2.py",
     "function_name": "bringupv2"
-  },
-  {
-    "id": "bringupv3",
-    "name": "Bring-up v3 (Beta)",
-    "description": "Beta: do not use in production. Bring-up v2 with multiplexed readout in every measurement task: CheckResonatorQubitMapping groups the MUX's resonator candidates by readout band (chip independent, at most 0.375 GHz per group by default) and reads out each group at once while it drives a qubit, then CheckQubitSpectroscopy, CheckControlAmplitude and CheckAdaptiveChevron each measure every readout-band pair of the MUX's qubits at once (diagonal MUX slots first; a pair whose drive sweeps share a control port is scanned one qubit at a time). The multiplexed measurements use temporary QDash-side shims on lower-level Qubex APIs, pending upstreaming to Qubex; set multiplex_readout=False, multiplex_spectroscopy=False, multiplex_control_amplitude=False or multiplex_chevron=False to measure that task one at a time as in Bring-up v2. Requires explicit mux_ids and runs once per selected MUX.",
-    "category": "production",
-    "backend": "qubex",
-    "filename": "bringupv3.py",
-    "function_name": "bringupv3"
   },
   {
     "id": "box_setup",

@@ -1,16 +1,42 @@
-"""Bring-up v2 (Beta): MUX-level bring-up with resonator-to-qubit mapping.
+"""Bring-up v2 (Experimental): multiplexed MUX-level bring-up with resonator-to-qubit mapping.
 
-Beta: do not use in production. Use the standard Bring-up template for
+Experimental: do not use in production. Use the standard Bring-up template for
 production calibrations.
 
 This template runs ConfigureAll for the selected MUXes, then the Bring-up tasks
 with CheckResonatorQubitMapping after resonator spectroscopy. ConfigureAll
-deploys the target instruments the bring-up tasks drive. Resonator spectroscopy assigns resonators to qubits from
-an assumed frequency order; the mapping task then drives every qubit of the MUX
-at a few drive powers while reading out at every resonator candidate, one pair
-at a time, and writes only the readout settings it verifies, together with the
-qubit frequency window that narrows CheckQubitSpectroscopy. MUX-level tasks run
-once per MUX, not per qubit.
+deploys the target instruments the bring-up tasks drive. Resonator spectroscopy
+assigns resonators to qubits from an assumed frequency order; the mapping task
+then drives every qubit of the MUX at a few drive powers while reading out the
+resonator candidates, and writes only the readout settings it verifies,
+together with the qubit frequency window that narrows CheckQubitSpectroscopy.
+MUX-level tasks run once per MUX, not per qubit.
+
+CheckResonatorQubitMapping runs with ``multiplex_readout=True``. Instead of
+reading out one resonator candidate per measurement, it groups the MUX's
+candidates by readout band (each group spans at most ``max_readout_span_ghz``,
+0.375 GHz by default) and reads out every candidate of a group at once while
+it drives a qubit. The grouping uses only the candidate frequencies, so it
+works for any chip regardless of resonator order: a MUX whose resonators span
+326 MHz is read out in one group, one spanning 526 MHz in two.
+
+CheckQubitSpectroscopy, CheckControlAmplitude and CheckAdaptiveChevron run
+with ``multiplex_qubits=True``. The step then runs the qubits of each MUX call
+by call, and each of these calls measures the MUX's remaining qubits in one
+batch: qubits in diagonal MUX slots whose readout frequencies fit in one
+readout band are measured together, others one at a time. The two CW scans
+step every qubit of a pair through its drive sweep at once, one measurement per
+step, and scan a pair whose drive sweeps share a control port one qubit at a
+time. Each qubit keeps its own inputs, frequency window and sweep, and
+drive-power retries of CheckControlAmplitude and CheckAdaptiveChevron rerun
+only the qubits not yet accepted.
+
+The multiplexed measurements go through temporary QDash-side shims
+(``sweep``, ``cw``, and ``chevron`` in
+``qdash_qubex.tasks._multiplexed``) built on lower-level Qubex APIs until native
+multi-readout sweeps are upstreamed into Qubex. To measure a task one at a
+time instead, set its ``multiplex_readout`` or ``multiplex_qubits`` value in
+``BRINGUPV2_TASKS`` to ``False``.
 
 Example:
     bringupv2(
@@ -55,11 +81,13 @@ BRINGUPV2_TASKS: list[TaskCall] = [
             # "frequency_range": sweep.arange(5.75, 6.75, 0.002),
         },
     ),
-    # MUX-level few-power 1D mapping: each qubit x resonator candidate pair is
-    # measured on its own, without multiplexing. A qubit whose response is
-    # missing or ambiguous fails and keeps its provisional readout settings. A
-    # mapped qubit also gets qubit_frequency_window_min/max from the same traces,
-    # which narrows the CheckQubitSpectroscopy sweep.
+    # MUX-level few-power 1D mapping. With multiplex_readout, the resonator
+    # candidates of each readout band are read out together while a qubit is
+    # driven; without it, each qubit x candidate pair is measured on its own.
+    # A qubit whose response is missing or ambiguous fails and keeps its
+    # provisional readout settings. A mapped qubit also gets
+    # qubit_frequency_window_min/max from the same traces, which narrows the
+    # CheckQubitSpectroscopy sweep.
     TaskCall(
         name="CheckResonatorQubitMapping",
         run={
@@ -72,6 +100,13 @@ BRINGUPV2_TASKS: list[TaskCall] = [
             # "frequency_range": sweep.arange(3.0, 5.75, 0.020),
             "shots": 512,
             "interval": 1024,
+            # Experimental: read out each readout-band group of candidates at once.
+            # Set to False (or comment out) to measure one qubit x candidate pair
+            # at a time.
+            "multiplex_readout": True,
+            # Widest readout band read out at once; 0.375 GHz fits QuEL-1's
+            # +/-200 MHz AWG range around a centered carrier.
+            # "max_readout_span_ghz": 0.375,
             # Decision thresholds; see the task's run parameter descriptions.
             # "min_response_score": 5.0,
             # "min_margin_ratio": 2.0,
@@ -90,14 +125,37 @@ BRINGUPV2_TASKS: list[TaskCall] = [
             # default, or uncomment to override it.
             # "frequency_range": sweep.arange(3.0, 5.75, 0.005),
             # "power_range": sweep.arange(-60, 0, 10),
+            # Experimental: scan the qubits of each MUX together, a readout-band
+            # pair at a time. Set to False (or comment out) to measure one qubit
+            # at a time.
+            "multiplex_qubits": True,
         },
     ),
-    TaskCall(name="CheckControlAmplitude", run={"shots": 8192}),
+    TaskCall(
+        name="CheckControlAmplitude",
+        run={
+            "shots": 8192,
+            # Experimental: scan the qubits of each MUX together, a readout-band
+            # pair at a time; retries rerun only the qubits not yet accepted.
+            # Set to False (or comment out) to measure one qubit at a time.
+            "multiplex_qubits": True,
+        },
+    ),
     # Keep this explicit so users can see and tune the adaptive Chevron
     # acquisition condition directly from the workflow template.
     TaskCall(
         name="CheckAdaptiveChevron",
-        run={"shots": 256},
+        run={
+            "shots": 256,
+            # Experimental: measure the qubits of each MUX together, a
+            # readout-band pair at a time. Set to False (or comment out) to
+            # measure one qubit at a time.
+            "multiplex_qubits": True,
+            # Widest readout band measured at once, and whether adjacent MUX
+            # slots may pair when the diagonal pairs do not fit.
+            # "max_readout_span_ghz": 0.375,
+            # "allow_adjacent_multiplex": False,
+        },
         # Calibration inputs normally come from the current calibration
         # parameters. Set a value here to override it for every qubit:
         # input={"coarse_control_amplitude": 0.05},
@@ -120,16 +178,22 @@ def bringupv2(
     flow_name: str | None = None,
     project_id: str | None = None,
 ) -> Any:
-    """Bring-up calibration with resonator-to-qubit mapping (Beta).
+    """Multiplexed bring-up calibration with resonator-to-qubit mapping (Experimental).
 
-    Beta: do not use in production. Use the standard Bring-up template for
+    Experimental: do not use in production. Use the standard Bring-up template for
     production calibrations.
 
     This flow first runs ConfigureAll for the selected MUXes, then MUX-level tasks
     (CheckResonatorSpectroscopy and CheckResonatorQubitMapping) that characterize
-    the entire MUX unit, then the
-    per-qubit spectroscopy and Chevron tasks. MUX-level tasks are executed only for
-    the representative qubit (local slot 0) of each MUX.
+    the entire MUX unit, then the per-qubit spectroscopy and Chevron tasks.
+    MUX-level tasks are executed only for the representative qubit (local slot 0)
+    of each MUX. CheckResonatorQubitMapping reads out each readout-band group of
+    resonator candidates at once, and CheckQubitSpectroscopy,
+    CheckControlAmplitude and CheckAdaptiveChevron measure each readout-band pair
+    of a MUX's qubits at once, through temporary QDash-side shims pending native
+    multi-readout sweeps in Qubex. Set ``multiplex_readout`` or
+    ``multiplex_qubits`` to ``False`` in ``BRINGUPV2_TASKS`` to measure that task
+    one at a time.
 
     Args:
         username: User name (from UI)
@@ -139,15 +203,15 @@ def bringupv2(
         qids: Not used (for UI compatibility)
         execution_mode: How the one-qubit targets run (default: "parallel_by_mux"):
             - "parallel_by_mux": MUXes run in parallel within the scheduler's hardware
-              stages; the qubits of one MUX run one after another
+              stages; the qubits of one MUX run one after another, call by call
+              when a task multiplexes qubits, so that call measures them together
             - "parallel_by_round": the scheduler forms rounds of qubits from different
               MUXes; the next round starts after every qubit of the round has run
-              all of its tasks
-            - "sequential": one MUX and one qubit at a time
+              all of its tasks; each qubit runs alone, so no task multiplexes qubits
+            - "sequential": one MUX at a time, its qubits run as in "parallel_by_mux"
             "simultaneous_spectroscopy" is accepted by the type but cannot run this
-            task list: CheckResonatorQubitMapping and CheckControlAmplitude do not
-            support batch execution, so the step is rejected before any hardware
-            work.
+            task list: CheckResonatorQubitMapping does not support batch execution,
+            so the step is rejected before any hardware work.
         flow_name: Saved flow name QDash injects at launch; keep it in the signature
             and do not pass it on (session.run reads the launch name itself)
         project_id: Project ID (auto-injected)

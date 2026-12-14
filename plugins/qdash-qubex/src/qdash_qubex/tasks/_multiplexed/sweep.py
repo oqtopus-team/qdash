@@ -32,7 +32,7 @@ detaching the shim, or replacing it with the upstream API, is a change to these
 modules and their call sites (``CheckResonatorQubitMapping`` with
 ``multiplex_readout=True``, ``CheckAdaptiveChevron``, ``CheckQubitSpectroscopy``
 and ``CheckControlAmplitude`` with ``multiplex_qubits=True``, and the
-``bringupv3`` template).
+``bringupv2`` template).
 
 The grouping helpers are chip independent: they look only at frequencies (and,
 for qubits, MUX slots), never at a chip's resonator frequency order.
