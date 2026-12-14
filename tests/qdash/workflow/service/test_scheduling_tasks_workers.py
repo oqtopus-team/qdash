@@ -1,0 +1,140 @@
+"""Dask worker sizing for the multiprocess calibration runners."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from qdash.workflow.service._internal import scheduling_tasks
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+ENV = scheduling_tasks.MAX_PARALLEL_WORKERS_ENV
+
+
+class _RecordingRunner:
+    def __init__(self, cluster_kwargs: dict[str, Any]) -> None:
+        self.cluster_kwargs = cluster_kwargs
+
+
+@pytest.fixture
+def runners(monkeypatch: pytest.MonkeyPatch) -> list[_RecordingRunner]:
+    """Replace Dask and Prefect's flow so no cluster starts; record each runner."""
+    created: list[_RecordingRunner] = []
+
+    def make_runner(*, cluster_kwargs: dict[str, Any]) -> _RecordingRunner:
+        runner = _RecordingRunner(cluster_kwargs)
+        created.append(runner)
+        return runner
+
+    def fake_flow(*, task_runner: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        assert task_runner is created[-1]
+        return lambda fn: lambda *args: {"ran": len(args)}
+
+    monkeypatch.setattr(scheduling_tasks, "_DASK_AVAILABLE", True)
+    monkeypatch.setattr(scheduling_tasks, "DaskTaskRunner", make_runner)
+    monkeypatch.setattr(scheduling_tasks, "flow", fake_flow)
+    monkeypatch.delenv(ENV, raising=False)
+    return created
+
+
+@pytest.mark.parametrize("value", [None, ""])
+def test_unset_or_empty_uses_default(monkeypatch: pytest.MonkeyPatch, value: str | None) -> None:
+    if value is None:
+        monkeypatch.delenv(ENV, raising=False)
+    else:
+        monkeypatch.setenv(ENV, value)
+    assert scheduling_tasks._resolve_max_parallel_workers() == 16
+
+
+@pytest.mark.parametrize(("value", "expected"), [("1", 1), ("4", 4), ("32", 32)])
+def test_valid_override(monkeypatch: pytest.MonkeyPatch, value: str, expected: int) -> None:
+    monkeypatch.setenv(ENV, value)
+    assert scheduling_tasks._resolve_max_parallel_workers() == expected
+
+
+@pytest.mark.parametrize("value", ["0", "-2", "abc", "3.5", "   ", "true", "1e3", "٣"])
+def test_invalid_value_raises(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv(ENV, value)
+    with pytest.raises(ValueError, match=ENV) as excinfo:
+        scheduling_tasks._resolve_max_parallel_workers()
+    assert repr(value) in str(excinfo.value)
+
+
+def _call(runner_name: str, targets: list[Any]) -> Any:
+    run = getattr(scheduling_tasks, runner_name)
+    return run(targets, plan=object(), worker=object())
+
+
+_RUNNERS = [
+    ("run_qubit_calibrations_parallel", "0"),
+    ("run_coupling_calibrations_parallel", "0-1"),
+    ("run_mux_calibrations_parallel", ["0", "1", "2", "3"]),
+]
+
+
+@pytest.mark.parametrize(("runner_name", "target"), _RUNNERS)
+@pytest.mark.parametrize(
+    ("task_count", "max_workers", "expected"),
+    [(3, None, 3), (20, None, 16), (3, "8", 3), (10, "4", 4), (1, "1", 1)],
+)
+def test_parallel_runner_clamps_workers(
+    monkeypatch: pytest.MonkeyPatch,
+    runners: list[_RecordingRunner],
+    runner_name: str,
+    target: Any,
+    task_count: int,
+    max_workers: str | None,
+    expected: int,
+) -> None:
+    if max_workers is not None:
+        monkeypatch.setenv(ENV, max_workers)
+
+    result = _call(runner_name, [target] * task_count)
+
+    assert result
+    assert [r.cluster_kwargs for r in runners] == [
+        {"n_workers": expected, "threads_per_worker": 1, "processes": True}
+    ]
+
+
+@pytest.mark.parametrize(("runner_name", "target"), _RUNNERS)
+def test_parallel_runner_without_targets_starts_no_cluster(
+    runners: list[_RecordingRunner], runner_name: str, target: Any
+) -> None:
+    del target
+    assert _call(runner_name, []) == {}
+    assert runners == []
+
+
+def test_qubit_batch_uses_one_worker(
+    monkeypatch: pytest.MonkeyPatch, runners: list[_RecordingRunner]
+) -> None:
+    monkeypatch.setenv(ENV, "32")
+
+    _call("run_qubit_batch_calibration_isolated", [f"{i}" for i in range(20)])
+
+    assert [r.cluster_kwargs["n_workers"] for r in runners] == [1]
+
+
+def test_qubit_batch_without_qids_starts_no_cluster(runners: list[_RecordingRunner]) -> None:
+    assert _call("run_qubit_batch_calibration_isolated", []) == {}
+    assert runners == []
+
+
+def test_invalid_env_fails_before_cluster_starts(
+    monkeypatch: pytest.MonkeyPatch, runners: list[_RecordingRunner]
+) -> None:
+    monkeypatch.setenv(ENV, "0")
+    with pytest.raises(ValueError, match=ENV):
+        _call("run_qubit_calibrations_parallel", ["0", "1"])
+    assert runners == []
+
+
+def test_explicit_n_workers_is_passed_through(runners: list[_RecordingRunner]) -> None:
+    scheduling_tasks._get_dask_task_runner(5)
+    scheduling_tasks._get_dask_task_runner()
+
+    assert [r.cluster_kwargs["n_workers"] for r in runners] == [5, 16]

@@ -74,7 +74,8 @@ manual rounds again before measurement. Manual workflows do not accept target ov
 
 ## What the Checks Cover
 
-Rounds permit parallel execution, not simultaneous pulses. Executors have 16 worker slots;
-additional targets wait within the round. Topology and wiring checks do not prove hardware
+Rounds permit parallel execution, not simultaneous pulses. Each round starts at most
+[`QDASH_MAX_PARALLEL_WORKERS`](/user-guide/setup/#limit-parallel-calibration-workers) workers
+(default 16); additional targets wait within the round. Topology and wiring checks do not prove hardware
 capacity. Verify the deployment's [parallel-execution limits](/user-guide/setup/qubex-backend/#check-parallel-execution-on-quel-3)
 before running on hardware.
