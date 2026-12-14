@@ -623,8 +623,8 @@ export function declaresWrites(definition: Pick<CodingAgentTool, "annotations">)
  *
  * The extension declares the shared `qdash` code mode namespace
  * (`QDASH_TOOL_NAMESPACE`, pi-durable 1.6 `Extension.namespace`), so the
- * `codemode` section lists the tools scripts may call under it and a script
- * can read its instructions with `describeNamespace("qdash")`. The namespace
+ * `codemode` section lists it with its description and a script looks up its
+ * tools with `api("qdash")` and its instructions with `describeNamespace("qdash")`. The namespace
  * groups tools only; Code Mode still shows and gives scripts only the audited
  * reads and the audited proposal tool (see codemode.ts).
  *

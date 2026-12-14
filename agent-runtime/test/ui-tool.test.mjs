@@ -379,16 +379,22 @@ async function requestBody(stream, model) {
     // The declaration pi-durable records in the transcript.
     tools: [toToolDeclaration(uiTool)],
   });
+  const bedrock = model.api === "bedrock-converse-stream";
   const events = stream(model, context, {
     apiKey: "test-key",
     maxRetries: 0,
-    fetch: async (_url, init) => {
-      body = JSON.parse(init.body);
-      return new Response("{}", { status: 418 });
-    },
+    // Bedrock's SDK has no fetch hook, and its adapter refuses a custom fetch.
+    ...(bedrock
+      ? {}
+      : {
+          fetch: async (_url, init) => {
+            body = JSON.parse(init.body);
+            return new Response("{}", { status: 418 });
+          },
+        }),
     onPayload: (payload) => {
-      // Bedrock's SDK has no fetch hook; stop it before it signs a request.
-      if (model.api === "bedrock-converse-stream") {
+      // Stop Bedrock before it signs a request.
+      if (bedrock) {
         body = payload;
         throw new Error("captured");
       }
