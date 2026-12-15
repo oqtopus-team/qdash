@@ -23,6 +23,12 @@ on:
 
 permissions: {}
 
+# Every run gets a group of its own, so a push waiting here is never replaced by a newer one
+# before it reaches the merge jobs, whose channel queue keeps every publication in order.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   plan:
     name: Plan image release

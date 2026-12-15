@@ -187,10 +187,14 @@ def test_one_merge_at_a_time_per_channel_and_no_run_dropped() -> None:
     }
 
 
-def test_no_workflow_level_concurrency_can_drop_a_push_before_the_merge() -> None:
-    # A pending run of a shared group is replaced by a newer one, so a push could vanish before
-    # it reaches the merge job's queue; only the merge jobs queue runs, and they keep every run.
-    assert "concurrency" not in _load(WORKFLOW)
+def test_every_run_has_its_own_group_so_no_push_is_dropped_before_the_merge() -> None:
+    # A pending run of a shared group is replaced by a newer one, so a push grouped by ref could
+    # vanish before it reaches the merge jobs' queue; the run ID keeps every push, and a running
+    # release is never cancelled.
+    assert _load(WORKFLOW)["concurrency"] == {
+        "group": "${{ github.workflow }}-${{ github.run_id }}",
+        "cancel-in-progress": False,
+    }
 
 
 def _assert_promotes_each_image_right_before_publishing(job: str, publish_step: str) -> None:
