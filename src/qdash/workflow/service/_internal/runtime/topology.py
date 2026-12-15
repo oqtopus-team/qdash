@@ -25,10 +25,22 @@ if TYPE_CHECKING:
 class RuntimeTopology:
     """MUX membership of one chip, and the admission checks that use it."""
 
-    def __init__(self, *, project_id: str, chip_id: str, mux_mapping: MuxMapping | None) -> None:
-        """Create the topology; ``mux_mapping`` pins it, as a worker receives it."""
+    def __init__(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        mux_mapping: MuxMapping | None,
+        backend_name: str | None = None,
+    ) -> None:
+        """Create the topology; ``mux_mapping`` pins it, as a worker receives it.
+
+        ``backend_name`` selects the wiring file MUX targets resolve through; the
+        default backend if None.
+        """
         self._project_id = project_id
         self._chip_id = chip_id
+        self._backend_name = backend_name
         self.resolved: MuxMapping | None = mux_mapping
         # A failed resolution is final, so a later caller (such as worker_spec)
         # cannot pick up a topology edited since.
@@ -84,7 +96,7 @@ class RuntimeTopology:
         return resolve_execution_resource_scope(
             self._chip_id,
             parameters,
-            wiring_path=resource_wiring_path(self._chip_id),
+            wiring_path=resource_wiring_path(self._chip_id, self._backend_name),
             mux_mapping=mapping,
         )
 

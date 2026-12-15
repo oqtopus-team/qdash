@@ -322,14 +322,17 @@ def backend_class(name: str | None = None) -> type[BaseBackend]:
     return BaseBackend
 
 
-def resource_wiring_path(chip_id: str) -> "Path | None":
-    """The chip's ``wiring.yaml`` that execution locks read, for the default backend.
+def resource_wiring_path(chip_id: str, backend_name: str | None = None) -> "Path | None":
+    """The chip's ``wiring.yaml`` that execution locks read, for backend ``backend_name``.
 
-    The API reserves a run's hardware scope from the deployment's default backend
-    before the run picks its own backend, so the workflow resolves the same file to
-    check that its claim fits the reservation.
+    ``backend_name`` defaults to the deployment's default backend. The API reserves a
+    run's hardware scope from the wiring of the run's ``backend_name`` parameter, or of
+    the default backend when the run names none, so the workflow resolves the same file
+    to check that its claim fits the reservation. Only that backend is loaded: a worker
+    whose environment lacks another backend's adapter, such as the default backend's
+    on a separate work pool, still resolves the wiring of the backend it runs.
     """
-    return backend_class().resource_wiring_path(chip_id.strip())
+    return backend_class(backend_name).resource_wiring_path(chip_id.strip())
 
 
 def build_backend(

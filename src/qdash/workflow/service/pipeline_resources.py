@@ -41,7 +41,7 @@ def plan_pipeline_resources(
     from qdash.common.mux_mapping import MuxMappingError
     from qdash.workflow.backends.registry import resource_wiring_path
 
-    wiring_path = resource_wiring_path(chip_id)
+    wiring_path = resource_wiring_path(chip_id, backend_name)
 
     def scope_of(parameters: dict[str, Any]) -> ExecutionResourceScope:
         return resolve_execution_resource_scope(

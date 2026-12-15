@@ -384,3 +384,105 @@ def test_manual_pair_addition_still_disallows_overrides():
         )
         == []
     )
+
+
+@pytest.mark.parametrize(
+    ("statement", "parameters", "expected"),
+    [
+        ("targets = QubitTargets(qids=qids if qids is not None else QIDS)", {}, ["1", "2"]),
+        ("targets = QubitTargets(qids=qids if qids is not None else QIDS)", {"qids": ["9"]}, ["9"]),
+        (
+            "targets = QubitTargets(qids=qids) if qids is not None else QubitTargets(qids=QIDS)",
+            {},
+            ["1", "2"],
+        ),
+        (
+            "targets = QubitTargets(qids=qids) if qids is not None else QubitTargets(qids=QIDS)",
+            {"qids": ["9"]},
+            ["9"],
+        ),
+        ("targets = QubitTargets(qids=list(QIDS))", {}, ["1", "2"]),
+        ("targets = QubitTargets(qids=list(qids) if qids else list(QIDS))", {}, ["1", "2"]),
+        ("targets = QubitTargets(qids=tuple(QIDS))", {}, ["1", "2"]),
+    ],
+)
+def test_conditional_expressions_and_copies_resolve(statement, parameters, expected):
+    code = f"""
+QIDS = ["1", "2"]
+def run(qids=None):
+    {statement}
+    CalibrationSession.from_context(ctx).run(targets, steps=[])
+"""
+    result = resolve_target_defaults(code, "run", parameters)
+    assert result is not None
+    assert list(result.qids or []) == expected
+
+
+def test_copied_module_constants_resolve_for_mux_targets():
+    code = """
+MUX_IDS = [0, 3]
+def run(mux_ids=None):
+    selected = list(mux_ids) if mux_ids is not None else list(MUX_IDS)
+    CalibrationSession.from_context(ctx).run(MuxTargets(mux_ids=selected), steps=[])
+"""
+    result = resolve_target_defaults(code, "run", {})
+    assert result is not None
+    assert result.mux_ids == [0, 3]
+
+
+def test_copying_a_constant_keeps_the_constant_resolvable():
+    code = 'QIDS = ["1"]\ndef run():\n    copy = list(QIDS)\n    QubitTargets(QIDS)'
+    result = resolve_target_defaults(code, "run", {})
+    assert result is not None
+    assert result.qids == ["1"]
+
+
+def test_conditional_target_follows_inline_run_argument():
+    code = """
+QIDS = ["1"]
+def run(qids=None):
+    session = CalibrationSession.from_context(ctx)
+    session.run(QubitTargets(qids) if qids else QubitTargets(QIDS), steps=[])
+"""
+    result = resolve_target_defaults(code, "run", {})
+    assert result is not None
+    assert result.qids == ["1"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # The test depends on an argument without a known value.
+        "QubitTargets(qids=QIDS if flag else ['2'])",
+        "QubitTargets(qids=['1']) if flag else MuxTargets(mux_ids=[0])",
+        # Copies of something that is not a known list.
+        "QubitTargets(qids=list(load()))",
+        "QubitTargets(qids=list(QIDS, extra))",
+        "QubitTargets(qids=list(*groups))",
+        "QubitTargets(qids=sorted(QIDS))",
+        # A mutated source is not resolved through its copy.
+        "QIDS.append('3')\n    QubitTargets(qids=list(QIDS))",
+    ],
+)
+def test_unresolvable_conditionals_and_copies_remain_unknown(body):
+    code = f'QIDS = ["1"]\ndef run(flag, groups=[]):\n    {body}'
+    assert resolve_target_defaults(code, "run", {}) is None
+
+
+def test_shadowed_list_is_not_treated_as_a_copy():
+    code = 'QIDS = ["1"]\nfrom lab import list\ndef run():\n    QubitTargets(qids=list(QIDS))'
+    assert resolve_target_defaults(code, "run", {}) is None
+
+
+@pytest.mark.parametrize(
+    "binding",
+    [
+        "try:\n        pass\n    except ValueError as list:\n        pass",
+        "match flag:\n        case list:\n            pass",
+        "match flag:\n        case [*list]:\n            pass",
+        "match flag:\n        case {**list}:\n            pass",
+    ],
+)
+def test_exception_and_match_bindings_shadow_list(binding):
+    code = f'QIDS = ["1"]\ndef run(flag=None):\n    {binding}\n    QubitTargets(qids=list(QIDS))'
+    assert resolve_target_defaults(code, "run", {}) is None

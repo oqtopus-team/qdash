@@ -47,6 +47,7 @@ from qdash.plugin_sdk._testing_resources import (
     topology_ids,
 )
 from qdash.plugin_sdk._testing_resources import fail as _fail
+from qdash.plugin_sdk._testing_threads import assert_backend_thread_safe
 from qdash.plugin_sdk.backend import BaseBackend
 from qdash.plugin_sdk.compatibility import PLUGIN_SDK_API_VERSION, is_sdk_api_compatible
 from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact
@@ -65,6 +66,7 @@ __all__ = [
     "DEFAULT_FORBIDDEN_IMPORTS",
     "ConformanceReport",
     "assert_backend_conforms",
+    "assert_backend_thread_safe",
     "assert_knowledge_conforms",
     "assert_manifest_conforms",
     "assert_plugin_entry_point_isolation",
@@ -677,6 +679,7 @@ def run_plugin_conformance(
     extra_forbidden_prefixes: Sequence[str] = (),
     check_references: bool = False,
     check_notes: bool = True,
+    check_worker_threads: bool = True,
 ) -> ConformanceReport:
     """Run every conformance check that applies to ``plugin``.
 
@@ -687,7 +690,9 @@ def run_plugin_conformance(
     4. :func:`assert_knowledge_conforms` for each knowledge set, and
        :func:`assert_task_catalog_conforms` for each declared task catalog.
     5. For each backend in ``backend_factories``: :func:`assert_backend_conforms` on a
-       freshly built backend, then its task modules are imported and each task they define,
+       freshly built backend, and with ``check_worker_threads``
+       :func:`assert_backend_thread_safe` on backends built and connected concurrently on
+       worker threads, as ``parallel_by_mux`` drives them. Then its task modules are imported and each task they define,
        hand-written or built by ``calibration_task`` or ``make_task``, is checked and run once
        on ``sample_qid`` with :func:`assert_task_conforms`, on the connected backend. When a
        declared catalog describes the backend's tasks, it must list exactly those tasks. A
@@ -734,6 +739,8 @@ def run_plugin_conformance(
         )
         backend = factory()
         assert_backend_conforms(backend, expected_name=name, check_notes=check_notes)
+        if check_worker_threads:
+            assert_backend_thread_safe(factory, expected_name=name)
         checked_backends.append(name)
         modules = task_modules[name]
         for module in modules:
