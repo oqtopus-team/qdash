@@ -33,12 +33,6 @@ def test_execution_data_dir_rejects_malformed_execution_id() -> None:
         resolver.execution_data_dir("proj-1", "chip-1", "invalid")
 
 
-def test_legacy_user_data_dir_remains_available_for_migration() -> None:
-    resolver = PathResolver(calib_data_base=Path("/calib"))
-
-    assert resolver.user_data_dir("alice") == Path("/calib/alice")
-
-
 def test_the_default_base_follows_calib_data_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -60,7 +54,12 @@ def test_the_default_base_is_the_container_path_without_calib_data_path(
 ) -> None:
     monkeypatch.delenv("CALIB_DATA_PATH", raising=False)
 
-    assert PathResolver().user_data_dir("alice") == Path("/app/calib_data/alice")
+    resolver = PathResolver()
+
+    assert resolver.calib_data_base == Path("/app/calib_data")
+    assert resolver.project_chip_dir("proj-1", "chip-1") == Path(
+        "/app/calib_data/projects/proj-1/chips/chip-1"
+    )
 
 
 def test_an_explicit_base_ignores_calib_data_path(

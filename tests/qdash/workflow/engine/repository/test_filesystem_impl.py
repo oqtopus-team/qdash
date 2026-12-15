@@ -8,8 +8,9 @@ import plotly.graph_objs as go
 import pytest
 
 from qdash.plugin_sdk import set_figure_role
+from qdash.plugin_sdk.raw_data import ArrayRawData
 from qdash.repository.filesystem import FilesystemCalibDataSaver
-from qdash.workflow.calibtasks.raw_data import ArrayRawData, to_netcdf_artifacts
+from qdash.workflow.calibtasks.raw_data import to_netcdf_artifacts
 
 
 class TestFilesystemCalibDataSaver:

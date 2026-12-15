@@ -22,7 +22,7 @@ from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.user import UserDocument
-from qdash.workflow.calibtasks.raw_data import PreFitRawData
+from qdash.plugin_sdk.raw_data import PreFitRawData
 from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_failure
 
 
