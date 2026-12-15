@@ -13,7 +13,8 @@ import pytest
 from fake_session import ConcurrencyTracker
 from isolation import imported_modules, loaded_modules
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, is_sdk_api_compatible
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION
+from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash_tergite_emulator.backend import (
     MISSING_TERGITE_MESSAGE,
     TergiteEmulatorBackend,

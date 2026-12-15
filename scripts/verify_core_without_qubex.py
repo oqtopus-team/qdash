@@ -1,29 +1,35 @@
 """Check that QDash core runs with neither Qubex plugin installed.
 
-CI uninstalls ``qdash-qubex`` and ``qdash-qubex-emulator`` and runs this script, so a core
-module that starts depending on a Qubex plugin fails the build. The script imports only
-core modules and checks, one by one, that the API starts and serves a request, that no Qubex
-manifest, task package, or configuration preset is assumed, that the task and flow template
-catalogs still list, and that the config workspace falls back to the ``CONFIG_PATH`` mount
-for a database-only backend.
+CI syncs the workspace without the ``qubex`` extras, uninstalls ``qdash-qubex`` and
+``qdash-qubex-emulator``, and runs this script, so a core module that starts depending on a
+Qubex plugin or on the qubex library fails the build. The script imports only core modules and
+checks, one by one, that neither the plugins nor the ``qubex`` and ``qxcore`` libraries are
+importable, that the workflow layer imports, that the API starts and serves a request, that no
+Qubex manifest, task package, or configuration preset is assumed, that the task and flow
+template catalogs still list, and that the config workspace falls back to the ``CONFIG_PATH``
+mount for a database-only backend.
 
 The lifespan check swaps MongoDB for an in-memory mongomock database, as the test suite does;
-everything else in the API's startup runs. The task listing check deploys the in-repository
-``qdash-qibocal-emulator`` plugin through a temporary ``plugins.yaml`` and lists its tasks
-statically, without importing it.
+everything else in the API's startup runs. The task listing checks deploy the in-repository
+``qdash-qibocal-emulator`` and ``qdash-tergite-emulator`` plugins, one at a time, through a
+temporary ``plugins.yaml`` and list their tasks statically, without importing them.
 
 Run it with ``uv run --no-sync python scripts/verify_core_without_qubex.py`` after
-``uv pip uninstall qdash-qubex qdash-qubex-emulator``.
+``uv sync --all-packages --all-groups`` and ``uv pip uninstall qdash-qubex qdash-qubex-emulator``.
+In a development environment synced with ``--all-extras``, the qubex library stays installed;
+pass ``--allow-qubex-library`` there to check only that the plugins are absent.
 """
 
 from __future__ import annotations
 
+import argparse
 import importlib
 import importlib.util
 import os
 import sys
 import tempfile
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -31,23 +37,72 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 QUBEX_PLUGIN_MODULES = ("qdash_qubex", "qdash_qubex_emulator")
+# The Qubex libraries the plugins' backend extra installs; core must import neither.
+QUBEX_LIBRARY_MODULES = ("qubex", "qxcore")
+QUBEX_MODULE_PREFIXES = (*QUBEX_PLUGIN_MODULES, *QUBEX_LIBRARY_MODULES)
+# The workflow-layer modules a worker on another backend imports before it builds a backend.
+WORKFLOW_MODULES = (
+    "qdash.workflow.backends",
+    "qdash.workflow.engine",
+    "qdash.workflow.calibtasks.loader",
+)
 QUBEX_BACKENDS = ("qubex", "qubex_emulator")
 # A backend that publishes no manifest, so core treats it as database-only.
 DATABASE_ONLY_BACKEND = "qibocal_emulator"
 REPO_ROOT = Path(__file__).resolve().parents[1]
-QIBOCAL_PLUGIN_SRC = REPO_ROOT / "plugins/qdash-qibocal-emulator/src"
-QIBOCAL_TASK_MODULE = "qdash_qibocal_emulator.tasks"
-QIBOCAL_TASKS = {"CheckResonatorSpectroscopy", "CheckQubitSpectroscopy", "CheckRabi", "CheckT1"}
-QIBOCAL_PLUGINS_YAML = f"""\
-default_backend: {DATABASE_ONLY_BACKEND}
+
+
+@dataclass(frozen=True)
+class StaticPlugin:
+    """An in-repository plugin outside the workspace whose tasks core lists without importing."""
+
+    backend: str
+    description: str
+    source: Path
+    package: str
+    tasks: frozenset[str]
+
+    @property
+    def task_module(self) -> str:
+        return f"{self.package}.tasks"
+
+    def plugins_yaml(self) -> str:
+        return f"""\
+default_backend: {self.backend}
 backends:
-  {DATABASE_ONLY_BACKEND}:
-    description: "Qibocal emulator"
+  {self.backend}:
+    description: "{self.description}"
     task_modules:
-      - {QIBOCAL_TASK_MODULE}
+      - {self.task_module}
     tasks:
-      One Qubit: [{", ".join(sorted(QIBOCAL_TASKS))}]
+      One Qubit: [{", ".join(sorted(self.tasks))}]
 """
+
+
+QIBOCAL_PLUGIN = StaticPlugin(
+    backend=DATABASE_ONLY_BACKEND,
+    description="Qibocal emulator",
+    source=REPO_ROOT / "plugins/qdash-qibocal-emulator/src",
+    package="qdash_qibocal_emulator",
+    tasks=frozenset(
+        {"CheckResonatorSpectroscopy", "CheckQubitSpectroscopy", "CheckRabi", "CheckT1"}
+    ),
+)
+TERGITE_PLUGIN = StaticPlugin(
+    backend="tergite_emulator",
+    description="Tergite Tuner emulator",
+    source=REPO_ROOT / "plugins/qdash-tergite-emulator/src",
+    package="qdash_tergite_emulator",
+    tasks=frozenset(
+        {
+            "CheckResonatorSpectroscopy",
+            "CheckQubitSpectroscopy",
+            "CheckRabi",
+            "CheckRamsey",
+            "CheckT1",
+        }
+    ),
+)
 
 
 class CheckFailedError(RuntimeError):
@@ -78,18 +133,46 @@ def _environment(**values: str | None) -> Iterator[None]:
                 os.environ[name] = value
 
 
-def check_plugins_absent() -> str:
-    for module in QUBEX_PLUGIN_MODULES:
-        _require(
-            importlib.util.find_spec(module) is None,
-            f"{module} is installed; uninstall qdash-qubex and qdash-qubex-emulator first",
-        )
+def _require_unimportable(modules: tuple[str, ...], remedy: str) -> None:
+    for module in modules:
+        _require(importlib.util.find_spec(module) is None, f"{module} is installed; {remedy}")
         try:
             importlib.import_module(module)
         except ModuleNotFoundError:
             continue
         raise CheckFailedError(f"importing {module} did not raise ModuleNotFoundError")
-    return "qdash_qubex and qdash_qubex_emulator are not importable"
+
+
+def check_plugins_absent() -> str:
+    _require_unimportable(
+        QUBEX_PLUGIN_MODULES, "uninstall qdash-qubex and qdash-qubex-emulator first"
+    )
+    return f"{' and '.join(QUBEX_PLUGIN_MODULES)} are not importable"
+
+
+def check_qubex_library_absent() -> str:
+    _require_unimportable(
+        QUBEX_LIBRARY_MODULES, "sync without the qubex extras (drop --all-extras)"
+    )
+    return f"{' and '.join(QUBEX_LIBRARY_MODULES)} are not importable"
+
+
+def _loaded_qubex_modules() -> list[str]:
+    return sorted(
+        name
+        for name in sys.modules
+        if any(name == prefix or name.startswith(f"{prefix}.") for prefix in QUBEX_MODULE_PREFIXES)
+    )
+
+
+def check_workflow_imports() -> str:
+    # Importing qdash.workflow connects to MongoDB unless ENV=test, as in the test suite.
+    with _environment(ENV="test"):
+        for module in WORKFLOW_MODULES:
+            importlib.import_module(module)
+    leaked = _loaded_qubex_modules()
+    _require(not leaked, f"importing the workflow layer loaded Qubex modules: {leaked}")
+    return f"{', '.join(WORKFLOW_MODULES)} import without loading a Qubex module"
 
 
 def check_api_starts() -> str:
@@ -159,20 +242,20 @@ def check_no_bundled_tasks() -> str:
 
 
 @contextmanager
-def _qibocal_deployment() -> Iterator[None]:
-    """Configure a deployment of the in-repository Qibocal emulator plugin for the block."""
+def _static_deployment(plugin: StaticPlugin) -> Iterator[None]:
+    """Configure a deployment of an in-repository plugin, and only that one, for the block."""
     from qdash.common.config.loader import ConfigLoader
     from qdash.common.config.plugins import clear_cache
 
-    added_path = importlib.util.find_spec("qdash_qibocal_emulator") is None
+    added_path = importlib.util.find_spec(plugin.package) is None
     if added_path:
-        sys.path.insert(0, str(QIBOCAL_PLUGIN_SRC))
+        sys.path.insert(0, str(plugin.source))
         importlib.invalidate_caches()
     previous_config_dir = ConfigLoader._CONFIG_DIR  # noqa: SLF001 - no public override exists
     with tempfile.TemporaryDirectory() as config:
         app_dir = Path(config) / "app"
         app_dir.mkdir()
-        (app_dir / "plugins.yaml").write_text(QIBOCAL_PLUGINS_YAML, encoding="utf-8")
+        (app_dir / "plugins.yaml").write_text(plugin.plugins_yaml(), encoding="utf-8")
         ConfigLoader._CONFIG_DIR = Path(config)  # noqa: SLF001
         clear_cache()
         try:
@@ -187,31 +270,39 @@ def _qibocal_deployment() -> Iterator[None]:
             ConfigLoader._CONFIG_DIR = previous_config_dir  # noqa: SLF001
             clear_cache()
             if added_path:
-                sys.path.remove(str(QIBOCAL_PLUGIN_SRC))
+                sys.path.remove(str(plugin.source))
 
 
-def check_task_listing() -> str:
+def _check_task_listing(plugin: StaticPlugin) -> str:
     from qdash.api.services.task_file_service import TaskFileService
 
-    with _qibocal_deployment():
+    with _static_deployment(plugin):
         service = TaskFileService(extra_paths=[])
-        listed = service.list_task_info(DATABASE_ONLY_BACKEND).tasks
-        enabled = service.list_task_info(DATABASE_ONLY_BACKEND, enabled_only=True).tasks
+        listed = service.list_task_info(plugin.backend).tasks
+        enabled = service.list_task_info(plugin.backend, enabled_only=True).tasks
     names = {task.name for task in listed}
     _require(
-        QIBOCAL_TASKS <= names,
-        f"TaskFileService lists {sorted(names)}, missing {sorted(QIBOCAL_TASKS - names)}",
+        plugin.tasks <= names,
+        f"TaskFileService lists {sorted(names)}, missing {sorted(plugin.tasks - names)}",
     )
     _require(
-        {task.name for task in enabled} == QIBOCAL_TASKS,
+        {task.name for task in enabled} == plugin.tasks,
         f"enabled tasks are {sorted(task.name for task in enabled)}",
     )
-    imported = [name for name in sys.modules if name.startswith("qdash_qibocal_emulator")]
+    imported = [name for name in sys.modules if name.startswith(plugin.package)]
     _require(not imported, f"listing tasks imported plugin code: {imported}")
     return (
-        f"TaskFileService lists {len(listed)} {DATABASE_ONLY_BACKEND} tasks from "
-        f"{QIBOCAL_TASK_MODULE} without importing it"
+        f"TaskFileService lists {len(listed)} {plugin.backend} tasks from "
+        f"{plugin.task_module} without importing it"
     )
+
+
+def check_qibocal_task_listing() -> str:
+    return _check_task_listing(QIBOCAL_PLUGIN)
+
+
+def check_tergite_task_listing() -> str:
+    return _check_task_listing(TERGITE_PLUGIN)
 
 
 def check_no_presets() -> str:
@@ -244,32 +335,59 @@ def check_file_service_fallback() -> str:
     return f"FileService serves the CONFIG_PATH mount for the {DATABASE_ONLY_BACKEND} backend"
 
 
-CHECKS: tuple[tuple[str, Callable[[], str]], ...] = (
+# The checks that make every later one meaningless when they fail.
+PRECONDITIONS: tuple[tuple[str, Callable[[], str]], ...] = (
     ("Qubex plugins are absent", check_plugins_absent),
+)
+QUBEX_LIBRARY_CHECK: tuple[str, Callable[[], str]] = (
+    "qubex and qxcore are absent",
+    check_qubex_library_absent,
+)
+CHECKS: tuple[tuple[str, Callable[[], str]], ...] = (
+    ("workflow layer imports", check_workflow_imports),
     ("API starts", check_api_starts),
     ("API lifespan serves requests", check_api_lifespan),
     ("no Qubex backend manifest", check_no_qubex_manifests),
     ("no bundled task package", check_no_bundled_tasks),
-    ("task listing", check_task_listing),
+    ("qibocal_emulator task listing", check_qibocal_task_listing),
+    ("tergite_emulator task listing", check_tergite_task_listing),
     ("no configuration preset", check_no_presets),
     ("flow templates list", check_flow_templates),
     ("FileService database-only fallback", check_file_service_fallback),
 )
 
 
-def main() -> int:
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
+    parser.add_argument(
+        "--allow-qubex-library",
+        action="store_true",
+        help=(
+            "skip the check that qubex and qxcore are not importable, for a development "
+            "environment synced with --all-extras; CI never passes it"
+        ),
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    preconditions = PRECONDITIONS
+    if not args.allow_qubex_library:
+        preconditions = (*preconditions, QUBEX_LIBRARY_CHECK)
+    checks = (*preconditions, *CHECKS)
     failures = 0
-    for number, (title, check) in enumerate(CHECKS, start=1):
+    for number, (title, check) in enumerate(checks, start=1):
         try:
             detail = check()
         except Exception as exc:  # noqa: BLE001 - report every failing check, then exit 1
             failures += 1
-            print(f"[{number}/{len(CHECKS)}] FAIL {title}: {exc!r}", file=sys.stderr)
-            if number == 1:
-                # Every later check is meaningless while a Qubex plugin is installed.
+            print(f"[{number}/{len(checks)}] FAIL {title}: {exc!r}", file=sys.stderr)
+            if number <= len(preconditions):
+                # Every later check is meaningless while a Qubex plugin or library is installed.
                 break
             continue
-        print(f"[{number}/{len(CHECKS)}] ok   {title}: {detail}")
+        print(f"[{number}/{len(checks)}] ok   {title}: {detail}")
     if failures:
         print(f"Core without Qubex: {failures} check(s) failed", file=sys.stderr)
         return 1

@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 from isolation import imported_modules, loaded_modules
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, is_sdk_api_compatible
-from qdash.workflow.backends.registry import validate_backend_name, validate_backend_target
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION
+from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash_qibocal_emulator import units
 from qdash_qibocal_emulator.backend import (
     MISSING_QIBOCAL_MESSAGE,
@@ -22,6 +22,10 @@ from qdash_qibocal_emulator.plugin import PLUGIN, REQUIRED_SDK_API_VERSION
 
 
 def test_backend_passes_the_registry_contract():
+    # An SDK-only environment (no QDash server) skips this check.
+    registry = pytest.importorskip("qdash.workflow.backends.registry")
+    validate_backend_name = registry.validate_backend_name
+    validate_backend_target = registry.validate_backend_target
     assert validate_backend_name(QibocalEmulatorBackend.name) == "qibocal_emulator"
     assert (
         validate_backend_target("qibocal_emulator", QibocalEmulatorBackend)
