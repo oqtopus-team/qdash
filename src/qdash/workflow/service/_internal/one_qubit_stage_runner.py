@@ -14,7 +14,7 @@ from qdash.workflow.service._internal.scheduling_tasks import (
     run_mux_calibrations_parallel,
     run_qubit_batch_calibration_isolated,
 )
-from qdash.workflow.service.session_context import get_session
+from qdash.workflow.service._internal.session_context import get_session
 
 if TYPE_CHECKING:
     from qdash.datamodel.task_call import StepCalls

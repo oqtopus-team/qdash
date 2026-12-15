@@ -308,7 +308,7 @@ def test_the_template_runs_through_the_hardware_box_scheduler(
     order inside the group, exactly as it would for a hardware chip with that wiring.
     """
     from qdash.workflow.engine import OneQubitScheduler
-    from qdash.workflow.service import strategy
+    from qdash.workflow.service._internal import strategy
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash_qubex.config.paths import get_qubex_paths
 

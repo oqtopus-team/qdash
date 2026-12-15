@@ -30,8 +30,8 @@ from prefect.utilities.schema_tools import validate
 
 from qdash.api.schemas.flow import ExecuteFlowRequest
 from qdash.datamodel.task_call import StepCalls
+from qdash.workflow.service._internal.definitions import runtime_steps
 from qdash.workflow.service._internal.settings import WorkerSpec
-from qdash.workflow.service.definitions import runtime_steps
 from tests.qdash.workflow.template_modules import import_template
 
 CALLS: list[dict[str, Any]] = [

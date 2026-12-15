@@ -13,7 +13,7 @@ Registered on worker startup as the ``system-calibration-pipeline`` deployment
 
 from __future__ import annotations
 
-from typing import Annotated, Any, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple, Protocol
 
 from prefect import flow, get_run_logger
 from pydantic import Field
@@ -21,16 +21,7 @@ from pydantic import Field
 from qdash.datamodel.calibration_pipeline import (
     SPEC_VERSION,
     STEP_CATALOG,
-    BringUpStep,
     CalibrationPipelineSpec,
-    ConfigureAllStep,
-    FilterByMetricStep,
-    FilterByStatusStep,
-    GenerateCRScheduleStep,
-    OneQubitStep,
-    PipelineStep,
-    PipelineTargets,
-    TwoQubitStep,
     check_spec_version,
     step_id,
 )
@@ -45,23 +36,17 @@ from qdash.workflow.service._internal.lifecycle import (
     on_flow_crashed,
     on_flow_failure,
 )
+from qdash.workflow.service._internal.plan_approval import ApprovedPlanCheck, check_dispatched_plan
 from qdash.workflow.service._internal.runs import run_calibration, workflow_settings
+from qdash.workflow.service._internal.spec_builder import build_steps, build_targets
 
 # Imported at runtime: Prefect and tests resolve the flow's type hints.
 from qdash.workflow.service._internal.types import PipelineResultsDict  # noqa: TC001
 from qdash.workflow.service.context import resolve_calib_context
-from qdash.workflow.service.plan_approval import ApprovedPlanCheck, check_dispatched_plan
-from qdash.workflow.service.steps import (
-    BringUp,
-    ConfigureAll,
-    FilterByMetric,
-    FilterByStatus,
-    GenerateCRSchedule,
-    OneQubit,
-    Step,
-    TwoQubit,
-)
-from qdash.workflow.service.targets import CouplingTargets, MuxTargets, QubitTargets, Target
+
+if TYPE_CHECKING:
+    from qdash.workflow.service.steps import Step
+    from qdash.workflow.service.targets import Target
 
 
 class _FlowLogger(Protocol):
@@ -81,94 +66,6 @@ class _PipelineRun(NamedTuple):
     # None leaves the run unnamed: each step's execution is then named after the step.
     flow_name: str | None
     tags: list[str]
-
-
-def build_targets(spec: CalibrationPipelineSpec) -> Target:
-    """The Target the spec starts from."""
-    return build_target(spec.targets)
-
-
-def build_target(targets: PipelineTargets) -> Target:
-    """The runtime Target of a spec's ``targets``; pairs keep their direction."""
-    if targets.mux_ids is not None and len(targets.mux_ids) > 0:
-        return MuxTargets(mux_ids=list(targets.mux_ids), exclude_qids=list(targets.exclude_qids))
-    if targets.pairs is not None and len(targets.pairs) > 0:
-        return CouplingTargets(pairs=[(control, target) for control, target in targets.pairs])
-    # the spec validator guarantees exactly one kind
-    if targets.qids is None:
-        raise RuntimeError("targets.qids is not set")
-    return QubitTargets(qids=list(targets.qids))
-
-
-def _qubit_rounds(rounds: list[list[str]] | None) -> list[list[str]] | None:
-    return [list(round_) for round_ in rounds] if rounds is not None else None
-
-
-def _two_qubit_mode(step: TwoQubitStep) -> dict[str, Any]:
-    """Mode arguments: manual rounds as tuples, or the automatic group cap."""
-    if step.execution_mode == "manual":
-        rounds = [[(pair[0], pair[1]) for pair in round_] for round_ in step.rounds or []]
-        return {"execution_mode": "manual", "rounds": rounds}
-    return {"execution_mode": "automatic", "max_parallel_ops": step.max_parallel_ops}
-
-
-def build_step(step: PipelineStep) -> Step:
-    """The Step object for one spec entry.
-
-    Task calls are passed through unchanged; the Step classes apply the same
-    defaults and call id rules as the spec.
-    """
-    if isinstance(step, ConfigureAllStep):
-        return ConfigureAll(
-            mux_ids=list(step.mux_ids) if step.mux_ids is not None else None,
-            call=step.call,
-            step_id=step.step_id,
-        )
-    if isinstance(step, BringUpStep):
-        if step.tasks is not None:
-            return BringUp(
-                tasks=list(step.tasks),
-                execution_mode=step.execution_mode,
-                continue_on_failure=step.continue_on_failure,
-                step_id=step.step_id,
-            )
-        return BringUp(
-            execution_mode=step.execution_mode,
-            continue_on_failure=step.continue_on_failure,
-            step_id=step.step_id,
-        )
-    if isinstance(step, OneQubitStep):
-        return OneQubit(
-            tasks=list(step.tasks),
-            execution_mode=step.execution_mode,
-            rounds=_qubit_rounds(step.rounds),
-            continue_on_failure=step.continue_on_failure,
-            step_id=step.step_id,
-        )
-    if isinstance(step, FilterByStatusStep):
-        return FilterByStatus(step=step.step, call_id=step.call_id)
-    if isinstance(step, FilterByMetricStep):
-        return FilterByMetric(
-            metric=step.metric,
-            threshold=step.threshold,
-            step=step.step,
-            call_id=step.call_id,
-        )
-    if isinstance(step, GenerateCRScheduleStep):
-        return GenerateCRSchedule(max_parallel_ops=step.max_parallel_ops, inverse=step.inverse)
-    if isinstance(step, TwoQubitStep):
-        return TwoQubit(
-            tasks=list(step.tasks),
-            **_two_qubit_mode(step),
-            continue_on_failure=step.continue_on_failure,
-            step_id=step.step_id,
-        )
-    raise ValueError(f"unsupported pipeline step: {step!r}")
-
-
-def build_steps(spec: CalibrationPipelineSpec) -> list[Step]:
-    """Step objects for the whole spec, in order."""
-    return [build_step(step) for step in spec.steps]
 
 
 def pipeline_note(spec: CalibrationPipelineSpec, steps: list[Step]) -> dict[str, Any]:
@@ -313,7 +210,7 @@ def calibration_pipeline(
             (``ApprovedPipelinePlan``). The run then uses only the plan's own run defaults,
             never a saved flow's, and is stopped before anything is reserved or measured
             when the spec, the resolved steps, or the targets' qubits differ from the plan
-            (see ``qdash.workflow.service.plan_approval``).
+            (see ``qdash.workflow.service._internal.plan_approval``).
     """
     logger = get_run_logger()
     approval = _parse_approved_plan(approved_plan)

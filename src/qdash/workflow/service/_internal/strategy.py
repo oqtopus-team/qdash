@@ -246,7 +246,7 @@ class OneQubitSimultaneousSpectroscopyStrategy(OneQubitStrategy):
         config: OneQubitConfig,
     ) -> StageResultsMap:
         """Execute local-index spectroscopy steps as hardware-aware batches."""
-        from qdash.workflow.service.one_qubit_stage_runner import OneQubitStageRunner
+        from qdash.workflow.service._internal.one_qubit_stage_runner import OneQubitStageRunner
 
         scheduler = self._scheduler(session)
         schedule = scheduler.generate_simultaneous_spectroscopy_batches_from_mux(
