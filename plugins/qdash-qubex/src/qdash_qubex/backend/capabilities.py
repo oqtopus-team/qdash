@@ -9,7 +9,7 @@ from typing_extensions import override
 
 from qdash.plugin_sdk import (
     CalibrationNoteCapability,
-    ConfigSyncCapability,
+    ConfigPersistenceCapability,
     SessionModeCapability,
     WiringCapability,
 )
@@ -67,7 +67,7 @@ class QubexSessionMode(SessionModeCapability):
 
 
 @dataclass(frozen=True)
-class QubexConfigSync(ConfigSyncCapability):
+class QubexConfigPersistence(ConfigPersistenceCapability):
     """The Qubex configuration directory, a checkout of the configuration repository.
 
     Attributes:

@@ -49,7 +49,7 @@ from qdash.plugin_sdk._testing_resources import (
 from qdash.plugin_sdk._testing_resources import fail as _fail
 from qdash.plugin_sdk._testing_threads import assert_backend_thread_safe
 from qdash.plugin_sdk.backend import BaseBackend
-from qdash.plugin_sdk.capabilities import CalibrationNoteCapability, TaskRunHookCapability
+from qdash.plugin_sdk.capabilities import BeforeTaskRunHook, CalibrationNoteCapability
 from qdash.plugin_sdk.compatibility import PLUGIN_SDK_API_VERSION, is_sdk_api_compatible
 from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact
 from qdash.plugin_sdk.functional import MODULE_TASKS_ATTRIBUTE, module_task_classes
@@ -566,7 +566,7 @@ def assert_task_conforms(
 
     With a connected ``backend`` and ``run_execution``, the task runs through the steps the
     QDash executor calls for one qid: ``preprocess``, ``resolve_run_parameters``,
-    ``prepare_run``, the ``before_task_run`` of the backend's ``TaskRunHookCapability``, ``run``, ``extract_raw_data``, and
+    ``prepare_run``, the ``before_task_run`` of the backend's ``BeforeTaskRunHook``, ``run``, ``extract_raw_data``, and
     ``postprocess``. Each must return its result type, the result must carry no
     ``validation_error``, and every figure must be one QDash can save: a Plotly figure, a
     ``FigureArtifact``, a Plotly JSON mapping, PNG ``bytes``, or an object with ``savefig()``.
@@ -595,7 +595,7 @@ def assert_task_conforms(
     )
     task.resolve_run_parameters(backend, qid)
     task.prepare_run(backend, qid)
-    run_hook = backend.get_capability(TaskRunHookCapability)
+    run_hook = backend.get_capability(BeforeTaskRunHook)
     if run_hook is not None:
         run_hook.before_task_run(task_cls.name, qid)
     run_result = task.run(backend, qid)

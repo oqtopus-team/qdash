@@ -13,7 +13,7 @@ from qdash.plugin_sdk import (
     BackendCapability,
     BackendManifest,
     BaseBackend,
-    ConfigSyncCapability,
+    ConfigPersistenceCapability,
     ExecutionConfigProtocol,
     MuxLayoutSpec,
     MuxMappingProtocol,
@@ -147,7 +147,7 @@ class _PairedWiring(WiringCapability):
 
 
 @dataclass(frozen=True)
-class _MemoryParams(ConfigSyncCapability):
+class _MemoryParams(ConfigPersistenceCapability):
     """Params kept in memory and never synced."""
 
     updater: ParamsUpdater
@@ -264,7 +264,7 @@ def test_backend_accepts_tasks_by_their_backend() -> None:
 
 
 def test_backend_returns_a_params_updater_that_rolls_back() -> None:
-    params = _PairedBackend().get_capability(ConfigSyncCapability)
+    params = _PairedBackend().get_capability(ConfigPersistenceCapability)
     assert params is not None
     assert params.synced_layout() is None
     updater = params.create_params_updater("chip-1")

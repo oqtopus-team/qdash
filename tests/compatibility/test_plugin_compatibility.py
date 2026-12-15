@@ -47,8 +47,9 @@ from qdash.plugin_sdk import (
     BaseBackend,
     BaseTask,
     BeforeTaskEvent,
+    BeforeTaskRunHook,
     CalibrationNoteCapability,
-    ConfigSyncCapability,
+    ConfigPersistenceCapability,
     ConfigTreeSpec,
     ExecutionStartedEvent,
     FigureArtifact,
@@ -61,7 +62,6 @@ from qdash.plugin_sdk import (
     RunParameterModel,
     SessionModeCapability,
     TaskCompletedEvent,
-    TaskRunHookCapability,
     TaskWarning,
     Unit,
     WiringCapability,
@@ -229,9 +229,9 @@ def test_backend_builds_without_optional_capabilities(frozen_env: FrozenEnv) -> 
     for capability_type in (
         ConfigTreeSpec,
         CalibrationNoteCapability,
-        ConfigSyncCapability,
+        ConfigPersistenceCapability,
         SessionModeCapability,
-        TaskRunHookCapability,
+        BeforeTaskRunHook,
         WiringCapability,
     ):
         assert backend.get_capability(capability_type) is None

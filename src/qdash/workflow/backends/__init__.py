@@ -21,10 +21,10 @@ BaseBackend (``qdash.plugin_sdk``)
 Opt-in capabilities (``qdash.plugin_sdk.capabilities``)
     - WiringCapability: MUX layout checks and the chip's wiring.yaml for the
       schedulers and execution locks
-    - ConfigSyncCapability: Files synced with the GitHub config repo, whether sync
+    - ConfigPersistenceCapability: Files synced with the GitHub config repo, whether sync
       runs, and the writer for backend params files
     - SessionModeCapability: Control layouts
-    - TaskRunHookCapability: A check just before each task measures
+    - BeforeTaskRunHook: A check just before each task measures
     - CalibrationNoteCapability: Save or update the calibration note
 
 QubexBackend (``qdash_qubex.backend``)

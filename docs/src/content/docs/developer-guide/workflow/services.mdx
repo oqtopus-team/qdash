@@ -47,7 +47,7 @@ A first `ConfigureAll` step can set the layout for the pipeline and its workers.
 layout follows runtime settings and the `default_mode` of the backend's `SessionModeCapability`, which reads
 `QUBEX_CONFIGURATION_MODE` on the `qubex` and `qubex_emulator` backends.
 GitHub synchronization follows `config/app/workflow.yaml` and only applies to a backend whose
-`ConfigSyncCapability` has a synced layout, which is `qubex` alone among the workspace plugin backends. Credentials
+`ConfigPersistenceCapability` has a synced layout, which is `qubex` alone among the workspace plugin backends. Credentials
 alone do not enable it. Measurement-only calls do not disable step-level pull/push.
 Internal callers needing different policy use checked context and `RuntimeSettings` through
 `service/_internal/runs.py`; workers never pull or push.

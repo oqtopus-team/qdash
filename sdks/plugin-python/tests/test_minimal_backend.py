@@ -9,10 +9,10 @@ from typing_extensions import override
 from qdash.plugin_sdk import (
     BackendSessionConfig,
     BaseBackend,
+    BeforeTaskRunHook,
     CalibrationNoteCapability,
-    ConfigSyncCapability,
+    ConfigPersistenceCapability,
     SessionModeCapability,
-    TaskRunHookCapability,
     WiringCapability,
 )
 
@@ -86,9 +86,9 @@ def test_a_minimal_backend_offers_no_optional_capability() -> None:
     assert backend.get_capabilities() == ()
     for capability_type in (
         CalibrationNoteCapability,
-        ConfigSyncCapability,
+        ConfigPersistenceCapability,
         SessionModeCapability,
-        TaskRunHookCapability,
+        BeforeTaskRunHook,
         WiringCapability,
     ):
         assert backend.get_capability(capability_type) is None

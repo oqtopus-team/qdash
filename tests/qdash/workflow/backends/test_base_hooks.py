@@ -8,10 +8,10 @@ from typing_extensions import override
 
 from qdash.plugin_sdk import (
     BaseBackend,
+    BeforeTaskRunHook,
     CalibrationNoteCapability,
-    ConfigSyncCapability,
+    ConfigPersistenceCapability,
     SessionModeCapability,
-    TaskRunHookCapability,
     WiringCapability,
 )
 from qdash.repository.plugin_services import ensure_server_services
@@ -97,9 +97,9 @@ def test_a_minimal_backend_offers_no_capability() -> None:
 
     for capability_type in (
         CalibrationNoteCapability,
-        ConfigSyncCapability,
+        ConfigPersistenceCapability,
         SessionModeCapability,
-        TaskRunHookCapability,
+        BeforeTaskRunHook,
         WiringCapability,
     ):
         assert resolve_backend_capability(backend, capability_type) is None
@@ -111,13 +111,13 @@ def test_qubex_backend_binds_notes_and_params_files_to_the_instance() -> None:
     backend = QubexBackend({"chip_id": "chip-1"})
 
     notes = resolve_backend_capability(backend, CalibrationNoteCapability)
-    config_sync = resolve_backend_capability(backend, ConfigSyncCapability)
+    config_persistence = resolve_backend_capability(backend, ConfigPersistenceCapability)
     assert notes is not None
-    assert config_sync is not None
+    assert config_persistence is not None
     assert isinstance(notes, QubexCalibrationNotes)
     assert notes.backend is backend
-    assert config_sync.synced_layout() is not None
-    assert resolve_backend_capability(backend, TaskRunHookCapability) is None
+    assert config_persistence.synced_layout() is not None
+    assert resolve_backend_capability(backend, BeforeTaskRunHook) is None
     # Notes need a connected instance, so the class offers none.
     assert resolve_backend_class_capability(QubexBackend, CalibrationNoteCapability) is None
 
@@ -142,7 +142,7 @@ def test_qubex_emulator_keeps_its_hook_behavior(monkeypatch: pytest.MonkeyPatch)
     # Params files but no configuration repository sync, and no calibration note.
     assert backend_synced_config_layout(QubexEmulatorBackend) is None
     assert resolve_backend_capability(backend, CalibrationNoteCapability) is None
-    assert resolve_backend_capability(backend, TaskRunHookCapability) is not None
+    assert resolve_backend_capability(backend, BeforeTaskRunHook) is not None
 
 
 @pytest.mark.parametrize("backend_class", [QubexBackend, QubexEmulatorBackend])

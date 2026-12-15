@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from qdash.plugin_sdk import BaseBackend, TaskRunHookCapability
+from qdash.plugin_sdk import BaseBackend, BeforeTaskRunHook
 from qdash.workflow.backends.adapters import run_before_task_hook
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash_qubex.config.paths import QubexPaths
@@ -129,7 +129,7 @@ def test_emulator_backend_reads_the_fault_of_its_chip(
 def test_emulator_backend_offers_its_fault_check_as_a_capability() -> None:
     backend = QubexEmulatorBackend({"chip_id": "val-chip"})
 
-    assert backend.has_capability(TaskRunHookCapability)
+    assert backend.has_capability(BeforeTaskRunHook)
     assert not BaseBackend.capabilities
 
 

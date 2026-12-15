@@ -97,7 +97,7 @@ class GitHubPolicy(BaseModel):
 
         Reads ``github.enabled`` (default ``true``) and ``github.branch``
         (default ``"main"``) from ``config/app/workflow.yaml``. Only a backend
-        with a synced ``ConfigSyncCapability`` layout reads and writes the configuration
+        with a synced ``ConfigPersistenceCapability`` layout reads and writes the configuration
         repository, so every other backend, such as ``qubex_emulator``, gets :meth:`disabled`.
         """
         github_settings = config_github_settings()

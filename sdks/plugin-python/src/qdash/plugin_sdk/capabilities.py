@@ -26,10 +26,10 @@ if TYPE_CHECKING:
     from qdash.plugin_sdk.protocols import MuxMappingProtocol
 
 __all__ = [
+    "BeforeTaskRunHook",
     "CalibrationNoteCapability",
-    "ConfigSyncCapability",
+    "ConfigPersistenceCapability",
     "SessionModeCapability",
-    "TaskRunHookCapability",
     "WiringCapability",
 ]
 
@@ -65,7 +65,7 @@ class CalibrationNoteCapability(BackendCapability, ABC):
 
 
 @dataclass(frozen=True)
-class ConfigSyncCapability(BackendCapability):
+class ConfigPersistenceCapability(BackendCapability):
     """The backend keeps parameter files and may sync them with a configuration repository.
 
     Attributes:
@@ -104,7 +104,7 @@ class SessionModeCapability(BackendCapability):
 
 
 @dataclass(frozen=True)
-class TaskRunHookCapability(BackendCapability, ABC):
+class BeforeTaskRunHook(BackendCapability, ABC):
     """The backend checks each task just before it measures."""
 
     @abstractmethod

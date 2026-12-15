@@ -19,8 +19,8 @@ from qdash.plugin_sdk import (
     BackendCapability,
     BaseBackend,
     BaseTask,
+    ConfigPersistenceCapability,
     ConfigRepositoryLayout,
-    ConfigSyncCapability,
     MuxMappingProtocol,
     SessionModeCapability,
     WiringCapability,
@@ -98,7 +98,7 @@ class PairedLabBackend(_Session):
 
 
 @dataclass(frozen=True)
-class UnsyncedConfig(ConfigSyncCapability):
+class UnsyncedConfig(ConfigPersistenceCapability):
     """A config checkout the backend keeps but does not sync."""
 
     supports_sync: bool = False
@@ -130,7 +130,7 @@ def lab_backends(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_a_backend_without_capabilities_has_no_qubex_files() -> None:
-    for capability_type in (WiringCapability, ConfigSyncCapability, SessionModeCapability):
+    for capability_type in (WiringCapability, ConfigPersistenceCapability, SessionModeCapability):
         assert resolve_backend_class_capability(LabBackend, capability_type) is None
     assert backend_synced_config_layout(LabBackend) is None
 
@@ -138,16 +138,16 @@ def test_a_backend_without_capabilities_has_no_qubex_files() -> None:
 def test_capability_defaults_describe_a_backend_without_qubex_files() -> None:
     mapping = MuxMapping.from_groups(PAIRED_LAYOUT)
     wiring = WiringCapability()
-    config_sync = ConfigSyncCapability()
+    config_persistence = ConfigPersistenceCapability()
     session_mode = SessionModeCapability()
 
     assert wiring.requires_mux_mapping is False
     assert wiring.validate_mux_mapping(mapping) is None
     assert wiring.wiring_config_path("chip-1") is None
     assert wiring.resource_wiring_path("chip-1") is None
-    assert config_sync.layout is None
-    assert config_sync.synced_layout() is None
-    assert config_sync.create_params_updater("chip-1") is None
+    assert config_persistence.layout is None
+    assert config_persistence.synced_layout() is None
+    assert config_persistence.create_params_updater("chip-1") is None
     assert session_mode.default_mode is None
     assert session_mode.task_mode("CheckEFChevron") is None
 
@@ -157,10 +157,10 @@ def test_qubex_backend_declares_its_files_layout_and_modes(
 ) -> None:
     monkeypatch.setenv("QUBEX_CONFIGURATION_MODE", "ge-ef-cr")
     wiring = resolve_backend_class_capability(QubexBackend, WiringCapability)
-    config_sync = resolve_backend_class_capability(QubexBackend, ConfigSyncCapability)
+    config_persistence = resolve_backend_class_capability(QubexBackend, ConfigPersistenceCapability)
     session_mode = resolve_backend_class_capability(QubexBackend, SessionModeCapability)
     assert wiring is not None
-    assert config_sync is not None
+    assert config_persistence is not None
     assert session_mode is not None
 
     assert wiring.requires_mux_mapping is True
@@ -168,10 +168,10 @@ def test_qubex_backend_declares_its_files_layout_and_modes(
         wiring.validate_mux_mapping(MuxMapping.from_groups(PAIRED_LAYOUT))
     assert wiring.wiring_config_path("chip-1") == get_qubex_paths().wiring_yaml("chip-1")
     assert wiring.resource_wiring_path("chip-1") == qubex_wiring_path("chip-1")
-    assert config_sync.layout is get_qubex_paths()
+    assert config_persistence.layout is get_qubex_paths()
     assert backend_synced_config_layout(QubexBackend) is get_qubex_paths()
     # The class-level capability describes the sync; only an instance writes params files.
-    assert config_sync.create_params_updater("chip-1") is None
+    assert config_persistence.create_params_updater("chip-1") is None
     assert session_mode.default_mode == "ge-ef-cr"
     assert session_mode.task_mode("CheckFHChevron") == "ge-ef-fh"
     assert session_mode.task_mode("CheckRabi") is None

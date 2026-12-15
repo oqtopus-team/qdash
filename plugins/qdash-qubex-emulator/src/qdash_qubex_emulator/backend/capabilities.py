@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
-    ConfigSyncCapability,
+    BeforeTaskRunHook,
+    ConfigPersistenceCapability,
     SessionModeCapability,
-    TaskRunHookCapability,
     WiringCapability,
 )
 from qdash_qubex.backend.configuration_mode import env_configuration_mode
@@ -55,7 +55,7 @@ class QubexEmulatorSessionMode(SessionModeCapability):
 
 
 @dataclass(frozen=True)
-class QubexEmulatorParamsFiles(ConfigSyncCapability):
+class QubexEmulatorParamsFiles(ConfigPersistenceCapability):
     """Qubex-compatible parameter files the simulator reads; never synced with GitHub.
 
     Attributes:
@@ -73,7 +73,7 @@ class QubexEmulatorParamsFiles(ConfigSyncCapability):
 
 
 @dataclass(frozen=True)
-class QubexEmulatorValidationFaults(TaskRunHookCapability):
+class QubexEmulatorValidationFaults(BeforeTaskRunHook):
     """Fail a run when an opt-in validation fault names its chip, qubit, and task.
 
     Attributes:

@@ -18,8 +18,8 @@ from qdash.common.plugins import iter_backend_specs
 from qdash.plugin_sdk import (
     BackendCapability,
     BaseBackend,
-    ConfigSyncCapability,
-    TaskRunHookCapability,
+    BeforeTaskRunHook,
+    ConfigPersistenceCapability,
 )
 
 if TYPE_CHECKING:
@@ -99,8 +99,8 @@ def _manifest_capability(name: str, capability_type: type[_CapabilityT]) -> _Cap
 
 def backend_params_updater(backend: BaseBackend, chip_id: str | None) -> ParamsUpdater | None:
     """The writer for ``backend``'s parameter files of ``chip_id``, or ``None`` without one."""
-    config_sync = resolve_backend_capability(backend, ConfigSyncCapability)
-    return None if config_sync is None else config_sync.create_params_updater(chip_id)
+    config_persistence = resolve_backend_capability(backend, ConfigPersistenceCapability)
+    return None if config_persistence is None else config_persistence.create_params_updater(chip_id)
 
 
 def backend_synced_config_layout(backend_cls: type[BaseBackend]) -> ConfigRepositoryLayout | None:
@@ -108,20 +108,20 @@ def backend_synced_config_layout(backend_cls: type[BaseBackend]) -> ConfigReposi
 
     Runs on the backend sync the configuration repository only when this is not ``None``.
     """
-    config_sync = resolve_backend_class_capability(backend_cls, ConfigSyncCapability)
-    return None if config_sync is None else config_sync.synced_layout()
+    config_persistence = resolve_backend_class_capability(backend_cls, ConfigPersistenceCapability)
+    return None if config_persistence is None else config_persistence.synced_layout()
 
 
 def run_before_task_hook(backend: object, task_name: str, qid: str) -> None:
     """Run ``backend``'s check just before task ``task_name`` measures ``qid``.
 
-    The check is the ``TaskRunHookCapability`` of a ``BaseBackend``. A backend written against
+    The check is the ``BeforeTaskRunHook`` of a ``BaseBackend``. A backend written against
     ``qdash-plugin-sdk`` 1.0.0 may instead override ``before_task_run`` on the backend itself,
     which the SDK no longer declares; that method still runs, as it does for a stand-in session
     object that is not a ``BaseBackend``.
     """
     if isinstance(backend, BaseBackend):
-        hook = resolve_backend_capability(backend, TaskRunHookCapability)
+        hook = resolve_backend_capability(backend, BeforeTaskRunHook)
         if hook is not None:
             hook.before_task_run(task_name, qid)
             return

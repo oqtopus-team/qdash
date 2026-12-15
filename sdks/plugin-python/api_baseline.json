@@ -890,6 +890,40 @@
       "properties": {},
       "stability": "stable"
     },
+    "BeforeTaskRunHook": {
+      "abstract_methods": [
+        "before_task_run"
+      ],
+      "bases": [
+        "BackendCapability"
+      ],
+      "class_attributes": {},
+      "fields": {},
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": false,
+      "methods": {
+        "before_task_run": {
+          "abstract": true,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "task_name",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": true
+            }
+          ]
+        }
+      },
+      "properties": {},
+      "stability": "stable"
+    },
     "CalibrationDataProvider": {
       "abstract_methods": [
         "get_coupling_calibration_data",
@@ -1209,6 +1243,49 @@
       "properties": {},
       "stability": "stable"
     },
+    "ConfigPersistenceCapability": {
+      "abstract_methods": [],
+      "bases": [
+        "BackendCapability"
+      ],
+      "class_attributes": {},
+      "fields": {
+        "supports_sync": {
+          "default_present": true,
+          "init": true,
+          "kw_only": true,
+          "required": false
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": true,
+      "methods": {
+        "create_params_updater": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "chip_id",
+              "required": false
+            }
+          ]
+        },
+        "synced_layout": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": []
+        }
+      },
+      "properties": {
+        "layout": {
+          "abstract": false
+        }
+      },
+      "stability": "stable"
+    },
     "ConfigPreset": {
       "abstract_methods": [],
       "bases": [],
@@ -1346,49 +1423,6 @@
       },
       "properties": {
         "config_base": {
-          "abstract": false
-        }
-      },
-      "stability": "stable"
-    },
-    "ConfigSyncCapability": {
-      "abstract_methods": [],
-      "bases": [
-        "BackendCapability"
-      ],
-      "class_attributes": {},
-      "fields": {
-        "supports_sync": {
-          "default_present": true,
-          "init": true,
-          "kw_only": true,
-          "required": false
-        }
-      },
-      "frozen": true,
-      "is_protocol": false,
-      "kind": "dataclass",
-      "kw_only": true,
-      "methods": {
-        "create_params_updater": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "chip_id",
-              "required": false
-            }
-          ]
-        },
-        "synced_layout": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": []
-        }
-      },
-      "properties": {
-        "layout": {
           "abstract": false
         }
       },
@@ -3841,40 +3875,6 @@
             {
               "kind": "positional_or_keyword",
               "name": "task_id",
-              "required": true
-            }
-          ]
-        }
-      },
-      "properties": {},
-      "stability": "stable"
-    },
-    "TaskRunHookCapability": {
-      "abstract_methods": [
-        "before_task_run"
-      ],
-      "bases": [
-        "BackendCapability"
-      ],
-      "class_attributes": {},
-      "fields": {},
-      "frozen": true,
-      "is_protocol": false,
-      "kind": "dataclass",
-      "kw_only": false,
-      "methods": {
-        "before_task_run": {
-          "abstract": true,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "task_name",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "qid",
               "required": true
             }
           ]

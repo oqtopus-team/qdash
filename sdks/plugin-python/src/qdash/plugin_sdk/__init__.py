@@ -20,10 +20,10 @@ from qdash.plugin_sdk.backend import (
     TaskResultProvider,
 )
 from qdash.plugin_sdk.capabilities import (
+    BeforeTaskRunHook,
     CalibrationNoteCapability,
-    ConfigSyncCapability,
+    ConfigPersistenceCapability,
     SessionModeCapability,
-    TaskRunHookCapability,
     WiringCapability,
 )
 from qdash.plugin_sdk.catalog import (
@@ -210,6 +210,7 @@ __all__ = [
     "BeforeHookListener",
     "BeforeHookSpec",
     "BeforeTaskEvent",
+    "BeforeTaskRunHook",
     "CalibrationDataProvider",
     "CalibrationNoteCapability",
     "CalibrationNoteStore",
@@ -218,9 +219,9 @@ __all__ = [
     "ChipSetupSource",
     "ChipSetupSpec",
     "ClosableHook",
+    "ConfigPersistenceCapability",
     "ConfigPreset",
     "ConfigRepositoryLayout",
-    "ConfigSyncCapability",
     "ConfigTreeSpec",
     "DatabaseResolution",
     "EventHookHandler",
@@ -300,7 +301,6 @@ __all__ = [
     "TaskReanalyzer",
     "TaskResultParameters",
     "TaskResultProvider",
-    "TaskRunHookCapability",
     "TaskSpec",
     "TaskType",
     "TaskTypes",
