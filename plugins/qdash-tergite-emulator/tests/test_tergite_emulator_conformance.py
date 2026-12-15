@@ -2,7 +2,8 @@
 
 The fake Tergite session (see ``conftest.make_backend``) stands in for tergite-tuner, so the
 backend lifecycle and every task run without it installed. tergite-tuner, NumPy, and the
-plugin's backend and tasks stay out of the spec module.
+plugin's backend, tasks, and flow templates stay out of the spec module and its database-only
+manifest.
 """
 
 from __future__ import annotations
@@ -12,12 +13,14 @@ from typing import TYPE_CHECKING
 
 from qdash.plugin_sdk.testing import (
     ConformanceReport,
+    assert_manifest_conforms,
     assert_plugin_entry_point_isolation,
     assert_task_conforms,
     assert_valid_plugin_spec,
     isolated_task_registry,
     run_plugin_conformance,
 )
+from qdash_tergite_emulator.manifest import MANIFEST
 from qdash_tergite_emulator.plugin import PLUGIN
 
 if TYPE_CHECKING:
@@ -36,6 +39,7 @@ FORBIDDEN = (
     "matplotlib",
     "qdash_tergite_emulator.backend",
     "qdash_tergite_emulator.tasks",
+    "qdash_tergite_emulator.templates",
 )
 
 
@@ -47,6 +51,18 @@ def test_entry_point_stays_light() -> None:
     module = assert_plugin_entry_point_isolation(ENTRY_POINT, extra_forbidden_prefixes=FORBIDDEN)
 
     assert module.PLUGIN is PLUGIN
+
+
+def test_manifest_conforms_and_stays_database_only() -> None:
+    [backend] = PLUGIN.backends
+
+    assert backend.manifest is MANIFEST
+    assert_manifest_conforms(MANIFEST, expected_name="tergite_emulator")
+    # No capability: no configuration tree, YAML write-back, or wiring file.
+    assert MANIFEST.capabilities == ()
+    assert MANIFEST.config_tree is None
+    assert MANIFEST.parameter_yaml_sync is None
+    assert MANIFEST.wiring_path("emu") is None
 
 
 def test_backend_and_every_task_conform_on_the_fake_session(
@@ -74,7 +90,7 @@ def test_backend_and_every_task_conform_on_the_fake_session(
     assert report == ConformanceReport(
         plugin_id="tergite_emulator",
         entry_point_checked=True,
-        manifests=(),
+        manifests=("tergite_emulator",),
         backends=("tergite_emulator",),
         tasks=(
             ("tergite_emulator", "CheckQubitSpectroscopy"),

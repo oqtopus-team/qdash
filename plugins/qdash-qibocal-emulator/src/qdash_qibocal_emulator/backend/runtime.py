@@ -34,6 +34,7 @@ from qdash_qibocal_emulator.backend.adapter import (
     QubitTarget,
 )
 from qdash_qibocal_emulator.backend.emulator import create_emulator_platform
+from qdash_qibocal_emulator.backend.platform_guard import platform_construction
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
@@ -175,17 +176,23 @@ def load_platform(options: QibocalEmulatorOptions) -> Platform:
     and any error raised while loading it propagates. Only the default name, ``emulator``,
     falls back to the built-in emulator, and only when no folder of that name exists, so a
     broken external platform never silently turns into simulated data.
+
+    It may run on a worker thread, as when QDash runs MUXes in parallel; see
+    :func:`~qdash_qibocal_emulator.backend.platform_guard.platform_construction`.
     """
-    if options.platform == DEFAULT_PLATFORM and not _external_platform_exists(
-        options.platform, options.runcard
-    ):
-        return create_emulator_platform()
-    with _platform_search_path(options.runcard):
-        return create_platform(options.platform)
+    with platform_construction():
+        if options.platform == DEFAULT_PLATFORM and not _external_platform_exists(
+            options.platform, options.runcard
+        ):
+            return create_emulator_platform()
+        with _platform_search_path(options.runcard):
+            return create_platform(options.platform)
 
 
 def open_executor_session(options: QibocalEmulatorOptions) -> ExecutorSession:
     """Load and connect the Qibolab platform ``options.platform``."""
-    platform = _calibration_platform(load_platform(options))
+    # Wrapping the platform in a CalibrationPlatform builds it again, so it needs the guard too.
+    with platform_construction():
+        platform = _calibration_platform(load_platform(options))
     platform.connect()
     return ExecutorSession(platform)

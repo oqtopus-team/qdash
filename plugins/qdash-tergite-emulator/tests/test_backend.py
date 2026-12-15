@@ -369,7 +369,7 @@ def test_calibration_data_reads_the_bound_reader(store):
     assert backend.calibration_data("1") == {}
 
 
-def _qdash_imports(path: Path) -> list[str]:
+def _all_imports(path: Path) -> list[str]:
     modules = []
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
@@ -377,7 +377,13 @@ def _qdash_imports(path: Path) -> list[str]:
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module is not None:
             modules.append(node.module)
             modules.extend(f"{node.module}.{alias.name}" for alias in node.names)
-    return [module for module in modules if module == "qdash" or module.startswith("qdash.")]
+    return modules
+
+
+def _qdash_imports(path: Path) -> list[str]:
+    return [
+        module for module in _all_imports(path) if module == "qdash" or module.startswith("qdash.")
+    ]
 
 
 def _top_level_imports(path: Path) -> set[str]:
@@ -390,18 +396,35 @@ def _top_level_imports(path: Path) -> set[str]:
     return modules
 
 
+TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "src" / "qdash_tergite_emulator" / "templates"
+# Flow templates are user flow source the worker runs as a QDash flow, so they import the
+# public flow authoring API; nothing in the plugin package imports them.
+TEMPLATE_QDASH_PACKAGES = ("qdash.calibration", "qdash.workflow")
+
+
+def _is_template(path: Path) -> bool:
+    return path.is_relative_to(TEMPLATES_DIR)
+
+
+def _within(module: str, packages: tuple[str, ...]) -> bool:
+    return any(module == package or module.startswith(f"{package}.") for package in packages)
+
+
 def test_the_plugin_imports_only_the_plugin_sdk_from_qdash():
     src = Path(__file__).resolve().parents[1] / "src"
     violations = [
         f"{path.relative_to(src)}: {module}"
         for path in sorted(src.rglob("*.py"))
+        if not _is_template(path)
         for module in _qdash_imports(path)
-        if module != "qdash.plugin_sdk" and not module.startswith("qdash.plugin_sdk.")
+        if not _within(module, ("qdash.plugin_sdk",))
     ]
     assert not violations
 
     loaded = loaded_modules(
         """
+        import qdash_tergite_emulator.plugin
+        import qdash_tergite_emulator.manifest
         import qdash_tergite_emulator.backend
         import qdash_tergite_emulator.tasks.params
         import qdash_tergite_emulator.tasks
@@ -410,6 +433,33 @@ def test_the_plugin_imports_only_the_plugin_sdk_from_qdash():
     qdash_modules = {name for name in loaded if name.startswith("qdash.")}
     assert "qdash.plugin_sdk" in qdash_modules
     assert {name.split(".")[1] for name in qdash_modules} == {"plugin_sdk"}
+
+
+def test_flow_templates_import_only_the_flow_authoring_api():
+    templates = sorted(TEMPLATES_DIR.glob("*.py"))
+    assert templates
+    violations = [
+        f"{path.name}: {module}"
+        for path in templates
+        for module in _qdash_imports(path)
+        if module != "qdash" and not _within(module, TEMPLATE_QDASH_PACKAGES)
+    ]
+    assert not violations
+
+
+def test_no_plugin_module_imports_the_flow_templates():
+    src = Path(__file__).resolve().parents[1] / "src"
+    importers = [
+        str(path.relative_to(src))
+        for path in sorted(src.rglob("*.py"))
+        if not _is_template(path)
+        and any(
+            module == "qdash_tergite_emulator.templates"
+            or module.startswith("qdash_tergite_emulator.templates.")
+            for module in _all_imports(path)
+        )
+    ]
+    assert not importers
 
 
 def test_only_the_runtime_imports_tergite():
