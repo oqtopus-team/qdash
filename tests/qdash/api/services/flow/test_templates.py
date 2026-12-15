@@ -395,6 +395,21 @@ class TestPluginTemplates:
             catalog.get_template("daily")
         assert "Templates metadata file not found" in str(exc_info.value.detail)
 
+    def test_entry_without_backend_takes_the_plugin_backend(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        entry = {key: value for key, value in PLUGIN_TEMPLATE.items() if key != "backend"}
+        plugin_dir = _plugin_dir(tmp_path / "lab", [entry], {"lab_daily.py": "# lab\n"})
+        _install_plugins(monkeypatch, _manifest("my_lab", plugin_dir))
+        catalog = _plugin_catalog(tmp_path, [TEMPLATE])
+
+        assert [(template.id, template.backend) for template in catalog.list_templates()] == [
+            ("daily", "qubex"),
+            ("lab_daily", "my_lab"),
+        ]
+        assert [template.id for template in catalog.list_templates("my_lab")] == ["lab_daily"]
+        assert catalog.get_template("lab_daily").backend == "my_lab"
+
     def test_entry_for_another_backend_is_skipped(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog
     ):

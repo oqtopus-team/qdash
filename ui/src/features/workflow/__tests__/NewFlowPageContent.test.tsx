@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   backends: [{ name: "qubex_emulator" }] as { name: string }[],
   defaultBackend: "qubex_emulator" as string | null,
   listFlowTemplates: vi.fn(),
+  getFlowTemplate: vi.fn(),
+  failTemplate: false,
   query: {
     chip_id: "chip-a",
     backend: "qubex_emulator",
@@ -78,16 +80,22 @@ const EMULATOR_TEMPLATE_CODE = [
 
 vi.mock("@/client/flow/flow", () => ({
   saveFlow: mocks.saveFlow,
-  getFlowTemplate: () =>
-    Promise.resolve({
+  getFlowTemplate: (templateId: string) => {
+    mocks.getFlowTemplate(templateId);
+    if (mocks.failTemplate) return Promise.reject(new Error("template not found"));
+    return Promise.resolve({
       data: {
         id: "qubex_emulator_calibration",
         name: "Qubex Emulator Calibration",
         description: "",
+        category: "testing",
+        backend: "qubex_emulator",
+        filename: "qubex_emulator.py",
         code: EMULATOR_TEMPLATE_CODE,
         function_name: "qubex_emulator_calibration",
       },
-    }),
+    });
+  },
   listFlowTemplates: (params: { backend?: string }) => {
     mocks.listFlowTemplates(params);
     return Promise.resolve({
@@ -468,6 +476,57 @@ describe("NewFlowPageContent metadata form", () => {
       await waitFor(() => expect(backend).toBeDisabled());
       expect(backend.value).toBe("");
       expect(mocks.listFlowTemplates).not.toHaveBeenCalled();
+    });
+  });
+
+  // A link may name a plugin template without its backend; the flow must still target the
+  // plugin backend's work pool rather than the configured default's.
+  describe("when the URL names a template but no backend", () => {
+    beforeEach(() => {
+      mocks.backends = [{ name: "qubex" }, { name: "qubex_emulator" }];
+      mocks.defaultBackend = "qubex";
+      mocks.query.backend = null;
+      mocks.query.template = "qubex_emulator_calibration";
+    });
+
+    afterEach(() => {
+      mocks.backends = [{ name: "qubex_emulator" }];
+      mocks.defaultBackend = "qubex_emulator";
+      mocks.failTemplate = false;
+      mocks.query.backend = "qubex_emulator";
+      mocks.query.template = null;
+    });
+
+    it("starts on the template's backend and saves the flow for it", async () => {
+      mocks.saveFlow.mockResolvedValue({ data: { name: "emulator_daily" } });
+      const { urlUpdates } = await renderPage();
+      await waitForTemplate();
+
+      const backend = screen.getByLabelText("Backend") as HTMLSelectElement;
+      expect(backend.value).toBe("qubex_emulator");
+      expect(mocks.getFlowTemplate).toHaveBeenCalledWith("qubex_emulator_calibration");
+      expect(mocks.listFlowTemplates).toHaveBeenCalledWith({ backend: "qubex_emulator" });
+      expect(mocks.listFlowTemplates).not.toHaveBeenCalledWith({ backend: "qubex" });
+      expect(urlUpdates[urlUpdates.length - 1]?.searchStr).toContain("backend=qubex_emulator");
+
+      fireEvent.change(nameInput(), { target: { value: "emulator_daily" } });
+      await clickSave();
+
+      await waitFor(() =>
+        expect(mocks.saveFlow).toHaveBeenCalledWith(
+          expect.objectContaining({ name: "emulator_daily", backend: "qubex_emulator" }),
+        ),
+      );
+    });
+
+    it("falls back to the configured default backend when the template cannot be read", async () => {
+      mocks.failTemplate = true;
+      await renderPage();
+
+      await waitFor(() =>
+        expect(mocks.listFlowTemplates).toHaveBeenCalledWith({ backend: "qubex" }),
+      );
+      expect((screen.getByLabelText("Backend") as HTMLSelectElement).value).toBe("qubex");
     });
   });
 

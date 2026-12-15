@@ -202,20 +202,36 @@ export function NewFlowPageContent() {
 
   const configuredBackend = settingsData?.default_backend?.trim() || undefined;
 
-  // Start on the configured default backend unless the URL already names one. A task
-  // directory without backend directories lists none, yet the plugins still serve the
-  // configured backend's templates, so fall back to it instead of leaving the page empty.
+  // A link may name a template without its backend. The template's backend is the one whose
+  // work pool runs it, so the page starts there instead of on the configured default.
+  const { data: requestedTemplateBackend, isLoading: isRequestedTemplateLoading } = useQuery({
+    queryKey: ["flowTemplateBackend", requestedTemplateId],
+    queryFn: () =>
+      getFlowTemplate(requestedTemplateId ?? "").then((response) => response.data.backend),
+    enabled: Boolean(requestedTemplateId) && !selectedBackend,
+    retry: false,
+  });
+
+  // Start on the requested template's backend, else the configured default, unless the URL
+  // already names a backend. A task directory without backend directories lists none, yet the
+  // plugins still serve the configured backend's templates, so fall back to it instead of
+  // leaving the page empty.
   useEffect(() => {
-    if (isSettingsPending || isBackendsPending || selectedBackend) return;
+    if (isSettingsPending || isBackendsPending || isRequestedTemplateLoading || selectedBackend) {
+      return;
+    }
     const backends = backendsData?.backends ?? [];
     const listed = backends.find((item) => item.name === configuredBackend);
-    const initialBackend = listed?.name ?? backends[0]?.name ?? configuredBackend;
+    const initialBackend =
+      requestedTemplateBackend || listed?.name || backends[0]?.name || configuredBackend;
     if (initialBackend) setSelectedBackend(initialBackend);
   }, [
     backendsData?.backends,
     configuredBackend,
     isBackendsPending,
+    isRequestedTemplateLoading,
     isSettingsPending,
+    requestedTemplateBackend,
     selectedBackend,
     setSelectedBackend,
   ]);
