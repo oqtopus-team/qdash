@@ -260,6 +260,7 @@ python_functions = ["test_*"]
 asyncio_default_fixture_loop_scope = "function"
 markers = [
     "integration: marks tests as integration tests that require running services",
+    "real_backend: runs on the real backend library of an emulator plugin's backend extra",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning:pydantic_core.*",

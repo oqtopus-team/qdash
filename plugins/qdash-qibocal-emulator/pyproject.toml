@@ -47,6 +47,9 @@ src = ["src", "../../sdks/plugin-python/src", "../../src"]
 pythonpath = ["src"]
 testpaths = ["tests"]
 addopts = "--tb=short"
+markers = [
+    "real_backend: runs on the real backend library from the plugin's backend extra; skipped without it",
+]
 
 # `uv run --project ../.. ty check` from this directory type checks the plugin against the
 # plugin SDK in this checkout; the tests also import the QDash server. Task classes narrow

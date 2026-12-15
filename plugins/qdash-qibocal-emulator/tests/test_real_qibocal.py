@@ -19,6 +19,8 @@ from qdash_qibocal_emulator.tasks import (
 update = pytest.importorskip("qibocal.update")
 qibolab = pytest.importorskip("qibolab")
 
+pytestmark = pytest.mark.real_backend
+
 CHAIN = (CheckResonatorSpectroscopy, CheckQubitSpectroscopy, CheckRabi, CheckT1)
 
 
