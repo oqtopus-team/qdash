@@ -7576,8 +7576,6 @@ class Unit(StrEnum):
     dB = "dB"
     rad = "rad"
     MHz_per_au = "MHz/a.u."
-    ndelay = "ndelay"
-    word = "word"
     samples = "samples"
     none = ""
 

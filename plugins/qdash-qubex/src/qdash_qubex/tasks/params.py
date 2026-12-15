@@ -125,12 +125,12 @@ quantum_efficiency = ParameterDef(
 )
 capture_delay = ParameterDef(
     name="capture_delay",
-    unit=Unit.ndelay,
+    unit="ndelay",
     description="Capture delay of the MUX: 128 ns units (ndelay) on QuEL-1, ns on QuEL-3",
 )
 capture_delay_word = ParameterDef(
     name="capture_delay_word",
-    unit=Unit.word,
+    unit="word",
     description="QuEL-1 capture delay word of the MUX in 8 ns units",
     value_type="int",
 )

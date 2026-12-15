@@ -29,7 +29,7 @@ def test_conversions_reject_bool_and_non_finite_values(value: float) -> None:
         (25.5, GREEK_MU_US, 25500.0),
         (2.0, "mhz", 0.002),
         (0.3, Unit.au, 0.3),
-        (4.0, Unit.ndelay, 4.0),
+        (4.0, "ndelay", 4.0),
     ],
 )
 def test_to_qubex_base(value: float, unit: Unit | str, expected: float) -> None:

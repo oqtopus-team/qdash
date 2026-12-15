@@ -52698,8 +52698,6 @@
           "dB",
           "rad",
           "MHz/a.u.",
-          "ndelay",
-          "word",
           "samples",
           ""
         ],
@@ -52719,8 +52717,6 @@
           "dB",
           "rad",
           "MHz_per_au",
-          "ndelay",
-          "word",
           "samples",
           "none"
         ],
@@ -52755,9 +52751,6 @@
           "ms": {
             "name": "ms"
           },
-          "ndelay": {
-            "name": "ndelay"
-          },
           "ns": {
             "name": "ns"
           },
@@ -52769,9 +52762,6 @@
           },
           "samples": {
             "name": "samples"
-          },
-          "word": {
-            "name": "word"
           },
           "μs": {
             "name": "us"

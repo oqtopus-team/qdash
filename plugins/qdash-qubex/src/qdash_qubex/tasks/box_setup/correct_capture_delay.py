@@ -160,7 +160,7 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
         "delay_range": RunParameterSpec(
-            unit=Unit.ndelay,
+            unit="ndelay",
             value_type="range",
             default=(0, 19, 1),
             description=(
@@ -169,7 +169,7 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
         "capture_delay_word_range": RunParameterSpec(
-            unit=Unit.word,
+            unit="word",
             value_type="range",
             default=(0, 16, WORD_STEP),
             description=(
