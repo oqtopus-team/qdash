@@ -4,23 +4,7 @@ import typing
 
 Unit = typing.Union[
     typing.Literal[
-        "Hz",
-        "kHz",
-        "MHz",
-        "GHz",
-        "s",
-        "ms",
-        "μs",
-        "ns",
-        "a.u.",
-        "%",
-        "dB",
-        "rad",
-        "MHz/a.u.",
-        "ndelay",
-        "word",
-        "samples",
-        "",
+        "Hz", "kHz", "MHz", "GHz", "s", "ms", "μs", "ns", "a.u.", "%", "dB", "rad", "MHz/a.u.", "samples", ""
     ],
     typing.Any,
 ]

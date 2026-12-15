@@ -4000,15 +4000,13 @@
         "dB": "dB",
         "kHz": "kHz",
         "ms": "ms",
-        "ndelay": "ndelay",
         "none": "",
         "ns": "ns",
         "percent": "%",
         "rad": "rad",
         "s": "s",
         "samples": "samples",
-        "us": "μs",
-        "word": "word"
+        "us": "μs"
       },
       "methods": {},
       "properties": {},

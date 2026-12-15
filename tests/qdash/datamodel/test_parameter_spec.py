@@ -15,7 +15,7 @@ from qdash.plugin_sdk import (
 
 frequency = ParameterDef(name="qubit_frequency", unit=Unit.GHz, description="Qubit frequency")
 duration = ParameterDef(name="hpi_duration", unit=Unit.ns, description="HPI duration")
-word = ParameterDef(name="capture_word", unit=Unit.word, description="Word", value_type="int")
+word = ParameterDef(name="capture_word", unit="word", description="Word", value_type="int")
 
 
 def test_bare_definition_is_a_required_input_with_shared_metadata() -> None:
@@ -24,7 +24,7 @@ def test_bare_definition_is_a_required_input_with_shared_metadata() -> None:
             unit=Unit.GHz, description="Qubit frequency"
         ),
         "capture_word": InputParameterSpec.required_database(
-            unit=Unit.word, description="Word", value_type="int"
+            unit="word", description="Word", value_type="int"
         ),
     }
 
