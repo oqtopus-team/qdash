@@ -2,10 +2,7 @@
 
 This module provides GitHub integration for calibration workflows, allowing:
 - Pull: Fetch latest configuration from GitHub repository
-- Push: Upload calibration results (calib_note.json, props.yaml, etc.)
-
-The implementation reuses existing push_props logic to maintain compatibility
-with the established merge strategy for props.yaml files.
+- Push: Upload calibration results (calib_note.json and parameter YAML files)
 """
 
 from enum import Enum
@@ -34,13 +31,11 @@ class ConfigFileType(Enum):
 
     Attributes:
         CALIB_NOTE: calibration/calib_note.json (simple copy)
-        PROPS: params/props.yaml (uses ChipDocument merge logic)
         PARAMS: params/params.yaml (simple copy)
         ALL_PARAMS: All *.yaml files in params/ directory
     """
 
     CALIB_NOTE = "calib_note"
-    PROPS = "props"
     PARAMS = "params"
     ALL_PARAMS = "all_params"
 
@@ -70,13 +65,12 @@ class GitHubPushConfig(BaseModel):
             configured, all *.yaml files are pushed.
         commit_message: Custom commit message (default: auto-generated)
         branch: Target branch (default: ``github.branch`` in workflow.yaml, else "main")
-        props_within_24hrs: For PROPS type, only include data from last 24 hours
 
     Example:
         ```python
         config = GitHubPushConfig(
             enabled=True,
-            file_types=[ConfigFileType.CALIB_NOTE, ConfigFileType.PROPS],
+            file_types=[ConfigFileType.CALIB_NOTE, ConfigFileType.ALL_PARAMS],
             commit_message="Update calibration results"
         )
         ```
@@ -89,7 +83,6 @@ class GitHubPushConfig(BaseModel):
     params_file_names: list[str] | None = Field(default_factory=_load_default_params_file_names)
     commit_message: str | None = None
     branch: str = Field(default_factory=configured_branch)
-    props_within_24hrs: bool = False
 
     model_config = {"frozen": False}
 
@@ -99,11 +92,10 @@ class GitHubIntegration:
 
     This class manages GitHub operations for FlowSession, including:
     - Pulling latest configuration from repository
-    - Pushing calibration results with proper merge logic
+    - Pushing calibration results
 
     The implementation reuses existing infrastructure:
     - pull_github task for config synchronization
-    - push_props flow for props.yaml merge logic
     - push_github task for file uploads
 
     The files come from the backend's ``synced_config_layout()``. A backend
@@ -126,7 +118,7 @@ class GitHubIntegration:
         # Push results
         config = GitHubPushConfig(
             enabled=True,
-            file_types=[ConfigFileType.CALIB_NOTE, ConfigFileType.PROPS]
+            file_types=[ConfigFileType.CALIB_NOTE, ConfigFileType.ALL_PARAMS]
         )
         results = integration.push_files(config)
         ```
@@ -232,7 +224,6 @@ class GitHubIntegration:
 
         This method handles different file types with appropriate strategies:
         - CALIB_NOTE: Direct copy of calib_note.json
-        - PROPS: Uses ChipDocument extraction and merge logic (existing implementation)
         - PARAMS: Direct copy of params.yaml
         - ALL_PARAMS: Copy all *.yaml files from params/ directory
 
@@ -246,10 +237,10 @@ class GitHubIntegration:
             ```python
             config = GitHubPushConfig(
                 enabled=True,
-                file_types=[ConfigFileType.CALIB_NOTE, ConfigFileType.PROPS]
+                file_types=[ConfigFileType.CALIB_NOTE, ConfigFileType.ALL_PARAMS]
             )
             results = integration.push_files(config)
-            # {"calib_note": "abc123def", "props": "def456ghi"}
+            # {"calib_note": "abc123def", "all_params": {"commit": "def456ghi", "files": [...]}}
             ```
         """
         results: GitHubPushResultsDict = {}
@@ -265,8 +256,6 @@ class GitHubIntegration:
                 result: str | dict[str, Any]
                 if file_type == ConfigFileType.CALIB_NOTE:
                     result = self._push_calib_note(push_config)
-                elif file_type == ConfigFileType.PROPS:
-                    result = self._push_props(push_config)
                 elif file_type == ConfigFileType.PARAMS:
                     result = self._push_params_file(push_config)
                 else:
@@ -360,52 +349,6 @@ class GitHubIntegration:
         )
 
         self.logger.info("Pushed calib_note.json: %s", commit_sha)
-        return str(commit_sha)
-
-    def _push_props(self, config: GitHubPushConfig) -> str:
-        """Push props.yaml using existing merge logic.
-
-        This method reuses the existing push_props implementation which:
-        1. Extracts chip properties from ChipDocument
-        2. Merges with existing props.yaml using ruamel.yaml (preserves comments)
-        3. Applies proper formatting (scientific notation, fidelity checks)
-        4. Pushes to GitHub
-
-        Args:
-            config: Push configuration
-
-        Returns:
-            Commit SHA
-        """
-        from qdash.workflow.worker.flows.push_props.create_props import create_chip_properties
-        from qdash.workflow.worker.tasks.push_github import push_github
-
-        source_path = str(self.layout.props_yaml(self.chip_id))
-        repo_subpath = f"{self.chip_id}/params/props.yaml"
-
-        # Use existing implementation to generate/merge props.yaml from ChipDocument
-        create_chip_properties(
-            username=self.username,
-            source_path=source_path,
-            target_path=source_path,
-            chip_id=self.chip_id,
-            project_id=self.project_id,
-            backend_name=self.backend_name,
-        )
-
-        commit_message = (
-            config.commit_message or f"Update props.yaml from execution {self.execution_id}"
-        )
-
-        commit_sha = push_github(
-            source_path=source_path,
-            repo_subpath=repo_subpath,
-            commit_message=commit_message,
-            branch=config.branch,
-            sync_local=False,
-        )
-
-        self.logger.info("Pushed props.yaml: %s", commit_sha)
         return str(commit_sha)
 
     def _push_params_file(self, config: GitHubPushConfig) -> str:

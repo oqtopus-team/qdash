@@ -153,8 +153,8 @@ class TestGitHubPushConfigDefaults:
         """Explicit file_types should override the default."""
         from qdash.workflow.service.github import ConfigFileType, GitHubPushConfig
 
-        config = GitHubPushConfig(file_types=[ConfigFileType.PROPS])
-        assert config.file_types == [ConfigFileType.PROPS]
+        config = GitHubPushConfig(file_types=[ConfigFileType.PARAMS])
+        assert config.file_types == [ConfigFileType.PARAMS]
 
     def test_branch_defaults_to_workflow_github_branch(self):
         from qdash.workflow.service.github import GitHubPushConfig
@@ -247,7 +247,6 @@ class TestGitHubIntegrationPushFilesSync:
                 "_push_all_params",
                 return_value={"commit": "def67890", "files": ["params.yaml"]},
             ),
-            patch.object(GitHubIntegration, "_push_props"),
             patch.object(GitHubIntegration, "_push_params_file"),
             patch("qdash.workflow.worker.tasks.push_github._sync_local_repo") as sync_local,
         ):
@@ -275,7 +274,6 @@ class TestGitHubIntegrationPushFilesSync:
                 "_push_all_params",
                 return_value={"error": "push failed"},
             ),
-            patch.object(GitHubIntegration, "_push_props"),
             patch.object(GitHubIntegration, "_push_params_file"),
             patch("qdash.workflow.worker.tasks.push_github._sync_local_repo") as sync_local,
         ):
@@ -325,47 +323,6 @@ class TestGitHubIntegrationPushFilesSync:
         )
         assert '"actor": "alice"' in (tmp_path / "calib_note.json").read_text()
 
-    def test_push_props_uses_session_project(self, tmp_path: Path):
-        """Properties must be generated from the session's non-default project."""
-        from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
-
-        integration = GitHubIntegration.__new__(GitHubIntegration)
-        integration.username = "bob"
-        integration.chip_id = "chip-1"
-        integration.execution_id = "20260819-001"
-        integration.project_id = "shared-project"
-        integration.backend_name = "qubex"
-        integration.logger = MagicMock()
-        paths = SimpleNamespace(props_yaml=lambda _chip_id: tmp_path / "props.yaml")
-
-        with (
-            patch.object(
-                GitHubIntegration, "layout", new_callable=PropertyMock, return_value=paths
-            ),
-            patch(
-                "qdash.workflow.worker.flows.push_props.create_props.create_chip_properties"
-            ) as create_properties,
-            patch(
-                "qdash.workflow.worker.tasks.push_github.push_github",
-                return_value="abc123",
-            ),
-        ):
-            config = cast(
-                "GitHubPushConfig",
-                SimpleNamespace(commit_message=None, branch="develop"),
-            )
-            result = integration._push_props(config)
-
-        assert result == "abc123"
-        create_properties.assert_called_once_with(
-            username="bob",
-            source_path=str(tmp_path / "props.yaml"),
-            target_path=str(tmp_path / "props.yaml"),
-            chip_id="chip-1",
-            project_id="shared-project",
-            backend_name="qubex",
-        )
-
     def test_does_not_sync_local_repo_when_nothing_changed(self):
         """No-op grouped pushes do not need to reset the local repository."""
         from qdash.workflow.service.github import GitHubIntegration
@@ -387,7 +344,6 @@ class TestGitHubIntegrationPushFilesSync:
                     "files": ["params.yaml"],
                 },
             ),
-            patch.object(GitHubIntegration, "_push_props"),
             patch.object(GitHubIntegration, "_push_params_file"),
             patch("qdash.workflow.worker.tasks.push_github._sync_local_repo") as sync_local,
         ):

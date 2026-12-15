@@ -58,7 +58,6 @@ Qubex unit rules live in `plugins/qdash-qubex/src/qdash_qubex/units.py`, outside
 | Qubex seed files | `plugins/qdash-qubex/src/qdash_qubex/config/seed_import.py` | Report a file without `meta.unit` in the Qubex base unit (`GHz`, `ns`) of the parameter's registered unit family |
 | Seed import | `api/services/seed_import_service.py`, `api/services/seed_units.py` | Store frequencies and times converted from the unit the backend reports to the canonical unit |
 | Qubex params files | `plugins/qdash-qubex/src/qdash_qubex/config/params_updater.py` | Write in the file's `meta.unit`; without one, frequencies in `GHz` and times in `ns` |
-| `props.yaml` export | `workflow/worker/flows/push_props/processor.py` | Fields whose `metrics.yaml` unit is a frequency convert from the record's unit to `GHz`, and times to `ns`; a value without a unit is skipped |
 | Metric aggregation | `repository/task_result_history.py`, `api/services/metrics_service.py` | Convert each record to the unit `resolve_metric_storage_unit()` derives from `metrics.yaml` |
 | Chip heatmaps and averages | `repository/chip.py`, `api/services/chip/service.py` | `metric_value_in_unit()` drops values that do not convert |
 | UI metric views | `TimeSeriesView/displayPoint.ts`, `hooks/useMetricsConfig.ts` | Multiply by `scale` and flag incompatible or unitless frequency and time points |

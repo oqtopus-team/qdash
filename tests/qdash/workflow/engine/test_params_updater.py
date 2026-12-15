@@ -14,6 +14,7 @@ from qdash_qubex.backend.params_updater import QubexParamsUpdater
 from qdash_qubex.config.params_updater import (
     _load_extra_file_map,
     _load_param_file_map,
+    represent_none,
     resolve_param_yaml_file_names,
 )
 
@@ -30,8 +31,6 @@ class TestParamsUpdaterNoneHandling:
 
     def test_none_values_output_as_null(self):
         """Verify that None values are written as explicit 'null' in YAML."""
-        from qdash.workflow.worker.flows.push_props.formatter import represent_none
-
         # Setup YAML the same way as QubexParamsUpdater
         yaml_obj = YAML(typ="rt")
         yaml_obj.preserve_quotes = True
@@ -68,8 +67,6 @@ class TestParamsUpdaterNoneHandling:
         The key requirement is that None values are explicitly represented as 'null'
         in the YAML output, not as empty values.
         """
-        from qdash.workflow.worker.flows.push_props.formatter import represent_none
-
         # Setup YAML with custom representer (as in params_updater)
         yaml_obj = YAML(typ="rt")
         yaml_obj.preserve_quotes = True
@@ -87,8 +84,6 @@ class TestParamsUpdaterNoneHandling:
 
     def test_yaml_file_roundtrip_with_none(self):
         """Test that None values survive a write/read roundtrip."""
-        from qdash.workflow.worker.flows.push_props.formatter import represent_none
-
         yaml_obj = YAML(typ="rt")
         yaml_obj.preserve_quotes = True
         yaml_obj.representer.add_representer(type(None), represent_none)
