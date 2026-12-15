@@ -201,7 +201,10 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             scheduling_tasks.execute_coupling_pair(cqid, plan, worker) for cqid in coupling_qids
         )
 
-    monkeypatch.setattr(strategy, "run_mux_calibrations_parallel", mux_parallel)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        mux_parallel,
+    )
     monkeypatch.setattr(strategy, "run_qubit_calibrations_parallel", qubit_parallel)
     monkeypatch.setattr(scheduling_tasks, "run_coupling_calibrations_parallel", coupling_parallel)
     monkeypatch.setattr(

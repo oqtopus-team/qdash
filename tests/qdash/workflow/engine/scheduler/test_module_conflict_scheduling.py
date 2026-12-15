@@ -406,7 +406,10 @@ def test_parallel_by_mux_strategy_runs_conflict_free_stages_in_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls: list[list[list[str]]] = []
-    monkeypatch.setattr(strategy, "run_mux_calibrations_parallel", _record_runs(calls))
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        _record_runs(calls),
+    )
     scheduler = _scheduler(tmp_path, _wave_wiring())
     monkeypatch.setattr(
         strategy.OneQubitParallelByMuxStrategy, "_scheduler", lambda self, session: scheduler

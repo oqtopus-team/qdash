@@ -25,7 +25,6 @@ from qdash.workflow.service._internal.scheduling_tasks import (
     calibrate_mux_qubits as _calibrate_mux_qubits,
 )
 from qdash.workflow.service._internal.scheduling_tasks import (
-    run_mux_calibrations_parallel,
     run_qubit_calibrations_parallel,
 )
 
@@ -132,6 +131,8 @@ class OneQubitParallelByMuxStrategy(OneQubitStrategy):
         config: OneQubitConfig,
     ) -> StageResultsMap:
         """Run the MUX groups of each stage in parallel, stages one after another."""
+        from qdash.workflow.service._internal.one_qubit_stage_runner import OneQubitStageRunner
+
         scheduler = self._scheduler(session)
         schedule = scheduler.generate_from_mux(
             mux_ids=config.mux_ids,
@@ -139,31 +140,18 @@ class OneQubitParallelByMuxStrategy(OneQubitStrategy):
             standalone_qids=config.standalone_qids,
         )
 
-        # Stages run in schedule order: each stage is a module-conflict wave,
-        # and a box type can label several non-adjacent waves. Results of
-        # stages with one box type share the ``Box_<type>`` key.
-        stages: list[tuple[str, list[list[str]]]] = []
-        for stage_info in schedule.stages:
-            filtered_groups = [
-                self._filter_qids(group, config.qids) for group in stage_info.parallel_groups
-            ]
-            if parallel_groups := [group for group in filtered_groups if group]:
-                stages.append((stage_info.box_type, parallel_groups))
-
-        if not stages:
+        runner = OneQubitStageRunner(session)
+        # No worker lease or stage record when filtering leaves no qubit to run.
+        if not runner.collect_mux_group_qids(schedule, config.qids):
             return {}
 
         # Workers borrow the Execution owned by the pipeline step.
-        worker = session.worker_spec()
-
-        all_results: StageResultsMap = {}
-        for box_type, parallel_groups in stages:
-            mux_results = run_mux_calibrations_parallel(
-                mux_groups=parallel_groups,
-                plan=config.plan,
-                worker=worker,
-            )
-            all_results.setdefault(f"Box_{box_type}", {}).update(mux_results)
+        all_results = runner.execute_parallel_by_mux_schedule(
+            schedule,
+            plan=config.plan,
+            worker=session.worker_spec(),
+            allowed_qids=config.qids,
+        )
 
         # Record all box results within the current step Execution
         session.record_stage_result("1q_parallel_by_mux", all_results)

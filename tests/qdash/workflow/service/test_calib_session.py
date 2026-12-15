@@ -1005,12 +1005,12 @@ def test_pipeline_owns_one_execution_per_calibration_step(
         worker_ids.append(worker.lease.execution_id if worker else session.execution_id)
         return {"0": {"status": "success"}, "1": {"status": "success"}}
 
-    for method in (
-        "run_qubit_calibrations_parallel",
-        "run_mux_calibrations_parallel",
-        "_calibrate_mux_qubits",
-    ):
+    for method in ("run_qubit_calibrations_parallel", "_calibrate_mux_qubits"):
         monkeypatch.setattr(f"qdash.workflow.service._internal.strategy.{method}", run_workers)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        run_workers,
+    )
 
     def run_batch(self, name, qids, **kwargs):
         invocation = kwargs["invocation"]

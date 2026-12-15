@@ -459,7 +459,10 @@ def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
     strategy = OneQubitParallelByMuxStrategy()
     with (
         patch.object(strategy, "_get_wiring_config_path", return_value=str(wiring)),
-        patch("qdash.workflow.service._internal.strategy.run_mux_calibrations_parallel", run),
+        patch(
+            "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+            run,
+        ),
     ):
         results = strategy.execute(session, config)
 
