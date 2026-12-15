@@ -86,10 +86,10 @@ function checkCompareLatestOptions(options: CompareLatestOptions): number {
       `limit must be an integer from 2 to ${COMPARE_LATEST_MAX_ROWS} (got ${JSON.stringify(raw.limit)})`,
     );
   }
-  const given: Record<string, unknown> = { ...raw };
-  const unknown = Object.keys(given).filter(
-    (key) => given[key] !== undefined && !COMPARE_LATEST_OPTIONS.has(key),
-  );
+  const entries: Array<[string, unknown]> = Object.entries(raw);
+  const unknown = entries
+    .filter(([key, value]) => value !== undefined && !COMPARE_LATEST_OPTIONS.has(key))
+    .map(([key]) => key);
   if (unknown.length > 0) {
     problems.push(
       `${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of compareLatest`,

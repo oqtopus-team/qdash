@@ -271,10 +271,10 @@ function checkOptions(options: TaskResultSummaryOptions): {
       `timezone must be an IANA time zone such as "UTC" or "Asia/Tokyo" (got ${JSON.stringify(raw.timezone)})`,
     );
   }
-  const given: Record<string, unknown> = { ...raw };
-  const unknown = Object.keys(given).filter(
-    (key) => given[key] !== undefined && !SUMMARIZE_OPTIONS.has(key),
-  );
+  const entries: Array<[string, unknown]> = Object.entries(raw);
+  const unknown = entries
+    .filter(([key, value]) => value !== undefined && !SUMMARIZE_OPTIONS.has(key))
+    .map(([key]) => key);
   if (unknown.length > 0) {
     problems.push(
       `${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of summarize`,
