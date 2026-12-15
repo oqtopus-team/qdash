@@ -3,7 +3,7 @@
 from logging import getLogger
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from qdash.api.dependencies import (
     get_calibration_service,
@@ -304,9 +304,14 @@ def get_manual_edits(
     ctx: ProjectContextDep,
     service: Annotated[ManualUpdateService, Depends(get_manual_update_service)],
     qid: str,
+    chip_id: Annotated[
+        str | None,
+        Query(description="Only edits recorded on this chip; omit to include every chip"),
+    ] = None,
 ) -> ManualEditsResponse:
     """Get the most recent manual edit for each parameter of a qid."""
     return service.get_manual_edits(
         project_id=ctx.project_id,
         qid=qid,
+        chip_id=chip_id,
     )

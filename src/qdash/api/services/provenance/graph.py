@@ -104,16 +104,22 @@ def enrich_nodes_with_latest_version(
     project_id: str,
     nodes: list[LineageNodeResponse],
 ) -> None:
-    """Set ``latest_version`` on each entity node whose version is behind the current one."""
+    """Set ``latest_version`` on each entity node whose version is behind the current one.
+
+    Each entity is compared with the current version on its own chip, since qubit ids repeat
+    across chips and versions are numbered per chip.
+    """
     entity_nodes = [
         (n, n.entity) for n in nodes if n.node_type == "entity" and n.entity is not None
     ]
     if not entity_nodes:
         return
-    keys = {(entity.parameter_name, entity.qid) for _, entity in entity_nodes}
+    keys = {(entity.chip_id, entity.parameter_name, entity.qid) for _, entity in entity_nodes}
     current_docs = parameter_version_repo.get_current_many(project_id, keys=sorted(keys))
-    current_version_map = {(doc.parameter_name, doc.qid): doc.version for doc in current_docs}
+    current_version_map = {
+        (doc.chip_id, doc.parameter_name, doc.qid): doc.version for doc in current_docs
+    }
     for node, entity in entity_nodes:
-        current_ver = current_version_map.get((entity.parameter_name, entity.qid))
+        current_ver = current_version_map.get((entity.chip_id, entity.parameter_name, entity.qid))
         if current_ver is not None and current_ver > entity.version:
             node.latest_version = current_ver

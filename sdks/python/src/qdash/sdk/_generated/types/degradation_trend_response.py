@@ -15,6 +15,11 @@ class DegradationTrendResponse(UniversalBaseModel):
 
     parameter_name: str
     qid: typing.Optional[str] = None
+    chip_id: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Chip whose consecutive versions worsened
+    """
+
     evaluation_mode: str = pydantic.Field()
     """
     maximize or minimize

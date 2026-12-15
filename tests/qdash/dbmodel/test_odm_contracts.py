@@ -103,6 +103,7 @@ _SHADOWED_INDEXES: dict[str, list[tuple[str, int]]] = {
     ],
     "ParameterVersionDocument": [
         ("project_id", 1),
+        ("chip_id", 1),
         ("parameter_name", 1),
         ("qid", 1),
         ("version", -1),

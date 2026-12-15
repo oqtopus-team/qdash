@@ -593,7 +593,7 @@ class RawCalibrationClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def get_manual_edits(
-        self, qid: str, *, request_options: typing.Optional[RequestOptions] = None
+        self, qid: str, *, chip_id: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> HttpResponse[ManualEditsResponse]:
         """
         Get the most recent manual edit for each parameter of a qid.
@@ -601,6 +601,9 @@ class RawCalibrationClient:
         Parameters
         ----------
         qid : str
+
+        chip_id : typing.Optional[str]
+            Only edits recorded on this chip; omit to include every chip
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -613,6 +616,9 @@ class RawCalibrationClient:
         _response = self._client_wrapper.httpx_client.request(
             f"calibrations/manual-edits/{quote_path_param(qid)}",
             method="GET",
+            params={
+                "chip_id": chip_id,
+            },
             request_options=request_options,
         )
         try:
@@ -1212,7 +1218,7 @@ class AsyncRawCalibrationClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def get_manual_edits(
-        self, qid: str, *, request_options: typing.Optional[RequestOptions] = None
+        self, qid: str, *, chip_id: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[ManualEditsResponse]:
         """
         Get the most recent manual edit for each parameter of a qid.
@@ -1220,6 +1226,9 @@ class AsyncRawCalibrationClient:
         Parameters
         ----------
         qid : str
+
+        chip_id : typing.Optional[str]
+            Only edits recorded on this chip; omit to include every chip
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1232,6 +1241,9 @@ class AsyncRawCalibrationClient:
         _response = await self._client_wrapper.httpx_client.request(
             f"calibrations/manual-edits/{quote_path_param(qid)}",
             method="GET",
+            params={
+                "chip_id": chip_id,
+            },
             request_options=request_options,
         )
         try:

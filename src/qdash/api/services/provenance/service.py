@@ -7,6 +7,7 @@ the graph, trend, recommendation, and serialization helpers of this package.
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 from qdash.api.schemas.provenance import (
@@ -22,6 +23,7 @@ from qdash.api.schemas.provenance import (
     RecentExecutionsResponse,
 )
 from qdash.api.services.provenance import graph, recommendations, serialization, trends
+from qdash.common.utils.datetime import now
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -244,28 +246,37 @@ class ProvenanceService:
         self,
         project_id: str,
         limit: int = 20,
-        within_hours: int = 24,
+        within_hours: int | None = 24,
         parameter_names: list[str] | None = None,
     ) -> RecentChangesResponse:
-        """Up to ``limit`` recent parameter changes with their delta from the previous version.
+        """Up to ``limit`` parameter changes of the last ``within_hours`` hours, with deltas.
 
-        ``parameter_names`` filters by parameter name, e.g. the metrics of metrics.yaml.
-        ``within_hours`` is accepted for API compatibility.
+        ``within_hours`` of None keeps changes of any age. ``parameter_names`` filters by
+        parameter name, e.g. the metrics of metrics.yaml. Each change is compared with the
+        previous version on the same chip, since versions are numbered per chip.
         """
         try:
+            since = now() - timedelta(hours=within_hours) if within_hours is not None else None
             recent_docs = self.parameter_version_repo.get_recent_changes(
-                project_id, limit=limit, parameter_names=parameter_names
+                project_id, limit=limit, parameter_names=parameter_names, since=since
             )
             previous_docs = self.parameter_version_repo.get_versions_many(
                 project_id,
-                keys=[(doc.parameter_name, doc.qid, doc.version - 1) for doc in recent_docs],
+                keys=[
+                    (doc.chip_id, doc.parameter_name, doc.qid, doc.version - 1)
+                    for doc in recent_docs
+                ],
             )
             previous_by_key = {
-                (prev.parameter_name, prev.qid, prev.version): prev for prev in previous_docs
+                (prev.chip_id, prev.parameter_name, prev.qid, prev.version): prev
+                for prev in previous_docs
             }
             changes = [
                 trends.build_recent_change(
-                    doc, previous_by_key.get((doc.parameter_name, doc.qid, doc.version - 1))
+                    doc,
+                    previous_by_key.get(
+                        (doc.chip_id, doc.parameter_name, doc.qid, doc.version - 1)
+                    ),
                 )
                 for doc in recent_docs
             ]
@@ -327,8 +338,13 @@ class ProvenanceService:
         entity_id: str,
         max_depth: int = 10,
     ) -> RecalibrationRecommendationResponse:
-        """Calibration tasks to re-run after a parameter changed, from its impact graph."""
+        """Calibration tasks to re-run after a parameter changed, from its impact graph.
+
+        An entity of another project is treated as unknown, as in ``get_entity``.
+        """
         source_entity = self.parameter_version_repo.get_by_entity_id(entity_id)
+        if source_entity is not None and source_entity.project_id != project_id:
+            source_entity = None
         source_param_name, source_qid = (
             (source_entity.parameter_name, source_entity.qid)
             if source_entity is not None
