@@ -3,7 +3,8 @@
 # The QDash API for the tergite_emulator backend: the published API image plus the plugin's
 # base package (no tergite-tuner), so the API lists the backend's tasks and the Workflow Editor
 # offers its template. It builds from this directory alone:
-#   docker build -f Dockerfile.api -t qdash-tergite-emulator-api plugins/qdash-tergite-emulator
+#   docker build -f plugins/qdash-tergite-emulator/Dockerfile.api -t qdash-tergite-emulator-api \
+#     plugins/qdash-tergite-emulator
 # Set QDASH_API_IMAGE to a local build or a pinned tag instead of latest.
 ARG QDASH_API_IMAGE=ghcr.io/oqtopus-team/qdash-api:latest
 FROM ${QDASH_API_IMAGE}

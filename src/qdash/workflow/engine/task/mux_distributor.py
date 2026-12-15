@@ -17,8 +17,8 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
-from qdash.workflow.engine.task.backend_saver import resolve_publish_targets
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
+from qdash.workflow.engine.task.postprocess_policy import store_output_parameters
 from qdash.workflow.engine.task.types import PostprocessValidationError, truncate_stack_trace
 
 if TYPE_CHECKING:
@@ -232,20 +232,13 @@ class MuxDistributor:
                 )
                 # A rejected result keeps its figures for review but publishes nothing.
                 if postprocess_result.output_parameters and not rejected:
-                    task_model = self._state_manager.get_task(task_name, task_type, target_qid)
-                    task.attach_task_id(task_model.task_id)
-                    processed_params = self._result_processor.process_output_parameters(
-                        postprocess_result.output_parameters,
-                        task_name,
-                        self._execution_id,
-                        task_model.task_id,
-                    )
-                    self._state_manager.put_output_parameters(
-                        task_name,
-                        processed_params,
-                        task_type,
-                        target_qid,
-                        publish_targets=resolve_publish_targets(task, processed_params),
+                    store_output_parameters(
+                        state_manager=self._state_manager,
+                        result_processor=self._result_processor,
+                        execution_id=self._execution_id,
+                        task=task,
+                        output_parameters=postprocess_result.output_parameters,
+                        qid=target_qid,
                     )
 
                 if postprocess_result.figures:

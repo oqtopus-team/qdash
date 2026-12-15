@@ -213,21 +213,4 @@ class MongoExecutionLockRepository:
         A legacy project-wide lock without claims is released only when it is unowned or
         held by one of ``owner_ids``.
         """
-        collection = ExecutionLockDocument.get_collection()
-        owners = sorted(owner_ids)
-        pulled = collection.update_one(
-            {"project_id": project_id},
-            {"$pull": {"claims": {"execution_id": {"$in": owners}}}},
-        )
-        no_claims = {"$or": [{"claims": {"$exists": False}}, {"claims": {"$size": 0}}]}
-        if pulled.modified_count:
-            # The top-level owner only mirrors the latest claim once claims exist.
-            collection.update_one(
-                {"project_id": project_id, **no_claims},
-                {"$set": {"locked": False, "execution_id": None}},
-            )
-            return
-        collection.update_one(
-            {"project_id": project_id, **no_claims, "execution_id": {"$in": [None, *owners]}},
-            {"$set": {"locked": False, "execution_id": None}},
-        )
+        ExecutionLockDocument.release_claims(project_id, owner_ids, release_unowned=True)

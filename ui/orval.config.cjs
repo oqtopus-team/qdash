@@ -1,5 +1,5 @@
 module.exports = {
-  "qdash-file-transfomer": {
+  "qdash-file-transformer": {
     output: {
       client: "react-query",
       httpClient: "axios",

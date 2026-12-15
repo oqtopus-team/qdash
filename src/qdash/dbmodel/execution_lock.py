@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Annotated, ClassVar
 
@@ -192,24 +193,42 @@ class ExecutionLockDocument(Document):
                 {"$set": {"locked": False, "execution_id": None, "claims": []}},
             )
             return
-        result = collection.update_one(
+        cls.release_claims(project_id, [execution_id])
+
+    @classmethod
+    def release_claims(
+        cls,
+        project_id: str,
+        owner_ids: Iterable[str],
+        *,
+        release_unowned: bool = False,
+    ) -> bool:
+        """Drop the owners' claims and release the lock once no claim remains.
+
+        When no claim was pulled, a legacy project-wide lock without claims is released
+        only when it is held by one of ``owner_ids``, or is unowned and
+        ``release_unowned`` is set. The top-level ``execution_id`` only mirrors the
+        latest claim once claims exist, so it is not checked after a claim is pulled.
+
+        Returns:
+            Whether a claim was pulled or a legacy lock was released.
+        """
+        collection = cls.get_collection()
+        owners = sorted(owner_ids)
+        no_claims = {"$or": [{"claims": {"$exists": False}}, {"claims": {"$size": 0}}]}
+        pulled = collection.update_one(
             {"project_id": project_id},
-            {"$pull": {"claims": {"execution_id": execution_id}}},
+            {"$pull": {"claims": {"execution_id": {"$in": owners}}}},
         )
-        if result.modified_count:
+        if pulled.modified_count:
             collection.update_one(
-                {"project_id": project_id, "claims": {"$size": 0}},
+                {"project_id": project_id, **no_claims},
                 {"$set": {"locked": False, "execution_id": None}},
             )
-        else:
-            collection.update_one(
-                {
-                    "project_id": project_id,
-                    "execution_id": execution_id,
-                    "$or": [
-                        {"claims": {"$exists": False}},
-                        {"claims": {"$size": 0}},
-                    ],
-                },
-                {"$set": {"locked": False, "execution_id": None}},
-            )
+            return True
+        legacy_owners: list[str | None] = [None, *owners] if release_unowned else [*owners]
+        released = collection.update_one(
+            {"project_id": project_id, **no_claims, "execution_id": {"$in": legacy_owners}},
+            {"$set": {"locked": False, "execution_id": None}},
+        )
+        return bool(released.modified_count)

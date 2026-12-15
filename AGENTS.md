@@ -57,6 +57,7 @@ Do not manually edit generated files:
 - `clients/typescript/src/generated/`
 - `sdks/python/src/qdash/sdk/_generated/`
 - `sdks/typescript/src/_generated/`
+- `clients/python/src/qdash/client/services/models.py`
 - `docs/oas/openapi.json`
 
 When backend API schemas or routes change, run `task generate` from the repository root to regenerate the OpenAPI document, clients, and SDKs.

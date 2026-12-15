@@ -95,23 +95,9 @@ class TaskStateManager(BaseModel):
 
     # Lookup delegation
 
-    def _find_task(self, task_name: str, task_type: str, qid: str) -> BaseTaskResultModel | None:
-        """Find a task by name in the appropriate container."""
-        return lookup.find_task(self.task_result, task_name, task_type, qid)
-
-    def _add_task(self, task: BaseTaskResultModel, task_type: str, qid: str) -> None:
-        """Add a task to the appropriate container."""
-        lookup.add_task(self.task_result, task, task_type, qid)
-
     def _iter_tasks(self, task_type: str, qid: str) -> Iterator[BaseTaskResultModel]:
         """Iterate over tasks in the appropriate container (read-only)."""
         return lookup.iter_tasks(self.task_result, task_type, qid)
-
-    def _create_task(self, task_name: str, task_type: str, qid: str) -> BaseTaskResultModel:
-        """Create a new task of the appropriate type."""
-        return lookup.create_task(
-            task_name, task_type, qid, self._get_upstream_task_id(task_type, qid)
-        )
 
     def _ensure_task_exists(self, task_name: str, task_type: str, qid: str) -> BaseTaskResultModel:
         """Ensure a task exists in the appropriate container."""
