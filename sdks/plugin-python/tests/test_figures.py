@@ -6,15 +6,8 @@ from typing import Any
 
 import pytest
 
-from qdash.plugin_sdk import (
-    FIGURE_ROLE_META_KEY,
-    PNG_SIGNATURE,
-    FigureArtifact,
-    PostProcessResult,
-    figure_role_suffix,
-    normalize_figure_role,
-    set_figure_role,
-)
+from qdash.plugin_sdk import PNG_SIGNATURE, FigureArtifact, PostProcessResult, set_figure_role
+from qdash.plugin_sdk.figures import FIGURE_ROLE_META_KEY, figure_role_suffix, normalize_figure_role
 
 PNG = PNG_SIGNATURE + b"payload"
 

@@ -25,6 +25,23 @@ if TYPE_CHECKING:
     from pydantic import GetJsonSchemaHandler
     from pydantic_core import CoreSchema
 
+__all__ = [
+    "FREQUENCY_UNITS",
+    "MAX_UNIT_LABEL_LENGTH",
+    "TIME_UNITS",
+    "Unit",
+    "UnitFamily",
+    "UnitLabel",
+    "convert_unit",
+    "is_frequency_unit",
+    "is_time_unit",
+    "normalize_unit_label",
+    "parse_unit",
+    "require_finite_number",
+    "scaled_unit",
+    "unit_family",
+]
+
 UnitFamily = Literal["frequency", "time"]
 
 

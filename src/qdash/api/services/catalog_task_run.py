@@ -19,7 +19,8 @@ from qdash.common.config.plugins import (
     get_default_backend,
     is_task_available,
 )
-from qdash.plugin_sdk import DEFAULT_READOUT_DURATION, compatible_value_type
+from qdash.plugin_sdk.calibration import DEFAULT_READOUT_DURATION
+from qdash.plugin_sdk.parameters import compatible_value_type
 
 if TYPE_CHECKING:
     from qdash.api.schemas.flow import ExecuteFlowResponse

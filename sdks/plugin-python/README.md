@@ -20,6 +20,21 @@ Import everything from `qdash.plugin_sdk`. Do not import `qdash.common`, `qdash.
 `qdash.workflow`, or other server modules. NumPy is optional and imported only when
 `RunParameterModel.get_value()` expands `np.linspace`, `np.logspace`, or `np.arange` sweeps.
 
+## Minimal contract
+
+A working plugin needs only a few names; everything else in `qdash.plugin_sdk` is optional.
+
+| Contract | You must provide | Optional |
+| --- | --- | --- |
+| Registration | A `PluginSpec` with `id`, `name`, `version`, a literal `sdk_api_version`, and one `BackendSpec` or `TaskSpec` | `HookSpec`, `KnowledgeSpec`, and the experimental `BeforeHookSpec`, `ExporterSpec`, `ApiRouteSpec`, `AgentToolSpec`, `SchedulerSpec` |
+| Backend (`BaseBackend`) | `name`, `connect()`, `get_instance()` | `disconnect()`, `is_connected`, a `BackendManifest`, `capabilities`, `load_wiring_ir()`, and the scheduler and run hooks |
+| Task (`BaseTask`) | `name`, `backend`, `task_type`, `preprocess()`, `run()`, `postprocess()` | `input_spec`, `run_spec`, `output_spec`, `documentation`, and `batch_run()`, which by default raises `NotImplementedError` |
+
+Declare parameters with `ParameterDef`, `inputs(...)`, and `outputs(...)`, resolve stored inputs
+in `preprocess()` with `resolve_database_inputs(...)`, and return `PreProcessResult`,
+`RunResult`, and `PostProcessResult`. A function task built with `calibration_task` needs only
+the function that returns its `PostProcessResult`.
+
 ## Minimal plugin
 
 Subclass `BaseBackend`, declare a `PluginSpec` in a lightweight module that imports only
@@ -93,7 +108,9 @@ plugins you trust.
 
 `PLUGIN_SDK_API_VERSION` follows Semantic Versioning over `qdash.plugin_sdk.__all__`. Releases in
 `1.x` are additive; removals happen only in `2.0.0` after at least one minor release of
-`DeprecationWarning`. Pin `sdk_api_version` as a literal on `PluginSpec`.
+`DeprecationWarning`. Pin `sdk_api_version` as a literal on `PluginSpec`. Names you can import
+only from a submodule, such as `qdash.plugin_sdk.runtime.install_services`, are internal helpers
+for QDash and its bundled backends and carry no compatibility promise.
 
 ## Documentation
 

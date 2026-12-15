@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from qdash.plugin_sdk import CONTAINER_CONFIG_DIR, resolve_runtime_base_path
+from qdash.plugin_sdk.runtime import CONTAINER_CONFIG_DIR, resolve_runtime_base_path
 
 QUBEX_CONFIG_BASE: Path = CONTAINER_CONFIG_DIR / "qubex-config"
 """Container directory of the Qubex configuration tree."""

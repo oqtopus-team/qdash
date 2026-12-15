@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
-from qdash.plugin_sdk import clear_services, get_services, install_services
+from qdash.plugin_sdk import get_services
+from qdash.plugin_sdk.runtime import clear_services, install_services
 from qdash.repository import plugin_services
 from qdash.repository.plugin_services import ServerServices, ensure_server_services
 

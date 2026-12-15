@@ -15,7 +15,7 @@ from qdash.api.services.calibration_pipeline_preflight import (
     run_parameter_problems,
 )
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
-from qdash.plugin_sdk import DEFAULT_READOUT_DURATION
+from qdash.plugin_sdk.calibration import DEFAULT_READOUT_DURATION
 
 RABI_INPUTS = {
     name: {"resolution": "database_required", "parameter_name": name, "qid_role": "self"}

@@ -16,9 +16,8 @@ from qdash.plugin_sdk import (
     MuxMappingProtocol,
     TaskTypes,
     get_services,
-    wiring_rows,
-    wiring_rows_to_ir,
 )
+from qdash.plugin_sdk.wiring import wiring_rows, wiring_rows_to_ir
 from qdash_qubex.backend.configuration_mode import (
     TASK_CONFIGURATION_MODES,
     env_configuration_mode,

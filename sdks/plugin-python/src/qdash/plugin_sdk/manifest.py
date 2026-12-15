@@ -24,6 +24,22 @@ if TYPE_CHECKING:
 
     from qdash.plugin_sdk.protocols import MuxMappingProtocol
 
+__all__ = [
+    "BackendCapability",
+    "BackendManifest",
+    "ChipSetupError",
+    "ChipSetupRequest",
+    "ChipSetupSource",
+    "ChipSetupSpec",
+    "ConfigPreset",
+    "ConfigTreeSpec",
+    "MuxLayoutSpec",
+    "ParameterYamlSyncSpec",
+    "SeedImportSpec",
+    "SeedParameterFile",
+    "SessionReadoutSpec",
+]
+
 
 @dataclass(frozen=True)
 class ConfigPreset:

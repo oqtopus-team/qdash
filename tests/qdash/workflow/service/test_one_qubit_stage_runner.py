@@ -21,13 +21,13 @@ def _plan(*calls: TaskCall) -> StepCalls:
     return StepCalls(step_id="spectroscopy", calls=normalize_calls(calls))
 
 
-def _session() -> ExecutionRuntime:
+def _session(backend_name: str = "qubex") -> ExecutionRuntime:
     return cast(
         "ExecutionRuntime",
         SimpleNamespace(
             username="alice",
             chip_id="144Q-test",
-            backend_name="qubex",
+            backend_name=backend_name,
             project_id="project-1",
             default_run_parameters={"interval": {"value": 1024}},
             task_parameters={"CreateHPIPulse": {"run": {"hpi_duration": {"value": 52}}}},
@@ -251,9 +251,7 @@ def test_fake_batch_preflight_rejects_inherited_stub() -> None:
         is QubexEmulatorTask.batch_run
     )
     assert batch_capable_tasks("qubex_emulator")["QubexEmulatorBringUp"] is False
-    session = _session()
-    session.backend_name = "qubex_emulator"
-    runner = OneQubitStageRunner(session)
+    runner = OneQubitStageRunner(_session("qubex_emulator"))
     with pytest.raises(ValueError, match=r"QubexEmulatorBringUp.*does not support batch execution"):
         runner.preflight_batch(_plan(TaskCall(name="QubexEmulatorBringUp")))
 

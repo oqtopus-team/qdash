@@ -15,7 +15,7 @@ from qdash.common.config.paths import (
     env_dir,
     resolve_calib_data_base,
 )
-from qdash.plugin_sdk import resolve_runtime_base_path
+from qdash.plugin_sdk.runtime import resolve_runtime_base_path
 
 REPO_WORKFLOW_DIR = Path("src/qdash/workflow")
 

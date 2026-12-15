@@ -9,7 +9,7 @@
         "raw"
       ],
       "stability": "stable",
-      "type": "set"
+      "type": "frozenset"
     },
     "BackendCapability": {
       "abstract_methods": [],
@@ -718,7 +718,6 @@
     },
     "BaseTask": {
       "abstract_methods": [
-        "batch_run",
         "postprocess",
         "preprocess",
         "run"
@@ -802,7 +801,7 @@
           ]
         },
         "batch_run": {
-          "abstract": true,
+          "abstract": false,
           "kind": "method",
           "parameters": [
             {
@@ -1458,18 +1457,6 @@
       "properties": {},
       "stability": "stable"
     },
-    "DEFAULT_NUM_QUBITS": {
-      "kind": "constant",
-      "stability": "stable",
-      "type": "int",
-      "value": 64
-    },
-    "DEFAULT_READOUT_DURATION": {
-      "kind": "constant",
-      "stability": "stable",
-      "type": "int",
-      "value": 1024
-    },
     "DatabaseResolution": {
       "alias_of": "literal",
       "kind": "type_alias",
@@ -1648,23 +1635,6 @@
       "methods": {},
       "properties": {},
       "stability": "stable"
-    },
-    "FIGURE_ROLE_META_KEY": {
-      "kind": "constant",
-      "stability": "stable",
-      "type": "str",
-      "value": "qdash_figure_role"
-    },
-    "FREQUENCY_UNITS": {
-      "kind": "constant",
-      "members": [
-        "GHz",
-        "Hz",
-        "MHz",
-        "kHz"
-      ],
-      "stability": "stable",
-      "type": "frozenset"
     },
     "FigureArtifact": {
       "abstract_methods": [],
@@ -2046,11 +2016,47 @@
       "properties": {},
       "stability": "stable"
     },
-    "MAX_UNIT_LABEL_LENGTH": {
-      "kind": "constant",
-      "stability": "stable",
-      "type": "int",
-      "value": 32
+    "KnowledgeSpec": {
+      "abstract_methods": [],
+      "bases": [],
+      "class_attributes": {},
+      "fields": {
+        "backend": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 2,
+          "required": false
+        },
+        "name": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 0,
+          "required": true
+        },
+        "priority": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 3,
+          "required": false
+        },
+        "root": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 1,
+          "required": true
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": false,
+      "methods": {},
+      "properties": {},
+      "stability": "stable"
     },
     "MuxLayoutSpec": {
       "abstract_methods": [],
@@ -2320,11 +2326,6 @@
       "stability": "stable",
       "type": "bytes",
       "value": "89504e470d0a1a0a"
-    },
-    "PUBLIC_API_STABILITY": {
-      "kind": "constant",
-      "stability": "stable",
-      "type": "mappingproxy"
     },
     "ParameterDef": {
       "abstract_methods": [],
@@ -3299,6 +3300,39 @@
       "properties": {},
       "stability": "stable"
     },
+    "ProgressPlan": {
+      "abstract_methods": [],
+      "bases": [],
+      "class_attributes": {},
+      "fields": {
+        "maximum_phases": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 1,
+          "required": true
+        },
+        "minimum_phases": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 0,
+          "required": true
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": false,
+      "methods": {},
+      "properties": {},
+      "stability": "stable"
+    },
+    "ProgressReporter": {
+      "alias_of": "generic",
+      "kind": "type_alias",
+      "stability": "stable"
+    },
     "RunParameterModel": {
       "abstract_methods": [],
       "bases": [],
@@ -3409,29 +3443,6 @@
       "properties": {},
       "stability": "stable"
     },
-    "SWEEP_OVERRIDE_VALUE_TYPES": {
-      "kind": "constant",
-      "members": [
-        "list",
-        "np.arange",
-        "np.linspace",
-        "np.logspace",
-        "range"
-      ],
-      "stability": "stable",
-      "type": "frozenset"
-    },
-    "SWEEP_VALUE_TYPES": {
-      "kind": "constant",
-      "members": [
-        "np.arange",
-        "np.linspace",
-        "np.logspace",
-        "range"
-      ],
-      "stability": "stable",
-      "type": "frozenset"
-    },
     "SeedImportSpec": {
       "abstract_methods": [],
       "bases": [
@@ -3526,28 +3537,6 @@
       "methods": {},
       "properties": {},
       "stability": "stable"
-    },
-    "StabilityLevel": {
-      "alias_of": "literal",
-      "kind": "type_alias",
-      "stability": "stable",
-      "values": [
-        "deprecated",
-        "experimental",
-        "internal",
-        "stable"
-      ]
-    },
-    "TIME_UNITS": {
-      "kind": "constant",
-      "members": [
-        "ms",
-        "ns",
-        "s",
-        "μs"
-      ],
-      "stability": "stable",
-      "type": "frozenset"
     },
     "TaskCompletedEvent": {
       "abstract_methods": [],
@@ -3718,6 +3707,103 @@
       "kind": "dataclass",
       "kw_only": true,
       "methods": {},
+      "properties": {},
+      "stability": "stable"
+    },
+    "TaskProgress": {
+      "abstract_methods": [],
+      "bases": [],
+      "class_attributes": {},
+      "fields": {
+        "current": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 0,
+          "required": true
+        },
+        "description": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 2,
+          "required": true
+        },
+        "elapsed_seconds": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 3,
+          "required": true
+        },
+        "eta_seconds": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 4,
+          "required": true
+        },
+        "has_multiple_phases": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 7,
+          "required": false
+        },
+        "overall_eta_seconds": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 10,
+          "required": false
+        },
+        "phase": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 6,
+          "required": false
+        },
+        "phase_total_max": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 9,
+          "required": false
+        },
+        "phase_total_min": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 8,
+          "required": false
+        },
+        "total": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 1,
+          "required": true
+        },
+        "updated_at": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 5,
+          "required": true
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": false,
+      "methods": {
+        "to_dict": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": []
+        }
+      },
       "properties": {},
       "stability": "stable"
     },
@@ -3910,6 +3996,114 @@
       "kind": "type_alias",
       "stability": "stable"
     },
+    "WiringIR": {
+      "abstract_methods": [],
+      "bases": [],
+      "class_attributes": {},
+      "fields": {
+        "metadata": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 4,
+          "required": true
+        },
+        "mux_resources": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 1,
+          "required": true
+        },
+        "mux_tags": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 2,
+          "required": true
+        },
+        "qubit_resources": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 0,
+          "required": true
+        },
+        "qubit_tags": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 3,
+          "required": true
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": false,
+      "methods": {
+        "mux_conflict_map": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": []
+        },
+        "qubit_conflict_map": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "qids",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid_to_mux",
+              "required": false
+            }
+          ]
+        },
+        "qubits_conflict": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid_a",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid_b",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid_to_mux",
+              "required": false
+            }
+          ]
+        },
+        "resources_for_qubit": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "mux_id",
+              "required": false
+            }
+          ]
+        }
+      },
+      "properties": {},
+      "stability": "stable"
+    },
     "batch_run_stub": {
       "kind": "function",
       "parameters": [
@@ -3921,50 +4115,78 @@
       ],
       "stability": "stable"
     },
-    "canonical_qid": {
+    "calibration_task": {
       "kind": "function",
       "parameters": [
         {
-          "kind": "positional_or_keyword",
-          "name": "qid",
-          "required": true
-        }
-      ],
-      "stability": "stable"
-    },
-    "check_sdk_api_compatibility": {
-      "kind": "function",
-      "parameters": [
-        {
-          "kind": "positional_or_keyword",
-          "name": "required",
+          "kind": "keyword_only",
+          "name": "name",
           "required": true
         },
         {
           "kind": "keyword_only",
-          "name": "plugin_name",
+          "name": "backend",
           "required": true
         },
         {
           "kind": "keyword_only",
-          "name": "current",
+          "name": "task_type",
           "required": false
-        }
-      ],
-      "stability": "stable"
-    },
-    "compatible_value_type": {
-      "kind": "function",
-      "parameters": [
-        {
-          "kind": "positional_or_keyword",
-          "name": "declared",
-          "required": true
         },
         {
-          "kind": "positional_or_keyword",
-          "name": "requested",
-          "required": true
+          "kind": "keyword_only",
+          "name": "input_spec",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "run_spec",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "output_spec",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "documentation",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "timeout",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "r2_threshold",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "persist_calibration_note",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "preprocess",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "postprocess",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "base",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "class_name",
+          "required": false
         }
       ],
       "stability": "stable"
@@ -3985,28 +4207,6 @@
         {
           "kind": "positional_or_keyword",
           "name": "to_unit",
-          "required": true
-        }
-      ],
-      "stability": "stable"
-    },
-    "figure_role_suffix": {
-      "kind": "function",
-      "parameters": [
-        {
-          "kind": "positional_or_keyword",
-          "name": "fig",
-          "required": true
-        }
-      ],
-      "stability": "stable"
-    },
-    "get_api_stability": {
-      "kind": "function",
-      "parameters": [
-        {
-          "kind": "positional_or_keyword",
-          "name": "symbol_name",
           "required": true
         }
       ],
@@ -4039,33 +4239,6 @@
       ],
       "stability": "stable"
     },
-    "is_sdk_api_compatible": {
-      "kind": "function",
-      "parameters": [
-        {
-          "kind": "positional_or_keyword",
-          "name": "required",
-          "required": true
-        },
-        {
-          "kind": "keyword_only",
-          "name": "current",
-          "required": false
-        }
-      ],
-      "stability": "stable"
-    },
-    "is_sweep_value_type": {
-      "kind": "function",
-      "parameters": [
-        {
-          "kind": "positional_or_keyword",
-          "name": "value_type",
-          "required": true
-        }
-      ],
-      "stability": "stable"
-    },
     "is_time_unit": {
       "kind": "function",
       "parameters": [
@@ -4077,24 +4250,88 @@
       ],
       "stability": "stable"
     },
-    "normalize_figure_role": {
+    "make_task": {
       "kind": "function",
       "parameters": [
         {
           "kind": "positional_or_keyword",
-          "name": "role",
+          "name": "run",
           "required": true
-        }
-      ],
-      "stability": "stable"
-    },
-    "normalize_qid": {
-      "kind": "function",
-      "parameters": [
+        },
         {
-          "kind": "positional_or_keyword",
-          "name": "qid",
+          "kind": "keyword_only",
+          "name": "name",
           "required": true
+        },
+        {
+          "kind": "keyword_only",
+          "name": "backend",
+          "required": true
+        },
+        {
+          "kind": "keyword_only",
+          "name": "task_type",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "input_spec",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "run_spec",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "output_spec",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "documentation",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "timeout",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "r2_threshold",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "persist_calibration_note",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "preprocess",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "postprocess",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "base",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "class_name",
+          "required": false
+        },
+        {
+          "kind": "keyword_only",
+          "name": "module",
+          "required": false
         }
       ],
       "stability": "stable"
@@ -4126,61 +4363,12 @@
       ],
       "stability": "stable"
     },
-    "parse_semver": {
-      "kind": "function",
-      "parameters": [
-        {
-          "kind": "positional_or_keyword",
-          "name": "version",
-          "required": true
-        }
-      ],
-      "stability": "stable"
-    },
     "parse_unit": {
       "kind": "function",
       "parameters": [
         {
           "kind": "positional_or_keyword",
           "name": "raw",
-          "required": true
-        }
-      ],
-      "stability": "stable"
-    },
-    "qid_number": {
-      "kind": "function",
-      "parameters": [
-        {
-          "kind": "positional_or_keyword",
-          "name": "qid",
-          "required": true
-        }
-      ],
-      "stability": "stable"
-    },
-    "qid_to_label": {
-      "kind": "function",
-      "parameters": [
-        {
-          "kind": "positional_or_keyword",
-          "name": "qid",
-          "required": true
-        },
-        {
-          "kind": "positional_or_keyword",
-          "name": "num_qubits",
-          "required": true
-        }
-      ],
-      "stability": "stable"
-    },
-    "require_finite_number": {
-      "kind": "function",
-      "parameters": [
-        {
-          "kind": "positional_or_keyword",
-          "name": "value",
           "required": true
         }
       ],
@@ -4213,17 +4401,6 @@
       ],
       "stability": "stable"
     },
-    "scaled_unit": {
-      "kind": "function",
-      "parameters": [
-        {
-          "kind": "positional_or_keyword",
-          "name": "unit",
-          "required": true
-        }
-      ],
-      "stability": "stable"
-    },
     "set_figure_role": {
       "kind": "function",
       "parameters": [
@@ -4235,17 +4412,6 @@
         {
           "kind": "positional_or_keyword",
           "name": "role",
-          "required": true
-        }
-      ],
-      "stability": "stable"
-    },
-    "symbols_by_stability": {
-      "kind": "function",
-      "parameters": [
-        {
-          "kind": "positional_or_keyword",
-          "name": "level",
           "required": true
         }
       ],

@@ -36,6 +36,15 @@ if TYPE_CHECKING:
     from qdash.plugin_sdk.scheduler import OneQubitSchedulerPlugin, TwoQubitSchedulerPlugin
     from qdash.plugin_sdk.wiring import WiringIR
 
+__all__ = [
+    "BackendSessionConfig",
+    "BaseBackend",
+    "CalibrationDataProvider",
+    "ConfigRepositoryLayout",
+    "TaskResultParameters",
+    "TaskResultProvider",
+]
+
 _CapabilityT = TypeVar("_CapabilityT", bound=BackendCapability)
 
 

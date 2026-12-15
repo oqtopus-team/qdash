@@ -23,8 +23,8 @@ from qdash.plugin_sdk import (
     PluginCompatibilityError,
     PluginSpec,
     SessionReadoutSpec,
-    parse_semver,
 )
+from qdash.plugin_sdk.compatibility import parse_semver
 from qdash_qubex import plugin as qubex_plugin
 from qdash_qubex.manifest import MANIFEST as QUBEX
 from qdash_qubex_emulator import plugin as emulator_plugin

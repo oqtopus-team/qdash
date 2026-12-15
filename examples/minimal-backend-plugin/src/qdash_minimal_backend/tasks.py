@@ -29,7 +29,6 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
-    batch_run_stub,
     calibration_task,
 )
 from qdash_minimal_backend.backend import MinimalLabBackend, MockController
@@ -163,11 +162,6 @@ class CheckRabi(BaseTask):
         return PostProcessResult(
             output_parameters=self.output_parameters, figures=[figure], validation_error=error
         )
-
-    @override
-    @batch_run_stub
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-        raise NotImplementedError(f"{self.name} runs one qubit at a time")
 
     def run_value(self, key: str) -> Any:
         return self.run_parameters[key].get_value()

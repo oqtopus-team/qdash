@@ -4,6 +4,12 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import Any
 
+__all__ = [
+    "ProgressPlan",
+    "ProgressReporter",
+    "TaskProgress",
+]
+
 
 @dataclass(frozen=True)
 class ProgressPlan:

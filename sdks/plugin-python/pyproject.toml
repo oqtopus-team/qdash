@@ -15,6 +15,12 @@ dependencies = [
     "typing-extensions>=4.6.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/oqtopus-team/qdash"
+Documentation = "https://oqtopus-team.github.io/qdash/"
+Repository = "https://github.com/oqtopus-team/qdash"
+Issues = "https://github.com/oqtopus-team/qdash/issues"
+
 [dependency-groups]
 # Tests and the API check run with only the runtime dependencies above, so they prove the
 # SDK works without the server's libraries.

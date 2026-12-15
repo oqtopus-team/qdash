@@ -15,7 +15,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from qdash.plugin_sdk import canonical_qid, inputs, run_logger
+from qdash.plugin_sdk import inputs, run_logger
+from qdash.plugin_sdk.qubit import canonical_qid
 from qdash_qubex.analysis.spectroscopy import ResonatorCandidate
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.sweep import (

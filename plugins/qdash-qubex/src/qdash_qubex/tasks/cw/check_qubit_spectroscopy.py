@@ -16,12 +16,12 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     TaskWarning,
     Unit,
-    frequency_edge_warning,
     inputs,
     outputs,
     run_logger,
     set_figure_role,
 )
+from qdash.plugin_sdk.quality_warnings import frequency_edge_warning
 from qdash_qubex.analysis.spectroscopy import (
     EstimateQubitFrequencyConfig,
     compute_coarse_control_amplitude,

@@ -74,6 +74,8 @@ sys.meta_path.insert(0, Blocker())
 
 import qdash
 import qdash.plugin_sdk as sdk
+from qdash.plugin_sdk.figures import figure_role_suffix
+from qdash.plugin_sdk.quality_warnings import frequency_edge_warning
 
 params = sdk.ParameterDef(name="t1", unit=sdk.Unit.us, description="T1 time")
 
@@ -144,13 +146,13 @@ print(json.dumps({
     "catalog": [entry["name"] for entry in catalog["backends"]["isolated"]],
     "converted": sdk.convert_unit(25.5, "us", "ns"),
     "figures": len(result.figures),
-    "figure_role": sdk.figure_role_suffix(artifact),
+    "figure_role": figure_role_suffix(artifact),
     "linspace": linspace,
     "raw_data": raw_data,
     "qid": sdk.resolve_qid("3-4", "target"),
     "run_logger": sdk.run_logger(fallback) is fallback,
     "manifest": sdk.BackendManifest(name="isolated").wiring_path("chip") is None,
-    "edge_warning": sdk.frequency_edge_warning(7.0, 7.0, 7.5, range_name="window").code,
+    "edge_warning": frequency_edge_warning(7.0, 7.0, 7.5, range_name="window").code,
     "plugin": sdk.PluginSpec(
         id="isolated",
         name="Isolated",

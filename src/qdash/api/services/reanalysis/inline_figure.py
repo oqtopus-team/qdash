@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from fastapi import HTTPException
 
-from qdash.plugin_sdk import FIGURE_ROLE_META_KEY
+from qdash.plugin_sdk.figures import FIGURE_ROLE_META_KEY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

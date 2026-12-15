@@ -9,7 +9,6 @@ import pytest
 from pydantic import ValidationError
 
 from qdash.plugin_sdk import (
-    MAX_UNIT_LABEL_LENGTH,
     BaseTask,
     InputParameterSpec,
     OutputParameterSpec,
@@ -25,9 +24,9 @@ from qdash.plugin_sdk import (
     is_time_unit,
     normalize_unit_label,
     outputs,
-    scaled_unit,
     unit_family,
 )
+from qdash.plugin_sdk.units import MAX_UNIT_LABEL_LENGTH, scaled_unit
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

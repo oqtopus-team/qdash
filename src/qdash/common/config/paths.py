@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from qdash.plugin_sdk import CONTAINER_CONFIG_DIR
+from qdash.plugin_sdk.runtime import CONTAINER_CONFIG_DIR
 
 CONFIG_DIR: Path = CONTAINER_CONFIG_DIR
 """Base directory for configuration files grouped under app/, domain/, and agent/."""

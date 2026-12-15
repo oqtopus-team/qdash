@@ -32,6 +32,16 @@ if TYPE_CHECKING:
 
     from qdash.plugin_sdk.units import Unit
 
+__all__ = [
+    "DatabaseResolution",
+    "InputOverrides",
+    "ParameterDef",
+    "ParameterEntry",
+    "ParameterRef",
+    "inputs",
+    "outputs",
+]
+
 _Spec = TypeVar("_Spec", InputParameterSpec, OutputParameterSpec)
 
 DatabaseResolution = Literal["database_required", "database_optional", "database_or_default"]

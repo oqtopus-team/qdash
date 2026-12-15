@@ -21,11 +21,11 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     TaskWarning,
     Unit,
-    canonical_qid,
     inputs,
     outputs,
     run_logger,
 )
+from qdash.plugin_sdk.qubit import canonical_qid
 from qdash_qubex.analysis.spectroscopy import (
     DEFAULT_MIN_WINDOW_GHZ,
     DEFAULT_READOUT_POWER_RETRY_STEP_DB,

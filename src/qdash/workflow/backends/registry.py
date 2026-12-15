@@ -41,7 +41,8 @@ from qdash.common.config.plugins import get_default_backend, load_plugins_config
 from qdash.common.plugins import is_valid_backend_name, iter_backend_specs, plugin_origin
 from qdash.common.plugins.backend_names import invalid_backend_name_message
 from qdash.common.plugins.targets import load_plugin_config
-from qdash.plugin_sdk import BaseBackend, PluginCompatibilityError, check_sdk_api_compatibility
+from qdash.plugin_sdk import BaseBackend, PluginCompatibilityError
+from qdash.plugin_sdk.compatibility import check_sdk_api_compatibility
 from qdash.repository.plugin_services import ensure_server_services
 
 if TYPE_CHECKING:
