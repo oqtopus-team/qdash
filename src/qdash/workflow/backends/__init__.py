@@ -11,17 +11,21 @@ BaseBackend (``qdash.plugin_sdk``)
     All backends must implement connect() and get_instance(). Optional hooks
     with defaults:
     - disconnect() / is_connected / version(): Connection lifecycle and version
-    - validate_mux_mapping() / requires_mux_mapping: Reject a MUX layout
-      the backend cannot drive before anything is reserved
-    - default_wiring_config_path(): The chip's wiring.yaml for the schedulers
-    - resource_wiring_path(): The chip's wiring.yaml for execution locks
-    - config_repository_layout() / supports_config_sync() / synced_config_layout():
-      Files synced with the GitHub config repo, and whether sync runs
-    - default_configuration_mode() / task_configuration_mode(): Control layouts
+    - load_wiring_ir() and the default scheduler plugins: Hardware-neutral scheduling
     - prepare_for_execution(): Prepare state before the execution connects
     - accepts_task(): Decide whether to persist a task's outputs
-    - create_params_updater(): Return the writer for backend params files
-    - save_note() / update_note(): Save or update the calibration note
+    - get_capabilities(): Opt-in behavior, looked up by type with
+      ``adapters.resolve_backend_capability`` (instance) or
+      ``adapters.resolve_backend_class_capability`` (class)
+
+Opt-in capabilities (``qdash.plugin_sdk.capabilities``)
+    - WiringCapability: MUX layout checks and the chip's wiring.yaml for the
+      schedulers and execution locks
+    - ConfigSyncCapability: Files synced with the GitHub config repo, whether sync
+      runs, and the writer for backend params files
+    - SessionModeCapability: Control layouts
+    - TaskRunHookCapability: A check just before each task measures
+    - CalibrationNoteCapability: Save or update the calibration note
 
 QubexBackend (``qdash_qubex.backend``)
     Real hardware backend using the qubex library, shipped by the default workspace
@@ -69,13 +73,9 @@ Backend Interface
             # Return experiment session
             return self._session
 
-        def save_note(...) -> None:
-            # Save calibration note
-            pass
-
-        def update_note(...) -> None:
-            # Update calibration note
-            pass
+        def get_capabilities(self) -> tuple[BackendCapability, ...]:
+            # Opt-in behavior that needs the instance, such as calibration notes
+            return (*self.capabilities, MyCalibrationNotes(self))
 
 Usage Example
 -------------

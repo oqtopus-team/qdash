@@ -14,7 +14,9 @@ from qdash.common.execution_resources import (
     resolve_execution_resource_scope,
 )
 from qdash.common.mux_mapping import MuxMappingError
+from qdash.plugin_sdk import WiringCapability
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
+from qdash.workflow.backends.adapters import resolve_backend_class_capability
 from qdash.workflow.backends.registry import resource_wiring_path
 
 if TYPE_CHECKING:
@@ -66,18 +68,19 @@ class RuntimeTopology:
     def backend_mux_mapping(self, backend: type[BaseBackend]) -> MuxMapping | None:
         """The mapping an execution on ``backend`` schedules with.
 
-        A backend that ``requires_mux_mapping`` gets :attr:`mux_mapping` checked
-        by its ``validate_mux_mapping``; any other backend gets
-        :meth:`usable_mux_mapping`.
+        A backend whose ``WiringCapability`` ``requires_mux_mapping`` gets
+        :attr:`mux_mapping` checked by its ``validate_mux_mapping``; any other
+        backend gets :meth:`usable_mux_mapping`.
 
         Raises:
             MuxMappingError: If ``backend`` requires a mapping and it cannot be
                 resolved, or the backend cannot drive it.
         """
-        if not backend.requires_mux_mapping:
+        wiring = resolve_backend_class_capability(backend, WiringCapability)
+        if wiring is None or not wiring.requires_mux_mapping:
             return self.usable_mux_mapping()
         mapping = self.mux_mapping
-        backend.validate_mux_mapping(mapping)
+        wiring.validate_mux_mapping(mapping)
         return mapping
 
     def usable_mux_mapping(self) -> MuxMapping | None:

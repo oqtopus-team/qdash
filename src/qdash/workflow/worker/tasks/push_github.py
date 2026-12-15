@@ -23,9 +23,10 @@ if TYPE_CHECKING:
 
 def _default_local_repo_path() -> Path | None:
     """The default backend's configuration repository checkout, or ``None`` if it syncs none."""
+    from qdash.workflow.backends.adapters import backend_synced_config_layout
     from qdash.workflow.backends.registry import backend_class
 
-    layout = backend_class().synced_config_layout()
+    layout = backend_synced_config_layout(backend_class())
     return layout.config_base if layout is not None else None
 
 

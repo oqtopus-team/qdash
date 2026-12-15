@@ -24,9 +24,12 @@ def _context(
     push_config: GitHubPushConfig | None = None,
     execution_id: str | None = None,
 ) -> PublicationContext:
+    backend = MagicMock()
+    # The mock serves as each of its own capabilities, so tests patch its params updater.
+    backend.get_capability.side_effect = lambda _capability_type: backend
     return PublicationContext(
         record=record,
-        backend=MagicMock(),
+        backend=backend,
         chip_id="chip_1",
         project_id="test_project",
         execution_id=execution_id,

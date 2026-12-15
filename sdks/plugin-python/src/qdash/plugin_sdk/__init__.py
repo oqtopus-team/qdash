@@ -19,6 +19,13 @@ from qdash.plugin_sdk.backend import (
     TaskResultParameters,
     TaskResultProvider,
 )
+from qdash.plugin_sdk.capabilities import (
+    CalibrationNoteCapability,
+    ConfigSyncCapability,
+    SessionModeCapability,
+    TaskRunHookCapability,
+    WiringCapability,
+)
 from qdash.plugin_sdk.catalog import (
     TASK_CATALOG_VERSION,
     TaskCatalogEntry,
@@ -204,6 +211,7 @@ __all__ = [
     "BeforeHookSpec",
     "BeforeTaskEvent",
     "CalibrationDataProvider",
+    "CalibrationNoteCapability",
     "CalibrationNoteStore",
     "ChipSetupError",
     "ChipSetupRequest",
@@ -212,6 +220,7 @@ __all__ = [
     "ClosableHook",
     "ConfigPreset",
     "ConfigRepositoryLayout",
+    "ConfigSyncCapability",
     "ConfigTreeSpec",
     "DatabaseResolution",
     "EventHookHandler",
@@ -280,6 +289,7 @@ __all__ = [
     "SeedImportSpec",
     "SeedParameterFile",
     "ServicesUnavailableError",
+    "SessionModeCapability",
     "SessionReadoutSpec",
     "TaskCatalogEntry",
     "TaskCompletedEvent",
@@ -290,6 +300,7 @@ __all__ = [
     "TaskReanalyzer",
     "TaskResultParameters",
     "TaskResultProvider",
+    "TaskRunHookCapability",
     "TaskSpec",
     "TaskType",
     "TaskTypes",
@@ -299,6 +310,7 @@ __all__ = [
     "Unit",
     "UnitFamily",
     "UnitLabel",
+    "WiringCapability",
     "WiringIR",
     "batch_run_stub",
     "build_plugin_task_catalog",

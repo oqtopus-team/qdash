@@ -190,10 +190,10 @@ BREAKING: list[tuple[str, Mutation, str, str]] = [
     ),
     (
         "added required method parameter",
-        lambda s: _params(s, "BaseBackend", "before_task_run").append(
+        lambda s: _params(s, "BaseBackend", "prepare_for_execution").append(
             {"name": "attempt", "kind": "positional_or_keyword", "required": True}
         ),
-        "BaseBackend.before_task_run",
+        "BaseBackend.prepare_for_execution",
         "added-required-parameter",
     ),
     (

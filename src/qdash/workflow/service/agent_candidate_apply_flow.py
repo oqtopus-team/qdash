@@ -31,6 +31,7 @@ from qdash.repository.agent_candidate_apply import (
 )
 from qdash.repository.initialize import initialize_repository
 from qdash.workflow.backends import create_backend
+from qdash.workflow.backends.adapters import backend_params_updater
 from qdash.workflow.service._internal.runtime import read_flow_run_id_from_context
 
 if TYPE_CHECKING:
@@ -267,7 +268,7 @@ def _create_params_updater(
             "classifier_dir": ".",
         },
     )
-    updater = backend.create_params_updater(commit.chip_id)
+    updater = backend_params_updater(backend, commit.chip_id)
     if updater is None:
         raise RuntimeError(f"Backend '{backend_name}' has no parameter updater")
     return updater

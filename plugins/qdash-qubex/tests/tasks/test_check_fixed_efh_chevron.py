@@ -249,6 +249,8 @@ def test_accepted_results_support_optional_calibration_writeback(
     writeback: bool,
 ) -> None:
     backend = MagicMock()
+    # The mock serves as each of its own capabilities, so it records notes and params writes.
+    backend.get_capability.side_effect = lambda _capability_type: backend
     backend.name = "qubex"
     backend.get_instance.return_value = experiment
     task.input_parameters["control_frequency"].value = 5.034015383307447

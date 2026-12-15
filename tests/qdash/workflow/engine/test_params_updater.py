@@ -10,6 +10,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 
 from qdash.repository.plugin_services import ensure_server_services
+from qdash.workflow.backends.adapters import backend_params_updater
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
 from qdash_qubex.config.params_updater import (
     _load_extra_file_map,
@@ -464,7 +465,7 @@ data:
             }
         )
 
-        updater = backend.create_params_updater(chip_id="144Qv1")
+        updater = backend_params_updater(backend, "144Qv1")
         assert updater is not None
 
         with patch("qdash_qubex.backend.labels._get_chip_size", return_value=144):

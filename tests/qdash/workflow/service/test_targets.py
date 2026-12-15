@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, ClassVar
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -8,7 +9,7 @@ import yaml
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.plugin_sdk import BaseBackend
+from qdash.plugin_sdk import BackendCapability, BaseBackend, WiringCapability
 from qdash.workflow.service.targets import AllQubitTargets, MuxTargets, QubitTargets
 
 if TYPE_CHECKING:
@@ -76,12 +77,17 @@ def lab_wiring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str | No
     default_path = _wiring(tmp_path / "default.yaml", 0)
     asked: list[str | None] = []
 
+    @dataclass(frozen=True)
+    class FixedWiring(WiringCapability):
+        path: Path
+
+        @override
+        def wiring_config_path(self, chip_id: str) -> Path:
+            return self.path
+
     def wiring_backend(path: Path) -> type[BaseBackend]:
         class Wired(BaseBackend):
-            @override
-            @classmethod
-            def default_wiring_config_path(cls, chip_id: str) -> Path:
-                return path
+            capabilities: ClassVar[tuple[BackendCapability, ...]] = (FixedWiring(path),)
 
         return Wired
 

@@ -14,9 +14,10 @@ from qdash.common.infrastructure.config_github import (
 
 def _default_target_dir() -> Path:
     """The default backend's configuration repository checkout."""
+    from qdash.workflow.backends.adapters import backend_synced_config_layout
     from qdash.workflow.backends.registry import backend_class
 
-    layout = backend_class().synced_config_layout()
+    layout = backend_synced_config_layout(backend_class())
     if layout is None:
         raise RuntimeError("The default backend does not sync configuration with GitHub")
     return layout.config_base

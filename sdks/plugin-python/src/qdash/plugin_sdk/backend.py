@@ -1,10 +1,12 @@
 """The backend contract QDash executes calibration tasks through.
 
 A plugin backend subclasses :class:`BaseBackend` and registers through an ``adapter`` entry
-in QDash's ``config/app/plugins.yaml``. Hooks whose arguments are QDash server objects
-(MUX mappings, execution configs, tasks, parameter file writers) type them with the
-structural protocols of :mod:`qdash.plugin_sdk.protocols` and
-:mod:`qdash.plugin_sdk.params_updater`, so this package imports without the QDash server.
+in QDash's ``config/app/plugins.yaml``. ``BaseBackend`` is the hardware-neutral contract;
+behavior only some backends have, such as calibration notes, parameter files, control
+layouts, or wiring files, is an opt-in capability from :mod:`qdash.plugin_sdk.capabilities`.
+Hooks whose arguments are QDash server objects (execution configs, tasks) type them with
+the structural protocols of :mod:`qdash.plugin_sdk.protocols`, so this package imports
+without the QDash server.
 """
 
 from abc import ABC, abstractmethod
@@ -22,13 +24,8 @@ from typing import (
 )
 
 from qdash.plugin_sdk.manifest import BackendCapability
-from qdash.plugin_sdk.params_updater import ParamsUpdater
 from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter
-from qdash.plugin_sdk.protocols import (
-    ExecutionConfigProtocol,
-    MuxMappingProtocol,
-    TaskDescriptorProtocol,
-)
+from qdash.plugin_sdk.protocols import ExecutionConfigProtocol, TaskDescriptorProtocol
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -147,50 +144,43 @@ class TaskResultProvider(Protocol):
 
 
 class BaseBackend(ABC):
-    """Abstract base class for backend management.
+    """The hardware-neutral contract QDash runs calibration tasks through.
 
     A minimal backend sets ``name`` and implements ``connect()`` and ``get_instance()``;
-    every other method has a default for a backend without notes, parameter files, or a
-    connection to release.
+    every other method has a default for a backend without a connection to release,
+    stored calibration, or custom scheduling.
 
-    The class methods below describe a backend before any instance exists, so
-    the workflow can plan, validate and schedule a run on any backend without
-    naming it. Their defaults suit a backend without MUX constraints, wiring
-    file, configuration repository or control layouts.
+    The class methods below describe a backend before any instance exists, so the
+    workflow can plan and schedule a run on any backend without naming it.
+
+    Behavior only some backends offer is opt-in: list a capability from
+    :mod:`qdash.plugin_sdk.capabilities` in ``capabilities``, or return it from
+    ``get_capabilities`` when it needs the instance. They are
+    :class:`~qdash.plugin_sdk.CalibrationNoteCapability` (calibration notes),
+    :class:`~qdash.plugin_sdk.ConfigSyncCapability` (parameter files and configuration
+    repository sync), :class:`~qdash.plugin_sdk.SessionModeCapability` (control layouts),
+    :class:`~qdash.plugin_sdk.TaskRunHookCapability` (a check before each task measures),
+    and :class:`~qdash.plugin_sdk.WiringCapability` (MUX constraints and wiring files).
+    QDash resolves a capability on the class for class-level lookups, such as wiring paths
+    and configuration sync, so list one in ``capabilities`` when it does not need the
+    instance.
     """
 
     name: str = "base"
     # Task backends whose results this backend persists; empty means only ``name``.
     supported_task_backends: ClassVar[tuple[str, ...]] = ()
-    # Whether an execution needs a resolvable chip topology that passes
-    # ``validate_mux_mapping`` before it reserves hardware. Without it, an
-    # unusable topology only disables MUX-level scheduling.
-    requires_mux_mapping: ClassVar[bool] = False
     # An optional override of the ``qdash-plugin-sdk`` contract version, as a literal such
     # as ``"1.0.0"``, for an adapter registered without a ``PluginSpec``; QDash refuses to
     # load an incompatible one. A backend a ``PluginSpec`` publishes inherits the spec's
     # version and leaves this ``None``. Never assign the imported ``PLUGIN_SDK_API_VERSION``,
     # which follows the installed SDK.
     sdk_api_version: ClassVar[str | None] = None
-    # Optional behavior the backend offers at run time, as ``BackendCapability`` values the
-    # workflow looks up by type. Override ``get_capabilities`` to compute them per instance.
+    # Optional behavior the backend offers, as ``BackendCapability`` values the workflow looks
+    # up by type. Override ``get_capabilities`` to add ones that need the instance.
     capabilities: ClassVar[tuple[BackendCapability, ...]] = ()
     # Bound by QDash before an execution; a class-level default keeps subclasses that do
     # not call ``super().__init__()`` working.
     _calibration_data_provider: CalibrationDataProvider | None = None
-
-    @classmethod
-    def validate_mux_mapping(cls, mapping: MuxMappingProtocol) -> None:
-        """Raise ``MuxMappingError`` if this backend cannot drive ``mapping``.
-
-        ``mapping`` is QDash's ``qdash.common.mux_mapping.MuxMapping``. The default
-        accepts any valid mapping.
-        """
-
-    @classmethod
-    def default_wiring_config_path(cls, chip_id: str) -> "Path | None":
-        """The chip's ``wiring.yaml`` for the schedulers, or ``None`` if the backend has none."""
-        return None
 
     @classmethod
     def load_wiring_ir(cls, chip_id: str) -> "WiringIR | None":
@@ -215,52 +205,6 @@ class BaseBackend(ABC):
 
         ``None``, the default, selects QDash's ``resource-conflict-2q`` plugin.
         """
-        return None
-
-    @classmethod
-    def resource_wiring_path(cls, chip_id: str) -> "Path | None":
-        """The chip's ``wiring.yaml`` that execution locks read, or ``None`` if there is none.
-
-        Without one, a run with MUX targets claims the whole chip. The API's
-        ``BackendManifest.wiring_path`` must resolve the same file for the
-        backend, because the API reserves the scope a run on it later claims.
-        """
-        return None
-
-    @classmethod
-    def config_repository_layout(cls) -> ConfigRepositoryLayout | None:
-        """Files this backend syncs with the GitHub configuration repository.
-
-        ``None``, the default, means the backend does not sync configuration,
-        so GitHub pull and push are disabled for its runs.
-        """
-        return None
-
-    @classmethod
-    def supports_config_sync(cls) -> bool:
-        """Whether runs on this backend may pull and push the configuration repository."""
-        return cls.config_repository_layout() is not None
-
-    @classmethod
-    def synced_config_layout(cls) -> ConfigRepositoryLayout | None:
-        """The layout GitHub pull and push use, or ``None`` when this backend does not sync.
-
-        A backend may declare a layout and still override ``supports_config_sync``
-        to return ``False``; every sync path reads the layout through here so both
-        hooks are honored.
-        """
-        if not cls.supports_config_sync():
-            return None
-        return cls.config_repository_layout()
-
-    @classmethod
-    def default_configuration_mode(cls) -> str | None:
-        """Control layout a session uses when the run sets none; ``None`` keeps the backend's."""
-        return None
-
-    @classmethod
-    def task_configuration_mode(cls, task_name: str) -> str | None:
-        """Control layout a single-task run of ``task_name`` needs, or ``None`` for any."""
         return None
 
     @abstractmethod
@@ -303,7 +247,8 @@ class BaseBackend(ABC):
         """Return the optional capabilities this backend instance offers.
 
         The default returns the class-level ``capabilities``; a backend whose capabilities
-        depend on its session config overrides this method.
+        depend on the instance or its session config overrides this method and keeps the
+        class-level ones in the result.
         """
         return self.capabilities
 
@@ -321,10 +266,6 @@ class BaseBackend(ABC):
     def accepts_task(self, task: TaskDescriptorProtocol) -> bool:
         """Return whether this backend persists the results of ``task``."""
         return task.backend in (self.supported_task_backends or (self.name,))
-
-    def create_params_updater(self, chip_id: str | None = None) -> ParamsUpdater | None:
-        """Return the writer for this backend's parameter files, or ``None`` if it has none."""
-        return None
 
     def bind_calibration_data_provider(self, provider: CalibrationDataProvider) -> None:
         """Give the backend read access to the stored calibration of its execution's chip.
@@ -361,13 +302,6 @@ class BaseBackend(ABC):
             return None
         return provider.get_task_result_parameters(task_id)
 
-    def before_task_run(self, task_name: str, qid: str) -> None:
-        """Run just before a task measures; a backend may refuse the run by raising.
-
-        The qubex_emulator backend overrides it for opt-in validation faults; hardware backends
-        do nothing here.
-        """
-
     def capture_progress(
         self,
         reporter: ProgressReporter,
@@ -377,26 +311,3 @@ class BaseBackend(ABC):
     ) -> AbstractContextManager[None]:
         """Capture task progress when supported by the backend."""
         return nullcontext()
-
-    def save_note(
-        self,
-        username: str,
-        chip_id: str,
-        calib_dir: str,
-        execution_id: str,
-        task_manager_id: str,
-        project_id: str | None = None,
-    ) -> None:
-        """Save calibration note. Override in subclasses that support notes."""
-
-    def update_note(
-        self,
-        username: str,
-        chip_id: str,
-        calib_dir: str,
-        execution_id: str,
-        task_manager_id: str,
-        project_id: str | None = None,
-        qid: str | None = None,
-    ) -> None:
-        """Update calibration note. Override in subclasses that support notes."""

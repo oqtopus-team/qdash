@@ -12,6 +12,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from qdash.plugin_sdk import SessionModeCapability
+from qdash.workflow.backends.adapters import resolve_backend_class_capability
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine.task_parameters import (
     UPDATE_CALIBRATION_PARAMETERS,
@@ -230,7 +232,10 @@ def run_single_task(
     The session reserves ``qid``, and on success, failure or cancellation closes
     the Execution and releases the reservation, exactly as a pipeline step does.
     """
-    mode = backend_class(settings.backend_name).task_configuration_mode(task_name)
+    session_mode = resolve_backend_class_capability(
+        backend_class(settings.backend_name), SessionModeCapability
+    )
+    mode = None if session_mode is None else session_mode.task_mode(task_name)
     if mode is not None:
         settings = settings.with_configuration_mode(mode)
 

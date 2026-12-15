@@ -250,6 +250,15 @@ include = [
 incompatible-mutable-override = "ignore"
 incompatible-method-override = "ignore"
 
+# The frozen SDK 1.0.0 plugin fixtures are never rewritten, so a hook the SDK later moved
+# off BaseBackend (``before_task_run`` became TaskRunHookCapability) keeps its ``@override``
+# there; core still runs it through ``qdash.workflow.backends.adapters``.
+[[tool.ty.overrides]]
+include = ["tests/compatibility/plugins/sdk_v1_0/**"]
+
+[tool.ty.overrides.rules]
+invalid-explicit-override = "ignore"
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]

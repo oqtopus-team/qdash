@@ -20,9 +20,12 @@ def declared_wiring_path(chip_id: str, backend_name: str | None = None) -> Path 
     the backend keeps no wiring file (for example a database-only backend);
     the returned path is not checked for existence.
     """
+    from qdash.plugin_sdk import WiringCapability
+    from qdash.workflow.backends.adapters import resolve_backend_class_capability
     from qdash.workflow.backends.registry import backend_class
 
-    return backend_class(backend_name).default_wiring_config_path(chip_id)
+    wiring = resolve_backend_class_capability(backend_class(backend_name), WiringCapability)
+    return None if wiring is None else wiring.wiring_config_path(chip_id)
 
 
 def default_wiring_path(chip_id: str, backend_name: str | None = None) -> Path:
@@ -40,7 +43,7 @@ def default_wiring_path(chip_id: str, backend_name: str | None = None) -> Path:
         label = backend_name if backend_name is not None else backend_class(None).name
         msg = (
             f"Backend {label!r} declares no wiring configuration for chip {chip_id!r}; "
-            "pass wiring_config_path or override BaseBackend.default_wiring_config_path"
+            "pass wiring_config_path or give the backend a WiringCapability"
         )
         raise FileNotFoundError(msg)
     return path

@@ -13,6 +13,17 @@ if TYPE_CHECKING:
     from qdash.workflow.engine.task.types import TaskProtocol
 
 
+def _mock_backend() -> MagicMock:
+    """A mock backend that serves as each of its own capabilities.
+
+    ``backend.update_note`` and ``backend.create_params_updater`` then record what the saver
+    asks the backend's capabilities for.
+    """
+    backend = MagicMock()
+    backend.get_capability.side_effect = lambda _capability_type: backend
+    return backend
+
+
 def test_save_mux_qid_syncs_backend_params_for_distributed_outputs() -> None:
     output_parameters = {
         "readout_frequency": ParameterModel(value=6.123, unit="GHz"),
@@ -31,7 +42,7 @@ def test_save_mux_qid_syncs_backend_params_for_distributed_outputs() -> None:
     task = MagicMock()
     task.get_name.return_value = "CheckResonatorSpectroscopy"
     task.get_task_type.return_value = "qubit"
-    backend = MagicMock()
+    backend = _mock_backend()
     updater = MagicMock()
 
     saver = BackendSaver(
@@ -85,7 +96,7 @@ def test_save_calibration_stages_outputs_when_persistence_is_disabled() -> None:
     task.get_task_type.return_value = "qubit"
     task.is_qubit_task.return_value = True
     task.is_coupling_task.return_value = False
-    backend = MagicMock()
+    backend = _mock_backend()
     backend.name = "qubex"
     updater = MagicMock()
 
@@ -130,7 +141,7 @@ def test_save_mux_qid_marks_outputs_when_persistence_is_disabled() -> None:
     task = MagicMock()
     task.get_name.return_value = "CheckResonatorSpectroscopy"
     task.get_task_type.return_value = "qubit"
-    backend = MagicMock()
+    backend = _mock_backend()
 
     saver = BackendSaver(
         state_manager=state_manager,
@@ -170,7 +181,7 @@ def test_save_calibration_records_previous_database_value_for_persisted_output()
     task.get_task_type.return_value = "qubit"
     task.is_qubit_task.return_value = True
     task.is_coupling_task.return_value = False
-    backend = MagicMock()
+    backend = _mock_backend()
     backend.name = "qubex"
 
     saver = BackendSaver(
@@ -217,7 +228,7 @@ def test_save_calibration_records_previous_database_value_for_coupling() -> None
     task.get_task_type.return_value = "coupling"
     task.is_qubit_task.return_value = False
     task.is_coupling_task.return_value = True
-    backend = MagicMock()
+    backend = _mock_backend()
     backend.name = "qubex"
     saver = BackendSaver(state_manager, "alice", "/tmp/calib", "tm-1")
 
@@ -296,7 +307,7 @@ def test_save_calibration_publishes_measurement_and_operational_frequency() -> N
         "ExecutionRecord",
         SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1"),
     )
-    backend = MagicMock()
+    backend = _mock_backend()
     backend.name = "qubex"
     updater = MagicMock()
     saver = BackendSaver(state_manager, "alice", "/tmp/calib", "tm-1")
@@ -394,7 +405,7 @@ def test_save_persists_fake_task_outputs_like_qubex() -> None:
 
 
 def test_save_skips_tasks_the_backend_does_not_accept() -> None:
-    backend = MagicMock()
+    backend = _mock_backend()
     backend.accepts_task.return_value = False
     task = MagicMock()
     saver = BackendSaver(MagicMock(), "alice", "/tmp/calib", "tm-1")
@@ -466,7 +477,7 @@ def test_save_calibration_after_failed_r2_writes_database_and_gates_backend_para
         "ExecutionRecord",
         SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1"),
     )
-    backend = MagicMock()
+    backend = _mock_backend()
     updater = MagicMock()
     saver = BackendSaver(
         state_manager, "alice", "/tmp/calib", "tm-1", force_update_params=force_update_params

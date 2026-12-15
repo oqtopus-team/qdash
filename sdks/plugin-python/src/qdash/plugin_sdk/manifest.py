@@ -498,7 +498,7 @@ class BackendManifest:
     def wiring_path(self, chip_id: str) -> Path | None:
         """The chip's ``wiring.yaml`` that execution locks read, or ``None`` without a tree.
 
-        Mirrors ``BaseBackend.resource_wiring_path`` on the workflow side, so the API
+        Mirrors ``WiringCapability.resource_wiring_path`` on the workflow side, so the API
         reserves the same hardware scope the run later claims.
         """
         tree = self.config_tree

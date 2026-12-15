@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from qdash.plugin_sdk import BaseBackend
+from qdash.plugin_sdk import BaseBackend, TaskRunHookCapability
+from qdash.workflow.backends.adapters import run_before_task_hook
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash_qubex.config.paths import QubexPaths
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
@@ -112,21 +113,24 @@ def test_emulator_backend_reads_the_fault_of_its_chip(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     paths = QubexPaths(config_base=tmp_path)
-    monkeypatch.setattr("qdash_qubex_emulator.backend.adapter.get_qubex_paths", lambda: paths)
+    monkeypatch.setattr("qdash_qubex_emulator.backend.capabilities.get_qubex_paths", lambda: paths)
     monkeypatch.setenv(FAULT_INJECTION_ENV, "1")
     write_fault(
         paths.chip_dir("val-chip"),
         expires_at=(datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
     )
     backend = QubexEmulatorBackend({"chip_id": "val-chip"})
-    backend.before_task_run("CheckRabi", "4")
+    run_before_task_hook(backend, "CheckRabi", "4")
     with pytest.raises(EmulatorValidationFault):
-        backend.before_task_run("CheckT1", "4")
-    QubexEmulatorBackend({"chip_id": "another"}).before_task_run("CheckT1", "4")
+        run_before_task_hook(backend, "CheckT1", "4")
+    run_before_task_hook(QubexEmulatorBackend({"chip_id": "another"}), "CheckT1", "4")
 
 
-def test_base_backend_hook_is_a_no_op() -> None:
-    BaseBackend.before_task_run(object(), "CheckT1", "4")  # ty: ignore[invalid-argument-type]
+def test_emulator_backend_offers_its_fault_check_as_a_capability() -> None:
+    backend = QubexEmulatorBackend({"chip_id": "val-chip"})
+
+    assert backend.has_capability(TaskRunHookCapability)
+    assert not BaseBackend.capabilities
 
 
 class _Task:

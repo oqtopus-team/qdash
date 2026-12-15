@@ -368,6 +368,8 @@ class TestBackendSaverPublication:
             SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1"),
         )
         backend = MagicMock()
+        # The mock serves as each of its own capabilities, so it records the note update.
+        backend.get_capability.side_effect = lambda _capability_type: backend
         saver = BackendSaver(
             state_manager=state_manager,
             username="alice",

@@ -20,6 +20,8 @@ from qdash.datamodel.step_record import (
     NOTE_STEP_TYPE,
     NOTE_TRANSFORM_RESULT,
 )
+from qdash.plugin_sdk import WiringCapability
+from qdash.workflow.backends.adapters import resolve_backend_class_capability
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine.task_parameters import RUN
 
@@ -185,7 +187,11 @@ def run_pipeline(
         # An unusable configured topology stops here: no hardware from a guess.
         # A layout the backend cannot drive is rejected before reserving hardware.
         mux_mapping = runtime.mux_mapping
-        backend_class(runtime.backend_name).validate_mux_mapping(mux_mapping)
+        wiring = resolve_backend_class_capability(
+            backend_class(runtime.backend_name), WiringCapability
+        )
+        if wiring is not None:
+            wiring.validate_mux_mapping(mux_mapping)
         qids = targets.to_qids(
             runtime.chip_id, mux_mapping=mux_mapping, backend_name=runtime.backend_name
         )

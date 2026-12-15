@@ -41,9 +41,10 @@ from qdash.common.config.plugins import get_default_backend, load_plugins_config
 from qdash.common.plugins import is_valid_backend_name, iter_backend_specs, plugin_origin
 from qdash.common.plugins.backend_names import invalid_backend_name_message
 from qdash.common.plugins.targets import load_plugin_config
-from qdash.plugin_sdk import BaseBackend, PluginCompatibilityError
+from qdash.plugin_sdk import BaseBackend, PluginCompatibilityError, WiringCapability
 from qdash.plugin_sdk.compatibility import check_sdk_api_compatibility
 from qdash.repository.plugin_services import ensure_server_services
+from qdash.workflow.backends.adapters import resolve_backend_class_capability
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -327,7 +328,8 @@ def resource_wiring_path(chip_id: str, backend_name: str | None = None) -> "Path
     whose environment lacks another backend's adapter, such as the default backend's
     on a separate work pool, still resolves the wiring of the backend it runs.
     """
-    return backend_class(backend_name).resource_wiring_path(chip_id.strip())
+    wiring = resolve_backend_class_capability(backend_class(backend_name), WiringCapability)
+    return None if wiring is None else wiring.resource_wiring_path(chip_id.strip())
 
 
 def build_backend(

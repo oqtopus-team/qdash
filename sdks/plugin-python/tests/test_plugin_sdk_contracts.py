@@ -265,10 +265,7 @@ def test_backend_defaults_describe_a_backend_without_constraints() -> None:
     backend = StubBackend()
 
     assert backend.accepts_task(StubTask())
-    assert backend.create_params_updater() is None
-    assert StubBackend.config_repository_layout() is None
-    assert not StubBackend.supports_config_sync()
-    assert StubBackend.resource_wiring_path("chip") is None
+    assert backend.get_capabilities() == ()
 
 
 def test_post_process_result_accepts_any_figure_object() -> None:
