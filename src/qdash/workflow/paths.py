@@ -23,15 +23,11 @@ class PathResolver:
     """Resolve project-scoped paths for workflow infrastructure.
 
     This class provides methods to generate shared project-chip calibration
-    paths and immutable execution artifact directories. ``user_data_dir`` is
-    retained only for legacy migration support.
+    paths and immutable execution artifact directories.
 
     Examples
     --------
     >>> resolver = PathResolver(calib_data_base=Path("/app/calib_data"))
-    >>> resolver.user_data_dir("alice")
-    PosixPath('/app/calib_data/alice')
-
     >>> resolver.execution_data_dir("proj-1", "chip-1", "20240101-001")
     PosixPath('/app/calib_data/projects/proj-1/chips/chip-1/executions/20240101/001')
 
@@ -54,14 +50,6 @@ class PathResolver:
     def workflow_dir(self) -> Path:
         """Working directory for Prefect deployments."""
         return self._workflow_dir
-
-    # -------------------------------------------------------------------------
-    # Legacy user-specific paths
-    # -------------------------------------------------------------------------
-
-    def user_data_dir(self, username: str) -> Path:
-        """Get the base directory for a user's calibration data."""
-        return self.calib_data_base / username
 
     def project_chip_dir(self, project_id: str, chip_id: str) -> Path:
         """Get the shared calibration directory for a project chip."""

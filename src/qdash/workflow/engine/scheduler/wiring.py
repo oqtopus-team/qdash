@@ -58,37 +58,18 @@ def _read_wiring_file(chip_id: str, wiring_path: Path) -> list[dict[str, Any]]:
     return [entry for group in yaml_data.values() for entry in group]
 
 
-def load_wiring_config(
-    chip_id: str,
-    wiring_config_path: str | Path | None,
-    *,
-    backend_name: str | None = None,
-) -> list[dict[str, Any]]:
-    """MUX entries of the chip's ``wiring.yaml``.
-
-    ``wiring_config_path`` defaults to :func:`default_wiring_path` of
-    ``chip_id`` on ``backend_name``. A top-level ``chip_id`` key selects that
-    chip's list; otherwise the top-level keys are group names (e.g. ``"A2"``)
-    whose lists are flattened in file order.
-
-    Raises:
-        FileNotFoundError: The wiring file does not exist, or the backend
-            declares none.
-    """
-    if wiring_config_path is not None:
-        wiring_path = Path(wiring_config_path)
-    else:
-        wiring_path = default_wiring_path(chip_id, backend_name)
-    return _read_wiring_file(chip_id, wiring_path)
-
-
 def load_optional_wiring_config(
     chip_id: str,
     wiring_config_path: str | Path | None,
     *,
     backend_name: str | None = None,
 ) -> list[dict[str, Any]] | None:
-    """Like :func:`load_wiring_config`, but None when there is no wiring to load.
+    """MUX entries of the chip's ``wiring.yaml``, or None when there is no wiring to load.
+
+    ``wiring_config_path`` defaults to the file that backend ``backend_name``
+    declares for ``chip_id`` (see :func:`declared_wiring_path`). A top-level
+    ``chip_id`` key selects that chip's list; otherwise the top-level keys are
+    group names (e.g. ``"A2"``) whose lists are flattened in file order.
 
     None is returned only when ``wiring_config_path`` is None and the backend
     declares no wiring file, so the schedulers can tell a database-only
