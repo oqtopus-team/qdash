@@ -270,6 +270,7 @@ TESTING_API_STABILITY: Final[Mapping[str, StabilityLevel]] = _classify(
                 "DEFAULT_FORBIDDEN_IMPORTS",
                 "ConformanceReport",
                 "assert_backend_conforms",
+                "assert_backend_thread_safe",
                 "assert_knowledge_conforms",
                 "assert_manifest_conforms",
                 "assert_plugin_entry_point_isolation",

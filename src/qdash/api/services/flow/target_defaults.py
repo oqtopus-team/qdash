@@ -16,6 +16,8 @@ _SESSION_CLASSES = frozenset({"CalibrationSession", "CalibService"})
 # Steps that run the target pairs; a pair override needs one of them.
 _PAIR_STEPS = frozenset({"TwoQubit"})
 _QUBIT_MODES: list[TargetMode] = ["mux_ids", "qids"]
+# Builtins that copy one iterable without mutating it: ``list(QIDS)`` is ``QIDS``.
+_COPY_CALLS = {"list": list, "tuple": tuple}
 
 
 class _Unknown(Exception):
@@ -410,6 +412,35 @@ def _is_service(node: ast.expr) -> bool:
     )
 
 
+def _is_target_expression(node: ast.expr) -> bool:
+    """A target constructor call, or a conditional expression choosing between them."""
+    if isinstance(node, ast.IfExp):
+        return _is_target_expression(node.body) and _is_target_expression(node.orelse)
+    return isinstance(node, ast.Call) and _call_name(node) in _OVERRIDABLE_TARGETS
+
+
+def _bound_names(tree: ast.AST) -> set[str]:
+    """Every name ``tree`` assigns, defines or imports anywhere."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            names.add(node.id)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            names.update((alias.asname or alias.name).split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.arg):
+            names.add(node.arg)
+        elif (
+            isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar))
+            and node.name is not None
+        ):
+            names.add(node.name)
+        elif isinstance(node, ast.MatchMapping) and node.rest is not None:
+            names.add(node.rest)
+    return names
+
+
 def _root_name(node: ast.expr) -> str | None:
     """Return the variable at the base of ``a.b[0].c``-style expressions."""
     while isinstance(node, (ast.Attribute, ast.Subscript, ast.Starred)):
@@ -427,7 +458,11 @@ class _Resolver:
     # Constructors known not to mutate their arguments; names passed to them stay bound.
     pure_calls: frozenset[str] = frozenset(_OVERRIDABLE_TARGETS)
 
-    def __init__(self) -> None:
+    def __init__(self, shadowed: set[str] | None = None) -> None:
+        # Builtin copy calls the source rebinds are no longer known copies.
+        self.copy_calls = {
+            name: copy for name, copy in _COPY_CALLS.items() if name not in (shadowed or set())
+        }
         self.bindings: dict[str, Any] = {}
         # Names that may share a mutable object; invalidating one invalidates all.
         self.links: dict[str, set[str]] = {}
@@ -439,6 +474,17 @@ class _Resolver:
             isinstance(node.func, ast.Attribute)
             and node.func.attr == "run"
             and (_root_name(node.func.value) in self.service_names or _is_service(node.func.value))
+        )
+
+    def is_copy_call(self, node: ast.AST) -> bool:
+        """``list(x)`` or ``tuple(x)`` of the unshadowed builtin, which leaves ``x`` intact."""
+        return (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in self.copy_calls
+            and len(node.args) == 1
+            and not node.keywords
+            and not isinstance(node.args[0], ast.Starred)
         )
 
     def invalidate(self, name: str) -> None:
@@ -475,6 +521,19 @@ class _Resolver:
                 if value:
                     return value
             return self.literal(node.values[-1])
+        if isinstance(node, ast.IfExp):
+            # ``qids if qids is not None else QIDS``: only the selected branch counts.
+            return self.literal(node.body if self.truth(node.test) else node.orelse)
+        if (
+            self.is_copy_call(node)
+            and isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+        ):
+            # A defensive copy such as ``list(QIDS)`` holds the same values.
+            value = self.literal(node.args[0])
+            if not isinstance(value, (list, tuple)):
+                raise _Unknown
+            return self.copy_calls[node.func.id](value)
         try:
             return ast.literal_eval(node)
         except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError) as exc:
@@ -491,11 +550,10 @@ class _Resolver:
         self.link(name, value)
         with suppress(_Unknown):
             self.bindings[name] = self.literal(value)
-        if isinstance(value, ast.Call):
-            if _call_name(value) in _OVERRIDABLE_TARGETS:
-                self.target_names.add(name)
-            elif _is_service(value):
-                self.service_names.add(name)
+        if _is_target_expression(value):
+            self.target_names.add(name)
+        elif isinstance(value, ast.Call) and _is_service(value):
+            self.service_names.add(name)
 
     def bind(self, statement: ast.stmt) -> None:
         """Record simple ``name = value`` statements; invalidate every other write."""
@@ -559,7 +617,7 @@ class _Resolver:
                 # Method calls (qids.sort()) and calls receiving a name
                 # (shuffle(qids)) may mutate it in place. CalibrationSession.run only
                 # reads its targets, so it keeps them resolvable.
-                if self.is_service_run(node):
+                if self.is_service_run(node) or self.is_copy_call(node):
                     continue
                 if isinstance(node.func, ast.Attribute):
                     root = _root_name(node.func.value)
@@ -645,17 +703,29 @@ def _resolve(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     parameters: dict[str, Any],
 ) -> FlowTargetOverride | None:
-    resolver = _Resolver()
+    resolver = _Resolver(_bound_names(tree))
     _prepare(tree, function, parameters, resolver)
 
     candidates: list[FlowTargetOverride] = []
 
     def collect(tree: ast.AST) -> None:
-        for node in ast.walk(tree):
+        pending: list[ast.AST] = [tree]
+        while pending:
+            node = pending.pop()
+            if isinstance(node, ast.IfExp):
+                try:
+                    taken = resolver.truth(node.test)
+                except _Unknown:
+                    pass
+                else:
+                    # A branch the known parameters do not select never builds its targets.
+                    pending.extend([node.test, node.body if taken else node.orelse])
+                    continue
             if isinstance(node, ast.Call):
                 candidate = _candidate(node, resolver)
                 if candidate is not None:
                     candidates.append(candidate)
+            pending.extend(ast.iter_child_nodes(node))
 
     def visit(statements: list[ast.stmt]) -> None:
         for statement in statements:
@@ -696,7 +766,7 @@ def _candidate(node: ast.Call, resolver: _Resolver) -> FlowTargetOverride | None
         )
         if target is None:
             raise _Unknown
-        if isinstance(target, ast.Call) and _call_name(target) in _OVERRIDABLE_TARGETS:
+        if _is_target_expression(target):
             return None
         if isinstance(target, ast.Name) and target.id in resolver.target_names:
             return None

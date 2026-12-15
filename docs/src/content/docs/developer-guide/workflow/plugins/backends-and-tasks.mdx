@@ -104,7 +104,7 @@ registered class, or `BaseBackend` for a factory or unknown name):
 | --- | --- | --- |
 | `requires_mux_mapping`, `validate_mux_mapping(mapping)` | `ExecutionRuntime` and the pipeline, before reserving hardware | `False`; any valid mapping is accepted |
 | `default_wiring_config_path(chip_id)` | Schedulers and manual rounds when no wiring path is given | `None` (schedulers group by chip MUXes alone; manual rounds raise `FileNotFoundError`; a missing declared path raises `FileNotFoundError` when loaded) |
-| `resource_wiring_path(chip_id)` | Execution locks for the default backend (must match `BackendManifest.wiring_path()`) | `None`; a run with MUX targets reserves the whole chip |
+| `resource_wiring_path(chip_id)` | Execution locks for runs on this backend (must match `BackendManifest.wiring_path()`) | `None`; a run with MUX targets reserves the whole chip |
 | `config_repository_layout()`, `supports_config_sync()` | `GitHubPolicy.from_deployment` and GitHub pull/push tasks | `None` and `False`; GitHub sync is skipped |
 | `default_configuration_mode()` | `build_calib_config` when the run sets no layout | `None` |
 | `task_configuration_mode(task_name)` | Single-task runs | `None` |

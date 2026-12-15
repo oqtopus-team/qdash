@@ -191,7 +191,10 @@ class ExecutionRuntime(ExecutionDataAccess):
             ),
         )
         self._topology = RuntimeTopology(
-            project_id=settings.project_id, chip_id=settings.chip_id, mux_mapping=mux_mapping
+            project_id=settings.project_id,
+            chip_id=settings.chip_id,
+            mux_mapping=mux_mapping,
+            backend_name=settings.backend_name,
         )
 
         self.qids: list[str] | None = None

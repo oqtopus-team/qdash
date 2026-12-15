@@ -214,8 +214,7 @@ class BaseBackend(ABC):
 
         Without one, a run with MUX targets claims the whole chip. The API's
         ``BackendManifest.wiring_path`` must resolve the same file for the
-        deployment's default backend, because the API reserves the scope a run
-        later claims.
+        backend, because the API reserves the scope a run on it later claims.
         """
         return None
 

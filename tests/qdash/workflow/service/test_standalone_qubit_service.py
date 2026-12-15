@@ -87,6 +87,27 @@ def test_runtime_topology_refuses_mux_tasks_on_standalone_before_running() -> No
         topology.reject_mux_task_on_standalone("CheckRabi", ["6"], "qubex_emulator")
 
 
+def test_runtime_reserves_through_the_wiring_of_its_own_backend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The run's backend, not the default, picks the wiring, as the API's reservation does.
+
+    A worker on a backend's own pool may not be able to import the default backend.
+    """
+    from qdash.workflow.service._internal.runtime import topology as topology_module
+
+    requested: list[tuple[str, str | None]] = []
+
+    def wiring_path(chip_id: str, backend_name: str | None = None) -> None:
+        requested.append((chip_id, backend_name))
+
+    monkeypatch.setattr(topology_module, "resource_wiring_path", wiring_path)
+
+    _session(_mapping(), backend_name="lab_backend").resource_scope({"qids": ["0"]})
+
+    assert requested == [("chip-x", "lab_backend")]
+
+
 def test_worker_spec_rejects_owner_mapping_failure_before_worker_creation() -> None:
     session = _session(None)
     session.execution_id = "owner-execution"
