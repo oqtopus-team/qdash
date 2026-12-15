@@ -1,5 +1,6 @@
 """Tests for resonator-to-qubit mapping analysis."""
 
+import functools
 import math
 from collections.abc import Callable
 from typing import Any
@@ -21,6 +22,9 @@ from qdash_qubex.analysis.spectroscopy import (
     solve_resonator_qubit_mapping,
     solve_resonator_qubit_mapping_multi_power,
     withheld_mapped_qids,
+)
+from qdash_qubex.analysis.spectroscopy import (
+    resonator_qubit_mapping_multi_power as mapping_multi_power,
 )
 from qdash_qubex.analysis.spectroscopy.resonator_qubit_mapping import (
     _TELEGRAPH_MIN_DIFF_SIGMA,
@@ -533,6 +537,204 @@ def test_multi_power_solver_rejects_non_finite_powers(bad: float) -> None:
         _solve_multi_power([grid, grid], [-15.0, bad])
     with pytest.raises(ValueError, match="powers must be finite"):
         _solve_multi_power([grid], [bad])
+
+
+def _cell_grid(
+    seed: int,
+    heights: dict[tuple[int, int], float],
+    *,
+    crosstalk_row: int | None = None,
+    crosstalk: float = 0.0,
+) -> list[list[np.ndarray | None]]:
+    """Responses of the given ``(row, column)`` heights; ``crosstalk_row`` also hits every cell."""
+    return [
+        [
+            _noise(seed + 4 * row + column)
+            + _line(
+                QUBIT_CENTERS[row],
+                heights.get((row, column), crosstalk if row == crosstalk_row else 0.0),
+                width=0.15,
+            )
+            for column in range(4)
+        ]
+        for row in range(4)
+    ]
+
+
+def _withhold_off_permutation(mapping: ResonatorQubitMappingResult) -> dict[str, str]:
+    """Withhold every qubit mapped away from PERMUTATION, as onto a retained resonator."""
+    return {
+        qid: "retained by another qubit"
+        for row, qid in enumerate(QIDS)
+        if qid in mapping.mapped_qids
+        and mapping.outcomes[qid].candidate_position != PERMUTATION[row]
+    }
+
+
+def test_multi_power_solver_ranks_powers_by_publishable_qubits_with_withhold() -> None:
+    # -35 dB maps all four qubits, but two of them onto resonators other qubits keep, and
+    # the average follows it; -15 dB maps three qubits cleanly and misses the fourth.
+    low = _cell_grid(1300, {(0, 1): 1.0, (1, 0): 1.0, (2, 2): 1.0, (3, 3): 1.0})
+    clean = _cell_grid(1400, {(0, 1): 1.0, (1, 0): 1.0, (2, 3): 1.0})
+    traces = [low, clean]
+    powers = [-35.0, -15.0]
+
+    by_mapped = solve_resonator_qubit_mapping_multi_power(
+        FREQUENCIES, traces, QIDS, _candidates(), powers=powers
+    )
+    by_publishable = solve_resonator_qubit_mapping_multi_power(
+        FREQUENCIES, traces, QIDS, _candidates(), powers=powers, withhold=_withhold_off_permutation
+    )
+
+    assert by_mapped.mapping.mapped_qids == tuple(QIDS)
+    assert _withhold_off_permutation(by_mapped.mapping).keys() == {"2", "3"}
+    assert by_publishable.selected_power == -15.0
+    assert by_publishable.mapping.mapped_qids == ("0", "1", "2")
+    assert _withhold_off_permutation(by_publishable.mapping) == {}
+
+
+def test_residual_peel_off_maps_a_qubit_that_responds_only_at_higher_power() -> None:
+    # MUX10-like: qubits 1 and 2 map cleanly at -15 dB, but qubit 2's 0 dB crosstalk
+    # leaves the 0 dB and averaged matrices ambiguous, so -15 dB is selected. Qubit 0
+    # responds only at 0 dB, on its own candidate; qubit 3 is dead (MUX06-like).
+    low = _cell_grid(1700, {(1, 0): 1.0, (2, 3): 1.0})
+    high = _cell_grid(1800, {(0, 1): 1.7, (1, 0): 2.0}, crosstalk_row=2, crosstalk=3.0)
+
+    selection = solve_resonator_qubit_mapping_multi_power(
+        FREQUENCIES, [low, high], QIDS, _candidates(), powers=[-15.0, 0.0]
+    )
+
+    low_only = solve_resonator_qubit_mapping(
+        score_mapping_grid(FREQUENCIES, low), QIDS, _candidates()
+    )
+    mapping = selection.mapping
+    assert len(selection.mean_mapping.mapped_qids) < len(low_only.mapped_qids)
+    assert selection.selected_power == -15.0
+    assert low_only.mapped_qids == ("1", "2")
+    assert mapping.mapped_qids == ("0", "1", "2")
+    assert dict(selection.promoted_power_indices) == {"0": 1}
+    assert mapping.outcomes["0"].candidate_position == 1
+    assert "at 0 dB" in mapping.outcomes["0"].reason
+    np.testing.assert_allclose(mapping.score_matrix[0], score_mapping_grid(FREQUENCIES, high)[0])
+    assert mapping.outcomes["0"].score == pytest.approx(mapping.score_matrix[0, 1])
+    for qid in ("1", "2", "3"):
+        kept, solved = mapping.outcomes[qid], low_only.outcomes[qid]
+        assert (kept.status, kept.candidate_position, kept.score, kept.reason) == (
+            solved.status,
+            solved.candidate_position,
+            solved.score,
+            solved.reason,
+        )
+    np.testing.assert_allclose(mapping.score_matrix[1:], low_only.score_matrix[1:])
+    assert mapping.outcomes["3"].status == "no_response"
+
+
+def test_residual_peel_off_keeps_margin_threshold_on_the_residual_submatrix() -> None:
+    # Qubit 0 responds equally on both unused candidates at 0 dB, so it stays ambiguous.
+    low = _cell_grid(1900, {(1, 0): 1.0, (2, 3): 1.0})
+    high = _cell_grid(2000, {(0, 1): 1.7, (0, 2): 1.7, (1, 0): 2.0}, crosstalk_row=2, crosstalk=3.0)
+
+    selection = solve_resonator_qubit_mapping_multi_power(
+        FREQUENCIES, [low, high], QIDS, _candidates(), powers=[-15.0, 0.0]
+    )
+
+    assert selection.selected_power == -15.0
+    assert selection.promoted_power_indices == {}
+    assert selection.mapping.mapped_qids == ("1", "2")
+
+
+def _three_qubit_grid(seed: int, heights: dict[tuple[int, int], float]) -> list[list[np.ndarray]]:
+    """Three measured qubits against four candidates; the fourth's owner is unmeasured."""
+    return [
+        [
+            _noise(seed + 4 * row + column)
+            + _line(QUBIT_CENTERS[row], heights.get((row, column), 0.0), width=0.15)
+            for column in range(4)
+        ]
+        for row in range(3)
+    ]
+
+
+def test_residual_promotion_that_would_withhold_a_publishable_qubit_is_rejected() -> None:
+    # At -15 dB qubit 0 maps onto qubit 1's stored resonator C1, overriding qubit 1 as a
+    # silent holder, and qubit 2 maps onto its own C2. At 0 dB qubit 1 alone responds
+    # on C3, which unmeasured qubit 3 keeps: promoting it would withhold qubit 1, and
+    # then qubit 0, whose override applies only to an unmapped holder.
+    qids = ["0", "1", "2"]
+    candidates = _candidates()
+    retained = {candidate.source_qid: candidate.frequency for candidate in candidates}
+    withhold = functools.partial(
+        withheld_mapped_qids, retained_frequencies=retained, tolerance=1e-6
+    )
+    low = _three_qubit_grid(2100, {(0, 1): 1.0, (2, 2): 1.0})
+    high = _three_qubit_grid(2200, {(0, 1): 1.0, (1, 3): 1.0, (2, 2): 1.0})
+
+    def solve(policy: Callable[..., Any] | None) -> MultiPowerMappingResult:
+        return solve_resonator_qubit_mapping_multi_power(
+            FREQUENCIES, [low, high], qids, candidates, powers=[-15.0, 0.0], withhold=policy
+        )
+
+    unguarded = solve(None).mapping
+    guarded = solve(withhold)
+
+    assert unguarded.mapped_qids == ("0", "1", "2")
+    assert set(withhold(unguarded)) == {"0", "1"}
+    assert guarded.selected_power == -15.0
+    assert guarded.promoted_power_indices == {}
+    assert guarded.mapping.mapped_qids == ("0", "2")
+    assert withhold(guarded.mapping) == {}
+    assert guarded.mapping.outcomes["1"].status == "no_response"
+
+
+@pytest.mark.parametrize(
+    ("holder_high_score", "promoted"),
+    [(40.0, False), (10.0, True)],
+    ids=["same-power-ratio-2.5-rejected", "same-power-ratio-10-published"],
+)
+def test_promoted_qubit_overrides_a_holder_only_on_same_power_scores(
+    monkeypatch: pytest.MonkeyPatch, holder_high_score: float, promoted: bool
+) -> None:
+    # Low power maps Q0 and Q1; Q2 and Q3 are silent there. At high power Q2 scores 100
+    # on C2, which Q3 keeps, and Q3 scores holder_high_score on it; Q0's crosstalk keeps
+    # the high and averaged matrices from beating the low one. Against Q3's stale
+    # low-power 0, any ratio would pass min_override_ratio=5.
+    low = np.zeros((4, 4))
+    low[0, 0] = low[1, 1] = 50.0
+    high = np.zeros((4, 4))
+    high[0, :2] = 150.0
+    high[2, 2] = 100.0
+    high[3, 2] = holder_high_score
+    monkeypatch.setattr(
+        mapping_multi_power, "score_mapping_grids_per_power", lambda *_args, **_kwargs: [low, high]
+    )
+    candidates = _candidates()
+    retained = {
+        "0": candidates[0].frequency,
+        "1": candidates[1].frequency,
+        "2": candidates[3].frequency,
+        "3": candidates[2].frequency,
+    }
+    withhold = functools.partial(
+        withheld_mapped_qids, retained_frequencies=retained, tolerance=1e-6, min_override_ratio=5.0
+    )
+
+    selection = solve_resonator_qubit_mapping_multi_power(
+        FREQUENCIES,
+        [[[None] * 4] * 4] * 2,
+        QIDS,
+        candidates,
+        powers=[-15.0, 0.0],
+        withhold=withhold,
+    )
+
+    assert selection.selected_power == -15.0
+    if promoted:
+        assert dict(selection.promoted_power_indices) == {"2": 1}
+        assert selection.mapping.mapped_qids == ("0", "1", "2")
+        assert withhold(selection.mapping) == {}
+    else:
+        assert selection.promoted_power_indices == {}
+        assert selection.mapping.mapped_qids == ("0", "1")
 
 
 # ---------------------------------------------------------------------------

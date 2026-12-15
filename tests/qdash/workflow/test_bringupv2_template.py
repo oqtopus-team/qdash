@@ -132,13 +132,15 @@ def test_bringupv2_task_settings_match_task_specs(monkeypatch) -> None:
     assert mapping.run_parameters["shots"].get_value() == 512
     assert mapping.run_parameters["interval"].get_value() == 1024.0
     assert mapping.run_parameters["multiplex_readout"].get_value() is True
-    assert mapping.run_parameters["max_readout_span_ghz"].get_value() == pytest.approx(0.375)
+    # Left unset so the task resolves it from the backend (0.375 GHz QuEL-1, 0.95 GHz QuEL-3).
+    assert mapping.run_parameters["max_readout_span_ghz"].value is None
+    assert mapping.run_parameters["continue_on_ambiguous"].get_value() is True
 
     for name in ("CheckQubitSpectroscopy", "CheckControlAmplitude"):
         assert instances[name].run_parameters["multiplex_qubits"].get_value() is True, name
     chevron = instances["CheckAdaptiveChevron"]
     assert chevron.run_parameters["multiplex_qubits"].get_value() is True
-    assert chevron.run_parameters["max_readout_span_ghz"].get_value() == pytest.approx(0.375)
+    assert chevron.run_parameters["max_readout_span_ghz"].value is None
     assert chevron.run_parameters["allow_adjacent_multiplex"].get_value() is False
 
 

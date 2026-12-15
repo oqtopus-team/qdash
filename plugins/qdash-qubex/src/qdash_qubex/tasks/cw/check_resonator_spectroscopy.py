@@ -37,6 +37,10 @@ from qdash_qubex.analysis.spectroscopy import (
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.quel3_workarounds import quel3_sweep_port_workaround
 from qdash_qubex.tasks.base import QubexTask
+from qdash_qubex.tasks.cw._resonator_sweep import (
+    centered_resonator_spectroscopy,
+    supports_centered_sweep,
+)
 
 if TYPE_CHECKING:
     import plotly.graph_objs as go
@@ -75,7 +79,9 @@ class CheckResonatorSpectroscopy(QubexTask):
             "MUX and the power at which it shifts to its bare (punched-out) frequency. It "
             "writes resonator_frequency (also published as readout_frequency) and a "
             "readout_amplitude derived from an optimal power set a margin below that power "
-            "boundary."
+            "boundary. Each power row's signed phase difference is centered on its median "
+            "before its absolute value is plotted, so a residual electrical-delay offset does "
+            "not fold a resonance into an inverted dip or a double peak."
         ),
         when_to_use=(
             "Run it at the start of bring-up, after capture delay correction, to obtain the "
@@ -374,21 +380,41 @@ class CheckResonatorSpectroscopy(QubexTask):
         box = exp.ctx.experiment_system.get_readout_box_for_qubit(label)
         parameter.value = tuple(box.traits.default_readout_frequency_range)
 
+    def _measure(self, exp: Any, label: str) -> Any:
+        """Sweep ``label``'s MUX over readout frequency and power.
+
+        A Qubex ``Experiment`` runs the median-centered sweep in
+        ``_resonator_sweep``; an experiment without its primitives falls back to
+        Qubex ``resonator_spectroscopy``.
+        """
+        frequency_range = self._frequency_range()
+        power_range = self.run_parameters["power_range"].get_value()
+        n_shots = self.run_parameters["shots"].get_value()
+        shot_interval = self.run_parameters["interval"].get_value()
+        with quel3_sweep_port_workaround(exp, f"R{label}"):
+            if supports_centered_sweep(exp):
+                return centered_resonator_spectroscopy(
+                    exp,
+                    label,
+                    frequency_range=frequency_range,
+                    power_range=power_range,
+                    n_shots=n_shots,
+                    shot_interval=shot_interval,
+                )
+            return exp.resonator_spectroscopy(
+                target=label,
+                frequency_range=frequency_range,
+                power_range=power_range,
+                n_shots=n_shots,
+                shot_interval=shot_interval,
+            )
+
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the task."""
         self._resonator_assignment_order()
         exp = self.get_experiment(backend)
-        label = self.get_qubit_label(backend, qid)
-        frequency_range = self._frequency_range()
-        with quel3_sweep_port_workaround(exp, f"R{label}"):
-            result = exp.resonator_spectroscopy(
-                target=label,
-                frequency_range=frequency_range,
-                power_range=self.run_parameters["power_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-            )
+        result = self._measure(exp, self.get_qubit_label(backend, qid))
         self.save_calibration(backend)
         return RunResult(raw_result=result)
 
@@ -397,15 +423,6 @@ class CheckResonatorSpectroscopy(QubexTask):
         """Run the task for a batch of qubits."""
         self._resonator_assignment_order()
         exp = self.get_experiment(backend)
-        labels = [self.get_qubit_label(backend, qid) for qid in qids]
-        frequency_range = self._frequency_range()
-        with quel3_sweep_port_workaround(exp, f"R{labels[0]}"):
-            result = exp.resonator_spectroscopy(
-                labels[0],
-                frequency_range=frequency_range,
-                power_range=self.run_parameters["power_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-            )
+        result = self._measure(exp, self.get_qubit_label(backend, qids[0]))
         self.save_calibration(backend)
         return RunResult(raw_result=result)
