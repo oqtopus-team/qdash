@@ -1,8 +1,8 @@
 """The qdash-plugin-sdk conformance kit accepts the ``qibocal_emulator`` plugin end to end.
 
 The fake emulator session (see ``conftest.make_backend``) stands in for Qibocal and Qibolab, so
-the backend lifecycle and every task run without either installed. Qibocal, Qibolab, Qibo, and
-NumPy stay out of the spec module.
+the backend lifecycle and every task run without either installed. Qibocal, Qibolab, Qibo,
+NumPy, and the flow templates stay out of the spec module and its database-only manifest.
 """
 
 from __future__ import annotations
@@ -12,12 +12,14 @@ from typing import TYPE_CHECKING
 
 from qdash.plugin_sdk.testing import (
     ConformanceReport,
+    assert_manifest_conforms,
     assert_plugin_entry_point_isolation,
     assert_task_conforms,
     assert_valid_plugin_spec,
     isolated_task_registry,
     run_plugin_conformance,
 )
+from qdash_qibocal_emulator.manifest import MANIFEST
 from qdash_qibocal_emulator.plugin import PLUGIN
 
 if TYPE_CHECKING:
@@ -35,6 +37,7 @@ FORBIDDEN = (
     "qibolab",
     "qdash_qibocal_emulator.backend",
     "qdash_qibocal_emulator.tasks",
+    "qdash_qibocal_emulator.templates",
 )
 
 
@@ -46,6 +49,18 @@ def test_entry_point_stays_light() -> None:
     module = assert_plugin_entry_point_isolation(ENTRY_POINT, extra_forbidden_prefixes=FORBIDDEN)
 
     assert module.PLUGIN is PLUGIN
+
+
+def test_manifest_conforms_and_stays_database_only() -> None:
+    [backend] = PLUGIN.backends
+
+    assert backend.manifest is MANIFEST
+    assert_manifest_conforms(MANIFEST, expected_name="qibocal_emulator")
+    # No capability: no configuration tree, YAML write-back, or wiring file.
+    assert MANIFEST.capabilities == ()
+    assert MANIFEST.config_tree is None
+    assert MANIFEST.parameter_yaml_sync is None
+    assert MANIFEST.wiring_path("emu") is None
 
 
 def test_backend_and_every_task_conform_on_the_fake_emulator(
@@ -73,7 +88,7 @@ def test_backend_and_every_task_conform_on_the_fake_emulator(
     assert report == ConformanceReport(
         plugin_id="qibocal_emulator",
         entry_point_checked=True,
-        manifests=(),
+        manifests=("qibocal_emulator",),
         backends=("qibocal_emulator",),
         tasks=(
             ("qibocal_emulator", "CheckQubitSpectroscopy"),

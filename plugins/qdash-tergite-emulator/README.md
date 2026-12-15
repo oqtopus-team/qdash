@@ -8,7 +8,11 @@ dummy Qblox cluster, replaces the acquisitions with the node's model data, fits 
 own analysis, and the task writes the fitted values to QDash. Nothing touches hardware.
 
 The plugin imports only `qdash.plugin_sdk` from QDash and registers through the
-`qdash.plugins` entry point with no manifest, so the API treats the backend as database-only.
+`qdash.plugins` entry point. Its manifest (`qdash_tergite_emulator.manifest:MANIFEST`) declares no
+capabilities, so the API treats the backend as database-only: no configuration tree, parameter
+YAML write-back, or wiring file. The manifest labels the backend `Tergite emulator`, names the
+package as a source the Agent may read, and contributes the Workflow Editor template in
+`qdash_tergite_emulator/templates/`.
 
 ## Python versions and environments
 
@@ -115,8 +119,20 @@ wire them.
 
 ## Run a dummy calibration
 
-On a Python 3.13 worker with the extra installed, a flow that selects the backend runs the
-tasks in order on a chip of the `tergite_emulator` backend:
+With a chip of the `tergite_emulator` backend in the database, the Workflow Editor offers the
+**Tergite Emulator Calibration** template (`tergite_emulator_calibration`, category `testing`).
+The plugin ships it in `qdash_tergite_emulator/templates/` with its `templates.json` index, and
+the API lists it from `GET /api/flows/templates` for deployments on the `tergite_emulator`
+backend. It runs `CheckResonatorSpectroscopy`, `CheckQubitSpectroscopy`, `CheckRabi`,
+`CheckRamsey`, and `CheckT1` in order on each qubit, scheduled by MUX like a hardware run. With neither `mux_ids` nor `qids`, it
+calibrates `MUX_IDS = [0, 1, 2, 3]`, all 16 qubits of a 16-qubit, 4-MUX chip, which the
+execution dialog shows as the default targets. The default `execution_mode` is
+`parallel_by_mux`: the MUXes run in parallel and the qubits of one MUX run one after another.
+`mux_ids` (with `exclude_qids`) selects MUXes and takes precedence over `qids`, which selects
+qubits. Pass `tasks` to rerun a subset.
+
+Running the tasks needs a Python 3.13 worker with the extra installed. Any flow that selects the
+backend runs the same tasks on a chip of the `tergite_emulator` backend, for example:
 
 ```python
 from qdash.calibration import OneQubit, QubitTargets, TaskCall
@@ -261,5 +277,8 @@ uv run --no-project --python 3.13 --with pytest \
 ```
 
 `backend/runtime.py` is the only module that imports `tergite_tuner`, `xarray`, or
-`matplotlib`, and `tests/test_backend.py` checks that the plugin imports only
-`qdash.plugin_sdk` from QDash.
+`matplotlib`, and `tests/test_backend.py` checks that every plugin module outside `templates/`
+imports only `qdash.plugin_sdk` from QDash. The flow template is user flow source the worker
+runs, so it imports the public flow authoring API (`qdash.calibration` and `qdash.workflow`)
+instead, and no plugin module imports it. `tests/test_flow_template.py` checks the template's
+tasks, backend, and default targets.

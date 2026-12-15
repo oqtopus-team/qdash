@@ -1,8 +1,9 @@
 """The ``qdash.plugins`` spec of ``qdash-qibocal-emulator``.
 
-This module imports only the plugin SDK. The backend publishes no manifest, so the API treats
-it as database-only, and the worker imports the adapter and the task package the spec names
-only when it builds the backend and loads its tasks.
+This module imports only the plugin SDK and :mod:`qdash_qibocal_emulator.manifest`. The manifest declares
+no capabilities, so the API treats the backend as database-only; it contributes the backend's
+flow templates to the Workflow Editor. The worker imports the adapter and the task package the
+spec names only when it builds the backend and loads its tasks.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 from typing import Final
 
 from qdash.plugin_sdk import BackendSpec, PluginSpec
+from qdash_qibocal_emulator.manifest import MANIFEST
 
 __all__ = ["PLUGIN", "REQUIRED_SDK_API_VERSION"]
 
@@ -29,7 +31,7 @@ PLUGIN: Final = PluginSpec(
         BackendSpec(
             name="qibocal_emulator",
             adapter="qdash_qibocal_emulator.backend:QibocalEmulatorBackend",
-            manifest=None,
+            manifest=MANIFEST,
             task_modules=("qdash_qibocal_emulator.tasks",),
         ),
     ),

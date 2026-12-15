@@ -47,16 +47,23 @@ environment.
 
 Installing the package registers both halves of the plugin through the `qdash.plugins` entry
 point `qibocal_emulator = "qdash_qibocal_emulator.plugin:PLUGIN"`, so no `adapter` or
-`task_modules` entry is needed. `qdash_qibocal_emulator.plugin` imports only the plugin SDK, and
-its `PluginSpec` contributes one backend without a manifest:
+`task_modules` entry is needed. `qdash_qibocal_emulator.plugin` imports only the plugin SDK and
+`qdash_qibocal_emulator.manifest`, and its `PluginSpec` contributes one backend:
 
 | `BackendSpec` field | Value | Registers |
 | --- | --- | --- |
 | `adapter` | `qdash_qibocal_emulator.backend:QibocalEmulatorBackend` | The `qibocal_emulator` backend |
+| `manifest` | `qdash_qibocal_emulator.manifest:MANIFEST` | The backend's API-side behavior and its flow template |
 | `task_modules` | `qdash_qibocal_emulator.tasks` | The four tasks |
 
-The worker imports neither module until a run selects the `qibocal_emulator` backend. The API lists the
-tasks by parsing their source; it needs the package on its import path but not Qibocal.
+The worker imports neither the adapter nor the tasks until a run selects the `qibocal_emulator`
+backend. The API lists the tasks by parsing their source; it needs the package on its import
+path but not Qibocal.
+
+The manifest declares no capabilities, so the backend stays database-only: chips and their
+calibration live in the QDash database, with no configuration tree, parameter YAML write-back,
+or wiring file. It only labels the backend `Qibocal emulator`, names the package as a source the
+Agent may read, and points `flow_templates_dir_resolver` at `qdash_qibocal_emulator/templates/`.
 
 ## Configure the backend
 
@@ -147,8 +154,19 @@ for each execution.
 
 ## Run a calibration
 
-With a chip of the `qibocal_emulator` backend in the database, run the tasks in order with any flow that
-selects the backend, for example:
+With a chip of the `qibocal_emulator` backend in the database, the Workflow Editor offers the
+**Qibocal Emulator Calibration** template (`qibocal_emulator_calibration`, category `testing`).
+The plugin ships it in `qdash_qibocal_emulator/templates/` with its `templates.json` index, and
+the API lists it from `GET /api/flows/templates` for deployments on the `qibocal_emulator`
+backend. It runs `CheckResonatorSpectroscopy`, `CheckQubitSpectroscopy`, `CheckRabi`, and
+`CheckT1` in order on each qubit, scheduled by MUX like a hardware run. With neither `mux_ids` nor `qids`, it
+calibrates `MUX_IDS = [0, 1, 2, 3]`, all 16 qubits of a 16-qubit, 4-MUX chip, which the
+execution dialog shows as the default targets. The default `execution_mode` is
+`parallel_by_mux`: the MUXes run in parallel and the qubits of one MUX run one after another.
+`mux_ids` (with `exclude_qids`) selects MUXes and takes precedence over `qids`, which selects
+qubits. Pass `tasks` to rerun a subset.
+
+Any flow that selects the backend runs the same tasks, for example:
 
 ```python
 from qdash.calibration import OneQubit, QubitTargets, TaskCall
@@ -195,7 +213,9 @@ nix develop -c sh -c 'cd plugins/qdash-qibocal-emulator && uv run --project ../.
 ```
 
 The package has two subpackages. `qdash_qibocal_emulator/backend/` holds the QDash adapter
-(`adapter.py`), the Qibocal session (`runtime.py`), the conversion of a Qibolab platform into
+(`adapter.py`), the Qibocal session (`runtime.py`), the lock and signal guard that let
+`runtime.py` build Qibolab platforms on the worker threads of a `parallel_by_mux` run
+(`platform_guard.py`), the conversion of a Qibolab platform into
 `WiringIR` (`wiring.py`), and the built-in emulator (`emulator.py` and `emulator_model.py`).
 `qdash_qibocal_emulator/tasks/` holds the tasks, grouped in category packages named after the
 Qubex task categories; the four tasks here are in `tasks/one_qubit_coarse/`. `tasks/registry.py`
@@ -204,11 +224,16 @@ and `tasks/__init__.py`, the plugin's task module, imports the registry so that
 loading the package registers every task. The tasks share their base class (`base.py`) and the
 fit and parameter helpers only the tasks use (`fits.py` and `params.py`). Unit conversion both
 sides share lives in `qdash_qibocal_emulator/units.py`. To add a task category, create its
-package under `tasks/` and add it to `tasks/registry.py`.
+package under `tasks/` and add it to `tasks/registry.py`. `qdash_qibocal_emulator/manifest.py`
+holds the database-only manifest, and `qdash_qibocal_emulator/templates/` holds the Workflow
+Editor template and its `templates.json` index.
 
 `backend/runtime.py` and `backend/emulator.py` are the only modules that import `qibocal` or
-`qibolab`, and `tests/test_backend.py` checks that the plugin imports only `qdash.plugin_sdk`
-from QDash. `tests/test_real_qibocal.py` runs the four tasks against real Qibocal on
+`qibolab`, and `tests/test_backend.py` checks that every plugin module outside `templates/`
+imports only `qdash.plugin_sdk` from QDash. The flow template is user flow source the worker
+runs, so it imports the public flow authoring API (`qdash.calibration` and `qdash.workflow`)
+instead, and no plugin module imports it. `tests/test_flow_template.py` checks the template's
+tasks, backend, and default targets. `tests/test_real_qibocal.py` runs the four tasks against real Qibocal on
 the built-in emulator and checks the fitted values against its hidden parameters; it is skipped
 without Qibocal. Run it in a throwaway environment that adds Qibocal to QDash's dependencies,
 with QDash's `plotly` pin dropped:

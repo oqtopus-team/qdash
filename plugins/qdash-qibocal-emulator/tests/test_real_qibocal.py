@@ -143,3 +143,31 @@ def test_qibocal_updates_apply_to_the_emulator():
         assert platform.config(platform.qubits[0].drive).frequency == 5.1e9
     finally:
         session.close()
+
+
+def test_mux_workers_open_sessions_and_run_protocols_in_parallel():
+    # QDash's parallel_by_mux runs each MUX on a worker thread, and each worker connects its own
+    # backend; Qibolab's Platform registers signal handlers when it is built.
+    from concurrent.futures import ThreadPoolExecutor
+
+    from conftest import CalibrationStore
+
+    from qdash_qibocal_emulator.backend.runtime import open_executor_session
+
+    def open_session(_: int) -> str:
+        session = open_executor_session(QibocalEmulatorOptions())
+        try:
+            return str(session.platform.name)
+        finally:
+            session.close()
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert len(set(pool.map(open_session, range(8)))) == 1
+
+    # One qubit of each MUX of the built-in emulator, calibrated concurrently end to end.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        chains = list(
+            pool.map(lambda qid: run_chain(qid, CalibrationStore()), ["0", "4", "8", "12"])
+        )
+    for results in chains:
+        assert list(results) == [task.name for task in CHAIN]
