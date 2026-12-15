@@ -123,7 +123,8 @@ That guide also covers registry setup and retrying a partial publication.
 `.github/workflows/publish-images.yml` publishes the six container images that
 `deploy/compose.yaml` runs, and the
 [`qdash-worker-base`](/developer-guide/workflow/plugins/deployment-and-diagnostics/) image that a
-custom backend's worker starts from, to `ghcr.io/oqtopus-team/qdash-*` for `linux/amd64` and
+custom backend's worker starts from, with its Python 3.12 and 3.13 variants
+`qdash-worker-base-py312` and `qdash-worker-base-py313`, to `ghcr.io/oqtopus-team/qdash-*` for `linux/amd64` and
 `linux/arm64`. The `vX.Y.Z` tag publishes them as `X.Y.Z`, `vX.Y.Z`, and `latest`; each push to
 `develop` publishes them as `beta` and as a beta version that the workflow computes with the
 same `.github/scripts/client-release.mjs` rule as the packages. A run that

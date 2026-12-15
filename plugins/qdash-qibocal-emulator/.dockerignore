@@ -1,0 +1,8 @@
+# The image copies only pyproject.toml, README.md, and src/; keep caches out of the context.
+tests/
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+.venv

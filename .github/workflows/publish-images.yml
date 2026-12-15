@@ -1,7 +1,8 @@
 name: Publish container images
 
 # Builds the six QDash images deploy/compose.yaml runs, and qdash-worker-base that a custom
-# backend's worker image starts FROM, for linux/amd64 and linux/arm64, each on a native
+# backend's worker image starts FROM (on Python 3.11, and as qdash-worker-base-py312 and
+# qdash-worker-base-py313 on newer Pythons), for linux/amd64 and linux/arm64, each on a native
 # runner, and publishes them to GHCR as multi-arch images. A push to develop
 # publishes the QDash beta and a QDash tag vX.Y.Z the release, under the version the npm and
 # PyPI packages of the same commit get (.github/scripts/image-release.mjs). Pull requests and
@@ -107,6 +108,20 @@ jobs:
             dockerfile: src/qdash/workflow/Dockerfile
             target: worker-base
             build-args: WORKFLOW_UV_EXTRAS=
+          # The same base on the newer Pythons a plugin's backend may require, such as the
+          # Qibocal (3.12) and Tergite (3.13) emulators in plugins/.
+          - name: qdash-worker-base-py312
+            dockerfile: src/qdash/workflow/Dockerfile
+            target: worker-base
+            build-args: |
+              WORKFLOW_UV_EXTRAS=
+              PYTHON_VERSION=3.12
+          - name: qdash-worker-base-py313
+            dockerfile: src/qdash/workflow/Dockerfile
+            target: worker-base
+            build-args: |
+              WORKFLOW_UV_EXTRAS=
+              PYTHON_VERSION=3.13
           - name: qdash-agent-runtime
             dockerfile: agent-runtime/Dockerfile
           - name: qdash-agent-sandbox
@@ -192,7 +207,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # One job tags all seven images, one run per channel at a time, in the order the runs
+  # One job tags all nine images, one run per channel at a time, in the order the runs
   # reach it. A run that finishes after a newer one still publishes its own version tags, and
   # moves "latest" or "beta" only if image-release.mjs --promote finds it still the newest.
   merge:
@@ -257,6 +272,8 @@ jobs:
             qdash-api
             qdash-workflow
             qdash-worker-base
+            qdash-worker-base-py312
+            qdash-worker-base-py313
             qdash-agent-runtime
             qdash-agent-sandbox
             qdash-metric-runner

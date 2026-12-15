@@ -1,6 +1,6 @@
 """publish-images.yml builds exactly the images deploy/compose.yaml runs, from the Dockerfiles
-the development compose.yaml builds them with, and the worker base a custom backend's worker
-starts FROM, for linux/amd64 and linux/arm64.
+the development compose.yaml builds them with, and the worker bases a custom backend's worker
+starts FROM, on each supported Python, for linux/amd64 and linux/arm64.
 
 A Dockerfile that copies a path the repository no longer has fails only when the image is
 built, so every COPY source of the published images must exist.
@@ -18,6 +18,16 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = REPO_ROOT / ".github/workflows/publish-images.yml"
 IMAGE_NAME = re.compile(r"/(?P<name>qdash-[a-z0-9-]+):")
 WORKER_BASE = "qdash-worker-base"
+# The worker base on each newer Python, by image name; WORKER_BASE keeps the Dockerfile's 3.11.
+WORKER_BASE_VARIANTS = {
+    "qdash-worker-base-py312": "3.12",
+    "qdash-worker-base-py313": "3.13",
+}
+WORKER_BASES = {WORKER_BASE, *WORKER_BASE_VARIANTS}
+WORKFLOW_DOCKERFILE = "src/qdash/workflow/Dockerfile"
+PLUGIN_BASE_ARG = re.compile(
+    r"^ARG QDASH_WORKER_BASE=ghcr\.io/oqtopus-team/(?P<image>[^:]+):", re.MULTILINE
+)
 
 
 def _load(path: Path) -> dict[Any, Any]:
@@ -77,23 +87,54 @@ def _copy_sources(dockerfile: Path) -> list[str]:
 
 
 def test_the_workflow_builds_every_published_image_from_its_compose_dockerfile() -> None:
-    deployed = {name: path for name, path in _build_matrix().items() if name != WORKER_BASE}
+    deployed = {name: path for name, path in _build_matrix().items() if name not in WORKER_BASES}
     assert deployed == _published_dockerfiles()
     assert len(deployed) == 6
-    # Only the worker base picks a stage or build arguments; the others ship their final stage.
+    # Only the worker bases pick a stage or build arguments; the others ship their final stage.
     for name, image in _images().items():
-        if name != WORKER_BASE:
+        if name not in WORKER_BASES:
             assert set(image) == {"name", "dockerfile"}, name
 
 
 def test_the_worker_base_ships_core_without_the_workspace_plugins() -> None:
     assert _images()[WORKER_BASE] == {
         "name": WORKER_BASE,
-        "dockerfile": "src/qdash/workflow/Dockerfile",
+        "dockerfile": WORKFLOW_DOCKERFILE,
         "target": "worker-base",
         # Empty, so neither Qubex nor the Slack plugin is installed.
         "build-args": "WORKFLOW_UV_EXTRAS=",
     }
+
+
+def test_the_python_variants_build_the_same_worker_base_on_their_python() -> None:
+    images = _images()
+    for name, python in WORKER_BASE_VARIANTS.items():
+        assert images[name] == {
+            "name": name,
+            "dockerfile": WORKFLOW_DOCKERFILE,
+            "target": "worker-base",
+            "build-args": f"WORKFLOW_UV_EXTRAS=\nPYTHON_VERSION={python}\n",
+        }, name
+
+
+def test_the_unsuffixed_worker_base_keeps_the_dockerfile_default_python() -> None:
+    dockerfile = (REPO_ROOT / WORKFLOW_DOCKERFILE).read_text(encoding="utf-8")
+    # Declared before the first FROM, the only place a FROM line can read it from.
+    before_first_from = dockerfile.split("\nFROM ", 1)[0]
+    assert "\nARG PYTHON_VERSION=3.11\n" in before_first_from
+    assert "PYTHON_VERSION" not in _images()[WORKER_BASE]["build-args"]
+
+
+def test_the_plugin_dockerfiles_start_from_a_published_worker_base() -> None:
+    expected = {
+        "plugins/qdash-qibocal-emulator/Dockerfile": "qdash-worker-base-py312",
+        "plugins/qdash-tergite-emulator/Dockerfile": "qdash-worker-base-py313",
+    }
+    for dockerfile, image in expected.items():
+        match = PLUGIN_BASE_ARG.search((REPO_ROOT / dockerfile).read_text(encoding="utf-8"))
+        assert match is not None, dockerfile
+        assert match["image"] == image, dockerfile
+        assert image in _images(), dockerfile
 
 
 def _merge_steps() -> list[dict[str, Any]]:

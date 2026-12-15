@@ -1,6 +1,11 @@
 # syntax=docker/dockerfile:1.7
 
-FROM python:3.11-slim-bookworm AS builder
+# Python of every stage. QDash supports 3.11 to 3.13; build a worker base for a plugin that needs
+# a newer Python with --build-arg PYTHON_VERSION=3.13. uv.lock resolves for each of them, and
+# UV_PYTHON_DOWNLOADS=0 makes uv use the image's own interpreter.
+ARG PYTHON_VERSION=3.11
+
+FROM python:${PYTHON_VERSION}-slim-bookworm AS builder
 
 WORKDIR /app
 
@@ -74,7 +79,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # It runs the worker as is. A plugin image starts FROM it and installs the plugin into its
 # virtual environment with `uv pip install` (VIRTUAL_ENV selects it). Built with the default
 # extras, it installs the workspace plugins without their source; use the final stage then.
-FROM python:3.11-slim-bookworm AS worker-base
+FROM python:${PYTHON_VERSION}-slim-bookworm AS worker-base
 
 WORKDIR /app
 
