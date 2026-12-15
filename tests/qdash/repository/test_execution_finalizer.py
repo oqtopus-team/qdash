@@ -327,16 +327,20 @@ def test_release_lock_does_not_clear_concurrently_reassigned_owner(init_db) -> N
     """The conditional unlock leaves a lock reassigned immediately before the update intact."""
     _make_execution(status="running", execution_id="exec-1")
     ExecutionLockDocument(project_id=PROJECT_ID, locked=True, execution_id="exec-1").save()
-    original_find = ExecutionLockDocument.find
+    collection = ExecutionLockDocument.get_collection()
 
-    def racing_find(query):
-        ExecutionLockDocument.get_collection().update_one(
-            {"project_id": PROJECT_ID},
-            {"$set": {"locked": True, "execution_id": "exec-new"}},
-        )
-        return original_find(query)
+    class RacingCollection:
+        """Reassigns the lock right before the conditional unlock runs."""
 
-    with patch.object(ExecutionLockDocument, "find", side_effect=racing_find):
+        def update_one(self, query, update):
+            if "$set" in update:
+                collection.update_one(
+                    {"project_id": PROJECT_ID},
+                    {"$set": {"locked": True, "execution_id": "exec-new"}},
+                )
+            return collection.update_one(query, update)
+
+    with patch.object(ExecutionLockDocument, "get_collection", return_value=RacingCollection()):
         closed = finalize_executions_by_flow_run_id(
             project_id=PROJECT_ID,
             flow_run_id=FLOW_RUN_ID,

@@ -128,6 +128,8 @@ def store_output_parameters(
     """
     task_name = task.get_name()
     task_type = task.get_task_type()
+    # Validate before touching task state so a rejected output leaves no trace;
+    # process_output_parameters validates again, which is cheap and keeps it safe alone.
     try:
         result_processor.validate_output_values(output_parameters, task_name)
         result_processor.validate_fidelity(output_parameters, task_name)

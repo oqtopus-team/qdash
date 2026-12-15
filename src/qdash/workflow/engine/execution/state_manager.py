@@ -7,7 +7,7 @@ transitions without any database or I/O operations.
 from datetime import datetime, timedelta
 from typing import Any, cast
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from qdash.common.utils.datetime import calculate_elapsed_time, now
 from qdash.datamodel.execution import (
@@ -38,17 +38,19 @@ class ExecutionStateManager(BaseModel):
     name: str = ""
     execution_id: str = ""
     calib_data_path: str = ""
-    note: ExecutionNote = ExecutionNote()
+    note: ExecutionNote = Field(default_factory=ExecutionNote)
     status: ExecutionStatusModel = ExecutionStatusModel.SCHEDULED
-    tags: list[str] = []
+    tags: list[str] = Field(default_factory=list)
     chip_id: str = ""
     project_id: str | None = None
     start_at: datetime | None = None
     end_at: datetime | None = None
     elapsed_time: timedelta | None = None
-    calib_data: CalibDataModel = CalibDataModel(qubit={}, coupling={})
+    calib_data: CalibDataModel = Field(
+        default_factory=lambda: CalibDataModel(qubit={}, coupling={})
+    )
     message: str = ""
-    system_info: SystemInfoModel = SystemInfoModel()
+    system_info: SystemInfoModel = Field(default_factory=SystemInfoModel)
 
     @field_validator("note", mode="before")
     @classmethod
@@ -72,6 +74,16 @@ class ExecutionStateManager(BaseModel):
         self.system_info.update_time()
         return self
 
+    def _finish(self, status: ExecutionStatusModel) -> "ExecutionStateManager":
+        """Record the end time and elapsed time, and set a terminal status."""
+        end_at = now()
+        self.end_at = end_at
+        if self.start_at is not None:
+            self.elapsed_time = calculate_elapsed_time(self.start_at, end_at)
+        self.status = status
+        self.system_info.update_time()
+        return self
+
     def complete(self) -> "ExecutionStateManager":
         """Set execution to completed state.
 
@@ -81,13 +93,7 @@ class ExecutionStateManager(BaseModel):
             Self for method chaining
 
         """
-        end_at = now()
-        self.end_at = end_at
-        if self.start_at is not None:
-            self.elapsed_time = calculate_elapsed_time(self.start_at, end_at)
-        self.status = ExecutionStatusModel.COMPLETED
-        self.system_info.update_time()
-        return self
+        return self._finish(ExecutionStatusModel.COMPLETED)
 
     def fail(self) -> "ExecutionStateManager":
         """Set execution to failed state.
@@ -98,13 +104,7 @@ class ExecutionStateManager(BaseModel):
             Self for method chaining
 
         """
-        end_at = now()
-        self.end_at = end_at
-        if self.start_at is not None:
-            self.elapsed_time = calculate_elapsed_time(self.start_at, end_at)
-        self.status = ExecutionStatusModel.FAILED
-        self.system_info.update_time()
-        return self
+        return self._finish(ExecutionStatusModel.FAILED)
 
     def cancel(self) -> "ExecutionStateManager":
         """Set execution to cancelled state.
@@ -115,13 +115,7 @@ class ExecutionStateManager(BaseModel):
             Self for method chaining
 
         """
-        end_at = now()
-        self.end_at = end_at
-        if self.start_at is not None:
-            self.elapsed_time = calculate_elapsed_time(self.start_at, end_at)
-        self.status = ExecutionStatusModel.CANCELLED
-        self.system_info.update_time()
-        return self
+        return self._finish(ExecutionStatusModel.CANCELLED)
 
     def update_status(self, new_status: ExecutionStatusModel) -> "ExecutionStateManager":
         """Update execution status.

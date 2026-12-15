@@ -299,12 +299,10 @@ class MongoTaskResultHistoryRepository:
         source_task_id: str,
     ) -> None:
         """Set source_task_id on a task result document."""
-        doc = TaskResultHistoryDocument.find_one(
-            {"project_id": project_id, "task_id": task_id}
-        ).run()
-        if doc is not None:
-            doc.source_task_id = source_task_id
-            doc.save()
+        TaskResultHistoryDocument.get_collection().update_one(
+            {"project_id": project_id, "task_id": task_id},
+            {"$set": {"source_task_id": source_task_id}},
+        )
 
     def record_github_sync(
         self, result: TaskResultHistoryDocument, sync: "Mapping[str, Any]"
@@ -318,13 +316,10 @@ class MongoTaskResultHistoryRepository:
         self, *, project_id: str | None, task_id: str, progress: dict[str, object]
     ) -> None:
         """Store live progress in the task's calibration metadata."""
-        doc = TaskResultHistoryDocument.find_one(
-            {"project_id": project_id, "task_id": task_id}
-        ).run()
-        if doc is None:
-            return
-        doc.note = {**doc.note, "progress": progress}
-        doc.save()
+        TaskResultHistoryDocument.get_collection().update_one(
+            {"project_id": project_id, "task_id": task_id},
+            {"$set": {"note.progress": progress}},
+        )
 
     def find_latest_by_chip_and_qids(
         self,

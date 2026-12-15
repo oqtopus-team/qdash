@@ -76,13 +76,18 @@ It reads the named file directly, including paths without a filename extension.
 `QDashConfig.fromEnv().save("local")` writes INI with owner-only permissions, and
 `QDashClient.fromProfile("local")` reads it. Keep INI profiles for those applications.
 
+<a id="high-level-client"></a>
 <a id="list-a-chip-s-executions"></a>
 <a id="read-a-target-s-task-history"></a>
 <a id="read-task-results-in-pages"></a>
 
-## High-Level Client
+#### Legacy `QDashClient` Read Methods
 
-| Read | Contract |
+These methods belong to `QDashClient` from `@oqtopus-team/qdash-client`, not to the SDK's
+`QDash` class. New code reads the same data through `qdash.api` and helpers such as
+[`qdash.taskResults.summarize`](#summarize-task-results).
+
+| `QDashClient` method | Contract |
 | --- | --- |
 | `listExecutions({ chipId, skip, limit, date, timezone })` | `{ executions, total }`; chip required; limit 1–100; date `YYYYMMDD`; timezone defaults to UTC; no flow/status filter |
 | `getQubitTaskHistory({ chipId, qid, task })` | All task results, newest first, as `{ name, data }`; no date or paging filters |

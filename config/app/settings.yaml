@@ -2,7 +2,7 @@
 # This file contains default settings for the QDash application.
 #
 # Note: Container-side paths (like /app/calib_data) are defined as constants
-# in source code. To customize host-side paths, use .env and docker-compose.yaml.
+# in source code. To customize host-side paths, use .env and compose.yaml.
 
 # Backends and the default backend are configured in config/app/plugins.yaml
 # (DEFAULT_BACKEND in .env overrides its default).

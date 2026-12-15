@@ -170,34 +170,10 @@ def finalize_executions_by_flow_run_id(
     lock_owner_ids.append(f"flow:{flow_run_id}")
     if release_lock and lock_owner_ids:
         try:
-            collection = ExecutionLockDocument.get_collection()
-            result = collection.update_one(
-                {"project_id": project_id},
-                {"$pull": {"claims": {"execution_id": {"$in": lock_owner_ids}}}},
+            released = ExecutionLockDocument.release_claims(
+                project_id, lock_owner_ids, release_unowned=bool(closed_execution_ids)
             )
-            legacy_result = (
-                ExecutionLockDocument.find(
-                    {
-                        "project_id": project_id,
-                        "locked": True,
-                        "$or": [
-                            {"claims": {"$exists": False}},
-                            {"claims": {"$size": 0}},
-                        ],
-                        "execution_id": {
-                            "$in": ([None] if closed_execution_ids else []) + lock_owner_ids
-                        },
-                    }
-                )
-                .update_many({"$set": {"locked": False, "execution_id": None}})
-                .run()
-            )
-            if result.modified_count:
-                collection.update_one(
-                    {"project_id": project_id, "claims": {"$size": 0}},
-                    {"$set": {"locked": False, "execution_id": None}},
-                )
-            if result.modified_count or (legacy_result and legacy_result.modified_count):
+            if released:
                 logger.info("Released execution resource claim(s) for project %s", project_id)
             else:
                 logger.info(

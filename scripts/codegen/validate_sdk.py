@@ -41,6 +41,9 @@ PUBLIC_EXPORT_MODULES = (
     Path("sdks/python/src/qdash/sdk/pipeline.py"),
     Path("sdks/python/src/qdash/sdk/dashboard.py"),
     Path("sdks/python/src/qdash/sdk/types.py"),
+    Path("sdks/python/src/qdash/sdk/calibration.py"),
+    Path("sdks/python/src/qdash/sdk/errors.py"),
+    Path("sdks/python/src/qdash/sdk/sweep.py"),
     Path("sdks/python/src/qdash/sdk/_generated/types/__init__.py"),
     Path("sdks/python/src/qdash/calibration/__init__.py"),
 )

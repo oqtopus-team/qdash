@@ -759,16 +759,6 @@ class TaskExecutor:
         )
         self._emit_task_event(result, error=result.message)
 
-    def _apply_snapshot_overrides(
-        self,
-        task: TaskProtocol,
-        task_name: str,
-        task_type: str,
-        qid: str,
-    ) -> None:
-        """Apply snapshot parameter overrides from a previous execution."""
-        self._input_resolver.apply_snapshot_overrides(task, task_name, task_type, qid)
-
     def _apply_input_overrides(
         self,
         task: TaskProtocol,

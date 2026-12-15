@@ -21,7 +21,7 @@ x-mongo-credentials: &mongo-credentials
 x-workflow-environment: &workflow-environment
   <<: *mongo-credentials
   PREFECT_API_URL: http://prefect-server:4200/api
-  DEFAULT_BACKEND: ${DEFAULT_BACKEND:-qubex}
+  DEFAULT_BACKEND: ${DEFAULT_BACKEND:-}
   # Container directories of custom calibration tasks, ':'-separated, added to the built-in
   # tasks in the API and the worker (for example /app/plugins/calibtasks, mounted below).
   CALIB_TASKS_EXTRA_PATHS: ${CALIB_TASKS_EXTRA_PATHS:-}

@@ -21,6 +21,9 @@ curl -fsSL -o .env https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/d
 mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config
 ```
 
+No release ships these files until v1.12.0. Until then, download them from `develop` instead of
+`vX.Y.Z` and set `QDASH_VERSION=beta`, the images built from `develop`.
+
 Edit `.env`: set `QDASH_VERSION` to the release, replace every `change-me` value, and set
 `CLIENT_URL` to the address browsers use. The example's `DEFAULT_BACKEND="qubex_emulator"` runs
 without hardware; set `qubex` for real hardware. Then start the stack:
@@ -153,6 +156,9 @@ with the repository root as the project directory:
 task deploy-image    # prebuilt images, same .env and data
 task deploy-local    # back to the source stack
 ```
+
+`task deploy-image` pulls the `latest` images unless `.env` sets `QDASH_VERSION`; set it to the
+release your checkout is on, or to `beta` for a `develop` checkout.
 
 Keep `ENV`, `CONFIG_PATH`, and `QDASH_CONFIG_OVERRIDE_PATH` set in `.env`, as the repository's
 `.env.example` does: the two files default the paths differently, and the same `ENV` makes

@@ -1,8 +1,10 @@
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.coupling import CouplingDocument
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.repository.coupling import MongoCouplingCalibrationRepository
@@ -82,3 +84,68 @@ def test_document_update_does_not_fall_back_outside_project(
             )
 
     find_one.assert_called_once_with({"project_id": "project-1", "qid": qid, "chip_id": "chip-1"})
+
+
+@pytest.mark.parametrize(
+    ("document", "qid"),
+    [(QubitDocument, "1"), (CouplingDocument, "0-1")],
+)
+def test_document_update_status_stamps_update_time(
+    init_db: object, document: type[QubitDocument] | type[CouplingDocument], qid: str
+) -> None:
+    stale = datetime(2020, 1, 1, tzinfo=UTC)
+    document(
+        project_id="project-1",
+        username="alice",
+        qid=qid,
+        chip_id="chip-1",
+        data={},
+        system_info=SystemInfoModel(created_at=stale, updated_at=stale),
+    ).save()
+
+    updated = document.update_status(qid=qid, chip_id="chip-1", status="calibrated")
+
+    stored = document.find_one({"qid": qid, "chip_id": "chip-1"}).run()
+    assert stored is not None
+    assert stored.status == "calibrated"
+    assert updated.system_info.updated_at.replace(tzinfo=UTC) > stale
+    assert stored.system_info.updated_at.replace(tzinfo=UTC) > stale
+
+
+@pytest.mark.parametrize(
+    ("document", "qid"),
+    [(QubitDocument, "1"), (CouplingDocument, "0-1")],
+)
+def test_document_calib_update_and_delete_record_history(
+    init_db: object, document: type[QubitDocument] | type[CouplingDocument], qid: str
+) -> None:
+    document(
+        project_id="project-1",
+        username="alice",
+        qid=qid,
+        chip_id="chip-1",
+        data={"frequency": {"value": 5.0, "unit": "GHz"}},
+        system_info=SystemInfoModel(),
+    ).save()
+
+    updated = document.update_calib_data(
+        username="bob",
+        qid=qid,
+        chip_id="chip-1",
+        output_parameters={"frequency": {"value": 5.1}, "t1": {"value": 30.0}},
+        project_id="project-1",
+    )
+    assert updated.username == "bob"
+    assert updated.data == {
+        "frequency": {"value": 5.1, "unit": "GHz"},
+        "t1": {"value": 30.0},
+    }
+
+    deleted = document.delete_calib_parameter(
+        username="bob", qid=qid, chip_id="chip-1", parameter_name="t1", project_id="project-1"
+    )
+    assert deleted.data == {"frequency": {"value": 5.1, "unit": "GHz"}}
+    with pytest.raises(ValueError, match="Parameter t1 not found"):
+        document.delete_calib_parameter(
+            username="bob", qid=qid, chip_id="chip-1", parameter_name="t1", project_id="project-1"
+        )
