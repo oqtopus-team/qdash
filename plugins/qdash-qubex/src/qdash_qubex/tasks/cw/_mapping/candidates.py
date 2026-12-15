@@ -15,12 +15,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from qdash.plugin_sdk import canonical_qid, run_logger
+from qdash.plugin_sdk import canonical_qid, inputs, run_logger
 from qdash_qubex.analysis.spectroscopy import ResonatorCandidate
+from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.sweep import (
     MultiplexedReadout,
     group_resonators_by_readout_band,
 )
+from qdash_qubex.tasks._runtime.input_units import stored_input_in_declared_unit
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +30,9 @@ DUPLICATE_CANDIDATE_TOLERANCE = 0.0005
 """Candidates closer than this (GHz) are the same resonator stored on two qubits."""
 
 ReadoutGroups = list[list[tuple[ResonatorCandidate, MultiplexedReadout]]]
+
+_READOUT_FREQUENCY_SPEC = inputs(params.readout_frequency.optional())["readout_frequency"]
+"""The GHz declaration stored readout frequencies are converted to, as task inputs are."""
 """Candidates read out together, each with the resonator channel that captures it."""
 
 
@@ -119,16 +124,46 @@ def stored_number(data: Mapping[str, Any], *names: str) -> float | None:
     return None
 
 
+def stored_frequency_ghz(data: Mapping[str, Any], *names: str) -> float | None:
+    """Return the first finite frequency stored under ``names``, in GHz, or None.
+
+    Each entry is a ``{"value": ..., "unit": ...}`` record (a bare number has no
+    unit) converted to GHz like a task input loaded from the database.
+
+    Raises:
+        ValueError: If a stored value has a missing, unknown or non-frequency unit,
+            since its scale is then unknown.
+    """
+    for name in names:
+        entry = data.get(name)
+        record = entry if isinstance(entry, Mapping) else {"value": entry}
+        if record.get("value") is None:
+            continue
+        value, _error, _unit = stored_input_in_declared_unit(name, _READOUT_FREQUENCY_SPEC, record)
+        is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        if is_number and math.isfinite(value):
+            return float(value)
+    return None
+
+
 def read_stored_readouts(
     mux_qids: list[str], stored_calibration: Callable[[str], Mapping[str, Any]]
 ) -> list[StoredReadout]:
-    """Return the readout settings stored on each MUX qubit that has any, in slot order."""
+    """Return the readout settings stored on each MUX qubit that has any, in slot order.
+
+    Frequencies are converted to GHz from their stored unit.
+
+    Raises:
+        ValueError: If a stored frequency has no convertible frequency unit.
+    """
     readouts: list[StoredReadout] = []
     for member in mux_qids:
         data = stored_calibration(member)
         readout = StoredReadout(
             qid=member,
-            readout_frequency=stored_number(data, "readout_frequency", "resonator_frequency"),
+            readout_frequency=stored_frequency_ghz(
+                data, "readout_frequency", "resonator_frequency"
+            ),
             readout_amplitude=stored_number(data, "readout_amplitude"),
             optimal_power=stored_number(data, "optimal_power"),
         )

@@ -686,7 +686,9 @@ class CheckResonatorQubitMapping(QubexTask):
         if error is not None or candidate is None:
             message = error or f"Resonator mapping failed for qid={qid}"
             outcome = mapping.outcome(member)
-            claimant = reassigned_to(member, mapping, withheld, raw.get("retained_frequencies", {}))
+            # Read the calibration again: it may have changed while the MUX was swept.
+            retained = self._current_retained_frequencies(backend, self._mux_qids(backend, qid))
+            claimant = reassigned_to(member, mapping, withheld, retained)
             if claimant is not None:
                 message += (
                     f"; its provisional resonator is published by qid={claimant}, so it "

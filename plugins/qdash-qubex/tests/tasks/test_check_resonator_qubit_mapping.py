@@ -23,7 +23,7 @@ from qdash_qubex.tasks.cw import check_resonator_qubit_mapping
 from qdash_qubex.tasks.cw._mapping import measurement as mapping_measurement
 from qdash_qubex.tasks.cw._mapping import results as mapping_results
 from qdash_qubex.tasks.cw._mapping import windows as mapping_windows
-from qdash_qubex.tasks.cw._mapping.candidates import assign_readout_groups
+from qdash_qubex.tasks.cw._mapping.candidates import assign_readout_groups, read_stored_readouts
 from qdash_qubex.tasks.cw._mapping.measurement import has_crosstalk_ambiguity
 from qdash_qubex.tasks.cw._mapping.settings import retry_powers
 from qdash_qubex.tasks.cw._mapping.traces import extract_phase_traces
@@ -89,8 +89,8 @@ class FakeExperiment:
 
 def _stored_entry(frequency: float, amplitude: float, power: float | None) -> dict[str, Any]:
     entry: dict[str, Any] = {
-        "readout_frequency": {"value": frequency},
-        "resonator_frequency": {"value": frequency},
+        "readout_frequency": {"value": frequency, "unit": "GHz"},
+        "resonator_frequency": {"value": frequency, "unit": "GHz"},
         "readout_amplitude": {"value": amplitude},
     }
     if power is not None:
@@ -1604,3 +1604,58 @@ def test_withholding_follows_what_an_unmeasured_holder_holds_now(
     else:
         assert result.validation_error is None
         assert result.output_parameters["resonator_frequency"].value == 10.20
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        ({"readout_frequency": {"value": 10200, "unit": "MHz"}}, 10.2),
+        ({"resonator_frequency": {"value": "10.2", "unit": "GHz"}}, 10.2),
+        ({"readout_frequency": {"value": 1.02e10, "unit": "Hz"}}, 10.2),
+    ],
+    ids=["mhz", "numeric-string-ghz", "hz"],
+)
+def test_stored_readout_frequency_is_converted_to_ghz(
+    stored: dict[str, Any], expected: float
+) -> None:
+    [readout] = read_stored_readouts(["0"], lambda _qid: stored)
+
+    assert readout.readout_frequency == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"value": 10.2},
+        {"value": 10.2, "unit": ""},
+        {"value": 10.2, "unit": "parsecs"},
+        {"value": 10.2, "unit": "ns"},
+        10.2,
+    ],
+    ids=["missing-unit", "empty-unit", "unknown-unit", "time-unit", "bare-number"],
+)
+def test_stored_readout_frequency_without_a_frequency_unit_is_rejected(entry: Any) -> None:
+    with pytest.raises(ValueError, match="readout_frequency"):
+        read_stored_readouts(["0"], lambda _qid: {"readout_frequency": entry})
+
+
+def test_ambiguous_qubit_fails_when_calibration_changes_to_a_published_resonator(
+    monkeypatch,
+) -> None:
+    exp = FakeExperiment(UNVERIFIED_RESPONSES)
+    task, backend = _make_task(monkeypatch, exp)
+    run_result = task.run(backend, "0")
+    # A manual update during the sweep moves ambiguous Q02 onto Q00's published resonator.
+    changed = {**STORED, "2": (10.20, 0.12, -18.0)}
+    monkeypatch.setattr(
+        task,
+        "_stored_calibration",
+        lambda _backend, qid: _stored_entry(*changed[qid]) if qid in changed else {},
+    )
+
+    result = task.postprocess(backend, "exec-1", run_result, "2")
+
+    assert run_result.raw_result["mapping"].outcomes["2"].status == "ambiguous"
+    assert result.warnings == []
+    assert result.validation_error is not None
+    assert "published by qid=0" in result.validation_error
