@@ -23,7 +23,6 @@ from git import Repo
 from git.exc import GitCommandError
 
 from qdash.api.lib.backend_manifest import (
-    _check_backend_name,
     get_backend_manifest,
     list_registered_backend_manifests,
 )
@@ -65,6 +64,7 @@ from qdash.common.infrastructure.config_github import (
     reset_to_remote,
     validated_repo_url,
 )
+from qdash.common.plugins import validate_backend_name
 from qdash.common.utils.datetime import now_iso
 
 if TYPE_CHECKING:
@@ -114,7 +114,7 @@ def _config_tree_for_backend(backend: str | None = None) -> Path:
     if name == "":
         return _default_config_tree()
     try:
-        _check_backend_name(name)
+        validate_backend_name(name)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
     base = get_backend_manifest(name).config_tree_base()

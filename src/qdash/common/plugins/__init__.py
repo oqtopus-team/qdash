@@ -11,6 +11,11 @@ from qdash.common.plugins.agent_tools import (
     list_plugin_agent_tools,
     load_plugin_agent_tool,
 )
+from qdash.common.plugins.backend_names import (
+    BACKEND_NAME_PATTERN,
+    is_valid_backend_name,
+    validate_backend_name,
+)
 from qdash.common.plugins.diagnostics import (
     DiagnosticIssue,
     PluginDiagnosticsReport,
@@ -68,6 +73,7 @@ from qdash.common.plugins.targets import call_with_config, load_plugin_config
 
 __all__ = [
     "ALL_EVENTS",
+    "BACKEND_NAME_PATTERN",
     "PLUGIN_ENTRY_POINT_GROUP",
     "RESERVED_PLUGIN_IDS",
     "AgentToolArgumentsError",
@@ -103,6 +109,7 @@ __all__ = [
     "get_event_bus",
     "get_plugin",
     "invoke_plugin_agent_tool",
+    "is_valid_backend_name",
     "iter_agent_tool_specs",
     "iter_backend_specs",
     "iter_before_hook_specs",
@@ -123,4 +130,5 @@ __all__ = [
     "shutdown_event_bus",
     "thaw_override",
     "unregister_plugin",
+    "validate_backend_name",
 ]

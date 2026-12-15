@@ -29,7 +29,6 @@ registry, and the deployment configuration.
 from __future__ import annotations
 
 import dataclasses
-import re
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Literal
@@ -44,6 +43,7 @@ from qdash.common.config.plugins import (
 from qdash.common.config.topology import TOPOLOGY_SUFFIXES
 from qdash.common.plugins._module_resolver import _check_modules, _ModuleRef
 from qdash.common.plugins._report_format import format_plugin_doctor, format_plugin_list
+from qdash.common.plugins.backend_names import is_valid_backend_name
 from qdash.common.plugins.errors import PluginImportError, describe_error
 from qdash.common.plugins.registry import (
     PLUGIN_ENTRY_POINT_GROUP,
@@ -85,9 +85,6 @@ __all__ = [
 _BUILTIN_SCHEDULERS: Final = frozenset(
     {ResourceConflictOneQubitScheduler.name, ResourceConflictTwoQubitScheduler.name}
 )
-
-_BACKEND_NAME_PATTERN: Final = re.compile(r"[a-z][a-z0-9_]*")
-"""The backend names the worker's registry (``qdash.workflow.backends.registry``) accepts."""
 
 Severity = Literal["error", "warning"]
 
@@ -503,7 +500,7 @@ def _check_consistency(
             )
 
     for name, definition in definitions.items():
-        if definition.adapter is not None and _BACKEND_NAME_PATTERN.fullmatch(name) is None:
+        if definition.adapter is not None and not is_valid_backend_name(name):
             message = (
                 f"Backend {name!r} in config/app/plugins.yaml has an adapter, but its name is "
                 "not a lowercase identifier such as 'my_backend', so the worker rejects it"

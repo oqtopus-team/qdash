@@ -25,12 +25,10 @@ MongoDB and no Qubex assumption applies.
 
 from __future__ import annotations
 
-import re
 import threading
-from typing import Final
 
 from qdash.common.config.plugins import get_default_backend
-from qdash.common.plugins import iter_backend_specs, plugin_origin
+from qdash.common.plugins import iter_backend_specs, plugin_origin, validate_backend_name
 from qdash.plugin_sdk import BackendManifest, check_sdk_api_compatibility
 from qdash.repository.plugin_services import ensure_server_services
 
@@ -42,24 +40,9 @@ __all__ = [
     "register_backend_manifest",
 ]
 
-# The rule of ``validate_backend_name`` in ``qdash.workflow.backends.registry``, which the
-# API cannot import.
-_BACKEND_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]*$")
-
 _registered: dict[str, BackendManifest] = {}
 # Guards _registered so registration and lookups may run on different threads.
 _registry_lock = threading.Lock()
-
-
-def _check_backend_name(name: object) -> str:
-    """Return ``name`` if it is a valid backend name, else raise ``ValueError``."""
-    if not isinstance(name, str) or _BACKEND_NAME_PATTERN.fullmatch(name) is None:
-        msg = (
-            f"Invalid backend name {name!r}: a backend name must be a lowercase "
-            "identifier such as 'my_backend'"
-        )
-        raise ValueError(msg)
-    return name
 
 
 def _plugin_manifests(only: str | None = None) -> dict[str, BackendManifest]:
@@ -110,7 +93,7 @@ def register_backend_manifest(manifest: BackendManifest) -> None:
     if not isinstance(manifest, BackendManifest):
         msg = f"Expected BackendManifest, got {type(manifest).__name__}"
         raise TypeError(msg)
-    _check_backend_name(manifest.name)
+    validate_backend_name(manifest.name)
     check_sdk_api_compatibility(manifest.sdk_api_version, plugin_name=manifest.name)
     with _registry_lock:
         _registered[manifest.name] = manifest

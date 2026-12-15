@@ -30,7 +30,6 @@ with ``BackendRegistrationError``.
 import importlib
 import inspect
 import keyword
-import re
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -39,7 +38,8 @@ from typing import TYPE_CHECKING, Any, Final
 from typing_extensions import override
 
 from qdash.common.config.plugins import get_default_backend, load_plugins_config
-from qdash.common.plugins import iter_backend_specs, plugin_origin
+from qdash.common.plugins import is_valid_backend_name, iter_backend_specs, plugin_origin
+from qdash.common.plugins.backend_names import invalid_backend_name_message
 from qdash.common.plugins.targets import load_plugin_config
 from qdash.plugin_sdk import BaseBackend, PluginCompatibilityError, check_sdk_api_compatibility
 from qdash.repository.plugin_services import ensure_server_services
@@ -55,8 +55,6 @@ BackendFactory = Callable[[Mapping[str, Any]], BaseBackend]
 
 # A validated target whose result is checked when the backend is created.
 _CheckedTarget = Callable[..., object]
-
-_BACKEND_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]*$")
 
 _MUX_MAPPING_PARAMETER: Final = "mux_mapping"
 _PLUGIN_CONFIG_PARAMETER: Final = "plugin_config"
@@ -114,12 +112,8 @@ def validate_backend_name(name: str) -> str:
     A backend name is a lowercase identifier: a lowercase letter followed by
     lowercase letters, digits, or underscores.
     """
-    if not isinstance(name, str) or _BACKEND_NAME_PATTERN.fullmatch(name) is None:
-        msg = (
-            f"Invalid backend name {name!r}: a backend name must be a lowercase "
-            "identifier such as 'my_backend'"
-        )
-        raise BackendRegistrationError(msg)
+    if not is_valid_backend_name(name):
+        raise BackendRegistrationError(invalid_backend_name_message(name))
     return name
 
 
