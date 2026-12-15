@@ -3,9 +3,9 @@
 Core templates live in the workflow tree. A backend plugin may contribute more through its
 manifest's ``flow_templates_dir_resolver``: a directory with its own ``templates.json`` and
 the files it names. A plugin directory is untrusted input, so its entries must name the
-plugin's own backend and files inside the directory, and a malformed index is logged and
-skipped instead of failing the whole listing. A core template wins over a plugin template
-with the same ID.
+plugin's own backend (an entry that leaves it out takes it) and files inside the directory,
+and a malformed index is logged and skipped instead of failing the whole listing. A core
+template wins over a plugin template with the same ID.
 """
 
 from __future__ import annotations
@@ -268,8 +268,14 @@ def _read_plugin_templates(manifest: BackendManifest) -> list[_PluginTemplate]:
     root = templates_dir.resolve()
     templates: list[_PluginTemplate] = []
     for entry in entries:
+        # An entry may leave out its backend; it then runs on the plugin's own backend.
+        data = (
+            {**entry, "backend": manifest.name}
+            if isinstance(entry, dict) and "backend" not in entry
+            else entry
+        )
         try:
-            template = FlowTemplate.model_validate(entry)
+            template = FlowTemplate.model_validate(data)
         except PydanticValidationError as exc:
             logger.warning(
                 "Skipping malformed flow template from backend %r: %s", manifest.name, exc

@@ -745,6 +745,18 @@ class TestFlowTemplates:
         assert "simple" in qubex_ids
         assert "qubex_emulator_calibration" not in qubex_ids
 
+    def test_get_template_returns_its_plugin_backend(self, test_client, test_project, auth_headers):
+        """A plugin template names the plugin's backend, so the editor can target its pool."""
+        emulator = test_client.get(
+            "/flows/templates/qubex_emulator_calibration", headers=auth_headers
+        )
+        qubex = test_client.get("/flows/templates/simple", headers=auth_headers)
+
+        assert emulator.status_code == 200
+        assert emulator.json()["backend"] == "qubex_emulator"
+        assert qubex.status_code == 200
+        assert qubex.json()["backend"] == "qubex"
+
     def test_get_full_calibration_template_includes_configure_all(
         self, test_client, test_project, auth_headers
     ):
