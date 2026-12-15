@@ -142,118 +142,6 @@ def _generate_groups(
     return schedule.parallel_groups
 
 
-def _automatic_groups(
-    step: TwoQubit, session: ExecutionRuntime, targets: Target, ctx: StepContext
-) -> PairGroups:
-    """Groups of an automatic two-qubit step for the current candidates.
-
-    A schedule from an earlier ``GenerateCRSchedule`` is reused without
-    regrouping; only pairs with a qubit that a later filter removed are left
-    out, and groups left empty are dropped. Otherwise the step generates its
-    own groups (see :func:`_generate_groups`).
-    """
-    cached = cast("PairGroups | None", ctx.metadata.get("cr_schedule"))
-    if cached is None:
-        return _generate_groups(
-            step.name, session, targets, ctx.candidate_qids, _max_parallel_ops(step)
-        )
-    get_run_logger().info(f"[{step.name}] Using the CR schedule of GenerateCRSchedule")
-    groups = [_candidate_pairs(step.name, list(group), ctx.candidate_qids) for group in cached]
-    return [group for group in groups if group]
-
-
-def _run_automatic(
-    step: TwoQubit,
-    session: ExecutionRuntime,
-    targets: Target,
-    ctx: StepContext,
-    plan: StepCalls,
-) -> TargetResultsMap | None:
-    """Run the automatic groups; None when there is no pair to run."""
-    logger = get_run_logger()
-    parallel_groups = _automatic_groups(step, session, targets, ctx)
-    if not parallel_groups:
-        logger.warning("[%s] No valid CR pairs found", step.name)
-        return None
-    coupling_groups = [[f"{c}-{t}" for c, t in group] for group in parallel_groups]
-    total_pairs = sum(len(g) for g in coupling_groups)
-    logger.info(
-        "[%s] Executing %s coupling pairs in %s groups",
-        step.name,
-        total_pairs,
-        len(coupling_groups),
-    )
-    return _run_coupling_groups(session, coupling_groups, plan)
-
-
-def _run_two_qubit_step(
-    step: TwoQubit,
-    session: ExecutionRuntime,
-    targets: Target,
-    ctx: StepContext,
-    plan: StepCalls,
-) -> TwoQubitResult:
-    """Run a two-qubit step's manual rounds or automatic groups and build its result.
-
-    The raw results are recorded as the step's stage result. Automatic mode
-    with no pair to run returns an empty result and records no stage.
-    """
-    if step._rounds is not None:
-        raw_results = _execute_manual_two_qubit(step, session, ctx, plan)
-    else:
-        automatic = _run_automatic(step, session, targets, ctx, plan)
-        if automatic is None:
-            return TwoQubitResult(step_id=step.resolved_step_id)
-        raw_results = automatic
-
-    session.record_stage_result(step.name, raw_results)
-    result = step._build_result(raw_results)
-    get_run_logger().info(
-        f"[{step.name}] Completed. "
-        f"{len(result.successful_couplings())}/{len(raw_results)} successful"
-    )
-    return result
-
-
-def _init_mode(step: TwoQubit) -> PairRounds | None:
-    """Validate ``execution_mode``, ``rounds`` and ``max_parallel_ops``; store pairs as tuples."""
-    step.execution_mode = validate_two_qubit_execution_mode(step.execution_mode)
-    rounds = pair_rounds_for_mode(
-        step.execution_mode, step.rounds, step.max_parallel_ops, step=step.name
-    )
-    step.rounds = [list(round_) for round_ in rounds] if rounds is not None else None
-    return rounds
-
-
-def _max_parallel_ops(step: TwoQubit) -> int:
-    value = step.max_parallel_ops
-    return DEFAULT_MAX_PARALLEL_OPS if value is None else value
-
-
-def _execute_manual_two_qubit(
-    step: TwoQubit, session: ExecutionRuntime, ctx: StepContext, plan: StepCalls
-) -> TargetResultsMap:
-    """Run manual rounds after checking them against the current candidate qubits."""
-    from qdash.workflow.service.manual_rounds import run_pair_rounds
-
-    if "cr_schedule" in ctx.metadata:
-        get_run_logger().info(
-            f"[{step.name}] Manual rounds run as written; the earlier CR schedule is not used"
-        )
-    if step._rounds is None:
-        raise RuntimeError("step._rounds is not set")
-    return run_pair_rounds(
-        session, step._rounds, plan=plan, candidates=ctx.candidate_qids, step=step.name
-    )
-
-
-def _preflight_manual(step: TwoQubit, session: ExecutionRuntime) -> None:
-    if step._rounds is not None:
-        from qdash.workflow.service.manual_rounds import check_pair_rounds
-
-        check_pair_rounds(session, step._rounds, step=step.name)
-
-
 @dataclass
 class GenerateCRSchedule(TransformStep):
     """Generate CR (Cross-Resonance) schedule for 2-qubit calibration.
@@ -415,7 +303,12 @@ class TwoQubit(CalibrationStep):
     _rounds: PairRounds | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        self._rounds = _init_mode(self)
+        self.execution_mode = validate_two_qubit_execution_mode(self.execution_mode)
+        rounds = pair_rounds_for_mode(
+            self.execution_mode, self.rounds, self.max_parallel_ops, step=self.name
+        )
+        self.rounds = [list(round_) for round_ in rounds] if rounds is not None else None
+        self._rounds = rounds
         self.tasks = list(normalize_calls(self.tasks, where=f"{self.name}.tasks"))
         if not self.tasks:
             raise ValueError(f"{self.name}: tasks must list at least one TaskCall")
@@ -442,7 +335,10 @@ class TwoQubit(CalibrationStep):
     @override
     def preflight(self, session: ExecutionRuntime) -> None:
         """Check manual rounds against the chip before the pipeline starts."""
-        _preflight_manual(self, session)
+        if self._rounds is not None:
+            from qdash.workflow.service.manual_rounds import check_pair_rounds
+
+            check_pair_rounds(session, self._rounds, step=self.name)
 
     @override
     def execute(
@@ -460,10 +356,94 @@ class TwoQubit(CalibrationStep):
             len(plan.calls),
             [call.resolved_call_id for call in plan.calls],
         )
-        result = _run_two_qubit_step(self, session, targets, ctx, plan)
+        result = self._run(session, targets, ctx, plan)
         ctx.record_step_result(self.resolved_step_id, result)
         return ctx
 
-    def _build_result(self, raw_results: TargetResultsMap) -> TwoQubitResult:
-        """Build typed result from raw backend data."""
-        return build_two_qubit_result(raw_results, self.resolved_step_id, lambda _raw: {})
+    def _run(
+        self,
+        session: ExecutionRuntime,
+        targets: Target,
+        ctx: StepContext,
+        plan: StepCalls,
+    ) -> TwoQubitResult:
+        """Run the manual rounds or automatic groups and build the step's result.
+
+        The raw results are recorded as the step's stage result. Automatic mode
+        with no pair to run returns an empty result and records no stage.
+        """
+        if self._rounds is not None:
+            raw_results = self._run_manual(session, ctx, plan)
+        else:
+            automatic = self._run_automatic(session, targets, ctx, plan)
+            if automatic is None:
+                return TwoQubitResult(step_id=self.resolved_step_id)
+            raw_results = automatic
+
+        session.record_stage_result(self.name, raw_results)
+        result = build_two_qubit_result(raw_results, self.resolved_step_id)
+        get_run_logger().info(
+            f"[{self.name}] Completed. "
+            f"{len(result.successful_couplings())}/{len(raw_results)} successful"
+        )
+        return result
+
+    def _run_manual(
+        self, session: ExecutionRuntime, ctx: StepContext, plan: StepCalls
+    ) -> TargetResultsMap:
+        """Run manual rounds after checking them against the current candidate qubits."""
+        from qdash.workflow.service.manual_rounds import run_pair_rounds
+
+        if "cr_schedule" in ctx.metadata:
+            get_run_logger().info(
+                f"[{self.name}] Manual rounds run as written; the earlier CR schedule is not used"
+            )
+        if self._rounds is None:
+            raise RuntimeError("step._rounds is not set")
+        return run_pair_rounds(
+            session, self._rounds, plan=plan, candidates=ctx.candidate_qids, step=self.name
+        )
+
+    def _automatic_groups(
+        self, session: ExecutionRuntime, targets: Target, ctx: StepContext
+    ) -> PairGroups:
+        """Groups of an automatic run for the current candidates.
+
+        A schedule from an earlier ``GenerateCRSchedule`` is reused without
+        regrouping; only pairs with a qubit that a later filter removed are left
+        out, and groups left empty are dropped. Otherwise the step generates its
+        own groups (see :func:`_generate_groups`).
+        """
+        cached = cast("PairGroups | None", ctx.metadata.get("cr_schedule"))
+        if cached is None:
+            max_parallel_ops = (
+                DEFAULT_MAX_PARALLEL_OPS if self.max_parallel_ops is None else self.max_parallel_ops
+            )
+            return _generate_groups(
+                self.name, session, targets, ctx.candidate_qids, max_parallel_ops
+            )
+        get_run_logger().info(f"[{self.name}] Using the CR schedule of GenerateCRSchedule")
+        groups = [_candidate_pairs(self.name, list(group), ctx.candidate_qids) for group in cached]
+        return [group for group in groups if group]
+
+    def _run_automatic(
+        self,
+        session: ExecutionRuntime,
+        targets: Target,
+        ctx: StepContext,
+        plan: StepCalls,
+    ) -> TargetResultsMap | None:
+        """Run the automatic groups; None when there is no pair to run."""
+        logger = get_run_logger()
+        parallel_groups = self._automatic_groups(session, targets, ctx)
+        if not parallel_groups:
+            logger.warning("[%s] No valid CR pairs found", self.name)
+            return None
+        coupling_groups = [[f"{c}-{t}" for c, t in group] for group in parallel_groups]
+        logger.info(
+            "[%s] Executing %s coupling pairs in %s groups",
+            self.name,
+            sum(len(group) for group in coupling_groups),
+            len(coupling_groups),
+        )
+        return _run_coupling_groups(session, coupling_groups, plan)

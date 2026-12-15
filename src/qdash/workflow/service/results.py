@@ -25,7 +25,7 @@ Example:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 from qdash.datamodel.task_call import TaskCallResult
 
@@ -104,14 +104,8 @@ class _CallAccess:
 
 
 @dataclass
-class QubitCalibData(_CallAccess):
-    """Calibration data for a single qubit.
-
-    Attributes:
-        status: Calibration status ("success" or "failed")
-        metrics: Named metrics extracted from calibration (e.g., {"x90_fidelity": 0.95})
-        raw: Raw backend-specific results, including the ordered ``calls``
-    """
+class _TargetCalibData(_CallAccess):
+    """Status, step-level metrics and raw result of one calibrated target."""
 
     status: Literal["success", "failed"] = "failed"
     metrics: dict[str, float] = field(default_factory=dict)
@@ -123,7 +117,18 @@ class QubitCalibData(_CallAccess):
 
 
 @dataclass
-class CouplingCalibData(_CallAccess):
+class QubitCalibData(_TargetCalibData):
+    """Calibration data for a single qubit.
+
+    Attributes:
+        status: Calibration status ("success" or "failed")
+        metrics: Named metrics extracted from calibration (e.g., {"x90_fidelity": 0.95})
+        raw: Raw backend-specific results, including the ordered ``calls``
+    """
+
+
+@dataclass
+class CouplingCalibData(_TargetCalibData):
     """Calibration data for a coupling pair.
 
     Attributes:
@@ -132,13 +137,8 @@ class CouplingCalibData(_CallAccess):
         raw: Raw backend-specific results, including the ordered ``calls``
     """
 
-    status: Literal["success", "failed"] = "failed"
-    metrics: dict[str, float] = field(default_factory=dict)
-    raw: dict[str, Any] = field(default_factory=dict)
 
-    def get_metric(self, name: str) -> float | None:
-        """Get a metric by name."""
-        return self.metrics.get(name)
+_CalibDataT = TypeVar("_CalibDataT", bound=_TargetCalibData)
 
 
 # =============================================================================
@@ -324,19 +324,8 @@ def build_one_qubit_result(
     """
     result = OneQubitResult(step_id=step_id)
     for stage_data in raw_results.values():
-        if not isinstance(stage_data, dict):
-            continue
-        for qid, target_result in stage_data.items():
-            if isinstance(target_result, dict):
-                raw = _raw_target_result(target_result)
-                result.add_qubit(
-                    qid,
-                    QubitCalibData(
-                        status=_target_status(raw),
-                        metrics=extract_metrics(raw) if extract_metrics is not None else {},
-                        raw=raw,
-                    ),
-                )
+        if isinstance(stage_data, dict):
+            result.qubits.update(_target_entries(QubitCalibData, stage_data, extract_metrics))
     return result
 
 
@@ -346,25 +335,28 @@ def build_two_qubit_result(
     extract_metrics: MetricExtractor | None = None,
 ) -> TwoQubitResult:
     """Build a typed result from coupling output (coupling_id -> target result)."""
-    result = TwoQubitResult(step_id=step_id)
-    for coupling_id, target_result in raw_results.items():
+    return TwoQubitResult(
+        couplings=_target_entries(CouplingCalibData, raw_results, extract_metrics),
+        step_id=step_id,
+    )
+
+
+def _target_entries(
+    data_type: type[_CalibDataT],
+    target_results: Mapping[str, object],
+    extract_metrics: MetricExtractor | None,
+) -> dict[str, _CalibDataT]:
+    """Calib data per target; a target result that is not a dict is skipped.
+
+    The calib data keeps each target result as its ``raw`` without copying it.
+    """
+    entries: dict[str, _CalibDataT] = {}
+    for target_id, target_result in target_results.items():
         if isinstance(target_result, dict):
-            raw = _raw_target_result(target_result)
-            result.add_coupling(
-                coupling_id,
-                CouplingCalibData(
-                    status=_target_status(raw),
-                    metrics=extract_metrics(raw) if extract_metrics is not None else {},
-                    raw=raw,
-                ),
+            raw = cast("dict[str, Any]", target_result)
+            entries[target_id] = data_type(
+                status="success" if raw.get("status") == "success" else "failed",
+                metrics=extract_metrics(raw) if extract_metrics is not None else {},
+                raw=raw,
             )
-    return result
-
-
-def _raw_target_result(target_result: Mapping[str, object]) -> dict[str, Any]:
-    """The target result as the plain dict the calib data keeps, without copying it."""
-    return cast("dict[str, Any]", target_result)
-
-
-def _target_status(raw: Mapping[str, Any]) -> Literal["success", "failed"]:
-    return "success" if raw.get("status") == "success" else "failed"
+    return entries

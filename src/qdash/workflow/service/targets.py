@@ -87,7 +87,6 @@ class Target(ABC):
             List of qubit IDs
         """
 
-    @abstractmethod
     def to_coupling_ids(
         self,
         chip_id: str,
@@ -97,6 +96,9 @@ class Target(ABC):
         backend_name: str | None = None,
     ) -> list[str]:
         """Convert target to a list of coupling IDs.
+
+        By default these are the pairs the CR scheduler finds among
+        :meth:`to_qids`, resolved with the chip's MUX mapping.
 
         Args:
             chip_id: Chip ID for resolving topology
@@ -108,6 +110,12 @@ class Target(ABC):
         Returns:
             List of coupling IDs (e.g., ["0-1", "2-3"])
         """
+        if project_id is None or project_id == "":
+            raise ValueError("project_id is required to resolve coupling targets")
+        if mux_mapping is None:
+            mux_mapping = resolve_chip_mux_mapping(project_id, chip_id)
+        qids = self.to_qids(chip_id, mux_mapping=mux_mapping, backend_name=backend_name)
+        return _scheduled_coupling_ids(chip_id, qids, project_id, mux_mapping, backend_name)
 
 
 @dataclass
@@ -151,29 +159,7 @@ class MuxTargets(Target):
             exclude_qids=self.exclude_qids,
         )
 
-        # Collect all qids from all stages
-        all_qids = []
-        for stage in schedule.stages:
-            all_qids.extend(stage.qids)
-        return sorted(set(all_qids))
-
-    @override
-    def to_coupling_ids(
-        self,
-        chip_id: str,
-        *,
-        project_id: str | None = None,
-        mux_mapping: MuxMapping | None = None,
-        backend_name: str | None = None,
-    ) -> list[str]:
-        """Get coupling IDs for qubits in targeted MUXes."""
-        if project_id is None or project_id == "":
-            raise ValueError("project_id is required to resolve coupling targets")
-
-        if mux_mapping is None:
-            mux_mapping = resolve_chip_mux_mapping(project_id, chip_id)
-        qids = self.to_qids(chip_id, mux_mapping=mux_mapping, backend_name=backend_name)
-        return _scheduled_coupling_ids(chip_id, qids, project_id, mux_mapping, backend_name)
+        return sorted({qid for stage in schedule.stages for qid in stage.qids})
 
 
 @dataclass
@@ -244,11 +230,7 @@ class CouplingTargets(Target):
         backend_name: str | None = None,
     ) -> list[str]:
         """Extract unique qubit IDs from coupling pairs."""
-        qids = set()
-        for control, target in self.pairs:
-            qids.add(control)
-            qids.add(target)
-        return sorted(qids)
+        return sorted({qid for pair in self.pairs for qid in pair})
 
     @override
     def to_coupling_ids(
@@ -310,25 +292,6 @@ class AllMuxTargets(Target):
             exclude_qids=self.exclude_qids,
         ).to_qids(chip_id, mux_mapping=mux_mapping, backend_name=backend_name)
 
-    @override
-    def to_coupling_ids(
-        self,
-        chip_id: str,
-        *,
-        project_id: str | None = None,
-        mux_mapping: MuxMapping | None = None,
-        backend_name: str | None = None,
-    ) -> list[str]:
-        """Get all coupling IDs for the chip."""
-        if mux_mapping is None and project_id is not None and project_id != "":
-            mux_mapping = resolve_chip_mux_mapping(project_id, chip_id)
-        return MuxTargets(
-            mux_ids=self._mux_ids(mux_mapping),
-            exclude_qids=self.exclude_qids,
-        ).to_coupling_ids(
-            chip_id, project_id=project_id, mux_mapping=mux_mapping, backend_name=backend_name
-        )
-
 
 @dataclass
 class AllQubitTargets(Target):
@@ -381,20 +344,3 @@ class AllQubitTargets(Target):
             msg = "All qubits were excluded"
             raise ValueError(msg)
         return sorted(set(qids), key=int)
-
-    @override
-    def to_coupling_ids(
-        self,
-        chip_id: str,
-        *,
-        project_id: str | None = None,
-        mux_mapping: MuxMapping | None = None,
-        backend_name: str | None = None,
-    ) -> list[str]:
-        """Get coupling IDs among every known qubit of the chip."""
-        if mux_mapping is None and project_id is not None and project_id != "":
-            mux_mapping = resolve_chip_mux_mapping(project_id, chip_id)
-        qids = self.to_qids(chip_id, mux_mapping=mux_mapping, backend_name=backend_name)
-        return QubitTargets(qids=qids).to_coupling_ids(
-            chip_id, project_id=project_id, mux_mapping=mux_mapping, backend_name=backend_name
-        )
