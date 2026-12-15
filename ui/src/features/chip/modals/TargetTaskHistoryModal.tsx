@@ -104,7 +104,7 @@ export function TargetTaskHistoryModal({
   React.useEffect(() => {
     if (!isOpen) setIsChatOpen(false);
   }, [isOpen]);
-  const manualOverrides = useManualOverrides(qid);
+  const manualOverrides = useManualOverrides(chipId, qid);
 
   const historyArray = useMemo(
     () =>

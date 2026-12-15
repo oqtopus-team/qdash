@@ -1,6 +1,10 @@
 """MongoDB repository for versioned parameter entities."""
 
+import logging
+from datetime import datetime
 from typing import Any, TypeAlias
+
+from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.odm import SortDirection
@@ -9,6 +13,12 @@ from qdash.dbmodel.provenance import ParameterVersionDocument
 # The stored parameter version (a PROV-DM entity) this repository returns. Services name it
 # through this alias so they depend on the repository's contract, not on the persistence model.
 ParameterVersionEntity: TypeAlias = ParameterVersionDocument
+
+logger = logging.getLogger(__name__)
+
+# Concurrent writers of one parameter can pick the same next version number; each collision
+# is retried with a fresh number, so this bounds a burst of simultaneous writers.
+_MAX_VERSION_INSERT_ATTEMPTS = 5
 
 
 def parameter_version_entity_id(
@@ -20,6 +30,30 @@ def parameter_version_entity_id(
         qid=qid,
         execution_id=execution_id,
         task_id=task_id,
+    )
+
+
+def _supersede_older_versions(
+    superseding: ParameterVersionDocument,
+    *,
+    project_id: str,
+    parameter_name: str,
+    qid: str,
+    chip_id: str,
+) -> None:
+    """End the validity of the current versions numbered below ``superseding``.
+
+    They end when ``superseding`` starts. Only lower-numbered versions are superseded, so a
+    concurrent writer's newer version is never invalidated by this older one.
+    """
+    ParameterVersionDocument.invalidate_current(
+        project_id=project_id,
+        parameter_name=parameter_name,
+        qid=qid,
+        invalidated_at=superseding.valid_from,
+        chip_id=chip_id,
+        exclude_entity_id=superseding.entity_id,
+        below_version=superseding.version,
     )
 
 
@@ -61,10 +95,11 @@ class MongoParameterVersionRepository:
     ) -> ParameterVersionDocument:
         """Create a new parameter version.
 
-        This method:
-        1. Invalidates any current version
-        2. Gets the next version number
-        3. Creates the new version document
+        The new version is inserted first and only then supersedes the older current
+        versions of the same parameter on the same chip, so a failed insert never leaves
+        the parameter without a current version. A version number taken by a concurrent
+        writer is retried with a fresh one. Recording the same task output again (same
+        entity ID) returns the stored version unchanged.
 
         Parameters
         ----------
@@ -83,7 +118,7 @@ class MongoParameterVersionRepository:
         task_name : str
             Name of the producing task
         chip_id : str
-            Chip identifier
+            Chip identifier; versions are numbered and superseded per chip
         unit : str
             Physical unit
         error : float
@@ -94,57 +129,112 @@ class MongoParameterVersionRepository:
         Returns
         -------
         ParameterVersionDocument
-            The created version document
+            The created version document, or the stored one for an existing entity ID
+
+        Raises
+        ------
+        DuplicateKeyError
+            When every attempt collides with a concurrent writer's version number
 
         """
-        # Invalidate current version
-        current_time = now()
-        ParameterVersionDocument.invalidate_current(
-            project_id=project_id,
-            parameter_name=parameter_name,
-            qid=qid,
-            invalidated_at=current_time,
-        )
-
-        next_version = ParameterVersionDocument.get_next_version(
-            project_id=project_id,
-            parameter_name=parameter_name,
-            qid=qid,
-        )
-
         entity_id = ParameterVersionDocument.generate_entity_id(
             parameter_name=parameter_name,
             qid=qid,
             execution_id=execution_id,
             task_id=task_id,
         )
+        attempt = 1
+        while True:
+            version = ParameterVersionDocument.get_next_version(
+                project_id=project_id,
+                parameter_name=parameter_name,
+                qid=qid,
+                chip_id=chip_id,
+            )
+            # Sampled per attempt and never earlier than a superseded version's start, so a
+            # delayed writer or a skewed clock cannot leave valid_until before valid_from.
+            current_time = now()
+            superseded_from = ParameterVersionDocument.latest_current_valid_from(
+                project_id=project_id,
+                parameter_name=parameter_name,
+                qid=qid,
+                chip_id=chip_id,
+                below_version=version,
+            )
+            if superseded_from is not None and superseded_from > current_time:
+                current_time = superseded_from
+            doc = ParameterVersionDocument(
+                entity_id=entity_id,
+                parameter_name=parameter_name,
+                qid=qid,
+                value=value,
+                value_type=value_type,
+                unit=unit,
+                error=error,
+                version=version,
+                valid_from=current_time,
+                valid_until=None,
+                execution_id=execution_id,
+                task_id=task_id,
+                task_name=task_name,
+                project_id=project_id,
+                chip_id=chip_id,
+            )
+            try:
+                doc.insert()
+                break
+            except DuplicateKeyError:
+                existing = self.get_by_entity_id(entity_id)
+                if existing is not None:
+                    # A previous attempt may have inserted this version and then failed
+                    # before superseding the older ones; finish that step idempotently.
+                    _supersede_older_versions(
+                        existing,
+                        project_id=project_id,
+                        parameter_name=parameter_name,
+                        qid=qid,
+                        chip_id=chip_id,
+                    )
+                    return existing
+                if attempt >= _MAX_VERSION_INSERT_ATTEMPTS:
+                    raise
+                logger.debug(
+                    "Version %s of %s on qid=%s chip=%s was taken concurrently; retrying",
+                    doc.version,
+                    parameter_name,
+                    qid,
+                    chip_id,
+                )
+                attempt += 1
 
-        doc = ParameterVersionDocument(
-            entity_id=entity_id,
+        _supersede_older_versions(
+            doc,
+            project_id=project_id,
             parameter_name=parameter_name,
             qid=qid,
-            value=value,
-            value_type=value_type,
-            unit=unit,
-            error=error,
-            version=next_version,
-            valid_from=current_time,
-            valid_until=None,
-            execution_id=execution_id,
-            task_id=task_id,
-            task_name=task_name,
-            project_id=project_id,
             chip_id=chip_id,
         )
-        doc.insert()
         return doc
 
-    def invalidate_current(self, *, project_id: str, parameter_name: str, qid: str) -> None:
-        """End the validity of the parameter's current version, if it has one."""
+    def invalidate_current(
+        self,
+        *,
+        project_id: str,
+        parameter_name: str,
+        qid: str,
+        invalidated_at: datetime | None = None,
+        chip_id: str | None = None,
+    ) -> None:
+        """End the validity of the parameter's current version, if it has one.
+
+        ``chip_id`` limits this to one chip; ``None`` ends it on every chip.
+        """
         ParameterVersionDocument.invalidate_current(
             project_id=project_id,
             parameter_name=parameter_name,
             qid=qid,
+            invalidated_at=invalidated_at,
+            chip_id=chip_id,
         )
 
     def get_current(
@@ -152,6 +242,7 @@ class MongoParameterVersionRepository:
         project_id: str,
         parameter_name: str,
         qid: str,
+        chip_id: str | None = None,
     ) -> ParameterVersionDocument | None:
         """Get the current version of a parameter.
 
@@ -163,6 +254,8 @@ class MongoParameterVersionRepository:
             Parameter name
         qid : str
             Qubit or coupling identifier
+        chip_id : str | None
+            Chip identifier; None looks across every chip
 
         Returns
         -------
@@ -174,6 +267,7 @@ class MongoParameterVersionRepository:
             project_id=project_id,
             parameter_name=parameter_name,
             qid=qid,
+            chip_id=chip_id,
         )
         return result
 
@@ -337,16 +431,17 @@ class MongoParameterVersionRepository:
         qid: str,
         task_name: str,
         limit: int,
+        chip_id: str | None = None,
     ) -> list[ParameterVersionDocument]:
-        """The newest ``limit`` versions of a qubit or coupling written by ``task_name``."""
+        """The newest ``limit`` versions of a qubit or coupling written by ``task_name``.
+
+        ``chip_id`` limits them to one chip; ``None`` keeps every chip.
+        """
+        query: dict[str, Any] = {"project_id": project_id, "qid": qid, "task_name": task_name}
+        if chip_id is not None:
+            query["chip_id"] = chip_id
         return list(
-            ParameterVersionDocument.find(
-                {
-                    "project_id": project_id,
-                    "qid": qid,
-                    "task_name": task_name,
-                }
-            )
+            ParameterVersionDocument.find(query)
             .sort([("valid_from", SortDirection.DESCENDING)])
             .limit(limit)
             .run()
@@ -401,6 +496,7 @@ class MongoParameterVersionRepository:
         *,
         limit: int,
         parameter_names: list[str] | None = None,
+        since: datetime | None = None,
     ) -> list[ParameterVersionDocument]:
         """The most recent versions after the first, optionally for some parameters only.
 
@@ -412,6 +508,8 @@ class MongoParameterVersionRepository:
             Maximum number of versions to return
         parameter_names : list[str] | None
             Parameter names to keep; None or empty keeps every parameter
+        since : datetime | None
+            Keep only versions that became valid at or after this time
 
         Returns
         -------
@@ -422,6 +520,8 @@ class MongoParameterVersionRepository:
         query: dict[str, Any] = {"project_id": project_id, "version": {"$gt": 1}}
         if parameter_names is not None and len(parameter_names) > 0:
             query["parameter_name"] = {"$in": parameter_names}
+        if since is not None:
+            query["valid_from"] = {"$gte": since}
         return list(
             ParameterVersionDocument.find(query)
             .sort([("valid_from", SortDirection.DESCENDING)])
@@ -433,7 +533,7 @@ class MongoParameterVersionRepository:
         self,
         project_id: str,
         *,
-        keys: list[tuple[str, str, int]],
+        keys: list[tuple[str, str, str, int]],
     ) -> list[ParameterVersionDocument]:
         """Specific versions of many parameters in one query.
 
@@ -441,8 +541,9 @@ class MongoParameterVersionRepository:
         ----------
         project_id : str
             Project identifier
-        keys : list[tuple[str, str, int]]
-            ``(parameter_name, qid, version)`` triples to fetch
+        keys : list[tuple[str, str, str, int]]
+            ``(chip_id, parameter_name, qid, version)`` keys to fetch. Versions are numbered
+            per chip, so a key never matches a version recorded on another chip.
 
         Returns
         -------
@@ -453,8 +554,8 @@ class MongoParameterVersionRepository:
         if not keys:
             return []
         or_clauses = [
-            {"parameter_name": name, "qid": qid, "version": version}
-            for name, qid, version in dict.fromkeys(keys)
+            {"chip_id": chip_id, "parameter_name": name, "qid": qid, "version": version}
+            for chip_id, name, qid, version in dict.fromkeys(keys)
         ]
         return list(
             ParameterVersionDocument.find({"project_id": project_id, "$or": or_clauses}).run()
@@ -542,8 +643,11 @@ class MongoParameterVersionRepository:
         *,
         parameter_names: list[str] | None = None,
         versions_per_param: int = 10,
+        chip_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Get recent versions for all (parameter_name, qid) pairs in one aggregation.
+        """Get recent versions for all (chip_id, parameter_name, qid) keys in one aggregation.
+
+        Qubit ids repeat across chips, so each chip's versions form their own group.
 
         Parameters
         ----------
@@ -552,17 +656,21 @@ class MongoParameterVersionRepository:
         parameter_names : list[str] | None
             Optional filter by parameter names
         versions_per_param : int
-            Number of recent versions per (parameter_name, qid) pair
+            Number of recent versions per (chip_id, parameter_name, qid) key
+        chip_id : str | None
+            Optional filter by chip
 
         Returns
         -------
         list[dict[str, Any]]
-            List of dicts with parameter_name, qid, and versions[]
+            List of dicts with chip_id, parameter_name, qid, and versions[]
 
         """
         match_stage: dict[str, Any] = {"project_id": project_id}
         if parameter_names is not None and len(parameter_names) > 0:
             match_stage["parameter_name"] = {"$in": parameter_names}
+        if chip_id is not None:
+            match_stage["chip_id"] = chip_id
 
         # $topN keeps only ``versions_per_param`` rows per group instead of sorting the whole
         # match and pushing every version before slicing (MongoDB 5.2+).
@@ -570,7 +678,11 @@ class MongoParameterVersionRepository:
             {"$match": match_stage},
             {
                 "$group": {
-                    "_id": {"parameter_name": "$parameter_name", "qid": "$qid"},
+                    "_id": {
+                        "chip_id": "$chip_id",
+                        "parameter_name": "$parameter_name",
+                        "qid": "$qid",
+                    },
                     "versions": {
                         "$topN": {
                             "n": versions_per_param,
@@ -591,6 +703,7 @@ class MongoParameterVersionRepository:
             {
                 "$project": {
                     "_id": 0,
+                    "chip_id": "$_id.chip_id",
                     "parameter_name": "$_id.parameter_name",
                     "qid": "$_id.qid",
                     "versions": 1,
@@ -603,11 +716,14 @@ class MongoParameterVersionRepository:
         self,
         project_id: str,
         *,
-        keys: list[tuple[str, str]],
+        keys: list[tuple[str, str, str]],
     ) -> list[ParameterVersionDocument]:
-        """Get current versions for many (parameter_name, qid) pairs."""
+        """Get current versions for many ``(chip_id, parameter_name, qid)`` keys."""
         if not keys:
             return []
-        or_clauses = [{"parameter_name": p, "qid": q} for (p, q) in keys]
+        or_clauses = [
+            {"chip_id": chip_id, "parameter_name": name, "qid": qid}
+            for (chip_id, name, qid) in dict.fromkeys(keys)
+        ]
         query = {"project_id": project_id, "valid_until": None, "$or": or_clauses}
         return list(ParameterVersionDocument.find(query).run())

@@ -100,7 +100,7 @@ export function TargetMetricHistoryModal({
     setSelectedTaskIndex(0);
   }
   const { openMiniChat } = useChatDock();
-  const manualOverrides = useManualOverrides(qid);
+  const manualOverrides = useManualOverrides(chipId, qid);
   // The coupling modal predates result notes; only the qubit modal shows them.
   const showsMemo = targetKind === "qubit";
 

@@ -23,6 +23,8 @@ import type { ParameterChangeResponseValue } from './parameterChangeResponseValu
  *     Name of the parameter
  * qid : str
  *     Qubit or coupling identifier
+ * chip_id : str
+ *     Chip the version was recorded on; the previous version is on the same chip
  * value : float | int | str
  *     Current value
  * previous_value : float | int | str | None
@@ -50,6 +52,7 @@ export interface ParameterChangeResponse {
   entity_id: string;
   parameter_name: string;
   qid?: string;
+  chip_id?: string;
   value: ParameterChangeResponseValue;
   previous_value?: ParameterChangeResponsePreviousValue;
   unit?: string;

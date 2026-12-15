@@ -457,7 +457,7 @@ class CalibrationClient:
         return _response.data
 
     def get_manual_edits(
-        self, qid: str, *, request_options: typing.Optional[RequestOptions] = None
+        self, qid: str, *, chip_id: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> ManualEditsResponse:
         """
         Get the most recent manual edit for each parameter of a qid.
@@ -465,6 +465,9 @@ class CalibrationClient:
         Parameters
         ----------
         qid : str
+
+        chip_id : typing.Optional[str]
+            Only edits recorded on this chip; omit to include every chip
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -487,7 +490,7 @@ class CalibrationClient:
             qid="qid",
         )
         """
-        _response = self._raw_client.get_manual_edits(qid, request_options=request_options)
+        _response = self._raw_client.get_manual_edits(qid, chip_id=chip_id, request_options=request_options)
         return _response.data
 
 
@@ -985,7 +988,7 @@ class AsyncCalibrationClient:
         return _response.data
 
     async def get_manual_edits(
-        self, qid: str, *, request_options: typing.Optional[RequestOptions] = None
+        self, qid: str, *, chip_id: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> ManualEditsResponse:
         """
         Get the most recent manual edit for each parameter of a qid.
@@ -993,6 +996,9 @@ class AsyncCalibrationClient:
         Parameters
         ----------
         qid : str
+
+        chip_id : typing.Optional[str]
+            Only edits recorded on this chip; omit to include every chip
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1023,5 +1029,5 @@ class AsyncCalibrationClient:
 
         asyncio.run(main())
         """
-        _response = await self._raw_client.get_manual_edits(qid, request_options=request_options)
+        _response = await self._raw_client.get_manual_edits(qid, chip_id=chip_id, request_options=request_options)
         return _response.data

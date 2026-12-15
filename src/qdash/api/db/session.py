@@ -15,7 +15,10 @@ from pymongo.errors import DuplicateKeyError
 from qdash.api.lib.auth_cache import clear_auth_caches
 from qdash.api.middleware.timing import RequestDbTimingListener
 from qdash.dbmodel.document_models import document_models
-from qdash.dbmodel.initialize import _prepare_flow_indexes
+from qdash.dbmodel.initialize import (
+    _prepare_flow_indexes,
+    _prepare_parameter_version_indexes,
+)
 from qdash.dbmodel.odm import init_odm
 
 # Global client and database references
@@ -99,6 +102,7 @@ def init_db(database: Database[Any] | None = None) -> None:
     db = database or get_database()
     _database = db
     _prepare_flow_indexes(db)
+    _prepare_parameter_version_indexes(db)
     init_odm(database=db, document_models=document_models())
 
 

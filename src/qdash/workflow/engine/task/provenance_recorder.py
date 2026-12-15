@@ -71,8 +71,9 @@ class ParameterVersionRepoProtocol(Protocol):
         project_id: str,
         parameter_name: str,
         qid: str,
+        chip_id: str | None = None,
     ) -> Any:
-        """Get current version of a parameter."""
+        """Get current version of a parameter, on one chip unless ``chip_id`` is None."""
         ...
 
     def get_by_entity_id(self, entity_id: str) -> Any:
@@ -246,6 +247,7 @@ class ProvenanceRecorder:
                 activity_id=activity_id,
                 project_id=project_id,
                 execution_id=execution_id,
+                chip_id=chip_id,
                 qid=qid,
             )
 
@@ -277,6 +279,7 @@ class ProvenanceRecorder:
         activity_id: str,
         project_id: str,
         execution_id: str,
+        chip_id: str,
         qid: str,
     ) -> list[str]:
         """Record "used" relations for input parameters.
@@ -291,6 +294,9 @@ class ProvenanceRecorder:
             Project identifier
         execution_id : str
             Execution ID
+        chip_id : str
+            Chip identifier; an input without a recorded producer resolves to the
+            current version on this chip only
         qid : str
             Qubit or coupling identifier
 
@@ -325,6 +331,7 @@ class ProvenanceRecorder:
 
             entity_id = self._resolve_input_entity_id(
                 project_id=project_id,
+                chip_id=chip_id,
                 parameter_name=param_name,
                 qid=resolved_qid,
                 source_execution_id=source_execution_id,
@@ -351,6 +358,7 @@ class ProvenanceRecorder:
         self,
         *,
         project_id: str,
+        chip_id: str,
         parameter_name: str,
         qid: str,
         source_execution_id: str,
@@ -362,11 +370,20 @@ class ProvenanceRecorder:
         names that exact parameter version, which may be older than the current
         one (for example a re-execution snapshot). A newer current version from
         another producer is never substituted for it. An input without producer
-        metadata links the current version, as before.
+        metadata links the current version on the task's chip, as before; qubit ids repeat
+        across chips, so another chip's version is never linked.
         """
-        current_lookup = {"project_id": project_id, "parameter_name": parameter_name, "qid": qid}
+
+        def current_version() -> Any:
+            return self.parameter_version_repo.get_current(
+                project_id=project_id,
+                parameter_name=parameter_name,
+                qid=qid,
+                chip_id=chip_id,
+            )
+
         if not source_execution_id or not source_task_id:
-            current = self.parameter_version_repo.get_current(**current_lookup)
+            current = current_version()
             return None if current is None else str(current.entity_id)
 
         entity_id = parameter_version_entity_id(
@@ -378,7 +395,7 @@ class ProvenanceRecorder:
         recorded = self.parameter_version_repo.get_by_entity_id(entity_id)
         if recorded is not None and recorded.project_id == project_id:
             return entity_id
-        current = self.parameter_version_repo.get_current(**current_lookup)
+        current = current_version()
         if (
             current is not None
             and current.execution_id == source_execution_id

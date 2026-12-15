@@ -8,4 +8,6 @@
  */
 export interface GetManualEditsRequest {
     qid: string;
+    /** Only edits recorded on this chip; omit to include every chip */
+    chip_id?: string | null;
 }

@@ -495,7 +495,11 @@ def test_delete_parameter_removes_only_current_value_and_records_history(manual_
     assert result.deleted is True
     assert result.parameter_name == "readout_frequency"
     invalidate_current.assert_called_once_with(
-        project_id="project", parameter_name="readout_frequency", qid="4"
+        project_id="project",
+        parameter_name="readout_frequency",
+        qid="4",
+        invalidated_at=None,
+        chip_id="16Q",
     )
     assert _qubit_data() == {"untouched": {"value": 7}}
     history = QubitHistoryDocument.find_one(
@@ -503,6 +507,56 @@ def test_delete_parameter_removes_only_current_value_and_records_history(manual_
     ).run()
     assert history is not None
     assert history.data == {"untouched": {"value": 7}}
+
+
+def test_delete_parameter_keeps_the_other_chip_current(manual_backend):
+    service, _ = manual_backend
+    for chip_id in ("16Q", "64Q"):
+        ParameterVersionDocument(
+            entity_id=f"readout_frequency:4:{chip_id}:task",
+            parameter_name="readout_frequency",
+            qid="4",
+            value=9.0,
+            version=1,
+            execution_id=chip_id,
+            task_id="task",
+            project_id="project",
+            chip_id=chip_id,
+        ).insert()
+
+    service.delete_parameter(
+        chip_id="16Q",
+        qid="4",
+        parameter_name="readout_frequency",
+        project_id="project",
+        username="tester",
+    )
+
+    current = ParameterVersionDocument.find({"project_id": "project", "valid_until": None}).run()
+    assert [version.chip_id for version in current] == ["64Q"]
+
+
+def test_get_manual_edits_filters_by_chip(manual_backend):
+    service, _ = manual_backend
+    for chip_id, value in (("16Q", 1.0), ("64Q", 2.0)):
+        ParameterVersionDocument(
+            entity_id=f"readout_frequency:4:manual-{chip_id}:task",
+            parameter_name="readout_frequency",
+            qid="4",
+            value=value,
+            version=1,
+            execution_id=f"manual-{chip_id}",
+            task_id="task",
+            task_name="ManualParameterEdit",
+            project_id="project",
+            chip_id=chip_id,
+        ).insert()
+
+    edits = service.get_manual_edits("project", "4", chip_id="64Q")
+
+    assert [(edit.parameter_name, edit.value) for edit in edits.edits] == [
+        ("readout_frequency", 2.0)
+    ]
 
 
 def test_delete_parameter_returns_not_found_without_changing_data(manual_backend):

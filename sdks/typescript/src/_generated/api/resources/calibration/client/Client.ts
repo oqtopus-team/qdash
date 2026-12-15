@@ -686,7 +686,10 @@ export class CalibrationClient {
         request: QDashApi.GetManualEditsRequest,
         requestOptions?: CalibrationClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.ManualEditsResponse>> {
-        const { qid } = request;
+        const { qid, chip_id: chipId } = request;
+        const _queryParams: Record<string, unknown> = {
+            chip_id: chipId,
+        };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -702,7 +705,11 @@ export class CalibrationClient {
             ),
             method: "GET",
             headers: _headers,
-            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
             timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
             maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
             abortSignal: requestOptions?.abortSignal,

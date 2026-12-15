@@ -349,6 +349,8 @@ class ParameterChangeResponse(BaseModel):
         Name of the parameter
     qid : str
         Qubit or coupling identifier
+    chip_id : str
+        Chip the version was recorded on; the previous version is on the same chip
     value : float | int | str
         Current value
     previous_value : float | int | str | None
@@ -377,6 +379,7 @@ class ParameterChangeResponse(BaseModel):
     entity_id: str
     parameter_name: str
     qid: str = ""
+    chip_id: str = ""
     value: float | int | str
     previous_value: float | int | str | None = None
     unit: str = ""
@@ -502,6 +505,7 @@ class DegradationTrendResponse(BaseModel):
 
     parameter_name: str
     qid: str = ""
+    chip_id: str = Field("", description="Chip whose consecutive versions worsened")
     evaluation_mode: str = Field(..., description="maximize or minimize")
     streak_count: int = Field(..., description="Consecutive worsening count")
     total_delta: float = Field(..., description="Cumulative change over streak")

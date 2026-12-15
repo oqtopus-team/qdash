@@ -14,6 +14,8 @@ import type { DegradationTrendResponseValidFrom } from './degradationTrendRespon
 export interface DegradationTrendResponse {
   parameter_name: string;
   qid?: string;
+  /** Chip whose consecutive versions worsened */
+  chip_id?: string;
   /** maximize or minimize */
   evaluation_mode: string;
   /** Consecutive worsening count */
