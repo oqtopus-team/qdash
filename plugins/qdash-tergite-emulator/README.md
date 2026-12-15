@@ -68,6 +68,33 @@ Add `--all-extras` (or `--extra qubex`) to the sync for a worker that also runs 
 backends. Connecting the backend without tergite-tuner, as on a Python 3.11 or 3.12 worker,
 raises an `ImportError` that names the extra.
 
+## Build the worker image
+
+The `Dockerfile` in this directory builds a Python 3.13 QDash worker for the backend from this
+directory alone. It starts from `ghcr.io/oqtopus-team/qdash-worker-base-py313:latest` (QDash's
+worker base on Python 3.13), installs the package with its `backend` extra into the image's
+virtual environment, and sets `QDASH_WORKER_ROLE=backend` and `QDASH_WORK_POOL=tergite-pool`.
+
+The image is `linux/amd64` only, and the `Dockerfile` selects that platform on any host, so it
+runs under emulation on an arm64 machine. quantify-core requires PyQt5, which has no Linux arm64
+wheels, and the Qblox dummy cluster assembles each program with qblox-instruments'
+`q1asm_linux`, an x86-64 binary. To build on a local base from a QDash checkout, build that base
+for `linux/amd64` too:
+
+```bash
+docker build --platform linux/amd64 --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" \
+  --build-arg PYTHON_VERSION=3.13 -f src/qdash/workflow/Dockerfile -t qdash-worker-base:local-py313 .
+docker build --build-arg QDASH_WORKER_BASE=qdash-worker-base:local-py313 \
+  -t qdash-tergite-emulator:local plugins/qdash-tergite-emulator
+docker run --rm qdash-tergite-emulator:local \
+  python -c "import qdash_tergite_emulator, tergite_tuner; print('ok')"
+```
+
+Set `work_pool: tergite-pool` on the backend in `config/app/plugins.yaml`, and run the image
+next to the main worker as the
+[deployment guide](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/deployment-and-diagnostics/)
+describes.
+
 ## Configure
 
 The entry point registers the backend. To set options or group its tasks, add it to

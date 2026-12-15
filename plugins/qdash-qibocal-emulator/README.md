@@ -65,6 +65,29 @@ calibration live in the QDash database, with no configuration tree, parameter YA
 or wiring file. It only labels the backend `Qibocal emulator`, names the package as a source the
 Agent may read, and points `flow_templates_dir_resolver` at `qdash_qibocal_emulator/templates/`.
 
+## Build the worker image
+
+The `Dockerfile` in this directory builds a QDash worker for the backend from this directory
+alone. It starts from `ghcr.io/oqtopus-team/qdash-worker-base-py312:latest` (QDash's worker
+base on Python 3.12), installs the package into the image's virtual environment, and sets
+`QDASH_WORKER_ROLE=backend` and `QDASH_WORK_POOL=qibocal-pool`. The base installs no `plotly`,
+so qibocal's `plotly` 7 conflicts with nothing there. The image has no browser for kaleido, so
+it saves figures as JSON only. To build on a local base from a QDash checkout:
+
+```bash
+docker build --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" --build-arg PYTHON_VERSION=3.12 \
+  -f src/qdash/workflow/Dockerfile -t qdash-worker-base:local-py312 .
+docker build --build-arg QDASH_WORKER_BASE=qdash-worker-base:local-py312 \
+  -t qdash-qibocal-emulator:local plugins/qdash-qibocal-emulator
+docker run --rm qdash-qibocal-emulator:local \
+  python -c "import qdash_qibocal_emulator, qibocal, qibolab; print('ok')"
+```
+
+Set `work_pool: qibocal-pool` on the backend in `config/app/plugins.yaml`, and run the image
+next to the main worker as the
+[deployment guide](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/deployment-and-diagnostics/)
+describes.
+
 ## Configure the backend
 
 Declare the backend in `config/app/plugins.yaml` for both the API and the worker, with its
