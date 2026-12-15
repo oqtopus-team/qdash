@@ -1,4 +1,7 @@
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import { z } from "zod";
 
 import type { MemberItem, ProjectListItem, ProjectRole, UserListItem } from "@/schemas";
 
@@ -6,7 +9,26 @@ import { useListProjectMembersAdmin } from "@/client/admin/admin";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 
-/** Dialog for listing, adding, and removing members of one project. */
+/** Props for the project members modal. */
+type MembersModalProps = {
+  project: ProjectListItem;
+  users: UserListItem[];
+  onClose: () => void;
+  onAddMember: (username: string, role: ProjectRole) => Promise<void>;
+  onRemoveMember: (username: string) => Promise<void>;
+  isRemovingMember: boolean;
+  addMemberError: Error | unknown | null;
+};
+
+const addMembersSchema = z.object({
+  usernames: z.array(z.string()).min(1, "Select at least one user"),
+  role: z.enum(["viewer", "editor"]),
+});
+
+type AddMembersFormInput = z.input<typeof addMembersSchema>;
+type AddMembersFormData = z.output<typeof addMembersSchema>;
+
+/** Modal for listing, removing, and bulk-adding members of a project. */
 export function MembersModal({
   project,
   users,
@@ -15,25 +37,27 @@ export function MembersModal({
   onRemoveMember,
   isRemovingMember,
   addMemberError,
-}: {
-  project: ProjectListItem;
-  users: UserListItem[];
-  onClose: () => void;
-  onAddMember: (username: string, role: ProjectRole) => Promise<void>;
-  onRemoveMember: (username: string) => Promise<void>;
-  isRemovingMember: boolean;
-  addMemberError: Error | unknown | null;
-}) {
+}: MembersModalProps) {
   const [candidateSearch, setCandidateSearch] = useState("");
-  const [selectedCandidateUsernames, setSelectedCandidateUsernames] = useState<string[]>([]);
-  const [selectedRole, setSelectedRole] = useState<ProjectRole>("viewer");
   const [removingUsername, setRemovingUsername] = useState<string | null>(null);
-  const [localError, setLocalError] = useState<string | null>(null);
   const [membersFeedback, setMembersFeedback] = useState<{
     tone: "success" | "warning" | "error";
     message: string;
   } | null>(null);
   const [isBulkAdding, setIsBulkAdding] = useState(false);
+  const {
+    register,
+    handleSubmit,
+    control,
+    getValues,
+    setValue,
+    setError,
+    formState: { errors, isSubmitting },
+  } = useForm<AddMembersFormInput, unknown, AddMembersFormData>({
+    resolver: zodResolver(addMembersSchema),
+    defaultValues: { usernames: [], role: "viewer" },
+  });
+  const selectedCandidateUsernames = useWatch({ control, name: "usernames" });
 
   // Fetch members for this project
   const {
@@ -63,37 +87,52 @@ export function MembersModal({
       selectedCandidateUsernames.includes(userItem.username),
     );
 
+  /** Updates the selection and re-checks it only while a selection error is shown. */
+  const updateSelection = (next: string[]) => {
+    setValue("usernames", next, { shouldValidate: errors.usernames !== undefined });
+  };
+
+  /** Adds or removes one candidate from the selection. */
   const handleToggleCandidate = (username: string) => {
-    setSelectedCandidateUsernames((current) =>
-      current.includes(username)
-        ? current.filter((item) => item !== username)
-        : [...current, username],
+    updateSelection(
+      selectedCandidateUsernames.includes(username)
+        ? selectedCandidateUsernames.filter((item) => item !== username)
+        : [...selectedCandidateUsernames, username],
     );
   };
 
+  /** Selects or clears every candidate in the current search results. */
   const handleToggleAllCandidates = () => {
     if (allFilteredCandidatesSelected) {
-      setSelectedCandidateUsernames((current) =>
-        current.filter(
+      updateSelection(
+        selectedCandidateUsernames.filter(
           (username) => !filteredAvailableUsers.some((userItem) => userItem.username === username),
         ),
       );
       return;
     }
 
-    setSelectedCandidateUsernames((current) => {
-      const next = new Set(current);
-      filteredAvailableUsers.forEach((userItem) => next.add(userItem.username));
-      return Array.from(next);
-    });
+    const next = new Set(selectedCandidateUsernames);
+    filteredAvailableUsers.forEach((userItem) => next.add(userItem.username));
+    updateSelection(Array.from(next));
   };
 
-  const handleAddMembers = async () => {
-    setLocalError(null);
-    setMembersFeedback(null);
-
-    if (selectedCandidateUsernames.length === 0) {
-      setLocalError("Select at least one user");
+  /** Adds the validated selection, rejecting users who have become members since loading. */
+  const addMembers = async ({ usernames, role }: AddMembersFormData) => {
+    const stale = usernames.filter((username) =>
+      members.some((member: MemberItem) => member.username === username),
+    );
+    if (stale.length > 0) {
+      setValue(
+        "usernames",
+        usernames.filter((username) => !stale.includes(username)),
+      );
+      setError("usernames", {
+        message:
+          stale.length === 1
+            ? `${stale[0]} is already a member and was removed from the selection.`
+            : `${stale.join(", ")} are already members and were removed from the selection.`,
+      });
       return;
     }
 
@@ -102,24 +141,25 @@ export function MembersModal({
     const failed: string[] = [];
 
     try {
-      for (const username of selectedCandidateUsernames) {
+      for (const username of usernames) {
         try {
-          await onAddMember(username, selectedRole);
+          await onAddMember(username, role);
           added.push(username);
         } catch {
           failed.push(username);
         }
       }
 
-      setSelectedCandidateUsernames((current) =>
-        current.filter((username) => !added.includes(username)),
+      setValue(
+        "usernames",
+        getValues("usernames").filter((username) => !added.includes(username)),
       );
       refetch();
       setMembersFeedback({
         tone: failed.length === 0 ? "success" : added.length > 0 ? "warning" : "error",
         message:
           failed.length === 0
-            ? `Added ${added.length} member${added.length !== 1 ? "s" : ""} as ${selectedRole}.`
+            ? `Added ${added.length} member${added.length !== 1 ? "s" : ""} as ${role}.`
             : added.length > 0
               ? `Added ${added.length} members. ${failed.length} failed: ${failed.join(", ")}`
               : `Failed to add selected members: ${failed.join(", ")}`,
@@ -129,6 +169,13 @@ export function MembersModal({
     }
   };
 
+  /** Clears the previous feedback and submits the add-members form. */
+  const handleAddMembers = () => {
+    setMembersFeedback(null);
+    return handleSubmit(addMembers)();
+  };
+
+  /** Removes a member and refreshes the member list. */
   const handleRemoveMember = async (username: string) => {
     setMembersFeedback(null);
     setRemovingUsername(username);
@@ -137,6 +184,7 @@ export function MembersModal({
     refetch();
   };
 
+  /** Returns the badge class for a project role. */
   const getRoleBadgeClass = (role: string) => {
     switch (role) {
       case "owner":
@@ -271,10 +319,12 @@ export function MembersModal({
                   </span>
                 </div>
 
-                {(localError || !!addMemberError) && (
+                {!!addMemberError && (
                   <div className="alert alert-error">
                     <span>
-                      {localError || (addMemberError as Error)?.message || "Failed to add member"}
+                      {addMemberError instanceof Error && addMemberError.message
+                        ? addMemberError.message
+                        : "Failed to add member"}
                     </span>
                   </div>
                 )}
@@ -297,6 +347,8 @@ export function MembersModal({
                       className="checkbox checkbox-sm"
                       checked={allFilteredCandidatesSelected}
                       onChange={handleToggleAllCandidates}
+                      aria-invalid={Boolean(errors.usernames)}
+                      aria-describedby={errors.usernames ? "members-usernames-error" : undefined}
                       disabled={filteredAvailableUsers.length === 0}
                     />
                     <span className="text-sm font-medium">Select all in results</span>
@@ -306,7 +358,12 @@ export function MembersModal({
                   </span>
                 </div>
 
-                <div className="max-h-[22rem] overflow-y-auto rounded-lg border border-base-300">
+                <div
+                  role="group"
+                  aria-label="Candidates"
+                  aria-describedby={errors.usernames ? "members-usernames-error" : undefined}
+                  className="max-h-[22rem] overflow-y-auto rounded-lg border border-base-300"
+                >
                   {filteredAvailableUsers.length === 0 ? (
                     <div className="p-6 text-center text-sm text-base-content/60">
                       No available users match the current search.
@@ -349,13 +406,17 @@ export function MembersModal({
                     </ul>
                   )}
                 </div>
+                {errors.usernames && (
+                  <p id="members-usernames-error" className="text-sm text-error">
+                    {errors.usernames.message}
+                  </p>
+                )}
 
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <select
                     className="select select-bordered sm:w-40"
-                    value={selectedRole}
-                    onChange={(event) => setSelectedRole(event.target.value as ProjectRole)}
                     aria-label="Role for new members"
+                    {...register("role")}
                   >
                     <option value="viewer">Viewer</option>
                     <option value="editor">Editor</option>
@@ -363,7 +424,7 @@ export function MembersModal({
                   <button
                     className="btn btn-primary sm:flex-1"
                     onClick={handleAddMembers}
-                    disabled={isBulkAdding || selectedCandidateUsernames.length === 0}
+                    disabled={isBulkAdding || isSubmitting}
                   >
                     {isBulkAdding ? (
                       <span
