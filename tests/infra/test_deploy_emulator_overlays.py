@@ -1,9 +1,10 @@
 """Check the emulator overlays of deploy/compose.yaml (deploy/README.md).
 
-Each overlay builds an API with the plugin's base package and the backend's worker from the
-plugin source, makes the backend the default, and points every QDash service that reads
-plugins.yaml at its override directory, which puts the backend on the worker's pool.
-These tests need the Docker Compose CLI and skip without it.
+Each overlay is the only file a user downloads next to compose.yaml: it pulls the API with the
+plugin's base package and the backend's worker as published images, makes the backend the
+default, and gives every QDash service that reads plugins.yaml an inline configuration, which
+puts the backend on the worker's pool. These tests need the Docker Compose CLI and skip without
+it.
 """
 
 import json
@@ -11,35 +12,28 @@ import os
 import shutil
 import subprocess
 import tomllib
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
+from qdash.common.config.loader import ConfigLoader
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY_DIR = REPO_ROOT / "deploy"
+OVERRIDE_DIR = "/app/emulator-config"
+PLUGINS_TARGET = f"{OVERRIDE_DIR}/app/plugins.yaml"
 
-# overlay name -> (backend, worker service, work pool, plugin directory, worker base image)
+# overlay name -> (backend, worker service, work pool, plugin directory)
 OVERLAYS = {
-    "qibocal": (
-        "qibocal_emulator",
-        "qibocal-worker",
-        "qibocal-pool",
-        "qdash-qibocal-emulator",
-        "qdash-worker-base-py312",
-    ),
-    "tergite": (
-        "tergite_emulator",
-        "tergite-worker",
-        "tergite-pool",
-        "qdash-tergite-emulator",
-        "qdash-worker-base-py313",
-    ),
+    "qibocal": ("qibocal_emulator", "qibocal-worker", "qibocal-pool", "qdash-qibocal-emulator"),
+    "tergite": ("tergite_emulator", "tergite-worker", "tergite-pool", "qdash-tergite-emulator"),
 }
 
 
-def render(overlay: str) -> dict[str, Any]:
+def render(overlay: str, **variables: str) -> dict[str, Any]:
     """Render deploy/compose.yaml with an overlay and .env.example, as the README runs it."""
     if shutil.which("docker") is None:
         pytest.skip("Docker Compose CLI is not installed")
@@ -53,6 +47,7 @@ def render(overlay: str) -> dict[str, Any]:
         for key, value in os.environ.items()
         if key in {"PATH", "HOME"} or key.startswith("DOCKER_")
     }
+    environment.update(variables)
     result = subprocess.run(  # noqa: S603
         command, capture_output=True, check=False, cwd=DEPLOY_DIR, env=environment, text=True
     )
@@ -62,48 +57,69 @@ def render(overlay: str) -> dict[str, Any]:
     return compose
 
 
-def _config_override_source(service: dict[str, Any]) -> str:
-    [mount] = [volume for volume in service["volumes"] if volume["target"] == "/app/config.d"]
-    assert mount["read_only"] is True
-    source = mount["source"]
-    assert isinstance(source, str)
-    return source
+def _inline_plugins(compose: dict[str, Any], service: dict[str, Any]) -> str:
+    """The content of the one config the service mounts as the override plugins.yaml."""
+    [mount] = service["configs"]
+    assert mount["target"] == PLUGINS_TARGET
+    content = compose["configs"][mount["source"]]["content"]
+    assert isinstance(content, str)
+    return content
+
+
+@pytest.fixture
+def config_loader() -> Iterator[type[ConfigLoader]]:
+    ConfigLoader.clear_cache()
+    yield ConfigLoader
+    ConfigLoader.clear_cache()
 
 
 @pytest.mark.parametrize("overlay", sorted(OVERLAYS))
-def test_overlay_builds_the_api_and_worker_from_the_plugin(overlay: str) -> None:
-    _backend, worker, _pool, plugin_dir, worker_base = OVERLAYS[overlay]
+def test_overlay_pulls_the_published_api_and_worker_images(overlay: str) -> None:
+    _backend, worker, _pool, plugin_dir = OVERLAYS[overlay]
     services = render(overlay)["services"]
-    plugin_source = str(REPO_ROOT / "plugins" / plugin_dir)
 
-    api = services["api"]["build"]
-    assert api["context"] == plugin_source
-    assert api["args"]["QDASH_API_IMAGE"] == "ghcr.io/oqtopus-team/qdash-api:latest"
-    # The base package only: the backend extra would pull its runtime into the API.
-    assert "--no-deps /tmp/plugin " in api["dockerfile_inline"]
-    assert "[backend]" not in api["dockerfile_inline"]
-
-    build = services[worker]["build"]
-    assert build["context"] == plugin_source
-    assert build["dockerfile"] == "Dockerfile"
-    assert build["args"]["QDASH_WORKER_BASE"] == f"ghcr.io/oqtopus-team/{worker_base}:latest"
-    for name in ("api", worker):
-        assert services[name]["pull_policy"] == "build"
-        assert services[name]["image"].endswith(":local")
+    assert services["api"]["image"] == f"ghcr.io/oqtopus-team/{plugin_dir}-api:latest"
+    assert services[worker]["image"] == f"ghcr.io/oqtopus-team/{plugin_dir}-worker:latest"
+    # Nothing is built, so the overlay works without a checkout of plugins/.
+    for name, service in services.items():
+        assert "build" not in service, name
+        assert service.get("pull_policy") != "build", name
     # The main worker keeps the published image; it does not run the backend's tasks.
     assert services["user-flow-worker"]["image"].startswith("ghcr.io/oqtopus-team/qdash-workflow:")
 
 
 @pytest.mark.parametrize("overlay", sorted(OVERLAYS))
+def test_overlay_images_follow_the_stack_registry_and_version(overlay: str) -> None:
+    _backend, worker, _pool, plugin_dir = OVERLAYS[overlay]
+    services = render(overlay, QDASH_IMAGE_REGISTRY="registry.example/qdash", QDASH_VERSION="beta")[
+        "services"
+    ]
+
+    assert services["api"]["image"] == f"registry.example/qdash/{plugin_dir}-api:beta"
+    assert services[worker]["image"] == f"registry.example/qdash/{plugin_dir}-worker:beta"
+    assert services["caddy"]["image"] == "registry.example/qdash/qdash-ui:beta"
+
+
+def test_only_the_tergite_worker_is_pinned_to_amd64() -> None:
+    for overlay, (_backend, worker, _pool, _plugin_dir) in OVERLAYS.items():
+        services = render(overlay)["services"]
+        expected = "linux/amd64" if overlay == "tergite" else None
+        assert services[worker].get("platform") == expected, overlay
+        assert services["api"].get("platform") is None, overlay
+
+
+@pytest.mark.parametrize("overlay", sorted(OVERLAYS))
 def test_overlay_worker_matches_the_main_worker(overlay: str) -> None:
-    _backend, worker, _pool, _plugin_dir, _base = OVERLAYS[overlay]
-    services = render(overlay)["services"]
+    _backend, worker, _pool, _plugin_dir = OVERLAYS[overlay]
+    compose = render(overlay)
+    services = compose["services"]
     main, emulator = services["user-flow-worker"], services[worker]
 
     assert emulator["depends_on"] == main["depends_on"]
     assert emulator["networks"] == main["networks"]
     assert emulator.get("command") is None
     assert emulator["environment"] == main["environment"]
+    assert _inline_plugins(compose, emulator) == _inline_plugins(compose, main)
     targets = {volume["target"]: volume["source"] for volume in main["volumes"]}
     own = {volume["target"]: volume["source"] for volume in emulator["volumes"]}
     assert own.keys() == targets.keys()
@@ -114,19 +130,47 @@ def test_overlay_worker_matches_the_main_worker(overlay: str) -> None:
 
 
 @pytest.mark.parametrize("overlay", sorted(OVERLAYS))
-def test_overlay_makes_the_backend_default_on_its_own_pool(overlay: str) -> None:
-    backend, worker, pool, plugin_dir, _base = OVERLAYS[overlay]
-    services = render(overlay)["services"]
-    override_dir = DEPLOY_DIR / "emulators" / overlay
+def test_overlay_mounts_plugins_yaml_outside_the_read_only_config_mount(overlay: str) -> None:
+    _backend, worker, _pool, _plugin_dir = OVERLAYS[overlay]
+    compose = render(overlay)
 
     for name in ("api", "user-flow-worker", worker):
-        assert services[name]["environment"]["DEFAULT_BACKEND"] == backend
-        assert _config_override_source(services[name]) == str(override_dir)
+        service = compose["services"][name]
+        assert service["environment"]["QDASH_CONFIG_OVERRIDE_DIR"] == OVERRIDE_DIR
+        _inline_plugins(compose, service)
+        # Docker cannot create a config's mount point inside the read-only ./config mount.
+        read_only = [volume["target"] for volume in service["volumes"] if volume.get("read_only")]
+        assert not any(PLUGINS_TARGET.startswith(f"{target}/") for target in read_only), name
 
-    plugins = yaml.safe_load((override_dir / "app" / "plugins.yaml").read_text(encoding="utf-8"))
+
+@pytest.mark.parametrize("overlay", sorted(OVERLAYS))
+def test_overlay_makes_the_backend_default_on_its_own_pool(
+    overlay: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config_loader: type[ConfigLoader],
+) -> None:
+    backend, worker, pool, plugin_dir = OVERLAYS[overlay]
+    compose = render(overlay)
+    for name in ("api", "user-flow-worker", worker):
+        assert compose["services"][name]["environment"]["DEFAULT_BACKEND"] == backend
+
+    content = _inline_plugins(compose, compose["services"]["api"])
+    plugins = yaml.safe_load(content)
     assert plugins["default_backend"] == backend
     assert set(plugins["backends"]) == {backend}
-    assert plugins["backends"][backend]["work_pool"] == pool
+
+    # QDash's loader merges the inline file over the repository's plugins.yaml, as in the image.
+    override = tmp_path / "emulator-config"
+    (override / "app").mkdir(parents=True)
+    (override / "app" / "plugins.yaml").write_text(content, encoding="utf-8")
+    monkeypatch.setenv("QDASH_CONFIG_DIR", str(REPO_ROOT / "config"))
+    monkeypatch.setenv("QDASH_CONFIG_OVERRIDE_DIR", str(override))
+    loaded = config_loader.load_plugins()
+    assert loaded["default_backend"] == backend
+    assert loaded["backends"][backend]["work_pool"] == pool
+    assert loaded["backends"][backend]["tasks"] == plugins["backends"][backend]["tasks"]
+    assert "qubex" in loaded["backends"]
 
     # The worker image serves the same pool the configuration names.
     dockerfile = (REPO_ROOT / "plugins" / plugin_dir / "Dockerfile").read_text(encoding="utf-8")
@@ -137,7 +181,7 @@ def test_overlay_makes_the_backend_default_on_its_own_pool(overlay: str) -> None
 @pytest.mark.parametrize("overlay", sorted(OVERLAYS))
 def test_overlay_api_base_package_installs_without_the_backend_extra(overlay: str) -> None:
     """The API image runs Python 3.11 and installs the plugin with --no-deps."""
-    _backend, _worker, _pool, plugin_dir, _base = OVERLAYS[overlay]
+    _backend, _worker, _pool, plugin_dir = OVERLAYS[overlay]
     pyproject = REPO_ROOT / "plugins" / plugin_dir / "pyproject.toml"
     project = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]
     allowed = {"numpy", "qdash-plugin-sdk", "typing-extensions"}

@@ -1,61 +1,58 @@
 # Overlay that adds the experimental qibocal_emulator backend to compose.yaml; see README.md.
 #   docker compose -f compose.yaml -f compose.qibocal-emulator.yaml up -d
-# It builds two images from the qdash-qibocal-emulator plugin source:
-# - api: the published API image plus the plugin's base package (no Qibocal), so the API lists
-#   the backend's tasks and the Workflow Editor offers its template.
-# - qibocal-worker: the plugin's Dockerfile, a Python 3.12 worker with Qibocal on qibocal-pool.
-# The plugin source defaults to the checkout this directory sits in; outside a checkout, set
-# QIBOCAL_EMULATOR_PLUGIN_SOURCE in .env to a Git URL such as
-# https://github.com/oqtopus-team/qdash.git#develop:plugins/qdash-qibocal-emulator.
-# ./emulators/qibocal replaces ./config as the configuration override directory.
+# It needs no checkout and builds nothing: it pulls two images published with QDash, under the
+# same QDASH_VERSION tag as the rest of the stack.
+# - api: qdash-api plus the plugin's base package (no Qibocal), so the API lists the backend's
+#   tasks and the Workflow Editor offers its template.
+# - qibocal-worker: a Python 3.12 worker with Qibocal on qibocal-pool.
+# The plugins.yaml below replaces ./config as the configuration override directory. It is not
+# mounted under /app/config.d, the read-only ./config mount, where Docker cannot create it.
 
 services:
   api:
-    image: qdash-api-qibocal-emulator:local
-    pull_policy: build
-    build:
-      context: ${QIBOCAL_EMULATOR_PLUGIN_SOURCE:-../plugins/qdash-qibocal-emulator}
-      args:
-        QDASH_API_IMAGE: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
-      # The API image has no uv and its virtual environment no pip, so uv is mounted for the
-      # install only. --no-deps keeps the image's numpy; the plugin SDK ships with QDash.
-      dockerfile_inline: |
-        # syntax=docker/dockerfile:1.7
-        ARG QDASH_API_IMAGE
-        FROM $${QDASH_API_IMAGE}
-        COPY pyproject.toml README.md /tmp/plugin/
-        COPY src /tmp/plugin/src
-        RUN --mount=from=ghcr.io/astral-sh/uv:latest,source=/uv,target=/bin/uv \
-            uv pip install --python /app/.venv/bin/python --no-deps /tmp/plugin \
-            && rm -rf /tmp/plugin
-    environment:
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-qibocal-emulator-api:${QDASH_VERSION:-latest}
+    environment: &emulator-environment
       DEFAULT_BACKEND: qibocal_emulator
-    volumes:
-      - ./emulators/qibocal:/app/config.d:ro
+      QDASH_CONFIG_OVERRIDE_DIR: /app/emulator-config
+    configs: &emulator-configs
+      - source: qibocal-emulator-plugins
+        target: /app/emulator-config/app/plugins.yaml
 
   user-flow-worker:
     # The backend runs on its own worker; this one keeps the API's default and configuration.
-    environment:
-      DEFAULT_BACKEND: qibocal_emulator
-    volumes:
-      - ./emulators/qibocal:/app/config.d:ro
+    environment: *emulator-environment
+    configs: *emulator-configs
 
   qibocal-worker:
     # Same environment, data, and dependencies as user-flow-worker, on its own image and pool.
     extends:
       file: compose.yaml
       service: user-flow-worker
-    image: qdash-qibocal-emulator:local
-    pull_policy: build
-    build:
-      context: ${QIBOCAL_EMULATOR_PLUGIN_SOURCE:-../plugins/qdash-qibocal-emulator}
-      args:
-        QDASH_WORKER_BASE: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-worker-base-py312:${QDASH_VERSION:-latest}
-    environment:
-      DEFAULT_BACKEND: qibocal_emulator
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-qibocal-emulator-worker:${QDASH_VERSION:-latest}
+    environment: *emulator-environment
+    configs: *emulator-configs
     volumes:
-      - ./emulators/qibocal:/app/config.d:ro
       - qibocal-worker-logs:/app/logs
+
+configs:
+  # Merged over the image's config/app/plugins.yaml; keys not set here keep the image's values.
+  qibocal-emulator-plugins:
+    content: |
+      default_backend: qibocal_emulator
+      backends:
+        qibocal_emulator:
+          description: "Qibocal on the built-in Qibolab emulator (experimental)"
+          # Served by the qibocal-worker service, which has Qibocal installed.
+          work_pool: "qibocal-pool"
+          options:
+            platform: emulator
+            nshots: 1024
+          tasks:
+            One Qubit:
+              - CheckResonatorSpectroscopy
+              - CheckQubitSpectroscopy
+              - CheckRabi
+              - CheckT1
 
 volumes:
   qibocal-worker-logs:

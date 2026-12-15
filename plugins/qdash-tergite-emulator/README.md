@@ -16,17 +16,34 @@ package as a source the Agent may read, and contributes the Workflow Editor temp
 
 ## Try it with Docker Compose
 
-From a QDash checkout, `deploy/compose.tergite-emulator.yaml` starts the prebuilt QDash stack
-with this backend as the default, an API that lists its template, and a `tergite-worker`
-service built from this directory (see [Build the worker image](#build-the-worker-image)). With
-`deploy/.env` prepared as
+`deploy/compose.tergite-emulator.yaml` adds this backend to the prebuilt QDash stack as the
+default, with an API image that lists its template (`qdash-tergite-emulator-api`) and a
+`tergite-worker` service on the published `qdash-tergite-emulator-worker` image. It is `linux/amd64` only and runs under emulation on an arm64 host. It is a
+single file that needs no checkout and builds nothing. Download it next to the stack's
+`compose.yaml` and `.env`, prepared as
 [the deploy guide](../../deploy/README.md#try-an-emulator-plugin-backend) describes
-(`QDASH_VERSION=beta`):
+(`QDASH_VERSION=beta`), and start the stack with it:
 
 ```bash
-cd deploy
+curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/develop/deploy/compose.tergite-emulator.yaml
 docker compose -f compose.yaml -f compose.tergite-emulator.yaml up -d
 ```
+
+To run local changes to the plugin, build both images under the names the overlay pulls, from
+the repository root, and start the stack again; `docker compose up -d` uses an image that is
+already present:
+
+```bash
+docker build --build-arg QDASH_API_IMAGE=ghcr.io/oqtopus-team/qdash-api:beta \
+  -f plugins/qdash-tergite-emulator/Dockerfile.api \
+  -t ghcr.io/oqtopus-team/qdash-tergite-emulator-api:beta plugins/qdash-tergite-emulator
+docker build --build-arg QDASH_WORKER_BASE=ghcr.io/oqtopus-team/qdash-worker-base-py313:beta \
+  -t ghcr.io/oqtopus-team/qdash-tergite-emulator-worker:beta plugins/qdash-tergite-emulator
+```
+
+`Dockerfile.api` adds the package without its `backend` extra to `qdash-api` (set
+`QDASH_API_IMAGE` to build on another API image); [Build the worker image](#build-the-worker-image)
+describes the worker.
 
 ## Python versions and environments
 
