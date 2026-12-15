@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 import qdash.plugin_sdk as sdk
+from qdash.plugin_sdk.stability import get_api_stability
 
 if TYPE_CHECKING:
     import subprocess
@@ -124,7 +125,7 @@ def _without_method(snapshot: Snapshot, symbol: str, method: str) -> Snapshot:
 
 def _with_parameter(snapshot: Snapshot, *, required: bool) -> Snapshot:
     changed = copy.deepcopy(snapshot)
-    changed["symbols"]["is_sdk_api_compatible"]["parameters"].append(
+    changed["symbols"]["set_figure_role"]["parameters"].append(
         {"kind": "keyword_only", "name": "strict", "required": required}
     )
     return changed
@@ -176,7 +177,7 @@ class TestBaseRefApiCheck:
         assert _run_check(repo, monkeypatch, current) == 0
         assert _run_check(repo, monkeypatch, current, "--require-baseline-up-to-date") == 1
         assert _run_check(repo, monkeypatch, current, "--base-ref", base) == 1
-        assert "differs for: is_sdk_api_compatible" in capsys.readouterr().err
+        assert "differs for: set_figure_role" in capsys.readouterr().err
 
         repo.write_baseline(current)
         assert _run_check(repo, monkeypatch, current, "--base-ref", base) == 0
@@ -202,7 +203,7 @@ class TestBaseRefApiCheck:
     def test_experimental_api_changes_are_ignored(
         self, repo: Repo, live: Snapshot, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        assert sdk.get_api_stability("AgentToolContext") == "experimental"
+        assert get_api_stability("AgentToolContext") == "experimental"
         base = _base(repo, live)
         monkeypatch.setattr(sdk, "AgentToolContext", object())
 
@@ -323,15 +324,15 @@ class TestMalformedBaselines:
                 "methods.connect.kind",
             ),
             ("BaseBackend", lambda d: d.update(abstract_methods="connect"), "abstract_methods"),
-            ("is_sdk_api_compatible", lambda d: d.pop("parameters"), "parameters"),
-            ("is_sdk_api_compatible", lambda d: d["parameters"].append("strict"), "parameters[2]"),
+            ("set_figure_role", lambda d: d.pop("parameters"), "parameters"),
+            ("set_figure_role", lambda d: d["parameters"].append("strict"), "parameters[2]"),
             (
-                "is_sdk_api_compatible",
+                "set_figure_role",
                 lambda d: d["parameters"][0].update(kind="positional"),
                 "parameters[0].kind",
             ),
             (
-                "is_sdk_api_compatible",
+                "set_figure_role",
                 lambda d: d["parameters"][0].pop("required"),
                 "parameters[0].required",
             ),
@@ -352,16 +353,16 @@ class TestMalformedBaselines:
                 "methods.connect.kind",
             ),
             (
-                "is_sdk_api_compatible",
+                "set_figure_role",
                 lambda d: d["parameters"][0].update(kind={}),
                 "parameters[0].kind",
             ),
             (
-                "is_sdk_api_compatible",
+                "set_figure_role",
                 lambda d: d["parameters"][0].update(kind=[]),
                 "parameters[0].kind",
             ),
-            ("is_sdk_api_compatible", lambda d: d.update(kind=7), "kind"),
+            ("set_figure_role", lambda d: d.update(kind=7), "kind"),
         ],
     )
     def test_a_malformed_descriptor_fails_with_its_symbol_and_field(

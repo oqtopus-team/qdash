@@ -61,8 +61,8 @@ from qdash.plugin_sdk import (
     TaskWarning,
     Unit,
     build_plugin_task_catalog,
-    is_sdk_api_compatible,
 )
+from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash.plugin_sdk.testing import (
     ConformanceReport,
     assert_plugin_entry_point_isolation,
@@ -677,7 +677,8 @@ class Blocker(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, Blocker())
 
 import qdash
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, is_sdk_api_compatible
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION
+from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash.plugin_sdk.testing import isolated_task_registry, run_plugin_conformance
 from qdash_minimal_backend.backend import MinimalLabBackend
 from qdash_minimal_backend.plugin import PLUGIN, REQUIRED_SDK_API_VERSION

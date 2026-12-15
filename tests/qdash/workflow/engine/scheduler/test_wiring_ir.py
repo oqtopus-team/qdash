@@ -16,8 +16,8 @@ from qdash.plugin_sdk import (
     ResourceConflictTwoQubitScheduler,
     TwoQubitScheduleInput,
     WiringIR,
-    wiring_rows_to_ir,
 )
+from qdash.plugin_sdk.wiring import wiring_rows_to_ir
 from qdash.workflow.engine.scheduler.wiring import load_backend_wiring_ir
 from qdash_qubex.backend import QubexBackend
 

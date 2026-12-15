@@ -16,8 +16,8 @@ from qdash.plugin_sdk import (
     PluginEvent,
     TaskCompletedEvent,
     TaskFailedEvent,
-    is_sdk_api_compatible,
 )
+from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash_slack.formatter import format_event_payload
 from qdash_slack.plugin import PLUGIN, REQUIRED_SDK_API_VERSION
 

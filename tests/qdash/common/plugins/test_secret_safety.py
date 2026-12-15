@@ -26,8 +26,8 @@ from qdash.plugin_sdk import (
     PluginCompatibilityError,
     PluginSpec,
     TaskCompletedEvent,
-    parse_semver,
 )
+from qdash.plugin_sdk.compatibility import parse_semver
 
 if TYPE_CHECKING:
     from tests.qdash.common.plugins.conftest import PluginEnv

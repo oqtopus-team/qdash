@@ -62,9 +62,8 @@ from qdash.plugin_sdk import (
     PluginSpec,
     ResourceConflictOneQubitScheduler,
     ResourceConflictTwoQubitScheduler,
-    check_sdk_api_compatibility,
-    parse_semver,
 )
+from qdash.plugin_sdk.compatibility import check_sdk_api_compatibility, parse_semver
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

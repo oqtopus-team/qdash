@@ -43,8 +43,8 @@ from qdash.plugin_sdk import (
     PluginSpec,
     SchedulerSpec,
     TaskSpec,
-    parse_semver,
 )
+from qdash.plugin_sdk.compatibility import parse_semver
 from qdash.workflow.backends import registry as backend_registry
 from qdash.workflow.backends.registry import (
     BackendRegistrationError,

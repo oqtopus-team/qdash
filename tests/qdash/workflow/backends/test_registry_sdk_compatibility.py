@@ -19,9 +19,8 @@ from qdash.plugin_sdk import (
     ExecutionConfigProtocol,
     MuxMappingProtocol,
     PluginCompatibilityError,
-    is_sdk_api_compatible,
-    parse_semver,
 )
+from qdash.plugin_sdk.compatibility import is_sdk_api_compatible, parse_semver
 from qdash.workflow.backends import registry
 from qdash.workflow.backends.factory import create_backend
 from qdash.workflow.backends.registry import (

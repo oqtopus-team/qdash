@@ -172,7 +172,7 @@ def get_services() -> QDashServices:
     if services is None:
         msg = (
             "No QDash services are installed in this process. QDash installs them before it "
-            "loads plugins; outside QDash, call qdash.plugin_sdk.install_services first."
+            "loads plugins; outside QDash, call qdash.plugin_sdk.runtime.install_services first."
         )
         raise ServicesUnavailableError(msg)
     return services

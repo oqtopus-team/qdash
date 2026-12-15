@@ -29,7 +29,8 @@ import threading
 
 from qdash.common.config.plugins import get_default_backend
 from qdash.common.plugins import iter_backend_specs, plugin_origin, validate_backend_name
-from qdash.plugin_sdk import BackendManifest, check_sdk_api_compatibility
+from qdash.plugin_sdk import BackendManifest
+from qdash.plugin_sdk.compatibility import check_sdk_api_compatibility
 from qdash.repository.plugin_services import ensure_server_services
 
 __all__ = [

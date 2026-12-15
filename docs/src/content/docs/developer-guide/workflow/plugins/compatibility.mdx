@@ -103,13 +103,20 @@ version as `incompatible-sdk-api-version`.
 | Level | Meaning | Where |
 | --- | --- | --- |
 | `stable` | Keeps its contract for the whole major version | Most of `qdash.plugin_sdk.__all__`, in `PUBLIC_API_STABILITY` |
-| `experimental` | May change in a minor release; a plugin that uses one requires the minor version it was built against | Names such as `BeforeHookSpec` and `calibration_task`, and every name in `TESTING_API_STABILITY` (the conformance kit) |
+| `experimental` | May change in a minor release; a plugin that uses one requires the minor version it was built against | Names such as `BeforeHookSpec` and `resolve_database_inputs`, and every name in `TESTING_API_STABILITY` (the conformance kit) |
 | `deprecated` | Still works and emits a `DeprecationWarning`; removed only in the next major version | Listed in `PUBLIC_API_STABILITY` |
 | `internal` | Not part of the contract; may change in any release | Every `_`-prefixed name and every submodule imported directly |
 
-`get_api_stability(name)` returns the level of one name and raises `KeyError` for a name outside
-the contract; `symbols_by_stability(level)` lists the names at one level. The baseline protects
-stable and deprecated names.
+`get_api_stability(name)` from `qdash.plugin_sdk.stability` returns the level of one name and
+raises `KeyError` for a name outside the contract; `symbols_by_stability(level)` lists the names
+at one level. The baseline protects stable and deprecated names.
+
+A type that a stable signature requires or returns is stable too. A stable class may still offer
+an optional experimental extension point, such as the `agent_tools` field of `PluginSpec` or the
+scheduler hooks of `BaseBackend`; a plugin that leaves it unset depends only on stable names.
+Helpers that QDash core and its bundled backends share, such as `install_services`,
+`parse_semver`, `qid_to_label`, and the QuEL-1 wiring helpers, are not exported from
+`qdash.plugin_sdk` and are internal.
 
 ## Declare the required contract version
 

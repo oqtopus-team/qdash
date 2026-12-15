@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from qdash.plugin_sdk import MuxMappingError, canonical_qid
+from qdash.plugin_sdk import MuxMappingError
+from qdash.plugin_sdk.qubit import canonical_qid
 
 if TYPE_CHECKING:
     from qdash.plugin_sdk import MuxMappingProtocol

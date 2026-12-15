@@ -9,6 +9,8 @@ from qdash.plugin_sdk import (
     BackendManifest,
     BaseBackend,
     PluginCompatibilityError,
+)
+from qdash.plugin_sdk.compatibility import (
     check_sdk_api_compatibility,
     is_sdk_api_compatible,
     parse_semver,

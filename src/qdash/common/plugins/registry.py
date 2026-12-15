@@ -55,9 +55,8 @@ from qdash.plugin_sdk import (
     PluginSpec,
     SchedulerSpec,
     TaskSpec,
-    check_sdk_api_compatibility,
-    parse_semver,
 )
+from qdash.plugin_sdk.compatibility import check_sdk_api_compatibility, parse_semver
 
 __all__ = [
     "PLUGIN_ENTRY_POINT_GROUP",

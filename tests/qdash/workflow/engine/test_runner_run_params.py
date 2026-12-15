@@ -8,7 +8,8 @@ import pytest
 
 # Import the emulator tasks to trigger registration in BaseTask.registry
 import qdash_qubex_emulator.tasks  # noqa: F401
-from qdash.plugin_sdk import DEFAULT_READOUT_DURATION, BaseTask
+from qdash.plugin_sdk import BaseTask
+from qdash.plugin_sdk.calibration import DEFAULT_READOUT_DURATION
 from qdash.workflow import sweep
 from qdash.workflow.calibtasks.active_protocols import generate_task_instances
 from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded

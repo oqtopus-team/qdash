@@ -18,106 +18,12 @@ from typing_extensions import override
 from qdash.plugin_sdk import (
     BaseBackend,
     BaseTask,
-    InputParameterModel,
-    InputParameterSpec,
     PreProcessResult,
     RunResult,
-    batch_run_stub,
-    convert_unit,
-    parse_unit,
-    unit_family,
 )
+from qdash.plugin_sdk.input_resolution import resolve_database_inputs
 from qdash_qibocal_emulator.backend import ProtocolOutput, QibocalEmulatorBackend, QubitTarget
 from qdash_qibocal_emulator.units import QIBOLAB_CONVERTERS, ghz_range_to_hz, mhz_to_hz
-
-
-def _stored_in_declared_unit(
-    name: str, declaration: InputParameterSpec, stored: Mapping[str, Any]
-) -> tuple[Any, Any]:
-    """Return a stored value and error in the unit ``declaration`` declares.
-
-    Values without a stored unit, or whose declared unit is not a frequency or time,
-    are returned unchanged.
-
-    Raises:
-        ValueError: If the stored unit cannot convert to the declared unit.
-
-    """
-    value, error = stored.get("value"), stored.get("error")
-    stored_unit = stored.get("unit")
-    family = unit_family(declaration.unit)
-    if family is None or not isinstance(stored_unit, str) or not stored_unit.strip():
-        return value, error
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return value, error
-    try:
-        source = parse_unit(stored_unit)
-    except ValueError as e:
-        raise ValueError(f"Input {name!r} is stored in unknown unit {stored_unit!r}") from e
-    if source == declaration.unit:
-        return value, error
-    if unit_family(source) != family:
-        raise ValueError(
-            f"Input {name!r} is stored in {stored_unit!r}, which does not convert to "
-            f"{str(declaration.unit)!r}"
-        )
-    converted_error = (
-        convert_unit(float(error), source, declaration.unit)
-        if isinstance(error, (int, float)) and not isinstance(error, bool)
-        else error
-    )
-    return convert_unit(float(value), source, declaration.unit), converted_error
-
-
-def resolve_inputs(
-    declarations: Mapping[str, InputParameterSpec],
-    stored: Mapping[str, Any],
-    current: Mapping[str, InputParameterModel],
-) -> dict[str, InputParameterModel]:
-    """Resolve ``declarations`` against one qubit's stored calibration data.
-
-    A declaration reads its ``parameter_name`` (or its key), then its aliases, then its
-    fallback names. A missing ``database_required`` input raises; any other missing
-    input keeps its current model.
-
-    Raises:
-        ValueError: If a required input is not stored or a stored unit does not convert.
-
-    """
-    resolved = dict(current)
-    for key, declaration in declarations.items():
-        if declaration.resolution == "default_only":
-            continue
-        lookup = declaration.parameter_name or key
-        names = (lookup, *declaration.parameter_aliases, *declaration.fallback_parameter_names)
-        found = next(
-            ((name, stored[name]) for name in names if isinstance(stored.get(name), Mapping)),
-            None,
-        )
-        if found is None or found[1].get("value") is None:
-            if declaration.resolution == "database_required":
-                raise ValueError(
-                    f"Required input parameter {lookup!r} was not found in the calibration database"
-                )
-            continue
-        name, record = found
-        value, error = _stored_in_declared_unit(name, declaration, record)
-        baseline = resolved.get(key) or declaration.create_model()
-        resolved[key] = InputParameterModel(
-            parameter_name=name,
-            qid_role=declaration.qid_role,
-            value=value,
-            value_type=declaration.value_type,
-            error=error,
-            unit=declaration.unit,
-            description=record.get("description") or declaration.description,
-            ui_group=declaration.ui_group,
-            ui_group_collapsed=declaration.ui_group_collapsed,
-            calibrated_at=record.get("calibrated_at") or baseline.calibrated_at,
-            execution_id=record.get("execution_id", ""),
-            task_id=record.get("task_id", ""),
-        )
-    return resolved
 
 
 def qubit_entry(mapping: Mapping[Any, Any], target: QubitTarget) -> Any:
@@ -226,7 +132,11 @@ class QibocalEmulatorTask(BaseTask):
         declarations = self.__class__.input_spec
         if declarations and qid and not self.input_parameters_from_snapshot:
             stored = self.qibocal_backend(backend).calibration_data(qid)
-            self.input_parameters = resolve_inputs(declarations, stored, self.input_parameters)
+            resolved = resolve_database_inputs(declarations, stored, self.input_parameters)
+            # Keep what was stored before failing: QDash applies input overrides after a failed
+            # preprocess, and they may supply only the missing inputs.
+            self.input_parameters = resolved.inputs
+            resolved.raise_for_missing()
         return PreProcessResult(
             input_parameters=self.input_parameters, run_parameters=self.run_parameters
         )
@@ -284,12 +194,6 @@ class QibocalEmulatorTask(BaseTask):
         if not isinstance(output, ProtocolOutput):
             raise TypeError(f"Expected a ProtocolOutput, got {type(output).__name__}")
         return output
-
-    @override
-    @batch_run_stub
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-        """Qibocal tasks run one qubit at a time."""
-        raise NotImplementedError(f"{self.name} does not support batch execution")
 
 
 def finite_or_none(value: Any) -> float | None:

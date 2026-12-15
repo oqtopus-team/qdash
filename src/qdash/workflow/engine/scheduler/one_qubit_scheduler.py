@@ -68,7 +68,7 @@ from qdash.common.mux_mapping import (
     canonical_qid,
     normalize_qid,
 )
-from qdash.plugin_sdk import channel_box_type
+from qdash.plugin_sdk.wiring import channel_box_type
 from qdash.workflow.engine.scheduler.cr_utils import build_qubit_to_mux_map
 from qdash.workflow.engine.scheduler.one_qubit_grouping import (
     build_box_b_module_map,

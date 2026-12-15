@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import logging
 
+__all__ = [
+    "run_logger",
+]
+
 
 def run_logger(
     fallback: logging.Logger,

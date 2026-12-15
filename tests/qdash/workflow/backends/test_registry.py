@@ -26,10 +26,9 @@ from qdash.plugin_sdk import (
     ExecutionConfigProtocol,
     PluginSpec,
     ServicesUnavailableError,
-    clear_services,
     get_services,
-    install_services,
 )
+from qdash.plugin_sdk.runtime import clear_services, install_services
 from qdash.repository.plugin_services import ServerServices
 from qdash.workflow import backends as backend_pkg
 from qdash.workflow.backends import registry

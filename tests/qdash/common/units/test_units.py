@@ -7,8 +7,6 @@ from pydantic import ValidationError
 from qdash.common.config.metrics import CdfGroup, EvaluationConfig, MetricMetadata
 from qdash.common.units import convert_unit, pint_unit_name
 from qdash.plugin_sdk import (
-    FREQUENCY_UNITS,
-    TIME_UNITS,
     OutputParameterSpec,
     RunParameterSpec,
     Unit,
@@ -17,6 +15,7 @@ from qdash.plugin_sdk import (
     parse_unit,
     unit_family,
 )
+from qdash.plugin_sdk.units import FREQUENCY_UNITS, TIME_UNITS
 
 GREEK_MU_US = "μs"
 MICRO_SIGN_US = "µs"

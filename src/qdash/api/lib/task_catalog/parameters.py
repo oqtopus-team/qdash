@@ -45,7 +45,8 @@ from qdash.api.lib.task_catalog.expressions import (
     validate_value,
 )
 from qdash.api.lib.task_catalog.registry import unit_label
-from qdash.plugin_sdk import DEFAULT_READOUT_DURATION, InputOverrides, Unit
+from qdash.plugin_sdk import InputOverrides, Unit
+from qdash.plugin_sdk.calibration import DEFAULT_READOUT_DURATION
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

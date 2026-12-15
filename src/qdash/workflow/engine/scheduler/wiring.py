@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from qdash.plugin_sdk import wiring_rows_to_ir
+from qdash.plugin_sdk.wiring import wiring_rows_to_ir
 
 if TYPE_CHECKING:
     from qdash.plugin_sdk import WiringIR

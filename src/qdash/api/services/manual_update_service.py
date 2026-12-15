@@ -34,7 +34,8 @@ from qdash.common.errors import AppError
 from qdash.common.plugins import emit_event
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.plugin_sdk import ParametersUpdatedEvent, qid_to_label
+from qdash.plugin_sdk import ParametersUpdatedEvent
+from qdash.plugin_sdk.qubit import qid_to_label
 from qdash.repository.calibration_rollback import update_calib_data_restoring_on_failure
 from qdash.repository.chip import MongoChipRepository
 from qdash.repository.coupling import MongoCouplingCalibrationRepository

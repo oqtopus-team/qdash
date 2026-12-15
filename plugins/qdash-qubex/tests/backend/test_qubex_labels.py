@@ -5,7 +5,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.plugin_sdk import DEFAULT_NUM_QUBITS, get_services, install_services
+from qdash.plugin_sdk import get_services
+from qdash.plugin_sdk.qubit import DEFAULT_NUM_QUBITS
+from qdash.plugin_sdk.runtime import install_services
 from qdash_qubex.backend.labels import _get_chip_size, qid_to_label_from_chip
 
 

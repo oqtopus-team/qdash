@@ -171,9 +171,10 @@ worker installs them before importing a plugin's adapter or task modules:
 | `workflow_settings()` | The deployment's `config/app/workflow.yaml` settings |
 
 Outside QDash, `get_services()` raises `ServicesUnavailableError` until a test installs its own
-with `install_services()`. A backend whose wiring file uses QDash's MUX row format reads it with
-`wiring_rows()` and converts it with `wiring_rows_to_ir()`, so its resource claims match the
-ones QDash's schedulers and execution locks derive from the same file.
+with `install_services()` from `qdash.plugin_sdk.runtime`. A backend whose wiring file uses
+QDash's MUX row format reads it with `wiring_rows()` and converts it with `wiring_rows_to_ir()`
+from `qdash.plugin_sdk.wiring`, so its resource claims match the ones QDash's schedulers and
+execution locks derive from the same file.
 
 ## Declare parameters
 
@@ -197,7 +198,7 @@ A `unit` is a `Unit` member or a custom unit label (`UnitLabel`), such as `"mV"`
 `"MHz/V"`. `normalize_unit_label()` turns every spelling of a canonical unit, such as `"us"`,
 into its `Unit` member and keeps any other label as a string. It rejects a frequency or time unit
 in the wrong case, such as `"KHz"`, a label with a non-printable character, and a label longer
-than `MAX_UNIT_LABEL_LENGTH` (32 characters). QDash stores and displays a custom label but never
+than 32 characters. QDash stores and displays a custom label but never
 converts it; see [Units](/developer-guide/conventions/units/).
 
 Keep `ParameterDef`, `inputs(...)`, `outputs(...)`, `run_spec`, and `TaskDocumentation(...)`
@@ -216,7 +217,7 @@ from typing import ClassVar
 
 from qdash.plugin_sdk import (
     BaseBackend, BaseTask, PostProcessResult, PreProcessResult, RunParameterSpec, RunResult,
-    TaskDocumentation, Unit, batch_run_stub, convert_unit, inputs, outputs, parse_unit,
+    TaskDocumentation, Unit, inputs, outputs, resolve_database_inputs,
 )
 from my_lab import params
 from my_lab.experiments import fit_t1, measure_t1  # the plugin's own measurement code
@@ -237,10 +238,13 @@ class CheckT1(BaseTask):
 
     def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
         if not self.input_parameters_from_snapshot:
-            stored = backend.get_qubit_calibration_data(qid)["qubit_frequency"]
-            self.input_parameters["qubit_frequency"].value = convert_unit(
-                float(stored["value"]), parse_unit(stored["unit"]), Unit.GHz
+            resolved = resolve_database_inputs(
+                type(self).input_spec,
+                backend.get_qubit_calibration_data(qid),
+                self.input_parameters,
             )
+            self.input_parameters = resolved.inputs
+            resolved.raise_for_missing()
         return PreProcessResult(
             input_parameters=self.input_parameters, run_parameters=self.run_parameters
         )
@@ -257,10 +261,6 @@ class CheckT1(BaseTask):
             return PostProcessResult(output_parameters={}, validation_error="T1 fit failed")
         self.output_parameters["t1"].value = t1_us
         return PostProcessResult(output_parameters=self.attach_execution_id(execution_id))
-
-    @batch_run_stub
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-        raise NotImplementedError
 ```
 
 `TaskExecutor` calls the task's methods in this order for each qid:
@@ -275,9 +275,13 @@ class CheckT1(BaseTask):
 
 `PostProcessResult.validation_error` rejects a result: the executor saves its figures and raw
 data, then marks the task failed. `warnings` record borderline quality and leave the task
-completed. Convert stored inputs with `parse_unit` and `convert_unit` (which handle frequency and
-time units). Decorate `batch_run` with `batch_run_stub` until the task supports batch execution
-(`BaseTask.supports_batch_run()` returns `False` for stubbed methods). The `documentation` fields
+completed. `resolve_database_inputs` reads each declared input under its name, aliases, and
+fallback names, converts a stored frequency or time into the declared unit, and lists the
+`database_required` inputs it did not find; `raise_for_missing()` then fails preprocess after
+keeping the inputs it did find, so an input override can still supply the rest. A task that
+measures several qubits in one experiment also overrides `batch_run(backend, qids)`; the default
+raises `NotImplementedError`, and `BaseTask.supports_batch_run()` returns `False` until a task
+overrides it. The `documentation` fields
 are described in
 [Document a calibration task](/developer-guide/workflow/engine-architecture/#document-a-calibration-task).
 
@@ -296,8 +300,7 @@ QDash saves each entry of `figures` in the `fig` directory of the calibration ru
 `FigureArtifact` and Plotly JSON mappings let a plugin produce figures without Plotly or an image
 renderer installed. Any other object fails the task with `TypeError`. `set_figure_role(fig, role)`
 tags a figure as `"raw"` or `"marked"`, `run_logger(fallback)` returns the Prefect run logger
-inside a run, and `frequency_edge_warning(...)` returns a `TaskWarning` when a fitted frequency
-lies within 5 MHz of the searched range.
+inside a run.
 
 ## Build tasks from functions
 

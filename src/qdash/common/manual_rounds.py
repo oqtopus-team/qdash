@@ -39,7 +39,7 @@ import yaml
 from typing_extensions import TypeIs, override
 
 from qdash.common.mux_mapping import MuxMapping, canonical_qid
-from qdash.plugin_sdk import (
+from qdash.plugin_sdk.wiring import (
     channel_module_id,
     mux_box_types,
     mux_module_resources,
