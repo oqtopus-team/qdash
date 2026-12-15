@@ -288,14 +288,16 @@ class ExecutionRunner:
         logger.info("Session initialized: execution_id=%s", config.execution_id)
 
     def _create_directories(self) -> None:
-        """Create the calibration directory structure."""
+        """Create the backend-neutral execution directory structure.
+
+        Backend-specific directories, such as a calibration note directory or a
+        readout classifier directory, are created by the backend that uses them.
+        """
         config = self.config
         Path(config.calib_data_path).mkdir(parents=True, exist_ok=True)
-        Path(config.classifier_dir).mkdir(parents=True, exist_ok=True)
         Path(f"{config.calib_data_path}/task").mkdir(exist_ok=True)
         Path(f"{config.calib_data_path}/fig").mkdir(exist_ok=True)
         Path(f"{config.calib_data_path}/calib").mkdir(exist_ok=True)
-        Path(f"{config.calib_data_path}/calib_note").mkdir(exist_ok=True)
 
     def _pull_github_config(self, logger: Any) -> None:
         """Pull configuration from GitHub and record its commit id on the note."""

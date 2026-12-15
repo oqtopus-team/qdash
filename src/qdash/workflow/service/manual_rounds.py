@@ -23,10 +23,12 @@ from qdash.common.manual_rounds import (
     needs_wiring,
     pair_candidate_issues,
     pair_round_issues,
+    pair_topology_issues,
     qubit_candidate_issues,
     qubit_round_issues,
+    qubit_topology_issues,
 )
-from qdash.workflow.engine.scheduler.wiring import default_wiring_path
+from qdash.workflow.engine.scheduler.wiring import declared_wiring_path
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -44,16 +46,20 @@ def chip_wiring(
     mux_mapping: MuxMapping | None = None,
     *,
     backend_name: str | None = None,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, Any]] | None:
     """The MUX entries of the chip's wiring.yaml, as the schedulers read it.
 
     The file is the one ``backend_name`` (default: the deployment's default
     backend) declares. A topology without any MUX needs no wiring: its qubits
-    are all standalone.
+    are all standalone. ``None`` means the backend declares no wiring file (a
+    database-only backend), so only the checks that need no wiring apply.
     """
     if not needs_wiring(mux_mapping):
         return []
-    return load_wiring_entries(default_wiring_path(chip_id, backend_name), chip_id)
+    wiring_path = declared_wiring_path(chip_id, backend_name)
+    if wiring_path is None:
+        return None
+    return load_wiring_entries(wiring_path, chip_id)
 
 
 def chip_coupling_ids(project_id: str | None, chip_id: str) -> set[str]:
@@ -79,8 +85,11 @@ def check_qubit_rounds(
     topology raises ``MuxMappingError`` before any target runs.
     """
     mapping = session.mux_mapping
-    issues = qubit_round_issues(
-        rounds, chip_wiring(session.chip_id, mapping, backend_name=session.backend_name), mapping
+    wiring = chip_wiring(session.chip_id, mapping, backend_name=session.backend_name)
+    issues = (
+        qubit_topology_issues(rounds, mapping)
+        if wiring is None
+        else qubit_round_issues(rounds, wiring, mapping)
     )
     if candidates is not None:
         issues.extend(qubit_candidate_issues(rounds, candidates))
@@ -100,11 +109,12 @@ def check_pair_rounds(
     Uses the session's pinned MUX mapping, as :func:`check_qubit_rounds` does.
     """
     mapping = session.mux_mapping
-    issues = pair_round_issues(
-        rounds,
-        chip_wiring(session.chip_id, mapping, backend_name=session.backend_name),
-        chip_coupling_ids(session.project_id, session.chip_id),
-        mapping,
+    wiring = chip_wiring(session.chip_id, mapping, backend_name=session.backend_name)
+    coupling_ids = chip_coupling_ids(session.project_id, session.chip_id)
+    issues = (
+        pair_topology_issues(rounds, coupling_ids, mapping)
+        if wiring is None
+        else pair_round_issues(rounds, wiring, coupling_ids, mapping)
     )
     if candidates is not None:
         issues.extend(pair_candidate_issues(rounds, candidates))

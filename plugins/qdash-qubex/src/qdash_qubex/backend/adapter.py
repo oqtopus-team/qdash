@@ -196,12 +196,17 @@ class QubexBackend(BaseBackend):
 
     @override
     def prepare_for_execution(self, config: ExecutionConfigProtocol, task_manager_id: str) -> None:
-        """Validate the MUX layout, then save the calibration note ``connect()`` reads."""
+        """Validate the MUX layout, then create the directories and calibration note Qubex reads."""
         # QDash's CalibConfig rejects a missing project_id; narrow it for save_note.
         if config.project_id is None:
             raise ValueError("project_id is required for calibration paths")
         # Fail on an unsupported MUX layout before touching params files.
         self.ensure_mux_mapping_compatible()
+        # Core creates only backend-neutral execution directories; the readout
+        # classifier directory is Qubex's own, shared by the project's executions.
+        classifier_dir = self._config.get("classifier_dir")
+        if classifier_dir:
+            Path(classifier_dir).mkdir(parents=True, exist_ok=True)
         self.save_note(
             username=config.username,
             chip_id=config.chip_id,

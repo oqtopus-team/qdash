@@ -69,6 +69,8 @@ from prefect import get_run_logger
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMappingSnapshot
+from qdash.plugin_sdk import CalibrationNoteCapability
+from qdash.workflow.backends.adapters import resolve_backend_capability
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine import ExecutionRunner
 from qdash.workflow.engine.task_parameters import (
@@ -525,7 +527,7 @@ class ExecutionRuntime(ExecutionDataAccess):
         self._forget_distributed_runs(task_name, invocation, [qid])
         settings, effective_settings = self._call_settings(task_name, parameters)
         resource_parameters: dict[str, Any] = {"qid": qid}
-        if task_name == "ConfigureAll":
+        if self._topology.selects_muxes(task_name, self.backend_name):
             mux_ids = effective_settings[RUN].get("mux_ids", {}).get("value")
             self._topology.reject_unknown_mux_ids(task_name, mux_ids)
             resource_parameters = {"mux_ids": mux_ids}
@@ -638,7 +640,7 @@ class ExecutionRuntime(ExecutionDataAccess):
                     project_id=self.project_id,
                     logger=logger,
                 )
-            if export_note_to_file:
+            if export_note_to_file and self._keeps_calibration_notes():
                 export_calibration_note(
                     self._record,
                     task_id=task_context.id,
@@ -651,6 +653,22 @@ class ExecutionRuntime(ExecutionDataAccess):
         finally:
             # A completed session stays initialized; only fail, cancel and abandon reset it.
             self._release_resources(reset_initialized=False)
+
+    def _keeps_calibration_notes(self) -> bool:
+        """Whether this session's backend keeps calibration notes worth exporting.
+
+        Without a connected backend the session cannot tell, so it keeps exporting.
+        """
+        backend = self.backend
+        if backend is None:
+            return True
+        if resolve_backend_capability(backend, CalibrationNoteCapability) is not None:
+            return True
+        get_run_logger().info(
+            "Skipping calibration note export: backend %s keeps no calibration notes",
+            backend.name,
+        )
+        return False
 
     def _pull_github_config(self) -> str | None:
         """Pull the GitHub configuration for the runner and return its commit id."""

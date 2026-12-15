@@ -527,3 +527,33 @@ def test_mux_task_on_a_standalone_qubit_fails_only_that_call() -> None:
     assert "standalone qubit 6" in failed["error"]
     session.execute_task.assert_called_once()
     assert session.execute_task.call_args.args[:2] == ("CheckRabi", "6")
+
+
+def test_mux_selection_follows_task_metadata_not_the_task_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Any system task declaring a ``mux_ids`` run parameter selects MUXes, as ConfigureAll does."""
+    from qdash.plugin_sdk import BaseTask
+    from qdash.workflow.service._internal.runtime.topology import RuntimeTopology
+
+    tasks = {
+        "SetupBoxes": SimpleNamespace(task_type="system", run_spec={"mux_ids": object()}),
+        "CheckStatus": SimpleNamespace(task_type="system", run_spec={}),
+        "QubitSweep": SimpleNamespace(task_type="qubit", run_spec={"mux_ids": object()}),
+    }
+    monkeypatch.setitem(BaseTask.registry, "lab", cast("Any", tasks))
+    monkeypatch.setattr(
+        "qdash.workflow.calibtasks.loader.ensure_backend_tasks_loaded", lambda backend: None
+    )
+
+    assert RuntimeTopology.selects_muxes("SetupBoxes", "lab")
+    assert not RuntimeTopology.selects_muxes("CheckStatus", "lab")
+    assert not RuntimeTopology.selects_muxes("QubitSweep", "lab")
+    assert not RuntimeTopology.selects_muxes("Unknown", "lab")
+
+
+def test_configure_all_still_selects_muxes_on_qubex() -> None:
+    from qdash.workflow.service._internal.runtime.topology import RuntimeTopology
+
+    assert RuntimeTopology.selects_muxes("ConfigureAll", "qubex")
+    assert not RuntimeTopology.selects_muxes("CheckRabi", "qubex")
