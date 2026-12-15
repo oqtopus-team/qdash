@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING
 
 from filelock import FileLock
 
-from qdash.api.lib.backend_manifest import get_backend_manifest
+from qdash.api.lib.backend_manifest import (
+    BackendManifest,
+    chip_params_directory,
+    get_backend_manifest,
+)
 from qdash.api.schemas.calibration import CalibrationGitHubSync
 from qdash.common.config.plugins import get_default_backend
 from qdash.common.infrastructure.config_github import (
@@ -28,11 +32,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _params_directory(config_base: Path, chip_id: str) -> Path:
+def _params_directory(manifest: BackendManifest, config_base: Path, chip_id: str) -> Path:
     """Return the chip's params directory in the configuration tree, rejecting unsafe IDs."""
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", chip_id):
         raise ValueError("Invalid chip ID")
-    return config_base / chip_id / "params"
+    return chip_params_directory(manifest, config_base, chip_id)
 
 
 class CalibrationGitHubService:
@@ -59,15 +63,15 @@ class CalibrationGitHubService:
             names = sorted(manifest.resolve_parameter_yaml_file_names(result.output_parameters))
             if not names:
                 return sync
-            directory = _params_directory(config_base, result.chip_id)
+            directory = _params_directory(manifest, config_base, result.chip_id)
             # Serialize publication and hold the same file locks as YAML writers.
             # Retries deliberately publish current accepted files, never old values.
             with FileLock(directory / ".github-sync.lock", timeout=10), ExitStack() as stack:
                 for name in names:
                     stack.enter_context(FileLock(directory / (name + ".lock"), timeout=10))
+                paths = [directory / name for name in names]
                 files = {
-                    f"{result.chip_id}/params/{name}": (directory / name).read_bytes()
-                    for name in names
+                    path.relative_to(config_base).as_posix(): path.read_bytes() for path in paths
                 }
                 commit = push_config_files(
                     files,

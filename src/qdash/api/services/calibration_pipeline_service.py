@@ -727,7 +727,10 @@ class CalibrationPipelineService:
         tasks = {name: PreflightTask.from_task_info(info) for name, info in catalog.items()}
         if not tasks:
             return
-        problems.extend(run_parameter_problems(spec, tasks))
+        session_readout_duration = get_backend_manifest(backend).session_readout_duration
+        problems.extend(
+            run_parameter_problems(spec, tasks, session_readout_duration=session_readout_duration)
+        )
         problems.extend(input_parameter_problems(spec, tasks))
         problems.extend(batch_input_problems(spec))
         if self._qubit_data is None or not target_qids:
@@ -745,6 +748,7 @@ class CalibrationPipelineService:
                     if source_run_parameters is not None
                     else None
                 ),
+                session_readout_duration=session_readout_duration,
             )
         )
 

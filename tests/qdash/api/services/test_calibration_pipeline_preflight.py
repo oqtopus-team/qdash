@@ -302,6 +302,21 @@ def test_per_task_readout_duration_must_match_the_session() -> None:
     assert run_parameter_problems(aligned, TASKS) == []
 
 
+def test_per_task_readout_duration_is_free_without_a_session_scoped_backend() -> None:
+    per_task = spec(
+        [custom("CheckT1")],
+        task_parameters={"CheckT1": {"run": {"readout_duration": 2048}}},
+    )
+    assert run_parameter_problems(per_task, TASKS, session_readout_duration=False) == []
+
+    non_positive = spec(
+        [custom("CheckT1")],
+        task_parameters={"CheckT1": {"run": {"readout_duration": -1}}},
+    )
+    problems = paths(run_parameter_problems(non_positive, TASKS, session_readout_duration=False))
+    assert "finite positive" in problems["task_parameters.CheckT1.run.readout_duration"]
+
+
 def test_tasks_without_metadata_are_skipped() -> None:
     unknown = spec(
         [custom("CheckT1", "Mystery")],
@@ -403,6 +418,17 @@ def test_restored_rabi_parameters_must_match_the_session_readout_duration() -> N
 
     aligned = spec([custom("CheckT1")], default_run_parameters={"readout_duration": 384})
     assert prerequisite_problems(aligned, ["0", "1"], TASKS, calibrated_lookup(), sources) == []
+
+
+def test_restored_rabi_readout_duration_is_not_checked_without_a_session_scoped_backend() -> None:
+    pipeline = spec([custom("CheckT1")])
+    sources = source_lookup(
+        **{"rabi-task": {"readout_duration": {"value": 384.0, "value_type": "float"}}}
+    )
+    problems = prerequisite_problems(
+        pipeline, ["0", "1"], TASKS, calibrated_lookup(), sources, session_readout_duration=False
+    )
+    assert problems == []
 
 
 def test_rabi_parameters_without_a_recorded_source_are_a_problem() -> None:

@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from qdash.common.config.topology import QubitPosition
 from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler, CRScheduleResult
 from qdash.workflow.engine.scheduler.cr_utils import (
     build_mux_conflict_map,
@@ -194,6 +195,31 @@ def test_infer_direction_from_design():
     # Qubit 2: (1,0) → sum=1 (odd) → high freq
     # Qubit 3: (1,1) → sum=2 (even) → low freq
     assert infer_direction_from_design("2", "3", 8) is False  # 2→3 invalid (high→low)
+
+
+def test_infer_direction_from_design_prefers_topology_coordinates():
+    # Qubit 0 at (0,1) is odd (high) and qubit 1 at (0,2) is even (low); the legacy
+    # qid layout would put 0 at (0,0) and 1 at (0,1) and pick the opposite direction.
+    positions = {0: QubitPosition(row=0, col=1), 1: QubitPosition(row=0, col=2)}
+    assert infer_direction_from_design("0", "1", 8, positions) is False
+    assert infer_direction_from_design("1", "0", 8, positions) is True
+
+
+def test_infer_direction_from_design_falls_back_without_both_coordinates():
+    positions = {0: QubitPosition(row=0, col=1)}
+    assert infer_direction_from_design("0", "1", 8, positions) is True
+
+
+def test_design_direction_filter_uses_topology_coordinates(scheduler):
+    topology = MagicMock()
+    topology.direction_convention = "unspecified"
+    topology.qubits = {0: QubitPosition(row=0, col=1), 1: QubitPosition(row=0, col=2)}
+    scheduler._topology = topology
+
+    kept, method = scheduler._filter_by_direction(["0-1", "1-0"], {}, inverse=False)
+
+    assert method == "design_based"
+    assert kept == ["1-0"]
 
 
 # Frequency filtering tests

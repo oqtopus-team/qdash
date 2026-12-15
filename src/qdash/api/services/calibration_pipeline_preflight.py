@@ -132,7 +132,7 @@ def _numeric(value: object) -> float | None:
 
 
 def effective_readout_duration(spec: CalibrationPipelineSpec) -> float | None:
-    """The readout duration the pipeline's Qubex session will use.
+    """The readout duration the pipeline's backend session will use.
 
     The orchestrator starts the session from ``DEFAULT_READOUT_DURATION`` and
     takes the shared ``default_run_parameters.readout_duration`` when set. Returns
@@ -169,6 +169,8 @@ def _run_value_problems(
     override: object,
     declared_task: PreflightTask,
     session_duration: float | None,
+    *,
+    session_scoped: bool,
 ) -> list[PipelineProblem]:
     declared = declared_task.run_parameters.get(name)
     if declared is None:
@@ -189,11 +191,11 @@ def _run_value_problems(
     requested_duration = _numeric(value)
     if requested_duration is None:
         return [_problem(path, "readout_duration must be a finite positive number")]
-    if not math.isclose(requested_duration, session_duration):
+    if session_scoped and not math.isclose(requested_duration, session_duration):
         return [
             _problem(
                 path,
-                "readout_duration is session-scoped in Qubex: "
+                "readout_duration is session-scoped for this backend: "
                 f"task {task_name!r} asks for {requested_duration:g} ns but the session "
                 f"runs at {session_duration:g} ns; set it through "
                 "default_run_parameters.readout_duration instead",
@@ -205,14 +207,17 @@ def _run_value_problems(
 def run_parameter_problems(
     spec: CalibrationPipelineSpec,
     tasks: Mapping[str, PreflightTask],
+    *,
+    session_readout_duration: bool = True,
 ) -> list[PipelineProblem]:
     """Problems with run values in default_run_parameters, task_parameters and calls.
 
-    Mirrors what task creation and ``QubexTask.resolve_run_parameters`` reject:
+    Mirrors what task creation and the backend's run-parameter resolution reject:
     undeclared names, values of an incompatible type, a non-positive readout
-    duration, and a per-task or per-call ``readout_duration`` that differs from
-    the session. Tasks without metadata are skipped; an unavailable task is
-    reported elsewhere.
+    duration, and, when the backend opens its session with one
+    ``readout_duration`` (``session_readout_duration``), a per-task or per-call
+    value that differs from the session. Tasks without metadata are skipped; an
+    unavailable task is reported elsewhere.
     """
     problems: list[PipelineProblem] = []
     pipeline_tasks = list(dict.fromkeys(spec.all_tasks()))
@@ -253,6 +258,7 @@ def run_parameter_problems(
                     override,
                     declared_task,
                     session_duration,
+                    session_scoped=session_readout_duration,
                 )
             )
 
@@ -269,6 +275,7 @@ def run_parameter_problems(
                     override,
                     declared_task,
                     session_duration,
+                    session_scoped=session_readout_duration,
                 )
             )
     return problems
@@ -392,6 +399,8 @@ def prerequisite_problems(
     tasks: Mapping[str, PreflightTask],
     qubit_data: QubitDataLookup,
     source_run_parameters: SourceRunParametersLookup | None = None,
+    *,
+    session_readout_duration: bool = True,
 ) -> list[PipelineProblem]:
     """Problems with the calibration data the pipeline's qubit tasks need.
 
@@ -404,7 +413,8 @@ def prerequisite_problems(
     as they were. Input overrides do not satisfy a requirement: the task loads
     database-required inputs before it applies overrides. Tasks that restore Rabi
     parameters are also checked against the readout duration those parameters
-    were measured with, since the task rejects a mismatch with the session.
+    were measured with, since the task rejects a mismatch with the session; that check
+    runs only for a backend with a session-scoped ``readout_duration``.
 
     Coupling steps are not checked; their inputs span two qubits and a coupling.
     """
@@ -459,6 +469,7 @@ def prerequisite_problems(
             if (
                 restores_rabi
                 and RABI_SOURCE_PARAMETER not in produced
+                and session_readout_duration
                 and source_run_parameters is not None
                 and session_duration is not None
             ):

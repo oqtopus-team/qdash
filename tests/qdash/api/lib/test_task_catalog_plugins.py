@@ -378,6 +378,23 @@ def test_bundled_task_modules_come_from_backend_manifests(
     assert bundled_task_directories() == {"lab": plugin_env.root / PREFIX / "tasks"}
 
 
+def test_non_string_bundled_task_module_is_skipped(
+    plugin_env: PluginEnv, caplog: pytest.LogCaptureFixture
+) -> None:
+    plugin_env.manifests(
+        BackendManifest(
+            name="int_lab",
+            bundled_task_module=123,  # ty: ignore[invalid-argument-type]
+            bundled_task_catalog_resolver=lambda: Path("/catalogs/int_lab.json"),
+        )
+    )
+
+    with caplog.at_level(logging.WARNING):
+        assert bundled_task_modules() == {}
+
+    assert "'int_lab' bundled task module 123" in caplog.text
+
+
 def test_without_manifests_nothing_is_bundled(plugin_env: PluginEnv) -> None:
     assert bundled_task_modules() == {}
     assert bundled_task_directories() == {}
