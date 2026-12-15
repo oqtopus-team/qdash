@@ -1,42 +1,38 @@
 """Task progress plans and capture helpers for the workflow engine.
 
-The progress models themselves are defined in ``qdash.plugin_sdk``.
+The progress models themselves are defined in ``qdash.plugin_sdk``. A task that knows how many
+progress phases its backend emits declares them through ``get_progress_plan()``; the engine
+never keeps per-task plans of its own.
 """
 
-from collections.abc import Callable
-from contextlib import AbstractContextManager, nullcontext
-from typing import Any, cast
+from __future__ import annotations
 
-from qdash.plugin_sdk import ProgressPlan, ProgressReporter
+from contextlib import AbstractContextManager, nullcontext
+from typing import TYPE_CHECKING, Any, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from qdash.plugin_sdk import ProgressPlan, ProgressReporter, TaskProgress
+    from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
+    from qdash.workflow.engine.task.state_manager import TaskStateManager
+    from qdash.workflow.engine.task.types import BackendProtocol, TaskProtocol
 
 __all__ = [
     "capture_backend_progress",
+    "capture_task_progress",
     "resolve_progress_plan",
 ]
 
-_FIXED_PROGRESS_PLANS: dict[str, ProgressPlan] = {
-    "CheckRamsey": ProgressPlan(2, 2),
-    "CreateDRAGHPIPulse": ProgressPlan(4, 4),
-    "CreateDRAGPIPulse": ProgressPlan(4, 4),
-    "CheckAdaptiveChevron": ProgressPlan(2, 4),
-    "CheckCrossResonance": ProgressPlan(4, 8),
-    "CreateZX90": ProgressPlan(3, 4),
-}
-_N_RUNS_PROGRESS_TASKS = frozenset({"CheckT1Average", "CheckT2EchoAverage"})
-
 
 def resolve_progress_plan(task: Any) -> ProgressPlan | None:
-    """Return honest phase-count bounds for tasks with sequential sweeps."""
-    # Tasks with input-dependent sweep sizes calculate their own plan after
-    # database/snapshot resolution and user overrides have been applied.
+    """Return the phase-count bounds the task declares, or ``None`` when it declares none."""
+    # Tasks calculate their plan after database/snapshot resolution and user overrides have
+    # been applied, so input-dependent sweep sizes are honest.
     get_progress_plan = getattr(task, "get_progress_plan", None)
     if callable(get_progress_plan):
         return cast("ProgressPlan | None", get_progress_plan())
-    name = task.get_name()
-    if name in _N_RUNS_PROGRESS_TASKS:
-        n_runs = int(task.run_parameters["n_runs"].get_value())
-        return ProgressPlan(n_runs, n_runs)
-    return _FIXED_PROGRESS_PLANS.get(name)
+    return None
 
 
 def capture_backend_progress(
@@ -57,3 +53,34 @@ def capture_backend_progress(
         "AbstractContextManager[None]",
         capture_progress(report, task_name=task.get_name(), plan=resolve_progress_plan(task)),
     )
+
+
+def capture_task_progress(
+    *,
+    backend: BackendProtocol,
+    task: TaskProtocol,
+    qids: list[str],
+    state_manager: TaskStateManager,
+    history_recorder: TaskHistoryRecorder,
+    project_id: str | None,
+) -> AbstractContextManager[None]:
+    """Copy each backend progress update into the qids' task notes and history."""
+
+    def create_reporter() -> ProgressReporter:
+        task_models = [
+            state_manager.get_task(task.get_name(), task.get_task_type(), qid) for qid in qids
+        ]
+
+        def report(progress: TaskProgress) -> None:
+            progress_data = progress.to_dict()
+            for task_model in task_models:
+                task_model.note = {**task_model.note, "progress": progress_data}
+                history_recorder.update_progress(
+                    project_id=project_id,
+                    task_id=task_model.task_id,
+                    progress=progress,
+                )
+
+        return report
+
+    return capture_backend_progress(backend, task, create_reporter)

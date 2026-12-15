@@ -6,8 +6,8 @@ merging explicit overrides, seeding current run declarations, normalizing
 legacy or fallback input names, checking compatibility with the current task
 definition, and reconstructing parameter models.
 
-``TaskExecutor`` owns loading the snapshot, mutating the task, and recording
-state; nothing here touches the task instance or the state manager.
+``SnapshotParameterLoader`` loads the snapshot and ``TaskInputResolver`` applies it to
+the task and records state; nothing here touches the task instance or the state manager.
 """
 
 import logging

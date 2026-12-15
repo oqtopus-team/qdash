@@ -12,7 +12,7 @@ import logging
 from collections import deque
 from typing import TYPE_CHECKING, Any
 
-from qdash.plugin_sdk.wiring import channel_box_type, channel_module_id
+from qdash.plugin_sdk.wiring import channel_module_id, mux_box_types
 from qdash.workflow.engine.scheduler.one_qubit_types import BOX_A, BOX_B, BOX_MIXED
 
 if TYPE_CHECKING:
@@ -26,67 +26,11 @@ _OPTIONAL_CHANNEL_KEYS = ("read_out", "read_in", "pump")
 
 
 def build_mux_box_map(wiring_config: list[dict[str, Any]]) -> dict[int, set[str]]:
-    """MUX ID -> box types (``"A"``, ``"B"`` or both) of its ctrl, read and pump modules."""
-    mux_box_map: dict[int, set[str]] = {}
-    for mux_entry in wiring_config:
-        optional = [mux_entry.get(key) for key in _OPTIONAL_CHANNEL_KEYS]
-        channels = [*mux_entry.get("ctrl", []), *(channel for channel in optional if channel)]
-        mux_box_map[mux_entry["mux"]] = {
-            box for channel in channels if (box := channel_box_type(channel)) is not None
-        }
-    return mux_box_map
+    """MUX ID -> box types (``"A"``, ``"B"`` or both) of its ctrl, read and pump modules.
 
-
-def build_box_b_module_map(wiring_config: list[dict[str, Any]]) -> dict[str, list[int]]:
-    """Box B ctrl module -> sorted IDs of the MUXes that use it.
-
-    A Box B module drives two MUXes, which therefore cannot run in parallel.
-
-    Example:
-        ``{"R21B": [0, 4], "U10B": [3, 7], "U13B": [10, 14]}``
+    A row repeating a MUX ID replaces the earlier row's box types.
     """
-    box_b_to_muxes: dict[str, list[int]] = {}
-    for mux_entry in wiring_config:
-        mux_id = mux_entry["mux"]
-        for ctrl in mux_entry.get("ctrl", []):
-            module_id = channel_module_id(ctrl)
-            if module_id is None or not module_id.endswith("B"):
-                continue
-            mux_ids = box_b_to_muxes.setdefault(module_id, [])
-            if mux_id not in mux_ids:
-                mux_ids.append(mux_id)
-    for mux_ids in box_b_to_muxes.values():
-        mux_ids.sort()
-    return box_b_to_muxes
-
-
-def group_mixed_muxes_by_box_b(
-    mixed_mux_ids: list[int], box_b_module_map: dict[str, list[int]]
-) -> list[list[int]]:
-    """Stagger MIXED MUXes so no two in a group share a Box B module.
-
-    The N-th MIXED MUX of every Box B module goes to group N. Groups run in
-    order; the MUXes of one group run in parallel. Without any Box B sharing
-    all MUXes form one group.
-
-    Example:
-        ``[0, 3, 4, 7]`` with R21B -> [0, 4] and U10B -> [3, 7] gives
-        ``[[0, 3], [4, 7]]``.
-    """
-    if not mixed_mux_ids:
-        return []
-
-    mixed_set = set(mixed_mux_ids)
-    per_module = [[m for m in mux_ids if m in mixed_set] for mux_ids in box_b_module_map.values()]
-    num_groups = max((len(muxes) for muxes in per_module), default=0)
-    if num_groups == 0:
-        return [list(mixed_mux_ids)]
-
-    groups: list[list[int]] = [[] for _ in range(num_groups)]
-    for muxes in per_module:
-        for idx, mux_id in enumerate(muxes):
-            groups[idx].append(mux_id)
-    return [sorted(group) for group in groups if group]
+    return {mux_entry["mux"]: mux_box_types(mux_entry) for mux_entry in wiring_config}
 
 
 def channel_physical_module(channel: str) -> str | None:
