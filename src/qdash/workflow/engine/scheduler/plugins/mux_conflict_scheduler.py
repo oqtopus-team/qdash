@@ -51,6 +51,7 @@ class MuxConflictScheduler(CRSchedulingStrategy):
             context.mux_conflict_map,
             self.max_parallel_ops,
             self.coloring_strategy,
+            context.qubit_conflict_map,
         )
 
         self._num_groups = len(groups)
