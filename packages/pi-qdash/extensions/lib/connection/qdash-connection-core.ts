@@ -234,7 +234,7 @@ export class QDashConnectionCore {
     const chipId = requireText("chipId", options?.chipId, "read a task history");
     const qid = requireText("qid", options.qid, "read a qubit task history");
     const task = requireText("task", options.task, "read a task history");
-    checkTaskHistoryOptions(options as unknown as Record<string, unknown>, "qid");
+    checkTaskHistoryOptions({ ...options }, "qid");
     const payload = await this.read((o) => this.api.taskResult.getQubitTaskHistory({ qid, chip_id: chipId, task }, o));
     return checkTaskHistory(payload, `/task-results/qubits/${encodeURIComponent(qid)}/history`);
   }
@@ -244,7 +244,7 @@ export class QDashConnectionCore {
     const chipId = requireText("chipId", options?.chipId, "read a task history");
     const couplingId = requireText("couplingId", options.couplingId, "read a coupling task history");
     const task = requireText("task", options.task, "read a task history");
-    checkTaskHistoryOptions(options as unknown as Record<string, unknown>, "couplingId");
+    checkTaskHistoryOptions({ ...options }, "couplingId");
     const payload = await this.read((o) =>
       this.api.taskResult.getCouplingTaskHistory({ coupling_id: couplingId, chip_id: chipId, task }, o),
     );

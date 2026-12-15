@@ -111,9 +111,18 @@ const MAX_PENDING = 8;
 // One list per process: a replacing session loads pi-qdash afresh, and pi
 // gives the two extension instances no shared object.
 const HANDOFFS_KEY = Symbol.for("@oqtopus-team/pi-qdash/tool-selection-handoffs");
+/** This process's pending handoffs, created on first use. */
 function pendingHandoffs(): Handoff[] {
-  const store = globalThis as unknown as Record<symbol, Handoff[] | undefined>;
-  return (store[HANDOFFS_KEY] ??= []);
+  const existing: unknown = Reflect.get(globalThis, HANDOFFS_KEY);
+  if (isHandoffList(existing)) return existing;
+  const created: Handoff[] = [];
+  Reflect.set(globalThis, HANDOFFS_KEY, created);
+  return created;
+}
+
+/** Whether `value` is the handoff list this module keeps on `globalThis`. */
+function isHandoffList(value: unknown): value is Handoff[] {
+  return Array.isArray(value);
 }
 
 /** Leave `selection` for the session replacing this one through `newSession` or `fork`. */
