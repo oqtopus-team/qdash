@@ -131,6 +131,34 @@ Only `UI_PORT` is exposed; use [Operations](/user-guide/operations/) for logs an
 Then [run your first calibration](/user-guide/first-calibration/); on hardware, confirm the chip's
 configuration before starting a task.
 
+## Try an Emulator Plugin Backend
+
+Two experimental emulator backends run a calibration flow without hardware or a Qubex
+configuration: `qibocal_emulator` ([Qibocal](https://github.com/qiboteam/qibocal) protocols on a
+Qibolab emulator) and `tergite_emulator` ([Tergite Tuner](https://github.com/tergite/tergite-tuner)
+in dummy mode). Each is one Compose overlay file that pulls the backend's prebuilt API and worker
+images, so it needs no checkout and no local build. No release ships them yet, so use the
+develop build, with `QDASH_VERSION=beta` in `.env`.
+
+In the installation directory, download one overlay from `develop` next to `compose.yaml` and
+start the stack with it, replacing `qibocal` with `tergite` for the other backend:
+
+```bash
+QDASH_REF=develop
+curl -fsSLO "https://raw.githubusercontent.com/oqtopus-team/qdash/${QDASH_REF}/deploy/compose.qibocal-emulator.yaml"
+docker compose -f compose.yaml -f compose.qibocal-emulator.yaml up -d
+```
+
+The overlay makes the backend the default and replaces `./config` with its own `plugins.yaml` as
+the configuration override directory. The Tergite worker image is `linux/amd64` only, so on an
+arm64 host such as Apple silicon it runs under emulation and is slower. Pass the same `-f`
+options to every `docker compose` command of the stack, or set
+`COMPOSE_FILE=compose.yaml:compose.qibocal-emulator.yaml` in `.env`. After signing in, create a
+chip, choose **Qibocal Emulator Calibration** or **Tergite Emulator Calibration** under
+**Template** in **New Flow**, and run it. The
+[deployment guide](https://github.com/oqtopus-team/qdash/blob/develop/deploy/README.md#try-an-emulator-plugin-backend)
+has the details.
+
 ## Run from a Source Checkout
 
 <a id="create-the-environment-file"></a>

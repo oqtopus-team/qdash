@@ -22,16 +22,34 @@ Qibolab units (Hz, ns) only when it applies them to the platform, in
 
 ## Try it with Docker Compose
 
-From a QDash checkout, `deploy/compose.qibocal-emulator.yaml` starts the prebuilt QDash stack
-with this backend as the default, an API that lists its template, and a `qibocal-worker`
-service built from this directory. With `deploy/.env` prepared as
+`deploy/compose.qibocal-emulator.yaml` adds this backend to the prebuilt QDash stack as the
+default, with an API image that lists its template (`qdash-qibocal-emulator-api`) and a
+`qibocal-worker` service on the published `qdash-qibocal-emulator-worker` image. It is a
+single file that needs no checkout and builds nothing. Download it next to the stack's
+`compose.yaml` and `.env`, prepared as
 [the deploy guide](../../deploy/README.md#try-an-emulator-plugin-backend) describes
-(`QDASH_VERSION=beta`):
+(`QDASH_VERSION=beta`), and start the stack with it:
 
 ```bash
-cd deploy
+curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/develop/deploy/compose.qibocal-emulator.yaml
 docker compose -f compose.yaml -f compose.qibocal-emulator.yaml up -d
 ```
+
+To run local changes to the plugin, build both images under the names the overlay pulls, from
+the repository root, and start the stack again; `docker compose up -d` uses an image that is
+already present:
+
+```bash
+docker build --build-arg QDASH_API_IMAGE=ghcr.io/oqtopus-team/qdash-api:beta \
+  -f plugins/qdash-qibocal-emulator/Dockerfile.api \
+  -t ghcr.io/oqtopus-team/qdash-qibocal-emulator-api:beta plugins/qdash-qibocal-emulator
+docker build --build-arg QDASH_WORKER_BASE=ghcr.io/oqtopus-team/qdash-worker-base-py312:beta \
+  -t ghcr.io/oqtopus-team/qdash-qibocal-emulator-worker:beta plugins/qdash-qibocal-emulator
+```
+
+`Dockerfile.api` adds the package without its `backend` extra to `qdash-api` (set
+`QDASH_API_IMAGE` to build on another API image); [Build the worker image](#build-the-worker-image)
+describes the worker.
 
 ## Install
 
