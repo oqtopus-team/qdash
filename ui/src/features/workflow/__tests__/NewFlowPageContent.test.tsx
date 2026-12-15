@@ -81,9 +81,10 @@ const EMULATOR_TEMPLATE_CODE = [
 vi.mock("@/client/flow/flow", () => ({
   saveFlow: mocks.saveFlow,
   getFlowTemplate: (templateId: string) => {
-    mocks.getFlowTemplate(templateId);
+    // A test may hold the response back by returning a promise from the spy.
+    const gate: unknown = mocks.getFlowTemplate(templateId);
     if (mocks.failTemplate) return Promise.reject(new Error("template not found"));
-    return Promise.resolve({
+    return Promise.resolve(gate).then(() => ({
       data: {
         id: "qubex_emulator_calibration",
         name: "Qubex Emulator Calibration",
@@ -94,7 +95,7 @@ vi.mock("@/client/flow/flow", () => ({
         code: EMULATOR_TEMPLATE_CODE,
         function_name: "qubex_emulator_calibration",
       },
-    });
+    }));
   },
   listFlowTemplates: (params: { backend?: string }) => {
     mocks.listFlowTemplates(params);
@@ -120,11 +121,12 @@ vi.mock("@/client/task-file/task-file", () => ({
   listTaskFileBackends: () => Promise.resolve({ data: { backends: mocks.backends } }),
 }));
 
-/** Renders the page at a URL holding `mocks.query`. */
-async function renderPage() {
+/** Renders the page at a URL holding `mocks.query`; `seed` may warm the query cache first. */
+async function renderPage(seed?: (client: QueryClient) => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  seed?.(client);
   const page = () => (
     <QueryClientProvider client={client}>
       <NewFlowPageContent />
@@ -517,6 +519,32 @@ describe("NewFlowPageContent metadata form", () => {
           expect.objectContaining({ name: "emulator_daily", backend: "qubex_emulator" }),
         ),
       );
+    });
+
+    it("waits for the template lookup even when the settings are already cached", async () => {
+      const lookup = deferred<void>();
+      mocks.getFlowTemplate.mockImplementationOnce(() => lookup.promise);
+      const { urlUpdates } = await renderPage((client) => {
+        client.setQueryData(["taskFileSettings"], { default_backend: "qubex" });
+        client.setQueryData(["taskFileBackends"], {
+          backends: [{ name: "qubex" }, { name: "qubex_emulator" }],
+        });
+      });
+
+      // The settings are cached, yet no backend is chosen while the lookup is in flight.
+      await waitFor(() =>
+        expect(mocks.getFlowTemplate).toHaveBeenCalledWith("qubex_emulator_calibration"),
+      );
+      expect(urlUpdates.some((update) => update.searchStr.includes("backend="))).toBe(false);
+      expect(mocks.listFlowTemplates).not.toHaveBeenCalled();
+
+      await act(async () => lookup.resolve());
+      await waitForTemplate();
+
+      expect((screen.getByLabelText("Backend") as HTMLSelectElement).value).toBe("qubex_emulator");
+      expect(urlUpdates[urlUpdates.length - 1]?.searchStr).toContain("backend=qubex_emulator");
+      expect(mocks.listFlowTemplates).toHaveBeenCalledWith({ backend: "qubex_emulator" });
+      expect(mocks.listFlowTemplates).not.toHaveBeenCalledWith({ backend: "qubex" });
     });
 
     it("falls back to the configured default backend when the template cannot be read", async () => {

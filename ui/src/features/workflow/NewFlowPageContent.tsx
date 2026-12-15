@@ -204,7 +204,10 @@ export function NewFlowPageContent() {
 
   // A link may name a template without its backend. The template's backend is the one whose
   // work pool runs it, so the page starts there instead of on the configured default.
-  const { data: requestedTemplateBackend, isLoading: isRequestedTemplateLoading } = useQuery({
+  // Wait on `isPending`, not `isLoading`: `isLoading` also needs the query to be fetching, so
+  // any render where the lookup is unsettled but not yet fetching would pin the default
+  // backend early when the settings are already cached.
+  const { data: requestedTemplateBackend, isPending: isRequestedTemplatePending } = useQuery({
     queryKey: ["flowTemplateBackend", requestedTemplateId],
     queryFn: () =>
       getFlowTemplate(requestedTemplateId ?? "").then((response) => response.data.backend),
@@ -217,9 +220,8 @@ export function NewFlowPageContent() {
   // plugins still serve the configured backend's templates, so fall back to it instead of
   // leaving the page empty.
   useEffect(() => {
-    if (isSettingsPending || isBackendsPending || isRequestedTemplateLoading || selectedBackend) {
-      return;
-    }
+    if (isSettingsPending || isBackendsPending || selectedBackend) return;
+    if (requestedTemplateId && isRequestedTemplatePending) return;
     const backends = backendsData?.backends ?? [];
     const listed = backends.find((item) => item.name === configuredBackend);
     const initialBackend =
@@ -229,9 +231,10 @@ export function NewFlowPageContent() {
     backendsData?.backends,
     configuredBackend,
     isBackendsPending,
-    isRequestedTemplateLoading,
+    isRequestedTemplatePending,
     isSettingsPending,
     requestedTemplateBackend,
+    requestedTemplateId,
     selectedBackend,
     setSelectedBackend,
   ]);
