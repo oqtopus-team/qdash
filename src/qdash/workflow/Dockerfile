@@ -107,7 +107,10 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 # The image carries the source, the SDK's qdash/calibration and the plugin SDK's
 # qdash/plugin_sdk (picked up by the qdash namespace package from /app/sdk), and the default
-# config, so it runs without the repository. The development compose.yaml bind-mounts the
+# config, so it runs without the repository. qdash-workflow depends on qdash-plugin-sdk, so the
+# virtual environment registers the distribution even without extras; uv sync ran before its
+# source was copied, so it has no .pth and imports resolve through PYTHONPATH. A plugin's
+# qdash-plugin-sdk requirement is then satisfied here instead of downloaded from PyPI. The development compose.yaml bind-mounts the
 # same paths over these copies.
 COPY src/qdash /app/qdash
 COPY sdks/python/src/qdash/calibration /app/sdk/qdash/calibration
