@@ -1,15 +1,15 @@
 """Postprocess acceptance rules applied by TaskExecutor.
 
-These functions decide whether one qid's postprocess outputs are stored and
-whether its R² lets the backend save report success. They take collaborators
-as arguments so the executor keeps ownership of state and persistence.
+These rules decide whether one qid's postprocess outputs are stored and whether
+its R² lets the backend save report success. They take collaborators as
+arguments so the executor keeps ownership of state and persistence.
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Protocol
 
 from qdash.workflow.engine.task.backend_saver import resolve_publish_targets
 from qdash.workflow.engine.task.result_processor import (
@@ -17,9 +17,13 @@ from qdash.workflow.engine.task.result_processor import (
     TaskResultProcessingError,
     is_invalid_measurement,
 )
+from qdash.workflow.engine.task.types import PostprocessValidationError
 
 if TYPE_CHECKING:
-    from qdash.plugin_sdk import OutputParameterModel, RunResult
+    from qdash.plugin_sdk import BaseBackend, OutputParameterModel, PostProcessResult, RunResult
+    from qdash.workflow.engine.execution.record import ExecutionRecord
+    from qdash.workflow.engine.task.artifacts import TaskArtifactSaver
+    from qdash.workflow.engine.task.mux_distributor import MuxDistributor
     from qdash.workflow.engine.task.result_processor import TaskResultProcessor
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import TaskProtocol
@@ -148,3 +152,156 @@ def store_output_parameters(
         qid,
         publish_targets=resolve_publish_targets(task, processed_params),
     )
+
+
+class SaveToBackend(Protocol):
+    """Persist one qid's result through the backend saver, reporting ``success``."""
+
+    def __call__(
+        self,
+        task: TaskProtocol,
+        backend: BaseBackend,
+        qid: str,
+        execution_record: ExecutionRecord | None,
+        success: bool,
+    ) -> None: ...
+
+
+class PostprocessApplier:
+    """Validate, persist, and save one qid's postprocess result."""
+
+    def __init__(
+        self,
+        *,
+        state_manager: TaskStateManager,
+        result_processor: TaskResultProcessor,
+        execution_id: str,
+        artifacts: TaskArtifactSaver,
+        save_to_backend: SaveToBackend,
+        mux_distributor: MuxDistributor,
+    ) -> None:
+        self._state_manager = state_manager
+        self._result_processor = result_processor
+        self._execution_id = execution_id
+        self._artifacts = artifacts
+        self._save_to_backend = save_to_backend
+        self._mux_distributor = mux_distributor
+
+    def apply(
+        self,
+        task: TaskProtocol,
+        backend: BaseBackend,
+        run_result: RunResult,
+        postprocess_result: PostProcessResult,
+        qid: str,
+        execution_record: ExecutionRecord | None,
+    ) -> dict[str, Any]:
+        """Validate, persist and save one qid's postprocess result.
+
+        Output parameters are validated for fidelity and stored, figures and raw
+        data are saved, then a postprocess validation error or a failed R²
+        check clears the outputs. In production the backend save always runs,
+        with ``success=False`` on either failure, before the error is raised so
+        the calibration note is updated.
+
+        Returns
+        -------
+        dict[str, Any]
+            The qid's stored output parameters.
+
+        Raises
+        ------
+        ValueError
+            On a fidelity, postprocess validation, or R² failure.
+        """
+        task_name = task.get_name()
+        task_type = task.get_task_type()
+        has_outputs = bool(postprocess_result.output_parameters)
+        # Quality warnings are kept even when the result is rejected.
+        task_model = self._state_manager.get_task(task_name, task_type, qid)
+        task_model.warnings = list(postprocess_result.warnings)
+
+        if has_outputs:
+            store_output_parameters(
+                state_manager=self._state_manager,
+                result_processor=self._result_processor,
+                execution_id=self._execution_id,
+                task=task,
+                output_parameters=postprocess_result.output_parameters,
+                qid=qid,
+            )
+        self._artifacts.save_postprocess_artifacts(postprocess_result, task_name, task_type, qid)
+        self._reject_validation_error(task, backend, postprocess_result, qid, execution_record)
+
+        # A failed or missing R² rolls back the stored outputs before the backend save.
+        r2_evaluation = evaluate_r2(self._result_processor, task, run_result, qid)
+        if not r2_evaluation.passed and has_outputs:
+            self._state_manager.clear_output_parameters(task_name, task_type, qid)
+        self._save_to_backend(task, backend, qid, execution_record, r2_evaluation.passed)
+        r2_evaluation.raise_if_failed()
+
+        return dict(self._state_manager.get_task(task_name, task_type, qid).output_parameters)
+
+    def apply_and_distribute(
+        self,
+        task: TaskProtocol,
+        backend: BaseBackend,
+        run_result: RunResult,
+        postprocess_result: PostProcessResult,
+        qid: str,
+        execution_record: ExecutionRecord | None,
+    ) -> dict[str, Any]:
+        """Apply the representative qid's result, then fan a MUX-level result out.
+
+        A MUX-level result is judged per qid: the representative's own
+        validation error must not withhold the other members' results, so it is
+        raised only after the fan-out.
+        """
+        is_mux = getattr(task, "is_mux_level", False)
+        output_parameters: dict[str, Any] = {}
+        representative_error: PostprocessValidationError | None = None
+        try:
+            output_parameters = self.apply(
+                task, backend, run_result, postprocess_result, qid, execution_record
+            )
+        except PostprocessValidationError as e:
+            if execution_record is None or not is_mux:
+                raise
+            representative_error = e
+
+        if execution_record is not None and is_mux:
+            task_name = task.get_name()
+            logger.debug("Starting MUX distribution for task=%s, qid=%s", task_name, qid)
+            self._mux_distributor.distribute(task, backend, execution_record, run_result, qid)
+            logger.debug("Finished MUX distribution for task=%s, qid=%s", task_name, qid)
+
+        if representative_error is not None:
+            # Deferred until after the MUX fan-out; the caller records the failure.
+            raise representative_error
+        return output_parameters
+
+    def _reject_validation_error(
+        self,
+        task: TaskProtocol,
+        backend: BaseBackend,
+        postprocess_result: PostProcessResult,
+        qid: str,
+        execution_record: ExecutionRecord | None,
+    ) -> None:
+        """Roll back outputs and raise when postprocess rejected the result.
+
+        Runs after artifacts are saved; the failed backend save still updates the
+        calibration note.
+
+        Raises
+        ------
+        PostprocessValidationError
+            If postprocess set a ``validation_error``.
+        """
+        validation_error = postprocess_result.validation_error
+        if validation_error is None or validation_error == "":
+            return
+        if postprocess_result.output_parameters:
+            self._state_manager.clear_output_parameters(task.get_name(), task.get_task_type(), qid)
+        self._save_to_backend(task, backend, qid, execution_record, False)
+        raise PostprocessValidationError(validation_error)

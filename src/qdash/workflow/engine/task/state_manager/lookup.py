@@ -15,7 +15,15 @@ from qdash.datamodel.task import (
     SystemTaskModel,
     TaskResultModel,
 )
+from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.plugin_sdk import TaskTypes
+
+CallKey = tuple[str, str | None, str | None]
+"""A planned call's identity: task name, step id, and call id."""
+
+_CONTAINER_TASK_TYPES = frozenset(
+    {TaskTypes.QUBIT, TaskTypes.COUPLING, TaskTypes.GLOBAL, TaskTypes.SYSTEM}
+)
 
 
 def find_task(
@@ -210,3 +218,39 @@ def get_task(
     if task is None:
         raise ValueError(f"Task '{task_name}' not found for {task_type}/{qid}")
     return task
+
+
+def call_key(task_name: str, invocation: TaskInvocation | None) -> CallKey:
+    """Return the identity of a planned call; calls without an invocation share one per task."""
+    if invocation is None:
+        return (task_name, None, None)
+    return (task_name, invocation.step_id, invocation.call_id)
+
+
+def ensure_planned_call(
+    task_result: TaskResultModel,
+    task_name: str,
+    task_type: str,
+    qid: str,
+    invocation: TaskInvocation | None,
+) -> bool:
+    """Register a planned call in the workflow structure unless it is already listed.
+
+    Entries are keyed by :func:`call_key`, so repeated calls of one task in a step are each
+    listed while repeated runs of the same call are not. Unknown task types are ignored.
+
+    Returns
+    -------
+    bool
+        Whether a new entry was added.
+
+    """
+    if task_type not in _CONTAINER_TASK_TYPES:
+        return False
+    key = call_key(task_name, invocation)
+    if any(call_key(t.name, t.invocation) == key for t in iter_tasks(task_result, task_type, qid)):
+        return False
+    task = create_task(task_name, task_type, qid)
+    task.invocation = invocation
+    add_task(task_result, task, task_type, qid)
+    return True

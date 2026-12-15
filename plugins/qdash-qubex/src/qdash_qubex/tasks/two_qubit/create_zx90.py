@@ -13,6 +13,7 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    ProgressPlan,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -272,6 +273,10 @@ class CreateZX90(QubexTask):
 
     # The pair's CR note entry before this run's fit, put back when the fit is rejected.
     _previous_cr_entry: dict[str, Any] | None = None
+
+    def get_progress_plan(self) -> ProgressPlan:
+        """Return the progress range emitted by Qubex ZX90 calibration."""
+        return ProgressPlan(3, 4)
 
     @override
     def postprocess(

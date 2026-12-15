@@ -11,6 +11,7 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    ProgressPlan,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -174,6 +175,10 @@ class CheckAdaptiveChevron(QubexTask):
             "Control pulse amplitude estimated by adaptive Chevron"
         ),
     )
+
+    def get_progress_plan(self) -> ProgressPlan:
+        """Return the progress range emitted by the adaptive chevron attempts."""
+        return ProgressPlan(2, 4)
 
     @override
     def postprocess(
