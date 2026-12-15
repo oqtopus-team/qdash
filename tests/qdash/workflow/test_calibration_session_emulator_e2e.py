@@ -119,7 +119,7 @@ def _run_as_worker(
 ) -> tuple[CalibrationResult, CalibrationResult]:
     """Run the saved entrypoint as the worker does, with the loaded flow in the context."""
     from qdash.dbmodel.flow import FlowDocument
-    from qdash.workflow.service._internal.runtime import runtime as session_module
+    from qdash.workflow.service._internal import prefect_context
 
     flow = FlowDocument.find_one({"project_id": PROJECT_ID, "name": FLOW_NAME}).run()
     assert flow is not None
@@ -146,7 +146,7 @@ def _run_as_worker(
             get_run_context=lambda: run_context,
         ),
     )
-    monkeypatch.setattr(session_module, "read_flow_run_id_from_context", lambda: flow_run_id)
+    monkeypatch.setattr(prefect_context, "read_flow_run_id_from_context", lambda: flow_run_id)
     monkeypatch.setattr(MongoExecutionRepository, "claim_scheduled_execution", _claim_in_memory)
     return cast(
         "tuple[CalibrationResult, CalibrationResult]",

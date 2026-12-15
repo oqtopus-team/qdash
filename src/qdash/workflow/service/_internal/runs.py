@@ -19,6 +19,7 @@ from qdash.workflow.engine.task_parameters import (
     UPDATE_CALIBRATION_PARAMETERS,
     normalize_default_run_parameters,
 )
+from qdash.workflow.service._internal.prefect_context import flow_run_context
 from qdash.workflow.service._internal.runtime import ExecutionRuntime, RuntimeRepositories
 from qdash.workflow.service._internal.settings import (
     GitHubPolicy,
@@ -54,20 +55,6 @@ def read_source_execution_id_from_context() -> str | None:
     return None
 
 
-def _flow_run_context() -> tuple[Any, Any] | None:
-    """The current Prefect flow run and its flow, or None outside a flow run."""
-    try:
-        from prefect.context import FlowRunContext
-
-        context = FlowRunContext.get()
-    except Exception:
-        logger.debug("No Prefect flow run context available")
-        return None
-    if context is None or context.flow_run is None:
-        return None
-    return context.flow_run, getattr(context, "flow", None)
-
-
 def _text(value: object) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
@@ -79,7 +66,7 @@ def read_saved_flow_name_from_context() -> str | None:
     (execute, schedule and preview). A flow run started in Prefect directly, or a call
     outside a flow run, has no saved flow.
     """
-    found = _flow_run_context()
+    found = flow_run_context()
     if found is None:
         return None
     parameters = getattr(found[0], "parameters", None) or {}
@@ -101,7 +88,7 @@ def resolve_launch_names(name: str | None) -> tuple[str | None, str | None]:
     if display is None:
         display = saved
     if display is None:
-        found = _flow_run_context()
+        found = flow_run_context()
         display = _text(getattr(found[1], "name", None)) if found is not None else None
     return display, saved if saved is not None else name
 

@@ -10,9 +10,9 @@ import pytest
 
 from qdash.common.execution_resources import ExecutionResourceScope
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
-from qdash.workflow.service._internal.scheduling_tasks import (
-    _is_mux_representative,
-    _should_skip_task_for_qid,
+from qdash.workflow.service._internal.mux_execution import (
+    is_mux_representative,
+    should_skip_task_for_qid,
 )
 from qdash.workflow.service.targets import AllMuxTargets, MuxTargets, QubitTargets
 
@@ -29,16 +29,16 @@ def _mapping() -> MuxMapping:
 def test_representative_is_local_slot_zero() -> None:
     mapping = _mapping()
 
-    assert _is_mux_representative("0", mapping)
-    assert _is_mux_representative("12", mapping)
+    assert is_mux_representative("0", mapping)
+    assert is_mux_representative("12", mapping)
     # qid 4 is the legacy MUX 1 representative, but not in this topology.
     with pytest.raises(MuxMappingError):
-        _is_mux_representative("4", mapping)
-    assert not _is_mux_representative("3", mapping)
+        is_mux_representative("4", mapping)
+    assert not is_mux_representative("3", mapping)
     # Legacy mapping keeps qid % 4 and tolerates non-numeric IDs.
-    assert _is_mux_representative("8")
-    assert not _is_mux_representative("9")
-    assert _is_mux_representative("not-a-qid")
+    assert is_mux_representative("8")
+    assert not is_mux_representative("9")
+    assert is_mux_representative("not-a-qid")
 
 
 def test_mux_task_skip_uses_the_session_mapping() -> None:
@@ -47,14 +47,14 @@ def test_mux_task_skip_uses_the_session_mapping() -> None:
     with patch(
         "qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=True
     ) as is_mux_task:
-        assert not _should_skip_task_for_qid("CheckResonatorSpectroscopy", "12", "qubex", session)
-        assert _should_skip_task_for_qid("CheckResonatorSpectroscopy", "17", "qubex", session)
+        assert not should_skip_task_for_qid("CheckResonatorSpectroscopy", "12", "qubex", session)
+        assert should_skip_task_for_qid("CheckResonatorSpectroscopy", "17", "qubex", session)
     assert is_mux_task.call_count == 2
 
     with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=False):
         # Non-MUX tasks never consult the mapping.
         broken = cast("ExecutionRuntime", SimpleNamespace())
-        assert not _should_skip_task_for_qid("CheckRabi", "17", "qubex", broken)
+        assert not should_skip_task_for_qid("CheckRabi", "17", "qubex", broken)
 
 
 def test_mux_targets_pass_the_mapping_to_the_scheduler() -> None:

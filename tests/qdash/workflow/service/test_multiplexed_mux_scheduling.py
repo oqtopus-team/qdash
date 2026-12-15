@@ -13,9 +13,9 @@ from qdash.workflow.service._internal.call_runner import (
     run_multiplexed_mux_calls,
     run_target_calls,
 )
-from qdash.workflow.service._internal.scheduling_tasks import (
-    _execute_mux_qubits_with_session,
-    _mux_skip,
+from qdash.workflow.service._internal.mux_execution import (
+    execute_mux_qubits_with_session,
+    mux_skip,
 )
 
 if TYPE_CHECKING:
@@ -89,7 +89,7 @@ def _chevron(multiplex: bool | None = True, **settings: Any) -> TaskCall:
 
 
 def _run(session: FakeSession, plan: StepCalls, qids: list[str] | None = None) -> dict[str, Any]:
-    return _execute_mux_qubits_with_session(
+    return execute_mux_qubits_with_session(
         cast("ExecutionRuntime", session), qids or QIDS, plan, FakeLogger()
     )
 
@@ -145,7 +145,7 @@ def test_batch_results_match_the_per_qubit_result_shape() -> None:
             qid,
             plan,
             FakeLogger(),
-            skip_call=_mux_skip(cast("ExecutionRuntime", session)),
+            skip_call=mux_skip(cast("ExecutionRuntime", session)),
         )
         for qid in QIDS
     }

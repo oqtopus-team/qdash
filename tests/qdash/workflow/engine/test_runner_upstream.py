@@ -367,8 +367,8 @@ def _run_mux_group(
     *,
     continue_on_failure: bool = False,
 ) -> dict[str, Any]:
-    from qdash.workflow.service._internal.scheduling_tasks import (
-        _execute_mux_qubits_with_session,
+    from qdash.workflow.service._internal.mux_execution import (
+        execute_mux_qubits_with_session,
     )
 
     plan = StepCalls(
@@ -377,7 +377,7 @@ def _run_mux_group(
         continue_on_failure=continue_on_failure,
     )
     session = cast("ExecutionRuntime", _RunnerSession(fake.runner))
-    return dict(_execute_mux_qubits_with_session(session, qids or MUX_MEMBERS, plan, MagicMock()))
+    return dict(execute_mux_qubits_with_session(session, qids or MUX_MEMBERS, plan, MagicMock()))
 
 
 def _run_mux_step(
