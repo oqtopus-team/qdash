@@ -54,6 +54,65 @@ docker compose --profile agent --profile tunnel up -d
 
 Without the `agent` profile, QDash runs normally; only the Agent features are unavailable.
 
+## Try an Emulator Plugin Backend
+
+Two Compose overlays add an experimental emulator backend to this stack, so you can run a
+calibration flow without hardware or a Qubex configuration:
+
+| Overlay | Backend | Worker service | What it runs |
+| --- | --- | --- | --- |
+| `compose.qibocal-emulator.yaml` | `qibocal_emulator` | `qibocal-worker` (Python 3.12) | [Qibocal](https://github.com/qiboteam/qibocal) protocols on a built-in Qibolab emulator |
+| `compose.tergite-emulator.yaml` | `tergite_emulator` | `tergite-worker` (Python 3.13, `linux/amd64`) | [Tergite Tuner](https://github.com/tergite/tergite-tuner) nodes in dummy measurement mode |
+
+Each overlay builds two images from the plugin's source: an `api` image that adds the plugin's
+base package to the published API image, so the Workflow Editor offers the backend's template,
+and the backend's worker from the plugin's `Dockerfile`. It makes the backend the default
+(`DEFAULT_BACKEND`) and mounts `emulators/<name>/` instead of `./config` as the
+[configuration override](#mount-your-configuration) directory; its `app/plugins.yaml` puts the
+backend on the worker's own Prefect work pool.
+
+No QDash release ships the emulator plugins yet, so use the `beta` images, which a push to
+`develop` publishes. From a repository checkout, run the stack in this directory:
+
+```bash
+cd deploy
+cp .env.example .env
+mkdir -p mongo_data/data/db postgres_data calib_data qubex-config
+```
+
+Edit `.env`: set `QDASH_VERSION=beta` and replace every `change-me` value. Then start the stack
+with one overlay:
+
+```bash
+docker compose -f compose.yaml -f compose.qibocal-emulator.yaml up -d
+# or
+docker compose -f compose.yaml -f compose.tergite-emulator.yaml up -d
+```
+
+The first start builds the images, which takes several minutes; the Tergite worker builds and
+runs under emulation on an arm64 host, such as Apple silicon, and is slower there. Open
+<http://localhost:5714>, sign in, and select **Create a chip** on **Home**. After the chip is
+created, the guide opens **New Flow**: choose **Qibocal Emulator Calibration** or **Tergite
+Emulator Calibration** under **Template**, save the flow, and select **Execute**. The backend's
+worker runs it on MUX 0 to 3 (qubits 0 to 15) of the chip by default.
+
+Pass the same `-f` options to every `docker compose` command of the stack, such as `logs` and
+`down`, or set them once in `.env` with `COMPOSE_FILE=compose.yaml:compose.qibocal-emulator.yaml`.
+Run the commands in this directory, or from the repository root with
+`-f deploy/compose.yaml -f deploy/compose.<name>-emulator.yaml`; do not add
+`--project-directory`, because the overlays resolve their paths against this directory. To use
+the overlays in a copy of this directory outside a checkout, copy `emulators/` with them and set
+`QIBOCAL_EMULATOR_PLUGIN_SOURCE` or `TERGITE_EMULATOR_PLUGIN_SOURCE` in `.env` to the plugin's
+Git source, such as
+`https://github.com/oqtopus-team/qdash.git#develop:plugins/qdash-qibocal-emulator`.
+
+After pulling newer `beta` images or plugin source, rebuild the overlay's images on top of them:
+
+```bash
+docker compose -f compose.yaml -f compose.qibocal-emulator.yaml build --pull
+docker compose -f compose.yaml -f compose.qibocal-emulator.yaml up -d
+```
+
 ## Mount Your Configuration
 
 The images include the default QDash configuration. Operators supply the rest:

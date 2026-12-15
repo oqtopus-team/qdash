@@ -20,29 +20,55 @@ Values are stored in the QDash canonical units of the Qubex tasks. The backend c
 Qibolab units (Hz, ns) only when it applies them to the platform, in
 `qdash_qibocal_emulator/units.py`.
 
+## Try it with Docker Compose
+
+From a QDash checkout, `deploy/compose.qibocal-emulator.yaml` starts the prebuilt QDash stack
+with this backend as the default, an API that lists its template, and a `qibocal-worker`
+service built from this directory. With `deploy/.env` prepared as
+[the deploy guide](../../deploy/README.md#try-an-emulator-plugin-backend) describes
+(`QDASH_VERSION=beta`):
+
+```bash
+cd deploy
+docker compose -f compose.yaml -f compose.qibocal-emulator.yaml up -d
+```
+
 ## Install
 
-Install the package into the environment of the QDash workflow worker, together with
-`qdash-plugin-sdk` from the same checkout. It was tested with qibocal 0.2.7, qibolab 0.2.18, and
-qibo 0.3.7.
+The package has two parts with different dependencies:
+
+| Environment | Installs | What works |
+| --- | --- | --- |
+| QDash API, or a worker that does not run these tasks (Python 3.11 to 3.13) | `qdash-qibocal-emulator` (no extra) | Plugin discovery, the task catalog, the flow template, and `plugins.yaml` wiring |
+| QDash workflow worker for this backend | `qdash-qibocal-emulator[backend]` | Everything above, plus the tasks on Qibocal |
+
+The base package needs only `numpy` and `qdash-plugin-sdk`. In the API environment:
 
 ```bash
 uv pip install -e sdks/plugin-python -e plugins/qdash-qibocal-emulator
 ```
 
-In the QDash development environment, `uv sync` already installs `qdash-plugin-sdk` as a workspace
-member.
+In the environment of the QDash workflow worker that runs the tasks, add the `backend` extra,
+which brings qibo, qibolab, qibocal, and kaleido. It was tested with qibocal 0.2.7,
+qibolab 0.2.18, and qibo 0.3.7.
 
-The package also depends on `kaleido>=1.0.0`: qibocal 0.2.7 brings `plotly` 7, whose static image
+```bash
+uv pip install -e sdks/plugin-python -e 'plugins/qdash-qibocal-emulator[backend]'
+```
+
+In the QDash development environment, `uv sync` already installs `qdash-plugin-sdk` as a workspace
+member. Connecting the backend without the extra raises an `ImportError` that names it.
+
+The extra includes `kaleido>=1.0.0`: qibocal 0.2.7 brings `plotly` 7, whose static image
 export (`fig.write_image`, used when QDash saves a task's figure as PNG) needs kaleido 1, which in
 turn drives a local Chrome or Chromium. Without a browser, PNG export fails and QDash saves only
 the figure's JSON; install one with `kaleido_get_chrome` or your system package manager to get
 PNG files.
 
-qibocal 0.2.7 requires `plotly>=7`, and the QDash lock pins `plotly` 5, so this command upgrades
-`plotly` in that environment, and the next `uv sync` removes the plugin again. qibocal 0.2.6,
-the last release that accepts `plotly` 5, fails to import with qibo 0.3.7. To keep the QDash
-development environment untouched, run the worker for this backend from a separate virtual
+qibocal 0.2.7 requires `plotly>=7`, and the QDash lock pins `plotly` 5, so installing the extra
+upgrades `plotly` in that environment, and the next `uv sync` removes the plugin again. qibocal
+0.2.6, the last release that accepts `plotly` 5, fails to import with qibo 0.3.7. To keep the
+QDash development environment untouched, run the worker for this backend from a separate virtual
 environment.
 
 Installing the package registers both halves of the plugin through the `qdash.plugins` entry
@@ -69,10 +95,11 @@ Agent may read, and points `flow_templates_dir_resolver` at `qdash_qibocal_emula
 
 The `Dockerfile` in this directory builds a QDash worker for the backend from this directory
 alone. It starts from `ghcr.io/oqtopus-team/qdash-worker-base-py312:latest` (QDash's worker
-base on Python 3.12), installs the package into the image's virtual environment, and sets
-`QDASH_WORKER_ROLE=backend` and `QDASH_WORK_POOL=qibocal-pool`. The base installs no `plotly`,
-so qibocal's `plotly` 7 conflicts with nothing there. The image has no browser for kaleido, so
-it saves figures as JSON only. To build on a local base from a QDash checkout:
+base on Python 3.12), installs the package with its `backend` extra into the image's virtual
+environment, and sets `QDASH_WORKER_ROLE=backend` and `QDASH_WORK_POOL=qibocal-pool`. The base
+installs no `plotly`, so qibocal's `plotly` 7 conflicts with nothing there. The image has no
+browser for kaleido, so it saves figures as JSON only. To build on a local base from a QDash
+checkout:
 
 ```bash
 docker build --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" --build-arg PYTHON_VERSION=3.12 \

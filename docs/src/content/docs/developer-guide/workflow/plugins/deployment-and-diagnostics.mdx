@@ -82,7 +82,7 @@ backend's dependencies need, installs the plugin into `/app/.venv`, and starts t
 
 | Plugin | Base image | Installs | `QDASH_WORK_POOL` |
 | --- | --- | --- | --- |
-| `qdash-qibocal-emulator` | `qdash-worker-base-py312:latest` | the package (Qibocal and Qibolab are regular dependencies) | `qibocal-pool` |
+| `qdash-qibocal-emulator` | `qdash-worker-base-py312:latest` | the package with its `backend` extra (Qibocal and Qibolab) | `qibocal-pool` |
 | `qdash-tergite-emulator` | `qdash-worker-base-py313:latest` | the package with its `backend` extra (tergite-tuner needs Python 3.13) | `tergite-pool` |
 
 The Tergite image is `linux/amd64` only, and its `Dockerfile` selects that platform on any

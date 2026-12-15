@@ -1,0 +1,18 @@
+# Merged over the image's config/app/plugins.yaml by compose.tergite-emulator.yaml, which mounts
+# this directory at /app/config.d. Keys not set here keep the image's values.
+default_backend: tergite_emulator
+backends:
+  tergite_emulator:
+    description: "Tergite Tuner dummy mode (experimental)"
+    # Served by the tergite-worker service, which has tergite-tuner installed.
+    work_pool: "tergite-pool"
+    options:
+      save_plot: true
+      keep_data_files: false
+    tasks:
+      One Qubit:
+        - CheckResonatorSpectroscopy
+        - CheckQubitSpectroscopy
+        - CheckRabi
+        - CheckRamsey
+        - CheckT1
