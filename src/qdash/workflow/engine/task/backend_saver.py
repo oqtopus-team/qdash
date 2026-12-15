@@ -15,7 +15,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from qdash.datamodel.task import TaskResultOutputParameter
-from qdash.plugin_sdk import OutputParameterSpec
+from qdash.plugin_sdk import CalibrationNoteCapability, OutputParameterSpec
+from qdash.workflow.backends.adapters import backend_params_updater, resolve_backend_capability
 from qdash.workflow.engine.task.result_processor import is_invalid_measurement
 
 if TYPE_CHECKING:
@@ -291,12 +292,15 @@ class BackendSaver:
 
         Some measurements restore pulse inputs into the session without producing
         new calibration-note entries, so their temporary pulse values must not be
-        published. Backends without calibration notes inherit a no-op ``update_note``.
+        published. Backends without a ``CalibrationNoteCapability`` keep no note.
         """
         if not task.persist_calibration_note:
             return
+        notes = resolve_backend_capability(backend, CalibrationNoteCapability)
+        if notes is None:
+            return
         note_qid = qid if task.is_qubit_task() or task.is_coupling_task() else None
-        backend.update_note(
+        notes.update_note(
             username=self._username,
             chip_id=execution_record.chip_id,
             calib_dir=self._calib_dir,
@@ -437,7 +441,7 @@ class BackendSaver:
         output_parameters : dict[str, Any]
             Published output parameters to update
         """
-        updater = backend.create_params_updater(execution_record.chip_id)
+        updater = backend_params_updater(backend, execution_record.chip_id)
         if updater is None:
             return
         try:

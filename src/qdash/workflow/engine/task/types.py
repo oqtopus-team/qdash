@@ -108,19 +108,6 @@ class BackendProtocol(Protocol):
 
     name: str
 
-    def update_note(
-        self,
-        username: str,
-        chip_id: str,
-        calib_dir: str,
-        execution_id: str,
-        task_manager_id: str,
-        project_id: str | None = None,
-        qid: str | None = None,
-    ) -> None:
-        """Update calibration note."""
-        ...
-
 
 class TaskExecutionError(Exception):
     """Exception raised when task execution fails."""

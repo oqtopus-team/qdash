@@ -37,7 +37,7 @@ class CalibConfig:
         connect_backend: Whether to connect hardware during session initialization
         configuration_mode: Control layout for the session. ``None`` leaves the
             choice to the backend; ``ExecutionRuntime`` fills in the backend's
-            ``default_configuration_mode()`` so its workers inherit one value.
+            ``SessionModeCapability.default_mode`` so its workers inherit one value.
         backend_options: Backend-specific session settings. They reach the
             backend as ``backend_options`` in its session config, merged over
             the backend's deployment-level ``options`` in

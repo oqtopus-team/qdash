@@ -365,10 +365,6 @@
           "value": "base",
           "value_present": true
         },
-        "requires_mux_mapping": {
-          "value": false,
-          "value_present": true
-        },
         "sdk_api_version": {
           "value": null,
           "value_present": true
@@ -387,22 +383,6 @@
             {
               "kind": "positional_or_keyword",
               "name": "task",
-              "required": true
-            }
-          ]
-        },
-        "before_task_run": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "task_name",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "qid",
               "required": true
             }
           ]
@@ -439,30 +419,9 @@
             }
           ]
         },
-        "config_repository_layout": {
-          "abstract": false,
-          "kind": "classmethod",
-          "parameters": []
-        },
         "connect": {
           "abstract": true,
           "kind": "method",
-          "parameters": []
-        },
-        "create_params_updater": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "chip_id",
-              "required": false
-            }
-          ]
-        },
-        "default_configuration_mode": {
-          "abstract": false,
-          "kind": "classmethod",
           "parameters": []
         },
         "default_one_qubit_scheduler_plugin": {
@@ -474,17 +433,6 @@
           "abstract": false,
           "kind": "classmethod",
           "parameters": []
-        },
-        "default_wiring_config_path": {
-          "abstract": false,
-          "kind": "classmethod",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "chip_id",
-              "required": true
-            }
-          ]
         },
         "disconnect": {
           "abstract": false,
@@ -579,126 +527,6 @@
             {
               "kind": "positional_or_keyword",
               "name": "task_manager_id",
-              "required": true
-            }
-          ]
-        },
-        "resource_wiring_path": {
-          "abstract": false,
-          "kind": "classmethod",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "chip_id",
-              "required": true
-            }
-          ]
-        },
-        "save_note": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "username",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "chip_id",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "calib_dir",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "execution_id",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "task_manager_id",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "project_id",
-              "required": false
-            }
-          ]
-        },
-        "supports_config_sync": {
-          "abstract": false,
-          "kind": "classmethod",
-          "parameters": []
-        },
-        "synced_config_layout": {
-          "abstract": false,
-          "kind": "classmethod",
-          "parameters": []
-        },
-        "task_configuration_mode": {
-          "abstract": false,
-          "kind": "classmethod",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "task_name",
-              "required": true
-            }
-          ]
-        },
-        "update_note": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "username",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "chip_id",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "calib_dir",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "execution_id",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "task_manager_id",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "project_id",
-              "required": false
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "qid",
-              "required": false
-            }
-          ]
-        },
-        "validate_mux_mapping": {
-          "abstract": false,
-          "kind": "classmethod",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "mapping",
               "required": true
             }
           ]
@@ -1062,6 +890,40 @@
       "properties": {},
       "stability": "stable"
     },
+    "BeforeTaskRunHook": {
+      "abstract_methods": [
+        "before_task_run"
+      ],
+      "bases": [
+        "BackendCapability"
+      ],
+      "class_attributes": {},
+      "fields": {},
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": false,
+      "methods": {
+        "before_task_run": {
+          "abstract": true,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "task_name",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": true
+            }
+          ]
+        }
+      },
+      "properties": {},
+      "stability": "stable"
+    },
     "CalibrationDataProvider": {
       "abstract_methods": [
         "get_coupling_calibration_data",
@@ -1091,6 +953,102 @@
               "kind": "positional_or_keyword",
               "name": "qid",
               "required": true
+            }
+          ]
+        }
+      },
+      "properties": {},
+      "stability": "stable"
+    },
+    "CalibrationNoteCapability": {
+      "abstract_methods": [
+        "save_note",
+        "update_note"
+      ],
+      "bases": [
+        "BackendCapability"
+      ],
+      "class_attributes": {},
+      "fields": {},
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": false,
+      "methods": {
+        "save_note": {
+          "abstract": true,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "username",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "chip_id",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "calib_dir",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "execution_id",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "task_manager_id",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "project_id",
+              "required": false
+            }
+          ]
+        },
+        "update_note": {
+          "abstract": true,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "username",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "chip_id",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "calib_dir",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "execution_id",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "task_manager_id",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "project_id",
+              "required": false
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": false
             }
           ]
         }
@@ -1283,6 +1241,49 @@
         }
       },
       "properties": {},
+      "stability": "stable"
+    },
+    "ConfigPersistenceCapability": {
+      "abstract_methods": [],
+      "bases": [
+        "BackendCapability"
+      ],
+      "class_attributes": {},
+      "fields": {
+        "supports_sync": {
+          "default_present": true,
+          "init": true,
+          "kw_only": true,
+          "required": false
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": true,
+      "methods": {
+        "create_params_updater": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "chip_id",
+              "required": false
+            }
+          ]
+        },
+        "synced_layout": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": []
+        }
+      },
+      "properties": {
+        "layout": {
+          "abstract": false
+        }
+      },
       "stability": "stable"
     },
     "ConfigPreset": {
@@ -3515,6 +3516,37 @@
       "properties": {},
       "stability": "stable"
     },
+    "SessionModeCapability": {
+      "abstract_methods": [],
+      "bases": [
+        "BackendCapability"
+      ],
+      "class_attributes": {},
+      "fields": {},
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": false,
+      "methods": {
+        "task_mode": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "task_name",
+              "required": true
+            }
+          ]
+        }
+      },
+      "properties": {
+        "default_mode": {
+          "abstract": false
+        }
+      },
+      "stability": "stable"
+    },
     "SessionReadoutSpec": {
       "abstract_methods": [],
       "bases": [
@@ -3992,6 +4024,62 @@
     "UnitLabel": {
       "alias_of": "annotated",
       "kind": "type_alias",
+      "stability": "stable"
+    },
+    "WiringCapability": {
+      "abstract_methods": [],
+      "bases": [
+        "BackendCapability"
+      ],
+      "class_attributes": {},
+      "fields": {
+        "requires_mux_mapping": {
+          "default_present": true,
+          "init": true,
+          "kw_only": true,
+          "required": false
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": true,
+      "methods": {
+        "resource_wiring_path": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "chip_id",
+              "required": true
+            }
+          ]
+        },
+        "validate_mux_mapping": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "mapping",
+              "required": true
+            }
+          ]
+        },
+        "wiring_config_path": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "chip_id",
+              "required": true
+            }
+          ]
+        }
+      },
+      "properties": {},
       "stability": "stable"
     },
     "WiringIR": {

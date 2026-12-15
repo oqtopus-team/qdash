@@ -6,7 +6,15 @@ from typing import get_type_hints
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import BackendSessionConfig, BaseBackend
+from qdash.plugin_sdk import (
+    BackendSessionConfig,
+    BaseBackend,
+    BeforeTaskRunHook,
+    CalibrationNoteCapability,
+    ConfigPersistenceCapability,
+    SessionModeCapability,
+    WiringCapability,
+)
 
 
 class MinimalBackend(BaseBackend):
@@ -63,29 +71,25 @@ def test_a_minimal_backend_gets_no_op_defaults() -> None:
     backend = MinimalBackend({"chip_id": "lab-chip"})
 
     backend.connect()
-    backend.save_note(
-        username="alice",
-        chip_id="lab-chip",
-        calib_dir="/calib",
-        execution_id="e",
-        task_manager_id="m",
-    )
-    backend.update_note(
-        username="alice",
-        chip_id="lab-chip",
-        calib_dir="/calib",
-        execution_id="e",
-        task_manager_id="m",
-    )
-    backend.before_task_run("CheckT1", "0")
     backend.disconnect()
 
     assert backend.get_instance() is not None
     assert backend.is_connected is False
     assert backend.version() == "unknown"
-    assert backend.create_params_updater("lab-chip") is None
     assert backend.get_qubit_calibration_data("0") == {}
     assert backend.get_task_result_parameters("task") is None
-    assert MinimalBackend.default_configuration_mode() is None
-    assert MinimalBackend.resource_wiring_path("lab-chip") is None
-    assert MinimalBackend.config_repository_layout() is None
+
+
+def test_a_minimal_backend_offers_no_optional_capability() -> None:
+    backend = MinimalBackend({"chip_id": "lab-chip"})
+
+    assert backend.get_capabilities() == ()
+    for capability_type in (
+        CalibrationNoteCapability,
+        ConfigPersistenceCapability,
+        SessionModeCapability,
+        BeforeTaskRunHook,
+        WiringCapability,
+    ):
+        assert backend.get_capability(capability_type) is None
+        assert not backend.has_capability(capability_type)

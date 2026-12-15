@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from qdash.workflow.backends.adapters import backend_params_updater
 from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
 
 if TYPE_CHECKING:
@@ -76,7 +77,7 @@ def sync_backend_params_before_push(context: PublicationContext, logger: Any) ->
     merge_task_result_calib_data_before_push(context, logger)
     if context.backend is None:
         return context.push_config
-    updater_instance = context.backend.create_params_updater(context.chip_id)
+    updater_instance = backend_params_updater(context.backend, context.chip_id)
     if updater_instance is None:
         return context.push_config
 

@@ -1,6 +1,6 @@
 """Schedulers honor a backend ``WiringIR`` when the backend declares no ``wiring.yaml``.
 
-A backend such as a Qibolab plugin returns None from ``default_wiring_config_path`` but
+A backend such as a Qibolab plugin declares no ``WiringCapability`` wiring file but
 describes its hardware through ``load_wiring_ir``. MUX membership still follows the chip
 topology; MUXes or qubits that claim a common IR resource must not run together. A
 ``wiring.yaml``, explicit or declared, keeps the schedulers on the rows and never consults
@@ -45,11 +45,6 @@ class IrBackend(BaseBackend):
     name = "ir-only"
     wiring_ir: ClassVar[WiringIR | None] = None
     ir_loads: ClassVar[int] = 0
-
-    @override
-    @classmethod
-    def default_wiring_config_path(cls, chip_id: str) -> Path | None:
-        return None
 
     @override
     @classmethod

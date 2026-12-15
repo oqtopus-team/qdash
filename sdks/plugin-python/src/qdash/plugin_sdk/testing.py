@@ -49,6 +49,7 @@ from qdash.plugin_sdk._testing_resources import (
 from qdash.plugin_sdk._testing_resources import fail as _fail
 from qdash.plugin_sdk._testing_threads import assert_backend_thread_safe
 from qdash.plugin_sdk.backend import BaseBackend
+from qdash.plugin_sdk.capabilities import BeforeTaskRunHook, CalibrationNoteCapability
 from qdash.plugin_sdk.compatibility import PLUGIN_SDK_API_VERSION, is_sdk_api_compatible
 from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact
 from qdash.plugin_sdk.functional import MODULE_TASKS_ATTRIBUTE, module_task_classes
@@ -398,8 +399,9 @@ def assert_backend_conforms(
     Args:
         backend: A backend built the way the plugin's adapter builds it.
         expected_name: The backend name the plugin's ``BackendSpec`` declares.
-        check_notes: Also call ``update_note()`` and ``save_note()`` with a temporary
-            calibration directory, as QDash does after each task and execution.
+        check_notes: Also call ``update_note()`` and ``save_note()`` of the backend's
+            ``CalibrationNoteCapability``, when it offers one, with a temporary calibration
+            directory, as QDash does after each task and execution.
 
     Raises:
         AssertionError: The backend breaks the contract.
@@ -474,11 +476,12 @@ def _check_connected_backend(backend: BaseBackend, owner: str, *, check_notes: b
         f"{owner} version() must return a non-empty string",
     )
     backend.get_instance()
-    if check_notes:
+    notes = backend.get_capability(CalibrationNoteCapability) if check_notes else None
+    if notes is not None:
         with tempfile.TemporaryDirectory(prefix="qdash-conformance-") as calib_dir:
             note_args = ("conformance", "conformance-chip", calib_dir, "execution", "manager")
-            backend.update_note(*note_args, project_id=None, qid="0")
-            backend.save_note(*note_args, project_id=None)
+            notes.update_note(*note_args, project_id=None, qid="0")
+            notes.save_note(*note_args, project_id=None)
 
 
 def _check_task_class(task_cls: type[BaseTask]) -> None:
@@ -563,7 +566,7 @@ def assert_task_conforms(
 
     With a connected ``backend`` and ``run_execution``, the task runs through the steps the
     QDash executor calls for one qid: ``preprocess``, ``resolve_run_parameters``,
-    ``prepare_run``, the backend's ``before_task_run``, ``run``, ``extract_raw_data``, and
+    ``prepare_run``, the ``before_task_run`` of the backend's ``BeforeTaskRunHook``, ``run``, ``extract_raw_data``, and
     ``postprocess``. Each must return its result type, the result must carry no
     ``validation_error``, and every figure must be one QDash can save: a Plotly figure, a
     ``FigureArtifact``, a Plotly JSON mapping, PNG ``bytes``, or an object with ``savefig()``.
@@ -592,7 +595,9 @@ def assert_task_conforms(
     )
     task.resolve_run_parameters(backend, qid)
     task.prepare_run(backend, qid)
-    backend.before_task_run(task_cls.name, qid)
+    run_hook = backend.get_capability(BeforeTaskRunHook)
+    if run_hook is not None:
+        run_hook.before_task_run(task_cls.name, qid)
     run_result = task.run(backend, qid)
     _check(
         isinstance(run_result, RunResult),

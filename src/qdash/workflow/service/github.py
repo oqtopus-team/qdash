@@ -19,6 +19,7 @@ from qdash.common.infrastructure.config_github import (
     config_github_credentials_available,
     configured_branch,
 )
+from qdash.workflow.backends.adapters import backend_synced_config_layout
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.service._internal.types import GitHubPushResultsDict
 
@@ -98,9 +99,9 @@ class GitHubIntegration:
     - pull_github task for config synchronization
     - push_github task for file uploads
 
-    The files come from the backend's ``synced_config_layout()``. A backend
-    without a layout, or whose ``supports_config_sync()`` is false, does not sync: :meth:`pull_config` returns ``None`` and
-    :meth:`push_files` pushes nothing.
+    The files come from the synced layout of the backend's ``ConfigPersistenceCapability``. A
+    backend without one, without a layout, or whose ``supports_sync`` is false, does not
+    sync: :meth:`pull_config` returns ``None`` and :meth:`push_files` pushes nothing.
 
     Attributes:
         username: Username for the calibration session
@@ -151,7 +152,7 @@ class GitHubIntegration:
         self.logger = get_run_logger()
 
     def _layout_or_none(self) -> "ConfigRepositoryLayout | None":
-        return backend_class(self.backend_name).synced_config_layout()
+        return backend_synced_config_layout(backend_class(self.backend_name))
 
     @property
     def layout(self) -> "ConfigRepositoryLayout":

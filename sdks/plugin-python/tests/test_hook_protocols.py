@@ -10,8 +10,10 @@ from typing_extensions import override
 
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
+    BackendCapability,
     BackendManifest,
     BaseBackend,
+    ConfigPersistenceCapability,
     ExecutionConfigProtocol,
     MuxLayoutSpec,
     MuxMappingProtocol,
@@ -22,6 +24,7 @@ from qdash.plugin_sdk import (
     ParamsUpdater,
     PluginCompatibilityError,
     TaskDescriptorProtocol,
+    WiringCapability,
 )
 
 if TYPE_CHECKING:
@@ -132,23 +135,40 @@ class _MemoryParamsUpdater:
                 self.files.pop(file_name, None)
 
 
+@dataclass(frozen=True)
+class _PairedWiring(WiringCapability):
+    """Drives MUXes of exactly two qubits."""
+
+    @override
+    def validate_mux_mapping(self, mapping: MuxMappingProtocol) -> None:
+        odd = [mux for mux in mapping.mux_ids if len(mapping.qids_of(mux)) != 2]
+        if odd:
+            raise ValueError(f"{mapping.label()} has MUXes {odd} without two qubits")
+
+
+@dataclass(frozen=True)
+class _MemoryParams(ConfigPersistenceCapability):
+    """Params kept in memory and never synced."""
+
+    updater: ParamsUpdater
+    supports_sync: bool = field(default=False, kw_only=True)
+
+    @override
+    def create_params_updater(self, chip_id: str | None = None) -> ParamsUpdater | None:
+        return self.updater
+
+
 class _PairedBackend(BaseBackend):
     """Drives MUXes of exactly two qubits and keeps its params in memory."""
 
     name = "paired"
     supported_task_backends: ClassVar[tuple[str, ...]] = ("paired", "shared")
     sdk_api_version: ClassVar[str | None] = PLUGIN_SDK_API_VERSION
+    capabilities: ClassVar[tuple[BackendCapability, ...]] = (_PairedWiring(),)
 
     def __init__(self) -> None:
         self.prepared: list[tuple[str, str, str | None]] = []
         self.updater = _MemoryParamsUpdater()
-
-    @override
-    @classmethod
-    def validate_mux_mapping(cls, mapping: MuxMappingProtocol) -> None:
-        odd = [mux for mux in mapping.mux_ids if len(mapping.qids_of(mux)) != 2]
-        if odd:
-            raise ValueError(f"{mapping.label()} has MUXes {odd} without two qubits")
 
     @override
     def connect(self) -> None:
@@ -176,8 +196,8 @@ class _PairedBackend(BaseBackend):
         self.prepared.append((config.chip_id, config.execution_id, config.project_id))
 
     @override
-    def create_params_updater(self, chip_id: str | None = None) -> ParamsUpdater | None:
-        return self.updater
+    def get_capabilities(self) -> tuple[BackendCapability, ...]:
+        return (*self.capabilities, _MemoryParams(self.updater))
 
 
 def test_manifest_accepts_a_semver_sdk_api_version() -> None:
@@ -219,10 +239,13 @@ def test_manifest_validator_receives_a_mux_mapping_protocol() -> None:
 
 
 def test_backend_validates_a_mux_mapping_protocol() -> None:
-    _PairedBackend.validate_mux_mapping(_Mapping(groups={0: ("0", "1")}))
+    wiring = _PairedBackend().get_capability(WiringCapability)
+    assert wiring is not None
+
+    wiring.validate_mux_mapping(_Mapping(groups={0: ("0", "1")}))
     with pytest.raises(ValueError, match=r"the test mapping has MUXes \[1\]"):
-        _PairedBackend.validate_mux_mapping(_Mapping(groups={0: ("0", "1"), 1: ("2",)}))
-    BaseBackend.validate_mux_mapping(_Mapping(groups={1: ("2",)}))
+        wiring.validate_mux_mapping(_Mapping(groups={0: ("0", "1"), 1: ("2",)}))
+    WiringCapability().validate_mux_mapping(_Mapping(groups={1: ("2",)}))
 
 
 def test_backend_prepares_from_an_execution_config_protocol() -> None:
@@ -241,7 +264,10 @@ def test_backend_accepts_tasks_by_their_backend() -> None:
 
 
 def test_backend_returns_a_params_updater_that_rolls_back() -> None:
-    updater = _PairedBackend().create_params_updater("chip-1")
+    params = _PairedBackend().get_capability(ConfigPersistenceCapability)
+    assert params is not None
+    assert params.synced_layout() is None
+    updater = params.create_params_updater("chip-1")
     assert updater is not None
     record = ParamsApplyRecord()
 

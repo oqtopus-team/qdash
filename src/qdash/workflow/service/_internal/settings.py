@@ -30,6 +30,7 @@ from typing_extensions import override
 from qdash.common.execution_resources import ExecutionResourceScope
 from qdash.common.infrastructure.config_github import config_github_settings, configured_branch
 from qdash.common.mux_mapping import MuxMappingSnapshot  # noqa: TC001 - pydantic field type
+from qdash.workflow.backends.adapters import backend_synced_config_layout
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine.task_parameters import (
     normalize_default_run_parameters,
@@ -96,13 +97,13 @@ class GitHubPolicy(BaseModel):
 
         Reads ``github.enabled`` (default ``true``) and ``github.branch``
         (default ``"main"``) from ``config/app/workflow.yaml``. Only a backend
-        whose ``supports_config_sync()`` holds reads and writes the configuration
+        with a synced ``ConfigPersistenceCapability`` layout reads and writes the configuration
         repository, so every other backend, such as ``qubex_emulator``, gets :meth:`disabled`.
         """
         github_settings = config_github_settings()
         if github_settings.get("enabled", True) is not True:
             return cls.disabled()
-        if not backend_class(backend_name).supports_config_sync():
+        if backend_synced_config_layout(backend_class(backend_name)) is None:
             return cls.disabled()
         return cls.pull_and_push(branch=configured_branch(github_settings))
 

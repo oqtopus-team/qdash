@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from isolation import imported_modules, loaded_modules
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, ConfigPersistenceCapability, WiringCapability
 from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash_qibocal_emulator import units
 from qdash_qibocal_emulator.backend import (
@@ -38,11 +38,11 @@ def test_backend_passes_the_registry_contract():
 
 
 def test_backend_is_database_only():
-    assert QibocalEmulatorBackend.config_repository_layout() is None
-    assert not QibocalEmulatorBackend.supports_config_sync()
-    assert QibocalEmulatorBackend.default_wiring_config_path("emu") is None
-    assert QibocalEmulatorBackend.resource_wiring_path("emu") is None
-    assert not QibocalEmulatorBackend.requires_mux_mapping
+    # No wiring file, MUX layout, or configuration repository: no capability declares one.
+    assert not any(
+        isinstance(capability, (ConfigPersistenceCapability, WiringCapability))
+        for capability in QibocalEmulatorBackend.capabilities
+    )
 
 
 def test_importing_the_plugin_does_not_import_qibocal():

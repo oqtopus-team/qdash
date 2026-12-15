@@ -29,6 +29,7 @@ from qdash.plugin_sdk import (
     TaskFailedEvent,
 )
 from qdash.repository import FilesystemCalibDataSaver
+from qdash.workflow.backends.adapters import run_before_task_hook
 from qdash.workflow.calibtasks.raw_data import to_netcdf_artifacts
 from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
@@ -587,11 +588,8 @@ class TaskExecutor:
         backend: BackendProtocol,
         qid: str,
     ) -> RunResult | None:
-        """Run the main task logic."""
-        # Only the qubex_emulator backend acts here (opt-in validation faults); see BaseBackend.
-        before_task_run = getattr(backend, "before_task_run", None)
-        if callable(before_task_run):
-            before_task_run(task.get_name(), qid)
+        """Run the main task logic after the backend's pre-measurement check."""
+        run_before_task_hook(backend, task.get_name(), qid)
         return task.run(backend, qid)
 
     def _run_postprocess(

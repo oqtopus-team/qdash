@@ -1,17 +1,18 @@
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any, ClassVar
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import BaseBackend, TaskTypes
-from qdash_qubex.backend.configuration_mode import (
-    env_configuration_mode,
-    session_configuration_mode,
-)
+from qdash.plugin_sdk import BackendCapability, BaseBackend, TaskTypes
+from qdash_qubex.backend.configuration_mode import session_configuration_mode
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
-from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
-from qdash_qubex_emulator.backend.faults import raise_validation_fault
+from qdash_qubex.config.paths import get_qubex_paths
+from qdash_qubex_emulator.backend.capabilities import (
+    QubexEmulatorParamsFiles,
+    QubexEmulatorSessionMode,
+    QubexEmulatorValidationFaults,
+    QubexEmulatorWiring,
+)
 
 
 class QubexEmulatorBackend(BaseBackend):
@@ -20,24 +21,12 @@ class QubexEmulatorBackend(BaseBackend):
     name: str = "qubex_emulator"
     # Qubex tasks routed to this backend persist their outputs like its own tasks.
     supported_task_backends: ClassVar[tuple[str, ...]] = ("qubex", "qubex_emulator")
-
-    @override
-    @classmethod
-    def default_wiring_config_path(cls, chip_id: str) -> Path:
-        """The simulator reads the same Qubex-compatible ``wiring.yaml`` as hardware."""
-        return get_qubex_paths().wiring_yaml(chip_id)
-
-    @override
-    @classmethod
-    def resource_wiring_path(cls, chip_id: str) -> Path:
-        """The same Qubex-compatible ``wiring.yaml`` the Qubex backend locks against."""
-        return qubex_wiring_path(chip_id)
-
-    @override
-    @classmethod
-    def default_configuration_mode(cls) -> str | None:
-        """The same ``QUBEX_CONFIGURATION_MODE`` default as the Qubex backend."""
-        return env_configuration_mode()
+    # Capabilities that need no instance; ``get_capabilities`` adds the instance-bound ones.
+    capabilities: ClassVar[tuple[BackendCapability, ...]] = (
+        QubexEmulatorWiring(),
+        QubexEmulatorSessionMode(),
+        QubexEmulatorParamsFiles(),
+    )
 
     def __init__(self, config: Mapping[str, Any]) -> None:
         """Initialize the backend with the session configuration."""
@@ -90,17 +79,15 @@ class QubexEmulatorBackend(BaseBackend):
         self._exp.connect()
 
     @override
-    def before_task_run(self, task_name: str, qid: str) -> None:
-        """Fail the run when an opt-in validation fault names this chip, qubit, and task."""
-        chip_id = self._config.get("chip_id", "64Q")
-        raise_validation_fault(
-            chip_dir=get_qubex_paths().chip_dir(chip_id),
-            chip_id=chip_id,
-            task_name=task_name,
-            qid=qid,
+    def get_capabilities(self) -> tuple[BackendCapability, ...]:
+        """The class-level capabilities plus parameter files and fault checks of this session."""
+        return (
+            QubexEmulatorWiring(),
+            QubexEmulatorSessionMode(),
+            QubexEmulatorParamsFiles(backend=self),
+            QubexEmulatorValidationFaults(chip_id=self._config.get("chip_id", "64Q")),
         )
 
-    @override
     def create_params_updater(self, chip_id: str | None = None) -> QubexParamsUpdater:
         """Write calibrated values to the Qubex-compatible params files the simulator reads."""
         return QubexParamsUpdater(self, chip_id)

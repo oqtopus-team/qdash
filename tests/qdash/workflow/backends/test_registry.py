@@ -41,6 +41,7 @@ from qdash.workflow.backends.registry import (
 )
 from qdash.workflow.engine.config import CalibConfig
 from qdash_qubex.backend import QubexBackend
+from qdash_qubex.config.paths import qubex_wiring_path
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
 ADAPTERS = "qdash_test_backend_adapters"
@@ -473,9 +474,7 @@ def test_other_pools_unimportable_default_adapter_does_not_block_this_backend(
     assert "other_pool" in available_backends()
     assert isinstance(create_backend("qubex_emulator", {}), QubexEmulatorBackend)
     assert registry.backend_class("qubex_emulator") is QubexEmulatorBackend
-    assert registry.resource_wiring_path("chip-1", "qubex_emulator") == (
-        QubexEmulatorBackend.resource_wiring_path("chip-1")
-    )
+    assert registry.resource_wiring_path("chip-1", "qubex_emulator") == qubex_wiring_path("chip-1")
     assert "qdash_missing_other_pool_adapter" not in sys.modules
 
     # Requesting the other pool's backend, explicitly or as the default, still fails clearly.

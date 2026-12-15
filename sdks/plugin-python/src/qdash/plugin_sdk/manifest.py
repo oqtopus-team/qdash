@@ -77,11 +77,19 @@ class ConfigPreset:
 
 @dataclass(frozen=True)
 class BackendCapability:
-    """Base of the opt-in behaviors a :class:`BackendManifest` lists in ``capabilities``.
+    """Shared base of every opt-in backend capability, looked up by type.
 
-    A manifest holds at most one capability of each type. A backend that lists none is
-    database-only: its chips live only in MongoDB and no configuration tree, YAML sync,
-    session-wide ``readout_duration`` or MUX layout rule applies.
+    Two families subclass it. The declarative ``*Spec`` capabilities in this module, such
+    as :class:`ConfigTreeSpec`, describe a backend to the API without importing it and go
+    in :attr:`BackendManifest.capabilities`. The runtime capabilities in
+    :mod:`qdash.plugin_sdk.capabilities`, such as ``ConfigPersistenceCapability`` and
+    ``BeforeTaskRunHook``, add behavior to a running backend in the workflow and go in
+    ``BaseBackend.capabilities`` or ``BaseBackend.get_capabilities()``.
+
+    A manifest holds at most one capability of each type. On the API side, a backend whose
+    manifest lists none is database-only: its chips live only in MongoDB and no
+    configuration tree, YAML sync, session-wide ``readout_duration`` or MUX layout rule
+    applies.
     """
 
 
@@ -426,7 +434,11 @@ class BackendManifest:
         return None
 
     def has_capability(self, cap_type: type[BackendCapability]) -> bool:
-        """Whether the backend lists a capability of type ``cap_type``."""
+        """Whether the manifest lists a capability of type ``cap_type``.
+
+        This checks only that a capability of that type is registered, not any feature
+        flag on it; read the flags from :meth:`get_capability`.
+        """
         return self.get_capability(cap_type) is not None
 
     def capability_names(self) -> tuple[str, ...]:
@@ -498,7 +510,7 @@ class BackendManifest:
     def wiring_path(self, chip_id: str) -> Path | None:
         """The chip's ``wiring.yaml`` that execution locks read, or ``None`` without a tree.
 
-        Mirrors ``BaseBackend.resource_wiring_path`` on the workflow side, so the API
+        Mirrors ``WiringCapability.resource_wiring_path`` on the workflow side, so the API
         reserves the same hardware scope the run later claims.
         """
         tree = self.config_tree

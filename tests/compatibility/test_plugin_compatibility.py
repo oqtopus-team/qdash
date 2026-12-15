@@ -47,6 +47,9 @@ from qdash.plugin_sdk import (
     BaseBackend,
     BaseTask,
     BeforeTaskEvent,
+    BeforeTaskRunHook,
+    CalibrationNoteCapability,
+    ConfigPersistenceCapability,
     ConfigTreeSpec,
     ExecutionStartedEvent,
     FigureArtifact,
@@ -57,9 +60,11 @@ from qdash.plugin_sdk import (
     PluginSpec,
     PostProcessResult,
     RunParameterModel,
+    SessionModeCapability,
     TaskCompletedEvent,
     TaskWarning,
     Unit,
+    WiringCapability,
     build_plugin_task_catalog,
 )
 from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
@@ -69,7 +74,12 @@ from qdash.plugin_sdk.testing import (
     run_plugin_conformance,
 )
 from qdash.repository import FilesystemCalibDataSaver
-from qdash.workflow.backends.adapters import resolve_backend_capability
+from qdash.workflow.backends.adapters import (
+    backend_params_updater,
+    backend_synced_config_layout,
+    resolve_backend_capability,
+    resolve_backend_class_capability,
+)
 from qdash.workflow.backends.factory import create_backend_for_execution
 from qdash.workflow.backends.registry import build_backend
 from qdash.workflow.calibtasks.active_protocols import generate_task_instances
@@ -214,15 +224,22 @@ def test_backend_builds_without_optional_capabilities(frozen_env: FrozenEnv) -> 
     assert type(backend).__name__ == "FrozenLabBackend"
     assert backend.sdk_api_version == "1.0.0"
     assert vars(backend)["options"] == {"a": 1}
-    assert backend.config_repository_layout() is None
-    assert not backend.supports_config_sync()
-    assert backend.default_wiring_config_path("frozen-chip") is None
-    assert backend.create_params_updater() is None
-    # Runtime capabilities arrived after SDK 1.0.0; a 1.0 backend reports none.
+    # The frozen backend declares no capability, so it keeps no notes, files, or wiring.
     assert backend.get_capabilities() == ()
-    assert backend.get_capability(ConfigTreeSpec) is None
-    assert not backend.has_capability(ConfigTreeSpec)
-    assert resolve_backend_capability(backend, ConfigTreeSpec) is None
+    for capability_type in (
+        ConfigTreeSpec,
+        CalibrationNoteCapability,
+        ConfigPersistenceCapability,
+        SessionModeCapability,
+        BeforeTaskRunHook,
+        WiringCapability,
+    ):
+        assert backend.get_capability(capability_type) is None
+        assert not backend.has_capability(capability_type)
+        assert resolve_backend_capability(backend, capability_type) is None
+        assert resolve_backend_class_capability(type(backend), capability_type) is None
+    assert backend_params_updater(backend, "frozen-chip") is None
+    assert backend_synced_config_layout(type(backend)) is None
 
 
 @pytest.mark.usefixtures("init_db")

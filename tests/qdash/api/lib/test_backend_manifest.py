@@ -115,12 +115,12 @@ def test_unknown_backend_is_database_only(monkeypatch: pytest.MonkeyPatch) -> No
 
 @pytest.mark.parametrize("backend", ["qubex", "qubex_emulator"])
 def test_tree_backends_lock_against_the_same_wiring_as_the_workflow(backend: str) -> None:
-    from qdash.workflow.backends.registry import backend_class
+    from qdash.workflow.backends.registry import resource_wiring_path
     from qdash_qubex.config.paths import resolve_qubex_config_dir
 
     manifest = get_backend_manifest(backend)
 
-    assert manifest.wiring_path("chip-1") == backend_class(backend).resource_wiring_path("chip-1")
+    assert manifest.wiring_path("chip-1") == resource_wiring_path("chip-1", backend)
     assert (
         manifest.wiring_path("chip-1") == resolve_qubex_config_dir() / "chip-1/config/wiring.yaml"
     )

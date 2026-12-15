@@ -14,10 +14,12 @@ import pytest
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
+    BackendCapability,
     BackendManifest,
     BackendSpec,
     BaseBackend,
     BaseTask,
+    CalibrationNoteCapability,
     ConfigTreeSpec,
     FigureArtifact,
     KnowledgeSpec,
@@ -232,6 +234,19 @@ def _spec(**overrides: Any) -> PluginSpec:
     return PluginSpec(**fields)
 
 
+@dataclasses.dataclass(frozen=True)
+class _RecordingNotes(CalibrationNoteCapability):
+    notes: list[str]
+
+    @override
+    def update_note(self, *args: Any, **kwargs: Any) -> None:
+        self.notes.append("update")
+
+    @override
+    def save_note(self, *args: Any, **kwargs: Any) -> None:
+        self.notes.append("save")
+
+
 class GoodBackend(BaseBackend):
     name = "good"
 
@@ -261,12 +276,8 @@ class GoodBackend(BaseBackend):
         return self.instance
 
     @override
-    def update_note(self, *args: Any, **kwargs: Any) -> None:
-        self.notes.append("update")
-
-    @override
-    def save_note(self, *args: Any, **kwargs: Any) -> None:
-        self.notes.append("save")
+    def get_capabilities(self) -> tuple[BackendCapability, ...]:
+        return (_RecordingNotes(self.notes),)
 
 
 class _GoodTaskBase(BaseTask):

@@ -86,28 +86,65 @@ implement `TaskResultProvider`.
 
 ### Backend hooks and protocols
 
-Express backend-specific behavior through `BaseBackend` hooks instead of backend-name branches in
-the engine. Instance hooks run on a constructed backend:
+Express backend-specific behavior through `BaseBackend` hooks and opt-in capabilities instead of
+backend-name branches in the engine. `BaseBackend` holds only the hardware-neutral hooks; instance
+hooks run on a constructed backend:
 
 | Hook | Called by | Default |
 | --- | --- | --- |
 | `prepare_for_execution(config, task_manager_id)` | `create_backend_for_execution`, before the caller connects | No-op |
 | `bind_calibration_data_provider(provider)` | `create_backend_for_execution`, before `prepare_for_execution`, when the execution names a project and chip | Unbound; calibration reads return empty mappings and task-result reads return `None` |
 | `accepts_task(task)` | `BackendSaver`, to decide whether to persist a task's outputs | `task.backend` is in `supported_task_backends`, or equals `name` when that tuple is empty |
-| `create_params_updater(chip_id)` | `BackendSaver`, parameter sync, publication, and agent candidate apply (reads target files from `target_files(parameters)`) | `None`, so no params files are written |
-| `save_note(...)`, `update_note(...)` | Execution preparation and `BackendSaver` | No-op |
 
-Class-level hooks describe a backend before any instance exists (`backend_class(name)` returns the
-registered class, or `BaseBackend` for a factory or unknown name):
+Behavior only some backends have is a capability from `qdash.plugin_sdk`. Subclass the
+capability, override its methods, and list an instance in the backend's `capabilities` class
+attribute. A capability that needs the backend instance, such as one that reads its session or
+connection, goes in an override of `get_capabilities()` instead, which returns the class-level
+capabilities too. QDash reads class-level capabilities before any backend exists
+(`backend_class(name)` returns the registered class, or `BaseBackend` for a factory or unknown
+name), so list the wiring, configuration sync, and session mode capabilities on the class. A
+backend without a capability gets the behavior in the Default column.
 
-| Class hook | Called by | Default |
+| Capability and member | Called by | Default |
 | --- | --- | --- |
-| `requires_mux_mapping`, `validate_mux_mapping(mapping)` | `ExecutionRuntime` and the pipeline, before reserving hardware | `False`; any valid mapping is accepted |
-| `default_wiring_config_path(chip_id)` | Schedulers and manual rounds when no wiring path is given | `None` (schedulers group by chip MUXes alone; manual rounds raise `FileNotFoundError`; a missing declared path raises `FileNotFoundError` when loaded) |
-| `resource_wiring_path(chip_id)` | Execution locks for runs on this backend (must match `BackendManifest.wiring_path()`) | `None`; a run with MUX targets reserves the whole chip |
-| `config_repository_layout()`, `supports_config_sync()` | `GitHubPolicy.from_deployment` and GitHub pull/push tasks | `None` and `False`; GitHub sync is skipped |
-| `default_configuration_mode()` | `build_calib_config` when the run sets no layout | `None` |
-| `task_configuration_mode(task_name)` | Single-task runs | `None` |
+| `WiringCapability.requires_mux_mapping`, `validate_mux_mapping(mapping)` | `ExecutionRuntime` and the pipeline, before reserving hardware | `False`; any valid mapping is accepted |
+| `WiringCapability.wiring_config_path(chip_id)` | Schedulers and manual rounds when no wiring path is given | `None` (schedulers group by chip MUXes alone; manual rounds raise `FileNotFoundError`; a missing declared path raises `FileNotFoundError` when loaded) |
+| `WiringCapability.resource_wiring_path(chip_id)` | Execution locks for runs on this backend (must match `BackendManifest.wiring_path()`) | `None`; a run with MUX targets reserves the whole chip |
+| `ConfigPersistenceCapability.layout`, `supports_sync`, `synced_layout()` | `GitHubPolicy.from_deployment` and GitHub pull/push tasks | No layout; GitHub sync is skipped |
+| `ConfigPersistenceCapability.create_params_updater(chip_id)` | `BackendSaver`, parameter sync, publication, and agent candidate apply (reads target files from `target_files(parameters)`) | `None`, so no params files are written |
+| `SessionModeCapability.default_mode` | `build_calib_config` when the run sets no layout | `None` |
+| `SessionModeCapability.task_mode(task_name)` | Single-task runs | `None` |
+| `BeforeTaskRunHook.before_task_run(task_name, qid)` | `TaskExecutor`, just before a task measures; raising refuses the run | No check |
+| `CalibrationNoteCapability.save_note(...)`, `update_note(...)` | `BackendSaver` (`update_note`); backend-owned setup/persistence (`save_note`) | No calibration note |
+
+The base fields `requires_mux_mapping` and `supports_sync` are keyword-only, so a capability
+subclass may add its own dataclass fields, such as a reference to the backend:
+
+```python
+from dataclasses import dataclass
+from typing import ClassVar
+
+from qdash.plugin_sdk import BackendCapability, BaseBackend, WiringCapability
+
+
+@dataclass(frozen=True)
+class MyLabWiring(WiringCapability):
+    requires_mux_mapping: bool = True
+
+    def validate_mux_mapping(self, mapping):
+        ...
+
+
+class MyLabBackend(BaseBackend):
+    name = "my_lab"
+    capabilities: ClassVar[tuple[BackendCapability, ...]] = (MyLabWiring(),)
+```
+
+Core looks a capability up with `resolve_backend_capability(backend, type)` or, before an instance
+exists, `resolve_backend_class_capability(backend_cls, type)` from
+`qdash.workflow.backends.adapters`; both fall back to the capabilities of the backend's
+`BackendManifest`. A backend built against an earlier SDK that overrides `before_task_run` on the
+backend itself still has that hook run.
 
 Hooks that receive QDash server objects type them with structural protocols from
 `qdash.plugin_sdk`; annotate overrides with those protocols rather than server classes such as
@@ -115,16 +152,16 @@ Hooks that receive QDash server objects type them with structural protocols from
 
 | Hook | Argument or result type |
 | --- | --- |
-| `validate_mux_mapping(mapping)`, `MuxLayoutSpec.validator` | `MuxMappingProtocol` |
+| `WiringCapability.validate_mux_mapping(mapping)`, `MuxLayoutSpec.validator` | `MuxMappingProtocol` |
 | `prepare_for_execution(config, task_manager_id)` | `ExecutionConfigProtocol` |
 | `accepts_task(task)` | `TaskDescriptorProtocol` |
-| `create_params_updater(chip_id)` | `ParamsUpdater \| None` |
+| `ConfigPersistenceCapability.create_params_updater(chip_id)` | `ParamsUpdater \| None` |
 
 The worker passes `prepare_for_execution` an `ExecutionConfigView`, a frozen view carrying only
 the protocol's fields.
 
-For features only some backends support, declare a `BackendCapability` on the backend class,
-`get_capabilities()`, or the manifest rather than adding a new method; see
+For other features only some backends support, declare a `BackendCapability` on the backend
+class, `get_capabilities()`, or the manifest rather than adding a new method; see
 [Add an optional backend feature](/developer-guide/workflow/plugins/compatibility/#add-an-optional-backend-feature).
 
 ### Describe wiring and scheduling

@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from qdash.plugin_sdk import SessionModeCapability
+from qdash.workflow.backends.adapters import resolve_backend_class_capability
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine import CalibConfig
 from qdash.workflow.engine.execution.record import ExecutionRecord
@@ -30,8 +32,8 @@ def build_calib_config(
 ) -> CalibConfig:
     """The runner configuration for ``qids`` under ``settings``.
 
-    ``configuration_mode`` overrides the backend's
-    ``default_configuration_mode()``; ``None`` keeps that default. A worker
+    ``configuration_mode`` overrides the ``default_mode`` of the backend's
+    ``SessionModeCapability``; ``None`` keeps that default. A worker
     skips Execution creation because it borrows its owner's.
     """
     return CalibConfig(
@@ -54,9 +56,16 @@ def build_calib_config(
         configuration_mode=(
             configuration_mode
             if configuration_mode is not None
-            else backend_class(settings.backend_name).default_configuration_mode()
+            else _default_configuration_mode(settings.backend_name)
         ),
     )
+
+
+def _default_configuration_mode(backend_name: str | None) -> str | None:
+    session_mode = resolve_backend_class_capability(
+        backend_class(backend_name), SessionModeCapability
+    )
+    return None if session_mode is None else session_mode.default_mode
 
 
 def build_snapshot_loader(settings: RuntimeSettings) -> SnapshotParameterLoader | None:
