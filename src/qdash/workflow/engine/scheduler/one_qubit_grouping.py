@@ -16,7 +16,9 @@ from qdash.plugin_sdk import channel_box_type, channel_module_id
 from qdash.workflow.engine.scheduler.one_qubit_types import BOX_A, BOX_B, BOX_MIXED
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
+
+    from qdash.plugin_sdk import WiringIR
 
 logger = logging.getLogger(__name__)
 
@@ -155,11 +157,65 @@ def partition_muxes_by_module_conflict(
     if unknown:
         logger.warning("MUXes %s have no known modules; each runs alone", unknown)
 
-    adjacency = _conflict_graph(known, mux_module_map)
+    waves = _color_waves(known, _conflict_graph(known, mux_module_map))
+    return waves + [[mux_id] for mux_id in unknown]
+
+
+def partition_muxes_by_conflict_map(
+    mux_ids: list[int], conflicts: Mapping[int, set[int]]
+) -> list[list[int]]:
+    """Split MUXes into waves in which no two MUXes conflict per ``conflicts``.
+
+    Colors the conflict graph as :func:`partition_muxes_by_module_conflict`
+    does. A MUX without an entry conflicts with none, so a map from a
+    ``WiringIR`` that declares no shared resource gives a single wave.
+    """
+    targets = sorted(set(mux_ids))
+    target_set = set(targets)
+    adjacency = {
+        mux_id: {other for other in conflicts.get(mux_id, set()) if other in target_set} - {mux_id}
+        for mux_id in targets
+    }
+    return _color_waves(targets, adjacency)
+
+
+def wiring_ir_mux_conflicts(
+    wiring_ir: WiringIR, qids: list[str], qid_to_mux: Mapping[str, int]
+) -> dict[int, set[int]]:
+    """MUX ID -> other MUXes of ``qids`` that cannot run in the same wave.
+
+    Two MUXes conflict when a qubit of one and a qubit of the other claim a
+    common ``WiringIR`` resource, counting each qubit's own resources and those
+    of its MUX. Every qubit of ``qids`` must be in ``qid_to_mux``.
+    """
+    conflicts: dict[int, set[int]] = {}
+    for qid, others in wiring_ir.qubit_conflict_map(qids, qid_to_mux).items():
+        mux_id = qid_to_mux[qid]
+        for other in others:
+            other_mux = qid_to_mux[other]
+            if other_mux != mux_id:
+                conflicts.setdefault(mux_id, set()).add(other_mux)
+    return conflicts
+
+
+def wiring_ir_mux_box_map(wiring_ir: WiringIR) -> dict[int, set[str]]:
+    """MUX ID -> the box types (``"A"``, ``"B"``) among its ``WiringIR`` tags.
+
+    MUXes without a box tag have no entry.
+    """
+    return {
+        mux_id: boxes
+        for mux_id, tags in wiring_ir.mux_tags.items()
+        if (boxes := set(tags) & {BOX_A, BOX_B})
+    }
+
+
+def _color_waves(mux_ids: list[int], adjacency: dict[int, set[int]]) -> list[list[int]]:
+    """Waves of ``mux_ids`` with no edge of ``adjacency`` inside a wave, each sorted."""
     waves: list[list[int]] = []
-    for component in _connected_components(known, adjacency):
+    for component in _connected_components(mux_ids, adjacency):
         _place_color_classes(_color_component(component, adjacency), waves)
-    return [sorted(wave) for wave in waves if wave] + [[mux_id] for mux_id in unknown]
+    return [sorted(wave) for wave in waves if wave]
 
 
 def _conflict_graph(mux_ids: list[int], mux_module_map: dict[int, set[str]]) -> dict[int, set[int]]:

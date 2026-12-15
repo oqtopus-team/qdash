@@ -41,7 +41,7 @@ Example:
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from typing_extensions import override
@@ -49,6 +49,7 @@ from typing_extensions import override
 from qdash.common.mux_mapping import MuxMapping, resolve_topology_mux_mapping
 from qdash.workflow.engine.scheduler.cr_utils import (
     build_mux_conflict_map,
+    build_qubit_conflict_map,
     build_qubit_to_mux_map,
     convert_to_parallel_groups,
     extract_qubit_frequency,
@@ -56,7 +57,10 @@ from qdash.workflow.engine.scheduler.cr_utils import (
     infer_direction_from_design,
     split_fast_slow_pairs,
 )
-from qdash.workflow.engine.scheduler.wiring import load_optional_wiring_config
+from qdash.workflow.engine.scheduler.wiring import (
+    load_backend_wiring_ir,
+    load_optional_wiring_config,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -64,6 +68,7 @@ if TYPE_CHECKING:
 
     from qdash.common.config.topology import TopologyDefinition
     from qdash.datamodel.chip import ChipModel
+    from qdash.plugin_sdk import WiringIR
     from qdash.repository.protocols import ChipRepository
     from qdash.repository.types import CalibrationEntity
 
@@ -195,6 +200,9 @@ class CRScheduler:
         self._wiring_config: list[dict[str, Any]] | None = None
         # False once the backend is found to declare no wiring file.
         self._wiring_declared = True
+        # The backend's WiringIR, read only when it declares no wiring file.
+        self._wiring_ir: WiringIR | None = None
+        self._wiring_ir_loaded = False
         self._topology: TopologyDefinition | None = None
         self._mux_mapping = mux_mapping
         # Cached individual document data (scalable approach for 256+ qubits)
@@ -322,22 +330,49 @@ class CRScheduler:
             return []
         return self._load_optional_wiring_config()
 
+    def _load_backend_wiring_ir(self) -> WiringIR | None:
+        """The backend's ``WiringIR`` of the chip (cached per instance)."""
+        if not self._wiring_ir_loaded:
+            self._wiring_ir = load_backend_wiring_ir(self.chip_id, backend_name=self.backend_name)
+            self._wiring_ir_loaded = True
+        return self._wiring_ir
+
     def _load_mux_context(self) -> _MuxContext:
-        """MUX conflicts, qubit -> MUX map and standalone qubits of the chip."""
+        """MUX conflicts, qubit -> MUX map and standalone qubits of the chip.
+
+        ``wiring.yaml`` rows, when the backend declares them, place the MUX
+        qubits and give the MUX conflicts. Otherwise MUX membership follows the
+        topology and conflicts come from the backend's ``WiringIR``: MUXes and
+        qubits that share a resource never run in one group. A backend without
+        either has no hardware-derived conflicts.
+        """
         wiring_config = self._load_mux_wiring()
         mapping = self._resolve_mux_mapping()
         standalone = frozenset(mapping.standalone_qids)
         if wiring_config is None:
+            qid_to_mux = self._topology_qid_to_mux(mapping)
+            wiring_ir = self._load_backend_wiring_ir()
+            if wiring_ir is None:
+                logger.info(
+                    "Backend declares no wiring for chip %s; MUXes follow %s without "
+                    "hardware-derived cross-MUX conflicts",
+                    self.chip_id,
+                    mapping.label(),
+                )
+                return _MuxContext(
+                    qid_to_mux=qid_to_mux, mux_conflict_map={}, standalone=standalone
+                )
             logger.info(
-                "Backend declares no wiring for chip %s; MUXes follow %s without "
-                "hardware-derived cross-MUX conflicts",
+                "Backend declares no wiring file for chip %s; MUXes follow %s with "
+                "conflicts from the backend's WiringIR",
                 self.chip_id,
                 mapping.label(),
             )
             return _MuxContext(
-                qid_to_mux=self._topology_qid_to_mux(mapping),
-                mux_conflict_map={},
+                qid_to_mux=qid_to_mux,
+                mux_conflict_map=wiring_ir.mux_conflict_map(),
                 standalone=standalone,
+                qubit_conflict_map=build_qubit_conflict_map(wiring_ir, qid_to_mux),
             )
         return _MuxContext(
             qid_to_mux=build_qubit_to_mux_map(wiring_config, mapping),
@@ -535,6 +570,7 @@ class CRScheduler:
         schedule_context = ScheduleContext(
             qid_to_mux=mux.qid_to_mux,
             mux_conflict_map=mux.mux_conflict_map,
+            qubit_conflict_map=mux.qubit_conflict_map,
         )
         grouped = scheduler.schedule(filtered_pairs, schedule_context)
         scheduler_metadata = scheduler.get_metadata()
@@ -735,6 +771,8 @@ class _MuxContext:
     qid_to_mux: dict[str, int]
     mux_conflict_map: dict[int, set[int]]
     standalone: frozenset[str]
+    # Per-qubit resource conflicts; only a backend WiringIR declares them.
+    qubit_conflict_map: dict[str, set[str]] = field(default_factory=dict)
 
     def is_wired(self, pair: str) -> bool:
         """Whether both qubits are wired MUX members or standalone qubits."""
@@ -763,7 +801,12 @@ class _MuxContext:
             group
             for pairs in (fast, slow)
             for group in group_cr_pairs_by_conflict(
-                pairs, self.qid_to_mux, self.mux_conflict_map, max_parallel_ops, coloring_strategy
+                pairs,
+                self.qid_to_mux,
+                self.mux_conflict_map,
+                max_parallel_ops,
+                coloring_strategy,
+                self.qubit_conflict_map,
             )
         ]
         return convert_to_parallel_groups(grouped), fast, slow
