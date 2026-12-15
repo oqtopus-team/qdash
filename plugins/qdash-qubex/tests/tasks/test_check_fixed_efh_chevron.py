@@ -19,7 +19,7 @@ from qubex.experiment.models.calibration_note import CalibrationNote
 from qubex.experiment.models.result import Result
 
 from qdash.plugin_sdk import RunResult
-from qdash.workflow.calibtasks.active_protocols import generate_task_instances
+from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash_qubex.tasks.one_qubit_fine import check_ef_chevron, check_fh_chevron

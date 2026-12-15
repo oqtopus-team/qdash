@@ -20,9 +20,12 @@ from qdash.plugin_sdk import (
     BaseBackend,
     BeforeTaskRunHook,
     ConfigPersistenceCapability,
+    WiringCapability,
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from qdash.plugin_sdk import ConfigRepositoryLayout, ParamsUpdater
     from qdash.workflow.engine.config import CalibConfig
 
@@ -32,6 +35,7 @@ __all__ = [
     "backend_synced_config_layout",
     "resolve_backend_capability",
     "resolve_backend_class_capability",
+    "resource_wiring_path",
     "run_before_task_hook",
     "to_execution_config_view",
 ]
@@ -110,6 +114,23 @@ def backend_synced_config_layout(backend_cls: type[BaseBackend]) -> ConfigReposi
     """
     config_persistence = resolve_backend_class_capability(backend_cls, ConfigPersistenceCapability)
     return None if config_persistence is None else config_persistence.synced_layout()
+
+
+def resource_wiring_path(chip_id: str, backend_name: str | None = None) -> Path | None:
+    """The chip's ``wiring.yaml`` that execution locks read, for backend ``backend_name``.
+
+    ``backend_name`` defaults to the deployment's default backend. The API reserves a
+    run's hardware scope from the wiring of the run's ``backend_name`` parameter, or of
+    the default backend when the run names none, so the workflow resolves the same file
+    to check that its claim fits the reservation. Only that backend is loaded: a worker
+    whose environment lacks another backend's adapter, such as the default backend's
+    on a separate work pool, still resolves the wiring of the backend it runs.
+    """
+    # Imported here because the registry imports this module.
+    from qdash.workflow.backends.registry import backend_class
+
+    wiring = resolve_backend_class_capability(backend_class(backend_name), WiringCapability)
+    return None if wiring is None else wiring.resource_wiring_path(chip_id.strip())
 
 
 def run_before_task_hook(backend: object, task_name: str, qid: str) -> None:

@@ -186,7 +186,7 @@ def _should_skip_task_for_qid(
         MuxMappingError: If a MUX task targets a standalone qubit
     """
     from qdash.common.mux_mapping import MuxMappingError
-    from qdash.workflow.calibtasks.active_protocols import is_mux_task
+    from qdash.workflow.calibtasks.instances import is_mux_task
 
     if is_mux_task(task_name, backend_name):
         mapping = session.mux_mapping if session is not None else None
@@ -259,7 +259,7 @@ def _representatives_first(
     puts other slots first (for example a checkerboard) is otherwise unchanged.
     """
     from qdash.common.mux_mapping import MuxMappingError
-    from qdash.workflow.calibtasks.active_protocols import is_mux_task
+    from qdash.workflow.calibtasks.instances import is_mux_task
 
     backend_name = session.backend_name
     if not any(is_mux_task(call.name, backend_name) for call in plan.calls):

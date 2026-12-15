@@ -1,3 +1,9 @@
+"""Prefect tasks that pull and push the GitHub configuration repository.
+
+``GitHubIntegration`` (``qdash.workflow.service.github``) drives these tasks; they
+only copy files between a temporary clone and the backend's configuration checkout.
+"""
+
 from __future__ import annotations
 
 import shutil
@@ -10,27 +16,86 @@ from prefect import get_run_logger, task
 from qdash.common.infrastructure.config_github import (
     NO_CHANGES,
     NO_FILES,
+    config_github_credentials_available,
+    config_repo_display_url,
     configured_branch,
     publish_config_files,
+    pull_config_tree,
     redact_credentials,
     repo_relative_path,
     sync_local_checkout,
 )
+from qdash.workflow.backends.adapters import backend_synced_config_layout
+from qdash.workflow.backends.registry import backend_class
 
 if TYPE_CHECKING:
     import logging
 
-
-def _default_local_repo_path() -> Path | None:
-    """The default backend's configuration repository checkout, or ``None`` if it syncs none."""
-    from qdash.workflow.backends.adapters import backend_synced_config_layout
-    from qdash.workflow.backends.registry import backend_class
-
-    layout = backend_synced_config_layout(backend_class())
-    return layout.config_base if layout is not None else None
+    from qdash.plugin_sdk import ConfigRepositoryLayout
 
 
-def _sync_local_repo(
+def synced_config_layout(backend_name: str | None = None) -> ConfigRepositoryLayout | None:
+    """The configuration repository layout ``backend_name`` syncs with GitHub.
+
+    ``backend_name`` defaults to the deployment's default backend. Returns ``None``
+    when the backend syncs no configuration.
+    """
+    return backend_synced_config_layout(backend_class(backend_name))
+
+
+@task(task_run_name="Pull GitHub")
+def pull_github(target_dir: str | Path | None = None, branch: str | None = None) -> str:
+    """Update configuration files from the remote repository.
+
+    Args:
+    ----
+        target_dir: The directory where configuration files will be updated.
+                   Defaults to the default backend's configuration repository checkout.
+        branch: Branch to pull. Defaults to ``github.branch`` in ``workflow.yaml``.
+
+    Returns:
+    -------
+        str: Short SHA of the pulled commit.
+
+    Raises:
+    ------
+        RuntimeError: If required environment variables are missing, the default
+                     backend syncs no configuration, or there are issues with
+                     cloning/updating the repository.
+
+    """
+    if target_dir is None:
+        layout = synced_config_layout()
+        if layout is None:
+            raise RuntimeError("The default backend does not sync configuration with GitHub")
+        target = layout.config_base
+    else:
+        target = Path(target_dir)
+    logger = get_run_logger()
+    if not config_github_credentials_available():
+        raise RuntimeError(
+            "Missing required environment variables: GITHUB_USER, GITHUB_TOKEN, CONFIG_REPO_URL"
+        )
+
+    try:
+        source_branch = branch or configured_branch()
+        logger.info("Cloning branch %s to a temporary directory", source_branch)
+        commit = pull_config_tree(target, source_branch)
+    except GitCommandError as e:
+        # Drop the raw GitCommandError: its message can carry the credentialed URL.
+        raise RuntimeError(
+            f"Git operation failed for {config_repo_display_url()}: "
+            f"{redact_credentials(str(e.stderr))}"
+        ) from None
+    except Exception as e:
+        raise RuntimeError(f"Failed to update config: {redact_credentials(str(e))}") from e
+
+    logger.info("Updated to commit: %s - %s", commit.sha[:8], commit.message)
+    logger.info("Config files updated successfully in: %s", target)
+    return commit.sha[:8]
+
+
+def sync_local_repo(
     branch: str,
     logger: logging.Logger | logging.LoggerAdapter[logging.Logger],
     local_repo_path: Path | None = None,
@@ -49,9 +114,10 @@ def _sync_local_repo(
     with what was just pushed.
     """
     if local_repo_path is None:
-        local_repo_path = _default_local_repo_path()
-    if local_repo_path is None:
-        return
+        layout = synced_config_layout()
+        if layout is None:
+            return
+        local_repo_path = layout.config_base
 
     try:
         if sync_local_checkout(local_repo_path, branch):
@@ -89,7 +155,7 @@ def _push_files(
         logger.info(NO_CHANGES)
         return NO_CHANGES
     if sync_local:
-        _sync_local_repo(target_branch, logger)
+        sync_local_repo(target_branch, logger)
     return commit.sha[:8]
 
 

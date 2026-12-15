@@ -395,17 +395,18 @@ def test_a_layout_without_config_sync_skips_every_sync_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from qdash.common.config.loader import ConfigLoader
+    from qdash.workflow.service._internal import github_tasks
     from qdash.workflow.service._internal.settings import GitHubPolicy
     from qdash.workflow.service.github import ConfigFileType, GitHubIntegration, GitHubPushConfig
-    from qdash.workflow.worker.tasks import pull_github, push_github
 
     monkeypatch.setattr(ConfigLoader, "load_workflow", lambda: {"github": {"enabled": True}})
     monkeypatch.setattr("qdash.workflow.service.github.get_run_logger", MagicMock())
+    pull_task = github_tasks.pull_github
     pull = MagicMock()
-    monkeypatch.setattr(pull_github, "pull_github", pull)
+    monkeypatch.setattr(github_tasks, "pull_github", pull)
     push = MagicMock()
-    monkeypatch.setattr(push_github, "push_github", push)
-    monkeypatch.setattr(push_github, "push_github_batch", push)
+    monkeypatch.setattr(github_tasks, "push_github", push)
+    monkeypatch.setattr(github_tasks, "push_github_batch", push)
     integration = GitHubIntegration("alice", "chip-1", "20240101-001", backend_name="unsynced_lab")
     push_config = GitHubPushConfig(
         enabled=True, file_types=[ConfigFileType.PARAMS, ConfigFileType.ALL_PARAMS]
@@ -420,10 +421,10 @@ def test_a_layout_without_config_sync_skips_every_sync_path(
     pull.assert_not_called()
     push.assert_not_called()
 
-    # The worker tasks' default checkout follows the same rule for the default backend.
+    # The GitHub tasks' default checkout follows the same rule for the default backend.
     monkeypatch.setenv("DEFAULT_BACKEND", "unsynced_lab")
-    assert push_github._default_local_repo_path() is None
+    assert github_tasks.synced_config_layout() is None
     with pytest.raises(RuntimeError, match="does not sync configuration"):
-        pull_github._default_target_dir()
+        pull_task()
     monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
-    assert push_github._default_local_repo_path() == get_qubex_paths().config_base
+    assert github_tasks.synced_config_layout() is get_qubex_paths()

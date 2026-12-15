@@ -44,14 +44,12 @@ def test_representative_is_local_slot_zero() -> None:
 def test_mux_task_skip_uses_the_session_mapping() -> None:
     session = cast("ExecutionRuntime", SimpleNamespace(mux_mapping=_mapping()))
 
-    with patch(
-        "qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=True
-    ) as is_mux_task:
+    with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=True) as is_mux_task:
         assert not _should_skip_task_for_qid("CheckResonatorSpectroscopy", "12", "qubex", session)
         assert _should_skip_task_for_qid("CheckResonatorSpectroscopy", "17", "qubex", session)
     assert is_mux_task.call_count == 2
 
-    with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=False):
+    with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=False):
         # Non-MUX tasks never consult the mapping.
         broken = cast("ExecutionRuntime", SimpleNamespace())
         assert not _should_skip_task_for_qid("CheckRabi", "17", "qubex", broken)

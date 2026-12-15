@@ -12,7 +12,7 @@ from qubex.contrib.experiment import estimate_ef_frequency_from_chevron_adaptive
 
 from qdash.common.config.metrics import load_metrics_config
 from qdash.plugin_sdk import InputParameterModel, RunResult
-from qdash.workflow.calibtasks.active_protocols import generate_task_instances
+from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash_qubex.tasks.one_qubit_fine.check_adaptive_ef_chevron import (
     CheckAdaptiveEFChevron,

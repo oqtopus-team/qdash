@@ -32,6 +32,7 @@ from qdash.plugin_sdk.runtime import clear_services, install_services
 from qdash.repository.plugin_services import ServerServices
 from qdash.workflow import backends as backend_pkg
 from qdash.workflow.backends import registry
+from qdash.workflow.backends.adapters import resource_wiring_path
 from qdash.workflow.backends.factory import create_backend, create_backend_for_execution
 from qdash.workflow.backends.registry import (
     BackendRegistrationError,
@@ -474,14 +475,14 @@ def test_other_pools_unimportable_default_adapter_does_not_block_this_backend(
     assert "other_pool" in available_backends()
     assert isinstance(create_backend("qubex_emulator", {}), QubexEmulatorBackend)
     assert registry.backend_class("qubex_emulator") is QubexEmulatorBackend
-    assert registry.resource_wiring_path("chip-1", "qubex_emulator") == qubex_wiring_path("chip-1")
+    assert resource_wiring_path("chip-1", "qubex_emulator") == qubex_wiring_path("chip-1")
     assert "qdash_missing_other_pool_adapter" not in sys.modules
 
     # Requesting the other pool's backend, explicitly or as the default, still fails clearly.
     for request in (
         lambda: create_backend("other_pool", {}),
         lambda: registry.backend_class("other_pool"),
-        lambda: registry.resource_wiring_path("chip-1"),
+        lambda: resource_wiring_path("chip-1"),
     ):
         with pytest.raises(ImportError, match="'other_pool' could not be imported") as exc_info:
             request()

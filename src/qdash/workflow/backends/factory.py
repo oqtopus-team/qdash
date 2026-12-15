@@ -117,8 +117,8 @@ def create_backend(
 
     ``backend`` names a backend from :mod:`qdash.workflow.backends.registry`.
     ``mux_mapping`` is the chip's MUX membership, passed to backends that
-    declare a ``mux_mapping`` parameter. The Qubex backend rejects a mapping it
-    cannot drive (see ``QubexBackend.ensure_mux_mapping_compatible``).
+    declare a ``mux_mapping`` parameter. A backend may reject a mapping it cannot
+    drive before it touches hardware, as the Qubex plugin's backend does.
 
     The backend's ``options`` from ``config/app/plugins.yaml`` become defaults
     for ``config["backend_options"]``; the key is omitted when both are empty.
