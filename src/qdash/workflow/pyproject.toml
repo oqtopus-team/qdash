@@ -22,6 +22,11 @@ dependencies = [
     # Not imported directly; keeps the security floor on pydantic-settings' python-dotenv.
     "python-dotenv>=1.2.2",
     "typing-extensions>=4.12.0",
+    # The worker imports qdash.plugin_sdk. Declaring it registers the bundled plugin SDK in a
+    # worker synced without extras, so a plugin image built FROM worker-base resolves its
+    # qdash-plugin-sdk requirement locally instead of downloading a release from PyPI.
+    # qdash-sdk stays undeclared: the image carries only its qdash/calibration, not qdash/sdk.
+    "qdash-plugin-sdk",
 ]
 
 [project.optional-dependencies]

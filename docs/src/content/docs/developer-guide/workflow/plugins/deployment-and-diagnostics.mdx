@@ -45,7 +45,11 @@ RUN uv pip install "my-lab-plugin[backend]==1.2.0"
 ENV QDASH_WORKER_ROLE=backend QDASH_WORK_POOL=my-lab-pool
 ```
 
-`uv pip install` writes into `/app/.venv`, which `VIRTUAL_ENV` selects. Built with the default
+`uv pip install` writes into `/app/.venv`, which `VIRTUAL_ENV` selects. The virtual environment
+registers the bundled plugin SDK as `qdash-plugin-sdk`, so a plugin's unpinned `qdash-plugin-sdk`
+requirement resolves to it instead of a PyPI release. The image builds without Git metadata, so
+the registered version is `0.0.0`; a requirement with a lower bound makes uv install a PyPI
+release beside it, which `PYTHONPATH` still shadows with the bundled SDK. Built with the default
 extras, `worker-base` installs the workspace plugins without their source, so use the final
 stage of the Dockerfile in that case.
 

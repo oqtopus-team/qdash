@@ -9,6 +9,7 @@ sources are copied, so each package must exist, with a file in it, when ``uv syn
 
 from __future__ import annotations
 
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -134,3 +135,15 @@ def test_the_builder_stands_in_for_each_copied_plugin_package_before_uv_sync(
     assert len(copied) == 3
     assert stand_ins == copied
     assert builder.instructions.index(placeholder) < sync
+
+
+def test_worker_base_registers_the_bundled_plugin_sdk_without_extras() -> None:
+    """A plugin image FROM worker-base must not download qdash-plugin-sdk from PyPI.
+
+    ``uv sync --package qdash-workflow`` installs only what qdash-workflow declares, so without
+    this dependency a worker synced with ``WORKFLOW_UV_EXTRAS=""`` has no qdash-plugin-sdk
+    distribution and ``uv pip install`` of a plugin fetches a release from PyPI.
+    """
+    pyproject = tomllib.loads((REPO_ROOT / "src/qdash/workflow/pyproject.toml").read_text())
+
+    assert "qdash-plugin-sdk" in pyproject["project"]["dependencies"]
