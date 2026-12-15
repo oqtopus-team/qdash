@@ -14,6 +14,20 @@ YAML write-back, or wiring file. The manifest labels the backend `Tergite emulat
 package as a source the Agent may read, and contributes the Workflow Editor template in
 `qdash_tergite_emulator/templates/`.
 
+## Try it with Docker Compose
+
+From a QDash checkout, `deploy/compose.tergite-emulator.yaml` starts the prebuilt QDash stack
+with this backend as the default, an API that lists its template, and a `tergite-worker`
+service built from this directory (see [Build the worker image](#build-the-worker-image)). With
+`deploy/.env` prepared as
+[the deploy guide](../../deploy/README.md#try-an-emulator-plugin-backend) describes
+(`QDASH_VERSION=beta`):
+
+```bash
+cd deploy
+docker compose -f compose.yaml -f compose.tergite-emulator.yaml up -d
+```
+
 ## Python versions and environments
 
 QDash supports Python `>=3.11,<3.14`. The base package requires Python `>=3.11` and does not

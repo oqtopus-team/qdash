@@ -4,15 +4,21 @@ version = "0.0.1"
 description = "Experimental QDash backend and calibration tasks that run Qibocal protocols on a Qibolab emulator"
 readme = "README.md"
 license = "Apache-2.0"
+# The base package (spec, adapter, tasks, flow template) runs wherever QDash runs, so the API can
+# discover the backend and list its tasks and template. Running a task needs the `backend` extra.
 requires-python = ">=3.11,<3.14"
 # The plugin imports only qdash.plugin_sdk from QDash. The QDash worker that loads it ships the
 # same package, so the plugin's tasks register with the worker's task registry.
-# backend/runtime.py targets the qibocal 0.2.7 executor API (bound protocols called on an Executor).
-# qibocal pulls plotly 7, whose static image export (fig.write_image) needs kaleido 1.
 dependencies = [
-    "kaleido>=1.0.0",
     "numpy>=1.26.0",
     "qdash-plugin-sdk",
+]
+
+[project.optional-dependencies]
+# backend/runtime.py targets the qibocal 0.2.7 executor API (bound protocols called on an Executor).
+# qibocal pulls plotly 7, whose static image export (fig.write_image) needs kaleido 1.
+backend = [
+    "kaleido>=1.0.0",
     "qibo>=0.3.1,<0.4",
     "qibocal>=0.2.7,<0.3",
     "qibolab>=0.2.8,<0.3",

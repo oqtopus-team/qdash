@@ -1,0 +1,64 @@
+# Overlay that adds the experimental tergite_emulator backend to compose.yaml; see README.md.
+#   docker compose -f compose.yaml -f compose.tergite-emulator.yaml up -d
+# It builds two images from the qdash-tergite-emulator plugin source:
+# - api: the published API image plus the plugin's base package (no tergite-tuner), so the API
+#   lists the backend's tasks and the Workflow Editor offers its template.
+# - tergite-worker: the plugin's Dockerfile, a Python 3.13 linux/amd64 worker with tergite-tuner
+#   on tergite-pool. It runs under emulation on an arm64 host.
+# The plugin source defaults to the checkout this directory sits in; outside a checkout, set
+# TERGITE_EMULATOR_PLUGIN_SOURCE in .env to a Git URL such as
+# https://github.com/oqtopus-team/qdash.git#develop:plugins/qdash-tergite-emulator.
+# ./emulators/tergite replaces ./config as the configuration override directory.
+
+services:
+  api:
+    image: qdash-api-tergite-emulator:local
+    pull_policy: build
+    build:
+      context: ${TERGITE_EMULATOR_PLUGIN_SOURCE:-../plugins/qdash-tergite-emulator}
+      args:
+        QDASH_API_IMAGE: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
+      # The API image has no uv and its virtual environment no pip, so uv is mounted for the
+      # install only. --no-deps keeps the image's numpy; the plugin SDK ships with QDash.
+      dockerfile_inline: |
+        # syntax=docker/dockerfile:1.7
+        ARG QDASH_API_IMAGE
+        FROM $${QDASH_API_IMAGE}
+        COPY pyproject.toml README.md /tmp/plugin/
+        COPY src /tmp/plugin/src
+        RUN --mount=from=ghcr.io/astral-sh/uv:latest,source=/uv,target=/bin/uv \
+            uv pip install --python /app/.venv/bin/python --no-deps /tmp/plugin \
+            && rm -rf /tmp/plugin
+    environment:
+      DEFAULT_BACKEND: tergite_emulator
+    volumes:
+      - ./emulators/tergite:/app/config.d:ro
+
+  user-flow-worker:
+    # The backend runs on its own worker; this one keeps the API's default and configuration.
+    environment:
+      DEFAULT_BACKEND: tergite_emulator
+    volumes:
+      - ./emulators/tergite:/app/config.d:ro
+
+  tergite-worker:
+    # Same environment, data, and dependencies as user-flow-worker, on its own image and pool.
+    extends:
+      file: compose.yaml
+      service: user-flow-worker
+    image: qdash-tergite-emulator:local
+    pull_policy: build
+    # quantify-core needs PyQt5 and the Qblox dummy cluster an x86-64 assembler.
+    platform: linux/amd64
+    build:
+      context: ${TERGITE_EMULATOR_PLUGIN_SOURCE:-../plugins/qdash-tergite-emulator}
+      args:
+        QDASH_WORKER_BASE: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-worker-base-py313:${QDASH_VERSION:-latest}
+    environment:
+      DEFAULT_BACKEND: tergite_emulator
+    volumes:
+      - ./emulators/tergite:/app/config.d:ro
+      - tergite-worker-logs:/app/logs
+
+volumes:
+  tergite-worker-logs:
