@@ -15,8 +15,6 @@ export const Unit = {
     DB: "dB",
     Rad: "rad",
     MHzPerAu: "MHz/a.u.",
-    Ndelay: "ndelay",
-    Word: "word",
     Samples: "samples",
     None: "",
 } as const;

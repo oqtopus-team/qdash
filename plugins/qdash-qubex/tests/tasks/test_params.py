@@ -14,6 +14,8 @@ from qdash_qubex.tasks.base import RABI_CONTEXT_PARAMETERS
 
 ROOT = Path(__file__).resolve().parents[4]
 METRICS_PATH = ROOT / "config/domain/metrics.yaml"
+# QuEL-1 capture delay counts are backend-specific, so they are custom labels, not ``Unit`` members.
+QUEL1_CUSTOM_UNITS = frozenset({"ndelay", "word"})
 # Tests register their own Qubex task classes; only the packaged tasks are checked.
 QUBEX_TASKS = sorted(
     (name, task)
@@ -40,7 +42,10 @@ def test_registry_definitions_are_complete_and_named_after_their_attribute() -> 
     assert dict(params.ALL_PARAMS) == {value.name: value for value in declared.values()}
     for attribute, definition in declared.items():
         assert definition.name == attribute
-        assert isinstance(definition.unit, Unit), attribute
+        if definition.unit in QUEL1_CUSTOM_UNITS:
+            assert not isinstance(definition.unit, Unit), attribute
+        else:
+            assert isinstance(definition.unit, Unit), attribute
         assert definition.description.strip(), attribute
         assert definition.value_type in {"float", "int"}, attribute
 

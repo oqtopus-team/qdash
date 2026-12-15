@@ -63,9 +63,6 @@ class Unit(StrEnum):
     dB = "dB"  # noqa: N815 - canonical unit spelling
     rad = "rad"
     MHz_per_au = "MHz/a.u."
-    # QuEL-1 capture delay counts: ``ndelay`` steps of 128 ns and ``word`` steps of 8 ns.
-    ndelay = "ndelay"
-    word = "word"
     samples = "samples"
     none = ""
 
