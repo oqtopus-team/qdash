@@ -70,7 +70,9 @@ def sessions(monkeypatch: pytest.MonkeyPatch) -> type[RecordingSession]:
     RecordingSession.failing_handler = None
     grant_all_contexts(monkeypatch)
     monkeypatch.setattr("qdash.workflow.service._internal.runs.ExecutionRuntime", RecordingSession)
-    monkeypatch.setattr("qdash.workflow.service.single_task_flow.get_run_logger", MagicMock)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.flows.single_task_flow.get_run_logger", MagicMock
+    )
     return RecordingSession
 
 
@@ -87,7 +89,7 @@ def test_single_task_publication_follows_persistence_and_integration(
     monkeypatch, sessions, persist, enabled, force, backend
 ):
     """Task saves publish without forcing rejected calibration values into YAML."""
-    from qdash.workflow.service.single_task_flow import single_task_executor
+    from qdash.workflow.service._internal.flows.single_task_flow import single_task_executor
 
     monkeypatch.setattr(
         "qdash.common.config.loader.ConfigLoader.load_workflow",
@@ -118,7 +120,7 @@ def test_single_task_publication_follows_persistence_and_integration(
 
 def test_single_task_executor_owns_its_execution_and_reservation(monkeypatch, sessions):
     """The run reserves its target and closes its Execution without a caller finish."""
-    from qdash.workflow.service.single_task_flow import single_task_executor
+    from qdash.workflow.service._internal.flows.single_task_flow import single_task_executor
 
     result = single_task_executor(
         username="alice",
@@ -143,7 +145,7 @@ def test_single_task_executor_owns_its_execution_and_reservation(monkeypatch, se
 
 def test_single_task_executor_preserves_coupling_qid(sessions):
     """A coupling target remains intact through session initialization and execution."""
-    from qdash.workflow.service.single_task_flow import single_task_executor
+    from qdash.workflow.service._internal.flows.single_task_flow import single_task_executor
 
     single_task_executor(
         username="alice",
@@ -160,7 +162,7 @@ def test_single_task_executor_preserves_coupling_qid(sessions):
 
 def test_single_task_executor_exempts_reconfigure_from_snapshot(sessions):
     """Configure runs inside the same owned Execution, before the task."""
-    from qdash.workflow.service.single_task_flow import single_task_executor
+    from qdash.workflow.service._internal.flows.single_task_flow import single_task_executor
 
     single_task_executor(
         username="alice",
@@ -182,7 +184,7 @@ def test_single_task_executor_exempts_reconfigure_from_snapshot(sessions):
 
 @pytest.mark.parametrize("source_task_id", [None, "source-task"])
 def test_single_task_executor_accepts_quick_run_parameters(sessions, source_task_id):
-    from qdash.workflow.service.single_task_flow import single_task_executor
+    from qdash.workflow.service._internal.flows.single_task_flow import single_task_executor
 
     defaults = {"CheckRabi": {"shots": {"value": 100}}}
     single_task_executor(
@@ -213,7 +215,7 @@ def test_single_task_executor_accepts_quick_run_parameters(sessions, source_task
 
 
 def test_single_task_executor_scopes_request_overrides_to_the_task(sessions):
-    from qdash.workflow.service.single_task_flow import single_task_executor
+    from qdash.workflow.service._internal.flows.single_task_flow import single_task_executor
 
     single_task_executor(
         username="alice",
@@ -238,8 +240,8 @@ def test_single_task_executor_scopes_request_overrides_to_the_task(sessions):
 
 def test_single_task_executor_rejects_an_unauthorized_context(monkeypatch):
     """The worker re-checks the user's project permission before any session exists."""
+    from qdash.workflow.service._internal.flows.single_task_flow import single_task_executor
     from qdash.workflow.service.context import AccessDecision, CalibContextError
-    from qdash.workflow.service.single_task_flow import single_task_executor
 
     class DenyingDirectory:
         def default_project_id(self, username: str) -> str:
@@ -267,7 +269,7 @@ def _run_single_task(
     **request: Any,
 ) -> RecordingSession:
     """Run the flow with GitHub enabled and return its session."""
-    from qdash.workflow.service.single_task_flow import single_task_executor
+    from qdash.workflow.service._internal.flows.single_task_flow import single_task_executor
 
     monkeypatch.setattr(
         "qdash.common.config.loader.ConfigLoader.load_workflow",
@@ -396,7 +398,7 @@ def test_single_task_executor_resolves_one_writeback_control(
     ],
 )
 def test_single_task_executor_rejects_conflicts_before_hardware(sessions, request_fields):
-    from qdash.workflow.service.single_task_flow import single_task_executor
+    from qdash.workflow.service._internal.flows.single_task_flow import single_task_executor
 
     with pytest.raises(Exception, match="update_calibration_parameters"):
         single_task_executor(
@@ -414,7 +416,7 @@ def test_single_task_executor_rejects_conflicts_before_hardware(sessions, reques
 
 
 def test_single_task_executor_rejects_legacy_alias_conflicting_with_nested_value(sessions):
-    from qdash.workflow.service.single_task_flow import single_task_executor
+    from qdash.workflow.service._internal.flows.single_task_flow import single_task_executor
 
     request_fields: dict[str, Any] = {
         "persist_output_parameters": True,
@@ -516,7 +518,7 @@ def test_single_task_executor_ignores_settings_of_calls_it_does_not_run(monkeypa
 @pytest.mark.parametrize("reconfigure", [False, True])
 def test_single_task_executor_routes_aborts_to_one_handler(sessions, exc, handler, reconfigure):
     """Each kind of abort reaches exactly one terminal handler, Configure included."""
-    from qdash.workflow.service.single_task_flow import single_task_executor
+    from qdash.workflow.service._internal.flows.single_task_flow import single_task_executor
 
     sessions.error = exc
     with pytest.raises(type(exc)):
@@ -544,7 +546,7 @@ def test_single_task_executor_routes_aborts_to_one_handler(sessions, exc, handle
 )
 def test_single_task_executor_keeps_the_abort_when_cleanup_fails(sessions, exc, handler):
     """A handler that raises must not replace the abort that triggered it."""
-    from qdash.workflow.service.single_task_flow import single_task_executor
+    from qdash.workflow.service._internal.flows.single_task_flow import single_task_executor
 
     sessions.error = exc
     sessions.failing_handler = handler

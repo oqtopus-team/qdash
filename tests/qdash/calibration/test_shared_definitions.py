@@ -27,7 +27,7 @@ from qdash.datamodel import calibration_pipeline as server
 from qdash.datamodel import sweep as server_sweep
 from qdash.datamodel.task_call import TaskCall as WorkerTaskCall
 from qdash.workflow import sweep as workflow_sweep
-from qdash.workflow.service.definitions import runtime_steps
+from qdash.workflow.service._internal.definitions import runtime_steps
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
 from tests.qdash.workflow.template_modules import import_template
 
@@ -128,7 +128,7 @@ def test_the_sdk_json_and_the_worker_conversion_agree() -> None:
     }
     adapter: TypeAdapter[Any] = TypeAdapter(server.PipelineStep)
     worker = runtime_steps(EXAMPLES)
-    from qdash.workflow.service.pipeline_flow import build_step
+    from qdash.workflow.service._internal.spec_builder import build_step
 
     for sent, server_step, built in zip(spec["steps"], parsed.steps, worker, strict=True):
         from_sdk = build_step(adapter.validate_python(sent))

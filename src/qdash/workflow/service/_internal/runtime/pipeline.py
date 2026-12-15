@@ -28,9 +28,9 @@ from qdash.workflow.engine.task_parameters import RUN
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from qdash.workflow.service._internal.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service._internal.runtime.runtime import ExecutionRuntime
     from qdash.workflow.service._internal.types import CalibrationPlanDict, PipelineResultsDict
-    from qdash.workflow.service.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service.steps import Step, StepContext
     from qdash.workflow.service.steps.base import TransformStep
     from qdash.workflow.service.targets import Target
@@ -165,8 +165,8 @@ def run_pipeline(
 
     See :meth:`ExecutionRuntime.run_pipeline`.
     """
-    from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
-    from qdash.workflow.service.session_context import (
+    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service._internal.session_context import (
         clear_current_session,
         set_current_session,
     )
