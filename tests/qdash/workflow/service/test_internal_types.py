@@ -108,7 +108,7 @@ def test_push_files_returns_push_results_dict() -> None:
         (
             GitHubPushResultsDict,
             set(),
-            {"calib_note", "params", "all_params", "error"},
+            {"calib_note", "all_params", "error"},
         ),
     ],
 )
