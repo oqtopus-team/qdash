@@ -67,9 +67,9 @@ def test_system_flow_registration_includes_legacy_and_agent_deployments() -> Non
     by_name = {item.deployment_name: item.entrypoint for item in get_system_flows()}
 
     assert by_name == {
-        "system-single-task": "service/single_task_flow.py:single_task_executor",
-        "system-calibration-pipeline": "service/pipeline_flow.py:calibration_pipeline",
-        "system-candidate-apply": "service/agent_candidate_apply_flow.py:agent_candidate_apply",
+        "system-single-task": "service/_internal/flows/single_task_flow.py:single_task_executor",
+        "system-calibration-pipeline": "service/_internal/flows/pipeline_flow.py:calibration_pipeline",
+        "system-candidate-apply": "service/_internal/flows/agent_candidate_apply_flow.py:agent_candidate_apply",
     }
 
 
@@ -99,7 +99,7 @@ async def test_register_system_flow_creates_the_deployment() -> None:
         "flow_id": client.create_flow.return_value,
         "name": "system-single-task",
         "work_pool_name": "user-flows-pool",
-        "entrypoint": "service/single_task_flow.py:single_task_executor",
+        "entrypoint": "service/_internal/flows/single_task_flow.py:single_task_executor",
         "path": "/app/qdash/workflow",
         "schedules": None,
         "parameters": {},
@@ -271,7 +271,7 @@ def test_deployment_path_falls_back_to_the_installed_package(
 
     path = register_module.deployment_path()
 
-    assert (path / "service" / "single_task_flow.py").is_file()
+    assert (path / "service" / "_internal" / "flows" / "single_task_flow.py").is_file()
 
 
 @pytest.mark.parametrize(("argv", "env_pool"), [([], "lab-pool"), (["--pool", "lab-pool"], None)])

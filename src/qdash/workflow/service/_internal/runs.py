@@ -31,9 +31,9 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from types import EllipsisType
 
+    from qdash.workflow.service._internal.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service._internal.types import PipelineResultsDict
     from qdash.workflow.service.context import CalibContext
-    from qdash.workflow.service.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service.steps import Step
     from qdash.workflow.service.targets import Target
 
@@ -169,7 +169,7 @@ def run_calibration(
     Selected pairs replace the initial ``CouplingTargets``; the automatic
     two-qubit steps group them with the session's pinned MUX mapping, the one
     its reservation and workers use. ``approved_plan`` holds a run started from a stored
-    plan to that plan (see :mod:`qdash.workflow.service.plan_approval`); an override that
+    plan to that plan (see :mod:`qdash.workflow.service._internal.plan_approval`); an override that
     changes its targets then stops the run before anything is reserved.
     """
     if approved_plan is None:
@@ -196,7 +196,10 @@ def run_calibration_with_runtime(
     The runtime's ``run_identity`` and ``run_execution_ids`` name the persisted run and
     the step Executions; ``CalibrationSession.run`` reports them.
     """
-    from qdash.workflow.service.flow_targets import override_pipeline, read_target_override
+    from qdash.workflow.service._internal.flow_targets import (
+        override_pipeline,
+        read_target_override,
+    )
 
     targets, pipeline_steps = override_pipeline(targets, steps, read_target_override())
     runtime = ExecutionRuntime(settings, repositories=repositories)

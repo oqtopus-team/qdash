@@ -56,13 +56,13 @@ if TYPE_CHECKING:
         TaskRunResult,
     )
     from qdash.workflow.engine.task.context import TaskContext
+    from qdash.workflow.service._internal.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service._internal.types import (
         CalibrationPlanDict,
         GitHubPushResultsDict,
         PipelineResultsDict,
     )
     from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
-    from qdash.workflow.service.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service.steps import Step
     from qdash.workflow.service.targets import Target
 

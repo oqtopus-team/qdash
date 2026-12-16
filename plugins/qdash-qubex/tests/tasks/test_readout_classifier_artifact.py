@@ -17,7 +17,7 @@ from qubex.measurement.classifiers import (
 from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
 from qdash.plugin_sdk import RunResult
 from qdash.repository import FilesystemCalibDataSaver
-from qdash.workflow.engine.task.executor import TaskExecutor
+from qdash.workflow.engine.task.artifacts import TaskArtifactSaver, extract_raw_data
 from qdash_qubex.tasks._runtime.raw_data import (
     StateClassifierRawData,
     extract_state_classifier_raw_data,
@@ -141,16 +141,11 @@ def test_task_registers_classifier_snapshot_as_raw_data_artifact(
         name=task.name, qid="0", task_id="task-1", status=TaskStatusModel.RUNNING
     )
     calib_dir = tmp_path / "exec-1"
-    executor = TaskExecutor(
-        state_manager=state_manager,
-        calib_dir=str(calib_dir),
-        execution_id="exec-1",
-        task_manager_id="tm-1",
-    )
+    saver = TaskArtifactSaver(state_manager, FilesystemCalibDataSaver(str(calib_dir)))
 
     # Same calls TaskExecutor.execute makes between run and postprocess.
-    raw_data = executor._extract_raw_data(task, run_result)
-    executor._save_raw_data(raw_data, task.name, "qubit", "0")
+    raw_data = extract_raw_data(task, run_result)
+    saver.save_raw_data(raw_data, task.name, "qubit", "0")
 
     state_manager.set_raw_data_paths.assert_called_once()
     _, _, _, paths = state_manager.set_raw_data_paths.call_args.args

@@ -307,8 +307,8 @@ class CalibService:
         Returns:
             Results dictionary with typed results of each step.
         """
+        from qdash.workflow.service._internal.definitions import runtime_steps, runtime_target
         from qdash.workflow.service._internal.runs import run_calibration, workflow_settings
-        from qdash.workflow.service.definitions import runtime_steps, runtime_target
 
         settings = workflow_settings(
             self._context,

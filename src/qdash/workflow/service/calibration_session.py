@@ -136,7 +136,7 @@ class CalibrationSession:
         run when the run starts. Reads and records nothing; ``name`` and ``tags`` are run
         metadata and are not checked.
         """
-        from qdash.workflow.service.definitions import runtime_steps, runtime_target
+        from qdash.workflow.service._internal.definitions import runtime_steps, runtime_target
         from qdash.workflow.service.steps import StepSequence
 
         del name, tags
@@ -189,12 +189,12 @@ class CalibrationSession:
                 closed; nothing is turned into a returned failure.
         """
         from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
+        from qdash.workflow.service._internal.definitions import runtime_steps, runtime_target
         from qdash.workflow.service._internal.runs import (
             resolve_launch_names,
             run_calibration_with_runtime,
             workflow_settings,
         )
-        from qdash.workflow.service.definitions import runtime_steps, runtime_target
 
         runtime_targets = runtime_target(targets)
         built = runtime_steps(steps)

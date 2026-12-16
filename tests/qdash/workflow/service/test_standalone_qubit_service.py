@@ -407,7 +407,9 @@ def test_qubit_targets_pass_standalone_qubits_to_the_strategy() -> None:
     strategy = MagicMock()
     strategy.execute.return_value = {}
 
-    with patch("qdash.workflow.service.strategy.get_one_qubit_strategy", return_value=strategy):
+    with patch(
+        "qdash.workflow.service._internal.strategy.get_one_qubit_strategy", return_value=strategy
+    ):
         _execute_scheduled_one_qubit(
             session,
             qids=["20", "17", "6", "12"],
@@ -425,7 +427,10 @@ def test_qubit_targets_pass_standalone_qubits_to_the_strategy() -> None:
 def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
     import yaml
 
-    from qdash.workflow.service.strategy import OneQubitConfig, OneQubitParallelByMuxStrategy
+    from qdash.workflow.service._internal.strategy import (
+        OneQubitConfig,
+        OneQubitParallelByMuxStrategy,
+    )
 
     wiring = tmp_path / "wiring.yaml"
     wiring.write_text(
@@ -454,7 +459,10 @@ def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
     strategy = OneQubitParallelByMuxStrategy()
     with (
         patch.object(strategy, "_get_wiring_config_path", return_value=str(wiring)),
-        patch("qdash.workflow.service.strategy.run_mux_calibrations_parallel", run),
+        patch(
+            "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+            run,
+        ),
     ):
         results = strategy.execute(session, config)
 
@@ -490,7 +498,7 @@ def test_bring_up_refuses_standalone_qubit_targets() -> None:
 
 
 def test_pipeline_plan_reserves_the_chip_for_standalone_targets() -> None:
-    from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
 
     planned = plan_pipeline_resources(
         "chip-x", QubitTargets(["6"]), [], mux_mapping=_no_mux_mapping()

@@ -234,7 +234,7 @@ def _execute_manual_two_qubit(
     step: TwoQubit, session: ExecutionRuntime, ctx: StepContext, plan: StepCalls
 ) -> TargetResultsMap:
     """Run manual rounds after checking them against the current candidate qubits."""
-    from qdash.workflow.service.manual_rounds import run_pair_rounds
+    from qdash.workflow.service._internal.manual_rounds import run_pair_rounds
 
     if "cr_schedule" in ctx.metadata:
         get_run_logger().info(
@@ -249,7 +249,7 @@ def _execute_manual_two_qubit(
 
 def _preflight_manual(step: TwoQubit, session: ExecutionRuntime) -> None:
     if step._rounds is not None:
-        from qdash.workflow.service.manual_rounds import check_pair_rounds
+        from qdash.workflow.service._internal.manual_rounds import check_pair_rounds
 
         check_pair_rounds(session, step._rounds, step=step.name)
 

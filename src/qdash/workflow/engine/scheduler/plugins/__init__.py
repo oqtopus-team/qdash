@@ -1,4 +1,4 @@
-"""Plugin interfaces and implementations for CR Scheduler.
+"""Plugin interfaces and implementations for ``CRScheduler.generate_with_plugins``.
 
 This module provides a pluggable architecture for CR gate scheduling, allowing
 users to customize filtering and scheduling strategies.
@@ -10,7 +10,7 @@ Architecture:
 
 Example:
     ```python
-    from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler
+    from qdash.workflow.engine.scheduler import CRScheduler
     from qdash.workflow.engine.scheduler.plugins import (
         CandidateQubitFilter,
         FrequencyDirectionalityFilter,
@@ -30,12 +30,12 @@ Example:
     scheduler = IntraThenInterMuxScheduler(
         inner_scheduler=MuxConflictScheduler(
             max_parallel_ops=10,
-            coloring_strategy="saturation_largest_first"
+            coloring_strategy="saturation_largest_first",
         )
     )
 
     cr_scheduler = CRScheduler(username="alice", chip_id="64Qv3")
-    schedule = cr_scheduler.generate(filters=filters, scheduler=scheduler)
+    schedule = cr_scheduler.generate_with_plugins(filters=filters, scheduler=scheduler)
     ```
 """
 

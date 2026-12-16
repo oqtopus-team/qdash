@@ -69,7 +69,9 @@ def test_an_absolute_legacy_entrypoint_is_recognized() -> None:
             path=None,
             pull_steps=[{"qdash.workflow.user_flow_storage.pull_user_flow": {}}],
         ),
-        _deployment(name="system-single-task", entrypoint="service/single_task_flow.py:run"),
+        _deployment(
+            name="system-single-task", entrypoint="service/_internal/flows/single_task_flow.py:run"
+        ),
         _deployment(entrypoint=None),
         _deployment(name="project-1-other_flow"),
         _deployment(name="project-2-my_flow"),
@@ -103,7 +105,9 @@ async def test_relocation_updates_legacy_deployments_in_place(
 ) -> None:
     monkeypatch.setattr(relocation, "relocation_update", lambda flow: ("update", flow))
     legacy = _deployment()
-    system = _deployment(name="system-single-task", entrypoint="service/single_task_flow.py:run")
+    system = _deployment(
+        name="system-single-task", entrypoint="service/_internal/flows/single_task_flow.py:run"
+    )
     client = _client([legacy, system])
 
     stats = await relocate_user_flow_deployments(client)

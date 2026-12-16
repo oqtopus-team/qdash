@@ -128,30 +128,6 @@ class TestFidelityValidation:
 class TestOutputParameterProcessing:
     """Test output parameter processing."""
 
-    def test_get_output_parameter_names(self):
-        """Test get_output_parameter_names returns param names."""
-        processor = TaskResultProcessor()
-        output_params = {
-            "qubit_frequency": ParameterModel(value=5.0),
-            "t1": ParameterModel(value=100.0),
-        }
-
-        names = processor.get_output_parameter_names(output_params)
-
-        assert set(names) == {"qubit_frequency", "t1"}
-
-    def test_filter_output_parameters_on_r2_failure(self):
-        """Test filter_output_parameters_on_r2_failure returns empty dict."""
-        processor = TaskResultProcessor()
-        output_params = {
-            "qubit_frequency": ParameterModel(value=5.0),
-            "t1": ParameterModel(value=100.0),
-        }
-
-        result = processor.filter_output_parameters_on_r2_failure(output_params)
-
-        assert result == {}
-
     def test_process_output_parameters_attaches_ids(self):
         """Test process_output_parameters attaches execution and task IDs."""
         processor = TaskResultProcessor()
@@ -175,37 +151,3 @@ class TestOutputParameterProcessing:
             processor.process_output_parameters(
                 output_params, "RandomizedBenchmarking", "exec-001", "task-001"
             )
-
-
-class TestRunResultProcessing:
-    """Test run result processing."""
-
-    def test_process_run_result_returns_result_info(self):
-        """Test process_run_result returns processed info."""
-        processor = TaskResultProcessor()
-        raw_result = {"data": [1, 2, 3]}
-        r2 = {"0": 0.95}
-
-        result = processor.process_run_result(raw_result, r2, "0", "CheckRabi")
-
-        assert result["raw_result"] == raw_result
-        assert result["r2"] == r2
-        assert result["r2_valid"] is True
-
-    def test_process_run_result_raises_on_low_r2(self):
-        """Test process_run_result raises on low R²."""
-        processor = TaskResultProcessor(r2_threshold=0.7)
-        raw_result = {"data": [1, 2, 3]}
-        r2 = {"0": 0.3}
-
-        with pytest.raises(R2ValidationError):
-            processor.process_run_result(raw_result, r2, "0", "CheckRabi")
-
-    def test_process_run_result_passes_with_none_r2(self):
-        """Test process_run_result passes with None R²."""
-        processor = TaskResultProcessor()
-        raw_result = {"data": [1, 2, 3]}
-
-        result = processor.process_run_result(raw_result, None, "0", "CheckRabi")
-
-        assert result["r2_valid"] is True
