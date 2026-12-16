@@ -485,7 +485,6 @@ class TestTaskHistoryRecorderWithProvenance:
         """Create mock repositories for TaskHistoryRecorder."""
         return {
             "task_result_history": MagicMock(),
-            "chip": MagicMock(),
             "chip_history": MagicMock(),
         }
 
@@ -535,7 +534,6 @@ class TestTaskHistoryRecorderWithProvenance:
 
         recorder = TaskHistoryRecorder(
             task_result_history_repo=mock_task_repos["task_result_history"],
-            chip_repo=mock_task_repos["chip"],
             chip_history_repo=mock_task_repos["chip_history"],
             provenance_recorder=mock_provenance_recorder,
         )
@@ -557,7 +555,6 @@ class TestTaskHistoryRecorderWithProvenance:
 
         recorder = TaskHistoryRecorder(
             task_result_history_repo=mock_task_repos["task_result_history"],
-            chip_repo=mock_task_repos["chip"],
             chip_history_repo=mock_task_repos["chip_history"],
             provenance_recorder=None,
         )
@@ -581,7 +578,6 @@ class TestTaskHistoryRecorderWithProvenance:
 
         recorder = TaskHistoryRecorder(
             task_result_history_repo=mock_task_repos["task_result_history"],
-            chip_repo=mock_task_repos["chip"],
             chip_history_repo=mock_task_repos["chip_history"],
             provenance_recorder=mock_provenance_recorder,
         )

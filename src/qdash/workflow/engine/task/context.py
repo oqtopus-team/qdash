@@ -148,10 +148,6 @@ class TaskContext:
 
     # === Format Checking ===
 
-    def _is_qubit_format(self, qid: str) -> bool:
-        """Check if qid is in qubit format (no hyphen)."""
-        return "-" not in qid
-
     def _is_coupling_format(self, qid: str) -> bool:
         """Check if qid is in coupling format (has hyphen)."""
         return "-" in qid

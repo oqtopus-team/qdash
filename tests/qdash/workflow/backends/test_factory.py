@@ -13,7 +13,6 @@ from qdash.plugin_sdk import BackendSessionConfig, BaseBackend
 from qdash.workflow.backends.adapters import to_execution_config_view
 from qdash.workflow.backends.calibration_data import MongoCalibrationDataProvider
 from qdash.workflow.backends.factory import (
-    build_session_config,
     create_backend,
     create_backend_for_execution,
 )
@@ -115,7 +114,7 @@ def test_execution_muxes_and_mode_override_backend_options(
     config = _config("custom", muxes=[2], configuration_mode="ge-ef-cr")
     config.backend_options = {"muxes": [1], "rack": "B"}
 
-    session = build_session_config(config, "manager-1")
+    session = _execution_session(monkeypatch, config)
 
     assert session["backend_options"] == {
         "muxes": [2],
@@ -131,10 +130,25 @@ def _deployment_options(
     monkeypatch.setattr(BACKEND_OPTIONS, lambda name: dict(options.get(name, {})))
 
 
+def _execution_session(monkeypatch: pytest.MonkeyPatch, config: CalibConfig) -> dict[str, object]:
+    """The session config an execution's backend is built with, deployment options merged."""
+    built: list[dict[str, object]] = []
+
+    def build(
+        backend: str, session: Mapping[str, object], *, mux_mapping: object = None
+    ) -> MagicMock:
+        built.append(dict(session))
+        return MagicMock(name=backend)
+
+    monkeypatch.setattr(BUILD_BACKEND, build)
+    create_backend_for_execution(config, "manager-1")
+    return built[0]
+
+
 def test_session_options_come_from_backend_yaml(monkeypatch: pytest.MonkeyPatch) -> None:
     _deployment_options(monkeypatch, {"custom": {"rack": "B"}})
 
-    session = build_session_config(_config("custom"), "manager-1")
+    session = _execution_session(monkeypatch, _config("custom"))
 
     assert session["backend_options"] == {"rack": "B"}
 
@@ -144,7 +158,7 @@ def test_session_options_come_from_calib_config(monkeypatch: pytest.MonkeyPatch)
     config = _config("custom")
     config.backend_options = {"shots_cap": 1024}
 
-    session = build_session_config(config, "manager-1")
+    session = _execution_session(monkeypatch, config)
 
     assert session["backend_options"] == {"shots_cap": 1024}
 
@@ -154,7 +168,7 @@ def test_run_options_override_backend_yaml_options(monkeypatch: pytest.MonkeyPat
     config = _config("custom")
     config.backend_options = {"shots_cap": 1024}
 
-    session = build_session_config(config, "manager-1")
+    session = _execution_session(monkeypatch, config)
 
     assert session["backend_options"] == {"rack": "B", "shots_cap": 1024}
     assert config.backend_options == {"shots_cap": 1024}
@@ -163,7 +177,7 @@ def test_run_options_override_backend_yaml_options(monkeypatch: pytest.MonkeyPat
 def test_session_options_are_omitted_without_any_source(monkeypatch: pytest.MonkeyPatch) -> None:
     _deployment_options(monkeypatch, {"other": {"rack": "B"}})
 
-    session = build_session_config(_config("custom"), "manager-1")
+    session = _execution_session(monkeypatch, _config("custom"))
 
     assert "backend_options" not in session
 

@@ -31,7 +31,7 @@ from qdash.workflow.service.steps import (
     FilterByStatus,
     GenerateCRSchedule,
     OneQubit,
-    Pipeline,
+    StepSequence,
     TwoQubit,
 )
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
@@ -90,7 +90,7 @@ def test_every_catalog_entry_has_a_spec_example() -> None:
 def test_catalog_matches_the_step_classes() -> None:
     """The API validates with STEP_CATALOG; the worker runs the classes. Keep them equal."""
     parsed = spec(EVERY_STEP)
-    Pipeline(build_steps(parsed))  # the worker accepts every spec the API accepts
+    StepSequence(build_steps(parsed))  # the worker accepts every spec the API accepts
     for spec_step, built in zip(parsed.steps, build_steps(parsed), strict=True):
         entry = STEP_CATALOG[spec_step.type]
         assert built.requires == set(entry.requires), spec_step.type
@@ -177,7 +177,7 @@ def test_filter_references_and_step_ids_reach_the_step_objects() -> None:
         ]
     )
     built = build_steps(parsed)
-    Pipeline(built)
+    StepSequence(built)
     assert isinstance(built[0], OneQubit)
     assert built[0].resolved_step_id == "coarse"
     status = built[2]
@@ -190,16 +190,16 @@ def test_filter_references_and_step_ids_reach_the_step_objects() -> None:
 
 def test_filter_without_step_needs_an_earlier_one_qubit_or_bringup_step() -> None:
     with pytest.raises(ValueError, match="none runs before it"):
-        Pipeline([FilterByStatus(), OneQubit(tasks=[TaskCall(name="CheckRabi")])])
+        StepSequence([FilterByStatus(), OneQubit(tasks=[TaskCall(name="CheckRabi")])])
     with pytest.raises(ValueError, match="set call_id"):
-        Pipeline(
+        StepSequence(
             [
                 OneQubit(tasks=[TaskCall(name="CheckRabi")]),
                 FilterByMetric(metric="x90_fidelity", threshold=0.9),
             ]
         )
     # BringUp derives step-level metrics, so a filter after it may read one without call_id.
-    Pipeline([BringUp(), FilterByMetric(metric="qubit_frequency", threshold=0.0)])
+    StepSequence([BringUp(), FilterByMetric(metric="qubit_frequency", threshold=0.0)])
 
 
 def test_one_qubit_and_two_qubit_steps_need_tasks() -> None:

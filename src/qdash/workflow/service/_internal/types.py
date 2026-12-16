@@ -182,7 +182,6 @@ class GitHubPushResultsDict(TypedDict, total=False):
     """
 
     calib_note: str | dict[str, Any]
-    props: str | dict[str, Any]
     params: str | dict[str, Any]
     all_params: str | dict[str, Any]
     error: str

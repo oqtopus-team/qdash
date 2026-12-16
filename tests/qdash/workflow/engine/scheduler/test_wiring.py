@@ -21,7 +21,7 @@ from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler
 from qdash.workflow.engine.scheduler.cr_utils import build_qubit_to_mux_map
 from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
 from qdash.workflow.engine.scheduler.wiring import (
-    default_wiring_path,
+    declared_wiring_path,
     load_optional_wiring_config,
 )
 
@@ -72,18 +72,17 @@ def test_default_path_comes_from_the_backend(
         lambda name=None: WiredBackend if name == "wired" else BaseBackend,
     )
 
-    assert default_wiring_path("chip-x", backend_name="wired") == path
+    assert declared_wiring_path("chip-x", backend_name="wired") == path
     assert load_optional_wiring_config("chip-x", None, backend_name="wired") == [MUX_0]
     assert requested == ["chip-x", "chip-x"]
 
 
-def test_backend_without_wiring_raises_file_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_backend_without_wiring_declares_no_file(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "qdash.workflow.backends.registry.backend_class", lambda name=None: BaseBackend
     )
 
-    with pytest.raises(FileNotFoundError, match="'custom' declares no wiring configuration"):
-        default_wiring_path("chip-x", backend_name="custom")
+    assert declared_wiring_path("chip-x", backend_name="custom") is None
     assert load_optional_wiring_config("chip-x", None, backend_name="custom") is None
 
 

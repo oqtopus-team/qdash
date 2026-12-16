@@ -24,7 +24,6 @@ from qdash.workflow.service._internal.runtime import (
     RuntimeRepositories,
     borrowed_session,
 )
-from qdash.workflow.service._internal.session_context import clear_current_session, get_session
 from qdash.workflow.service._internal.settings import (
     GitHubPolicy,
     ReservationScope,
@@ -366,14 +365,6 @@ def chips_without_topology(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, .
 
     monkeypatch.setattr("qdash.dbmodel.chip.ChipDocument.find_one", find_one)
     return lookups
-
-
-@pytest.fixture(autouse=True)
-def clear_session_state():
-    """Clear session state before and after each test."""
-    clear_current_session()
-    yield
-    clear_current_session()
 
 
 @pytest.fixture
@@ -786,10 +777,6 @@ class TestExecutionRuntimeParameterManagement:
 class TestOwnedExecution:
     """The one lifecycle every owned Execution goes through."""
 
-    def test_get_session_without_a_running_pipeline(self):
-        with pytest.raises(RuntimeError, match="No active calibration session"):
-            get_session()
-
     def test_success_completes_and_releases_without_a_finish_call(
         self, mock_flow_session_deps, mock_lock_repo
     ):
@@ -1002,15 +989,19 @@ def test_pipeline_owns_one_execution_per_calibration_step(
     env = pipeline_execution_env
     worker_ids = []
 
-    def run_workers(*, plan, qids=None, mux_groups=None, worker=None):
-        session = get_session()
+    def run_workers(*, plan, qids=None, mux_groups=None, worker=None, session=None):
         assert env.lock.owner == "exec-reserved"
         assert all(record.status == "completed" for record in env.records[:-1])
         assert plan.step_id in {"one_qubit_check", "one_qubit_fine_tune"}
-        worker_ids.append(worker.lease.execution_id if worker else session.execution_id)
+        # In-session paths run in the step's own session; workers borrow its Execution.
+        if worker is None:
+            assert session is not None
+            worker_ids.append(session.execution_id)
+        else:
+            worker_ids.append(worker.lease.execution_id)
         return {"0": {"status": "success"}, "1": {"status": "success"}}
 
-    for method in ("run_qubit_calibrations_parallel", "_calibrate_mux_qubits"):
+    for method in ("run_qubit_calibrations_parallel", "calibrate_mux_qubits_in_session"):
         monkeypatch.setattr(f"qdash.workflow.service._internal.strategy.{method}", run_workers)
     monkeypatch.setattr(
         "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
@@ -1019,7 +1010,7 @@ def test_pipeline_owns_one_execution_per_calibration_step(
 
     def run_batch(self, name, qids, **kwargs):
         invocation = kwargs["invocation"]
-        run_workers(plan=SimpleNamespace(step_id=invocation.step_id))
+        run_workers(plan=SimpleNamespace(step_id=invocation.step_id), session=self)
         return {qid: {"status": "success", "task_id": f"{name}-{qid}"} for qid in qids}
 
     monkeypatch.setattr(ExecutionRuntime, "execute_task_batch", run_batch)
@@ -1080,8 +1071,6 @@ def test_pipeline_owns_one_execution_per_calibration_step(
     assert env.lock.unlock_calls == ["exec-reserved"]
     assert env.lock.locked is False
     assert session.flow_name == "one"
-    with pytest.raises(RuntimeError, match="No active"):
-        get_session()
 
 
 @pytest.mark.parametrize("cancel", [False, True])
@@ -1905,8 +1894,6 @@ def test_public_run_closes_every_execution_without_a_finish_call(public_run_env,
     assert [record.status for record in public_run_env.records] == ["completed", outcome]
     assert public_run_env.lock.locked is False
     assert public_run_env.lock.unlock_calls == ["exec-reserved"]
-    with pytest.raises(RuntimeError, match="No active"):
-        get_session()
 
 
 def test_public_run_leaves_a_terminated_execution_to_the_flow_hooks(public_run_env, monkeypatch):

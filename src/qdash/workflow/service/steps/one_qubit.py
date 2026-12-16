@@ -45,31 +45,6 @@ if TYPE_CHECKING:
     from qdash.workflow.service.targets import MuxTargets, Target
 
 
-def _execute_direct_one_qubit(
-    session: ExecutionRuntime,
-    *,
-    qids: list[str],
-    plan: StepCalls,
-    stage_name: str,
-) -> StageResultsMap:
-    """Run explicit qubit targets under a visible parent Execution."""
-    from qdash.workflow.service._internal.scheduling_tasks import (
-        run_qubit_calibrations_parallel,
-    )
-
-    if not qids:
-        return {"direct": {}}
-
-    results = run_qubit_calibrations_parallel(
-        qids=qids,
-        plan=plan,
-        worker=session.worker_spec(),
-    )
-    wrapped_results: StageResultsMap = {"direct": results}
-    session.record_stage_result(stage_name, wrapped_results)
-    return wrapped_results
-
-
 def _execute_scheduled_one_qubit(
     session: ExecutionRuntime,
     *,
@@ -278,19 +253,6 @@ class OneQubit(CalibrationStep):
             qids=qids,
             plan=plan or self.step_calls(session),
             execution_mode=validate_one_qubit_execution_mode(self.execution_mode),
-        )
-
-    def _execute_direct(
-        self,
-        session: ExecutionRuntime,
-        qids: list[str],
-    ) -> StageResultsMap:
-        """Direct execution for tests and callers that explicitly need unscheduled qid parallelism."""
-        return _execute_direct_one_qubit(
-            session,
-            qids=qids,
-            plan=self.step_calls(session),
-            stage_name=self.name,
         )
 
     def _complete(

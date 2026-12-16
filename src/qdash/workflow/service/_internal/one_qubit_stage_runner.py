@@ -10,11 +10,7 @@ from qdash.workflow.service._internal.call_runner import (
     batch_preflight_problems,
     run_batch_calls,
 )
-from qdash.workflow.service._internal.scheduling_tasks import (
-    run_mux_calibrations_parallel,
-    run_qubit_batch_calibration_isolated,
-)
-from qdash.workflow.service._internal.session_context import get_session
+from qdash.workflow.service._internal.scheduling_tasks import run_mux_calibrations_parallel
 
 if TYPE_CHECKING:
     from qdash.datamodel.task_call import StepCalls
@@ -39,6 +35,14 @@ def batch_capable_tasks(backend_name: str) -> dict[str, bool]:
     }
 
 
+def filter_qids(qids: list[str], allowed_qids: list[str] | None) -> list[str]:
+    """``qids`` restricted to ``allowed_qids``, in order; ``None`` allows every qid."""
+    if allowed_qids is None:
+        return qids
+    allowed_set = set(allowed_qids)
+    return [qid for qid in qids if qid in allowed_set]
+
+
 class OneQubitStageRunner:
     """Run one-qubit schedules without owning the execution lifecycle."""
 
@@ -52,7 +56,7 @@ class OneQubitStageRunner:
         qids: list[str] = []
         for stage_info in schedule.stages:
             for group in stage_info.parallel_groups:
-                qids.extend(self._filter_qids(group, allowed_qids))
+                qids.extend(filter_qids(group, allowed_qids))
         return list(dict.fromkeys(qids))
 
     def collect_simultaneous_qids(
@@ -61,7 +65,7 @@ class OneQubitStageRunner:
         """Collect qids from a simultaneous spectroscopy plan."""
         qids: list[str] = []
         for step in schedule.steps:
-            qids.extend(self._filter_qids(step.parallel_qids, allowed_qids))
+            qids.extend(filter_qids(step.parallel_qids, allowed_qids))
         return list(dict.fromkeys(qids))
 
     def preflight_batch(self, plan: StepCalls) -> None:
@@ -93,7 +97,7 @@ class OneQubitStageRunner:
         all_results: StageResultsMap = {}
         for stage_info in schedule.stages:
             parallel_groups = [
-                self._filter_qids(group, allowed_qids) for group in stage_info.parallel_groups
+                filter_qids(group, allowed_qids) for group in stage_info.parallel_groups
             ]
             parallel_groups = [group for group in parallel_groups if group]
             if not parallel_groups:
@@ -112,9 +116,8 @@ class OneQubitStageRunner:
         *,
         plan: StepCalls,
         allowed_qids: list[str] | None = None,
-        worker: WorkerSpec | None = None,
     ) -> StageResultsMap:
-        """Run simultaneous spectroscopy batches under the current execution.
+        """Run simultaneous spectroscopy batches in this runner's session.
 
         Every call runs once per schedule step over that step's qubits, so each
         call is a barrier for its batch; schedule steps run one after another.
@@ -122,7 +125,7 @@ class OneQubitStageRunner:
         logger = get_run_logger()
         all_results: StageResultsMap = {}
         for step in schedule.steps:
-            step_qids = self._filter_qids(step.parallel_qids, allowed_qids)
+            step_qids = filter_qids(step.parallel_qids, allowed_qids)
             if not step_qids:
                 continue
             logger.info(
@@ -130,21 +133,7 @@ class OneQubitStageRunner:
                 step.step_index,
                 len(step_qids),
             )
-            if worker is not None:
-                all_results[f"step_{step.step_index}"] = run_qubit_batch_calibration_isolated(
-                    qids=step_qids,
-                    plan=plan,
-                    worker=worker,
-                )
-                continue
             all_results[f"step_{step.step_index}"] = run_batch_calls(
-                get_session(), step_qids, plan, logger
+                self.session, step_qids, plan, logger
             )
         return all_results
-
-    @staticmethod
-    def _filter_qids(qids: list[str], allowed_qids: list[str] | None) -> list[str]:
-        if allowed_qids is None:
-            return qids
-        allowed_set = set(allowed_qids)
-        return [qid for qid in qids if qid in allowed_set]
