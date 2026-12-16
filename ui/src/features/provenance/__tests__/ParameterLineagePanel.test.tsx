@@ -6,6 +6,8 @@ import { renderWithRouter } from "@/test/router";
 
 const mocks = vi.hoisted(() => ({
   history: {} as Record<string, unknown[]>,
+  historyCalls: [] as Array<Record<string, unknown>>,
+  lineageInput: null as Record<string, unknown> | null,
   lineageCalls: [] as Array<{ entityId: string; enabled: boolean }>,
   graphOpened: null as string | null,
   entity: {} as {
@@ -49,11 +51,16 @@ const input = version("readout_frequency", "1", "20261101-049", 10.1, 5);
 const dependent = version("t1", "1", "20261101-051", 25.4, 3, { unit: "μs", task_name: "CheckT1" });
 
 vi.mock("@/client/provenance/provenance", () => ({
-  useGetParameterHistory: ({ parameter_name, qid }: { parameter_name: string; qid: string }) => ({
-    data: { data: { versions: mocks.history[`${parameter_name}:${qid}`] ?? [] } },
-    isLoading: false,
-    isError: false,
-  }),
+  useGetParameterHistory: (params: { parameter_name: string; qid: string }) => {
+    mocks.historyCalls.push(params);
+    return {
+      data: {
+        data: { versions: mocks.history[`${params.parameter_name}:${params.qid}`] ?? [] },
+      },
+      isLoading: false,
+      isError: false,
+    };
+  },
   useGetProvenanceEntity: (entityId: string, options: { query: { enabled: boolean } }) => {
     mocks.entityCalls.push({ entityId, enabled: options.query.enabled });
     if (!options.query.enabled) return { data: undefined, isLoading: false, isError: false };
@@ -73,6 +80,7 @@ vi.mock("@/client/provenance/provenance", () => ({
     mocks.lineageCalls.push({ entityId, enabled: options.query.enabled });
     if (params.max_depth > 1 && options.query.enabled) mocks.graphOpened = entityId;
     const isCurrent = entityId === current.entity_id;
+    const inputEntity = mocks.lineageInput ?? input;
     return {
       data: {
         data: {
@@ -83,7 +91,7 @@ vi.mock("@/client/provenance/provenance", () => ({
               node_id: "act",
               activity: { task_name: "CheckRamsey", task_type: "qubit" },
             },
-            { node_type: "entity", node_id: input.entity_id, entity: input },
+            { node_type: "entity", node_id: input.entity_id, entity: inputEntity },
           ],
           edges: [
             { relation_type: "wasGeneratedBy", source_id: entityId, target_id: "act" },
@@ -114,6 +122,8 @@ vi.mock("@/features/provenance/ProvenanceGraph", () => ({
 afterEach(() => {
   cleanup();
   mocks.history = {};
+  mocks.historyCalls = [];
+  mocks.lineageInput = null;
   mocks.lineageCalls = [];
   mocks.graphOpened = null;
   mocks.entity = {};
@@ -326,5 +336,77 @@ describe("ParameterLineagePanel with a version outside the loaded history", () =
     expect(screen.getByRole("status")).toHaveTextContent(unresolvedNotice);
     expect(screen.queryByText(/did not publish/)).toBeNull();
     expect(mocks.entityCalls.every((call) => !call.enabled)).toBe(true);
+  });
+});
+
+describe("ParameterLineagePanel scoped to a chip", () => {
+  const lastHistoryCall = () => mocks.historyCalls[mocks.historyCalls.length - 1];
+
+  it("asks for the chip's history only when a chip is given", () => {
+    mocks.history["qubit_frequency:1"] = [current];
+    renderWithRouter(
+      <ParameterLineagePanel parameterName="qubit_frequency" qid="1" chipId="64Q" />,
+    );
+    expect(lastHistoryCall()).toEqual({
+      parameter_name: "qubit_frequency",
+      qid: "1",
+      limit: 50,
+      chip_id: "64Q",
+    });
+
+    cleanup();
+    mocks.historyCalls = [];
+    renderWithRouter(<ParameterLineagePanel parameterName="qubit_frequency" qid="1" chipId="" />);
+    expect(lastHistoryCall()).not.toHaveProperty("chip_id");
+  });
+
+  it("keeps following values on the entity's chip", () => {
+    mocks.history["qubit_frequency:1"] = [current];
+    mocks.history["t1:1"] = [dependent];
+    renderWithRouter(
+      <ParameterLineagePanel parameterName="qubit_frequency" qid="1" chipId="64Q" />,
+    );
+
+    fireEvent.click(
+      within(screen.getByRole("region", { name: "Depends on this value" })).getAllByRole(
+        "button",
+      )[0],
+    );
+
+    expect(lastHistoryCall()).toMatchObject({ parameter_name: "t1", chip_id: "64Q" });
+  });
+
+  it("falls back to the focused chip when the followed entity names none", () => {
+    mocks.history["qubit_frequency:1"] = [current];
+    mocks.history["readout_frequency:1"] = [input];
+    mocks.lineageInput = { ...input, chip_id: "" };
+    renderWithRouter(
+      <ParameterLineagePanel parameterName="qubit_frequency" qid="1" chipId="144Q" />,
+    );
+    fireEvent.click(
+      within(screen.getByRole("region", { name: "Inputs" })).getAllByRole("button")[0],
+    );
+
+    expect(lastHistoryCall()).toMatchObject({
+      parameter_name: "readout_frequency",
+      chip_id: "144Q",
+    });
+  });
+
+  it("ignores a fetched entity from another chip", () => {
+    mocks.history["qubit_frequency:1"] = [current];
+    mocks.entity = { data: { ...older, chip_id: "144Q" } };
+    renderWithRouter(
+      <ParameterLineagePanel
+        parameterName="qubit_frequency"
+        qid="1"
+        entityId={older.entity_id}
+        chipId="64Q"
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(/not among the latest 50 versions/);
+    expect(screen.getByText("7.15723 GHz")).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Version" })).toBeNull();
   });
 });
