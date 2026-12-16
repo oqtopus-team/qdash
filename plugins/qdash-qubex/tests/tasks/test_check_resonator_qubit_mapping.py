@@ -1245,12 +1245,17 @@ def test_persistent_multiplexed_crosstalk_falls_back_to_single_pairs(monkeypatch
     assert [np.asarray(call["power_range"]).tolist() for call in calls] == (
         [[-15.0, 0.0]] * 8 + [[-25.0]] * 4 + [[-35.0]] * 4
     )
-    assert exp.modes == ["multiplexed"] * 56 + ["pair"] * 16
-    assert "falling back to single-pair readout" in caplog.text
+    # Only the two crosstalk-ambiguous rows are remeasured, at the lowest initial power.
+    assert exp.modes == ["multiplexed"] * 56 + ["pair"] * 8
+    pairs = exp.calls[56:]
+    assert {target for target, _kwargs in pairs} == {"Q01", "Q02"}
+    for _target, kwargs in pairs:
+        np.testing.assert_array_equal(kwargs["power_range"], [-15.0])
+    assert "falling back to single-pair readout for Q01, Q02" in caplog.text
     raw = run_result.raw_result
     assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
-    np.testing.assert_array_equal(raw["power_range"], [-15.0, 0.0])
-    assert len(raw["traces_by_power"]) == 2
+    np.testing.assert_array_equal(raw["power_range"], [-15.0])
+    assert len(raw["traces_by_power"]) == 1
     assert not any(key.endswith("dB") for key in raw["spectroscopy"])
     published = task.postprocess(backend, "exec-1", run_result, "1").output_parameters
     assert published["resonator_frequency"].value == 10.10
@@ -1274,6 +1279,12 @@ def test_single_pair_fallback_that_does_not_improve_keeps_multiplexed_result(
     # Both readouts stay ambiguous, so the multiplexed result with its retries is kept.
     np.testing.assert_array_equal(raw["power_range"], [-35.0, -25.0, -15.0, 0.0])
     assert "Q01@C0@-35dB" in raw["spectroscopy"]
+    # The fallback stepped down from -15 dB on the ambiguous rows and never tried 0 dB.
+    pairs = exp.calls[56:]  # after the multiplexed sweeps and retries
+    assert {target for target, _kwargs in pairs} == {"Q01", "Q02"}
+    assert [np.asarray(kwargs["power_range"]).tolist() for _t, kwargs in pairs] == (
+        [[-15.0]] * 8 + [[-25.0]] * 8 + [[-35.0]] * 8
+    )
 
 
 def test_multiplex_missing_dip_ambiguity_does_not_fall_back(monkeypatch) -> None:
@@ -1320,21 +1331,262 @@ def test_pair_fallback_reuses_columns_already_read_out_alone(monkeypatch) -> Non
         for (_target, kwargs), mode in zip(exp.calls, exp.modes, strict=True)
         if mode == "pair"
     ]
-    # Only the three multiplexed columns are remeasured, and only at the initial powers.
-    assert len(pairs) == 12
+    # Only the ambiguous rows on the three multiplexed columns, at the lowest initial power.
+    assert len(pairs) == 6
     assert {kwargs["readout_frequency"] for kwargs in pairs} == {10.10, 10.20, 10.30}
     for kwargs in pairs:
-        np.testing.assert_array_equal(kwargs["power_range"], [-15.0, 0.0])
+        np.testing.assert_array_equal(kwargs["power_range"], [-15.0])
     raw = run_result.raw_result
     assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
-    np.testing.assert_array_equal(raw["power_range"], [-15.0, 0.0])
+    np.testing.assert_array_equal(raw["power_range"], [-15.0])
     assert set(raw["spectroscopy"]) == {
         f"{label}@C{index}" for label in TRUE_RESONATOR for index in range(4)
     }
     for row, label in enumerate(TRUE_RESONATOR):
+        # The reused entry still holds both initial powers; -15 dB is the first.
         _frequencies, reused = extract_phase_traces(raw["spectroscopy"][f"{label}@C3"], 2)
-        for power_index, grid in enumerate(raw["traces_by_power"]):
-            np.testing.assert_array_equal(grid[row][3], reused[power_index])
+        np.testing.assert_array_equal(raw["traces_by_power"][0][row][3], reused[0])
+
+
+def _pair_calls(exp: MultiplexOnlyCrosstalkExperiment) -> list[tuple[str, dict[str, Any]]]:
+    return [call for call, mode in zip(exp.calls, exp.modes, strict=True) if mode == "pair"]
+
+
+class SilentQubitMultiplexCrosstalkExperiment(MultiplexOnlyCrosstalkExperiment):
+    """Q00 never responds; Q01 and Q02 crosstalk only under multiplexed readout."""
+
+    @override
+    def qubit_spectroscopy(self, target: str, **kwargs: Any) -> dict[str, Any]:
+        result = super().qubit_spectroscopy(target, **kwargs)
+        if target != "Q00":
+            return result
+        noise = self._rng.normal(0.0, 0.02, result["data"].shape)
+        return {**result, "data": noise}
+
+
+def test_pair_fallback_remeasures_only_crosstalk_ambiguous_rows(monkeypatch) -> None:
+    exp = SilentQubitMultiplexCrosstalkExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["multiplex_readout"].value = True
+    _install_flagged_multiplexing(monkeypatch, task, allow_pairs=True)
+
+    raw = task.run(backend, "0").raw_result
+
+    pairs = _pair_calls(exp)
+    assert {target for target, _kwargs in pairs} == {"Q01", "Q02"}
+    assert len(pairs) == 8
+    mapping = raw["mapping"]
+    assert mapping.outcomes["0"].status == "no_response"
+    assert mapping.mapped_qids == ("1", "2", "3")
+    np.testing.assert_array_equal(raw["power_range"], [-15.0])
+    # Mapped Q03 and silent Q00 keep their multiplexed spectroscopy at both initial powers.
+    for label in ("Q00", "Q03"):
+        for index in range(4):
+            np.testing.assert_array_equal(
+                raw["spectroscopy"][f"{label}@C{index}"]["power_range"], [-15.0, 0.0]
+            )
+    np.testing.assert_array_equal(raw["spectroscopy"]["Q01@C0"]["power_range"], [-15.0])
+
+
+class PairCrosstalkAboveFloorExperiment(MultiplexOnlyCrosstalkExperiment):
+    """Single-pair readout shows the Q01-Q02 crosstalk only at -15 dB and above."""
+
+    @override
+    def qubit_spectroscopy(self, target: str, **kwargs: Any) -> dict[str, Any]:
+        if self.multiplexed:
+            return super().qubit_spectroscopy(target, **kwargs)
+        self.modes.append("pair")
+        self.crosstalk_floor_db = -15.0
+        try:
+            return CrosstalkAmbiguousExperiment.qubit_spectroscopy(self, target, **kwargs)
+        finally:
+            del self.crosstalk_floor_db
+
+
+def test_pair_fallback_steps_down_from_lowest_power_and_stops_when_resolved(
+    monkeypatch,
+) -> None:
+    exp = PairCrosstalkAboveFloorExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["multiplex_readout"].value = True
+    _install_flagged_multiplexing(monkeypatch, task, allow_pairs=True)
+
+    raw = task.run(backend, "0").raw_result
+
+    pairs = _pair_calls(exp)
+    # -15 dB stays ambiguous, -25 dB resolves it: neither -35 dB nor 0 dB is measured.
+    assert [np.asarray(kwargs["power_range"]).tolist() for _t, kwargs in pairs] == (
+        [[-15.0]] * 8 + [[-25.0]] * 8
+    )
+    assert {target for target, _kwargs in pairs} == {"Q01", "Q02"}
+    assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
+    assert not has_crosstalk_ambiguity(raw["mapping"])
+    np.testing.assert_array_equal(raw["power_range"], [-25.0, -15.0])
+    assert "Q01@C0@-25dB" in raw["spectroscopy"]
+
+
+class WeakPairQubitExperiment(MultiplexOnlyCrosstalkExperiment):
+    """Under single-pair readout Q02 responds only at 0 dB."""
+
+    @override
+    def qubit_spectroscopy(self, target: str, **kwargs: Any) -> dict[str, Any]:
+        result = super().qubit_spectroscopy(target, **kwargs)
+        if self.multiplexed or target != "Q02":
+            return result
+        rows = [
+            row if power >= 0.0 else self._rng.normal(0.0, 0.02, row.size)
+            for row, power in zip(result["data"], result["power_range"], strict=True)
+        ]
+        return {**result, "data": np.vstack(rows)}
+
+
+def test_pair_fallback_retries_a_silent_remeasured_qubit_at_higher_power(monkeypatch) -> None:
+    exp = WeakPairQubitExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["multiplex_readout"].value = True
+    _install_flagged_multiplexing(monkeypatch, task, allow_pairs=True)
+
+    raw = task.run(backend, "0").raw_result
+
+    pairs = _pair_calls(exp)
+    assert {target for target, _kwargs in pairs} == {"Q01", "Q02"}
+    assert [np.asarray(kwargs["power_range"]).tolist() for _t, kwargs in pairs] == (
+        [[-15.0]] * 8 + [[0.0]] * 8
+    )
+    assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
+    np.testing.assert_array_equal(raw["power_range"], [-15.0, 0.0])
+    assert "Q02@C2@0dB" in raw["spectroscopy"]
+
+
+class WeakMappedQubitExperiment(MultiplexOnlyCrosstalkExperiment):
+    """Q03 responds only at 0 dB, in either readout mode."""
+
+    @override
+    def qubit_spectroscopy(self, target: str, **kwargs: Any) -> dict[str, Any]:
+        result = super().qubit_spectroscopy(target, **kwargs)
+        if target != "Q03":
+            return result
+        rows = [
+            row if power >= 0.0 else self._rng.normal(0.0, 0.02, row.size)
+            for row, power in zip(result["data"], result["power_range"], strict=True)
+        ]
+        return {**result, "data": np.vstack(rows)}
+
+
+def test_pair_fallback_keeps_a_weak_qubit_mapped_only_at_higher_power(monkeypatch) -> None:
+    exp = WeakMappedQubitExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["multiplex_readout"].value = True
+    _install_flagged_multiplexing(monkeypatch, task, allow_pairs=True)
+
+    run_result = task.run(backend, "0")
+
+    # Q03 maps from the multiplexed 0 dB grid, reused without another sweep.
+    pairs = _pair_calls(exp)
+    assert {target for target, _kwargs in pairs} == {"Q01", "Q02"}
+    assert [np.asarray(kwargs["power_range"]).tolist() for _t, kwargs in pairs] == [[-15.0]] * 8
+    raw = run_result.raw_result
+    assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
+    np.testing.assert_array_equal(raw["power_range"], [-15.0, 0.0])
+    high = raw["traces_by_power"][1]
+    # The remeasured rows' multiplexed 0 dB cells are left out of the solve.
+    assert all(high[row][column] is None for row in (1, 2) for column in range(4))
+    assert all(high[3][column] is not None for column in range(4))
+    assert "3" in raw["windows"]
+    for qid in ("0", "1", "2", "3"):
+        assert task.postprocess(backend, "exec-1", run_result, qid).validation_error is None
+
+
+class RetryPowerOnlyQubitExperiment(MultiplexOnlyCrosstalkExperiment):
+    """Q03 responds only at -25 dB, in either readout mode."""
+
+    @override
+    def qubit_spectroscopy(self, target: str, **kwargs: Any) -> dict[str, Any]:
+        result = super().qubit_spectroscopy(target, **kwargs)
+        if target != "Q03":
+            return result
+        rows = [
+            row if np.isclose(power, -25.0) else self._rng.normal(0.0, 0.02, row.size)
+            for row, power in zip(result["data"], result["power_range"], strict=True)
+        ]
+        return {**result, "data": np.vstack(rows)}
+
+
+def test_pair_fallback_reuses_a_lower_retry_power_a_kept_qubit_needs(monkeypatch) -> None:
+    exp = RetryPowerOnlyQubitExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["multiplex_readout"].value = True
+    _install_flagged_multiplexing(monkeypatch, task, allow_pairs=True)
+
+    run_result = task.run(backend, "0")
+
+    # Q01 and Q02 resolve at -15 dB; Q03 maps from the multiplexed -25 dB grid, unswept.
+    pairs = _pair_calls(exp)
+    assert {target for target, _kwargs in pairs} == {"Q01", "Q02"}
+    assert [np.asarray(kwargs["power_range"]).tolist() for _t, kwargs in pairs] == [[-15.0]] * 8
+    raw = run_result.raw_result
+    assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
+    np.testing.assert_array_equal(raw["power_range"], [-25.0, -15.0])
+    low = raw["traces_by_power"][0]
+    assert all(low[row][column] is None for row in (1, 2) for column in range(4))
+    assert "3" in raw["windows"]
+    for qid in ("0", "1", "2", "3"):
+        assert task.postprocess(backend, "exec-1", run_result, qid).validation_error is None
+
+
+def test_pair_fallback_that_drops_a_published_qubit_is_rejected(monkeypatch, caplog) -> None:
+    exp = RetryPowerOnlyQubitExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["multiplex_readout"].value = True
+    _install_flagged_multiplexing(monkeypatch, task, allow_pairs=True)
+    monkeypatch.setattr(mapping_measurement, "run_logger", lambda fallback: fallback)
+    # Without the zero-sweep reuse the fallback maps Q01 and Q02 but loses Q03.
+    monkeypatch.setattr(
+        mapping_measurement.MappingSweep,
+        "_reuse_measured_powers",
+        lambda _self, fallback, *_args: fallback,
+    )
+
+    with caplog.at_level("INFO", logger=mapping_measurement.logger.name):
+        raw = task.run(backend, "0").raw_result
+
+    assert "would stop publishing Q03" in caplog.text
+    np.testing.assert_array_equal(raw["power_range"], [-35.0, -25.0, -15.0, 0.0])
+    assert "3" in raw["mapping"].mapped_qids
+    assert raw["mapping"].outcomes["1"].status == "ambiguous"
+
+
+def test_rejected_higher_power_leaves_kept_spectroscopy_untouched(monkeypatch) -> None:
+    exp = WeakPairQubitExperiment()
+    task, backend = _make_task(monkeypatch, exp)
+    task.run_parameters["multiplex_readout"].value = True
+    _install_flagged_multiplexing(monkeypatch, task, allow_pairs=True)
+    # Treat every multi-power mapping that includes 0 dB as crosstalk-ambiguous.
+    solve = mapping_measurement.MappingSweep._solve
+    original = mapping_measurement.has_crosstalk_ambiguity
+    flagged: list[Any] = []
+
+    def recording_solve(self: Any, frequencies: Any, powers: Any, *args: Any) -> Any:
+        selection = solve(self, frequencies, powers, *args)
+        if len(powers) > 1 and np.isclose(powers, 0.0).any():
+            flagged.append(selection.mapping)
+        return selection
+
+    monkeypatch.setattr(mapping_measurement.MappingSweep, "_solve", recording_solve)
+    monkeypatch.setattr(
+        mapping_measurement,
+        "has_crosstalk_ambiguity",
+        lambda mapping: any(mapping is item for item in flagged) or original(mapping),
+    )
+
+    raw = task.run(backend, "0").raw_result
+
+    # The 0 dB pair sweep is measured, rejected, and leaves no spectroscopy behind.
+    pair_powers = [np.asarray(kwargs["power_range"]).tolist() for _t, kwargs in _pair_calls(exp)]
+    assert pair_powers == [[-15.0]] * 8 + [[0.0]] * 8
+    np.testing.assert_array_equal(raw["power_range"], [-15.0])
+    assert raw["mapping"].mapped_qids == ("0", "1", "3")
+    assert not any(key.endswith("@0dB") for key in raw["spectroscopy"])
 
 
 class ShiftedPairGridExperiment(MultiplexOnlyCrosstalkExperiment):
