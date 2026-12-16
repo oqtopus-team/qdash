@@ -8,7 +8,7 @@ The step takes an ``execution_mode`` (default ``parallel_by_round``) that decide
 where and when its targets run; see :mod:`qdash.datamodel.one_qubit_execution_mode`
 for ``parallel_by_round`` versus ``parallel_by_mux``. With ``execution_mode="manual"``
 the step's ``rounds`` list the rounds explicitly, and they run exactly as written
-(:mod:`qdash.workflow.service.manual_rounds`). Any other value, ``rounds`` without
+(:mod:`qdash.workflow.service._internal.manual_rounds`). Any other value, ``rounds`` without
 ``manual``, or ``manual`` without ``rounds`` raises ``ValueError`` when the step
 is constructed.
 
@@ -78,7 +78,7 @@ def _execute_scheduled_one_qubit(
     execution_mode: OneQubitExecutionMode,
 ) -> StageResultsMap:
     """Run explicit qubit targets through the same scheduler used by MUX targets."""
-    from qdash.workflow.service.strategy import OneQubitConfig, get_one_qubit_strategy
+    from qdash.workflow.service._internal.strategy import OneQubitConfig, get_one_qubit_strategy
 
     if not qids:
         return {}
@@ -103,7 +103,7 @@ def _execute_mux_one_qubit(
     execution_mode: OneQubitExecutionMode,
 ) -> StageResultsMap:
     """Run MUX targets through the selected one-qubit strategy."""
-    from qdash.workflow.service.strategy import OneQubitConfig, get_one_qubit_strategy
+    from qdash.workflow.service._internal.strategy import OneQubitConfig, get_one_qubit_strategy
 
     config = OneQubitConfig(
         mux_ids=targets.mux_ids,
@@ -229,7 +229,7 @@ class OneQubit(CalibrationStep):
     def preflight(self, session: ExecutionRuntime) -> None:
         """Check manual rounds against the chip before the pipeline starts."""
         if self._rounds is not None:
-            from qdash.workflow.service.manual_rounds import check_qubit_rounds
+            from qdash.workflow.service._internal.manual_rounds import check_qubit_rounds
 
             check_qubit_rounds(session, self._rounds, step=self.name)
 
@@ -243,7 +243,7 @@ class OneQubit(CalibrationStep):
         self, session: ExecutionRuntime, candidates: list[str], plan: StepCalls
     ) -> StageResultsMap:
         """Run the step's manual rounds after checking them against its current qubits."""
-        from qdash.workflow.service.manual_rounds import run_qubit_rounds
+        from qdash.workflow.service._internal.manual_rounds import run_qubit_rounds
 
         if self._rounds is None:
             raise RuntimeError("step._rounds is not set")

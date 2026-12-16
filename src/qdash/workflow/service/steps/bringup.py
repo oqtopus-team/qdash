@@ -153,7 +153,7 @@ class BringUp(CalibrationStep):
             len(plan.calls),
         )
 
-        from qdash.workflow.service.strategy import OneQubitConfig, get_one_qubit_strategy
+        from qdash.workflow.service._internal.strategy import OneQubitConfig, get_one_qubit_strategy
         from qdash.workflow.service.targets import MuxTargets
 
         if isinstance(targets, MuxTargets):

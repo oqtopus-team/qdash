@@ -336,7 +336,7 @@ class TwoQubit(CalibrationStep):
     def preflight(self, session: ExecutionRuntime) -> None:
         """Check manual rounds against the chip before the pipeline starts."""
         if self._rounds is not None:
-            from qdash.workflow.service.manual_rounds import check_pair_rounds
+            from qdash.workflow.service._internal.manual_rounds import check_pair_rounds
 
             check_pair_rounds(session, self._rounds, step=self.name)
 
@@ -392,7 +392,7 @@ class TwoQubit(CalibrationStep):
         self, session: ExecutionRuntime, ctx: StepContext, plan: StepCalls
     ) -> TargetResultsMap:
         """Run manual rounds after checking them against the current candidate qubits."""
-        from qdash.workflow.service.manual_rounds import run_pair_rounds
+        from qdash.workflow.service._internal.manual_rounds import run_pair_rounds
 
         if "cr_schedule" in ctx.metadata:
             get_run_logger().info(

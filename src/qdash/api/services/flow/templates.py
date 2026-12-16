@@ -45,6 +45,23 @@ FLOW_HELPER_READ_FAILED = "flow_helper_read_failed"
 
 TEMPLATES_INDEX_FILENAME = "templates.json"
 
+# The workflow service modules a user flow may import, served as read-only references in the
+# Flow Editor. Everything else in the directory (``_internal/``, the Prefect system flows) is
+# worker plumbing, so a new public module must be added here explicitly to be listed or read.
+PUBLIC_HELPER_FILES: frozenset[str] = frozenset(
+    {
+        "__init__.py",
+        "calib_service.py",
+        "calibration_flow.py",
+        "calibration_session.py",
+        "context.py",
+        "github.py",
+        "results.py",
+        "targets.py",
+        "tasks.py",
+    }
+)
+
 
 @dataclass(frozen=True)
 class _PluginTemplate:
@@ -181,21 +198,20 @@ class TemplateCatalog:
         return found
 
     def list_helper_files(self) -> list[str]:
-        """List the Python helper modules importable from a user flow."""
+        """List the public helper modules importable from a user flow (``PUBLIC_HELPER_FILES``)."""
         try:
             if not self._helpers_dir.exists():
                 logger.warning("Flow helpers directory not found: %s", self._helpers_dir)
                 return []
 
-            files = [
-                helper.name
-                for helper in self._helpers_dir.iterdir()
-                if helper.is_file() and helper.suffix == ".py" and not helper.name.startswith("_")
-            ]
-            if (self._helpers_dir / "__init__.py").exists():
-                files.insert(0, "__init__.py")
-
-            files = sorted(set(files), key=lambda name: (name != "__init__.py", name))
+            files = sorted(
+                (
+                    helper.name
+                    for helper in self._helpers_dir.iterdir()
+                    if helper.is_file() and helper.name in PUBLIC_HELPER_FILES
+                ),
+                key=lambda name: (name != "__init__.py", name),
+            )
             logger.info("Listed %s flow helper files", len(files))
         except Exception as exc:
             raise OperationFailedError(
@@ -212,7 +228,8 @@ class TemplateCatalog:
             raise ValidationError("Only Python files are allowed")
 
         file_path = self._helpers_dir / filename
-        if not file_path.exists():
+        # An internal module is reported as missing, the same as a file that is not there.
+        if filename not in PUBLIC_HELPER_FILES or not file_path.exists():
             raise NotFoundError(f"File not found: {filename}")
 
         try:

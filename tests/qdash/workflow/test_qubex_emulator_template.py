@@ -13,7 +13,7 @@ from qdash.api.services.flow.target_defaults import (
 )
 from qdash.datamodel.flow_targets import FlowTargetOverride
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service.flow_targets import override_target
+from qdash.workflow.service._internal.flow_targets import override_target
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import FakeContext, install_fake_session
 from tests.qdash.workflow.task_call_helpers import names

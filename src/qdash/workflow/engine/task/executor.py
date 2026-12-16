@@ -1,14 +1,9 @@
-"""TaskExecutor for executing calibration tasks.
+"""TaskExecutor runs one calibration task through its full lifecycle.
 
-This module provides the TaskExecutor class that handles the execution
-of calibration tasks including preprocessing, running, and postprocessing.
-
-The TaskExecutor is responsible for the complete task execution lifecycle:
-- Task state management via TaskStateManager
-- Effective input resolution via TaskInputResolver
-- Result validation via TaskResultProcessor
-- History recording via TaskHistoryRecorder
-- Backend-specific save processing
+It owns the order of the lifecycle (start, preprocess, run, postprocess, end) and delegates
+input resolution to ``TaskInputResolver``, plugin events to ``TaskEventEmitter``, artifacts to
+``TaskArtifactSaver``, postprocess acceptance to ``PostprocessApplier``, and history to
+``TaskHistoryRecorder``.
 """
 
 import logging
@@ -16,28 +11,24 @@ import traceback
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any
 
-from qdash.common.plugins import emit_event, require_allowed
 from qdash.datamodel.quality_metrics import QUALITY_METRIC_R2
 from qdash.datamodel.task import BaseTaskResultModel, TaskStatusModel
-from qdash.plugin_sdk import (
-    BeforeTaskEvent,
-    InterceptDecision,
-    PostProcessResult,
-    PreProcessResult,
-    RunResult,
-    TaskCompletedEvent,
-    TaskFailedEvent,
-)
+from qdash.plugin_sdk import PostProcessResult, PreProcessResult, RunResult
 from qdash.repository import FilesystemCalibDataSaver
 from qdash.workflow.backends.adapters import run_before_task_hook
-from qdash.workflow.calibtasks.raw_data import to_netcdf_artifacts
+from qdash.workflow.engine.progress import capture_task_progress
+from qdash.workflow.engine.task.artifacts import (
+    TaskArtifactSaver,
+    extract_batch_raw_data,
+    extract_raw_data,
+)
 from qdash.workflow.engine.task.backend_saver import BackendSaver
+from qdash.workflow.engine.task.events import TaskEventEmitter
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
 from qdash.workflow.engine.task.mux_distributor import MuxDistributor
 from qdash.workflow.engine.task.plugin_overrides import apply_task_overrides
-from qdash.workflow.engine.task.postprocess_policy import evaluate_r2, store_output_parameters
-from qdash.workflow.engine.task.progress_reporting import capture_task_progress
+from qdash.workflow.engine.task.postprocess_policy import PostprocessApplier
 from qdash.workflow.engine.task.result_processor import (
     FidelityValidationError,
     R2ValidationError,
@@ -47,7 +38,6 @@ from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 from qdash.workflow.engine.task.types import (
     BackendProtocol,
-    PostprocessValidationError,
     TaskExecutionError,
     TaskExecutionResult,
     TaskProtocol,
@@ -67,14 +57,6 @@ if TYPE_CHECKING:
 class TaskExecutor:
     """Executor for calibration tasks.
 
-    This class handles the complete task execution lifecycle:
-    - Task lifecycle (start, preprocess, run, postprocess, end)
-    - Figure and raw data saving
-    - R² and fidelity validation
-    - State updates via TaskStateManager
-    - History recording via TaskHistoryRecorder
-    - Backend-specific save processing
-
     Attributes
     ----------
     state_manager : TaskStateManager
@@ -85,13 +67,8 @@ class TaskExecutor:
         Recorder for task history
     data_saver : FilesystemCalibDataSaver
         Saver for figures and raw data
-    execution_id : str
-        Current execution ID
-    username : str
-        Current username
-    calib_dir : str
-        Calibration data directory
-
+    execution_id, username, calib_dir : str
+        The current execution, its user, and its calibration data directory
     """
 
     def __init__(
@@ -128,9 +105,8 @@ class TaskExecutor:
             force_update_params=force_update_params,
             update_calibration_parameters=update_calibration_parameters,
         )
-        # The run in progress, for the plugin events it emits.
-        self._event_backend: BaseBackend | None = None
-        self._event_record: ExecutionRecord | None = None
+        self._events = TaskEventEmitter(execution_id)
+        self._artifacts = TaskArtifactSaver(state_manager, self.data_saver)
         self._mux_distributor = MuxDistributor(
             state_manager=state_manager,
             execution_id=execution_id,
@@ -140,7 +116,15 @@ class TaskExecutor:
             backend_saver=self._backend_saver,
             mux_mapping=mux_mapping,
             input_resolver=self._input_resolver,
-            on_outcome=self._emit_distributed_event,
+            on_outcome=self._events.emit_distributed,
+        )
+        self._postprocess = PostprocessApplier(
+            state_manager=state_manager,
+            result_processor=self.result_processor,
+            execution_id=execution_id,
+            artifacts=self._artifacts,
+            save_to_backend=self._save_to_backend,
+            mux_distributor=self._mux_distributor,
         )
 
     def execute_task(
@@ -192,13 +176,13 @@ class TaskExecutor:
         """
         task_name = task.get_name()
         task_type = task.get_task_type()
-        self._set_event_scope(backend, execution_record)
+        self._events.set_scope(backend, execution_record)
 
         result = TaskExecutionResult(task_name=task_name, task_type=task_type, qid=qid)
 
         try:
             self._start_task(task_name, task_type, qid)
-            decision = self._require_task_allowed(task_name, qid)
+            decision = self._events.require_task_allowed(task_name, qid)
             apply_task_overrides(task, decision.overrides)
             self._require_mux_mapping(task, execution_record)
 
@@ -217,11 +201,13 @@ class TaskExecutor:
                 return execution_record, result
 
             # Save raw Qubex results before task-specific postprocessing.
-            self._save_raw_data(self._extract_raw_data(task, run_result), task_name, task_type, qid)
+            self._artifacts.save_raw_data(
+                extract_raw_data(task, run_result), task_name, task_type, qid
+            )
 
             postprocess_result = self._run_postprocess(task, backend, run_result, qid)
             if postprocess_result:
-                result.output_parameters = self._apply_postprocess_and_distribute(
+                result.output_parameters = self._postprocess.apply_and_distribute(
                     task, backend, run_result, postprocess_result, qid, execution_record
                 )
 
@@ -262,7 +248,7 @@ class TaskExecutor:
         """
         task_name = task.get_name()
         task_type = task.get_task_type()
-        self._set_event_scope(backend, execution_record)
+        self._events.set_scope(backend, execution_record)
         results = {
             qid: TaskExecutionResult(task_name=task_name, task_type=task_type, qid=qid)
             for qid in qids
@@ -277,7 +263,7 @@ class TaskExecutor:
                 started_qids.append(qid)
             # A plugin before-hook that stops one qid stops the whole batch. The run is
             # shared, so each qid's overrides apply to it, later qids winning.
-            decisions = [self._require_task_allowed(task_name, qid) for qid in qids]
+            decisions = [self._events.require_task_allowed(task_name, qid) for qid in qids]
             for decision in decisions:
                 apply_task_overrides(task, decision.overrides, batch=True)
 
@@ -296,9 +282,9 @@ class TaskExecutor:
                     terminal_qids.add(qid)
                 return execution_record, results
 
-            raw_data_by_qid = self._extract_batch_raw_data(task, backend, run_result, qids)
+            raw_data_by_qid = extract_batch_raw_data(task, backend, run_result, qids)
             for qid in qids:
-                self._save_raw_data(raw_data_by_qid[qid], task_name, task_type, qid)
+                self._artifacts.save_raw_data(raw_data_by_qid[qid], task_name, task_type, qid)
 
             self._postprocess_batch(
                 task, backend, run_result, results, execution_record, terminal_qids
@@ -364,7 +350,7 @@ class TaskExecutor:
         if not running:
             return execution_record
         if backend is not None:
-            self._set_event_scope(backend, execution_record)
+            self._events.set_scope(backend, execution_record)
         for qid in running:
             # One qid's storage error must not leave the other timed-out runs running.
             try:
@@ -517,7 +503,7 @@ class TaskExecutor:
         for qid, result in results.items():
             try:
                 postprocess_result = self._run_postprocess(task, backend, run_result, qid)
-                result.output_parameters = self._apply_postprocess_result(
+                result.output_parameters = self._postprocess.apply(
                     task, backend, run_result, postprocess_result, qid, execution_record
                 )
                 self._mark_completed(result, f"{result.task_name} is completed", "Completed")
@@ -530,33 +516,6 @@ class TaskExecutor:
         """Create the task record if needed and mark it as running."""
         self.state_manager.ensure_task_exists(task_name, task_type, qid)
         self.state_manager.start_task(task_name, task_type, qid)
-
-    def _require_task_allowed(self, task_name: str, qid: str) -> InterceptDecision:
-        """Ask the plugin before-hooks whether the task may run for ``qid``.
-
-        Returns the allowing decision, whose ``overrides`` the caller applies to the task.
-        Fail-open like the before-hooks themselves: a run whose backend or record cannot
-        describe itself logs a warning and runs the task without asking or overrides.
-
-        Raises:
-            PluginInterceptionError: A before-hook stopped the task; the caller records it
-                as the task's failure.
-        """
-        try:
-            project_id, chip_id, backend = self._event_scope()
-        except Exception as e:
-            logger.warning("Cannot describe task %s for plugin before-hooks: %s", task_name, e)
-            return InterceptDecision(allow=True)
-        return require_allowed(
-            BeforeTaskEvent(
-                project_id=project_id,
-                chip_id=chip_id,
-                execution_id=self.execution_id,
-                task_name=task_name,
-                qid=qid,
-                backend=backend,
-            )
-        )
 
     def _require_mux_mapping(
         self, task: TaskProtocol, execution_record: "ExecutionRecord | None"
@@ -621,58 +580,6 @@ class TaskExecutor:
             project_id=execution_record.project_id,
         )
 
-    def _extract_raw_data(self, task: TaskProtocol, run_result: RunResult) -> list[Any]:
-        """Extract raw artifacts before task-specific postprocessing."""
-        extractor = getattr(task, "extract_raw_data", None)
-        if extractor is None:
-            return []
-        return list(extractor(run_result))
-
-    def _extract_batch_raw_data(
-        self,
-        task: TaskProtocol,
-        backend: BackendProtocol,
-        run_result: RunResult,
-        qids: list[str],
-    ) -> dict[str, list[Any]]:
-        """Extract raw artifacts grouped by qid before batch postprocessing."""
-        extractor = getattr(task, "extract_batch_raw_data", None)
-        if extractor is None:
-            return {qid: [] for qid in qids}
-        extracted = extractor(backend, run_result, qids)
-        return {qid: list(extracted.get(qid, [])) for qid in qids}
-
-    def _save_raw_data(self, raw_data: list[Any], task_name: str, task_type: str, qid: str) -> None:
-        """Save raw artifacts and retain any paths already recorded."""
-        if not raw_data:
-            return
-        new_paths = self.data_saver.save_raw_data(
-            to_netcdf_artifacts(raw_data), task_name, task_type, qid
-        )
-        task_model = self.state_manager.get_task(task_name, task_type, qid)
-        self.state_manager.set_raw_data_paths(
-            task_name, task_type, qid, [*task_model.raw_data_path, *new_paths]
-        )
-
-    def _save_artifacts(
-        self,
-        postprocess_result: PostProcessResult,
-        task_name: str,
-        task_type: str,
-        qid: str,
-    ) -> None:
-        """Save figures, and raw data unless raw data was already saved before postprocess."""
-        if postprocess_result.figures:
-            png_paths, json_paths = self.data_saver.save_figures(
-                postprocess_result.figures, task_name, task_type, qid
-            )
-            self.state_manager.set_figure_paths(task_name, task_type, qid, png_paths, json_paths)
-
-        if postprocess_result.raw_data:
-            task_model = self.state_manager.get_task(task_name, task_type, qid)
-            if not task_model.raw_data_path:
-                self._save_raw_data(postprocess_result.raw_data, task_name, task_type, qid)
-
     def _mark_completed(
         self, result: TaskExecutionResult, status_message: str, result_message: str
     ) -> None:
@@ -682,62 +589,7 @@ class TaskExecutor:
         )
         result.success = True
         result.message = result_message
-        self._emit_task_event(result, error=None)
-
-    def _set_event_scope(
-        self, backend: "BaseBackend", execution_record: "ExecutionRecord | None"
-    ) -> None:
-        """Remember the run whose task events this executor emits."""
-        self._event_backend = backend
-        self._event_record = execution_record
-
-    def _event_scope(self) -> tuple[str | None, str | None, str]:
-        """Return the project, chip, and backend of the run in progress, for plugin events."""
-        record = self._event_record
-        chip_id = record.chip_id if record is not None else None
-        project_id = record.state_manager.project_id if record is not None else None
-        backend = self._event_backend.name if self._event_backend is not None else ""
-        return project_id, chip_id, backend
-
-    def _emit_task_event(self, result: TaskExecutionResult, *, error: str | None) -> None:
-        """Emit ``task.completed``, or ``task.failed`` with ``error``, to plugin hooks.
-
-        Fail-open like the event bus: a run whose backend or record cannot describe itself
-        logs a warning and emits nothing, and the task's outcome is unchanged.
-        """
-        try:
-            project_id, chip_id, backend = self._event_scope()
-        except Exception as e:
-            logger.warning("Cannot describe task %s for plugin hooks: %s", result.task_name, e)
-            return
-        if error is None:
-            event: TaskCompletedEvent | TaskFailedEvent = TaskCompletedEvent(
-                project_id=project_id,
-                chip_id=chip_id,
-                execution_id=self.execution_id,
-                task_name=result.task_name,
-                qid=result.qid,
-                backend=backend,
-                status="completed",
-            )
-        else:
-            event = TaskFailedEvent(
-                project_id=project_id,
-                chip_id=chip_id,
-                execution_id=self.execution_id,
-                task_name=result.task_name,
-                qid=result.qid,
-                backend=backend,
-                error=error,
-            )
-        emit_event(event)
-
-    def _emit_distributed_event(
-        self, task_name: str, task_type: str, qid: str, error: str | None
-    ) -> None:
-        """Emit the event of a qid that a MUX-level task's result was fanned out to."""
-        result = TaskExecutionResult(task_name=task_name, task_type=task_type, qid=qid)
-        self._emit_task_event(result, error=error)
+        self._events.emit_result(result, error=None)
 
     def _record_failure(self, result: TaskExecutionResult, error: Exception) -> None:
         """Mark one qid's task as failed and reflect the error in its result.
@@ -755,7 +607,7 @@ class TaskExecutor:
             result.qid,
             truncate_stack_trace(stack_trace),
         )
-        self._emit_task_event(result, error=result.message)
+        self._events.emit_result(result, error=result.message)
 
     def _apply_input_overrides(
         self,
@@ -823,94 +675,6 @@ class TaskExecutor:
         task_model = self.state_manager.get_task(task_name, task_type, qid)
         task_model.quality_metrics[QUALITY_METRIC_R2] = float(r2_value)
 
-    def _record_warnings(
-        self, task_name: str, task_type: str, qid: str, postprocess_result: PostProcessResult
-    ) -> None:
-        """Store the quality warnings a qid's postprocess reported, kept even if it is rejected."""
-        task_model = self.state_manager.get_task(task_name, task_type, qid)
-        task_model.warnings = list(postprocess_result.warnings)
-
-    def _apply_postprocess_result(
-        self,
-        task: TaskProtocol,
-        backend: "BaseBackend",
-        run_result: RunResult,
-        postprocess_result: PostProcessResult,
-        qid: str,
-        execution_record: "ExecutionRecord | None",
-    ) -> dict[str, Any]:
-        """Validate, persist and save one qid's postprocess result.
-
-        Output parameters are validated for fidelity and stored, figures and raw
-        data are saved, then a postprocess validation error or a failed R²
-        check clears the outputs. In production the backend save always runs,
-        with ``success=False`` on either failure, before the error is raised so
-        the calibration note is updated.
-
-        Returns
-        -------
-        dict[str, Any]
-            The qid's stored output parameters.
-
-        Raises
-        ------
-        ValueError
-            On a fidelity, postprocess validation, or R² failure.
-        """
-        task_name = task.get_name()
-        task_type = task.get_task_type()
-        has_outputs = bool(postprocess_result.output_parameters)
-        self._record_warnings(task_name, task_type, qid, postprocess_result)
-
-        if has_outputs:
-            store_output_parameters(
-                state_manager=self.state_manager,
-                result_processor=self.result_processor,
-                execution_id=self.execution_id,
-                task=task,
-                output_parameters=postprocess_result.output_parameters,
-                qid=qid,
-            )
-        self._save_artifacts(postprocess_result, task_name, task_type, qid)
-        self._reject_postprocess_validation_error(
-            task, backend, postprocess_result, qid, execution_record
-        )
-
-        # A failed or missing R² rolls back the stored outputs before the backend save.
-        r2_evaluation = evaluate_r2(self.result_processor, task, run_result, qid)
-        if not r2_evaluation.passed and has_outputs:
-            self.state_manager.clear_output_parameters(task_name, task_type, qid)
-        self._save_to_backend(task, backend, qid, execution_record, r2_evaluation.passed)
-        r2_evaluation.raise_if_failed()
-
-        return dict(self.state_manager.get_task(task_name, task_type, qid).output_parameters)
-
-    def _reject_postprocess_validation_error(
-        self,
-        task: TaskProtocol,
-        backend: "BaseBackend",
-        postprocess_result: PostProcessResult,
-        qid: str,
-        execution_record: "ExecutionRecord | None",
-    ) -> None:
-        """Roll back outputs and raise when postprocess rejected the result.
-
-        Runs after artifacts are saved; the failed backend save still updates the
-        calibration note.
-
-        Raises
-        ------
-        PostprocessValidationError
-            If postprocess set a ``validation_error``.
-        """
-        validation_error = postprocess_result.validation_error
-        if validation_error is None or validation_error == "":
-            return
-        if postprocess_result.output_parameters:
-            self.state_manager.clear_output_parameters(task.get_name(), task.get_task_type(), qid)
-        self._save_to_backend(task, backend, qid, execution_record, False)
-        raise PostprocessValidationError(validation_error)
-
     def _save_to_backend(
         self,
         task: TaskProtocol,
@@ -922,44 +686,6 @@ class TaskExecutor:
         """Persist one qid's result through the backend saver (production only)."""
         if execution_record is not None:
             self._backend_saver.save(task, execution_record, qid, backend, success)
-
-    def _apply_postprocess_and_distribute(
-        self,
-        task: TaskProtocol,
-        backend: "BaseBackend",
-        run_result: RunResult,
-        postprocess_result: PostProcessResult,
-        qid: str,
-        execution_record: "ExecutionRecord | None",
-    ) -> dict[str, Any]:
-        """Apply the representative qid's result, then fan a MUX-level result out.
-
-        A MUX-level result is judged per qid: the representative's own
-        validation error must not withhold the other members' results, so it is
-        raised only after the fan-out.
-        """
-        is_mux = getattr(task, "is_mux_level", False)
-        output_parameters: dict[str, Any] = {}
-        representative_error: PostprocessValidationError | None = None
-        try:
-            output_parameters = self._apply_postprocess_result(
-                task, backend, run_result, postprocess_result, qid, execution_record
-            )
-        except PostprocessValidationError as e:
-            if execution_record is None or not is_mux:
-                raise
-            representative_error = e
-
-        if execution_record is not None and is_mux:
-            task_name = task.get_name()
-            logger.debug("Starting MUX distribution for task=%s, qid=%s", task_name, qid)
-            self._mux_distributor.distribute(task, backend, execution_record, run_result, qid)
-            logger.debug("Finished MUX distribution for task=%s, qid=%s", task_name, qid)
-
-        if representative_error is not None:
-            # Deferred until after the MUX fan-out; the caller records the failure.
-            raise representative_error
-        return output_parameters
 
     def _update_execution(self, execution_record: "ExecutionRecord") -> "ExecutionRecord":
         """Update the execution record with current calibration data."""

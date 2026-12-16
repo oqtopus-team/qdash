@@ -7,6 +7,7 @@ import pytest
 
 from qdash.datamodel.task import CalibDataModel, TaskResultModel, TaskStatusModel
 from qdash.plugin_sdk import ParameterModel
+from qdash.workflow.engine.run_tracking import DistributedRunTracker, PublishedParameterTracker
 from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 
@@ -17,8 +18,8 @@ if TYPE_CHECKING:
 def test_merge_and_extract_batch_results_includes_failed_task_status() -> None:
     runner = object.__new__(ExecutionRunner)
     runner._last_executed_task_id_by_qid = {}
-    runner._published_names_by_task = {}
-    runner._published_name_owner = {}
+    runner._distributed_runs = DistributedRunTracker()
+    runner._published_parameters = PublishedParameterTracker()
     runner._execution_record = None
     runner._task_context = cast(
         "TaskContext",
@@ -82,8 +83,8 @@ def test_merge_and_extract_batch_results_includes_failed_task_status() -> None:
 def test_measurement_only_batch_does_not_update_workflow_calibration_state() -> None:
     runner = object.__new__(ExecutionRunner)
     runner._last_executed_task_id_by_qid = {}
-    runner._published_names_by_task = {}
-    runner._published_name_owner = {}
+    runner._distributed_runs = DistributedRunTracker()
+    runner._published_parameters = PublishedParameterTracker()
     runner._execution_record = None
     original = {"qubit_frequency": ParameterModel(value=5.0)}
     runner._task_context = cast(
@@ -127,8 +128,8 @@ def test_successful_rerun_removes_only_aliases_still_owned_by_task(batch: bool) 
     """A replacement output drops old aliases without deleting another task's value."""
     runner = object.__new__(ExecutionRunner)
     runner._last_executed_task_id_by_qid = {}
-    runner._published_names_by_task = {}
-    runner._published_name_owner = {}
+    runner._distributed_runs = DistributedRunTracker()
+    runner._published_parameters = PublishedParameterTracker()
     parent_state = TaskStateManager(qids=["0"])
     runner._task_context = cast("TaskContext", SimpleNamespace(state=parent_state))
     execution_data = CalibDataModel(qubit={"0": {}}, coupling={})

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+import yaml
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler
@@ -63,16 +64,21 @@ def _wiring(demo: ModuleType) -> list[dict[str, Any]]:
     return [dict(entry) for entry in demo.WIRING]
 
 
+def _wiring_file(demo: ModuleType, tmp_path: Path) -> Path:
+    path = tmp_path / "wiring.yaml"
+    path.write_text(yaml.safe_dump({"docs_chip": _wiring(demo)}))
+    return path
+
+
 def test_docs_groups_match_schedule_pairs(demo: ModuleType, tmp_path: Path) -> None:
     scheduler = CRScheduler(
         username="docs",
         chip_id="docs_chip",
-        wiring_config_path=str(tmp_path / "unused.yaml"),
+        wiring_config_path=_wiring_file(demo, tmp_path),
         # The docs fixture is a chip without a topology: the legacy MUX layout.
         mux_mapping=MuxMapping.legacy(),
     )
     scheduler._coupling_ids = _ids(demo.PAIRS)
-    scheduler._wiring_config = _wiring(demo)
 
     result = scheduler.schedule_pairs(list(demo.PAIRS), max_parallel_ops=demo.MAX_PARALLEL_OPS)
 
@@ -88,12 +94,11 @@ def test_docs_cap_2_splits_color_1(demo: ModuleType, tmp_path: Path) -> None:
     scheduler = CRScheduler(
         username="docs",
         chip_id="docs_chip",
-        wiring_config_path=str(tmp_path / "unused.yaml"),
+        wiring_config_path=_wiring_file(demo, tmp_path),
         # The docs fixture is a chip without a topology: the legacy MUX layout.
         mux_mapping=MuxMapping.legacy(),
     )
     scheduler._coupling_ids = _ids(demo.PAIRS)
-    scheduler._wiring_config = _wiring(demo)
 
     result = scheduler.schedule_pairs(list(demo.PAIRS), max_parallel_ops=2)
 

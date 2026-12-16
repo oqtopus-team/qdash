@@ -8,7 +8,7 @@ that content, versioned, so an approval binds to exactly what was shown.
 
 The API builds the content from the spec (``review_steps``); the worker builds the same
 shape from the Step objects it is about to run and the qubits its targets resolve to
-(``qdash.workflow.service.plan_approval``) and refuses to measure when the two differ. The
+(``qdash.workflow.service._internal.plan_approval``) and refuses to measure when the two differ. The
 content describes the plan only: calibration values, the scientific defaults of a task, the
 hardware state and the task code are read when the run happens and are not part of it.
 
@@ -50,7 +50,7 @@ REVIEW_DIGEST_PATTERN = r"^sha256:v[0-9]+:[0-9a-f]{64}$"
 # The pipeline flow's ``approved_plan`` parameter carries this key in its JSON schema, and the
 # deployment registered from that flow records the schema. The API dispatches a stored plan
 # only to a deployment whose recorded schema advertises this exact contract: an
-# ``ApprovedPipelinePlan`` checked by ``qdash.workflow.service.plan_approval`` against review
+# ``ApprovedPipelinePlan`` checked by ``qdash.workflow.service._internal.plan_approval`` against review
 # content of ``PLAN_REVIEW_VERSION``. A change to either side gets a new contract number.
 APPROVED_PLAN_CONTRACT_KEY = "x-qdash-approved-plan-contract"
 APPROVED_PLAN_CONTRACT = 1

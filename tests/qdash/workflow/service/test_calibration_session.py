@@ -23,13 +23,13 @@ from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
 from qdash.workflow import CalibrationSession, calibration_flow
 from qdash.workflow.service import steps as runtime
 from qdash.workflow.service import targets as runtime_targets
+from qdash.workflow.service._internal.definitions import runtime_steps, runtime_target
 from qdash.workflow.service._internal.lifecycle import (
     on_flow_cancellation,
     on_flow_crashed,
     on_flow_failure,
 )
 from qdash.workflow.service.calibration_flow import SESSION_NAME_ATTRIBUTE, session_name_of
-from qdash.workflow.service.definitions import runtime_steps, runtime_target
 from qdash.workflow.service.steps.base import TransformStep
 from tests.qdash.workflow.context_helpers import granted_context
 
