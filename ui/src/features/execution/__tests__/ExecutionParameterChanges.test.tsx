@@ -118,11 +118,17 @@ describe("ExecutionParameterChanges", () => {
       parameterName: "qubit_frequency",
       qid: "1",
       executionId: "002",
+      chipId: "64Q",
     });
 
     // A value this run did not write belongs to the previous run.
     fireEvent.click(screen.getByRole("button", { name: "Lineage of t2_star 3" }));
-    expect(mocks.dialogTarget).toEqual({ parameterName: "t2_star", qid: "3", executionId: "001" });
+    expect(mocks.dialogTarget).toEqual({
+      parameterName: "t2_star",
+      qid: "3",
+      executionId: "001",
+      chipId: "64Q",
+    });
   });
 
   it("leaves the median out when no changed value has a percentage", () => {

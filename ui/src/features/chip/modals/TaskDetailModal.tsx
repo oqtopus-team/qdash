@@ -31,6 +31,7 @@ import {
 } from "@/lib/utils/datetime";
 import {
   firstPublishedParameter,
+  onChip,
   resolveParameterQid,
   type ProvenanceTarget,
 } from "@/lib/provenanceTarget";
@@ -758,6 +759,7 @@ export function TaskDetailModal({
                                                     qid,
                                                     pv?.qid_role as string | undefined,
                                                   ),
+                                                  chipId,
                                                 });
                                               }}
                                             >
@@ -795,10 +797,13 @@ export function TaskDetailModal({
                           }
                           onClick={() =>
                             setLineageTarget(
-                              firstPublishedParameter(
-                                qid,
-                                task?.output_parameters,
-                                task?.input_parameters,
+                              onChip(
+                                firstPublishedParameter(
+                                  qid,
+                                  task?.output_parameters,
+                                  task?.input_parameters,
+                                ),
+                                chipId,
                               ),
                             )
                           }
