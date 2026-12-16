@@ -13,13 +13,15 @@ logger = logging.getLogger(__name__)
 
 
 class BackendDocument(Document):
-    """Document model for a task in the database.
+    """Document model for a calibration backend registered in a project.
 
     Attributes
     ----------
         project_id (str): The owning project identifier (required).
-        name (str): The name of the task. e.g. "CheckT1" ,"CheckT2Echo" ".
-        description (str): Detailed description of the task.
+        user_id (str | None): The creator's user ID.
+        username (str): The creator's username snapshot.
+        name (str): The backend name, e.g. "qubex".
+        system_info (SystemInfoModel): Creation and update timestamps.
 
     """
 
@@ -37,7 +39,7 @@ class BackendDocument(Document):
     )
 
     class Settings:
-        """Database settings for ParameterDocument."""
+        """Database settings for BackendDocument."""
 
         name = "backend"
         indexes: ClassVar = [

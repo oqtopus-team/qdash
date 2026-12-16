@@ -252,8 +252,15 @@ def test_mux_targets_on_a_wired_backend_report_wired(tmp_path: Path) -> None:
 # ------------------------------------------------------------------- CR pairs
 
 
-def _cr_scheduler(mapping: MuxMapping, couplings: list[str]) -> CRScheduler:
-    scheduler = CRScheduler(username="alice", chip_id="chip-x", mux_mapping=mapping)
+def _cr_scheduler(
+    mapping: MuxMapping, couplings: list[str], wiring_config_path: Path | None = None
+) -> CRScheduler:
+    scheduler = CRScheduler(
+        username="alice",
+        chip_id="chip-x",
+        wiring_config_path=wiring_config_path,
+        mux_mapping=mapping,
+    )
     chip = MagicMock()
     chip.topology_id = None
     scheduler._chip = chip
@@ -334,9 +341,7 @@ def _one_qubit(path: Path | None) -> Callable[[], object]:
 
 
 def _cr(path: Path | None) -> Callable[[], object]:
-    scheduler = _cr_scheduler(MuxMapping.legacy(), ["0-1"])
-    scheduler.wiring_config_path = path
-    return scheduler.generate
+    return _cr_scheduler(MuxMapping.legacy(), ["0-1"], wiring_config_path=path).generate
 
 
 @pytest.mark.usefixtures("db_only")

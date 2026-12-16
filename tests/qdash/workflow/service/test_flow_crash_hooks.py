@@ -309,7 +309,7 @@ def test_single_task_terminal_hooks_release_preparing_reservation(
     init_db, hook_name, terminal_status, concurrent_claim, omitted_project
 ) -> None:
     """A task interrupted before initialization releases only its own API claim."""
-    from qdash.workflow.service import single_task_flow
+    from qdash.workflow.service._internal.flows import single_task_flow
 
     registered = {}
 

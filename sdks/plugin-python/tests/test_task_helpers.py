@@ -62,7 +62,7 @@ def test_manifest_default_to_a_database_only_backend() -> None:
     assert manifest.display_name == "my_lab"
     assert manifest.config_tree is None
     assert manifest.parameter_yaml_sync is None
-    assert not manifest.session_readout_duration
+    assert manifest.session_run_policy is None
     assert manifest.source_dependencies == ()
     assert manifest.mux_layout_requirement == ""
     assert manifest.validate_mux_mapping(_EmptyMuxMapping()) == []

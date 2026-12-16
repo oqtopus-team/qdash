@@ -102,7 +102,7 @@ def test_two_qubit_pairs_template_targets_exactly_the_directed_pairs(monkeypatch
 def test_two_qubit_pairs_template_accepts_a_pair_override(monkeypatch) -> None:
     """A pair override replaces the targets; the step stays and groups those pairs."""
     from qdash.datamodel.flow_targets import FlowTargetOverride
-    from qdash.workflow.service.flow_targets import override_pipeline
+    from qdash.workflow.service._internal.flow_targets import override_pipeline
 
     install_fake_session(monkeypatch, two_qubit_pairs_module, FakeCalibService)
     result = two_qubit_pairs_module.two_qubit_pairs(
@@ -166,7 +166,7 @@ def test_two_qubit_manual_rounds_template_keeps_custom_tasks(monkeypatch) -> Non
 
 def test_two_qubit_manual_rounds_template_rejects_target_overrides(monkeypatch) -> None:
     from qdash.datamodel.flow_targets import FlowTargetOverride
-    from qdash.workflow.service.flow_targets import override_pipeline
+    from qdash.workflow.service._internal.flow_targets import override_pipeline
 
     install_fake_session(monkeypatch, two_qubit_manual_module, FakeCalibService)
     result = two_qubit_manual_module.two_qubit_manual_rounds(username="alice", chip_id="64Q")

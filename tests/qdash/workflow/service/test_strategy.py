@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from qdash.workflow.service import strategy
+from qdash.workflow.service._internal import strategy
 
 
 @pytest.mark.parametrize(

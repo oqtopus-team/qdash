@@ -91,6 +91,11 @@ class ExecutionConfigProtocol(Protocol):
         """Project the execution belongs to."""
         ...
 
+    @property
+    def shared_data_dir(self) -> str:
+        """Directory shared by every execution on the chip, for data kept across runs."""
+        ...
+
 
 class TaskDescriptorProtocol(Protocol):
     """A calibration task whose results a backend may persist."""

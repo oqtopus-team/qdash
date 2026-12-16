@@ -15,10 +15,10 @@ from qdash.plugin_sdk import (
     BackendManifest,
     ConfigPreset,
     ConfigTreeSpec,
-    SessionReadoutSpec,
 )
 from qdash_qubex.config.chip_setup import qubex_chip_setup_spec
 from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
+from qdash_qubex.config.preflight import QUBEX_SESSION_RUN_POLICY
 from qdash_qubex.config.seed_import import QUBEX_SEED_IMPORT
 from qdash_qubex.reanalysis import REANALYSIS
 from qdash_qubex_emulator import device
@@ -87,7 +87,7 @@ MANIFEST: Final = BackendManifest(
         ),
         qubex_chip_setup_spec(presets=(EMULATOR_PRESET,)),
         QUBEX_SEED_IMPORT,
-        SessionReadoutSpec(),
+        QUBEX_SESSION_RUN_POLICY,
         # The emulator runs the Qubex spectroscopy tasks, so their results re-analyze alike.
         REANALYSIS,
     ),

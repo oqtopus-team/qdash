@@ -262,7 +262,9 @@ def test_internal_runs_keep_an_explicit_operational_policy(monkeypatch) -> None:
     from qdash.workflow.service._internal.settings import GitHubPolicy
 
     _deployment_github(monkeypatch, {"enabled": True})
-    monkeypatch.setattr("qdash.workflow.service.flow_targets.read_target_override", lambda: None)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.flow_targets.read_target_override", lambda: None
+    )
     sessions: list[Any] = []
 
     class RecordingSession:

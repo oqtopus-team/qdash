@@ -55,9 +55,9 @@ class PathResolver:
         """Get the shared calibration directory for a project chip."""
         return self.calib_data_base / "projects" / project_id / "chips" / chip_id
 
-    def classifier_dir(self, project_id: str, chip_id: str) -> Path:
-        """Get the shared classifier directory for a project chip."""
-        return self.project_chip_dir(project_id, chip_id) / "shared" / "classifier"
+    def shared_data_dir(self, project_id: str, chip_id: str) -> Path:
+        """Get the directory a project chip's executions share, such as backend artifacts."""
+        return self.project_chip_dir(project_id, chip_id) / "shared"
 
     def execution_data_dir(self, project_id: str, chip_id: str, execution_id: str) -> Path:
         """Get the immutable artifact directory for an execution."""

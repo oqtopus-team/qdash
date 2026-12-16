@@ -16,7 +16,7 @@ from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSetti
 if TYPE_CHECKING:
     import pytest
 
-RUNTIME = "qdash.workflow.service._internal.runtime.runtime"
+LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
 
 
 @dataclass(frozen=True)
@@ -52,10 +52,10 @@ class _NoteBackend(_Backend):
 
 def _finish(monkeypatch: pytest.MonkeyPatch, backend: BaseBackend | None) -> MagicMock:
     export = MagicMock()
-    monkeypatch.setattr(f"{RUNTIME}.export_calibration_note", export)
-    monkeypatch.setattr(f"{RUNTIME}.finalize_stale_running_tasks", MagicMock())
-    monkeypatch.setattr(f"{RUNTIME}.get_run_logger", MagicMock)
-    monkeypatch.setattr(f"{RUNTIME}.push_to_github_if_configured", MagicMock(return_value=None))
+    monkeypatch.setattr(f"{LIFECYCLE}.export_calibration_note", export)
+    monkeypatch.setattr(f"{LIFECYCLE}.finalize_stale_running_tasks", MagicMock())
+    monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock)
+    monkeypatch.setattr(f"{LIFECYCLE}.push_to_github_if_configured", MagicMock(return_value=None))
     runtime = ExecutionRuntime(
         RuntimeSettings(
             username="alice",

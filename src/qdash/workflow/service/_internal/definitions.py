@@ -1,7 +1,7 @@
 """Turning :mod:`qdash.calibration` definitions into the worker's runtime targets and steps.
 
 A definition is serialized to the pipeline spec's JSON, validated with the server's spec
-model and built by :func:`~qdash.workflow.service.pipeline_flow.build_step`, exactly as a
+model and built by :func:`~qdash.workflow.service._internal.spec_builder.build_step`, exactly as a
 spec the SDK sent is, so a definition means the same thing in a script and in a workflow.
 
 Runtime targets and steps (``qdash.workflow.service.targets``, ``qdash.workflow.service.steps``,
@@ -37,7 +37,7 @@ _STEP_ADAPTER: TypeAdapter[Any] = TypeAdapter(PipelineStep)
 
 def runtime_target(targets: Any) -> Target:
     """The runtime target of a definition, a spec mapping, or a runtime target as it is."""
-    from qdash.workflow.service.pipeline_flow import build_target
+    from qdash.workflow.service._internal.spec_builder import build_target
     from qdash.workflow.service.targets import Target
 
     if isinstance(targets, Target):
@@ -60,7 +60,7 @@ def _worker_value(value: Any) -> Any:
 
 def runtime_step(step: Any, index: int) -> Step:
     """The runtime step of one definition or spec mapping; a runtime step as it is."""
-    from qdash.workflow.service.pipeline_flow import build_step
+    from qdash.workflow.service._internal.spec_builder import build_step
     from qdash.workflow.service.steps.base import Step
 
     if isinstance(step, Step):

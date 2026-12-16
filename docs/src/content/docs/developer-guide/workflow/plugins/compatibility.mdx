@@ -189,7 +189,8 @@ it, classify it, and bump the minor contract version. Existing backends need no 
 
 The same module holds the adapters core uses to hand plugins its objects. `prepare_for_execution`
 receives an `ExecutionConfigView`, a frozen view with only the `ExecutionConfigProtocol`
-fields (`username`, `chip_id`, `calib_data_path`, `execution_id`, `project_id`), never the
+fields (`username`, `chip_id`, `calib_data_path`, `execution_id`, `project_id`,
+`shared_data_dir`), never the
 worker's `CalibConfig`. When core changes `CalibConfig`, only `to_execution_config_view` changes.
 
 ## Add or change a lifecycle event

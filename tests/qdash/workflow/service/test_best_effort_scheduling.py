@@ -10,10 +10,10 @@ from typing_extensions import override
 
 from qdash.datamodel.task_call import OnFailure, StepCalls, TaskCall, normalize_calls
 from qdash.workflow.service._internal.call_runner import run_target_calls
-from qdash.workflow.service._internal.scheduling_tasks import (
-    _execute_coupling_pair_with_session,
-    _execute_mux_qubits_with_session,
-    _execute_single_qubit_with_session,
+from qdash.workflow.service._internal.mux_execution import (
+    execute_coupling_pair_with_session,
+    execute_mux_qubits_with_session,
+    execute_single_qubit_with_session,
 )
 from qdash.workflow.service.steps import StepContext, TwoQubit
 from qdash.workflow.service.targets import QubitTargets
@@ -76,7 +76,7 @@ def ran_task_id(call: CallResultDict) -> str | None:
 def test_single_qubit_best_effort_continues_after_task_failure() -> None:
     session = FakeSession()
 
-    result = _execute_single_qubit_with_session(
+    result = execute_single_qubit_with_session(
         cast("ExecutionRuntime", session),
         "0",
         plan("first", "fails", "last", continue_on_failure=True),
@@ -108,7 +108,7 @@ def test_single_qubit_best_effort_continues_after_task_failure() -> None:
 def test_single_qubit_remains_fail_fast_by_default_and_keeps_earlier_calls() -> None:
     session = FakeSession()
 
-    result = _execute_single_qubit_with_session(
+    result = execute_single_qubit_with_session(
         cast("ExecutionRuntime", session),
         "0",
         plan("first", "fails", "last"),
@@ -130,7 +130,7 @@ def test_single_qubit_remains_fail_fast_by_default_and_keeps_earlier_calls() -> 
 def test_call_stop_policy_overrides_best_effort_step() -> None:
     session = FakeSession()
 
-    result = _execute_single_qubit_with_session(
+    result = execute_single_qubit_with_session(
         cast("ExecutionRuntime", session),
         "0",
         plan("first", "fails", "last", continue_on_failure=True, fails="stop"),
@@ -145,7 +145,7 @@ def test_call_stop_policy_overrides_best_effort_step() -> None:
 def test_call_continue_policy_overrides_fail_fast_step() -> None:
     session = FakeSession()
 
-    result = _execute_single_qubit_with_session(
+    result = execute_single_qubit_with_session(
         cast("ExecutionRuntime", session),
         "0",
         plan("first", "fails", "last", fails="continue"),
@@ -159,7 +159,7 @@ def test_call_continue_policy_overrides_fail_fast_step() -> None:
 def test_mux_failure_policy_is_scoped_to_one_target() -> None:
     session = FakeSession(fail_on={("first", "0")})
 
-    result = _execute_mux_qubits_with_session(
+    result = execute_mux_qubits_with_session(
         cast("ExecutionRuntime", session),
         ["0", "1"],
         plan("first", "last"),
@@ -176,7 +176,7 @@ def test_mux_failure_policy_is_scoped_to_one_target() -> None:
 def test_mux_best_effort_continues_each_qubit_independently() -> None:
     session = FakeSession()
 
-    result = _execute_mux_qubits_with_session(
+    result = execute_mux_qubits_with_session(
         cast("ExecutionRuntime", session),
         ["0", "1"],
         plan("fails", "last", continue_on_failure=True),
@@ -198,7 +198,7 @@ def test_repeated_task_keeps_one_result_per_call_with_its_own_invocation() -> No
         ]
     )
 
-    result = _execute_single_qubit_with_session(
+    result = execute_single_qubit_with_session(
         cast("ExecutionRuntime", session),
         "0",
         StepCalls(step_id="coherence", calls=calls, plan_digest="abc"),
@@ -219,7 +219,7 @@ def test_repeated_task_keeps_one_result_per_call_with_its_own_invocation() -> No
 def test_coupling_best_effort_continues_after_task_failure() -> None:
     session = FakeSession()
 
-    result = _execute_coupling_pair_with_session(
+    result = execute_coupling_pair_with_session(
         cast("ExecutionRuntime", session),
         "0-1",
         plan("fails", "last", continue_on_failure=True),
@@ -324,7 +324,7 @@ def test_single_qubit_best_effort_stops_on_cancellation_or_termination(
     policy: dict[str, OnFailure] = {} if on_failure is None else {"ends": on_failure}
 
     with pytest.raises(error_type) as raised:
-        _execute_single_qubit_with_session(
+        execute_single_qubit_with_session(
             cast("ExecutionRuntime", session),
             "0",
             plan("first", "ends", "last", continue_on_failure=True, **policy),
@@ -342,7 +342,7 @@ def test_wrapped_cancellation_still_stops_a_best_effort_step() -> None:
     session = RunEndingSession(error)
 
     with pytest.raises(RuntimeError):
-        _execute_single_qubit_with_session(
+        execute_single_qubit_with_session(
             cast("ExecutionRuntime", session),
             "0",
             plan("ends", "last", continue_on_failure=True),
@@ -359,7 +359,7 @@ def test_coupling_best_effort_stops_on_cancellation_or_termination(
     session = RunEndingSession(error_type("run ended"))
 
     with pytest.raises(error_type):
-        _execute_coupling_pair_with_session(
+        execute_coupling_pair_with_session(
             cast("ExecutionRuntime", session),
             "0-1",
             plan("ends", "last", continue_on_failure=True),
@@ -376,7 +376,7 @@ def test_mux_best_effort_stops_every_qubit_on_cancellation_or_termination(
     session = RunEndingSession(error_type("run ended"))
 
     with pytest.raises(error_type):
-        _execute_mux_qubits_with_session(
+        execute_mux_qubits_with_session(
             cast("ExecutionRuntime", session),
             ["0", "1"],
             plan("ends", "last", continue_on_failure=True),

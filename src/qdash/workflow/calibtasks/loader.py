@@ -54,13 +54,13 @@ from typing import Final
 
 from qdash.common.config.plugins import load_plugins_config, resolve_inherited_tasks
 from qdash.common.plugins import (
+    is_dotted_identifier,
     iter_backend_specs,
     iter_task_specs,
     plugin_origin,
 )
 from qdash.plugin_sdk import BaseTask
 from qdash.repository.plugin_services import ensure_server_services
-from qdash.workflow.backends.registry import is_dotted_identifier
 from qdash.workflow.calibtasks.extensions import (
     TASK_LOAD_LOCK,
     ModuleTasksSnapshot,

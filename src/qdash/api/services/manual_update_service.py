@@ -18,7 +18,7 @@ import plotly.graph_objects as go
 import plotly.io as pio
 from fastapi import HTTPException
 
-from qdash.api.lib.backend_manifest import get_backend_manifest
+from qdash.api.lib.backend_manifest import chip_params_directory, get_backend_manifest
 from qdash.api.schemas.calibration import (
     CalibrationGitHubSync,
     CalibrationParameterDeleteResponse,
@@ -391,7 +391,7 @@ class ManualUpdateService:
         if chip is None:
             raise HTTPException(status_code=404, detail="Chip not found in this project")
         label = "-".join(qid_to_label(qid, chip.size) for qid in request.qid.split("-"))
-        params_dir = config_base / request.chip_id / "params"
+        params_dir = chip_params_directory(manifest, config_base, request.chip_id)
         return manifest.apply_parameter_yaml_update(params_dir, request.qid, label, parameters)
 
     def _persist_calibration_values(

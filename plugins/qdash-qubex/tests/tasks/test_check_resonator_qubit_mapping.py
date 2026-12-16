@@ -15,7 +15,7 @@ from qdash.api.lib.task_catalog import load_bundled_task_catalog
 from qdash.common.config.plugins import get_tasks
 from qdash.common.mux_mapping import MuxMapping
 from qdash.workflow.calibtasks.active_protocols import is_mux_task
-from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
+from qdash.workflow.service._internal.one_qubit_stage_runner import batch_capable_tasks
 from qdash_qubex.analysis.spectroscopy import QubitFrequencyWindowResult, ResonatorCandidate
 from qdash_qubex.tasks._multiplexed.sweep import MultiplexedReadout
 from qdash_qubex.tasks.base import QubexTask

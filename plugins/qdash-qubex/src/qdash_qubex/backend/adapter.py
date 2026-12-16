@@ -31,6 +31,7 @@ from qdash_qubex.backend.params_overlay import (
     prepare_qubex_params_overlay,
 )
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
+from qdash_qubex.backend.session_options import resolve_readout_duration, session_option
 from qdash_qubex.config.mux_mapping import check_qubex_mux_mapping
 from qdash_qubex.config.paths import get_qubex_paths
 
@@ -163,6 +164,9 @@ class QubexBackend(BaseBackend):
         self._params_dir: Path | None = None
         self._calibration_note_store = calibration_note_store
         self._mux_mapping = mux_mapping
+        # Per-execution paths ``prepare_for_execution`` derives; explicit config keys win.
+        self._note_path: str | None = None
+        self._classifier_dir: str | None = None
         if mux_mapping is not None:
             check_qubex_mux_mapping(mux_mapping)
 
@@ -196,17 +200,21 @@ class QubexBackend(BaseBackend):
 
     @override
     def prepare_for_execution(self, config: ExecutionConfigProtocol, task_manager_id: str) -> None:
-        """Validate the MUX layout, then create the directories and calibration note Qubex reads."""
+        """Validate the MUX layout, then create the calibration note and classifier directory.
+
+        The note goes to ``<calib_data_path>/calib_note/<task_manager_id>.json`` and the
+        readout classifiers to ``<shared_data_dir>/classifier`` unless the session config
+        or its ``backend_options`` name a ``classifier_dir``. Core creates only the
+        backend-neutral execution directories, so both directories are created here.
+        """
         # QDash's CalibConfig rejects a missing project_id; narrow it for save_note.
         if config.project_id is None:
             raise ValueError("project_id is required for calibration paths")
         # Fail on an unsupported MUX layout before touching params files.
         self.ensure_mux_mapping_compatible()
-        # Core creates only backend-neutral execution directories; the readout
-        # classifier directory is Qubex's own, shared by the project's executions.
-        classifier_dir = self._config.get("classifier_dir")
-        if classifier_dir:
-            Path(classifier_dir).mkdir(parents=True, exist_ok=True)
+        self._note_path = str(
+            Path(config.calib_data_path) / "calib_note" / f"{task_manager_id}.json"
+        )
         self.save_note(
             username=config.username,
             chip_id=config.chip_id,
@@ -215,6 +223,11 @@ class QubexBackend(BaseBackend):
             task_manager_id=task_manager_id,
             project_id=config.project_id,
         )
+        classifier_dir = session_option(self._config, "classifier_dir")
+        if classifier_dir is None:
+            classifier_dir = str(Path(config.shared_data_dir) / "classifier")
+            self._classifier_dir = classifier_dir
+        Path(classifier_dir).mkdir(parents=True, exist_ok=True)
 
     def create_params_updater(self, chip_id: str | None = None) -> QubexParamsUpdater:
         """Write calibrated values to the real params directory, not the session overlay."""
@@ -272,11 +285,17 @@ class QubexBackend(BaseBackend):
 
             chip_id = self._config.get("chip_id", "64Q")
             qubex_paths = get_qubex_paths()
-            classifier_dir = self._config.get("classifier_dir")
+            classifier_dir = session_option(self._config, "classifier_dir") or self._classifier_dir
             if classifier_dir is None:
                 msg = "classifier_dir must be provided in config"
                 raise ValueError(msg)
-            muxes = self._config.get("muxes", None)
+            readout_duration = resolve_readout_duration(self._config)
+            note_path = (
+                session_option(self._config, "note_path")
+                or self._note_path
+                or str(qubex_paths.default_calib_note_path)
+            )
+            muxes = session_option(self._config, "muxes")
             config_dir = self._config.get("config_dir", str(qubex_paths.config_dir(chip_id)))
             params_dir = self._config.get("params_dir", str(qubex_paths.params_dir(chip_id)))
             # Qubex reads the overlay, which only adds frequencies for wired qubits the
@@ -298,10 +317,8 @@ class QubexBackend(BaseBackend):
                     config_dir=config_dir,
                     params_dir=str(overlay.path),
                     classifier_dir=classifier_dir,
-                    readout_duration=self._config.get("readout_duration"),
-                    calib_note_path=self._config.get(
-                        "note_path", str(qubex_paths.default_calib_note_path)
-                    ),
+                    readout_duration=readout_duration,
+                    calib_note_path=note_path,
                     **layout_kwargs,
                 )
                 self._exp.connect()

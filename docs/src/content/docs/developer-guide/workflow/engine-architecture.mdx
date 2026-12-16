@@ -43,7 +43,9 @@ load inputs from the database, applies explicit input overrides and validates th
 inputs, resolves and records run parameters from those inputs, syncs the inputs into the backend
 context, runs hardware, saves raw data, postprocesses, validates outputs, and records results.
 `TaskExecutor` delegates snapshot application, input overrides, input validation, and
-run-parameter recording to `TaskInputResolver`.
+run-parameter recording to `TaskInputResolver`, plugin before-hooks and task events to
+`TaskEventEmitter`, artifact saving to `TaskArtifactSaver`, and output acceptance, the R² check,
+and MUX fan-out to `PostprocessApplier`.
 Batch execution skips preprocess and input overrides, invokes one experiment, and distributes its
 results to target records. See [Parameter Resolution](/developer-guide/workflow/parameter-resolution/).
 

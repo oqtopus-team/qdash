@@ -28,6 +28,7 @@ import logging
 from typing import Any
 
 from qdash.datamodel.run import RUN_CONTEXT_KEY
+from qdash.workflow.service._internal.prefect_context import flow_run_context
 
 logger = logging.getLogger(__name__)
 
@@ -35,17 +36,6 @@ logger = logging.getLogger(__name__)
 # for: every step of a pipeline, and every CalibrationSession.run of one flow, shares it. ``None``
 # marks a launch QDash records no run for (``UNGROUPED_MARKER``).
 _resolved: dict[str, tuple[str, str, str, dict[str, str] | None]] = {}
-
-
-def _flow_run_context() -> tuple[Any, Any] | None:
-    try:
-        from prefect.context import FlowRunContext
-    except ImportError:
-        return None
-    context = FlowRunContext.get()
-    if context is None or context.flow_run is None:
-        return None
-    return context.flow_run, getattr(context, "flow", None)
 
 
 def declared_session_name(flow: Any) -> str | None:
@@ -69,7 +59,7 @@ def calibration_note(
         record_worker_run,
     )
 
-    found = _flow_run_context()
+    found = flow_run_context()
     if found is None:
         return {}
     flow_run, flow = found
