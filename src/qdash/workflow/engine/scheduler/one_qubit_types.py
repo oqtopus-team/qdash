@@ -11,9 +11,21 @@ from typing import Any
 
 from typing_extensions import override
 
-# Box type constants
-BOX_A = "A"
-BOX_B = "B"
+from qdash.plugin_sdk.wiring import BOX_A, BOX_B
+
+__all__ = [
+    "BOX_A",
+    "BOX_B",
+    "BOX_MIXED",
+    "BOX_STANDALONE",
+    "MuxBatchScheduleResult",
+    "MuxBatchStepInfo",
+    "OneQubitRound",
+    "OneQubitRoundScheduleResult",
+    "OneQubitScheduleResult",
+    "OneQubitStageInfo",
+]
+
 BOX_MIXED = "MIXED"  # Uses both A and B
 # Qubits outside every MUX. The wiring only maps MUXes to hardware, so their
 # physical resources are unknown and they run one at a time, after the MUX stages.

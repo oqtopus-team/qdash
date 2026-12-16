@@ -8,7 +8,7 @@ import logging
 import math
 import numbers
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import TypeVar
 
 from qdash.plugin_sdk import ParameterModel
 
@@ -197,94 +197,6 @@ class TaskResultProcessor:
                         f"{task_name}.{param_name}: {value!r}"
                     )
         return True
-
-    def get_output_parameter_names(self, output_parameters: dict[str, ParameterModel]) -> list[str]:
-        """Get list of output parameter names.
-
-        Parameters
-        ----------
-        output_parameters : dict[str, ParameterModel]
-            The output parameters
-
-        Returns
-        -------
-        list[str]
-            List of parameter names
-
-        """
-        return list(output_parameters.keys())
-
-    def filter_output_parameters_on_r2_failure(
-        self,
-        output_parameters: dict[str, ParameterT],
-    ) -> dict[str, ParameterT]:
-        """Filter out output parameters when R² validation fails.
-
-        This is called when R² is too low - we don't want to save
-        the unreliable calibration values.
-
-        Parameters
-        ----------
-        output_parameters : dict[str, ParameterModel]
-            The output parameters to filter
-
-        Returns
-        -------
-        dict[str, ParameterModel]
-            Empty dict (all parameters filtered out)
-
-        """
-        logger.warning("Filtering out %s output parameters due to low R²", len(output_parameters))
-        return {}
-
-    def process_run_result(
-        self,
-        raw_result: Any,
-        r2: dict[str, float] | None,
-        qid: str,
-        task_name: str,
-        r2_threshold: float | None = None,
-    ) -> dict[str, Any]:
-        """Process a run result, validating R² values.
-
-        Parameters
-        ----------
-        raw_result : Any
-            The raw result from the task run
-        r2 : dict[str, float] | None
-            R² values per qid
-        qid : str
-            The qubit ID
-        task_name : str
-            The task name
-        r2_threshold : float | None
-            Custom R² threshold
-
-        Returns
-        -------
-        dict[str, Any]
-            Dictionary with processed result info
-
-        Raises
-        ------
-        R2ValidationError
-            If R² validation fails
-
-        """
-        result = {
-            "raw_result": raw_result,
-            "r2": r2,
-            "r2_valid": True,
-        }
-
-        if r2 is not None and qid in r2:
-            try:
-                self.validate_r2(r2, qid, r2_threshold)
-            except R2ValidationError:
-                result["r2_valid"] = False
-                raise
-
-        return result
 
     def process_output_parameters(
         self,

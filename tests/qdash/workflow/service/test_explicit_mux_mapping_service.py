@@ -110,7 +110,7 @@ def test_qubit_targets_outside_the_topology_fail() -> None:
 
 
 def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:
-    from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
     from qdash.workflow.service.steps import ConfigureAll
 
     mapping = _mapping()
@@ -126,7 +126,10 @@ def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:
         calls.append((parameters, mux_mapping))
         return ExecutionResourceScope(chip_id, (f"p{len(calls)}",))
 
-    with patch("qdash.workflow.service.pipeline_resources.resolve_execution_resource_scope", scope):
+    with patch(
+        "qdash.workflow.service._internal.pipeline_resources.resolve_execution_resource_scope",
+        scope,
+    ):
         planned = plan_pipeline_resources(
             "chip-x",
             QubitTargets(["17"]),
@@ -140,7 +143,7 @@ def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:
 
 
 def test_pipeline_plan_reserves_the_chip_for_unresolvable_targets() -> None:
-    from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
 
     targets = MagicMock()
     targets.to_qids.side_effect = MuxMappingError("MUX 0 is not defined")

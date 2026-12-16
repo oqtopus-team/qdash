@@ -2,7 +2,7 @@
 
 Templates build ``qdash.calibration`` definitions and pass them to
 ``CalibrationSession.from_context(context).run(...)``. The fake converts them with
-the worker's own conversion (``qdash.workflow.service.definitions``), so the tests
+the worker's own conversion (``qdash.workflow.service._internal.definitions``), so the tests
 check the runtime steps and targets the worker would run, and records the run
 options in the shape the legacy ``CalibService`` arguments had.
 """
@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from qdash.workflow.service.definitions import runtime_steps, runtime_target
+from qdash.workflow.service._internal.definitions import runtime_steps, runtime_target
 
 if TYPE_CHECKING:
     import pytest

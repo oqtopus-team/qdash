@@ -678,15 +678,16 @@ def test_generate_measured_inverse(
 
 # Explicit pair scheduling tests
 @pytest.fixture
-def pair_scheduler(scheduler):
+def pair_scheduler(scheduler, monkeypatch):
     """Scheduler with directed coupling IDs; "2-3" exists only in one direction."""
     scheduler._coupling_ids = ["0-1", "1-0", "1-2", "2-1", "2-3", "4-8", "8-4", "9-10", "10-9"]
     # MUX 0 and 1 share a readout module; MUX 2 uses its own modules.
-    scheduler._wiring_config = [
+    wiring = [
         {"mux": 0, "read_out": "RA-0", "ctrl": ["CA-0"]},
         {"mux": 1, "read_out": "RA-1", "ctrl": ["CB-0"]},
         {"mux": 2, "read_out": "RC-0", "ctrl": ["CC-0"]},
     ]
+    monkeypatch.setattr(scheduler, "_load_wiring_config", lambda: wiring)
     return scheduler
 
 

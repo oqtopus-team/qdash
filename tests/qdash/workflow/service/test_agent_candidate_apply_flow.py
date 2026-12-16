@@ -7,7 +7,7 @@ import pytest
 
 from qdash.dbmodel.agent_session import AgentCandidateCommitDocument
 from qdash.workflow.backends.adapters import backend_params_updater
-from qdash.workflow.service import agent_candidate_apply_flow
+from qdash.workflow.service._internal.flows import agent_candidate_apply_flow
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
