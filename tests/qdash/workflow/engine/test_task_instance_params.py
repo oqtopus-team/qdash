@@ -121,32 +121,15 @@ def _config(**overrides: Any) -> CalibConfig:
     )
 
 
-class _Integration:
-    """Duck-typed stand-in for ``GitHubIntegration``."""
-
-    def __init__(self, has_credentials: bool) -> None:
-        self.has_credentials = has_credentials
-        self.pulled = False
-
-    def check_credentials(self) -> bool:
-        return self.has_credentials
-
-    def pull_config(self) -> str | None:
-        self.pulled = True
-        return "def456"
-
-
 class TestGitHubConfigPull:
     def test_pull_callback_records_commit(self) -> None:
         pull = MagicMock(return_value="abc123")
-        integration = MagicMock()
         config = _config(note={})
-        runner = ExecutionRunner(config, github_integration=integration, github_pull_fn=pull)
+        runner = ExecutionRunner(config, github_pull_fn=pull)
 
         runner._pull_github_config(MagicMock())
 
         pull.assert_called_once_with()
-        integration.pull_config.assert_not_called()
         assert config.note == {"config_commit_id": "abc123"}
 
     def test_pull_callback_without_commit_leaves_note(self) -> None:
@@ -156,18 +139,6 @@ class TestGitHubConfigPull:
         runner._pull_github_config(MagicMock())
 
         assert config.note == {}
-
-    @pytest.mark.parametrize("has_credentials", [True, False])
-    def test_integration_pulls_only_with_credentials(self, has_credentials: bool) -> None:
-        integration = _Integration(has_credentials)
-        config = _config(note={})
-        run_logger = MagicMock()
-
-        ExecutionRunner(config, github_integration=integration)._pull_github_config(run_logger)
-
-        assert integration.pulled is has_credentials
-        assert config.note == ({"config_commit_id": "def456"} if has_credentials else {})
-        assert run_logger.warning.called is not has_credentials
 
     def test_without_source_warns(self) -> None:
         run_logger = MagicMock()

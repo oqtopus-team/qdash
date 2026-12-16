@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from qdash.common.config.paths import WORKFLOW_DIR, resolve_calib_data_base
+from qdash.common.config.paths import resolve_calib_data_base
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -33,23 +33,13 @@ class PathResolver:
 
     """
 
-    def __init__(
-        self,
-        calib_data_base: Path | None = None,
-        workflow_dir: Path | None = None,
-    ) -> None:
+    def __init__(self, calib_data_base: Path | None = None) -> None:
         self._calib_data_base = calib_data_base
-        self._workflow_dir = workflow_dir or WORKFLOW_DIR
 
     @property
     def calib_data_base(self) -> Path:
         """Base directory for calibration data: the explicit one, else ``CALIB_DATA_PATH``."""
         return self._calib_data_base or resolve_calib_data_base()
-
-    @property
-    def workflow_dir(self) -> Path:
-        """Working directory for Prefect deployments."""
-        return self._workflow_dir
 
     def project_chip_dir(self, project_id: str, chip_id: str) -> Path:
         """Get the shared calibration directory for a project chip."""

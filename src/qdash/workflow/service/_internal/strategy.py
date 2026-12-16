@@ -21,10 +21,12 @@ from qdash.datamodel.one_qubit_execution_mode import (
     validate_one_qubit_execution_mode,
 )
 from qdash.workflow.engine import OneQubitScheduler
-from qdash.workflow.service._internal.scheduling_tasks import (
-    calibrate_mux_qubits as _calibrate_mux_qubits,
+from qdash.workflow.service._internal.one_qubit_stage_runner import (
+    OneQubitStageRunner,
+    filter_qids,
 )
 from qdash.workflow.service._internal.scheduling_tasks import (
+    calibrate_mux_qubits_in_session,
     run_qubit_calibrations_parallel,
 )
 
@@ -78,33 +80,13 @@ class OneQubitStrategy(ABC):
         """
         ...
 
-    def _get_wiring_config_path(self, chip_id: str) -> str | None:
-        """An explicit wiring file for ``chip_id``; ``None`` uses the session backend's."""
-        return None
-
     def _scheduler(self, session: ExecutionRuntime) -> OneQubitScheduler:
         """One-qubit scheduler on the chip wiring and the session's pinned MUX mapping."""
         return OneQubitScheduler(
             chip_id=session.chip_id,
-            wiring_config_path=self._get_wiring_config_path(session.chip_id),
             mux_mapping=session.mux_mapping,
             backend_name=session.backend_name,
         )
-
-    def _filter_qids(self, qids: list[str], allowed_qids: list[str] | None) -> list[str]:
-        """Filter qids to only include those in allowed_qids.
-
-        Args:
-            qids: List of qubit IDs to filter
-            allowed_qids: List of allowed qubit IDs (None means no filtering)
-
-        Returns:
-            Filtered list of qubit IDs
-        """
-        if allowed_qids is None:
-            return qids
-        allowed_set = set(allowed_qids)
-        return [qid for qid in qids if qid in allowed_set]
 
 
 class OneQubitParallelByMuxStrategy(OneQubitStrategy):
@@ -131,8 +113,6 @@ class OneQubitParallelByMuxStrategy(OneQubitStrategy):
         config: OneQubitConfig,
     ) -> StageResultsMap:
         """Run the MUX groups of each stage in parallel, stages one after another."""
-        from qdash.workflow.service._internal.one_qubit_stage_runner import OneQubitStageRunner
-
         scheduler = self._scheduler(session)
         schedule = scheduler.generate_from_mux(
             mux_ids=config.mux_ids,
@@ -200,7 +180,7 @@ class OneQubitParallelByRoundStrategy(OneQubitStrategy):
         rounds = [
             (round_.box_type, filtered_qids)
             for round_ in schedule.rounds
-            if (filtered_qids := self._filter_qids(round_.parallel_qids, config.qids))
+            if (filtered_qids := filter_qids(round_.parallel_qids, config.qids))
         ]
         if not rounds:
             return {}
@@ -234,8 +214,6 @@ class OneQubitSimultaneousSpectroscopyStrategy(OneQubitStrategy):
         config: OneQubitConfig,
     ) -> StageResultsMap:
         """Execute local-index spectroscopy steps as hardware-aware batches."""
-        from qdash.workflow.service._internal.one_qubit_stage_runner import OneQubitStageRunner
-
         scheduler = self._scheduler(session)
         schedule = scheduler.generate_simultaneous_spectroscopy_batches_from_mux(
             mux_ids=config.mux_ids,
@@ -290,7 +268,7 @@ class OneQubitSequentialStrategy(OneQubitStrategy):
             filtered_group
             for stage_info in schedule.stages
             for group in stage_info.parallel_groups
-            if (filtered_group := self._filter_qids(group, config.qids))
+            if (filtered_group := filter_qids(group, config.qids))
         ]
         if not all_mux_groups:
             return {}
@@ -298,7 +276,9 @@ class OneQubitSequentialStrategy(OneQubitStrategy):
         # Execute MUX groups one by one in the parent session
         all_results: TargetResultsMap = {}
         for mux_group in all_mux_groups:
-            all_results.update(_calibrate_mux_qubits(qids=mux_group, plan=config.plan))
+            all_results.update(
+                calibrate_mux_qubits_in_session(session=session, qids=mux_group, plan=config.plan)
+            )
 
         session.record_stage_result("1q_sequential", all_results)
 

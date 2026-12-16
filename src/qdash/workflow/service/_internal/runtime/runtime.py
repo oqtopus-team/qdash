@@ -496,16 +496,12 @@ class ExecutionRuntime(ExecutionDataAccess):
         self,
         update_chip_history: bool = True,
         push_to_github: bool | None = None,
-        export_note_to_file: bool = False,
     ) -> GitHubPushResultsDict | None:
         """Complete the owned Execution, publish it, and release the backend and lock.
 
         Args:
             update_chip_history: Whether to update ChipHistoryDocument (default: True)
             push_to_github: Override github_push_config.enabled if specified
-            export_note_to_file: Whether to export calibration note to local file (default: False)
-                Useful for debugging or archival purposes. The note is always available
-                in MongoDB regardless of this setting.
 
         Returns:
             Push results dictionary if push was performed, else None
@@ -514,7 +510,6 @@ class ExecutionRuntime(ExecutionDataAccess):
             self,
             update_chip_history=update_chip_history,
             push_to_github=push_to_github,
-            export_note_to_file=export_note_to_file,
         )
 
     def _pull_github_config(self) -> str | None:

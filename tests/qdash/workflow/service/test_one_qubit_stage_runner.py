@@ -150,15 +150,9 @@ class FakeBatchSession:
         }
 
 
-def test_execute_simultaneous_spectroscopy_schedule_batches_current_session(
-    monkeypatch: Any,
-) -> None:
-    runner = OneQubitStageRunner(_session())
+def test_execute_simultaneous_spectroscopy_schedule_batches_current_session() -> None:
     session = FakeBatchSession()
-    monkeypatch.setattr(
-        "qdash.workflow.service._internal.one_qubit_stage_runner.get_session",
-        lambda: session,
-    )
+    runner = OneQubitStageRunner(cast("ExecutionRuntime", session))
     schedule = _batch_schedule(["0", "4"], ["1", "5"])
 
     result = runner.execute_simultaneous_spectroscopy_schedule(
@@ -175,14 +169,9 @@ def test_execute_simultaneous_spectroscopy_schedule_batches_current_session(
     assert result["step_1"]["5"]["status"] == "success"
 
 
-def test_batch_repeats_a_call_per_batch_and_stops_only_the_failed_qubit(
-    monkeypatch: Any,
-) -> None:
-    runner = OneQubitStageRunner(_session())
+def test_batch_repeats_a_call_per_batch_and_stops_only_the_failed_qubit() -> None:
     session = FakeBatchSession(failures={"coarse": {"0"}})
-    monkeypatch.setattr(
-        "qdash.workflow.service._internal.one_qubit_stage_runner.get_session", lambda: session
-    )
+    runner = OneQubitStageRunner(cast("ExecutionRuntime", session))
     schedule = _batch_schedule(["0", "4"])
 
     result = runner.execute_simultaneous_spectroscopy_schedule(
@@ -254,40 +243,3 @@ def test_fake_batch_preflight_rejects_inherited_stub() -> None:
     runner = OneQubitStageRunner(_session("qubex_emulator"))
     with pytest.raises(ValueError, match=r"QubexEmulatorBringUp.*does not support batch execution"):
         runner.preflight_batch(_plan(TaskCall(name="QubexEmulatorBringUp")))
-
-
-def test_execute_simultaneous_spectroscopy_schedule_uses_isolated_batch(
-    monkeypatch: Any,
-) -> None:
-    runner = OneQubitStageRunner(_session())
-    calls: list[dict[str, Any]] = []
-
-    def run_qubit_batch_calibration_isolated(
-        *, qids: list[str], plan: StepCalls, worker: WorkerSpec
-    ) -> dict[str, Any]:
-        calls.append({"qids": qids, "plan": plan, "worker": worker})
-        return {qid: {"calls": [], "status": "success"} for qid in qids}
-
-    monkeypatch.setattr(
-        "qdash.workflow.service._internal.one_qubit_stage_runner.run_qubit_batch_calibration_isolated",
-        run_qubit_batch_calibration_isolated,
-    )
-    schedule = _batch_schedule(["0", "4"], ["1", "5"])
-    worker = _worker_spec()
-    plan = _plan(TaskCall(name="CheckSimultaneousQubitSpectroscopy"))
-
-    result = runner.execute_simultaneous_spectroscopy_schedule(
-        schedule,
-        plan=plan,
-        allowed_qids=["0", "5"],
-        worker=worker,
-    )
-
-    assert calls == [
-        {"qids": ["0"], "plan": plan, "worker": worker},
-        {"qids": ["5"], "plan": plan, "worker": worker},
-    ]
-    assert result == {
-        "step_0": {"0": {"calls": [], "status": "success"}},
-        "step_1": {"5": {"calls": [], "status": "success"}},
-    }

@@ -19,8 +19,6 @@ from typing import TYPE_CHECKING, Any
 
 from prefect import get_run_logger
 
-from qdash.plugin_sdk import CalibrationNoteCapability
-from qdash.workflow.backends.adapters import resolve_backend_capability
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine import ExecutionRunner
 from qdash.workflow.service._internal import prefect_context
@@ -33,10 +31,7 @@ from qdash.workflow.service._internal.runtime.execution_config import (
     build_snapshot_loader,
     create_transform_record,
 )
-from qdash.workflow.service._internal.runtime.publication import (
-    export_calibration_note,
-    push_to_github_if_configured,
-)
+from qdash.workflow.service._internal.runtime.publication import push_to_github_if_configured
 from qdash.workflow.service._internal.runtime.publication import (
     update_chip_history as publish_chip_history,
 )
@@ -157,7 +152,6 @@ def finish(
     *,
     update_chip_history: bool,
     push_to_github: bool | None,
-    export_note_to_file: bool,
 ) -> GitHubPushResultsDict | None:
     """Complete the owned Execution, publish it, and release the backend and lock.
 
@@ -183,36 +177,10 @@ def finish(
                 project_id=runtime.project_id,
                 logger=logger,
             )
-        if export_note_to_file and keeps_calibration_notes(runtime):
-            export_calibration_note(
-                runtime._record,
-                task_id=task_context.id,
-                username=runtime.username,
-                execution_id=runtime.execution_id,
-                chip_id=runtime.chip_id,
-                logger=logger,
-            )
         return push_to_github_if_configured(runtime._publication_context(), logger, push_to_github)
     finally:
         # A completed session stays initialized; only fail, cancel and abandon reset it.
         runtime._release_resources(reset_initialized=False)
-
-
-def keeps_calibration_notes(runtime: ExecutionRuntime) -> bool:
-    """Whether the runtime's backend keeps calibration notes worth exporting.
-
-    Without a connected backend the runtime cannot tell, so it keeps exporting.
-    """
-    backend = runtime.backend
-    if backend is None:
-        return True
-    if resolve_backend_capability(backend, CalibrationNoteCapability) is not None:
-        return True
-    get_run_logger().info(
-        "Skipping calibration note export: backend %s keeps no calibration notes",
-        backend.name,
-    )
-    return False
 
 
 def fail(runtime: ExecutionRuntime, error_message: str) -> None:

@@ -31,12 +31,10 @@ class ConfigFileType(Enum):
 
     Attributes:
         CALIB_NOTE: calibration/calib_note.json (simple copy)
-        PARAMS: params/params.yaml (simple copy)
         ALL_PARAMS: All *.yaml files in params/ directory
     """
 
     CALIB_NOTE = "calib_note"
-    PARAMS = "params"
     ALL_PARAMS = "all_params"
 
 
@@ -256,8 +254,6 @@ class GitHubIntegration:
                 result: str | dict[str, Any]
                 if file_type == ConfigFileType.CALIB_NOTE:
                     result = self._push_calib_note(push_config)
-                elif file_type == ConfigFileType.PARAMS:
-                    result = self._push_params_file(push_config)
                 else:
                     # Exhaustive: the remaining member is ConfigFileType.ALL_PARAMS.
                     result = self._push_all_params(push_config)
@@ -362,43 +358,6 @@ class GitHubIntegration:
         except ValueError as err:
             msg = f"{path} is outside the configuration repository {self.layout.config_base}"
             raise ValueError(msg) from err
-
-    def _push_params_file(self, config: GitHubPushConfig) -> str:
-        """Push params.yaml (simple copy).
-
-        Args:
-            config: Push configuration
-
-        Returns:
-            Commit SHA
-
-        Raises:
-            FileNotFoundError: If params.yaml does not exist
-        """
-        from qdash.workflow.service._internal.github_tasks import push_github
-
-        params_yaml = self.layout.params_yaml(self.chip_id)
-        source_path = str(params_yaml)
-        repo_subpath = self._repo_subpath(params_yaml)
-
-        if not Path(source_path).exists():
-            msg = f"params.yaml not found: {source_path}"
-            raise FileNotFoundError(msg)
-
-        commit_message = (
-            config.commit_message or f"Update params.yaml from execution {self.execution_id}"
-        )
-
-        commit_sha = push_github(
-            source_path=source_path,
-            repo_subpath=repo_subpath,
-            commit_message=commit_message,
-            branch=config.branch,
-            sync_local=False,
-        )
-
-        self.logger.info("Pushed params.yaml: %s", commit_sha)
-        return str(commit_sha)
 
     def _push_all_params(self, config: GitHubPushConfig) -> dict[str, Any]:
         """Push configured yaml files in params directory in a single commit.

@@ -180,7 +180,3 @@ def plan_step_keys(steps: Sequence[Step]) -> list[str]:
             for step in steps
         ]
     )
-
-
-Pipeline = StepSequence
-"""Deprecated name of :class:`StepSequence`; a calibration needs no pipeline object."""

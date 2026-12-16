@@ -21,7 +21,7 @@ from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler
 from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
 from qdash.workflow.engine.scheduler.one_qubit_types import BOX_MIXED, BOX_STANDALONE
 from qdash.workflow.engine.scheduler.wiring import (
-    default_wiring_path,
+    declared_wiring_path,
     load_optional_wiring_config,
 )
 
@@ -81,9 +81,7 @@ def _scheduled(groups: list[list[str]]) -> list[str]:
 @pytest.mark.usefixtures("db_only")
 def test_optional_loader_returns_none_when_the_backend_declares_no_wiring() -> None:
     assert load_optional_wiring_config("chip-x", None) is None
-    # The strict helper keeps its contract for callers that require a file.
-    with pytest.raises(FileNotFoundError, match="'db-only' declares no wiring"):
-        default_wiring_path("chip-x")
+    assert declared_wiring_path("chip-x") is None
 
 
 @pytest.mark.usefixtures("db_only")

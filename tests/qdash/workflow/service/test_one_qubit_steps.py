@@ -12,33 +12,6 @@ if TYPE_CHECKING:
     from qdash.workflow.service.results import OneQubitResult
 
 
-def test_one_qubit_direct_targets_reuse_step_execution(monkeypatch) -> None:
-    from unittest.mock import MagicMock
-
-    run = MagicMock(return_value={"1": {"status": "success"}})
-    spec = object()
-    monkeypatch.setattr(
-        "qdash.workflow.service._internal.scheduling_tasks.run_qubit_calibrations_parallel",
-        run,
-    )
-    session = SimpleNamespace(
-        mux_mapping=MuxMapping.legacy(),
-        chip_id="64Qv3",
-        worker_spec=MagicMock(return_value=spec),
-        record_stage_result=MagicMock(),
-        finish_calibration=MagicMock(side_effect=AssertionError("pipeline owns completion")),
-    )
-    step = OneQubit(step_id="simple_tasks", tasks=[TaskCall(name="CheckRabi")])
-    result = step._execute_direct(cast("ExecutionRuntime", session), ["1"])
-
-    assert result == {"direct": {"1": {"status": "success"}}}
-    # Workers receive the step session's spec and borrow its Execution.
-    assert run.call_args.kwargs["worker"] is spec
-    assert run.call_args.kwargs["plan"].step_id == "simple_tasks"
-    session.record_stage_result.assert_called_once_with("simple_tasks", result)
-    session.finish_calibration.assert_not_called()
-
-
 def test_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import QubitTargets

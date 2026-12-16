@@ -362,35 +362,6 @@ class TestSerialization:
 
 
 # ============================================================================
-# MUX Info Tests
-# ============================================================================
-
-
-class TestMuxInfo:
-    """Test MUX information retrieval."""
-
-    def test_get_mux_info(self, scheduler_simple):
-        """Test get_mux_info returns correct information."""
-        mux_info = scheduler_simple.get_mux_info()
-
-        assert 0 in mux_info
-        assert 1 in mux_info
-        assert 2 in mux_info
-
-        # MUX 0: Box A
-        assert mux_info[0]["box_label"] == "A"
-        assert mux_info[0]["qids"] == ["0", "1", "2", "3"]
-
-        # MUX 1: Box B
-        assert mux_info[1]["box_label"] == "B"
-        assert mux_info[1]["qids"] == ["4", "5", "6", "7"]
-
-        # MUX 2: Mixed
-        assert mux_info[2]["box_label"] == "A+B"
-        assert mux_info[2]["qids"] == ["8", "9", "10", "11"]
-
-
-# ============================================================================
 # Generate from MUX Tests
 # ============================================================================
 
