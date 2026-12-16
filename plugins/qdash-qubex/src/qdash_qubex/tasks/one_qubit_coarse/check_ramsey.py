@@ -11,6 +11,7 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    ProgressPlan,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -96,6 +97,10 @@ class CheckRamsey(QubexTask):
         params.qubit_frequency.publish("qubit_frequency", "control_frequency"),
         params.t2_star,
     )
+
+    def get_progress_plan(self) -> ProgressPlan:
+        """Return the progress range emitted by the Qubex Ramsey sweeps."""
+        return ProgressPlan(2, 2)
 
     def make_figure(self, result_x: Any, result_y: Any, label: str) -> go.Figure:
         """Create a figure for the results."""

@@ -102,7 +102,9 @@ def workers(monkeypatch: pytest.MonkeyPatch) -> _Workers:
         raise AssertionError("manual rounds must not be scheduled automatically")
 
     monkeypatch.setattr("qdash.workflow.engine.CRScheduler", forbidden)
-    monkeypatch.setattr("qdash.workflow.service.strategy.get_one_qubit_strategy", forbidden)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.strategy.get_one_qubit_strategy", forbidden
+    )
     return record
 
 

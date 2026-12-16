@@ -173,7 +173,7 @@ def test_bringupv2_is_listed_as_an_experimental_template() -> None:
 
 
 def test_bringupv2_documents_experimental_shim_and_batch_limits() -> None:
-    from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
+    from qdash.workflow.service._internal.one_qubit_stage_runner import batch_capable_tasks
 
     capable = batch_capable_tasks("qubex")
     unsupported = [name for name in names(bringupv2_module.BRINGUPV2_TASKS) if not capable[name]]

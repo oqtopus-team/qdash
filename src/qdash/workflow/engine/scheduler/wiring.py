@@ -111,3 +111,53 @@ def load_backend_wiring_ir(
     from qdash.workflow.backends.registry import backend_class
 
     return backend_class(backend_name).load_wiring_ir(chip_id)
+
+
+class WiringResourceCache:
+    """The chip's wiring rows and backend ``WiringIR``, each loaded once per scheduler.
+
+    The rows come from ``wiring_config_path``, else from the file that backend
+    ``backend_name`` declares. A backend that declares none is database-only: its rows
+    are empty, :attr:`declared` turns False, and the schedulers fall back to the
+    backend's ``WiringIR``.
+    """
+
+    def __init__(
+        self,
+        chip_id: str,
+        wiring_config_path: str | Path | None = None,
+        backend_name: str | None = None,
+    ) -> None:
+        self.chip_id = chip_id
+        self.wiring_config_path = wiring_config_path
+        self.backend_name = backend_name
+        self._rows: list[dict[str, Any]] | None = None
+        self._declared = True
+        self._wiring_ir: WiringIR | None = None
+        self._wiring_ir_loaded = False
+
+    @property
+    def declared(self) -> bool:
+        """False once loading found that the backend declares no wiring file."""
+        return self._declared
+
+    def rows(self) -> list[dict[str, Any]]:
+        """Wiring rows; empty when the backend declares no wiring.
+
+        Raises:
+            FileNotFoundError: If an explicit or backend-declared wiring file is missing.
+        """
+        if self._rows is None:
+            rows = load_optional_wiring_config(
+                self.chip_id, self.wiring_config_path, backend_name=self.backend_name
+            )
+            self._declared = rows is not None
+            self._rows = rows if rows is not None else []
+        return self._rows
+
+    def wiring_ir(self) -> WiringIR | None:
+        """The backend's ``WiringIR`` of the chip, or None when it describes none."""
+        if not self._wiring_ir_loaded:
+            self._wiring_ir = load_backend_wiring_ir(self.chip_id, backend_name=self.backend_name)
+            self._wiring_ir_loaded = True
+        return self._wiring_ir

@@ -11,7 +11,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from qdash.datamodel.one_qubit_execution_mode import ONE_QUBIT_EXECUTION_MODES
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service import strategy as strategy_module
+from qdash.workflow.service._internal import strategy as strategy_module
 from qdash.workflow.service.steps import (
     BringUp,
     ConfigureAll,

@@ -217,7 +217,7 @@ def _mux_skip(session: ExecutionRuntime) -> Callable[[TaskCall, str], bool]:
 
 def _get_session() -> ExecutionRuntime:
     """Get the current session from global context (internal use)."""
-    from qdash.workflow.service.session_context import get_current_session
+    from qdash.workflow.service._internal.session_context import get_current_session
 
     session = get_current_session()
     if session is None:

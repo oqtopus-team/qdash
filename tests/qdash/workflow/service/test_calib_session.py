@@ -24,6 +24,7 @@ from qdash.workflow.service._internal.runtime import (
     RuntimeRepositories,
     borrowed_session,
 )
+from qdash.workflow.service._internal.session_context import clear_current_session, get_session
 from qdash.workflow.service._internal.settings import (
     GitHubPolicy,
     ReservationScope,
@@ -31,7 +32,6 @@ from qdash.workflow.service._internal.settings import (
     WorkerLease,
     WorkerSpec,
 )
-from qdash.workflow.service.session_context import clear_current_session, get_session
 from qdash.workflow.service.steps import Step
 from qdash.workflow.service.targets import QubitTargets
 
@@ -980,7 +980,9 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
     scheduler.generate_from_mux.return_value = schedule
     scheduler.generate_rounds_from_mux.return_value = schedule
     scheduler.generate_simultaneous_spectroscopy_batches_from_mux.return_value = schedule
-    monkeypatch.setattr("qdash.workflow.service.strategy.OneQubitScheduler", lambda **kw: scheduler)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.strategy.OneQubitScheduler", lambda **kw: scheduler
+    )
     return SimpleNamespace(records=records, lock=lock, claims=claims, runtime=runtime_mocks)
 
 
@@ -1003,12 +1005,12 @@ def test_pipeline_owns_one_execution_per_calibration_step(
         worker_ids.append(worker.lease.execution_id if worker else session.execution_id)
         return {"0": {"status": "success"}, "1": {"status": "success"}}
 
-    for method in (
-        "run_qubit_calibrations_parallel",
-        "run_mux_calibrations_parallel",
-        "_calibrate_mux_qubits",
-    ):
-        monkeypatch.setattr(f"qdash.workflow.service.strategy.{method}", run_workers)
+    for method in ("run_qubit_calibrations_parallel", "_calibrate_mux_qubits"):
+        monkeypatch.setattr(f"qdash.workflow.service._internal.strategy.{method}", run_workers)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        run_workers,
+    )
 
     def run_batch(self, name, qids, **kwargs):
         invocation = kwargs["invocation"]
@@ -1135,7 +1137,7 @@ def test_single_step_without_api_reservation_creates_one_execution(
     env.claims.side_effect = [None]
     worker = MagicMock(return_value={"0": {"status": "success"}})
     monkeypatch.setattr(
-        "qdash.workflow.service.strategy.run_qubit_calibrations_parallel",
+        "qdash.workflow.service._internal.strategy.run_qubit_calibrations_parallel",
         worker,
     )
     session = _session(
@@ -1218,7 +1220,7 @@ def pipeline_wiring(tmp_path, monkeypatch):
 
 
 def test_pipeline_plan_includes_later_configuration_and_target_pairs(pipeline_wiring):
-    from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
     from qdash.workflow.service.steps import ConfigureAll, OneQubit, TwoQubit
     from qdash.workflow.service.targets import CouplingTargets
     from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_2Q_TASKS
@@ -1244,8 +1246,8 @@ def test_pipeline_plan_includes_later_configuration_and_target_pairs(pipeline_wi
 def test_coupling_override_plans_only_the_selected_pairs(pipeline_wiring):
     """Source pairs replaced by a pair override no longer reserve their qubits."""
     from qdash.datamodel.flow_targets import FlowTargetOverride
-    from qdash.workflow.service.flow_targets import override_pipeline
-    from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service._internal.flow_targets import override_pipeline
+    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
     from qdash.workflow.service.steps import TwoQubit
     from qdash.workflow.service.targets import CouplingTargets
     from qdash.workflow.service.tasks import FULL_2Q_TASKS
@@ -1261,7 +1263,7 @@ def test_coupling_override_plans_only_the_selected_pairs(pipeline_wiring):
 
 
 def test_unknown_step_plan_is_chip_exclusive(pipeline_wiring):
-    from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
 
     scope = plan_pipeline_resources("chip-1", QubitTargets(["0"]), [BoomStep()])
     assert scope.exclusive
