@@ -150,6 +150,8 @@ def test_run_parameters_only_expose_measurement_settings() -> None:
         "simultaneous_drive",
         "shots",
         "interval",
+        "retry_readout_power_offset_db",
+        "retry_full_band_on_window_miss",
         "multiplex_qubits",
         "max_readout_span_ghz",
         "allow_adjacent_multiplex",
@@ -186,6 +188,7 @@ def test_measurement_settings_are_forwarded_to_qubex(
     monkeypatch.setattr(
         task, "_modified_qubit_readout_frequencies", lambda *args, **kwargs: nullcontext()
     )
+    monkeypatch.setattr(task, "_recover_f01", lambda _exp, _qid, _label, result, **_kw: result)
 
     if simultaneous_drive is not None:
         task.run_parameters["simultaneous_drive"].value = simultaneous_drive
@@ -265,6 +268,7 @@ def _execute_spectroscopy(
         "postprocess",
         lambda *_args, **_kwargs: PostProcessResult(output_parameters={}),
     )
+    monkeypatch.setattr(task, "_recover_f01", lambda _exp, _qid, _label, result, **_kw: result)
 
     state_manager = MagicMock()
     state_manager.get_task.return_value = QubitTaskModel(

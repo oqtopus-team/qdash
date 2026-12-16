@@ -182,6 +182,7 @@ def test_qubit_spectroscopy_sweeps_with_isolated_drive_port(monkeypatch, batch: 
     exp = MagicMock(system_manager=_system_manager(controller))
     exp.qubit_spectroscopy.side_effect = _record_sweeps(controller, sweeps)
     monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
+    monkeypatch.setattr(task, "_recover_f01", lambda _exp, _qid, _label, result, **_kw: result)
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, qid: f"Q{int(qid):02d}")
     monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
     monkeypatch.setattr(

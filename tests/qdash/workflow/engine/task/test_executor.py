@@ -422,6 +422,38 @@ class TestTaskExecutorExecuteTask:
         assert mock_state_manager.start_task.call_count == 2
         assert mock_state_manager.end_task.call_count == 2
 
+    def test_execute_batch_re_records_run_parameters_a_batch_run_changed(
+        self, executor: TaskExecutor, mock_state_manager: MagicMock
+    ) -> None:
+        """Only the qid whose sweep batch_run widened is recorded again, after the run."""
+        narrow = RunParameterModel(value=(4.0, 4.4, 0.005), value_type="tuple")
+        widened = RunParameterModel(value=(3.0, 5.75, 0.005), value_type="tuple")
+        events: list[str] = []
+
+        class WideningTask(MockTask):
+            @override
+            def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
+                events.append("batch_run")
+                return RunResult(raw_result={qid: {} for qid in qids})
+
+            def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
+                return {"frequency_range": widened} if qid == "4" else None
+
+        task = WideningTask()
+        task.run_parameters = {"frequency_range": narrow}
+        mock_state_manager.put_run_parameters.side_effect = lambda _name, params, _type, qid: (
+            events.append(f"put:{qid}:{params['frequency_range']['value']}")
+        )
+
+        executor.execute_batch(task, MockSession(), ["0", "4"])  # ty: ignore[invalid-argument-type]
+
+        assert events == [
+            "put:0:(4.0, 4.4, 0.005)",
+            "put:4:(4.0, 4.4, 0.005)",
+            "batch_run",
+            "put:4:(3.0, 5.75, 0.005)",
+        ]
+
     def test_execute_batch_records_chip_history_in_execution_project(
         self, executor: TaskExecutor
     ) -> None:

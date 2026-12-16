@@ -14,7 +14,13 @@ from typing import Any, Protocol, runtime_checkable
 from pydantic import BaseModel, Field
 
 from qdash.datamodel.task import CalibDataModel
-from qdash.plugin_sdk import OutputParameterModel, PostProcessResult, PreProcessResult, RunResult
+from qdash.plugin_sdk import (
+    OutputParameterModel,
+    PostProcessResult,
+    PreProcessResult,
+    RunParameterModel,
+    RunResult,
+)
 
 
 @runtime_checkable
@@ -99,6 +105,20 @@ class TaskProtocol(Protocol):
 
     def attach_task_id(self, task_id: str) -> dict[str, OutputParameterModel]:
         """Attach task ID to output parameters."""
+        ...
+
+
+@runtime_checkable
+class PostBatchRunParametersTask(Protocol):
+    """A batch task that can report a qid's run parameters as ``batch_run`` measured them.
+
+    The executor records each qid's run parameters before ``batch_run``. A task whose
+    batch run changes a qid's measurement (for example a retry that widens one qubit's
+    sweep) implements this optional hook so that qid's record names what ran.
+    """
+
+    def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
+        """``qid``'s own run parameters when ``batch_run`` changed them, else ``None``."""
         ...
 
 

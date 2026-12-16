@@ -52,6 +52,7 @@ from qdash_qubex.analysis.spectroscopy.mux import (
     resonator_assignment_order_from_pattern,
 )
 from qdash_qubex.analysis.spectroscopy.qubit_frequency_window import (
+    DEFAULT_MAX_ACTIVE_FRACTION,
     DEFAULT_MIN_WINDOW_GHZ,
     DEFAULT_WINDOW_MARGIN_GHZ,
     QubitFrequencyWindowResult,
@@ -104,6 +105,7 @@ from qdash_qubex.analysis.spectroscopy.resonator_qubit_mapping_retry import (
 )
 
 __all__ = [
+    "DEFAULT_MAX_ACTIVE_FRACTION",
     "DEFAULT_MIN_MARGIN_RATIO",
     "DEFAULT_MIN_RESPONSE_SCORE",
     "DEFAULT_MIN_WINDOW_GHZ",

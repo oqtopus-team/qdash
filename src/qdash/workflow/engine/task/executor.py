@@ -274,6 +274,7 @@ class TaskExecutor:
             execution_record = self._prepare_batch_inputs(task, backend, qids, execution_record)
             with self._progress_context(backend, task, qids, execution_record):
                 run_result = task.batch_run(backend, qids)
+            self._input_resolver.record_post_batch_run_parameters(task, qids)
             self._record_batch_r2(results, run_result)
 
             if run_result is None:
