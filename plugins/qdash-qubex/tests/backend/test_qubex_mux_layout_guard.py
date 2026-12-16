@@ -386,7 +386,7 @@ def test_runner_checks_a_resolved_mapping_before_saving_notes(
 
 # ------------------------------------------------------------- ExecutionRuntime
 
-SESSION = "qdash.workflow.service._internal.runtime.runtime"
+LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
 PIPELINE = "qdash.workflow.service._internal.runtime.pipeline"
 TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
 
@@ -405,8 +405,8 @@ def _calib_session(
     if lock_repo is None:
         lock_repo = MagicMock()
         lock_repo.try_lock.return_value = True
-    monkeypatch.setattr(f"{SESSION}.ExecutionRunner", runner)
-    monkeypatch.setattr(f"{SESSION}.GitHubIntegration", MagicMock())
+    monkeypatch.setattr(f"{LIFECYCLE}.ExecutionRunner", runner)
+    monkeypatch.setattr(f"{LIFECYCLE}.GitHubIntegration", MagicMock())
     monkeypatch.setattr(f"{TOPOLOGY}.resolve_chip_mux_mapping", lambda project_id, chip_id: mapping)
     session = ExecutionRuntime(
         RuntimeSettings(
@@ -446,7 +446,7 @@ def test_calib_session_pipeline_rejects_qubex_before_reserving(
     session, runner = _calib_session(
         monkeypatch, "qubex", MuxMapping.from_groups(SWAPPED_MEMBERSHIP), lock_repo
     )
-    monkeypatch.setattr(f"{SESSION}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock())
     monkeypatch.setattr(f"{PIPELINE}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="not supported by the Qubex backend"):

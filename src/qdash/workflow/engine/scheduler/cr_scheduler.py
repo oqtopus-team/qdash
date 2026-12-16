@@ -344,11 +344,14 @@ class CRScheduler:
                 inverse,
             )
             grid_size = self._grid_size
+            topology = self._load_topology()
+            positions = topology.qubits if topology is not None else None
             return [
                 pair
                 for pair in pairs
                 if (qubits := _split_pair(pair)) is not None
-                and infer_direction_from_design(qubits[0], qubits[1], grid_size) != inverse
+                and infer_direction_from_design(qubits[0], qubits[1], grid_size, positions)
+                != inverse
             ], "design_based"
 
         logger.info("Using measured frequency directionality")

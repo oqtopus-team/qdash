@@ -18,8 +18,8 @@ PathResolver = _MODULE.PathResolver
 def test_project_scoped_calibration_paths() -> None:
     resolver = PathResolver(calib_data_base=Path("/calib"))
 
-    assert resolver.classifier_dir("proj-1", "chip-1") == Path(
-        "/calib/projects/proj-1/chips/chip-1/shared/classifier"
+    assert resolver.shared_data_dir("proj-1", "chip-1") == Path(
+        "/calib/projects/proj-1/chips/chip-1/shared"
     )
     assert resolver.execution_data_dir("proj-1", "chip-1", "20240101-001") == Path(
         "/calib/projects/proj-1/chips/chip-1/executions/20240101/001"

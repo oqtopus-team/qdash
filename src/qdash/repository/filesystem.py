@@ -321,7 +321,7 @@ class FilesystemCalibDataSaver:
         qid: str,
         output_dir: str | None = None,
     ) -> list[str]:
-        """Save raw data as Qubex-compatible NetCDF files.
+        """Save raw data as NetCDF files.
 
         Parameters
         ----------

@@ -49,14 +49,17 @@ class BackendSessionConfig(TypedDict):
     """The session config a calibration execution builds for its backend.
 
     Only ``chip_id`` is required, so a minimal backend or a unit test can build a session
-    config without Qubex concepts. A QDash calibration execution always sets
-    ``task_type``, ``username``, ``qids``, ``note_path``, ``chip_id``, ``classifier_dir``,
-    ``project_id`` and ``readout_duration``; ``muxes``, ``configuration_mode`` and
-    ``backend_options`` are omitted, never set to ``None``, when the execution does not
-    set them. ``backend_options`` carries backend-specific settings: the backend's
-    ``options`` from ``config/app/plugins.yaml``, with ``CalibConfig.backend_options`` keys
-    overriding them. Backends read their config as a plain mapping, so callers outside
-    an execution may pass any subset of these keys plus backend-specific ones
+    config with nothing else. A QDash calibration execution always sets ``task_type``,
+    ``username``, ``qids``, ``chip_id`` and ``project_id``. ``default_run_parameters`` and
+    ``backend_options`` are omitted, never set to ``None``, when they would be empty.
+
+    ``default_run_parameters`` holds the execution's shared run values in canonical form
+    (``{"name": {"value": ..., "value_type": ...}}``), for a backend whose session needs
+    one of them before any task runs. ``backend_options`` carries backend-specific
+    settings: the backend's ``options`` from ``config/app/plugins.yaml``, overridden by
+    ``CalibConfig.backend_options`` keys, overridden by the execution's own ``muxes`` and
+    ``configuration_mode``. Backends read their config as a plain mapping, so callers
+    outside an execution may pass any subset of these keys plus backend-specific ones
     such as ``config_dir`` or ``params_dir``.
     """
 
@@ -64,12 +67,8 @@ class BackendSessionConfig(TypedDict):
     task_type: NotRequired[str]
     username: NotRequired[str]
     qids: NotRequired[list[str]]
-    note_path: NotRequired[str]
-    classifier_dir: NotRequired[str]
     project_id: NotRequired[str | None]
-    readout_duration: NotRequired[float]
-    muxes: NotRequired[list[int]]
-    configuration_mode: NotRequired[str]
+    default_run_parameters: NotRequired[dict[str, Any]]
     backend_options: NotRequired[dict[str, Any]]
 
 

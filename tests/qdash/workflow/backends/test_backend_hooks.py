@@ -35,7 +35,7 @@ from qdash.workflow.backends.registry import backend_class, register_backend
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
 
-SESSION = "qdash.workflow.service._internal.runtime.runtime"
+LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
 TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
 PIPELINE = "qdash.workflow.service._internal.runtime.pipeline"
 
@@ -216,8 +216,8 @@ def _runtime(
     lock_repo = MagicMock()
     lock_repo.try_lock.return_value = True
     runner = MagicMock()
-    monkeypatch.setattr(f"{SESSION}.ExecutionRunner", runner)
-    monkeypatch.setattr(f"{SESSION}.GitHubIntegration", MagicMock())
+    monkeypatch.setattr(f"{LIFECYCLE}.ExecutionRunner", runner)
+    monkeypatch.setattr(f"{LIFECYCLE}.GitHubIntegration", MagicMock())
     monkeypatch.setattr(f"{TOPOLOGY}.resolve_chip_mux_mapping", lambda project_id, chip_id: mapping)
     runtime = ExecutionRuntime(
         RuntimeSettings(
@@ -267,7 +267,7 @@ def test_pipeline_applies_the_custom_mux_check_before_reserving(
     from qdash.workflow.service.targets import QubitTargets
 
     runtime, runner = _runtime(monkeypatch, "paired_lab", MuxMapping.from_groups({0: [0, 1, 2]}))
-    monkeypatch.setattr(f"{SESSION}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock())
     monkeypatch.setattr(f"{PIPELINE}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="two qubits per MUX"):
@@ -382,7 +382,7 @@ def test_pipeline_resolves_targets_through_the_runtime_backend(
             raise RuntimeError("stop after target resolution")
 
     runtime, _ = _runtime(monkeypatch, "lab", MuxMapping.from_groups(PAIRED_LAYOUT))
-    monkeypatch.setattr(f"{SESSION}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock())
     monkeypatch.setattr(f"{PIPELINE}.get_run_logger", MagicMock())
 
     with pytest.raises(RuntimeError, match="stop after target resolution"):

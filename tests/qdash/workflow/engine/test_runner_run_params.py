@@ -9,7 +9,6 @@ import pytest
 # Import the emulator tasks to trigger registration in BaseTask.registry
 import qdash_qubex_emulator.tasks  # noqa: F401
 from qdash.plugin_sdk import BaseTask
-from qdash.plugin_sdk.calibration import DEFAULT_READOUT_DURATION
 from qdash.workflow import sweep
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
@@ -19,6 +18,8 @@ from qdash.workflow.engine.task_parameters import (
     normalize_task_parameters,
     task_parameters_from_run_parameters,
 )
+from qdash_qubex.backend.session_options import resolve_readout_duration
+from qdash_qubex.config.constants import DEFAULT_READOUT_DURATION
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.task.context import TaskContext
@@ -47,7 +48,7 @@ def test_shared_readout_duration_configures_backend_session(monkeypatch: Any) ->
 
     runner._create_backend()
 
-    assert factory.call_args.kwargs["config"]["readout_duration"] == 2048.0
+    assert resolve_readout_duration(factory.call_args.kwargs["config"]) == 2048.0
 
 
 def test_missing_shared_readout_duration_uses_task_default_for_session(
@@ -75,7 +76,9 @@ def test_missing_shared_readout_duration_uses_task_default_for_session(
 
     runner._create_backend()
 
-    assert factory.call_args.kwargs["config"]["readout_duration"] == float(DEFAULT_READOUT_DURATION)
+    session = factory.call_args.kwargs["config"]
+    assert "readout_duration" not in session["default_run_parameters"]
+    assert resolve_readout_duration(session) == float(DEFAULT_READOUT_DURATION)
 
 
 def test_coupling_qid_configures_coupling_backend_session(monkeypatch: Any) -> None:
@@ -100,7 +103,7 @@ def test_coupling_qid_configures_coupling_backend_session(monkeypatch: Any) -> N
 
 
 @pytest.mark.parametrize("readout_duration", [0, -1, float("nan"), float("inf")])
-def test_invalid_shared_readout_duration_is_rejected_before_backend_creation(
+def test_invalid_shared_readout_duration_is_rejected_by_the_qubex_session(
     monkeypatch: Any, readout_duration: float
 ) -> None:
     config = CalibConfig(
@@ -116,13 +119,13 @@ def test_invalid_shared_readout_duration_is_rejected_before_backend_creation(
     )
     runner = ExecutionRunner(config)
     runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
-    factory = MagicMock()
+    factory = MagicMock(return_value=MagicMock())
     monkeypatch.setattr("qdash.workflow.backends.factory.create_backend", factory)
 
-    with pytest.raises(ValueError, match="readout_duration must be finite and positive"):
-        runner._create_backend()
+    runner._create_backend()
 
-    factory.assert_not_called()
+    with pytest.raises(ValueError, match="readout_duration must be finite and positive"):
+        resolve_readout_duration(factory.call_args.kwargs["config"])
 
 
 class TestDefaultRunParameterInjection:

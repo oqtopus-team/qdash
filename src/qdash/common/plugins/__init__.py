@@ -1,5 +1,6 @@
 """Discovery of ``qdash.plugins`` plugins, delivery of events to their hooks, and their agent tools."""
 
+from qdash.common.plugins._module_resolver import is_dotted_identifier
 from qdash.common.plugins.agent_tools import (
     AgentToolArgumentsError,
     AgentToolError,
@@ -109,6 +110,7 @@ __all__ = [
     "get_event_bus",
     "get_plugin",
     "invoke_plugin_agent_tool",
+    "is_dotted_identifier",
     "is_valid_backend_name",
     "iter_agent_tool_specs",
     "iter_backend_specs",

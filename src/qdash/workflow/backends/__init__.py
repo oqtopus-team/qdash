@@ -90,7 +90,6 @@ Usage Example
 ...         "username": "alice",
 ...         "chip_id": "64Qv3",
 ...         "qids": ["0", "1"],
-...         "note_path": "/path/to/note.json",
 ...     },
 ... )
 >>> backend.connect()
