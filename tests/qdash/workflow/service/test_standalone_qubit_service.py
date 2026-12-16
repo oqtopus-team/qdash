@@ -10,7 +10,7 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.datamodel.task_call import StepCalls, TaskCall
-from qdash.workflow.service._internal.scheduling_tasks import _should_skip_task_for_qid
+from qdash.workflow.service._internal.mux_execution import should_skip_task_for_qid
 from qdash.workflow.service.targets import (
     AllMuxTargets,
     AllQubitTargets,
@@ -41,12 +41,12 @@ def test_mux_task_on_a_standalone_qubit_is_rejected_not_skipped() -> None:
 
     with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=True):
         with pytest.raises(MuxMappingError, match="cannot run on standalone qubit 6"):
-            _should_skip_task_for_qid("CheckResonatorSpectroscopy", "6", "qubex_emulator", session)
-        assert not _should_skip_task_for_qid(
+            should_skip_task_for_qid("CheckResonatorSpectroscopy", "6", "qubex_emulator", session)
+        assert not should_skip_task_for_qid(
             "CheckResonatorSpectroscopy", "0", "qubex_emulator", session
         )
     with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=False):
-        assert not _should_skip_task_for_qid("CheckRabi", "6", "qubex_emulator", session)
+        assert not should_skip_task_for_qid("CheckRabi", "6", "qubex_emulator", session)
 
 
 def _plan() -> StepCalls:
@@ -508,8 +508,8 @@ def test_pipeline_plan_reserves_the_chip_for_standalone_targets() -> None:
 
 
 def test_mux_task_on_a_standalone_qubit_fails_only_that_call() -> None:
-    from qdash.workflow.service._internal.scheduling_tasks import (
-        _execute_single_qubit_with_session,
+    from qdash.workflow.service._internal.mux_execution import (
+        execute_single_qubit_with_session,
     )
 
     session = MagicMock(backend_name="qubex_emulator", mux_mapping=_mapping())
@@ -524,7 +524,7 @@ def test_mux_task_on_a_standalone_qubit_fails_only_that_call() -> None:
         "qdash.workflow.calibtasks.active_protocols.is_mux_task",
         side_effect=lambda name, _backend: name == "CheckResonatorSpectroscopy",
     ):
-        result = _execute_single_qubit_with_session(session, "6", plan, MagicMock())
+        result = execute_single_qubit_with_session(session, "6", plan, MagicMock())
 
     # The MUX call fails without touching hardware; the qubit-level call still runs.
     assert result["status"] == "failed"
