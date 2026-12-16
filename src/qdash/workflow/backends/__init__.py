@@ -51,6 +51,10 @@ register_backend / available_backends / backend_class (``backends/registry.py``)
     ``backend_class()`` returns the class whose class-level hooks describe a
     backend name without building it.
 
+resource_wiring_path (``backends/adapters.py``)
+    The chip's ``wiring.yaml`` that execution locks read for a backend, resolved
+    from its ``WiringCapability`` without building the backend.
+
 This package never imports ``qdash.workflow.calibtasks``; calibration tasks
 depend on it, not the other way round.
 
@@ -119,6 +123,7 @@ Adding a New Backend
    parameter also receives the chip's MUX mapping.
 """
 
+from qdash.workflow.backends.adapters import resource_wiring_path
 from qdash.workflow.backends.factory import create_backend
 from qdash.workflow.backends.registry import (
     BackendFactory,
@@ -135,6 +140,7 @@ __all__ = [
     "backend_class",
     "create_backend",
     "register_backend",
+    "resource_wiring_path",
 ]
 
 # Plugin backends are not exported here; import QubexBackend from qdash_qubex.backend and

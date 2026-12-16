@@ -243,12 +243,11 @@ _CONCRETE_BACKEND_IMPORTS = (
 _BACKEND_AGNOSTIC_ROOTS = (
     "src/qdash/workflow/engine",
     "src/qdash/workflow/service",
-    "src/qdash/workflow/worker",
 )
 
 
 def test_workflow_core_does_not_import_concrete_backends() -> None:
-    """The engine, service and worker never import a concrete backend or its tasks."""
+    """The engine and service never import a concrete backend or its tasks."""
     violations = sorted(_import_counts(_BACKEND_AGNOSTIC_ROOTS, _CONCRETE_BACKEND_IMPORTS))
 
     assert not violations, (

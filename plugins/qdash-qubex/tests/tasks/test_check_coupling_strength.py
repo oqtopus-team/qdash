@@ -9,7 +9,7 @@ import plotly.graph_objects as go
 import pytest
 
 from qdash.plugin_sdk import RunResult
-from qdash.workflow.calibtasks.active_protocols import generate_task_instances
+from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash_qubex.tasks._runtime.input_loading import (
     coupling_role_data_sources,

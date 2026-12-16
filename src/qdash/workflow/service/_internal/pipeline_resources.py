@@ -39,7 +39,7 @@ def plan_pipeline_resources(
     default backend if None.
     """
     from qdash.common.mux_mapping import MuxMappingError
-    from qdash.workflow.backends.registry import resource_wiring_path
+    from qdash.workflow.backends.adapters import resource_wiring_path
 
     wiring_path = resource_wiring_path(chip_id, backend_name)
 

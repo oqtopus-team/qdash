@@ -16,8 +16,7 @@ from qdash.common.execution_resources import (
 from qdash.common.mux_mapping import MuxMappingError
 from qdash.plugin_sdk import WiringCapability
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
-from qdash.workflow.backends.adapters import resolve_backend_class_capability
-from qdash.workflow.backends.registry import resource_wiring_path
+from qdash.workflow.backends.adapters import resolve_backend_class_capability, resource_wiring_path
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -162,7 +161,7 @@ class RuntimeTopology:
         Raises:
             MuxMappingError: A MUX-level task targets a standalone qubit.
         """
-        from qdash.workflow.calibtasks.active_protocols import is_mux_task
+        from qdash.workflow.calibtasks.instances import is_mux_task
 
         if not is_mux_task(task_name, backend_name):
             return

@@ -30,12 +30,11 @@ from typing_extensions import override
 from qdash.common.execution_resources import ExecutionResourceScope
 from qdash.common.infrastructure.config_github import config_github_settings, configured_branch
 from qdash.common.mux_mapping import MuxMappingSnapshot  # noqa: TC001 - pydantic field type
-from qdash.workflow.backends.adapters import backend_synced_config_layout
-from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine.task_parameters import (
     normalize_default_run_parameters,
     normalize_task_parameters,
 )
+from qdash.workflow.service._internal.github_tasks import synced_config_layout
 from qdash.workflow.service.github import ConfigFileType, GitHubPushConfig
 
 
@@ -103,7 +102,7 @@ class GitHubPolicy(BaseModel):
         github_settings = config_github_settings()
         if github_settings.get("enabled", True) is not True:
             return cls.disabled()
-        if backend_synced_config_layout(backend_class(backend_name)) is None:
+        if synced_config_layout(backend_name) is None:
             return cls.disabled()
         return cls.pull_and_push(branch=configured_branch(github_settings))
 

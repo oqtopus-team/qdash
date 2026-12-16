@@ -403,7 +403,7 @@ class ExecutionRunner:
         See :func:`~qdash.workflow.engine.task_parameters.resolve_task_instance_params`
         for the parameter precedence.
         """
-        from qdash.workflow.calibtasks.active_protocols import generate_task_instances
+        from qdash.workflow.calibtasks.instances import generate_task_instances
 
         params = resolve_task_instance_params(
             task_name,

@@ -82,7 +82,7 @@ from qdash.workflow.backends.adapters import (
 )
 from qdash.workflow.backends.factory import create_backend_for_execution
 from qdash.workflow.backends.registry import build_backend
-from qdash.workflow.calibtasks.active_protocols import generate_task_instances
+from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 from qdash.workflow.engine.config import CalibConfig
 from qdash.workflow.engine.task.executor import TaskExecutor
