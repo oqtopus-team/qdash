@@ -31,7 +31,14 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 FACTORY = "qdash.workflow.backends.factory.create_backend"
-PROTOCOL_FIELDS = {"username", "chip_id", "calib_data_path", "execution_id", "project_id"}
+PROTOCOL_FIELDS = {
+    "username",
+    "chip_id",
+    "calib_data_path",
+    "execution_id",
+    "project_id",
+    "shared_data_dir",
+}
 
 
 @dataclass(frozen=True)
@@ -100,7 +107,9 @@ def test_view_holds_only_the_protocol_fields() -> None:
         calib_data_path=config.calib_data_path,
         execution_id="exec-1",
         project_id="project-1",
+        shared_data_dir=config.shared_data_dir,
     )
+    assert view.shared_data_dir.endswith("/projects/project-1/chips/chip-1/shared")
     assert not hasattr(view, "mux_mapping")
     assert not hasattr(view, "default_run_parameters")
 

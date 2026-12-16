@@ -1,7 +1,7 @@
 """The narrow views core hands plugin backends instead of its own mutable objects.
 
 A backend sees an execution through :class:`~qdash.plugin_sdk.ExecutionConfigProtocol`, so core
-passes an immutable :class:`ExecutionConfigView` of the five contract fields rather than its
+passes an immutable :class:`ExecutionConfigView` of the contract fields rather than its
 ``CalibConfig``; internal fields such as the MUX mapping or run defaults stay out of reach and
 can change without breaking plugins. :func:`resolve_backend_capability` looks a capability up
 on the backend instance first and on its published manifest second;
@@ -48,6 +48,7 @@ class ExecutionConfigView:
     calib_data_path: str
     execution_id: str
     project_id: str | None = None
+    shared_data_dir: str = ""
 
 
 def to_execution_config_view(config: CalibConfig) -> ExecutionConfigView:
@@ -58,6 +59,7 @@ def to_execution_config_view(config: CalibConfig) -> ExecutionConfigView:
         calib_data_path=config.calib_data_path,
         execution_id=config.execution_id,
         project_id=config.project_id,
+        shared_data_dir=config.shared_data_dir,
     )
 
 

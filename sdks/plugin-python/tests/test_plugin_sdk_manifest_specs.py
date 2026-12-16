@@ -19,12 +19,17 @@ from qdash.plugin_sdk import (
     ConfigTreeSpec,
     MuxLayoutSpec,
     ParameterYamlSyncSpec,
+    PreflightCallInfo,
+    PreflightContext,
+    PreflightProblem,
+    PreflightTaskInfo,
     SeedImportSpec,
     SeedParameterFile,
-    SessionReadoutSpec,
+    SessionRunPolicySpec,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from contextlib import AbstractContextManager
 
     from qdash.plugin_sdk import MuxMappingProtocol
@@ -122,6 +127,26 @@ SYNC = ParameterYamlSyncSpec(file_names_resolver=file_names, applier=applier)
 LAYOUT = MuxLayoutSpec(validator=validator, requirement=RULE)
 
 
+def build_session_run_parameters(
+    declared: Mapping[str, Any], overrides: Mapping[str, Any]
+) -> Mapping[str, Any]:
+    return {name: {"value": overrides.get(name, 1.0)} for name in declared}
+
+
+def validate_preflight(context: PreflightContext) -> list[PreflightProblem]:
+    return [
+        PreflightProblem(f"default_run_parameters.{name}", "must be positive")
+        for name, entry in context.default_run_parameters.items()
+        if entry["value"] <= 0
+    ]
+
+
+POLICY = SessionRunPolicySpec(
+    session_run_parameters_builder=build_session_run_parameters,
+    preflight_validator=validate_preflight,
+)
+
+
 def _manifest() -> BackendManifest:
     return BackendManifest(
         name="lab",
@@ -131,7 +156,7 @@ def _manifest() -> BackendManifest:
         bundled_task_catalog_resolver=task_catalog,
         flow_templates_dir_resolver=templates,
         inherits_tasks_from="qubex",
-        capabilities=(TREE, SETUP, SEED_IMPORT, SYNC, LAYOUT, SessionReadoutSpec()),
+        capabilities=(TREE, SETUP, SEED_IMPORT, SYNC, LAYOUT, POLICY),
         sdk_api_version="1.4.0",
     )
 
@@ -170,7 +195,7 @@ def test_a_manifest_reads_its_behaviors_from_its_capabilities() -> None:
     assert manifest.seed_import == SEED_IMPORT
     assert manifest.parameter_yaml_sync == SYNC
     assert manifest.mux_layout == LAYOUT
-    assert manifest.session_readout_duration
+    assert manifest.session_run_policy is POLICY
     assert manifest.config_tree_base() == ROOT
     assert manifest.wiring_path("64Q") == ROOT / "64Q/config/wiring.yaml"
     assert manifest.config_presets == (PRESET,)
@@ -190,7 +215,7 @@ def test_get_capability_returns_the_capability_of_a_type() -> None:
     assert manifest.get_capability(MuxLayoutSpec) is LAYOUT
     assert manifest.has_capability(ConfigTreeSpec)
     assert not BackendManifest(name="lab").has_capability(ConfigTreeSpec)
-    assert BackendManifest(name="lab").get_capability(SessionReadoutSpec) is None
+    assert BackendManifest(name="lab").get_capability(SessionRunPolicySpec) is None
 
 
 def test_a_custom_capability_is_found_by_its_type() -> None:
@@ -212,7 +237,7 @@ def test_a_manifest_without_capabilities_leaves_the_behaviors_off() -> None:
     assert manifest.resolve_bundled_task_catalog() is None
     assert manifest.parameter_yaml_sync is None
     assert manifest.mux_layout is None
-    assert not manifest.session_readout_duration
+    assert manifest.session_run_policy is None
     assert manifest.config_tree_base() is None
     assert manifest.wiring_path("64Q") is None
     assert manifest.config_presets == ()
@@ -221,12 +246,27 @@ def test_a_manifest_without_capabilities_leaves_the_behaviors_off() -> None:
     assert manifest.mux_layout_requirement == ""
 
 
-def test_session_readout_spec_can_turn_the_shared_duration_off() -> None:
-    manifest = BackendManifest(
-        name="lab", capabilities=(SessionReadoutSpec(session_readout_duration=False),)
+def test_a_session_run_policy_carries_the_backend_callbacks() -> None:
+    context = PreflightContext(
+        default_run_parameters={"duration": {"value": 0}},
+        task_run_overrides={},
+        explicit_calls=(PreflightCallInfo(path="steps[0].tasks[0]", task_name="T", run={}),),
+        calibration_calls=(),
+        target_qids=("0",),
+        tasks={"T": PreflightTaskInfo("T", {}, {"duration": {"value_type": "float"}}, ())},
     )
 
-    assert not manifest.session_readout_duration
+    assert POLICY.session_run_parameters_builder is not None
+    assert POLICY.preflight_validator is not None
+    assert POLICY.session_run_parameters_builder({"duration": {}}, {}) == {
+        "duration": {"value": 1.0}
+    }
+    assert POLICY.preflight_validator(context) == [
+        PreflightProblem("default_run_parameters.duration", "must be positive")
+    ]
+    assert context.qubit_data is None
+    assert context.source_run_parameters is None
+    assert SessionRunPolicySpec() == SessionRunPolicySpec(None, None)
 
 
 def test_an_empty_capability_turns_its_behavior_on_without_resolvers() -> None:

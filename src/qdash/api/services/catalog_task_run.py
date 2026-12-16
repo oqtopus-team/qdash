@@ -1,9 +1,10 @@
 """Run one task from the task catalog, as the Task Workbench does.
 
-A catalog run resolves its inputs from the current calibration state. On a backend
-whose session takes one ``readout_duration`` (Qubex), it opens the session with the
-task's own duration, so the session and the task always agree. The Task Workbench and agent actions both start runs
-through here, so they share one path and one set of override checks.
+A catalog run resolves its inputs from the current calibration state. A backend whose
+manifest declares a ``SessionRunPolicySpec`` with a ``session_run_parameters_builder``
+chooses the shared run values the session opens with, so a session-scoped value and the
+task always agree. The Task Workbench and agent actions both start runs through here, so
+they share one path and one set of override checks.
 """
 
 from __future__ import annotations
@@ -19,7 +20,6 @@ from qdash.common.config.plugins import (
     get_default_backend,
     is_task_available,
 )
-from qdash.plugin_sdk.calibration import DEFAULT_READOUT_DURATION
 from qdash.plugin_sdk.parameters import compatible_value_type
 
 if TYPE_CHECKING:
@@ -60,11 +60,6 @@ def run_override_parts(override: Any) -> tuple[Any, str | None]:
         value_type = override.get("value_type")
         return override["value"], str(value_type) if value_type is not None else None
     return override, None
-
-
-def run_override_value(override: Any) -> Any:
-    """Return the value a run override carries."""
-    return run_override_parts(override)[0]
 
 
 def validate_overrides(
@@ -176,19 +171,7 @@ async def run_catalog_task(
     """
     validate_overrides(task, input_overrides, run_overrides)
 
-    # A backend with a session-wide readout_duration opens the session with the one the
-    # task runs with, so the two always agree.
-    readout_duration = (
-        run_override_value(run_overrides.get("readout_duration", DEFAULT_READOUT_DURATION))
-        if "readout_duration" in task.run_parameters
-        and get_backend_manifest(backend_name).session_readout_duration
-        else None
-    )
-    default_run_parameters = (
-        {"readout_duration": {"value": readout_duration, "value_type": "float"}}
-        if readout_duration is not None
-        else None
-    )
+    default_run_parameters = _session_run_parameters(task, backend_name, run_overrides)
 
     return await flow_service.execute_single_task_from_snapshot(
         task_name=task.name,
@@ -214,6 +197,17 @@ async def run_catalog_task(
         calibration_run=calibration_run,
         ungrouped=ungrouped,
     )
+
+
+def _session_run_parameters(
+    task: TaskInfo, backend_name: str, run_overrides: dict[str, Any]
+) -> dict[str, Any] | None:
+    """The shared run values the backend opens the session with, or None for none."""
+    policy = get_backend_manifest(backend_name).session_run_policy
+    if policy is None or policy.session_run_parameters_builder is None:
+        return None
+    built = dict(policy.session_run_parameters_builder(task.run_parameters, run_overrides))
+    return built or None
 
 
 def _run_parameter_entry(override: Any) -> dict[str, Any]:

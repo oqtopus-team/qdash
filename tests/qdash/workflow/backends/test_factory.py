@@ -56,11 +56,14 @@ def test_session_config_carries_execution_scope(monkeypatch: pytest.MonkeyPatch)
     assert kwargs["backend"] == "qubex_emulator"
     assert kwargs["mux_mapping"] is config.mux_mapping
     session = kwargs["config"]
-    assert session["task_type"] == "qubit"
-    assert session["note_path"] == f"{config.calib_data_path}/calib_note/manager-1.json"
-    assert session["classifier_dir"] == config.classifier_dir
-    assert session["muxes"] == [3]
-    assert session["configuration_mode"] == "ge-ef-cr"
+    assert session == {
+        "task_type": "qubit",
+        "username": "alice",
+        "qids": ["0", "1"],
+        "chip_id": "chip-1",
+        "project_id": "project-1",
+        "backend_options": {"muxes": [3], "configuration_mode": "ge-ef-cr"},
+    }
     backend.prepare_for_execution.assert_called_once_with(
         to_execution_config_view(config), "manager-1"
     )
@@ -73,8 +76,7 @@ def test_optional_session_keys_are_omitted_when_unset(monkeypatch: pytest.Monkey
     create_backend_for_execution(_config("qubex_emulator"), "manager-1")
 
     session = factory.call_args.kwargs["config"]
-    assert "muxes" not in session
-    assert "configuration_mode" not in session
+    assert "default_run_parameters" not in session
     assert "backend_options" not in session
 
 
@@ -89,6 +91,38 @@ def test_backend_options_reach_the_session_config(monkeypatch: pytest.MonkeyPatc
     session = factory.call_args.kwargs["config"]
     assert session["backend_options"] == {"rack": "B", "shots_cap": 1024}
     assert session["backend_options"] is not config.backend_options
+
+
+def test_shared_run_parameters_reach_the_session_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory = MagicMock(return_value=MagicMock(name="backend"))
+    monkeypatch.setattr(FACTORY, factory)
+    config = _config("custom")
+    config.default_run_parameters = {"shots": {"value": 512, "value_type": "int"}}
+
+    create_backend_for_execution(config, "manager-1")
+
+    session = factory.call_args.kwargs["config"]
+    assert session["default_run_parameters"] == {"shots": {"value": 512, "value_type": "int"}}
+    assert session["default_run_parameters"] is not config.default_run_parameters
+
+
+def test_execution_muxes_and_mode_override_backend_options(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _deployment_options(monkeypatch, {"custom": {"muxes": [0], "configuration_mode": "ge-cr-cr"}})
+    config = _config("custom", muxes=[2], configuration_mode="ge-ef-cr")
+    config.backend_options = {"muxes": [1], "rack": "B"}
+
+    session = build_session_config(config, "manager-1")
+
+    assert session["backend_options"] == {
+        "muxes": [2],
+        "configuration_mode": "ge-ef-cr",
+        "rack": "B",
+    }
+    assert config.backend_options == {"muxes": [1], "rack": "B"}
 
 
 def _deployment_options(
@@ -234,12 +268,8 @@ def test_backend_session_config_keys_resolve_at_runtime() -> None:
         "task_type",
         "username",
         "qids",
-        "note_path",
-        "classifier_dir",
         "project_id",
-        "readout_duration",
-        "muxes",
-        "configuration_mode",
+        "default_run_parameters",
         "backend_options",
     }
 

@@ -20,6 +20,7 @@ from qdash.common.mux_mapping import MuxMapping
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from qdash.common.config.topology import QubitPosition
     from qdash.plugin_sdk import WiringIR
     from qdash.repository.types import CalibrationEntity
 
@@ -80,7 +81,12 @@ def qid_to_coords(qid: int, grid_size: int) -> tuple[int, int]:
     return (row, col)
 
 
-def infer_direction_from_design(qid1: str, qid2: str, grid_size: int = 8) -> bool:
+def infer_direction_from_design(
+    qid1: str,
+    qid2: str,
+    grid_size: int = 8,
+    qubit_positions: Mapping[int, QubitPosition] | None = None,
+) -> bool:
     """Infer CR gate direction from design-based frequency pattern.
 
     The chip follows a checkerboard frequency pattern where frequency is determined by
@@ -96,6 +102,9 @@ def infer_direction_from_design(qid1: str, qid2: str, grid_size: int = 8) -> boo
         qid1: First qubit ID
         qid2: Second qubit ID
         grid_size: Grid dimension (8 for 64-qubit, 12 for 144-qubit, default: 8)
+        qubit_positions: Qubit coordinates from the chip topology. When both qubits
+            have one, their parity comes from it; otherwise the legacy
+            :func:`qid_to_coords` layout is assumed.
 
     Returns:
         True if qid1 should be control (qid1 has lower frequency by design),
@@ -107,8 +116,13 @@ def infer_direction_from_design(qid1: str, qid2: str, grid_size: int = 8) -> boo
         - qid2=1 -> (0,1) -> sum=1 (odd) -> high freq
         - Result: True (0 is control, 1 is target)
     """
-    r1, c1 = qid_to_coords(int(qid1), grid_size)
-    r2, c2 = qid_to_coords(int(qid2), grid_size)
+    q1, q2 = int(qid1), int(qid2)
+    if qubit_positions is not None and q1 in qubit_positions and q2 in qubit_positions:
+        r1, c1 = qubit_positions[q1].row, qubit_positions[q1].col
+        r2, c2 = qubit_positions[q2].row, qubit_positions[q2].col
+    else:
+        r1, c1 = qid_to_coords(q1, grid_size)
+        r2, c2 = qid_to_coords(q2, grid_size)
 
     # Checkerboard pattern: (row + col) % 2 determines frequency group
     # Even sum -> low frequency, Odd sum -> high frequency

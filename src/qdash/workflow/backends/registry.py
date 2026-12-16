@@ -29,7 +29,6 @@ with ``BackendRegistrationError``.
 
 import importlib
 import inspect
-import keyword
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -38,7 +37,12 @@ from typing import TYPE_CHECKING, Any, Final
 from typing_extensions import override
 
 from qdash.common.config.plugins import get_default_backend, load_plugins_config
-from qdash.common.plugins import is_valid_backend_name, iter_backend_specs, plugin_origin
+from qdash.common.plugins import (
+    is_dotted_identifier,
+    is_valid_backend_name,
+    iter_backend_specs,
+    plugin_origin,
+)
 from qdash.common.plugins.backend_names import invalid_backend_name_message
 from qdash.common.plugins.targets import load_plugin_config
 from qdash.plugin_sdk import BaseBackend, PluginCompatibilityError, WiringCapability
@@ -117,14 +121,6 @@ def validate_backend_name(name: str) -> str:
     if not is_valid_backend_name(name):
         raise BackendRegistrationError(invalid_backend_name_message(name))
     return name
-
-
-def is_dotted_identifier(path: str) -> bool:
-    """Return whether ``path`` is a dotted Python identifier such as ``my_lab.tasks``.
-
-    Empty segments, keywords, and whitespace are rejected.
-    """
-    return all(part.isidentifier() and not keyword.iskeyword(part) for part in path.split("."))
 
 
 def parse_adapter(backend: str, adapter: str) -> AdapterSpec:

@@ -662,7 +662,7 @@ def test_create_backend_for_execution_uses_adapter_backend(
     assert backend.prepared == ["manager-1"]
     assert backend.config["chip_id"] == "chip-1"
     assert backend.config["qids"] == ["0", "1"]
-    assert backend.config["note_path"] == f"{config.calib_data_path}/calib_note/manager-1.json"
+    assert "note_path" not in backend.config
 
 
 @pytest.fixture
