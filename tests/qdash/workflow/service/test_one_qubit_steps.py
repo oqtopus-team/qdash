@@ -162,19 +162,14 @@ def test_second_one_qubit_step_runs_on_the_filtered_candidates(
 
 
 @pytest.mark.parametrize(
-    ("step_factory", "stage_name"),
+    "step_factory",
     [
-        (lambda: OneQubit(step_id="custom", tasks=[TaskCall(name="CheckRabi")]), "custom"),
-        (lambda: OneQubit(tasks=[TaskCall(name="CheckRabi")]), "one_qubit"),
-        (
-            lambda: OneQubit(execution_mode="sequential", tasks=[TaskCall(name="CheckRabi")]),
-            "one_qubit",
-        ),
+        lambda: OneQubit(step_id="custom", tasks=[TaskCall(name="CheckRabi")]),
+        lambda: OneQubit(tasks=[TaskCall(name="CheckRabi")]),
+        lambda: OneQubit(execution_mode="sequential", tasks=[TaskCall(name="CheckRabi")]),
     ],
 )
-def test_one_qubit_steps_schedule_explicit_qids_with_their_mode(
-    monkeypatch, step_factory, stage_name
-) -> None:
+def test_one_qubit_steps_schedule_explicit_qids_with_their_mode(monkeypatch, step_factory) -> None:
     calls = []
 
     def scheduled(session, **kwargs):
@@ -194,7 +189,6 @@ def test_one_qubit_steps_schedule_explicit_qids_with_their_mode(
         {
             "qids": ["1", "4"],
             "plan": plan,
-            "stage_name": stage_name,
             "execution_mode": step.execution_mode,
         }
     ]

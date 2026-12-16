@@ -414,7 +414,6 @@ def test_qubit_targets_pass_standalone_qubits_to_the_strategy() -> None:
             session,
             qids=["20", "17", "6", "12"],
             plan=_plan(),
-            stage_name="check",
             execution_mode="parallel_by_mux",
         )
 
