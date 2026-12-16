@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 from datetime import datetime  # noqa: TC003
 from typing import Annotated, Any
 
@@ -44,16 +43,6 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-def _parameter_value(parameters: dict[str, Any] | None, name: str) -> Any:
-    """Return a persisted or override parameter value."""
-    if parameters is None:
-        return None
-    value = parameters.get(name)
-    if isinstance(value, dict):
-        return value.get("value")
-    return getattr(value, "value", value)
-
-
 def _validated_reexecution_overrides(
     task_file_service: TaskFileService,
     task_name: str,
@@ -61,10 +50,9 @@ def _validated_reexecution_overrides(
 ) -> dict[str, dict[str, Any]] | None:
     """Check re-execution overrides against the task definition before starting a run.
 
-    On a backend with a session-wide ``readout_duration`` (Qubex), the duration
-    configures the session, so it is accepted for every task but kept as a run
-    override only for tasks that declare it. Other backends treat it like any
-    other run parameter.
+    A run parameter the backend's ``SessionRunPolicySpec.session_run_parameters`` lists
+    configures the whole session, so it is accepted for every task, checked against the
+    policy's declaration, and kept as a run override only for tasks that declare it.
     """
     if parameter_overrides is None or len(parameter_overrides) == 0:
         return parameter_overrides
@@ -77,72 +65,39 @@ def _validated_reexecution_overrides(
     task, backend = resolve_catalog_task(task_file_service, task_name, None)
     input_overrides = dict(parameter_overrides.get("input") or {})
     run_overrides = dict(parameter_overrides.get("run") or {})
-    declares_readout_duration = "readout_duration" in task.run_parameters
-    session_scoped = get_backend_manifest(backend).session_readout_duration
-    if not session_scoped:
-        validate_overrides(task, input_overrides, run_overrides)
-        return {"input": input_overrides, "run": run_overrides}
-    if not declares_readout_duration and "readout_duration" in run_overrides:
-        # The duration still configures the Qubex session for tasks that do not
-        # expose it as a task-level run parameter. Add temporary metadata so the
-        # shared override validator rejects non-numeric or non-finite values.
-        task = task.model_copy(
-            update={
-                "run_parameters": {
-                    **task.run_parameters,
-                    "readout_duration": {"value_type": "float"},
-                }
-            }
-        )
+    policy = get_backend_manifest(backend).session_run_policy
+    session_only = {
+        name: declaration
+        for name, declaration in (policy.session_run_parameters if policy else {}).items()
+        if name not in task.run_parameters and name in run_overrides
+    }
+    if session_only:
+        task = task.model_copy(update={"run_parameters": {**task.run_parameters, **session_only}})
     validate_overrides(task, input_overrides, run_overrides)
-    if not declares_readout_duration:
-        run_overrides.pop("readout_duration", None)
+    for name in session_only:
+        run_overrides.pop(name)
     return {"input": input_overrides, "run": run_overrides}
 
 
-def _reexecution_readout_duration(
+def _reexecution_run_parameters(
     doc: Any,
     parameter_overrides: dict[str, dict[str, Any]] | None,
-) -> Any:
-    """Resolve the session duration while retaining legacy snapshot compatibility."""
-    run_overrides = (parameter_overrides or {}).get("run", {})
-    if "readout_duration" in run_overrides:
-        return _parameter_value(run_overrides, "readout_duration")
-
-    persisted_duration = _parameter_value(doc.run_parameters, "readout_duration")
-    if persisted_duration is not None:
-        return persisted_duration
-
-    legacy_inputs = doc.input_parameters or {}
-    legacy_duration = _parameter_value(legacy_inputs, "readout_duration")
-    if legacy_duration is not None:
-        return legacy_duration
-
-    role_durations = [
-        value
-        for name in ("control_readout_duration", "target_readout_duration")
-        if (value := _parameter_value(legacy_inputs, name)) is not None
-    ]
-    if not role_durations:
+) -> dict[str, Any] | None:
+    """The shared run values the default backend opens a re-execution's session with."""
+    # Task results record no backend, so a re-execution names none and the worker runs it
+    # on the default backend; the manifest is that backend's.
+    policy = get_backend_manifest(None).session_run_policy
+    if policy is None or policy.reexecution_run_parameters_builder is None:
         return None
-
     try:
-        numeric_durations = [float(value) for value in role_durations]
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(
-            status_code=400,
-            detail="The legacy snapshot contains an invalid readout duration",
-        ) from exc
-    if any(not math.isclose(duration, numeric_durations[0]) for duration in numeric_durations[1:]):
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "The legacy snapshot uses different control and target readout durations. "
-                "It cannot be reproduced with the session-scoped Qubex readout duration; "
-                "run a fresh calibration instead."
-            ),
+        built = policy.reexecution_run_parameters_builder(
+            (parameter_overrides or {}).get("run") or {},
+            doc.run_parameters or {},
+            doc.input_parameters or {},
         )
-    return role_durations[0]
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return dict(built) or None
 
 
 @router.get(
@@ -680,26 +635,10 @@ async def re_execute_task_result(
             detail="You can only re-execute your own task results",
         )
 
-    # Task results record no backend, so a re-execution names none and the worker runs it
-    # on the default backend; the manifest is that backend's.
-    readout_duration = (
-        _reexecution_readout_duration(doc, parameter_overrides)
-        if get_backend_manifest(None).session_readout_duration
-        else None
-    )
+    default_run_parameters = _reexecution_run_parameters(doc, parameter_overrides)
     # Reads and parses the task definition from disk, so keep it off the event loop.
     parameter_overrides = await asyncio.to_thread(
         _validated_reexecution_overrides, task_file_service, doc.name, parameter_overrides
-    )
-    default_run_parameters = (
-        {
-            "readout_duration": {
-                "value": readout_duration,
-                "value_type": "float",
-            }
-        }
-        if readout_duration is not None
-        else None
     )
 
     async def dispatch(_: object, identity: RunIdentity | None) -> ExecuteFlowResponse:

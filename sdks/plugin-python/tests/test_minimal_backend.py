@@ -55,13 +55,9 @@ def test_a_full_execution_session_config_still_type_checks() -> None:
         "task_type": "qubit",
         "username": "alice",
         "qids": ["0", "1"],
-        "note_path": "/calib/calib_note/manager.json",
-        "classifier_dir": "/classifier",
         "project_id": None,
-        "readout_duration": 512.0,
-        "muxes": [0],
-        "configuration_mode": "ge-cr-cr",
-        "backend_options": {"key": "value"},
+        "default_run_parameters": {"shots": {"value": 1024, "value_type": "int"}},
+        "backend_options": {"muxes": [0], "configuration_mode": "ge-cr-cr"},
     }
 
     assert MinimalBackend(config).config["qids"] == ["0", "1"]

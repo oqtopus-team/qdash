@@ -16,7 +16,7 @@ from qdash.plugin_sdk import (
     Unit,
     resolve_qid,
 )
-from qdash.plugin_sdk.calibration import DEFAULT_READOUT_DURATION
+from qdash_qubex.config.constants import DEFAULT_READOUT_DURATION
 from qdash_qubex.tasks._runtime import context_restore
 from qdash_qubex.tasks._runtime.context_restore import (
     CR_CONTEXT_INPUTS,

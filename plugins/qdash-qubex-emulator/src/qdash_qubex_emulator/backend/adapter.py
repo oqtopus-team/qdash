@@ -1,11 +1,14 @@
-from collections.abc import Mapping
-from typing import Any, ClassVar
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from typing_extensions import override
 
 from qdash.plugin_sdk import BackendCapability, BaseBackend, TaskTypes
 from qdash_qubex.backend.configuration_mode import session_configuration_mode
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
+from qdash_qubex.backend.session_options import resolve_readout_duration, session_option
 from qdash_qubex.config.paths import get_qubex_paths
 from qdash_qubex_emulator.backend.capabilities import (
     QubexEmulatorParamsFiles,
@@ -13,6 +16,11 @@ from qdash_qubex_emulator.backend.capabilities import (
     QubexEmulatorValidationFaults,
     QubexEmulatorWiring,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from qdash.plugin_sdk import ExecutionConfigProtocol
 
 
 class QubexEmulatorBackend(BaseBackend):
@@ -32,6 +40,9 @@ class QubexEmulatorBackend(BaseBackend):
         """Initialize the backend with the session configuration."""
         self._config = config
         self._exp: Any | None = None
+        # Per-execution paths ``prepare_for_execution`` derives; explicit config keys win.
+        self._note_path: str | None = None
+        self._classifier_dir: str | None = None
 
     @property
     def config(self) -> Mapping[str, Any]:
@@ -42,6 +53,18 @@ class QubexEmulatorBackend(BaseBackend):
     def version(self) -> str:
         """Return the version of the Qubex emulator backend."""
         return "qubex-emulator"
+
+    @override
+    def prepare_for_execution(self, config: ExecutionConfigProtocol, task_manager_id: str) -> None:
+        """Derive the execution's calibration note path and classifier directory."""
+        self._note_path = str(
+            Path(config.calib_data_path) / "calib_note" / f"{task_manager_id}.json"
+        )
+        classifier_dir = session_option(self._config, "classifier_dir")
+        if classifier_dir is None:
+            classifier_dir = str(Path(config.shared_data_dir) / "classifier")
+            self._classifier_dir = classifier_dir
+        Path(classifier_dir).mkdir(parents=True, exist_ok=True)
 
     @override
     def connect(self) -> None:
@@ -68,12 +91,16 @@ class QubexEmulatorBackend(BaseBackend):
         self._exp = QubexEmulatorExperiment(
             chip_id=chip_id,
             qubits=qubits or None,
-            muxes=self._config.get("muxes", None),
+            muxes=session_option(self._config, "muxes"),
             config_dir=self._config.get("config_dir", str(qubex_paths.config_dir(chip_id))),
             params_dir=self._config.get("params_dir", str(qubex_paths.params_dir(chip_id))),
-            classifier_dir=self._config.get("classifier_dir", "."),
-            readout_duration=self._config.get("readout_duration"),
-            calib_note_path=self._config.get("note_path", str(qubex_paths.default_calib_note_path)),
+            classifier_dir=session_option(self._config, "classifier_dir")
+            or self._classifier_dir
+            or ".",
+            readout_duration=resolve_readout_duration(self._config),
+            calib_note_path=session_option(self._config, "note_path")
+            or self._note_path
+            or str(qubex_paths.default_calib_note_path),
             **layout_kwargs,
         )
         self._exp.connect()

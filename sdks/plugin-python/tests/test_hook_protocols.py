@@ -68,6 +68,7 @@ class _Config:
     calib_data_path: str = "/data/chip-1/exec-1"
     execution_id: str = "exec-1"
     project_id: str | None = "project-1"
+    shared_data_dir: str = "/data/chip-1/shared"
 
 
 @dataclass(frozen=True)

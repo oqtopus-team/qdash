@@ -55,12 +55,14 @@ class MyBackend(BaseBackend):
 QDash calls the backend class or factory with the session config, a mapping with the keys of
 `BackendSessionConfig`. Only `chip_id` is required, so a unit test can build a backend from
 `{"chip_id": "my-chip"}`. A calibration execution always adds `task_type`, `username`, `qids`,
-`note_path`, `classifier_dir`, `project_id`, and `readout_duration`, and adds `muxes`,
-`configuration_mode`, and `backend_options` only when set. A target that declares a `mux_mapping`
+and `project_id`, and adds `default_run_parameters` (the run's shared run values in canonical
+form) and `backend_options` only when they are not empty. A target that declares a `mux_mapping`
 parameter also receives the chip's MUX mapping as `mux_mapping=`. Read backend settings only
-from `backend_options`: QDash merges the backend's `options` from `plugins.yaml` with the run's
-top-level `CalibConfig.backend_options` (run keys override deployment keys) and omits
-`backend_options` when both are empty. Validate options in the constructor and reject unknown keys
+from `backend_options`: QDash merges the backend's `options` from `plugins.yaml`, the run's
+top-level `CalibConfig.backend_options`, and the run's own `muxes` and `configuration_mode`, in
+increasing priority, and omits `backend_options` when all are empty. Derive per-execution files,
+such as a calibration note under `calib_data_path` or artifacts kept across runs under
+`shared_data_dir`, in `prepare_for_execution`. Validate options in the constructor and reject unknown keys
 so typos fail before hardware work.
 
 Import the hardware library inside `connect()`, not at module level. Task modules import the

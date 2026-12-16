@@ -15,12 +15,12 @@ from qdash.plugin_sdk import (
     ConfigTreeSpec,
     MuxLayoutSpec,
     ParameterYamlSyncSpec,
-    SessionReadoutSpec,
 )
 from qdash_qubex.config.chip_setup import qubex_chip_setup_spec
 from qdash_qubex.config.mux_mapping import qubex_mux_mapping_errors
 from qdash_qubex.config.params_updater import YamlParamsUpdater, resolve_param_yaml_file_names
 from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
+from qdash_qubex.config.preflight import QUBEX_SESSION_RUN_POLICY
 from qdash_qubex.config.seed_import import QUBEX_SEED_IMPORT
 from qdash_qubex.reanalysis import REANALYSIS
 
@@ -81,7 +81,7 @@ MANIFEST: Final = BackendManifest(
                 "4N, 4N+1, 4N+2, 4N+3 in this order"
             ),
         ),
-        SessionReadoutSpec(),
+        QUBEX_SESSION_RUN_POLICY,
         REANALYSIS,
     ),
 )

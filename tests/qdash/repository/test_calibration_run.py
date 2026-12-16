@@ -354,7 +354,7 @@ def test_cached_flow_identity_rejects_owner_changes_between_steps(
     context = {CALIBRATION_RUN_CONTEXT_KEY: {UNGROUPED_MARKER: True}} if ungrouped else {}
     flow_run = SimpleNamespace(id="cached-owner-flow", name="nightly", context=context)
     monkeypatch.setattr(
-        run_identity, "_flow_run_context", lambda: (flow_run, SimpleNamespace(name="nightly"))
+        run_identity, "flow_run_context", lambda: (flow_run, SimpleNamespace(name="nightly"))
     )
     first = run_identity.calibration_note(
         project_id="p", chip_id="c", username="alice", run_name="first step"

@@ -46,7 +46,6 @@ from qdash.api.lib.task_catalog.expressions import (
 )
 from qdash.api.lib.task_catalog.registry import unit_label
 from qdash.plugin_sdk import InputOverrides, Unit
-from qdash.plugin_sdk.calibration import DEFAULT_READOUT_DURATION
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -70,6 +69,9 @@ RABI_NORMALIZATION_INPUT_UNITS: Final[dict[str, Unit]] = {
 _LITERAL_ERRORS: Final = (ValueError, TypeError, MemoryError, RecursionError)
 RABI_NORMALIZATION_HELPER: Final = "required_rabi_normalization_inputs"
 READOUT_DURATION_HELPER: Final = "readout_duration_run_parameter"
+# The default ``qdash_qubex.tasks.base.readout_duration_run_parameter`` declares; the generator
+# parses that helper call without importing the plugin, so the value is mirrored here.
+_QUBEX_DEFAULT_READOUT_DURATION: Final = 1024
 INPUTS_BUILDER: Final = "inputs"
 OUTPUTS_BUILDER: Final = "outputs"
 INPUT_OVERRIDE_KEYS: Final = InputOverrides.__optional_keys__
@@ -384,7 +386,7 @@ def _constructor_defaults(func: ast.expr) -> dict[str, object]:
         return {
             "unit": Unit.ns.value,
             "value_type": "float",
-            "default_value": DEFAULT_READOUT_DURATION,
+            "default_value": _QUBEX_DEFAULT_READOUT_DURATION,
             "description": "Readout pulse duration shared by the Qubex calibration session.",
         }
     if isinstance(func, ast.Attribute):
