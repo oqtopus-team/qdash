@@ -265,7 +265,6 @@ def _create_params_updater(
             "qids": [commit.qid],
             "chip_id": commit.chip_id,
             "project_id": project_id,
-            "classifier_dir": ".",
         },
     )
     updater = backend_params_updater(backend, commit.chip_id)

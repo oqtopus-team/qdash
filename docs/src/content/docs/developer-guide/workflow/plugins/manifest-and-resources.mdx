@@ -148,8 +148,8 @@ configuration raises a `ValueError`; rename the file without changing its conten
 ## Describe the backend to the API
 
 The API never imports the backend, so it treats an unknown backend as database-only: no
-configuration tree, no parameter YAML write-back, no session-wide `readout_duration`, and no MUX
-layout rule. To change that, set `BackendSpec.manifest` to a `BackendManifest` whose `name`
+configuration tree, no parameter YAML write-back, no session run policy, and no MUX layout
+rule. To change that, set `BackendSpec.manifest` to a `BackendManifest` whose `name`
 equals the `BackendSpec`'s, and list the behaviors the backend has as capabilities, at most one
 of each type:
 
@@ -160,7 +160,7 @@ of each type:
 | `SeedImportSpec` | Seed parameters import from the chip's parameter files through `params_dir_resolver`, `parameter_lister`, `parameter_reader`, and `qid_parser`; needs `ConfigTreeSpec` |
 | `ParameterYamlSyncSpec` | Manual parameter edits also update the chip's `params/` YAML through `file_names_resolver` and `applier`; needs `ConfigTreeSpec` |
 | `MuxLayoutSpec` | `validator` rejects MUX layouts the backend cannot drive, and `requirement` explains the rule |
-| `SessionReadoutSpec` | The session opens with one `readout_duration` for every task in the run |
+| `SessionRunPolicySpec` | Backend rules for session run values: `session_run_parameters_builder` picks the shared run values a single catalog task run opens its session with, `preflight_validator` adds problems to the pipeline `/validate` dry run from a `PreflightContext`, `session_run_parameters` lists run parameters a re-executed task accepts for the whole session, and `reexecution_run_parameters_builder` picks a re-execution's shared run values from the recorded result |
 | `ReanalysisSpec` | The chip page can re-run a task's analysis on its stored raw figure through `TaskReanalyzer` entries |
 
 The other manifest fields apply to every backend:

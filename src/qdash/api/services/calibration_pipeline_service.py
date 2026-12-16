@@ -27,9 +27,11 @@ from qdash.api.schemas.calibration_pipeline import (
     ValidatePipelineResponse,
 )
 from qdash.api.services.calibration_pipeline_preflight import (
-    PreflightTask,
     batch_input_problems,
+    build_preflight_context,
+    cached_qubit_data,
     input_parameter_problems,
+    preflight_task_from_info,
     prerequisite_problems,
     run_parameter_problems,
 )
@@ -724,32 +726,30 @@ class CalibrationPipelineService:
                 )
             )
             return
-        tasks = {name: PreflightTask.from_task_info(info) for name, info in catalog.items()}
+        tasks = {name: preflight_task_from_info(info) for name, info in catalog.items()}
         if not tasks:
             return
-        session_readout_duration = get_backend_manifest(backend).session_readout_duration
-        problems.extend(
-            run_parameter_problems(spec, tasks, session_readout_duration=session_readout_duration)
-        )
+        problems.extend(run_parameter_problems(spec, tasks))
         problems.extend(input_parameter_problems(spec, tasks))
         problems.extend(batch_input_problems(spec))
-        if self._qubit_data is None or not target_qids:
-            return
-        qubit_data = self._qubit_data
+        qubit_lookup = None
+        if self._qubit_data is not None and target_qids:
+            qubit_data = self._qubit_data
+            qubit_lookup = cached_qubit_data(lambda qid: qubit_data(project_id, chip_id, qid))
+            problems.extend(prerequisite_problems(spec, target_qids, tasks, qubit_lookup))
         source_run_parameters = self._source_run_parameters
+        source_lookup = (
+            (lambda task_id: source_run_parameters(project_id, task_id))
+            if qubit_lookup is not None and source_run_parameters is not None
+            else None
+        )
+        policy = get_backend_manifest(backend).session_run_policy
+        if policy is None or policy.preflight_validator is None:
+            return
+        context = build_preflight_context(spec, tasks, target_qids, qubit_lookup, source_lookup)
         problems.extend(
-            prerequisite_problems(
-                spec,
-                target_qids,
-                tasks,
-                lambda qid: qubit_data(project_id, chip_id, qid),
-                (
-                    (lambda task_id: source_run_parameters(project_id, task_id))
-                    if source_run_parameters is not None
-                    else None
-                ),
-                session_readout_duration=session_readout_duration,
-            )
+            PipelineProblem(path=found.path, message=found.message)
+            for found in policy.preflight_validator(context)
         )
 
     def _validate_tasks(

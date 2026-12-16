@@ -7,7 +7,6 @@ import math
 import pytest
 
 from qdash.plugin_sdk import MuxMappingError, Unit, convert_unit, resolve_qid
-from qdash.plugin_sdk.calibration import DEFAULT_READOUT_DURATION
 from qdash.plugin_sdk.qubit import (
     DEFAULT_NUM_QUBITS,
     canonical_qid,
@@ -20,7 +19,6 @@ from qdash.plugin_sdk.units import require_finite_number, scaled_unit
 
 def test_calibration_defaults() -> None:
     assert DEFAULT_NUM_QUBITS == 64
-    assert DEFAULT_READOUT_DURATION == 1024
 
 
 @pytest.mark.parametrize(

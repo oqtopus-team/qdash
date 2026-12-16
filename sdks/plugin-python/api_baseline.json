@@ -249,7 +249,7 @@
         "seed_import": {
           "abstract": false
         },
-        "session_readout_duration": {
+        "session_run_policy": {
           "abstract": false
         }
       },
@@ -268,25 +268,13 @@
         "chip_id": {
           "required": true
         },
-        "classifier_dir": {
-          "required": false
-        },
-        "configuration_mode": {
-          "required": false
-        },
-        "muxes": {
-          "required": false
-        },
-        "note_path": {
+        "default_run_parameters": {
           "required": false
         },
         "project_id": {
           "required": false
         },
         "qids": {
-          "required": false
-        },
-        "readout_duration": {
           "required": false
         },
         "task_type": {
@@ -1560,6 +1548,7 @@
         "chip_id",
         "execution_id",
         "project_id",
+        "shared_data_dir",
         "username"
       ],
       "bases": [],
@@ -1578,6 +1567,9 @@
           "abstract": false
         },
         "project_id": {
+          "abstract": false
+        },
+        "shared_data_dir": {
           "abstract": false
         },
         "username": {
@@ -3301,6 +3293,237 @@
       "properties": {},
       "stability": "stable"
     },
+    "PreflightCalibrationCallInfo": {
+      "abstract_methods": [],
+      "bases": [],
+      "class_attributes": {},
+      "fields": {
+        "missing_inputs": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 3,
+          "required": true
+        },
+        "path": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 0,
+          "required": true
+        },
+        "persists_outputs": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 2,
+          "required": true
+        },
+        "produced_before": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 4,
+          "required": true
+        },
+        "task_name": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 1,
+          "required": true
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": false,
+      "methods": {},
+      "properties": {},
+      "stability": "stable"
+    },
+    "PreflightCallInfo": {
+      "abstract_methods": [],
+      "bases": [],
+      "class_attributes": {},
+      "fields": {
+        "path": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 0,
+          "required": true
+        },
+        "run": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 2,
+          "required": true
+        },
+        "task_name": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 1,
+          "required": true
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": false,
+      "methods": {},
+      "properties": {},
+      "stability": "stable"
+    },
+    "PreflightContext": {
+      "abstract_methods": [],
+      "bases": [],
+      "class_attributes": {},
+      "fields": {
+        "calibration_calls": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 3,
+          "required": true
+        },
+        "default_run_parameters": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 0,
+          "required": true
+        },
+        "explicit_calls": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 2,
+          "required": true
+        },
+        "pipeline_tasks": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 8,
+          "required": false
+        },
+        "qubit_data": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 6,
+          "required": false
+        },
+        "source_run_parameters": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 7,
+          "required": false
+        },
+        "target_qids": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 4,
+          "required": true
+        },
+        "task_run_overrides": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 1,
+          "required": true
+        },
+        "tasks": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 5,
+          "required": true
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": false,
+      "methods": {},
+      "properties": {},
+      "stability": "stable"
+    },
+    "PreflightProblem": {
+      "abstract_methods": [],
+      "bases": [],
+      "class_attributes": {},
+      "fields": {
+        "message": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 1,
+          "required": true
+        },
+        "path": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 0,
+          "required": true
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": false,
+      "methods": {},
+      "properties": {},
+      "stability": "stable"
+    },
+    "PreflightTaskInfo": {
+      "abstract_methods": [],
+      "bases": [],
+      "class_attributes": {},
+      "fields": {
+        "input_parameters": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 1,
+          "required": true
+        },
+        "name": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 0,
+          "required": true
+        },
+        "output_parameters": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 3,
+          "required": true
+        },
+        "run_parameters": {
+          "default_present": false,
+          "init": true,
+          "kw_only": false,
+          "position": 2,
+          "required": true
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": false,
+      "methods": {},
+      "properties": {},
+      "stability": "stable"
+    },
     "ProgressPlan": {
       "abstract_methods": [],
       "bases": [],
@@ -3547,14 +3770,35 @@
       },
       "stability": "stable"
     },
-    "SessionReadoutSpec": {
+    "SessionRunPolicySpec": {
       "abstract_methods": [],
       "bases": [
         "BackendCapability"
       ],
       "class_attributes": {},
       "fields": {
-        "session_readout_duration": {
+        "preflight_validator": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 1,
+          "required": false
+        },
+        "reexecution_run_parameters_builder": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 3,
+          "required": false
+        },
+        "session_run_parameters": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 2,
+          "required": false
+        },
+        "session_run_parameters_builder": {
           "default_present": true,
           "init": true,
           "kw_only": false,
