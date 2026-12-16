@@ -39,13 +39,13 @@ def _no_mux_mapping() -> MuxMapping:
 def test_mux_task_on_a_standalone_qubit_is_rejected_not_skipped() -> None:
     session = cast("ExecutionRuntime", SimpleNamespace(mux_mapping=_mapping()))
 
-    with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=True):
+    with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=True):
         with pytest.raises(MuxMappingError, match="cannot run on standalone qubit 6"):
             should_skip_task_for_qid("CheckResonatorSpectroscopy", "6", "qubex_emulator", session)
         assert not should_skip_task_for_qid(
             "CheckResonatorSpectroscopy", "0", "qubex_emulator", session
         )
-    with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=False):
+    with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=False):
         assert not should_skip_task_for_qid("CheckRabi", "6", "qubex_emulator", session)
 
 
@@ -75,7 +75,7 @@ def test_runtime_topology_refuses_mux_tasks_on_standalone_before_running() -> No
 
     topology = RuntimeTopology(project_id="project-1", chip_id="chip-x", mux_mapping=_mapping())
 
-    with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=True):
+    with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=True):
         with pytest.raises(MuxMappingError, match=r"standalone qubits \['6', '20'\]"):
             topology.reject_mux_task_on_standalone(
                 "CheckResonatorSpectroscopy", ["0", "6", "20"], "qubex_emulator"
@@ -83,7 +83,7 @@ def test_runtime_topology_refuses_mux_tasks_on_standalone_before_running() -> No
         topology.reject_mux_task_on_standalone(
             "CheckResonatorSpectroscopy", ["0", "12"], "qubex_emulator"
         )
-    with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=False):
+    with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=False):
         topology.reject_mux_task_on_standalone("CheckRabi", ["6"], "qubex_emulator")
 
 
@@ -225,13 +225,13 @@ def test_whole_chip_reservation_refuses_unknown_qubits_before_dispatch() -> None
 def test_whole_chip_reservation_still_runs_known_and_system_targets() -> None:
     session, runner = _reserved_session(_mapping())
 
-    with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=False):
+    with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=False):
         session.execute_task("CheckRabi", "Q06")  # standalone, normalized qid format
         session.execute_task("CheckRabi", "17")  # MUX member
         session.execute_task("CheckCrossResonance", "0-17")
         session.execute_task_batch("CheckRabi", ["0", "6", "20"])
         session.execute_task_batch("CheckCrossResonance", ["0-17", "12-3"])
-    with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=True):
+    with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=True):
         session.execute_task("CheckResonatorSpectroscopy", "12")
     # System and global tasks address no qubit and keep their placeholder target.
     session.execute_task("ConfigureAll", "", parameters={"run": {"mux_ids": [9]}})
@@ -244,7 +244,7 @@ def test_whole_chip_reservation_still_runs_known_and_system_targets() -> None:
 def test_mux_task_on_standalone_qubits_is_refused_before_dispatch() -> None:
     session, runner = _reserved_session(_mapping())
 
-    with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=True):
+    with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=True):
         with pytest.raises(MuxMappingError, match=r"standalone qubits \['6'\]"):
             session.execute_task("CheckResonatorSpectroscopy", "6")
         with pytest.raises(MuxMappingError, match=r"standalone qubits \['6', '20'\]"):
@@ -280,7 +280,7 @@ def test_configure_all_keeps_its_default_selection() -> None:
 def test_legacy_unbounded_chip_skips_membership_checks() -> None:
     session, runner = _reserved_session(MuxMapping.legacy())
 
-    with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=False):
+    with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=False):
         session.execute_task("CheckRabi", "999")
         session.execute_task_batch("CheckCrossResonance", ["998-999"])
 
@@ -414,7 +414,6 @@ def test_qubit_targets_pass_standalone_qubits_to_the_strategy() -> None:
             session,
             qids=["20", "17", "6", "12"],
             plan=_plan(),
-            stage_name="check",
             execution_mode="parallel_by_mux",
         )
 
@@ -521,7 +520,7 @@ def test_mux_task_on_a_standalone_qubit_fails_only_that_call() -> None:
     )
 
     with patch(
-        "qdash.workflow.calibtasks.active_protocols.is_mux_task",
+        "qdash.workflow.calibtasks.instances.is_mux_task",
         side_effect=lambda name, _backend: name == "CheckResonatorSpectroscopy",
     ):
         result = execute_single_qubit_with_session(session, "6", plan, MagicMock())

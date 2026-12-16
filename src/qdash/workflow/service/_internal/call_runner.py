@@ -89,43 +89,28 @@ def format_exception_details(e: BaseException) -> str:
 
 
 def _success_entry(call: TaskCall, result: Mapping[str, Any]) -> SuccessCallResultDict:
-    output = {key: value for key, value in result.items() if key not in _RESULT_KEYS}
-    task_id = result.get("task_id")
-    if task_id is None:
-        return {
-            "call_id": call.resolved_call_id,
-            "name": call.name,
-            "status": SUCCESS,
-            "output": output,
-        }
-    return {
+    entry: SuccessCallResultDict = {
         "call_id": call.resolved_call_id,
         "name": call.name,
         "status": SUCCESS,
-        "task_id": task_id,
-        "output": output,
+        "output": {key: value for key, value in result.items() if key not in _RESULT_KEYS},
     }
+    if (task_id := result.get("task_id")) is not None:
+        entry["task_id"] = task_id
+    return entry
 
 
 def _failed_entry(
     call: TaskCall, task_id: Any, error: str, error_details: str | None = None
 ) -> FailedCallResultDict:
-    entry: FailedCallResultDict
-    if task_id is None:
-        entry = {
-            "call_id": call.resolved_call_id,
-            "name": call.name,
-            "status": FAILED,
-            "error": error,
-        }
-    else:
-        entry = {
-            "call_id": call.resolved_call_id,
-            "name": call.name,
-            "status": FAILED,
-            "task_id": task_id,
-            "error": error,
-        }
+    entry: FailedCallResultDict = {
+        "call_id": call.resolved_call_id,
+        "name": call.name,
+        "status": FAILED,
+        "error": error,
+    }
+    if task_id is not None:
+        entry["task_id"] = task_id
     if error_details is not None:
         entry["error_details"] = error_details
     return entry
@@ -363,19 +348,42 @@ def run_batch_calls(
     calls_by_qid: dict[str, list[CallResultDict]] = {qid: [] for qid in qids}
     stopped_by: dict[str, str] = {}
     for call in plan.calls:
-        active = [qid for qid in qids if qid not in stopped_by]
-        for qid in qids:
-            if qid in stopped_by:
-                calls_by_qid[qid].append(
-                    _skipped_entry(call, STOPPED_AFTER_FAILURE, stopped_by[qid])
-                )
-        if not active:
-            continue
-        for qid, entry in _run_batch_call(session, call, active, plan, logger).items():
-            calls_by_qid[qid].append(entry)
-            if entry["status"] == FAILED and plan.stops_after_failure(call):
-                stopped_by[qid] = call.resolved_call_id
+        active = _active_qids(call, qids, calls_by_qid, stopped_by)
+        if active:
+            _apply_batch_call(session, call, active, plan, logger, calls_by_qid, stopped_by)
     return {qid: summarize_target(calls) for qid, calls in calls_by_qid.items()}
+
+
+def _active_qids(
+    call: TaskCall,
+    qids: list[str],
+    calls_by_qid: dict[str, list[CallResultDict]],
+    stopped_by: Mapping[str, str],
+) -> list[str]:
+    """The qids still running ``call``; a stopped qid records it as skipped instead."""
+    active: list[str] = []
+    for qid in qids:
+        if qid in stopped_by:
+            calls_by_qid[qid].append(_skipped_entry(call, STOPPED_AFTER_FAILURE, stopped_by[qid]))
+        else:
+            active.append(qid)
+    return active
+
+
+def _apply_batch_call(
+    session: ExecutionRuntime,
+    call: TaskCall,
+    active: list[str],
+    plan: StepCalls,
+    logger: Any,
+    calls_by_qid: dict[str, list[CallResultDict]],
+    stopped_by: dict[str, str],
+) -> None:
+    """Run ``call`` as one batch, record each qid's entry, and stop the qids it fails."""
+    for qid, entry in _run_batch_call(session, call, active, plan, logger).items():
+        calls_by_qid[qid].append(entry)
+        if entry["status"] == FAILED and plan.stops_after_failure(call):
+            stopped_by[qid] = call.resolved_call_id
 
 
 def _run_batch_call(
@@ -488,17 +496,9 @@ def run_multiplexed_mux_calls(
         return {qid: summarize_target(calls) for qid, calls in calls_by_qid.items()}
 
     for call in plan.calls:
-        active = [qid for qid in qids if qid not in stopped_by]
-        for qid in qids:
-            if qid in stopped_by:
-                calls_by_qid[qid].append(
-                    _skipped_entry(call, STOPPED_AFTER_FAILURE, stopped_by[qid])
-                )
+        active = _active_qids(call, qids, calls_by_qid, stopped_by)
         if _batches_call(session, call, active, logger, skip_call):
-            for qid, entry in _run_batch_call(session, call, active, plan, logger).items():
-                calls_by_qid[qid].append(entry)
-                if entry["status"] == FAILED and plan.stops_after_failure(call):
-                    stopped_by[qid] = call.resolved_call_id
+            _apply_batch_call(session, call, active, plan, logger, calls_by_qid, stopped_by)
             continue
         for qid in active:
             entry, stops = _run_target_call(

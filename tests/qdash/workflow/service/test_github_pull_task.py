@@ -8,7 +8,7 @@ import pytest
 from git import Repo
 from git.exc import GitCommandError
 
-from qdash.workflow.worker.tasks.pull_github import pull_github
+from qdash.workflow.service._internal.github_tasks import pull_github
 from tests.qdash._config_remote import (
     PARAMS,
     TOKEN,
@@ -21,7 +21,9 @@ from tests.qdash._config_remote import (
 @pytest.fixture(autouse=True)
 def run_logger(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     logger = MagicMock(spec=logging.Logger)
-    monkeypatch.setattr("qdash.workflow.worker.tasks.pull_github.get_run_logger", lambda: logger)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.github_tasks.get_run_logger", lambda: logger
+    )
     return logger
 
 

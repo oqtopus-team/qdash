@@ -45,14 +45,11 @@ from qdash.common.plugins import (
 )
 from qdash.common.plugins.backend_names import invalid_backend_name_message
 from qdash.common.plugins.targets import load_plugin_config
-from qdash.plugin_sdk import BaseBackend, PluginCompatibilityError, WiringCapability
+from qdash.plugin_sdk import BaseBackend, PluginCompatibilityError
 from qdash.plugin_sdk.compatibility import check_sdk_api_compatibility
 from qdash.repository.plugin_services import ensure_server_services
-from qdash.workflow.backends.adapters import resolve_backend_class_capability
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from qdash.common.mux_mapping import MuxMapping
     from qdash.plugin_sdk import PluginSpec
 
@@ -312,20 +309,6 @@ def backend_class(name: str | None = None) -> type[BaseBackend]:
     if isinstance(target, type) and issubclass(target, BaseBackend):
         return target
     return BaseBackend
-
-
-def resource_wiring_path(chip_id: str, backend_name: str | None = None) -> "Path | None":
-    """The chip's ``wiring.yaml`` that execution locks read, for backend ``backend_name``.
-
-    ``backend_name`` defaults to the deployment's default backend. The API reserves a
-    run's hardware scope from the wiring of the run's ``backend_name`` parameter, or of
-    the default backend when the run names none, so the workflow resolves the same file
-    to check that its claim fits the reservation. Only that backend is loaded: a worker
-    whose environment lacks another backend's adapter, such as the default backend's
-    on a separate work pool, still resolves the wiring of the backend it runs.
-    """
-    wiring = resolve_backend_class_capability(backend_class(backend_name), WiringCapability)
-    return None if wiring is None else wiring.resource_wiring_path(chip_id.strip())
 
 
 def build_backend(

@@ -236,19 +236,13 @@ invalid-argument-type = "ignore"
 incompatible-method-override = "ignore"
 no-matching-overload = "ignore"
 
-# Calibration tasks narrow the BaseTask class-level specs and backend parameter types in
-# subclasses by design (an intentional Liskov violation), so override checks are scoped
-# off here instead of globally.
+# The task result models narrow ``task_type`` to a ``Literal`` per subclass by design (an
+# intentional Liskov violation), so the mutable-override check is scoped off here.
 [[tool.ty.overrides]]
-include = [
-    "src/qdash/workflow/calibtasks/**",
-    "src/qdash/datamodel/task.py",
-    "tests/qdash/workflow/calibtasks/**",
-]
+include = ["src/qdash/datamodel/task.py"]
 
 [tool.ty.overrides.rules]
 incompatible-mutable-override = "ignore"
-incompatible-method-override = "ignore"
 
 # The frozen SDK 1.0.0 plugin fixtures are never rewritten, so a hook the SDK later moved
 # off BaseBackend (``before_task_run`` became BeforeTaskRunHook) keeps its ``@override``
@@ -301,8 +295,6 @@ omit = [
     "sdks/python/src/qdash/sdk/_generated/*",
     # Internal service modules
     "src/qdash/workflow/service/_internal/*",
-    # Worker tasks
-    "src/qdash/workflow/worker/*",
     # Setup scripts
     "src/qdash/workflow/setup_work_pool.py",
 ]

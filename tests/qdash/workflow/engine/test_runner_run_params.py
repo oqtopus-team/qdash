@@ -10,7 +10,7 @@ import pytest
 import qdash_qubex_emulator.tasks  # noqa: F401
 from qdash.plugin_sdk import BaseTask
 from qdash.workflow import sweep
-from qdash.workflow.calibtasks.active_protocols import generate_task_instances
+from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 from qdash.workflow.engine.config import CalibConfig
 from qdash.workflow.engine.runner import ExecutionRunner

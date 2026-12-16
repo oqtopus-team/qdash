@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.workflow.calibtasks.active_protocols import generate_task_instances
+from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._runtime.validation import require_ef_configuration
 from qdash_qubex.tasks.box_setup.configure import Configure, ConfigureEF

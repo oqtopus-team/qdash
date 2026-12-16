@@ -32,7 +32,9 @@ def remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture
 def run_logger(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     logger = MagicMock(spec=logging.Logger)
-    monkeypatch.setattr("qdash.workflow.worker.tasks.push_github.get_run_logger", lambda: logger)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.github_tasks.get_run_logger", lambda: logger
+    )
     return logger
 
 
@@ -42,23 +44,23 @@ def _local_checkout(remote: Path, path: Path, branch: str) -> Path:
 
 
 class TestSyncLocalRepo:
-    """Tests for _sync_local_repo function."""
+    """Tests for sync_local_repo function."""
 
     def _import_sync(self):
-        from qdash.workflow.worker.tasks.push_github import _sync_local_repo
+        from qdash.workflow.service._internal.github_tasks import sync_local_repo
 
-        return _sync_local_repo
+        return sync_local_repo
 
     def test_skips_when_no_git_dir(self, tmp_path: Path):
         """Should return immediately if .git directory does not exist."""
-        _sync_local_repo = self._import_sync()
+        sync_local_repo = self._import_sync()
         logger = MagicMock(spec=logging.Logger)
 
         with patch(
-            "qdash.workflow.worker.tasks.push_github._default_local_repo_path",
-            return_value=tmp_path,
+            "qdash.workflow.service._internal.github_tasks.synced_config_layout",
+            return_value=SimpleNamespace(config_base=tmp_path),
         ):
-            _sync_local_repo("main", logger)
+            sync_local_repo("main", logger)
 
         logger.info.assert_not_called()
         logger.warning.assert_not_called()
@@ -67,17 +69,17 @@ class TestSyncLocalRepo:
 
     def test_resets_checkout_to_the_given_branch(self, tmp_path: Path, remote: Path):
         """The checkout matches origin/<branch>, not origin/main, and drops local edits."""
-        _sync_local_repo = self._import_sync()
+        sync_local_repo = self._import_sync()
         logger = MagicMock(spec=logging.Logger)
         local = _local_checkout(remote, tmp_path / "local", "calibration")
         pushed = advance_remote(remote, "calibration", tmp_path / "other", "branch: pushed\n")
         (local / PARAMS).write_text("local edit\n", encoding="utf-8")
 
         with patch(
-            "qdash.workflow.worker.tasks.push_github._default_local_repo_path",
-            return_value=local,
+            "qdash.workflow.service._internal.github_tasks.synced_config_layout",
+            return_value=SimpleNamespace(config_base=local),
         ):
-            _sync_local_repo("calibration", logger)
+            sync_local_repo("calibration", logger)
 
         with Repo(local) as repo:
             assert repo.head.commit.hexsha == pushed
@@ -86,27 +88,27 @@ class TestSyncLocalRepo:
         logger.info.assert_called_once()
 
     def test_explicit_path_overrides_default(self, tmp_path: Path, remote: Path):
-        _sync_local_repo = self._import_sync()
+        sync_local_repo = self._import_sync()
         local = _local_checkout(remote, tmp_path / "local", "main")
         (local / PARAMS).write_text("local edit\n", encoding="utf-8")
 
         with patch(
-            "qdash.workflow.worker.tasks.push_github._default_local_repo_path"
+            "qdash.workflow.service._internal.github_tasks.synced_config_layout"
         ) as default_path:
-            _sync_local_repo("main", MagicMock(spec=logging.Logger), local)
+            sync_local_repo("main", MagicMock(spec=logging.Logger), local)
 
         default_path.assert_not_called()
         assert (local / PARAMS).read_text() == "branch: main\n"
 
     def test_git_error_is_logged_without_the_token(self, tmp_path: Path, remote: Path):
         """Should log a warning without raising, and never log the token."""
-        _sync_local_repo = self._import_sync()
+        sync_local_repo = self._import_sync()
         logger = MagicMock(spec=logging.Logger)
         local = _local_checkout(remote, tmp_path / "local", "main")
         with Repo(local) as repo:
             repo.remotes.origin.set_url((tmp_path / f"missing-{TOKEN}.git").as_uri())
 
-        _sync_local_repo("main", logger, local)
+        sync_local_repo("main", logger, local)
 
         logger.warning.assert_called_once()
         message = logger.warning.call_args[0][0] % logger.warning.call_args[0][1:]
@@ -115,24 +117,24 @@ class TestSyncLocalRepo:
 
     def test_handles_invalid_git_repository_error(self, tmp_path: Path):
         """Should log warning on InvalidGitRepositoryError without raising."""
-        _sync_local_repo = self._import_sync()
+        sync_local_repo = self._import_sync()
         logger = MagicMock(spec=logging.Logger)
         (tmp_path / ".git").mkdir()
 
-        _sync_local_repo("main", logger, tmp_path)
+        sync_local_repo("main", logger, tmp_path)
 
         logger.warning.assert_called_once()
 
     def test_handles_unexpected_error(self, tmp_path: Path):
         """Should log error on unexpected exceptions without raising."""
-        _sync_local_repo = self._import_sync()
+        sync_local_repo = self._import_sync()
         logger = MagicMock(spec=logging.Logger)
 
         with patch(
-            "qdash.workflow.worker.tasks.push_github.sync_local_checkout",
+            "qdash.workflow.service._internal.github_tasks.sync_local_checkout",
             side_effect=OSError("disk error"),
         ):
-            _sync_local_repo("main", logger, tmp_path)
+            sync_local_repo("main", logger, tmp_path)
 
         logger.exception.assert_called_once()
         assert "Unexpected error" in logger.exception.call_args[0][0]
@@ -248,7 +250,7 @@ class TestGitHubIntegrationPushFilesSync:
                 return_value={"commit": "def67890", "files": ["params.yaml"]},
             ),
             patch.object(GitHubIntegration, "_push_params_file"),
-            patch("qdash.workflow.worker.tasks.push_github._sync_local_repo") as sync_local,
+            patch("qdash.workflow.service._internal.github_tasks.sync_local_repo") as sync_local,
         ):
             result = integration.push_files(config)
 
@@ -275,7 +277,7 @@ class TestGitHubIntegrationPushFilesSync:
                 return_value={"error": "push failed"},
             ),
             patch.object(GitHubIntegration, "_push_params_file"),
-            patch("qdash.workflow.worker.tasks.push_github._sync_local_repo") as sync_local,
+            patch("qdash.workflow.service._internal.github_tasks.sync_local_repo") as sync_local,
         ):
             result = integration.push_files(config)
 
@@ -308,7 +310,7 @@ class TestGitHubIntegrationPushFilesSync:
                 GitHubIntegration, "layout", new_callable=PropertyMock, return_value=paths
             ),
             patch(
-                "qdash.workflow.worker.tasks.push_github.push_github",
+                "qdash.workflow.service._internal.github_tasks.push_github",
                 return_value="abc123",
             ) as push,
         ):
@@ -347,7 +349,7 @@ class TestGitHubIntegrationPushFilesSync:
                 },
             ),
             patch.object(GitHubIntegration, "_push_params_file"),
-            patch("qdash.workflow.worker.tasks.push_github._sync_local_repo") as sync_local,
+            patch("qdash.workflow.service._internal.github_tasks.sync_local_repo") as sync_local,
         ):
             integration.push_files(config)
 
@@ -417,7 +419,7 @@ class TestPushTasks:
     def test_push_github_writes_the_configured_branch(
         self, tmp_path: Path, remote: Path, run_logger: MagicMock
     ):
-        from qdash.workflow.worker.tasks.push_github import NO_CHANGES, push_github
+        from qdash.workflow.service._internal.github_tasks import NO_CHANGES, push_github
 
         main_before = remote_head(remote, "main")
         source = tmp_path / "params.yaml"
@@ -437,14 +439,14 @@ class TestPushTasks:
     def test_push_github_syncs_the_local_checkout_after_push(
         self, tmp_path: Path, remote: Path, run_logger: MagicMock
     ):
-        from qdash.workflow.worker.tasks.push_github import push_github
+        from qdash.workflow.service._internal.github_tasks import push_github
 
         local = _local_checkout(remote, tmp_path / "local", "calibration")
         (local / PARAMS).write_text("branch: pushed\n", encoding="utf-8")
 
         with patch(
-            "qdash.workflow.worker.tasks.push_github._default_local_repo_path",
-            return_value=local,
+            "qdash.workflow.service._internal.github_tasks.synced_config_layout",
+            return_value=SimpleNamespace(config_base=local),
         ):
             sha = push_github(str(local / PARAMS), PARAMS, "Update params")
 
@@ -455,7 +457,7 @@ class TestPushTasks:
     def test_push_github_batch_skips_missing_files_and_honors_explicit_branch(
         self, tmp_path: Path, remote: Path, run_logger: MagicMock
     ):
-        from qdash.workflow.worker.tasks.push_github import push_github_batch
+        from qdash.workflow.service._internal.github_tasks import push_github_batch
 
         source = tmp_path / "drag.yaml"
         source.write_text("drag: 1\n", encoding="utf-8")
@@ -471,7 +473,7 @@ class TestPushTasks:
     def test_push_github_batch_without_existing_files_does_not_clone(
         self, tmp_path: Path, remote: Path, run_logger: MagicMock
     ):
-        from qdash.workflow.worker.tasks.push_github import push_github_batch
+        from qdash.workflow.service._internal.github_tasks import push_github_batch
 
         with patch("qdash.common.infrastructure.config_github.Repo.clone_from") as clone:
             result = push_github_batch([(str(tmp_path / "gone.yaml"), "x.yaml")])
@@ -482,7 +484,7 @@ class TestPushTasks:
     def test_push_github_rejects_paths_outside_the_repository(
         self, tmp_path: Path, remote: Path, run_logger: MagicMock
     ):
-        from qdash.workflow.worker.tasks.push_github import push_github
+        from qdash.workflow.service._internal.github_tasks import push_github
 
         source = tmp_path / "params.yaml"
         source.write_text("x: 1\n", encoding="utf-8")
@@ -494,7 +496,7 @@ class TestPushTasks:
     def test_git_failure_does_not_leak_the_token(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run_logger: MagicMock, batch: bool
     ):
-        from qdash.workflow.worker.tasks.push_github import push_github, push_github_batch
+        from qdash.workflow.service._internal.github_tasks import push_github, push_github_batch
 
         use_remote(monkeypatch, tmp_path, "calibration")
         monkeypatch.setenv("CONFIG_REPO_URL", "https://github.com/example/config.git")

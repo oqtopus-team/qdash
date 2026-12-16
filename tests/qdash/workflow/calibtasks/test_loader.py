@@ -76,7 +76,7 @@ _SCRIPT = textwrap.dedent(
 
     import qdash.workflow.calibtasks.raw_data
     from qdash.workflow.calibtasks import ensure_backend_tasks_loaded, generate_task_instances
-    from qdash.workflow.calibtasks.active_protocols import is_mux_task
+    from qdash.workflow.calibtasks.instances import is_mux_task
 
     ensure_backend_tasks_loaded("custom_backend")
     instances = generate_task_instances(["LabProbe"], {"LabProbe": {}}, "custom_backend")

@@ -1697,7 +1697,7 @@ def test_worker_spec_inherits_every_measurement_setting(mock_flow_session_deps, 
     import pickle
 
     from qdash.common.execution_resources import resolve_execution_resource_scope
-    from qdash.workflow.backends.registry import resource_wiring_path
+    from qdash.workflow.backends.adapters import resource_wiring_path
 
     owner = ExecutionRuntime(
         _rerun_settings(), repositories=RuntimeRepositories(lock_repo=mock_lock_repo)

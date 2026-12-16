@@ -67,7 +67,7 @@ def test_custom_layout_paths_are_pushed_where_the_layout_keeps_them(
     params_dir.mkdir(parents=True)
     (params_dir / "params.yaml").write_text("{}\n")
     batch = MagicMock(return_value="abc123")
-    monkeypatch.setattr("qdash.workflow.worker.tasks.push_github.push_github_batch", batch)
+    monkeypatch.setattr("qdash.workflow.service._internal.github_tasks.push_github_batch", batch)
     integration = _integration(monkeypatch, layout)
 
     integration._push_all_params(GitHubPushConfig(enabled=True))

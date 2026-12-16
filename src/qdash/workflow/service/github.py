@@ -19,8 +19,7 @@ from qdash.common.infrastructure.config_github import (
     config_github_credentials_available,
     configured_branch,
 )
-from qdash.workflow.backends.adapters import backend_synced_config_layout
-from qdash.workflow.backends.registry import backend_class
+from qdash.workflow.service._internal.github_tasks import synced_config_layout
 from qdash.workflow.service._internal.types import GitHubPushResultsDict
 
 if TYPE_CHECKING:
@@ -152,7 +151,7 @@ class GitHubIntegration:
         self.logger = get_run_logger()
 
     def _layout_or_none(self) -> "ConfigRepositoryLayout | None":
-        return backend_synced_config_layout(backend_class(self.backend_name))
+        return synced_config_layout(self.backend_name)
 
     @property
     def layout(self) -> "ConfigRepositoryLayout":
@@ -211,7 +210,7 @@ class GitHubIntegration:
             target_dir = str(layout.config_base)
 
         try:
-            from qdash.workflow.worker.tasks.pull_github import pull_github
+            from qdash.workflow.service._internal.github_tasks import pull_github
 
             commit_id = pull_github(target_dir=target_dir)
             self.logger.info("Pulled config from GitHub: %s", commit_id)
@@ -274,9 +273,9 @@ class GitHubIntegration:
                 had_error = True
 
         if pushed_any and not had_error:
-            from qdash.workflow.worker.tasks.push_github import _sync_local_repo
+            from qdash.workflow.service._internal.github_tasks import sync_local_repo
 
-            _sync_local_repo(push_config.branch, self.logger, layout.config_base)
+            sync_local_repo(push_config.branch, self.logger, layout.config_base)
 
         return results
 
@@ -307,7 +306,7 @@ class GitHubIntegration:
         import json
 
         from qdash.repository import MongoCalibrationNoteRepository
-        from qdash.workflow.worker.tasks.push_github import push_github
+        from qdash.workflow.service._internal.github_tasks import push_github
 
         # 1. Fetch master note from MongoDB
         repo = MongoCalibrationNoteRepository()
@@ -376,7 +375,7 @@ class GitHubIntegration:
         Raises:
             FileNotFoundError: If params.yaml does not exist
         """
-        from qdash.workflow.worker.tasks.push_github import push_github
+        from qdash.workflow.service._internal.github_tasks import push_github
 
         params_yaml = self.layout.params_yaml(self.chip_id)
         source_path = str(params_yaml)
@@ -410,7 +409,7 @@ class GitHubIntegration:
         Returns:
             Dictionary with commit SHA and list of pushed files
         """
-        from qdash.workflow.worker.tasks.push_github import push_github_batch
+        from qdash.workflow.service._internal.github_tasks import push_github_batch
 
         params_dir = self.layout.params_dir(self.chip_id)
 
