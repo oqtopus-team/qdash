@@ -200,11 +200,12 @@ class QubexBackend(BaseBackend):
 
     @override
     def prepare_for_execution(self, config: ExecutionConfigProtocol, task_manager_id: str) -> None:
-        """Validate the MUX layout, then save the calibration note ``connect()`` reads.
+        """Validate the MUX layout, then create the calibration note and classifier directory.
 
         The note goes to ``<calib_data_path>/calib_note/<task_manager_id>.json`` and the
         readout classifiers to ``<shared_data_dir>/classifier`` unless the session config
-        or its ``backend_options`` name a ``classifier_dir``.
+        or its ``backend_options`` name a ``classifier_dir``. Core creates only the
+        backend-neutral execution directories, so both directories are created here.
         """
         # QDash's CalibConfig rejects a missing project_id; narrow it for save_note.
         if config.project_id is None:

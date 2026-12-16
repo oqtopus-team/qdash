@@ -416,7 +416,7 @@ class ExecutionRuntime(ExecutionDataAccess):
         self._forget_distributed_runs(task_name, invocation, [qid])
         settings, effective_settings = self._call_settings(task_name, parameters)
         resource_parameters: dict[str, Any] = {"qid": qid}
-        if task_name == "ConfigureAll":
+        if self._topology.selects_muxes(task_name, self.backend_name):
             mux_ids = effective_settings[RUN].get("mux_ids", {}).get("value")
             self._topology.reject_unknown_mux_ids(task_name, mux_ids)
             resource_parameters = {"mux_ids": mux_ids}

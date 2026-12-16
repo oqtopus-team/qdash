@@ -178,10 +178,27 @@ class OneQubitScheduler:
         """Qubit ID -> MUX ID for the wired MUXes (cached per instance)."""
         return self._targets.qubit_to_mux_map(wiring_config)
 
+    def _grid_size(self) -> int:
+        """Side length of the chip's qubit grid, from its topology when it has one.
+
+        The chip-ID heuristic only serves legacy chips without a topology.
+        """
+        topology_id = self.mux_mapping.topology_id
+        if topology_id is not None and topology_id != "":
+            from qdash.common.config.topology import load_topology
+
+            try:
+                return load_topology(topology_id).grid_size
+            except FileNotFoundError:
+                logger.warning(
+                    "Topology %s not found, falling back to chip-ID grid size", topology_id
+                )
+        return 12 if "144" in self.chip_id else 8
+
     def _ordering_context(self, qid_to_mux: dict[str, int]) -> OrderingContext:
         from qdash.workflow.engine.scheduler.one_qubit_plugins import OrderingContext
 
-        grid_size = 12 if "144" in self.chip_id else 8
+        grid_size = self._grid_size()
         return OrderingContext(
             chip_id=self.chip_id,
             grid_size=grid_size,

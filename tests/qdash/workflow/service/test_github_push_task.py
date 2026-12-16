@@ -298,7 +298,8 @@ class TestGitHubIntegrationPushFilesSync:
         integration.logger = MagicMock()
         note_repo = MagicMock()
         note_repo.find_latest_master.return_value = SimpleNamespace(note={"actor": "alice"})
-        paths = SimpleNamespace(calib_note_json=lambda _chip_id: tmp_path / "calib_note.json")
+        note_path = tmp_path / "chip-1" / "calibration" / "calib_note.json"
+        paths = SimpleNamespace(config_base=tmp_path, calib_note_json=lambda _chip_id: note_path)
 
         with (
             patch(
@@ -311,7 +312,7 @@ class TestGitHubIntegrationPushFilesSync:
             patch(
                 "qdash.workflow.service._internal.github_tasks.push_github",
                 return_value="abc123",
-            ),
+            ) as push,
         ):
             config = cast(
                 "GitHubPushConfig",
@@ -320,10 +321,11 @@ class TestGitHubIntegrationPushFilesSync:
             result = integration._push_calib_note(config)
 
         assert result == "abc123"
+        assert push.call_args.kwargs["repo_subpath"] == "chip-1/calibration/calib_note.json"
         note_repo.find_latest_master.assert_called_once_with(
             chip_id="chip-1", project_id="proj-1", username=None
         )
-        assert '"actor": "alice"' in (tmp_path / "calib_note.json").read_text()
+        assert '"actor": "alice"' in note_path.read_text()
 
     def test_does_not_sync_local_repo_when_nothing_changed(self):
         """No-op grouped pushes do not need to reset the local repository."""

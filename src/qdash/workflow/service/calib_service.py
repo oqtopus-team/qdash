@@ -69,7 +69,7 @@ _MANAGED_HINT = "QDash manages it for every run; remove the argument"
 
 _GITHUB_HINT = (
     "GitHub pull and push follow github.enabled and github.branch in "
-    "config/app/workflow.yaml (qubex backend only); "
+    "config/app/workflow.yaml (backends with synced config persistence); "
     "TaskCall(..., update_calibration_parameters=False) controls calibration writes, "
     "not synchronization"
 )
@@ -94,7 +94,7 @@ LEGACY_OPTION_MIGRATIONS: dict[str, str] = {
     "project_id=project_id, backend=backend_name))",
     "configuration_mode": "put a ConfigureAll step with "
     'TaskCall(name="ConfigureAll", run={"configuration_mode": ...}) first; the layout applies '
-    "from that step on, so earlier steps keep QUBEX_CONFIGURATION_MODE",
+    "from that step on, so earlier steps keep the backend's default configuration mode",
     "source_execution_id": "snapshot re-execution is the single-task executor's job "
     "(Re-execute in the task detail page); a flow that declares a source_execution_id "
     "parameter still restores from it",

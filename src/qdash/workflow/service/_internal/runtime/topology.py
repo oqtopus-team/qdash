@@ -133,6 +133,22 @@ class RuntimeTopology:
                 f"{task_name} targets {unknown} are not defined in the chip topology"
             )
 
+    @staticmethod
+    def selects_muxes(task_name: str, backend_name: str) -> bool:
+        """Whether ``task_name`` is a system task whose ``mux_ids`` run parameter selects MUXes.
+
+        Such a task addresses MUXes rather than its placeholder qubit target, so its
+        reservation scope and admission check come from ``mux_ids``.
+        """
+        from qdash.plugin_sdk import BaseTask
+        from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+
+        ensure_backend_tasks_loaded(backend_name)
+        task_class = BaseTask.registry.get(backend_name, {}).get(task_name)
+        if task_class is None or task_class.task_type != "system":
+            return False
+        return "mux_ids" in task_class.run_spec
+
     def reject_unknown_mux_ids(self, task_name: str, mux_ids: Any) -> None:
         """Refuse a MUX selection outside the chip topology before it reaches hardware.
 

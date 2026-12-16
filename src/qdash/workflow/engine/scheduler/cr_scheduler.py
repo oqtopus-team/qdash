@@ -319,6 +319,13 @@ class CRScheduler:
 
     @property
     def _grid_size(self) -> int:
+        """Side length of the chip's qubit grid, from its topology when it has one.
+
+        The chip-ID heuristic only serves legacy chips without a topology.
+        """
+        topology = self._load_topology()
+        if topology is not None:
+            return topology.grid_size
         return 12 if "144Q" in self.chip_id else 8
 
     def _filter_by_direction(

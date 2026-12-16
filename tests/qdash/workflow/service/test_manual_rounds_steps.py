@@ -375,3 +375,18 @@ def test_manual_rounds_are_part_of_the_hardware_reservation(
     # The rounds reserve hardware with the run's pinned MUX mapping, as the targets do.
     assert mappings == [mapping, mapping]
     assert not result.exclusive
+
+
+def test_manual_rounds_on_a_backend_without_wiring_keep_the_topology_checks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A database-only backend has no wiring.yaml; its rounds skip only the wiring checks."""
+    monkeypatch.setattr(manual_module, "declared_wiring_path", lambda chip_id, backend=None: None)
+    monkeypatch.setattr(manual_module, "chip_coupling_ids", lambda project, chip: COUPLINGS)
+    session = _session()
+
+    assert manual_module.chip_wiring("chip", session.mux_mapping, backend_name="db-only") is None
+    manual_module.check_qubit_rounds(session, (("0", "8"), ("1", "9")), step="rabi")
+    manual_module.check_pair_rounds(session, ((("0", "1"), ("4", "5")), (("8", "9"),)), step="cr")
+    with pytest.raises(ManualRoundsError, match=r"2-3"):
+        manual_module.check_pair_rounds(session, ((("2", "3"),),), step="cr")

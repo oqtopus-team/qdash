@@ -335,7 +335,7 @@ class GitHubIntegration:
         self.logger.info("Wrote master note to %s", source_path)
 
         # 3. Push to GitHub
-        repo_subpath = f"{self.chip_id}/calibration/calib_note.json"
+        repo_subpath = self._repo_subpath(calib_note_path)
         commit_message = (
             config.commit_message or f"Update calib_note.json from execution {self.execution_id}"
         )
@@ -351,6 +351,18 @@ class GitHubIntegration:
         self.logger.info("Pushed calib_note.json: %s", commit_sha)
         return str(commit_sha)
 
+    def _repo_subpath(self, path: Path) -> str:
+        """``path`` relative to the configuration repository checkout, as the push expects.
+
+        Raises:
+            ValueError: The backend layout places ``path`` outside its ``config_base``.
+        """
+        try:
+            return path.relative_to(self.layout.config_base).as_posix()
+        except ValueError as err:
+            msg = f"{path} is outside the configuration repository {self.layout.config_base}"
+            raise ValueError(msg) from err
+
     def _push_params_file(self, config: GitHubPushConfig) -> str:
         """Push params.yaml (simple copy).
 
@@ -365,8 +377,9 @@ class GitHubIntegration:
         """
         from qdash.workflow.service._internal.github_tasks import push_github
 
-        source_path = str(self.layout.params_yaml(self.chip_id))
-        repo_subpath = f"{self.chip_id}/params/params.yaml"
+        params_yaml = self.layout.params_yaml(self.chip_id)
+        source_path = str(params_yaml)
+        repo_subpath = self._repo_subpath(params_yaml)
 
         if not Path(source_path).exists():
             msg = f"params.yaml not found: {source_path}"
@@ -410,7 +423,7 @@ class GitHubIntegration:
         yaml_files = self._select_param_yaml_files(params_dir, config.params_file_names)
         for yaml_file in yaml_files:
             source_path = str(yaml_file)
-            repo_subpath = f"{self.chip_id}/params/{yaml_file.name}"
+            repo_subpath = self._repo_subpath(yaml_file)
             files.append((source_path, repo_subpath))
 
         if not files:

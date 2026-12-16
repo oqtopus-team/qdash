@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any
 
 from prefect import get_run_logger
 
+from qdash.plugin_sdk import CalibrationNoteCapability
+from qdash.workflow.backends.adapters import resolve_backend_capability
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine import ExecutionRunner
 from qdash.workflow.service._internal import prefect_context
@@ -181,7 +183,7 @@ def finish(
                 project_id=runtime.project_id,
                 logger=logger,
             )
-        if export_note_to_file:
+        if export_note_to_file and keeps_calibration_notes(runtime):
             export_calibration_note(
                 runtime._record,
                 task_id=task_context.id,
@@ -194,6 +196,23 @@ def finish(
     finally:
         # A completed session stays initialized; only fail, cancel and abandon reset it.
         runtime._release_resources(reset_initialized=False)
+
+
+def keeps_calibration_notes(runtime: ExecutionRuntime) -> bool:
+    """Whether the runtime's backend keeps calibration notes worth exporting.
+
+    Without a connected backend the runtime cannot tell, so it keeps exporting.
+    """
+    backend = runtime.backend
+    if backend is None:
+        return True
+    if resolve_backend_capability(backend, CalibrationNoteCapability) is not None:
+        return True
+    get_run_logger().info(
+        "Skipping calibration note export: backend %s keeps no calibration notes",
+        backend.name,
+    )
+    return False
 
 
 def fail(runtime: ExecutionRuntime, error_message: str) -> None:
