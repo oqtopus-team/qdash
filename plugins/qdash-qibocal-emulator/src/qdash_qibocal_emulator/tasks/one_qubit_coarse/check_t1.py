@@ -12,7 +12,6 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     PreFitRawData,
-    RawDataPolicy,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -51,7 +50,6 @@ class CheckT1(QibocalEmulatorTask):
 
     name: str = "CheckT1"
     task_type: str = "qubit"
-    raw_data_policy: ClassVar[RawDataPolicy] = "required"
     protocol: ClassVar[str] = "t1_signal"
     documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
         description=(

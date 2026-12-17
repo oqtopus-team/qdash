@@ -172,7 +172,7 @@ from qdash.plugin_sdk.scheduler import (
     TwoQubitScheduleInput,
     TwoQubitSchedulerPlugin,
 )
-from qdash.plugin_sdk.task import BaseTask, RawDataPolicy, batch_run_stub
+from qdash.plugin_sdk.task import BaseTask, batch_run_stub
 from qdash.plugin_sdk.units import (
     Unit,
     UnitFamily,
@@ -281,7 +281,6 @@ __all__ = [
     "ProgressPlan",
     "ProgressReporter",
     "QDashServices",
-    "RawDataPolicy",
     "ReanalysisInputError",
     "ReanalysisOutput",
     "ReanalysisParameterError",

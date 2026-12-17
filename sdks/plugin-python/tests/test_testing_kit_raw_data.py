@@ -13,7 +13,6 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     PreProcessResult,
-    RawDataPolicy,
     RunResult,
 )
 from qdash.plugin_sdk.testing import assert_task_conforms, isolated_task_registry
@@ -64,7 +63,6 @@ class MissingModule:
 def raw_task(
     raw_data: object,
     *,
-    policy: RawDataPolicy | str | None = None,
     post_raw_data: list[Any] | None = None,
     batch_raw_data: object = None,
 ) -> type[BaseTask]:
@@ -94,9 +92,6 @@ def raw_task(
         ) -> PostProcessResult:
             return PostProcessResult(output_parameters={}, raw_data=post_raw_data or [])
 
-    if policy is not None:
-        # A test may declare a value outside RawDataPolicy, as a misconfigured plugin would.
-        RawTask.raw_data_policy = policy  # ty: ignore[invalid-assignment]
     if batch_raw_data is not None:
 
         class BatchRawTask(RawTask):
@@ -122,39 +117,29 @@ def check(task_cls: type[BaseTask], **kwargs: Any) -> PostProcessResult | None:
     return assert_task_conforms(task_cls, backend=backend, **kwargs)
 
 
-def test_the_default_policy_is_optional_so_existing_tasks_keep_working() -> None:
-    assert BaseTask.raw_data_policy == "optional"
+def test_raw_data_is_optional_by_default() -> None:
     with isolated_task_registry():
         assert check(raw_task([])) is not None
+        assert check(raw_task([SavesItself()])) is not None
 
 
-@pytest.mark.parametrize("policy", ["optional", "required"])
-def test_a_netcdf_artifact_passes_under_optional_and_required(policy: RawDataPolicy) -> None:
+def test_require_raw_data_rejects_an_empty_extract_raw_data() -> None:
     with isolated_task_registry():
-        assert check(raw_task([SavesItself()], policy=policy)) is not None
+        assert check(raw_task([SavesItself()]), require_raw_data=True) is not None
+        with pytest.raises(
+            AssertionError,
+            match=r"extract_raw_data\(\) returned no raw data, but require_raw_data is set",
+        ):
+            check(raw_task([]), require_raw_data=True)
 
 
-def test_required_raw_data_must_not_be_empty() -> None:
+def test_require_raw_data_is_not_met_by_postprocess_raw_data() -> None:
+    # Only data extracted before postprocess survives a failed fit.
     with (
         isolated_task_registry(),
-        pytest.raises(AssertionError, match=r"'required' but extract_raw_data\(\) returned no"),
+        pytest.raises(AssertionError, match="returned no raw data"),
     ):
-        check(raw_task([], policy="required"))
-
-
-def test_a_task_without_raw_data_returns_none() -> None:
-    with isolated_task_registry():
-        assert check(raw_task([], policy="none")) is not None
-        with pytest.raises(AssertionError, match=r"'none' but extract_raw_data\(\) returned 1"):
-            check(raw_task([SavesItself()], policy="none"))
-
-
-def test_an_unknown_policy_is_rejected_before_the_task_runs() -> None:
-    with (
-        isolated_task_registry(),
-        pytest.raises(AssertionError, match="raw_data_policy 'always' is not one of"),
-    ):
-        assert_task_conforms(raw_task([], policy="always"))
+        check(raw_task([], post_raw_data=[SavesItself()]), require_raw_data=True)
 
 
 def test_extract_raw_data_must_return_a_list() -> None:
@@ -205,7 +190,7 @@ def test_numeric_arrays_and_raw_data_models_are_written_to_netcdf() -> None:
         source_type="lab.sweep",
     )
     with isolated_task_registry():
-        assert check(raw_task([pre_fit, [1.0, 2.0], np.arange(3)], policy="required"))
+        assert check(raw_task([pre_fit, [1.0, 2.0], np.arange(3)]), require_raw_data=True)
 
 
 def test_a_module_missing_from_the_artifact_serializer_is_reported() -> None:
@@ -232,17 +217,6 @@ def test_missing_netcdf4_skips_the_write_only_when_netcdf4_is_not_installed(
             check(raw_task([MissingModule("plugin_serializer")]))
 
 
-def test_a_task_without_raw_data_returns_none_from_postprocess_too() -> None:
-    with (
-        isolated_task_registry(),
-        pytest.raises(
-            AssertionError,
-            match=r"'none' but PostProcessResult\.raw_data returned 1 raw data item",
-        ),
-    ):
-        check(raw_task([], policy="none", post_raw_data=[SavesItself()]))
-
-
 def test_postprocess_raw_data_is_checked_too() -> None:
     with isolated_task_registry():
         assert check(raw_task([], post_raw_data=[SavesItself()])) is not None
@@ -258,24 +232,30 @@ def test_batch_raw_data_maps_each_qid_to_savable_items() -> None:
 
 
 @pytest.mark.parametrize(
-    ("batch_raw_data", "policy", "message"),
+    ("batch_raw_data", "require", "message"),
     [
-        pytest.param([[]], None, "returned list, not a mapping", id="not-a-mapping"),
-        pytest.param({"0": [], "9": []}, None, r"qids \['9'\] outside the batch", id="stray-qid"),
-        pytest.param({"0": ()}, None, r"\['0'\] returned tuple, not a list", id="tuple"),
+        pytest.param([[]], False, "returned list, not a mapping", id="not-a-mapping"),
+        pytest.param({"0": [], "9": []}, False, r"qids \['9'\] outside the batch", id="stray-qid"),
+        pytest.param({"0": ()}, False, r"\['0'\] returned tuple, not a list", id="tuple"),
         pytest.param(
-            {"0": [FailsToSave()]}, None, r"\['0'\] item 0 failed to save", id="unsavable"
+            {"0": [FailsToSave()]}, False, r"\['0'\] item 0 failed to save", id="unsavable"
         ),
-        pytest.param({}, "required", r"\['0'\] returned no raw data", id="required-missing"),
+        pytest.param({}, True, r"\['0'\] returned no raw data", id="required-missing"),
     ],
 )
 def test_batch_raw_data_violations_name_the_qid(
-    batch_raw_data: object, policy: RawDataPolicy | None, message: str
+    batch_raw_data: object, require: bool, message: str
 ) -> None:
-    # The single-qid run satisfies the policy, so only the batch check can fail.
-    single = [SavesItself()] if policy == "required" else []
-    with isolated_task_registry(), pytest.raises(AssertionError, match=message):
-        check(raw_task(single, policy=policy, batch_raw_data=batch_raw_data), qid="0")
+    # The single-qid run returns raw data, so only the batch check can fail.
+    with isolated_task_registry():
+        task = raw_task([SavesItself()], batch_raw_data=batch_raw_data)
+        with pytest.raises(AssertionError, match=message):
+            check(task, qid="0", require_raw_data=require)
+
+
+def test_batch_raw_data_may_be_empty_unless_required() -> None:
+    with isolated_task_registry():
+        assert check(raw_task([SavesItself()], batch_raw_data={"0": []}), qid="0") is not None
 
 
 def test_run_batch_false_skips_the_batch_check() -> None:

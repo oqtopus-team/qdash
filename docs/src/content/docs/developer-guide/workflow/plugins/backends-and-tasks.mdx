@@ -359,16 +359,14 @@ Building `PreFitRawData` or another `NetCDFDataModel` needs NumPy in the plugin.
 writes the files, so the plugin does not need netCDF4.
 
 ```python title="my_lab/tasks/check_t1.py"
-from typing import Any, ClassVar
+from typing import Any
 
 import numpy as np
 
-from qdash.plugin_sdk import BaseTask, PreFitRawData, RawDataPolicy, RunResult
+from qdash.plugin_sdk import BaseTask, PreFitRawData, RunResult
 
 
-class CheckT1(BaseTask):  # the CheckT1 above; only the additions are shown
-    raw_data_policy: ClassVar[RawDataPolicy] = "required"
-
+class CheckT1(BaseTask):  # the CheckT1 above; only the addition is shown
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         trace = run_result.raw_result  # what run() measured
         return [
@@ -382,19 +380,18 @@ class CheckT1(BaseTask):  # the CheckT1 above; only the additions are shown
 ```
 
 Name each axis with its unit, as in `delay_us`. A task that overrides `batch_run` returns the same
-items per qid from `extract_batch_raw_data(backend, run_result, qids)`.
+items per qid from `extract_batch_raw_data(backend, run_result, qids)`. Items in
+`PostProcessResult.raw_data` are saved only when `extract_raw_data` saved nothing for that qid,
+and they are lost when `postprocess` raises.
 
-`raw_data_policy` states what a run must produce:
+`NetCDFArtifact`, `NetCDFDataModel`, `PreFitRawData`, `ArrayRawData`, and `NDArray` stay
+[experimental](/developer-guide/workflow/plugins/compatibility/#stability-levels) until QDash
+settles a format-agnostic artifact contract that also covers formats such as HDF5 and Zarr, so
+pin the minor contract version a plugin that uses them was built against.
 
-| Value | Use for | Effect |
-| --- | --- | --- |
-| `"optional"` (default) | Tasks that may or may not have data to save | None |
-| `"required"` | Measurement tasks | The worker logs a `raw_data_missing` warning with the task name and qid when `extract_raw_data` or `extract_batch_raw_data` returns nothing; the conformance kit fails |
-| `"none"` | Tasks that configure or inspect hardware and measure nothing | The conformance kit fails when the task returns raw data |
-
-`raw_data_policy` and `RawDataPolicy` require plugin contract `1.1.0`; set
-`REQUIRED_SDK_API_VERSION` accordingly. Items in `PostProcessResult.raw_data` are saved only when
-`extract_raw_data` saved nothing for that qid.
+The conformance kit writes every returned item to a temporary NetCDF file; pass
+`require_raw_data=True` to fail a measurement task that returns none, as described in
+[Testing](/developer-guide/workflow/plugins/testing/).
 
 ## Share steps in a backend task base class
 

@@ -22,7 +22,6 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     PreFitRawData,
     PreProcessResult,
-    RawDataPolicy,
     RunResult,
 )
 from qdash.plugin_sdk.input_resolution import resolve_database_inputs
@@ -118,8 +117,6 @@ class TergiteEmulatorTask(BaseTask):
 
     backend: str = "tergite_emulator"
     name: str = ""
-    # Every task runs one measurement node, whose S21 extract_raw_data saves before the fit.
-    raw_data_policy: ClassVar[RawDataPolicy] = "required"
     # Tergite node (a NodeEnum value) each concrete task runs.
     node: ClassVar[str] = ""
     # The sweep drawn on the figure's x axis, and the output marked on it, if any.

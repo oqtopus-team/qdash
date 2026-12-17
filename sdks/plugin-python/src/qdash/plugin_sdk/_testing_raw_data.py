@@ -21,8 +21,6 @@ from qdash.plugin_sdk.raw_data import ArrayRawData
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from qdash.plugin_sdk.task import RawDataPolicy
-
 # NumPy dtype kinds ArrayRawData stores: bool, signed and unsigned integer, float, complex.
 _NUMERIC_KINDS = frozenset("biufc")
 
@@ -89,25 +87,13 @@ def check_raw_data_items(owner: str, source: str, items: object) -> Sequence[obj
     return items
 
 
-def check_raw_data_policy(
-    owner: str, policy: RawDataPolicy, source: str, items: Sequence[object]
-) -> None:
-    """Assert that ``items`` agree with the task's ``raw_data_policy``."""
-    if policy == "required":
-        check(
-            items,
-            f"{owner} declares raw_data_policy 'required' but {source} returned no raw data",
-        )
-    elif policy == "none":
-        check(
-            not items,
-            f"{owner} declares raw_data_policy 'none' but {source} returned "
-            f"{len(items)} raw data item(s); set raw_data_policy to 'optional' or 'required'",
-        )
+def check_required_raw_data(owner: str, source: str, items: Sequence[object]) -> None:
+    """Assert that ``items`` is not empty, for a test that requires raw data."""
+    check(items, f"{owner} {source} returned no raw data, but require_raw_data is set")
 
 
 def check_batch_raw_data(
-    owner: str, policy: RawDataPolicy, extracted: object, qids: Sequence[str]
+    owner: str, extracted: object, qids: Sequence[str], *, require: bool
 ) -> None:
     """Assert that ``extract_batch_raw_data()`` maps each qid to raw data QDash can save."""
     source = "extract_batch_raw_data()"
@@ -118,4 +104,5 @@ def check_batch_raw_data(
     for qid in qids:
         label = f"{source}[{qid!r}]"
         items = check_raw_data_items(owner, label, extracted.get(qid, []))
-        check_raw_data_policy(owner, policy, label, items)
+        if require:
+            check_required_raw_data(owner, label, items)

@@ -10,7 +10,6 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     PreFitRawData,
-    RawDataPolicy,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -39,7 +38,6 @@ class CheckResonatorSpectroscopy(QibocalEmulatorTask):
 
     name: str = "CheckResonatorSpectroscopy"
     task_type: str = "qubit"
-    raw_data_policy: ClassVar[RawDataPolicy] = "required"
     protocol: ClassVar[str] = "resonator_spectroscopy"
     documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
         description=(

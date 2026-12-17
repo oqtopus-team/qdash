@@ -2,7 +2,9 @@
 
 ``CheckResonator`` needs no stored input; ``CheckRabi`` reads the stored readout frequency in
 its ``preprocess``. Both return their plot as a :class:`~qdash.plugin_sdk.FigureArtifact` built
-from Plotly JSON, so the plugin needs no plotting library.
+from Plotly JSON, so the plugin needs no plotting library. Both also return their sweep as
+:class:`~qdash.plugin_sdk.PreFitRawData` from ``extract_raw_data``, which QDash saves as a NetCDF
+file before ``postprocess`` runs, so the sweep is kept even when the fit is rejected.
 
 The plugin names :data:`TASK_CATALOG` as the backend's declared ``task_catalog``, so the QDash
 API lists the live task classes instead of parsing this file. The API imports this module only
@@ -26,7 +28,6 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     PreFitRawData,
     PreProcessResult,
-    RawDataPolicy,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -82,7 +83,6 @@ class CheckResonator(BaseTask):
     name: str = "CheckResonator"
     backend: str = "minimal_lab"
     task_type: str = "qubit"
-    raw_data_policy: ClassVar[RawDataPolicy] = "required"
     documentation: ClassVar[TaskDocumentation | None] = TaskDocumentation(
         description="Sweeps the readout frequency and stores the reflection dip.",
         when_to_use="Run it first on a new qubit.",
@@ -141,7 +141,6 @@ class CheckRabi(BaseTask):
     name: str = "CheckRabi"
     backend: str = "minimal_lab"
     task_type: str = "qubit"
-    raw_data_policy: ClassVar[RawDataPolicy] = "required"
     documentation: ClassVar[TaskDocumentation | None] = TaskDocumentation(
         description="Sweeps the drive amplitude and stores the amplitude of the first maximum.",
         when_to_use="Run it after CheckResonator.",

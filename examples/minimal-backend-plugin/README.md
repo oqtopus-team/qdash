@@ -23,8 +23,7 @@ build raw data, so the package installs and tests without the QDash server, netC
 
 Both tasks return their plot as a `FigureArtifact` built from Plotly JSON, which QDash saves
 without Plotly installed. A `FigureArtifact` can instead carry PNG bytes your own renderer made.
-Both also declare `raw_data_policy = "required"` and return their measured sweep as
-`PreFitRawData` from `extract_raw_data`, which QDash saves as a NetCDF file before
+Both also return their measured sweep as `PreFitRawData` from `extract_raw_data`, which QDash saves as a NetCDF file before
 `postprocess` runs, so the sweep is kept even when the fit is rejected.
 
 ## Start your own plugin
@@ -95,7 +94,7 @@ directory, that the knowledge and the declared task catalog resolve as QDash rea
 `MinimalLabBackend` follows the connect and disconnect lifecycle and reports its capabilities
 as a tuple, and that each task registers
 and runs `preprocess`, `run`, and `postprocess` on the backend with figures QDash can save and
-the raw data its `raw_data_policy` requires:
+raw data that writes as NetCDF; `require_raw_data=True` makes an empty `extract_raw_data` fail:
 
 ```bash
 uv pip install -e ".[test]"

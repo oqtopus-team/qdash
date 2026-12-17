@@ -11,7 +11,6 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     PreFitRawData,
-    RawDataPolicy,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -42,7 +41,6 @@ class CheckQubitSpectroscopy(QibocalEmulatorTask):
 
     name: str = "CheckQubitSpectroscopy"
     task_type: str = "qubit"
-    raw_data_policy: ClassVar[RawDataPolicy] = "required"
     protocol: ClassVar[str] = "qubit_spectroscopy"
     documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
         description=(

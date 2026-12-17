@@ -260,7 +260,6 @@ def test_each_task_exports_its_acquired_data_before_the_fit(make_backend, store,
 
     (raw,) = task.extract_raw_data(task.run(backend, QID))
 
-    assert task_class.raw_data_policy == "required"
     assert raw.target == "0"
     assert raw.source_type == f"qibocal.{task_class.protocol}"
     assert raw.data.dtype.kind == "c"

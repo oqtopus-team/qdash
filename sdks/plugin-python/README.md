@@ -29,7 +29,7 @@ A working plugin needs only a few names; everything else in `qdash.plugin_sdk` i
 | --- | --- | --- |
 | Registration | A `PluginSpec` with `id`, `name`, `version`, a literal `sdk_api_version`, and one `BackendSpec` or `TaskSpec` | `HookSpec`, `KnowledgeSpec`, and the experimental `BeforeHookSpec`, `ExporterSpec`, `ApiRouteSpec`, `AgentToolSpec`, `SchedulerSpec` |
 | Backend (`BaseBackend`) | `name`, `connect()`, `get_instance()` | `disconnect()`, `is_connected`, a `BackendManifest`, `load_wiring_ir()`, the scheduler hooks, and `capabilities` such as `WiringCapability`, `ConfigPersistenceCapability`, `SessionModeCapability`, `BeforeTaskRunHook`, and `CalibrationNoteCapability` |
-| Task (`BaseTask`) | `name`, `backend`, `task_type`, `preprocess()`, `run()`, `postprocess()` | `input_spec`, `run_spec`, `output_spec`, `documentation`, `extract_raw_data()` with `raw_data_policy`, and `batch_run()`, which by default raises `NotImplementedError` |
+| Task (`BaseTask`) | `name`, `backend`, `task_type`, `preprocess()`, `run()`, `postprocess()` | `input_spec`, `run_spec`, `output_spec`, `documentation`, `extract_raw_data()`, and `batch_run()`, which by default raises `NotImplementedError` |
 
 Declare parameters with `ParameterDef`, `inputs(...)`, and `outputs(...)`, resolve stored inputs
 in `preprocess()` with `resolve_database_inputs(...)`, and return `PreProcessResult`,
@@ -40,10 +40,9 @@ measurement.
 ## Raw data
 
 QDash saves the data a task measured before `postprocess()` runs, so it survives a failed fit.
-Return it from `extract_raw_data()` as `PreFitRawData` (or another `NetCDFDataModel`), and
-declare `raw_data_policy = "required"` on measurement tasks so the worker warns and the
-conformance kit fails when the data is missing. Tasks that only configure hardware declare
-`"none"`; the default `"optional"` keeps older tasks unchanged. Both names need contract `1.1.0`.
+Return it from `extract_raw_data()` as `PreFitRawData` (or another `NetCDFDataModel`); the
+default returns nothing. The raw-data models are experimental until QDash settles a
+format-agnostic artifact contract, so their shape may still change in a minor release.
 
 ```python
 import numpy as np
@@ -52,8 +51,6 @@ from qdash.plugin_sdk import PreFitRawData
 
 
 class CheckResonator(MyLabTask):
-    raw_data_policy = "required"
-
     def extract_raw_data(self, run_result):
         sweep = run_result.raw_result
         return [
@@ -66,7 +63,10 @@ class CheckResonator(MyLabTask):
         ]
 ```
 
-See [Save raw data](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/backends-and-tasks/#save-raw-data)
+The conformance kit writes every returned item to a temporary NetCDF file. Pass
+`require_raw_data=True` to `run_plugin_conformance(...)` or `assert_task_conforms(...)` when every
+task measures, so a task that returns no raw data fails. See
+[Save raw data](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/backends-and-tasks/#save-raw-data)
 for every item type QDash saves and the batch variant.
 
 ## Minimal plugin

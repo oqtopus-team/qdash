@@ -21,7 +21,6 @@ from qdash.workflow.engine.task.artifacts import (
     TaskArtifactSaver,
     extract_batch_raw_data,
     extract_raw_data,
-    warn_if_required_raw_data_missing,
 )
 from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.events import TaskEventEmitter
@@ -202,9 +201,9 @@ class TaskExecutor:
                 return execution_record, result
 
             # Save raw Qubex results before task-specific postprocessing.
-            raw_data = extract_raw_data(task, run_result)
-            warn_if_required_raw_data_missing(task, raw_data, task_name, task_type, qid)
-            self._artifacts.save_raw_data(raw_data, task_name, task_type, qid)
+            self._artifacts.save_raw_data(
+                extract_raw_data(task, run_result), task_name, task_type, qid
+            )
 
             postprocess_result = self._run_postprocess(task, backend, run_result, qid)
             if postprocess_result:
@@ -299,9 +298,6 @@ class TaskExecutor:
 
             raw_data_by_qid = extract_batch_raw_data(task, backend, run_result, qids)
             for qid in qids:
-                warn_if_required_raw_data_missing(
-                    task, raw_data_by_qid[qid], task_name, task_type, qid
-                )
                 self._artifacts.save_raw_data(raw_data_by_qid[qid], task_name, task_type, qid)
 
             self._postprocess_batch(

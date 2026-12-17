@@ -768,7 +768,7 @@ def test_external_plugin_runs_on_the_plugin_sdk_wheel_contents_alone(tmp_path: P
     assert json.loads(completed.stdout) == {
         "plugin": "minimal-lab",
         "tasks": [["minimal_lab", "CheckRabi"], ["minimal_lab", "CheckResonator"]],
-        "required": "1.1.0",
+        "required": "1.0.0",
         "compatible": True,
         "namespace": [str((site_dir / "qdash").resolve())],
         "loaded": [],

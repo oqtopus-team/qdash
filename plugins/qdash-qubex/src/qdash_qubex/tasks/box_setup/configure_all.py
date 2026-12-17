@@ -8,7 +8,6 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RawDataPolicy,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -28,8 +27,6 @@ class ConfigureAll(QubexTask):
 
     name: str = "ConfigureAll"
     task_type: str = "system"
-    # Configures or inspects the setup; the run measures nothing to save as raw data.
-    raw_data_policy: ClassVar[RawDataPolicy] = "none"
     documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
         description=(
             "System task that builds a Qubex experiment for the selected MUXes, reloads the "

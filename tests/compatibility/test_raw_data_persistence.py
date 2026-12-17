@@ -1,13 +1,11 @@
 """Raw data a plugin task returns reaches NetCDF files through the core TaskExecutor.
 
-The tasks here use contract 1.1.0 additions (``raw_data_policy``); the frozen ``sdk_v1_0``
-plugins, which predate the policy, must keep running unchanged with no raw data saved and no
-warning.
+Raw data is saved before ``postprocess`` runs, so it survives a failed or rejected fit. The
+frozen ``sdk_v1_0`` plugins, which return no raw data, must keep running unchanged.
 """
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -22,7 +20,6 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     PreFitRawData,
     PreProcessResult,
-    RawDataPolicy,
     RunResult,
     Unit,
 )
@@ -43,7 +40,6 @@ if TYPE_CHECKING:
 
 pytest.importorskip("netCDF4")
 
-ARTIFACTS_LOGGER = "qdash.workflow.engine.task.artifacts"
 QIDS = ["0", "1"]
 
 
@@ -72,12 +68,11 @@ def sweep(qid: str) -> PreFitRawData:
 
 
 class RawLabTask(BaseTask):
-    """Measures a sweep; subclasses choose the policy and how postprocess ends."""
+    """Measures a sweep; subclasses choose whether it extracts raw data and how postprocess ends."""
 
     name = ""
     backend = "raw_lab"
     task_type = "qubit"
-    raw_data_policy: ClassVar[RawDataPolicy] = "required"
     output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {
         "qubit_frequency": OutputParameterSpec(unit=Unit.GHz),
     }
@@ -132,18 +127,8 @@ def tasks() -> Iterator[dict[str, type[RawLabTask]]]:
             name = "CheckSweepRejected"
             outcome = "reject"
 
-        class CheckSweepDropsData(RawLabTask):
-            name = "CheckSweepDropsData"
-            extracted = False
-
-        class CheckSweepOptional(RawLabTask):
-            name = "CheckSweepOptional"
-            raw_data_policy = "optional"
-            extracted = False
-
-        class ConfigureLab(RawLabTask):
-            name = "ConfigureLab"
-            raw_data_policy = "none"
+        class CheckSweepWithoutRawData(RawLabTask):
+            name = "CheckSweepWithoutRawData"
             extracted = False
 
         yield {
@@ -152,9 +137,7 @@ def tasks() -> Iterator[dict[str, type[RawLabTask]]]:
                 CheckSweep,
                 CheckSweepRaises,
                 CheckSweepRejected,
-                CheckSweepDropsData,
-                CheckSweepOptional,
-                ConfigureLab,
+                CheckSweepWithoutRawData,
             )
         }
 
@@ -261,57 +244,27 @@ def test_batch_raw_data_survives_a_rejected_postprocess(
 
 
 @pytest.mark.usefixtures("init_db")
-def test_missing_required_raw_data_logs_a_structured_warning(
-    tasks: dict[str, type[RawLabTask]], tmp_path: Path, caplog: pytest.LogCaptureFixture
+def test_a_task_without_raw_data_saves_nothing(
+    tasks: dict[str, type[RawLabTask]], tmp_path: Path
 ) -> None:
     run = make_executor(tmp_path)
 
-    with caplog.at_level(logging.WARNING, logger=ARTIFACTS_LOGGER):
-        _, result = run.execute(tasks["CheckSweepDropsData"](), connected(), "0")
-        run.execute_batch(tasks["CheckSweepDropsData"](), connected(), ["1"])
+    _, result = run.execute(tasks["CheckSweepWithoutRawData"](), connected(), "0")
+    _, batch = run.execute_batch(tasks["CheckSweepWithoutRawData"](), connected(), ["1"])
 
     assert result.success, result.message
-    assert saved_paths(run, "CheckSweepDropsData", "0") == []
-    warnings = [record for record in caplog.records if record.name == ARTIFACTS_LOGGER]
-    assert [(vars(r)["event"], vars(r)["task_name"], vars(r)["qid"]) for r in warnings] == [
-        ("raw_data_missing", "CheckSweepDropsData", "0"),
-        ("raw_data_missing", "CheckSweepDropsData", "1"),
-    ]
-    assert all(vars(record)["raw_data_policy"] == "required" for record in warnings)
+    assert batch["1"].success, batch["1"].message
+    assert saved_paths(run, "CheckSweepWithoutRawData", "0") == []
+    assert saved_paths(run, "CheckSweepWithoutRawData", "1") == []
 
 
 @pytest.mark.usefixtures("init_db")
-@pytest.mark.parametrize("task_name", ["CheckSweepOptional", "ConfigureLab"])
-def test_optional_or_no_raw_data_may_be_missing_without_a_warning(
-    tasks: dict[str, type[RawLabTask]],
-    tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
-    task_name: str,
-) -> None:
-    run = make_executor(tmp_path)
-
-    with caplog.at_level(logging.WARNING, logger=ARTIFACTS_LOGGER):
-        _, result = run.execute(tasks[task_name](), connected(), "0")
-        run.execute_batch(tasks[task_name](), connected(), ["1"])
-
-    assert result.success, result.message
-    assert saved_paths(run, task_name, "0") == []
-    assert saved_paths(run, task_name, "1") == []
-    assert not [record for record in caplog.records if record.name == ARTIFACTS_LOGGER]
-
-
-@pytest.mark.usefixtures("init_db")
-def test_frozen_v1_0_tasks_run_unchanged_without_raw_data_or_warnings(
-    frozen_env: FrozenEnv, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_frozen_v1_0_tasks_run_unchanged_without_raw_data(frozen_env: FrozenEnv) -> None:
     frozen_env.install(HEALTHY)
     run = make_executor(frozen_env.calib_dir)
     task = frozen_task("CheckFrozenT1")
 
-    with caplog.at_level(logging.WARNING, logger=ARTIFACTS_LOGGER):
-        _, result = run.execute(task, connected_backend(STORED), "0")
+    _, result = run.execute(task, connected_backend(STORED), "0")
 
     assert result.success, result.message
-    assert type(task).raw_data_policy == "optional"
     assert saved_paths(run, "CheckFrozenT1", "0") == []
-    assert not [record for record in caplog.records if record.name == ARTIFACTS_LOGGER]
