@@ -68,10 +68,11 @@ export interface TaskResultComparison {
   insufficient: Array<{ task: string; results: number }>;
 }
 
+/** The row limit of valid `compareLatest` options, or `QDashValidationError` listing every problem. */
 function checkCompareLatestOptions(options: CompareLatestOptions): number {
   const problems: string[] = [];
-  const raw = (options ?? {}) as unknown as Record<string, unknown>;
-  for (const field of ["chipId", "qid"]) {
+  const raw: Partial<CompareLatestOptions> = options ?? {};
+  for (const field of ["chipId", "qid"] as const) {
     const value = raw[field];
     if (typeof value !== "string" || value.trim() === "") problems.push(`${field} is required`);
   }
@@ -85,9 +86,10 @@ function checkCompareLatestOptions(options: CompareLatestOptions): number {
       `limit must be an integer from 2 to ${COMPARE_LATEST_MAX_ROWS} (got ${JSON.stringify(raw.limit)})`,
     );
   }
-  const unknown = Object.keys(raw).filter(
-    (key) => raw[key] !== undefined && !COMPARE_LATEST_OPTIONS.has(key),
-  );
+  const entries: Array<[string, unknown]> = Object.entries(raw);
+  const unknown = entries
+    .filter(([key, value]) => value !== undefined && !COMPARE_LATEST_OPTIONS.has(key))
+    .map(([key]) => key);
   if (unknown.length > 0) {
     problems.push(
       `${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of compareLatest`,
