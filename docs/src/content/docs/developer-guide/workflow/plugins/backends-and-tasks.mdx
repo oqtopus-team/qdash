@@ -331,12 +331,20 @@ QDash saves each entry of `figures` in the `fig` directory of the calibration ru
 | --- | --- |
 | Plotly `Figure` or `FigureWidget` | JSON, and PNG when Kaleido and Chrome/Chromium can render it (failed PNG export logs a warning and keeps JSON) |
 | `FigureArtifact(png_bytes=..., plotly_json=..., role=...)` | The PNG bytes and Plotly JSON it carries (provide at least one) |
+| `FigureArtifact(image_bytes=..., image_format=..., plotly_json=..., role=...)` | The image as `.png`, `.svg`, `.webp`, or `.jpg`, and the Plotly JSON it carries |
 | A Plotly JSON mapping (`{"data": [...], "layout": {...}}`) | JSON |
 | PNG `bytes` | PNG |
 | An object with a `savefig` method (such as a Matplotlib figure) | PNG |
 
 `FigureArtifact` and Plotly JSON mappings let a plugin produce figures without Plotly or an image
-renderer installed. Any other object fails the task with `TypeError`. `set_figure_role(fig, role)`
+renderer installed. The constructors `FigureArtifact.from_png(png_bytes)`,
+`FigureArtifact.from_svg(svg)`, `FigureArtifact.from_image(image_bytes, image_format)`, and
+`FigureArtifact.from_plotly_json(plotly_json)` build the common cases and accept `role=`;
+the image constructors also accept `plotly_json=`. `image_format` is `"png"`, `"svg"`, `"webp"`,
+or `"jpg"` (`"jpeg"` is stored as `"jpg"`), and the bytes must match it; an artifact takes
+`png_bytes` or `image_bytes`, not both. These fields and constructors need contract `1.1.0`, so a
+plugin that uses them sets `REQUIRED_SDK_API_VERSION` to `"1.1.0"`. QDash serves an SVG figure
+with a sandboxing `Content-Security-Policy`, so scripts in it never run. Any other object fails the task with `TypeError`. `set_figure_role(fig, role)`
 tags a figure as `"raw"` or `"marked"`, `run_logger(fallback)` returns the Prefect run logger
 inside a run.
 

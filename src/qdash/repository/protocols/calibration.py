@@ -24,8 +24,9 @@ class CalibDataSaver(Protocol):
         qid: str,
         output_dir: str | None = None,
     ) -> tuple[list[str], list[str]]:
-        """Save figures as PNG and JSON.
+        """Save figures as image files and Plotly JSON.
 
+        Images are PNG, or the SVG, WebP, or JPEG a ``FigureArtifact`` carries.
         A figure that cannot be rendered as PNG (for example a Plotly figure without an
         image renderer) is saved as JSON only, so the two lists can differ in length.
 
@@ -44,7 +45,7 @@ class CalibDataSaver(Protocol):
         Returns
         -------
         tuple[list[str], list[str]]
-            Tuple of (png_paths, json_paths)
+            Tuple of (image_paths, json_paths)
 
         """
         ...

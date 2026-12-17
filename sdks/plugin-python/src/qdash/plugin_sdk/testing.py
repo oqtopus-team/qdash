@@ -51,7 +51,7 @@ from qdash.plugin_sdk._testing_threads import assert_backend_thread_safe
 from qdash.plugin_sdk.backend import BaseBackend
 from qdash.plugin_sdk.capabilities import BeforeTaskRunHook, CalibrationNoteCapability
 from qdash.plugin_sdk.compatibility import PLUGIN_SDK_API_VERSION, is_sdk_api_compatible
-from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact
+from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact, figure_image_problem
 from qdash.plugin_sdk.manifest import BackendCapability, BackendManifest
 from qdash.plugin_sdk.parameters import OutputParameterModel, TaskTypes
 from qdash.plugin_sdk.plugin import KnowledgeSpec, PluginSpec
@@ -526,7 +526,14 @@ def _figure_problem(figure: object) -> str | None:
     The cases follow the order in which QDash's figure saver dispatches on a figure's type.
     """
     if isinstance(figure, FigureArtifact):
-        return None  # FigureArtifact validates its own payload when it is constructed.
+        # The constructor validates the payload; check the image again in case it was
+        # replaced afterwards, since QDash writes it under its format's extension.
+        if figure.image_bytes is not None and figure.png_bytes is not None:
+            return "is a FigureArtifact with both png_bytes and image_bytes"
+        if figure.image_bytes is not None or figure.image_format is not None:
+            problem = figure_image_problem(figure.image_bytes, figure.image_format)
+            return None if problem is None else f"is a FigureArtifact that {problem}"
+        return None
     if isinstance(figure, bytes | bytearray):
         return None if bytes(figure).startswith(PNG_SIGNATURE) else "is bytes but not PNG data"
     if isinstance(figure, Mapping):
@@ -568,7 +575,8 @@ def assert_task_conforms(
     ``prepare_run``, the ``before_task_run`` of the backend's ``BeforeTaskRunHook``, ``run``, ``extract_raw_data``, and
     ``postprocess``. Each must return its result type, the result must carry no
     ``validation_error``, and every figure must be one QDash can save: a Plotly figure, a
-    ``FigureArtifact``, a Plotly JSON mapping, PNG ``bytes``, or an object with ``savefig()``.
+    ``FigureArtifact`` (PNG, SVG, WebP, or JPEG image and/or Plotly JSON), a Plotly JSON
+    mapping, PNG ``bytes``, or an object with ``savefig()``.
 
     Returns:
         The ``PostProcessResult`` when the task ran, otherwise ``None``.

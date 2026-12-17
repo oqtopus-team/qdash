@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -58,6 +60,25 @@ def _write_plotly_json(figure: Mapping[str, Any], path: Path) -> str:
 
 def _write_png_bytes(data: bytes, path: Path) -> str:
     path.write_bytes(data)
+    return str(path)
+
+
+def _write_image_bytes_atomically(data: bytes, path: Path) -> str:
+    """Write an image through a temporary file in the same directory, then rename it.
+
+    A reader never sees a partly written image, and a failed write leaves no file behind.
+    """
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as file:
+            file.write(data)
+        # mkstemp creates the file owner-only; the API process must be able to read it.
+        tmp_path.chmod(0o644)
+        tmp_path.replace(path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
     return str(path)
 
 
@@ -232,11 +253,12 @@ class FilesystemCalibDataSaver:
         qid: str,
         output_dir: str | None = None,
     ) -> tuple[list[str], list[str]]:
-        """Save figures as PNG and Plotly JSON files.
+        """Save figures as image and Plotly JSON files.
 
         Each figure is saved by type: a Plotly figure writes JSON and, when an image
-        renderer is available, PNG; a ``FigureArtifact`` writes the PNG bytes and Plotly
-        JSON it carries; a Plotly JSON mapping writes JSON; PNG ``bytes`` write PNG; an
+        renderer is available, PNG; a ``FigureArtifact`` writes the PNG bytes, or the
+        image bytes under their format's extension (``.png``, ``.svg``, ``.webp``,
+        ``.jpg``), and the Plotly JSON it carries; a Plotly JSON mapping writes JSON; PNG ``bytes`` write PNG; an
         object with ``savefig`` (Matplotlib-like) writes PNG.
 
         Parameters
@@ -255,7 +277,8 @@ class FilesystemCalibDataSaver:
         Returns
         -------
         tuple[list[str], list[str]]
-            Tuple of (png_paths, json_paths)
+            Tuple of (image_paths, json_paths); ``image_paths`` holds PNG files and the
+            SVG, WebP, and JPEG files of ``FigureArtifact`` images
 
         Raises
         ------
@@ -289,6 +312,10 @@ class FilesystemCalibDataSaver:
                     json_paths.append(_write_plotly_json(fig.plotly_json, target("json")))
                 if fig.png_bytes is not None:
                     png_paths.append(_write_png_bytes(fig.png_bytes, target("png")))
+                if fig.image_bytes is not None and fig.image_format is not None:
+                    png_paths.append(
+                        _write_image_bytes_atomically(fig.image_bytes, target(fig.image_format))
+                    )
             elif isinstance(fig, bytes | bytearray):
                 if not bytes(fig).startswith(PNG_SIGNATURE):
                     msg = f"Figure {i} of {task_name} is bytes but not PNG data"
