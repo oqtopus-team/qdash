@@ -11,8 +11,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from qdash.plugin_sdk import ParameterModel
 from qdash.workflow.backends.adapters import backend_params_updater
 from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
+
+PublishedOutputKeys = set[tuple[str, str]]
+"""``(task_id, published parameter name)`` of outputs a completed task wrote to the database."""
 
 if TYPE_CHECKING:
     from qdash.plugin_sdk import BaseBackend
@@ -72,7 +76,7 @@ def sync_backend_params_before_push(context: PublicationContext, logger: Any) ->
     later steps with only the files an earlier step touched.
     """
     record = context.record
-    merge_task_result_calib_data_before_push(context, logger)
+    published = merge_task_result_calib_data_before_push(context, logger)
     if context.backend is None:
         return context.push_config
     updater_instance = backend_params_updater(context.backend, context.chip_id)
@@ -80,8 +84,11 @@ def sync_backend_params_before_push(context: PublicationContext, logger: Any) ->
         return context.push_config
 
     push_candidate_files: set[str] = set()
-    for qid, params in record.calib_data.qubit.items():
-        if "-" in qid or not params:
+    for qid, all_params in record.calib_data.qubit.items():
+        if "-" in qid:
+            continue
+        params = _publishable_params(context.execution_id, qid, all_params, published, logger)
+        if not params:
             continue
         push_candidate_files.update(updater_instance.target_files(params))
         try:
@@ -109,18 +116,72 @@ def sync_backend_params_before_push(context: PublicationContext, logger: Any) ->
     )
 
 
-def merge_task_result_calib_data_before_push(context: PublicationContext, logger: Any) -> None:
+def _producer(parameter: object) -> tuple[str, str]:
+    """The ``(execution_id, task_id)`` recorded on a calib_data entry, empty when absent."""
+    if isinstance(parameter, ParameterModel):
+        return parameter.execution_id, parameter.task_id
+    if isinstance(parameter, dict):
+        return str(parameter.get("execution_id") or ""), str(parameter.get("task_id") or "")
+    return "", ""
+
+
+def _publishable_params(
+    execution_id: str | None,
+    qid: str,
+    params: dict[str, Any],
+    published: PublishedOutputKeys | None,
+    logger: Any,
+) -> dict[str, Any]:
+    """Drop calib_data entries of this execution that no completed task wrote to the database.
+
+    A failed, rejected, or staged result must never reach the params YAML files,
+    even if it was left in calib_data. An entry produced by one of this
+    execution's tasks syncs only when that task's result history shows it as a
+    completed, database-updated output. If that history could not be read
+    (``published`` is None), such entries are withheld. Entries from other
+    executions or without producer metadata are kept.
+    """
+    if execution_id is None or execution_id == "":
+        return params
+    kept: dict[str, Any] = {}
+    for name, parameter in params.items():
+        producer_execution_id, producer_task_id = _producer(parameter)
+        if (
+            producer_execution_id == execution_id
+            and producer_task_id
+            and (published is None or (producer_task_id, name) not in published)
+        ):
+            logger.warning(
+                "Not syncing %s for qid=%s: task %s did not publish it to the database",
+                name,
+                qid,
+                producer_task_id,
+            )
+            continue
+        kept[name] = parameter
+    return kept
+
+
+def merge_task_result_calib_data_before_push(
+    context: PublicationContext, logger: Any
+) -> PublishedOutputKeys | None:
     """Reload completed task outputs into the owner's calib_data before GitHub push.
 
     Parallel strategies run isolated child sessions. Those sessions persist
     task result history rows, but their in-memory calib_data does not
     flow back to the parent process. Rebuild the parent in-memory calib_data
     from completed task results before deciding which params YAML files changed.
+
+    Returns
+    -------
+    PublishedOutputKeys | None
+        The outputs this execution's completed tasks wrote to the database, or
+        None when there is no execution ID or the task results could not be read.
     """
     record = context.record
     execution_id = context.execution_id
     if execution_id is None or execution_id == "":
-        return
+        return None
 
     try:
         from qdash.datamodel.task import CalibDataModel, TaskResultOutputParameterModel
@@ -135,6 +196,7 @@ def merge_task_result_calib_data_before_push(context: PublicationContext, logger
         )
 
         calib_data = CalibDataModel()
+        published_keys: PublishedOutputKeys = set()
         names_by_task: dict[tuple[str, str, str], set[str]] = {}
         name_owner: dict[tuple[str, str, str], tuple[str, str, str]] = {}
         stale_names: set[tuple[str, str, str]] = set()
@@ -186,6 +248,7 @@ def merge_task_result_calib_data_before_push(context: PublicationContext, logger
 
             if not published_by_doc:
                 continue
+            published_keys.update((doc.task_id, name) for name in published_by_doc)
             task_key = (doc.name, doc.task_type, doc.qid)
             previous_names = names_by_task.get(task_key, set())
             is_coupling = doc.task_type == TaskTypes.COUPLING or "-" in doc.qid
@@ -223,6 +286,8 @@ def merge_task_result_calib_data_before_push(context: PublicationContext, logger
             target_data.get(qid, {}).pop(stale_name, None)
     except Exception as exc:
         logger.warning("Failed to merge task result calib_data before push: %s", exc)
+        return None
+    return published_keys
 
 
 def update_chip_history(*, username: str, chip_id: str, project_id: str, logger: Any) -> None:

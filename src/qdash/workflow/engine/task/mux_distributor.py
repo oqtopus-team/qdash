@@ -18,7 +18,12 @@ from typing import TYPE_CHECKING
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
-from qdash.workflow.engine.task.postprocess_policy import store_output_parameters
+from qdash.workflow.engine.task.postprocess_policy import (
+    R2Evaluation,
+    commit_output_parameters,
+    evaluate_r2,
+    validate_output_parameters,
+)
 from qdash.workflow.engine.task.types import PostprocessValidationError, truncate_stack_trace
 
 if TYPE_CHECKING:
@@ -56,6 +61,23 @@ def _reject_validation_error(validation_error: str | None) -> None:
         raise PostprocessValidationError(validation_error)
 
 
+def _reject_failed_r2(evaluation: R2Evaluation, task_name: str, qid: str) -> None:
+    """Raise when a distributed qid's R² is missing, too low, or not finite.
+
+    Raised before any output is committed, so a failed member keeps only its
+    diagnostics and warnings and is recorded as failed.
+
+    Raises
+    ------
+    ValueError
+        If the R² evaluation did not pass.
+    """
+    if evaluation.passed:
+        return
+    evaluation.raise_if_failed()
+    raise ValueError(f"{task_name} R² value is missing for qid {qid}")
+
+
 class MuxDistributor:
     """Distributes MUX task results from a representative qubit to other qubits.
 
@@ -85,6 +107,9 @@ class MuxDistributor:
         from stored calibration only.
     on_outcome : OutcomeListener | None
         Told each distributed qid's terminal outcome, such as to emit its plugin event.
+    publish_outputs : bool, default=True
+        Whether accepted outputs update ``calib_data``. False stages them on the
+        task result only, matching ``update_calibration_parameters=False``.
     """
 
     def __init__(
@@ -98,6 +123,7 @@ class MuxDistributor:
         mux_mapping: "MuxMapping | None" = None,
         input_resolver: TaskInputResolver | None = None,
         on_outcome: OutcomeListener | None = None,
+        publish_outputs: bool = True,
     ) -> None:
         self._state_manager = state_manager
         self._execution_id = execution_id
@@ -108,6 +134,7 @@ class MuxDistributor:
         self._mux_mapping = mux_mapping
         self._input_resolver = input_resolver or TaskInputResolver(state_manager)
         self._on_outcome = on_outcome
+        self._publish_outputs = publish_outputs
 
     def require_mapping(self, task_name: str) -> "MuxMapping":
         """The pinned MUX mapping; raises ``MuxMappingError`` if none was pinned.
@@ -224,23 +251,11 @@ class MuxDistributor:
                 backend, self._execution_id, run_result, target_qid
             )
 
-            validation_error = postprocess_result.validation_error if postprocess_result else None
-            rejected = validation_error is not None and validation_error != ""
             if postprocess_result:
                 self._state_manager.get_task(task_name, task_type, target_qid).warnings = list(
                     postprocess_result.warnings
                 )
-                # A rejected result keeps its figures for review but publishes nothing.
-                if postprocess_result.output_parameters and not rejected:
-                    store_output_parameters(
-                        state_manager=self._state_manager,
-                        result_processor=self._result_processor,
-                        execution_id=self._execution_id,
-                        task=task,
-                        output_parameters=postprocess_result.output_parameters,
-                        qid=target_qid,
-                    )
-
+                # Figures are saved first so a rejected result keeps them for review.
                 if postprocess_result.figures:
                     png_paths, json_paths = self._data_saver.save_figures(
                         postprocess_result.figures, task_name, task_type, target_qid
@@ -248,11 +263,32 @@ class MuxDistributor:
                     self._state_manager.set_figure_paths(
                         task_name, task_type, target_qid, png_paths, json_paths
                     )
+                # A rejected result publishes nothing and is not saved to the database.
+                _reject_validation_error(postprocess_result.validation_error)
+                outputs = (
+                    validate_output_parameters(
+                        state_manager=self._state_manager,
+                        result_processor=self._result_processor,
+                        execution_id=self._execution_id,
+                        task=task,
+                        output_parameters=postprocess_result.output_parameters,
+                        qid=target_qid,
+                    )
+                    if postprocess_result.output_parameters
+                    else None
+                )
+                # Each member is judged on its own R², not the representative's.
+                _reject_failed_r2(
+                    evaluate_r2(self._result_processor, task, run_result, target_qid),
+                    task_name,
+                    target_qid,
+                )
+                if outputs is not None:
+                    commit_output_parameters(
+                        self._state_manager, outputs, publish=self._publish_outputs
+                    )
+                self._backend_saver.save_mux_qid(task, execution_record, target_qid, backend)
 
-                if not rejected:
-                    self._backend_saver.save_mux_qid(task, execution_record, target_qid, backend)
-
-            _reject_validation_error(validation_error)
             self._state_manager.update_task_status_to_completed(
                 task_name, f"{task_name} completed (MUX distribution)", task_type, target_qid
             )
@@ -319,9 +355,12 @@ class MuxDistributor:
     ) -> None:
         """Mark one distributed qid as failed, matching ``TaskExecutor._record_failure``.
 
+        Outputs committed before the failure (for example when the database save
+        raised) are rolled back, restoring the calib_data values they replaced.
         Must be called from the ``except`` block handling ``error`` so the active
         traceback is recorded.
         """
+        self._state_manager.clear_output_parameters(task_name, task_type, target_qid)
         self._state_manager.update_task_status_to_failed(
             task_name,
             str(error),

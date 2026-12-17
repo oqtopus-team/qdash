@@ -8,6 +8,7 @@ import numpy as np
 import plotly.graph_objects as go
 import pytest
 
+from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import RunResult
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.engine.task.backend_saver import BackendSaver
@@ -161,7 +162,9 @@ def test_registered_task_saves_both_coupling_metrics() -> None:
         "0-1",
     ).output_parameters
     state_manager = MagicMock()
-    state_manager.get_task.return_value = SimpleNamespace(output_parameters=output)
+    state_manager.get_task.return_value = SimpleNamespace(
+        output_parameters=output, status=TaskStatusModel.RUNNING
+    )
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock(name="backend")
     backend.name = "qubex"
@@ -201,7 +204,9 @@ def test_registered_task_saves_only_static_zz_without_anharmonicities() -> None:
         "0-1",
     ).output_parameters
     state_manager = MagicMock()
-    state_manager.get_task.return_value = SimpleNamespace(output_parameters=output)
+    state_manager.get_task.return_value = SimpleNamespace(
+        output_parameters=output, status=TaskStatusModel.RUNNING
+    )
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock(name="backend")
     backend.name = "qubex"
