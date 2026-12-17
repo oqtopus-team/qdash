@@ -17,11 +17,16 @@ export function isTransformExecution(note: unknown): boolean {
 export function transformRecordOf(note: unknown): TransformStepRecord | null {
   if (!isRecord(note)) return null;
   const record = note.transform_result;
-  if (!isRecord(record)) return null;
-  if (!["filter", "cr_schedule", "transform"].includes(record.kind as string)) return null;
+  return isTransformStepRecord(record) ? record : null;
+}
+
+/** Whether `record` has the shape of a recorded transform outcome, checked field by field. */
+function isTransformStepRecord(record: unknown): record is TransformStepRecord {
+  if (!isRecord(record)) return false;
+  if (!["filter", "cr_schedule", "transform"].includes(record.kind as string)) return false;
 
   for (const key of ["input_qids", "output_qids", "input_couplings", "output_couplings"]) {
-    if (record[key] !== undefined && !isStringArray(record[key])) return null;
+    if (record[key] !== undefined && !isStringArray(record[key])) return false;
   }
   if (
     record.excluded !== undefined &&
@@ -31,12 +36,12 @@ export function transformRecordOf(note: unknown): TransformStepRecord | null {
           isRecord(entry) && typeof entry.target === "string" && typeof entry.reason === "string",
       ))
   )
-    return null;
+    return false;
   if (
     record.groups != null &&
     (!Array.isArray(record.groups) || !record.groups.every(isStringArray))
   )
-    return null;
+    return false;
   for (const key of [
     "criteria",
     "source_step",
@@ -45,15 +50,15 @@ export function transformRecordOf(note: unknown): TransformStepRecord | null {
     "direction",
     "message",
   ]) {
-    if (record[key] != null && typeof record[key] !== "string") return null;
+    if (record[key] != null && typeof record[key] !== "string") return false;
   }
   for (const key of ["threshold", "max_parallel_ops"]) {
     const value = record[key];
-    if (value != null && (typeof value !== "number" || !Number.isFinite(value))) return null;
+    if (value != null && (typeof value !== "number" || !Number.isFinite(value))) return false;
   }
-  if (record.max_parallel_ops != null && !Number.isInteger(record.max_parallel_ops)) return null;
-  if (record.source_found != null && typeof record.source_found !== "boolean") return null;
-  return record as unknown as TransformStepRecord;
+  if (record.max_parallel_ops != null && !Number.isInteger(record.max_parallel_ops)) return false;
+  if (record.source_found != null && typeof record.source_found !== "boolean") return false;
+  return true;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

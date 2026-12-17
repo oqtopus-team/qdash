@@ -197,8 +197,25 @@ export function summaryToSession(s: ServerSessionSummary): AgentChatSession {
   };
 }
 
+/** Whether a result payload carries answer blocks, each an object with a string `type`. */
+export function isAgentBlocksResult(payload: unknown): payload is AgentBlocksResult {
+  if (payload === null || typeof payload !== "object" || !("blocks" in payload)) return false;
+  const { blocks } = payload;
+  return (
+    Array.isArray(blocks) &&
+    blocks.every(
+      (block: unknown) =>
+        block !== null &&
+        typeof block === "object" &&
+        "type" in block &&
+        typeof block.type === "string",
+    )
+  );
+}
+
+/** The answer blocks of a result payload, or its explanation (or JSON) as a single text block. */
 export function resultToBlocks(payload: Record<string, unknown>): AgentBlocksResult {
-  if (Array.isArray(payload.blocks)) return payload as unknown as AgentBlocksResult;
+  if (isAgentBlocksResult(payload)) return payload;
   const text =
     typeof payload.explanation === "string" ? payload.explanation : JSON.stringify(payload);
   return {
