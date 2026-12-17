@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from pydantic import ValidationError
@@ -17,7 +17,6 @@ from qdash.plugin_sdk import (
     RunParameterSpec,
     Unit,
     build_plugin_task_catalog,
-    calibration_task,
     convert_unit,
     inputs,
     is_frequency_unit,
@@ -178,22 +177,24 @@ def test_a_parameter_def_rejects_an_invalid_unit(raw: Any) -> None:
         ParameterDef("bad", raw, "Bad unit")
 
 
-def test_a_function_task_publishes_custom_units_in_its_catalog() -> None:
+def test_a_task_publishes_custom_units_in_its_catalog() -> None:
     bias = ParameterDef("flux_bias", "mV", "Flux bias")
 
-    @calibration_task(
-        name="FluxSweep",
-        backend=BACKEND,
-        input_spec=inputs(bias.or_default(0.0)),
-        run_spec={"power": RunParameterSpec(unit="dBm", value_type="float", default=-20.0)},
-        output_spec={"tunability": OutputParameterSpec(unit="MHz/V", description="Slope")},
-    )
-    def flux_sweep(backend: object, qid: str) -> dict[str, object]:
-        return {"tunability": 12.5}
+    class FluxSweep(BaseTask):
+        name = "FluxSweep"
+        backend = BACKEND
+        task_type = "qubit"
+        input_spec = inputs(bias.or_default(0.0))
+        run_spec: ClassVar = {
+            "power": RunParameterSpec(unit="dBm", value_type="float", default=-20.0)
+        }
+        output_spec: ClassVar = {
+            "tunability": OutputParameterSpec(unit="MHz/V", description="Slope")
+        }
 
-    catalog = build_plugin_task_catalog(BACKEND, [flux_sweep])
+    catalog = build_plugin_task_catalog(BACKEND, [FluxSweep])
     (task,) = json.loads(json.dumps(catalog))["backends"][BACKEND]
 
-    assert flux_sweep.output_spec["tunability"].unit == "MHz/V"
+    assert FluxSweep.output_spec["tunability"].unit == "MHz/V"
     assert task["input_parameters"]["flux_bias"]["unit"] == "mV"
     assert task["run_parameters"]["power"]["unit"] == "dBm"

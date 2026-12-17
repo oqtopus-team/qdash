@@ -1,4 +1,4 @@
-"""Plugins describe live task classes, including function-built ones, as catalog entries."""
+"""Plugins describe live task classes, including ones built at run time, as catalog entries."""
 
 from __future__ import annotations
 
@@ -20,8 +20,6 @@ from qdash.plugin_sdk import (
     TaskSpec,
     Unit,
     build_plugin_task_catalog,
-    calibration_task,
-    make_task,
     task_catalog_entry_from_task,
 )
 
@@ -29,6 +27,11 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 BACKEND = "catalog_lab"
+
+
+def _generated_task(name: str, backend: str = BACKEND) -> type[BaseTask]:
+    """Build a task class at run time, as a plugin generating one per protocol does."""
+    return type(name, (BaseTask,), {"name": name, "backend": backend, "__module__": __name__})
 
 
 @pytest.fixture(autouse=True)
@@ -94,15 +97,13 @@ def test_entry_from_task_matches_the_source_parser_format() -> None:
 
 
 def test_documentation_describes_a_generated_task() -> None:
-    echo = make_task(
-        lambda backend, qid: None,
-        name="LabEcho",
-        backend=BACKEND,
-        task_type="coupling",
-        documentation=TaskDocumentation(description="Echo.", prerequisites=("LabRabi",)),
-    )
+    class LabEcho(BaseTask):
+        name = "LabEcho"
+        backend = BACKEND
+        task_type = "coupling"
+        documentation = TaskDocumentation(description="Echo.", prerequisites=("LabRabi",))
 
-    entry = task_catalog_entry_from_task(echo)
+    entry = task_catalog_entry_from_task(LabEcho)
 
     assert (entry.class_name, entry.task_type, entry.description) == (
         "LabEcho",
@@ -117,17 +118,6 @@ def test_documentation_describes_a_generated_task() -> None:
     }
 
 
-def test_function_docstring_describes_a_decorated_task() -> None:
-    @calibration_task(name="LabT1", backend=BACKEND, output_spec={"t1": OutputParameterSpec()})
-    def lab_t1(backend: object, qid: str) -> None:
-        """Measure T1."""
-
-    entry = task_catalog_entry_from_task(lab_t1)
-
-    assert (entry.name, entry.class_name, entry.description) == ("LabT1", "lab_t1", "Measure T1.")
-    assert entry.output_parameters == ["t1"]
-
-
 def test_entry_defaults_its_description_to_the_documentation() -> None:
     entry = TaskCatalogEntry.model_validate(
         {"name": "Manual", "class_name": "Manual", "documentation": {"description": "Doc."}}
@@ -139,10 +129,7 @@ def test_entry_defaults_its_description_to_the_documentation() -> None:
 
 
 def test_build_catalog_sorts_tasks_and_is_json_ready() -> None:
-    generated = [
-        make_task(lambda b, q: None, name=f"Gen{index}", backend=BACKEND, module=__name__)
-        for index in (2, 0, 1)
-    ]
+    generated = [_generated_task(f"Gen{index}") for index in (2, 0, 1)]
     manual = TaskCatalogEntry(name="Alpha", class_name="Alpha", task_type="system")
 
     catalog = build_plugin_task_catalog(BACKEND, [*generated, manual])
@@ -160,7 +147,7 @@ def test_build_catalog_sorts_tasks_and_is_json_ready() -> None:
 
 
 def test_build_catalog_rejects_mismatches() -> None:
-    other = make_task(lambda b, q: None, name="Other", backend="elsewhere", module=__name__)
+    other = _generated_task("Other", backend="elsewhere")
     entry = TaskCatalogEntry(name="Twice", class_name="Twice")
 
     with pytest.raises(ValueError, match="elsewhere"):

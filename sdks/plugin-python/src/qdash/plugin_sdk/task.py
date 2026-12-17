@@ -82,7 +82,7 @@ class BaseTask(ABC):
     backend: str = ""
     registry: ClassVar[dict[str, dict[str, type["BaseTask"]]]] = {}
     # Increases with each subclass created, so a loader that registers a module's tasks
-    # again can follow the order they were defined in, however they were built.
+    # again follows creation order even when a later class rebinds an earlier name.
     __qdash_definition_order__: ClassVar[int] = 0
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
