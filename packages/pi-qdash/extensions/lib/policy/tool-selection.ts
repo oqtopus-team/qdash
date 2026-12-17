@@ -116,7 +116,9 @@ function pendingHandoffs(): Handoff[] {
   const existing: unknown = Reflect.get(globalThis, HANDOFFS_KEY);
   if (isHandoffList(existing)) return existing;
   const created: Handoff[] = [];
-  Reflect.set(globalThis, HANDOFFS_KEY, created);
+  if (!Reflect.set(globalThis, HANDOFFS_KEY, created)) {
+    throw new TypeError("Cannot store pending tool-selection handoffs on globalThis");
+  }
   return created;
 }
 
