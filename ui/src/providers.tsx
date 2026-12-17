@@ -5,6 +5,7 @@ import { RuntimeConfigProvider } from "@/contexts/RuntimeConfigContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 
 import { LinkHoverCardProvider } from "@/features/link-preview/LinkHoverCardProvider";
+import { TanStackDevtoolsDock } from "@/components/layout/TanStackDevtoolsDock";
 import { ToastContainer } from "@/components/ui/Toast";
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import { AuthProvider } from "@/contexts/AuthContext";
@@ -38,6 +39,7 @@ export function Providers({
             </ThemeProvider>
           </ProjectProvider>
         </AuthProvider>
+        <TanStackDevtoolsDock />
       </QueryClientProvider>
     </RuntimeConfigProvider>
   );
