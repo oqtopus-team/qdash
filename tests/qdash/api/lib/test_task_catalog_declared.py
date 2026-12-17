@@ -54,37 +54,35 @@ if TYPE_CHECKING:
 PREFIX = "qdash_declared_catalog_plugin"
 BACKEND = "declared_lab"
 
-# Builds tasks from functions: the source parser finds no task class here.
-FUNCTION_TASKS = textwrap.dedent(
+# Builds task classes at run time: the source parser finds no task class here.
+GENERATED_TASKS = textwrap.dedent(
     f"""
     from qdash.plugin_sdk import (
+        BaseTask,
         InputParameterSpec,
         OutputParameterSpec,
         RunParameterSpec,
-        TaskCatalogEntry,
         build_plugin_task_catalog,
-        calibration_task,
-        make_task,
         task_catalog_entry_from_task,
     )
 
 
-    @calibration_task(
-        name="LabRabi",
-        backend="{BACKEND}",
+    def generate(class_name, task_name, doc=None, **specs):
+        attributes = {{"__module__": __name__, "__doc__": doc, "name": task_name}}
+        attributes.update(backend="{BACKEND}", task_type="qubit", **specs)
+        return type(class_name, (BaseTask,), attributes)
+
+
+    LAB_RABI = generate(
+        "LabRabiTask",
+        "LabRabi",
+        "Measure Rabi oscillations.",
         input_spec={{"qubit_frequency": InputParameterSpec.required_database(unit="GHz")}},
         run_spec={{"shots": RunParameterSpec(value_type="int", default=512)}},
         output_spec={{"rabi_amplitude": OutputParameterSpec()}},
     )
-    def lab_rabi(backend, qid):
-        \"\"\"Measure Rabi oscillations.\"\"\"
-
-
-    GENERATED = [
-        make_task(lambda b, q: None, name=f"Lab_{{p}}", backend="{BACKEND}")
-        for p in ("ramsey", "echo")
-    ]
-    TASKS = [lab_rabi, *GENERATED]
+    GENERATED = [generate(f"Lab_{{p}}", f"Lab_{{p}}") for p in ("ramsey", "echo")]
+    TASKS = [LAB_RABI, *GENERATED]
 
 
     def entries():
@@ -181,8 +179,8 @@ def listed(extra_paths: list[Path] | None = None) -> dict[str, TaskInfo]:
 
 
 @pytest.mark.parametrize("attribute", ["TASKS", "entries", "DOCUMENT", "catalog_path"])
-def test_backend_catalog_lists_function_tasks_without_a_manifest(env: Env, attribute: str) -> None:
-    env.module(f"{PREFIX}.tasks", FUNCTION_TASKS)
+def test_backend_catalog_lists_generated_tasks_without_a_manifest(env: Env, attribute: str) -> None:
+    env.module(f"{PREFIX}.tasks", GENERATED_TASKS)
     env.module(f"{PREFIX}.catalog", "catalog_path = 'task_catalog.json'\n")
     (env.root / PREFIX / "task_catalog.json").write_text(
         json.dumps(_written_catalog(env)), encoding="utf-8"
@@ -195,7 +193,7 @@ def test_backend_catalog_lists_function_tasks_without_a_manifest(env: Env, attri
     assert set(tasks) == {"LabRabi", "Lab_ramsey", "Lab_echo"}
     rabi = tasks["LabRabi"]
     assert (rabi.class_name, rabi.task_type, rabi.description) == (
-        "lab_rabi",
+        "LabRabiTask",
         "qubit",
         "Measure Rabi oscillations.",
     )
@@ -216,7 +214,7 @@ def _written_catalog(env: Env) -> dict[str, object]:
 
 
 def test_declared_catalog_replaces_parsing_of_the_backend_modules(env: Env) -> None:
-    env.module(f"{PREFIX}.tasks", FUNCTION_TASKS)
+    env.module(f"{PREFIX}.tasks", GENERATED_TASKS)
     env.backend_plugin(f"{PREFIX}.tasks:TASKS", f"{PREFIX}.tasks")
 
     layers = plugin_task_layers(BACKEND)
@@ -245,7 +243,7 @@ def test_task_spec_catalog_overlays_a_backend_in_plugin_order(env: Env, tmp_path
             """
         ),
     )
-    env.module(f"{PREFIX}.tasks", FUNCTION_TASKS)
+    env.module(f"{PREFIX}.tasks", GENERATED_TASKS)
     env.module(f"{PREFIX}.later", "")
     env.backend_plugin(None, f"{PREFIX}.base")
     env.task_plugin("a-extra", f"{PREFIX}.tasks", f"{PREFIX}.tasks:entries")
@@ -285,7 +283,7 @@ def test_task_spec_catalog_overlays_a_backend_in_plugin_order(env: Env, tmp_path
 def test_a_broken_catalog_is_skipped_without_hiding_other_plugins(
     env: Env, caplog: pytest.LogCaptureFixture, source: str, message: str
 ) -> None:
-    env.module(f"{PREFIX}.tasks", FUNCTION_TASKS)
+    env.module(f"{PREFIX}.tasks", GENERATED_TASKS)
     env.module(f"{PREFIX}.broken", source)
     env.backend_plugin(f"{PREFIX}.tasks:TASKS", f"{PREFIX}.tasks")
     env.task_plugin("broken-extra", f"{PREFIX}.broken", f"{PREFIX}.broken:build")
@@ -377,7 +375,7 @@ def test_diagnostics_check_declared_catalog_modules(env: Env) -> None:
 
 
 def test_declared_catalog_tasks_follow_opt_out_exposure(env: Env) -> None:
-    env.module(f"{PREFIX}.tasks", FUNCTION_TASKS)
+    env.module(f"{PREFIX}.tasks", GENERATED_TASKS)
     env.backend_plugin(f"{PREFIX}.tasks:TASKS", f"{PREFIX}.tasks")
 
     service = TaskFileService(extra_paths=[])
@@ -428,7 +426,7 @@ def borrower_plugin(lender: str) -> None:
 
 
 def test_inheritance_only_backend_lists_its_lenders_catalog_tasks(env: Env) -> None:
-    env.module(f"{PREFIX}.tasks", FUNCTION_TASKS)
+    env.module(f"{PREFIX}.tasks", GENERATED_TASKS)
     env.backend_plugin(f"{PREFIX}.tasks:TASKS", f"{PREFIX}.tasks")
     borrower_plugin(BACKEND)
     service = TaskFileService(extra_paths=[])
@@ -455,7 +453,7 @@ def test_inheritance_only_backend_lists_its_lenders_catalog_tasks(env: Env) -> N
 
 
 def test_inheritance_only_backend_with_a_task_list_borrows_the_listed_tasks(env: Env) -> None:
-    env.module(f"{PREFIX}.tasks", FUNCTION_TASKS)
+    env.module(f"{PREFIX}.tasks", GENERATED_TASKS)
     env.backend_plugin(f"{PREFIX}.tasks:TASKS", f"{PREFIX}.tasks")
     borrower_plugin(BACKEND)
     env.plugins_yaml(

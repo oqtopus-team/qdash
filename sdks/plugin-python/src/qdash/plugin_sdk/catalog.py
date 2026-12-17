@@ -1,11 +1,10 @@
 """Describe a plugin's tasks to the QDash task catalog without source parsing.
 
-QDash lists a backend's tasks by parsing the task sources, which cannot see a task built by
-:func:`~qdash.plugin_sdk.functional.calibration_task` or
-:func:`~qdash.plugin_sdk.functional.make_task`. A plugin publishes such tasks itself: it
-names a catalog in ``BackendSpec.task_catalog`` or ``TaskSpec.catalog``, built from
-:class:`TaskCatalogEntry` records. :func:`task_catalog_entry_from_task` describes a live task
-class, and :func:`build_plugin_task_catalog` assembles a ``version: 1`` catalog document,
+QDash lists a backend's tasks by parsing the task sources, which cannot see a task class
+built at run time, such as one generated per protocol of a third-party library. A plugin
+publishes such tasks itself: it names a catalog in ``BackendSpec.task_catalog`` or
+``TaskSpec.catalog``, built from :class:`TaskCatalogEntry` records.
+:func:`task_catalog_entry_from_task` describes a live task class, and :func:`build_plugin_task_catalog` assembles a ``version: 1`` catalog document,
 the format of the ``task_catalog.json`` files QDash generates for its bundled tasks::
 
     catalog = build_plugin_task_catalog("my_lab", [CheckLabRabi, *GENERATED_TASKS])

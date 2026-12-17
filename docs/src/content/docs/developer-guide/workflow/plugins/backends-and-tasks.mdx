@@ -1,11 +1,10 @@
 ---
 title: "Backends and Tasks"
-description: "How a plugin implements BaseBackend, declares parameters and units, writes BaseTask classes, returns figures, and builds tasks from functions."
+description: "How a plugin implements BaseBackend, declares parameters and units, writes BaseTask classes, returns figures, and shares task steps in a backend base class."
 ---
 
 A plugin backend is a `BaseBackend` subclass that opens a session to the hardware or simulator,
-and a plugin task is a `BaseTask` subclass, or a function turned into one, that drives that
-session for one qubit or coupling. Both come from `qdash.plugin_sdk`. The examples follow
+and a plugin task is a `BaseTask` subclass that drives that session for one qubit or coupling. Both come from `qdash.plugin_sdk`. The examples follow
 `plugins/qdash-qibocal-emulator/` and `examples/minimal-backend-plugin/`; how the plugin
 registers them is in [Manifest and Resources](/developer-guide/workflow/plugins/manifest-and-resources/).
 
@@ -341,45 +340,42 @@ renderer installed. Any other object fails the task with `TypeError`. `set_figur
 tags a figure as `"raw"` or `"marked"`, `run_logger(fallback)` returns the Prefect run logger
 inside a run.
 
-## Build tasks from functions
+## Share steps in a backend task base class
 
-`calibration_task` turns a function into a registered `BaseTask` subclass, and `make_task` builds
-one at run time (for example, one task per protocol of a third-party calibration library). The
-function runs as the task's `run` phase, taking `(backend, qid)` plus optional `inputs`,
-`run_params` (sweeps expanded), or `task`; requiring any other parameter raises `TypeError` when
-the task is built.
+Put the steps that every task of a backend repeats in one base class with `name = ""`, so each
+task declares only its parameters, `run`, and `postprocess`. `QubexTask` in
+`plugins/qdash-qubex/src/qdash_qubex/tasks/base.py` resolves stored inputs in `preprocess` and
+applies them to the hardware in `prepare_run`; `QibocalEmulatorTask` in
+`plugins/qdash-qibocal-emulator/src/qdash_qibocal_emulator/tasks/base.py` does the same for
+Qibocal. Moving `CheckT1`'s `preprocess` into such a class looks like this:
 
-```python title="my_lab/tasks/functional.py"
-from qdash.plugin_sdk import OutputParameterSpec, RunParameterSpec, Unit, calibration_task, make_task
+```python title="my_lab/tasks/base.py"
+class MyLabTask(BaseTask):
+    name = ""  # registers no task itself
+    backend = "my_backend"
 
-from my_lab.experiments import PROTOCOLS, measure_rabi
-from my_lab.tasks.base import MyLabTask  # the plugin's task base class with its preprocess
-
-
-@calibration_task(
-    name="CheckLabRabi",
-    backend="my_backend",
-    base=MyLabTask,
-    run_spec={"shots": RunParameterSpec(value_type="int", default=1024)},
-    output_spec={"rabi_amplitude": OutputParameterSpec(unit=Unit.none)},
-)
-def check_lab_rabi(backend, qid, *, run_params):
-    """Measure Rabi oscillations and fit the amplitude."""
-    amplitude, error = measure_rabi(backend.get_instance(), qid, shots=run_params["shots"])
-    return {"rabi_amplitude": {"value": amplitude, "error": error}}
+    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+        ...  # the CheckT1 preprocess above, shared by every my_backend task
 
 
-for protocol in PROTOCOLS:
-    make_task(protocol.run, name=f"Lab{protocol.name}", backend="my_backend", module=__name__)
+class CheckT1(MyLabTask):
+    name = "CheckT1"
+    task_type = "qubit"
+    input_spec = inputs(params.qubit_frequency)
+    output_spec = outputs(params.t1)
+
+    def run(self, backend: BaseBackend, qid: str) -> RunResult: ...
+
+    def postprocess(
+        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult: ...
 ```
 
-The function returns a `PostProcessResult`, `None` for no outputs, or a mapping from output name
-to a bare value, field mapping, or `OutputParameterModel`; each value keeps the unit its
-`output_spec` declares. Pass a `postprocess` hook to return a `RunResult` with `r2`. Without a
-`preprocess` hook, the task uses `base`'s preprocess (`BaseTask` records declared defaults only).
-Function-built tasks do not support batch execution.
-
-Pass `module=__name__` to `make_task` when the function comes from another package so the worker
-re-registers function-built tasks in declaration order and rolls them back if the module fails to
-import. Because the source parser cannot see dynamic tasks, list them in a
+To publish one task per protocol of a third-party calibration library, create the subclasses at
+run time with `type(name, (MyLabTask,), namespace)` and bind each to a module attribute. The
+worker registers the `BaseTask` subclasses that a task module's attributes name again after
+import, in definition order, and rolls them back when the module fails to import. Put
+`"__module__": __name__` in the namespace: `BaseTask` uses `ABCMeta`, which otherwise records
+`abc` as the class's module, so the worker would not register the class again. The source parser cannot see
+generated classes, so list them in a
 [declared task catalog](/developer-guide/workflow/plugins/manifest-and-resources/#list-tasks-the-source-parser-cannot-see).

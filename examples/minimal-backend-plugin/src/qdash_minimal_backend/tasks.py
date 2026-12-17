@@ -1,13 +1,12 @@
-"""Calibration tasks of the ``minimal_lab`` backend, in both styles the plugin SDK supports.
+"""Calibration tasks of the ``minimal_lab`` backend, written as ``BaseTask`` subclasses.
 
-``check_resonator`` is a function that :func:`~qdash.plugin_sdk.calibration_task` turns into
-the ``CheckResonator`` task class; ``CheckRabi`` is a hand-written ``BaseTask`` subclass.
-Both return their plot as a :class:`~qdash.plugin_sdk.FigureArtifact` built from Plotly JSON,
-so the plugin needs no plotting library.
+``CheckResonator`` needs no stored input; ``CheckRabi`` reads the stored readout frequency in
+its ``preprocess``. Both return their plot as a :class:`~qdash.plugin_sdk.FigureArtifact` built
+from Plotly JSON, so the plugin needs no plotting library.
 
-The QDash API cannot see a function-built task by parsing this file, so the plugin names
-:data:`TASK_CATALOG` as the backend's declared ``task_catalog``. The API imports this module
-only when it lists the backend's tasks.
+The plugin names :data:`TASK_CATALOG` as the backend's declared ``task_catalog``, so the QDash
+API lists the live task classes instead of parsing this file. The API imports this module only
+when it lists the backend's tasks.
 """
 
 from __future__ import annotations
@@ -29,7 +28,6 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
-    calibration_task,
 )
 from qdash_minimal_backend.backend import MinimalLabBackend, MockController
 
@@ -63,38 +61,55 @@ def line_figure(
     )
 
 
-@calibration_task(
-    name="CheckResonator",
-    backend="minimal_lab",
-    task_type="qubit",
-    documentation=TaskDocumentation(
+class CheckResonator(BaseTask):
+    """Find the readout resonator by sweeping the readout frequency."""
+
+    name: str = "CheckResonator"
+    backend: str = "minimal_lab"
+    task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation | None] = TaskDocumentation(
         description="Sweeps the readout frequency and stores the reflection dip.",
         when_to_use="Run it first on a new qubit.",
-    ),
-    run_spec={
+    )
+    run_spec: ClassVar[Mapping[str, RunParameterSpec]] = {
         "frequency_start": RunParameterSpec(unit=Unit.GHz, default=9.9, description="Sweep start"),
         "frequency_stop": RunParameterSpec(unit=Unit.GHz, default=10.3, description="Sweep stop"),
         "points": RunParameterSpec(value_type="int", default=401, description="Sweep points"),
-    },
-    output_spec={
+    }
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {
         "readout_frequency": OutputParameterSpec(unit=Unit.GHz, description="Readout frequency"),
-    },
-)
-def check_resonator(
-    backend: BaseBackend, qid: str, *, run_params: Mapping[str, Any], task: BaseTask
-) -> PostProcessResult:
-    """Find the readout resonator by sweeping the readout frequency."""
-    controller = controller_of(backend, task.name)
-    frequencies = sweep(
-        run_params["frequency_start"], run_params["frequency_stop"], run_params["points"]
-    )
-    signal = [controller.measure_reflection(qid, f) for f in frequencies]
-    dip = min(range(len(signal)), key=signal.__getitem__)
-    task.output_parameters["readout_frequency"].value = round(frequencies[dip], 6)
-    figure = line_figure(
-        frequencies, signal, f"Q{qid} resonator", "Frequency (GHz)", "Reflection (a.u.)"
-    )
-    return PostProcessResult(output_parameters=task.output_parameters, figures=[figure])
+    }
+
+    @override
+    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+        """Record the run parameters; this task reads no stored input."""
+        return PreProcessResult(
+            input_parameters=self.input_parameters, run_parameters=self.run_parameters
+        )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        controller = controller_of(backend, self.name)
+        frequencies = sweep(
+            self.run_parameters["frequency_start"].get_value(),
+            self.run_parameters["frequency_stop"].get_value(),
+            self.run_parameters["points"].get_value(),
+        )
+        signal = [controller.measure_reflection(qid, f) for f in frequencies]
+        return RunResult(raw_result={"frequency": frequencies, "signal": signal})
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult:
+        frequencies = run_result.raw_result["frequency"]
+        signal = run_result.raw_result["signal"]
+        dip = min(range(len(signal)), key=signal.__getitem__)
+        self.output_parameters["readout_frequency"].value = round(frequencies[dip], 6)
+        figure = line_figure(
+            frequencies, signal, f"Q{qid} resonator", "Frequency (GHz)", "Reflection (a.u.)"
+        )
+        return PostProcessResult(output_parameters=self.output_parameters, figures=[figure])
 
 
 class CheckRabi(BaseTask):
@@ -167,5 +182,5 @@ class CheckRabi(BaseTask):
         return self.run_parameters[key].get_value()
 
 
-TASK_CATALOG: tuple[type[BaseTask], ...] = (check_resonator, CheckRabi)
+TASK_CATALOG: tuple[type[BaseTask], ...] = (CheckResonator, CheckRabi)
 """The backend's declared task catalog: every task this module defines, for the QDash API."""
