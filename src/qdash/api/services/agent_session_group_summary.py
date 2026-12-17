@@ -29,7 +29,7 @@ from qdash.datamodel.agent_session import (
     AgentInterventionStatus,
     model_label,
 )
-from qdash.dbmodel.agent_session import AgentActionDocument, AgentSessionDocument
+from qdash.repository.agent_session import AgentActionRecord, AgentSessionRecord
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -43,24 +43,24 @@ UNANSWERED_INTERVENTION_STATUSES = frozenset(
 EPOCH = datetime.min.replace(tzinfo=UTC)
 
 
-def action_key(action: AgentActionDocument) -> tuple[int, datetime, str]:
+def action_key(action: AgentActionRecord) -> tuple[int, datetime, str]:
     # State versions are strictly increasing within a session, so they order its actions.
     return (action.state_version_before, utc(action.created_at) or EPOCH, action.action_id)
 
 
-def is_measurement(action: AgentActionDocument) -> bool:
+def is_measurement(action: AgentActionRecord) -> bool:
     return (
         action.action_type == AgentActionType.RUN_TASK
         and action.decision == AgentActionDecision.AUTHORIZED
     )
 
 
-def is_dispatched(action: AgentActionDocument) -> bool:
+def is_dispatched(action: AgentActionRecord) -> bool:
     return bool(action.operation_id or action.execution_id)
 
 
 def measurement_numbers(
-    actions: list[AgentActionDocument], unlinked: Mapping[str, UnlinkedAction]
+    actions: list[AgentActionRecord], unlinked: Mapping[str, UnlinkedAction]
 ) -> dict[str, tuple[int, int]]:
     """Dispatch order and per-target attempt of every dispatched measurement.
 
@@ -93,7 +93,7 @@ def _conflict_text(item: UnlinkedAction) -> str:
     return f"execution of action {item.action_id}: {item.execution_ids[0]} is held by {held_by}"
 
 
-def _pending_records(session: AgentSessionDocument) -> list[str]:
+def _pending_records(session: AgentSessionRecord) -> list[str]:
     """Records the session counted but has not written to their collections yet."""
     pending: list[str] = []
     if session.pending_action is not None and session.pending_action.get("action_id"):
@@ -105,8 +105,8 @@ def _pending_records(session: AgentSessionDocument) -> list[str]:
 
 
 def with_pending(
-    session: AgentSessionDocument, actions: list[AgentActionDocument]
-) -> list[AgentActionDocument]:
+    session: AgentSessionRecord, actions: list[AgentActionRecord]
+) -> list[AgentActionRecord]:
     """The action records plus, in memory only, the ones the session has yet to write."""
     listed = {a.action_id for a in actions}
     extra: list[dict[str, Any]] = []
@@ -120,15 +120,15 @@ def with_pending(
         if payload.get("action_id") in listed:
             continue
         with suppress(ValueError):
-            merged.append(AgentActionDocument.model_validate(payload))
+            merged.append(AgentActionRecord.model_validate(payload))
             listed.add(str(payload.get("action_id")))
     return merged
 
 
 def session_summary(
-    session: AgentSessionDocument,
+    session: AgentSessionRecord,
     *,
-    actions: list[AgentActionDocument],
+    actions: list[AgentActionRecord],
     links: list[ExecutionLink],
     unlinked: Mapping[str, UnlinkedAction],
     open_interventions: int,

@@ -28,12 +28,13 @@ import type {
   CalibrationGitHubSync,
   CalibrationNoteResponse,
   CalibrationParameterDeleteResponse,
-  CompareSeedValues200,
   CompareSeedValuesParams,
+  GetManualEditsParams,
   HTTPValidationError,
   ManualEditsResponse,
   ManualParameterUpdateRequest,
   ManualParameterUpdateResponse,
+  SeedCompareResponse,
   SeedImportRequest,
   SeedImportResponse
 } from '../../schemas';
@@ -239,11 +240,12 @@ export function useGetCalibrationNote<TData = Awaited<ReturnType<typeof getCalib
 
 
 /**
- * Import initial calibration parameters from qubex params or manual input.
+ * Import initial calibration parameters from the backend's parameter files or manual input.
  *
- * This endpoint allows importing seed parameters that are typically loaded
- * from qubex's params directory (e.g., qubit_frequency, readout_amplitude)
- * into QDash's calibration database for tracking and provenance.
+ * This endpoint imports seed parameters (e.g., qubit_frequency, readout_amplitude) from
+ * the chip's parameter files in the deployment backend's configuration tree, or from the
+ * request, into QDash's calibration database for tracking and provenance. The
+ * ``backend_params`` source needs a backend whose manifest lists ``SeedImportSpec``.
  *
  * Parameters
  * ----------
@@ -261,11 +263,11 @@ export function useGetCalibrationNote<TData = Awaited<ReturnType<typeof getCalib
  *
  * Examples
  * --------
- * Import from qubex params:
+ * Import from the backend's parameter files:
  * ```json
  * {
  *     "chip_id": "64Qv3",
- *     "source": "qubex_params",
+ *     "source": "backend_params",
  *     "parameters": ["qubit_frequency", "readout_amplitude"]
  * }
  * ```
@@ -280,7 +282,7 @@ export function useGetCalibrationNote<TData = Awaited<ReturnType<typeof getCalib
  *     }
  * }
  * ```
- * @summary Import seed parameters from qubex or manual input
+ * @summary Import seed parameters from the backend's parameter files or manual input
  */
 export const importSeedParameters = (
     seedImportRequest: SeedImportRequest,
@@ -331,7 +333,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportSeedParametersMutationError = HTTPValidationError
 
     /**
- * @summary Import seed parameters from qubex or manual input
+ * @summary Import seed parameters from the backend's parameter files or manual input
  */
 export const useImportSeedParameters = <TError = HTTPValidationError,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSeedParameters>>, TError,{data: SeedImportRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
@@ -344,7 +346,7 @@ export const useImportSeedParameters = <TError = HTTPValidationError,
       return useMutation(getImportSeedParametersMutationOptions(options), queryClient);
     }
     /**
- * Get list of available parameter files in qubex params directory.
+ * List the parameters the chip's parameter files in the backend's tree hold.
  *
  * Parameters
  * ----------
@@ -495,7 +497,7 @@ export const compareSeedValues = (
 ) => {
 
 
-      return customInstance<CompareSeedValues200>(
+      return customInstance<SeedCompareResponse>(
       {url: `/calibrations/seed-compare/${chipId}`, method: 'GET',
         params, signal
     },
@@ -725,12 +727,14 @@ export const useDeleteCalibrationParameter = <TError = HTTPValidationError,
  */
 export const getManualEdits = (
     qid: string,
+    params?: GetManualEditsParams,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
       return customInstance<ManualEditsResponse>(
-      {url: `/calibrations/manual-edits/${qid}`, method: 'GET', signal
+      {url: `/calibrations/manual-edits/${qid}`, method: 'GET',
+        params, signal
     },
       options);
     }
@@ -738,23 +742,25 @@ export const getManualEdits = (
 
 
 
-export const getGetManualEditsQueryKey = (qid: string,) => {
+export const getGetManualEditsQueryKey = (qid: string,
+    params?: GetManualEditsParams,) => {
     return [
-    `/calibrations/manual-edits/${qid}`
+    `/calibrations/manual-edits/${qid}`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetManualEditsQueryOptions = <TData = Awaited<ReturnType<typeof getManualEdits>>, TError = HTTPValidationError>(qid: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getManualEdits>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getGetManualEditsQueryOptions = <TData = Awaited<ReturnType<typeof getManualEdits>>, TError = HTTPValidationError>(qid: string,
+    params?: GetManualEditsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getManualEdits>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetManualEditsQueryKey(qid);
+  const queryKey =  queryOptions?.queryKey ?? getGetManualEditsQueryKey(qid,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getManualEdits>>> = ({ signal }) => getManualEdits(qid, requestOptions, signal);
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getManualEdits>>> = ({ signal }) => getManualEdits(qid,params, requestOptions, signal);
 
 
 
@@ -768,7 +774,8 @@ export type GetManualEditsQueryError = HTTPValidationError
 
 
 export function useGetManualEdits<TData = Awaited<ReturnType<typeof getManualEdits>>, TError = HTTPValidationError>(
- qid: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getManualEdits>>, TError, TData>> & Pick<
+ qid: string,
+    params: undefined |  GetManualEditsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getManualEdits>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getManualEdits>>,
           TError,
@@ -778,7 +785,8 @@ export function useGetManualEdits<TData = Awaited<ReturnType<typeof getManualEdi
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetManualEdits<TData = Awaited<ReturnType<typeof getManualEdits>>, TError = HTTPValidationError>(
- qid: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getManualEdits>>, TError, TData>> & Pick<
+ qid: string,
+    params?: GetManualEditsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getManualEdits>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getManualEdits>>,
           TError,
@@ -788,7 +796,8 @@ export function useGetManualEdits<TData = Awaited<ReturnType<typeof getManualEdi
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetManualEdits<TData = Awaited<ReturnType<typeof getManualEdits>>, TError = HTTPValidationError>(
- qid: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getManualEdits>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ qid: string,
+    params?: GetManualEditsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getManualEdits>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -796,11 +805,12 @@ export function useGetManualEdits<TData = Awaited<ReturnType<typeof getManualEdi
  */
 
 export function useGetManualEdits<TData = Awaited<ReturnType<typeof getManualEdits>>, TError = HTTPValidationError>(
- qid: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getManualEdits>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ qid: string,
+    params?: GetManualEditsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getManualEdits>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetManualEditsQueryOptions(qid,options)
+  const queryOptions = getGetManualEditsQueryOptions(qid,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

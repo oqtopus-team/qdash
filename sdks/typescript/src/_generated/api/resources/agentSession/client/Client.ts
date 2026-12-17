@@ -102,8 +102,7 @@ export class AgentSessionClient {
     /**
      * Create a bounded authorization scope for a user-operated local agent.
      *
-     * The new session's Slack start message, when agent notifications are on, is sent after
-     * the response; the notification sweeper retries it.
+     * The new session is announced to plugin hooks as an ``agent.session`` ``started`` event.
      *
      * @param {QDashApi.CreateAgentSessionRequest} request
      * @param {AgentSessionClient.RequestOptions} requestOptions - Request-specific configuration.
@@ -403,7 +402,7 @@ export class AgentSessionClient {
      * Authorize and audit an action proposal without executing it.
      *
      * An authorized ``request_human`` also records an intervention, pauses the session on it,
-     * and queues its Slack message and its Forum thread.
+     * announces it to plugin hooks, and queues its Forum thread.
      *
      * @param {QDashApi.SubmitAgentActionRequest} request
      * @param {AgentSessionClient.RequestOptions} requestOptions - Request-specific configuration.
@@ -1286,8 +1285,8 @@ export class AgentSessionClient {
     /**
      * Record that the agent needs a person and pause the session if it is active.
      *
-     * The record is saved before any Slack message or Forum thread is attempted, and it is
-     * saved even when the session has no actions left or has expired.
+     * The record is saved before it is announced to plugin hooks or its Forum thread is
+     * attempted, and it is saved even when the session has no actions left or has expired.
      *
      * @param {QDashApi.CreateAgentInterventionRequest} request
      * @param {AgentSessionClient.RequestOptions} requestOptions - Request-specific configuration.
@@ -1681,81 +1680,6 @@ export class AgentSessionClient {
             _response.rawResponse,
             "POST",
             "/agent-sessions/{session_id}/interventions/{intervention_id}/resume-outcome",
-        );
-    }
-
-    /**
-     * Try once more to send an unsent Slack message; a sent message is never posted again.
-     *
-     * @param {QDashApi.RetryAgentInterventionNotificationRequest} request
-     * @param {AgentSessionClient.RequestOptions} requestOptions - Request-specific configuration.
-     *
-     * @throws {@link QDashApi.UnprocessableEntityError}
-     * @throws {@link errors.ApiError}
-     * @throws {@link errors.ApiTimeoutError}
-     *
-     * @example
-     *     await client.agentSession.retryAgentInterventionNotification({
-     *         session_id: "session_id",
-     *         intervention_id: "intervention_id"
-     *     })
-     */
-    public retryAgentInterventionNotification(
-        request: QDashApi.RetryAgentInterventionNotificationRequest,
-        requestOptions?: AgentSessionClient.RequestOptions,
-    ): core.HttpResponsePromise<QDashApi.AgentInterventionResponse> {
-        return core.HttpResponsePromise.fromPromise(this.__retryAgentInterventionNotification(request, requestOptions));
-    }
-
-    private async __retryAgentInterventionNotification(
-        request: QDashApi.RetryAgentInterventionNotificationRequest,
-        requestOptions?: AgentSessionClient.RequestOptions,
-    ): Promise<core.WithRawResponse<QDashApi.AgentInterventionResponse>> {
-        const { session_id: sessionId, intervention_id: interventionId } = request;
-        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
-        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            _authRequest.headers,
-            this._options?.headers,
-            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
-            requestOptions?.headers,
-        );
-        const _response = await core.fetcher({
-            url: core.url.join(
-                (await core.Supplier.get(this._options.baseUrl)) ??
-                    (await core.Supplier.get(this._options.environment)),
-                `agent-sessions/${core.url.encodePathParam(sessionId, errors.ApiError)}/interventions/${core.url.encodePathParam(interventionId, errors.ApiError)}/notification/retry`,
-            ),
-            method: "POST",
-            headers: _headers,
-            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
-            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
-            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
-            abortSignal: requestOptions?.abortSignal,
-            fetchFn: this._options?.fetch,
-            logging: this._options.logging,
-        });
-        if (_response.ok) {
-            return { data: _response.body as QDashApi.AgentInterventionResponse, rawResponse: _response.rawResponse };
-        }
-
-        if (_response.error.reason === "status-code") {
-            switch (_response.error.statusCode) {
-                case 422:
-                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
-                default:
-                    throw new errors.ApiError({
-                        statusCode: _response.error.statusCode,
-                        body: _response.error.body,
-                        rawResponse: _response.rawResponse,
-                    });
-            }
-        }
-
-        return handleNonStatusCodeError(
-            _response.error,
-            _response.rawResponse,
-            "POST",
-            "/agent-sessions/{session_id}/interventions/{intervention_id}/notification/retry",
         );
     }
 

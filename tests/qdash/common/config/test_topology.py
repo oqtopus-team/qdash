@@ -1,5 +1,20 @@
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING
+
+import pytest
+
+import qdash.common.plugins as plugins_module
 from qdash.common.config.loader import ConfigLoader
-from qdash.common.config.topology import list_topologies, load_topology
+from qdash.common.config.topology import clear_topology_cache, list_topologies, load_topology
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendManifest, BackendSpec, PluginSpec
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+pytestmark = pytest.mark.usefixtures("reset_topology_config_caches")
 
 
 def _write_topology(path, topology_id: str, num_qubits: int = 2) -> None:
@@ -86,3 +101,220 @@ def test_legacy_mux_template_is_normalized_on_load(monkeypatch, tmp_path):
     assert topology.muxes_source == "legacy_qid_div_4"
     assert topology.muxes == {0: [0, 1]}
     load_topology.cache_clear()
+
+
+def _plugin_backends(monkeypatch: pytest.MonkeyPatch, *manifests: BackendManifest) -> None:
+    """Make ``manifests`` the enabled plugin backends, one plugin each, in order."""
+    specs = tuple(
+        (
+            PluginSpec(
+                id=f"plugin-{manifest.name}",
+                name=manifest.name,
+                version="0.1.0",
+                sdk_api_version=PLUGIN_SDK_API_VERSION,
+                backends=(
+                    BackendSpec(name=manifest.name, adapter="pkg:Backend", manifest=manifest),
+                ),
+            ),
+            BackendSpec(name=manifest.name, adapter="pkg:Backend", manifest=manifest),
+        )
+        for manifest in manifests
+    )
+    monkeypatch.setattr(plugins_module, "iter_backend_specs", lambda: specs)
+    clear_topology_cache()
+
+
+@pytest.fixture
+def core_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
+    topologies_dir = tmp_path / "config" / "domain" / "topologies"
+    topologies_dir.mkdir(parents=True)
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "config")
+    clear_topology_cache()
+    yield topologies_dir
+    clear_topology_cache()
+
+
+def _plugin_dir(tmp_path: Path, name: str) -> Path:
+    directory = tmp_path / name
+    directory.mkdir()
+    return directory
+
+
+def test_plugin_topologies_are_listed_and_loaded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, core_dir: Path
+) -> None:
+    _write_topology(core_dir / "core-2q.yaml", "core-2q")
+    lab_dir = _plugin_dir(tmp_path, "lab")
+    _write_topology(lab_dir / "lab-2q.yaml", "lab-2q")
+    _write_topology(lab_dir / "lab-yml.yml", "lab-yml", num_qubits=3)
+    _plugin_backends(
+        monkeypatch, BackendManifest(name="lab", topologies_dir_resolver=lambda: lab_dir)
+    )
+
+    assert [item["id"] for item in list_topologies()] == ["core-2q", "lab-2q", "lab-yml"]
+    assert list_topologies(size=3) == [{"id": "lab-yml", "name": "Test Topology", "num_qubits": 3}]
+    topology = load_topology("lab-2q")
+    assert topology.id == "lab-2q"
+    assert topology.muxes == {}
+    assert topology.standalone_qubits() == [0, 1]
+
+
+def test_core_topology_wins_over_a_plugin_topology_with_the_same_id(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    core_dir: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _write_topology(core_dir / "shared.yaml", "shared", num_qubits=2)
+    lab_dir = _plugin_dir(tmp_path, "lab")
+    _write_topology(lab_dir / "shared.yaml", "shared", num_qubits=5)
+    _plugin_backends(
+        monkeypatch, BackendManifest(name="lab", topologies_dir_resolver=lambda: lab_dir)
+    )
+
+    with caplog.at_level(logging.WARNING, logger="qdash.common.config.topology"):
+        listed = list_topologies()
+
+    assert listed == [{"id": "shared", "name": "Test Topology", "num_qubits": 2}]
+    assert load_topology("shared").num_qubits == 2
+    assert "a core topology has the same ID" in caplog.text
+
+
+def test_the_first_plugin_keeps_a_topology_id_two_plugins_declare(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    core_dir: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    first, second = _plugin_dir(tmp_path, "first"), _plugin_dir(tmp_path, "second")
+    _write_topology(first / "clash.yaml", "clash", num_qubits=2)
+    _write_topology(second / "clash.yaml", "clash", num_qubits=4)
+    _plugin_backends(
+        monkeypatch,
+        BackendManifest(name="first", topologies_dir_resolver=lambda: first),
+        BackendManifest(name="second", topologies_dir_resolver=lambda: second),
+    )
+
+    with caplog.at_level(logging.WARNING, logger="qdash.common.config.topology"):
+        topology = load_topology("clash")
+
+    assert topology.num_qubits == 2
+    assert "backend 'first' already declares it" in caplog.text
+
+
+def test_a_broken_plugin_topology_is_skipped_without_hiding_the_others(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    core_dir: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _write_topology(core_dir / "core-2q.yaml", "core-2q")
+    lab_dir = _plugin_dir(tmp_path, "lab")
+    _write_topology(lab_dir / "good.yaml", "good")
+    (lab_dir / "unparsable.yaml").write_text("id: [unclosed\n", encoding="utf-8")
+    (lab_dir / "invalid.yaml").write_text("id: invalid\nname: Invalid\n", encoding="utf-8")
+    _write_topology(lab_dir / "renamed.yaml", "other-id")
+
+    def broken() -> Path:
+        raise RuntimeError("resolver failed")
+
+    _plugin_backends(
+        monkeypatch,
+        BackendManifest(name="lab", topologies_dir_resolver=lambda: lab_dir),
+        BackendManifest(name="broken", topologies_dir_resolver=broken),
+        BackendManifest(name="missing", topologies_dir_resolver=lambda: tmp_path / "absent"),
+        BackendManifest(name="plain"),
+    )
+
+    with caplog.at_level(logging.WARNING, logger="qdash.common.config.topology"):
+        listed = [item["id"] for item in list_topologies()]
+
+    assert listed == ["core-2q", "good"]
+    for topology_id in ("unparsable", "invalid", "renamed", "other-id"):
+        with pytest.raises(FileNotFoundError):
+            load_topology(topology_id)
+    assert "Skipping invalid backend 'lab' topology" in caplog.text
+    assert "must equal the file name 'renamed'" in caplog.text
+    assert "Backend 'broken' topologies directory could not be resolved" in caplog.text
+    assert "Backend 'missing' topologies directory not found" in caplog.text
+
+
+def test_clear_topology_cache_rereads_plugin_topologies(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, core_dir: Path
+) -> None:
+    lab_dir = _plugin_dir(tmp_path, "lab")
+    _plugin_backends(
+        monkeypatch, BackendManifest(name="lab", topologies_dir_resolver=lambda: lab_dir)
+    )
+    assert list_topologies() == []
+
+    _write_topology(lab_dir / "late.yaml", "late")
+    assert list_topologies() == []
+
+    clear_topology_cache()
+    assert [item["id"] for item in list_topologies()] == ["late"]
+    assert load_topology("late").id == "late"
+
+
+def test_a_plugin_topology_symlinked_outside_its_directory_is_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    core_dir: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    lab_dir = _plugin_dir(tmp_path, "lab")
+    _write_topology(lab_dir / "inside.yaml", "inside")
+    _write_topology(tmp_path / "escape.yaml", "escape")
+    (lab_dir / "escape.yaml").symlink_to(tmp_path / "escape.yaml")
+    _plugin_backends(
+        monkeypatch, BackendManifest(name="lab", topologies_dir_resolver=lambda: lab_dir)
+    )
+
+    with caplog.at_level(logging.WARNING, logger="qdash.common.config.topology"):
+        listed = [item["id"] for item in list_topologies()]
+
+    assert listed == ["inside"]
+    with pytest.raises(FileNotFoundError):
+        load_topology("escape")
+    assert "resolves outside" in caplog.text
+
+
+def test_a_malformed_yaml_file_leaves_its_valid_yml_sibling_loadable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, core_dir: Path
+) -> None:
+    lab_dir = _plugin_dir(tmp_path, "lab")
+    (lab_dir / "dupe.yaml").write_text("id: [unclosed\n", encoding="utf-8")
+    _write_topology(lab_dir / "dupe.yml", "dupe", num_qubits=3)
+    _write_topology(lab_dir / "both.yaml", "both", num_qubits=2)
+    _write_topology(lab_dir / "both.yml", "both", num_qubits=4)
+    _plugin_backends(
+        monkeypatch, BackendManifest(name="lab", topologies_dir_resolver=lambda: lab_dir)
+    )
+
+    assert load_topology("dupe").num_qubits == 3
+    assert load_topology("both").num_qubits == 2
+    assert [item["id"] for item in list_topologies()] == ["both", "dupe"]
+
+
+def test_a_plugin_topology_symlink_loop_is_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    core_dir: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _write_topology(core_dir / "core-2q.yaml", "core-2q")
+    lab_dir = _plugin_dir(tmp_path, "lab")
+    _write_topology(lab_dir / "healthy.yaml", "healthy")
+    (lab_dir / "loop.yaml").symlink_to(lab_dir / "loop.yaml")
+    (lab_dir / "dangling.yml").symlink_to(lab_dir / "absent.yml")
+    _plugin_backends(
+        monkeypatch, BackendManifest(name="lab", topologies_dir_resolver=lambda: lab_dir)
+    )
+
+    with caplog.at_level(logging.WARNING, logger="qdash.common.config.topology"):
+        listed = [item["id"] for item in list_topologies()]
+
+    assert listed == ["core-2q", "healthy"]
+    with pytest.raises(FileNotFoundError):
+        load_topology("loop")
+    assert "Skipping backend 'lab' topology" in caplog.text

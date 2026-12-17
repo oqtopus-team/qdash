@@ -1,6 +1,6 @@
 """Sample test data for various test scenarios."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 # User test data
@@ -37,8 +37,8 @@ SAMPLE_CHIPS = {
         ],
         "couplers": [{"control": 0, "target": 1, "coupling_strength": 10.0}],
         "topology": "linear",
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
+        "updated_at": datetime.now(UTC).isoformat(),
     },
     "complex_chip": {
         "chip_id": "test_chip_complex",
@@ -57,8 +57,8 @@ SAMPLE_CHIPS = {
             {"control": i, "target": i + 1, "coupling_strength": 10.0 - i} for i in range(4)
         ],
         "topology": "linear",
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
+        "updated_at": datetime.now(UTC).isoformat(),
     },
 }
 
@@ -99,10 +99,10 @@ SAMPLE_EXECUTIONS = {
         "menu_name": "basic_calibration",
         "status": "running",
         "progress": 45,
-        "started_at": datetime.now(timezone.utc).isoformat(),
+        "started_at": datetime.now(UTC).isoformat(),
         "parameters": SAMPLE_CALIBRATIONS["basic_calibration"]["parameters"],
         "current_step": "frequency_sweep",
-        "estimated_completion": datetime.now(timezone.utc).isoformat(),
+        "estimated_completion": datetime.now(UTC).isoformat(),
     },
     "completed_execution": {
         "execution_id": "exec_002",

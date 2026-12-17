@@ -10,10 +10,10 @@ import { after, before, test } from "node:test";
 
 import { QDash } from "@oqtopus-team/qdash-sdk";
 
-import { QDashConnection } from "../.test-dist/lib/qdash-connection.js";
+import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
 
-import { DEFAULT_HOST_NAME, HOST_NAME_KEY, hostModelIdentity } from "../.test-dist/lib/host-model.js";
-import { HOST_WRITE_APPROVAL_KEY } from "../.test-dist/lib/write-approval.js";
+import { DEFAULT_HOST_NAME, HOST_NAME_KEY, hostModelIdentity } from "../.test-dist/lib/connection/host-model.js";
+import { HOST_WRITE_APPROVAL_KEY } from "../.test-dist/lib/approval/write-approval.js";
 import qdashExtension from "../.test-dist/qdash.js";
 import { registerAgentLoopTools } from "../.test-dist/tools/agent-loop.js";
 import { startFakeAgentQDash } from "./helpers/fake-agent-qdash.mjs";
@@ -52,13 +52,24 @@ test("the identity is the host model's provider and ID, labelled with the host",
     model_id: "qwen3:32b",
     host: DEFAULT_HOST_NAME,
   });
-  assert.deepEqual(hostModelIdentity({ model: piModel("vllm", "Qwen/Qwen3-32B"), [HOST_NAME_KEY]: "qdash-web-agent" }), {
-    provider: "vllm",
-    model_id: "Qwen/Qwen3-32B",
-    host: "qdash-web-agent",
-  });
+  assert.deepEqual(
+    hostModelIdentity({ model: piModel("vllm", "Qwen/Qwen3-32B"), [HOST_NAME_KEY]: "qdash-web-agent" }),
+    {
+      provider: "vllm",
+      model_id: "Qwen/Qwen3-32B",
+      host: "qdash-web-agent",
+    },
+  );
   // No model, or one that is not an identifier, is left out rather than guessed.
-  for (const ctx of [undefined, {}, { model: undefined }, { model: { provider: "ollama" } }, { model: { provider: "x", id: "http://host/v1" } }, { model: { provider: "x", id: "has spaces" } }, { model: { provider: "x", id: "m".repeat(201) } }]) {
+  for (const ctx of [
+    undefined,
+    {},
+    { model: undefined },
+    { model: { provider: "ollama" } },
+    { model: { provider: "x", id: "http://host/v1" } },
+    { model: { provider: "x", id: "has spaces" } },
+    { model: { provider: "x", id: "m".repeat(201) } },
+  ]) {
     assert.equal(hostModelIdentity(ctx), undefined, JSON.stringify(ctx));
   }
   // An unusable host label falls back to pi instead of dropping the identity.
@@ -95,7 +106,10 @@ const approvedCtx = (toolName, toolCallId, extra = {}) => ({
 const POLICY = { qids: ["Q00"], allowed_tasks: ["CheckRabi"], autonomy: "confirm_each", max_actions: 4 };
 
 function lastPost(before, suffix) {
-  return fake.state.requests.slice(before).filter((request) => request.method === "POST" && request.path.endsWith(suffix)).at(-1);
+  return fake.state.requests
+    .slice(before)
+    .filter((request) => request.method === "POST" && request.path.endsWith(suffix))
+    .at(-1);
 }
 
 test("a session records the host's model, not a model named in the arguments", async () => {
@@ -105,13 +119,27 @@ test("a session records the host's model, not a model named in the arguments", a
   assert.equal("model" in tools.get(name).parameters.properties, false);
   const before = fake.state.requests.length;
   // A model may still send such fields; they are ignored.
-  const input = { chipId: "chip-001", policy: structuredClone(POLICY), modelName: "claimed/other-model", model: { provider: "claimed", model_id: "other" } };
-  await tools.get(name).execute("create-1", input, undefined, undefined, approvedCtx(name, "create-1", { model: piModel("ollama", "qwen3:32b") }));
+  const input = {
+    chipId: "chip-001",
+    policy: structuredClone(POLICY),
+    modelName: "claimed/other-model",
+    model: { provider: "claimed", model_id: "other" },
+  };
+  await tools
+    .get(name)
+    .execute(
+      "create-1",
+      input,
+      undefined,
+      undefined,
+      approvedCtx(name, "create-1", { model: piModel("ollama", "qwen3:32b") }),
+    );
   const posted = lastPost(before, "/agent-sessions");
   assert.deepEqual(posted.body.model, { provider: "ollama", model_id: "qwen3:32b", host: "pi" });
   assert.equal("model_name" in posted.body, false);
   const sent = JSON.stringify(posted.body);
-  for (const secret of ["10.0.0.5", "sk-secret", "display name", "claimed"]) assert.doesNotMatch(sent, new RegExp(secret));
+  for (const secret of ["10.0.0.5", "sk-secret", "display name", "claimed"])
+    assert.doesNotMatch(sent, new RegExp(secret));
   assert.equal([...fake.state.sessions.values()].at(-1).model_name, "ollama/qwen3:32b");
 });
 
@@ -119,7 +147,15 @@ test("without a host model nothing is reported, and QDash shows none", async () 
   const tools = loadPi();
   const name = "qdash_create_agent_session";
   const before = fake.state.requests.length;
-  await tools.get(name).execute("create-2", { chipId: "chip-001", policy: structuredClone(POLICY) }, undefined, undefined, approvedCtx(name, "create-2"));
+  await tools
+    .get(name)
+    .execute(
+      "create-2",
+      { chipId: "chip-001", policy: structuredClone(POLICY) },
+      undefined,
+      undefined,
+      approvedCtx(name, "create-2"),
+    );
   const posted = lastPost(before, "/agent-sessions");
   assert.equal("model" in posted.body, false);
   const session = [...fake.state.sessions.values()].at(-1);
@@ -134,27 +170,52 @@ test("a reviewed action records the model of the host that ran it", async () => 
   const before = fake.state.requests.length;
   await tools.get(name).execute(
     "submit-1",
-    { sessionId: session.session_id, expectedStateVersion: 0, actionType: "run_task", taskName: "CheckRabi", qids: ["Q00"], diagnosis: "Rabi" },
+    {
+      sessionId: session.session_id,
+      expectedStateVersion: 0,
+      actionType: "run_task",
+      taskName: "CheckRabi",
+      qids: ["Q00"],
+      diagnosis: "Rabi",
+    },
     undefined,
     undefined,
     approvedCtx(name, "submit-1", { model: piModel("vllm", "qwen3-32b"), [HOST_NAME_KEY]: "qdash-web-agent" }),
   );
-  assert.deepEqual(lastPost(before, "/actions").body.model, { provider: "vllm", model_id: "qwen3-32b", host: "qdash-web-agent" });
+  assert.deepEqual(lastPost(before, "/actions").body.model, {
+    provider: "vllm",
+    model_id: "qwen3-32b",
+    host: "qdash-web-agent",
+  });
 });
 
 function loopTools() {
   const registered = new Map();
-  registerAgentLoopTools({ registerTool(tool) { registered.set(tool.name, tool); } }, {
-    async makeClient() {
-      return new QDashConnection(new QDash({ baseUrl: fake.baseUrl, apiToken: "fixture-token" }));
+  registerAgentLoopTools(
+    {
+      registerTool(tool) {
+        registered.set(tool.name, tool);
+      },
     },
-  });
-  return (name, id, params, ctx) => registered.get(name).execute(id, params, undefined, undefined, { hasUI: false, ...ctx });
+    {
+      async makeClient() {
+        return new QDashConnection(new QDash({ baseUrl: fake.baseUrl, apiToken: "fixture-token" }));
+      },
+    },
+  );
+  return (name, id, params, ctx) =>
+    registered.get(name).execute(id, params, undefined, undefined, { hasUI: false, ...ctx });
 }
 
 test("a model switch between steps attributes each step to its own model and rewrites nothing", async () => {
   const call = loopTools();
-  const policy = { qids: ["Q00"], allowed_tasks: ["CheckRabi", "CheckChevron"], allowed_overrides: {}, autonomy: "auto", max_actions: 6 };
+  const policy = {
+    qids: ["Q00"],
+    allowed_tasks: ["CheckRabi", "CheckChevron"],
+    allowed_overrides: {},
+    autonomy: "auto",
+    max_actions: 6,
+  };
   const sessionId = fake.createSession({ chip_id: "chip-001", policy }).session_id;
   const approved = structuredClone(fake.state.sessions.get(sessionId).policy);
   const first = { model: piModel("ollama", "qwen3:32b") };
@@ -162,7 +223,12 @@ test("a model switch between steps attributes each step to its own model and rew
   const second = { model: piModel("vllm", "qwen3:32b"), [HOST_NAME_KEY]: "qdash-web-agent" };
 
   fake.queueOutcome("CheckRabi", { status: "completed" });
-  const step1 = await call("qdash_run_agent_session_step", "step-1", { sessionId, taskName: "CheckRabi", qid: "Q00", rationale: "Rabi first." }, first);
+  const step1 = await call(
+    "qdash_run_agent_session_step",
+    "step-1",
+    { sessionId, taskName: "CheckRabi", qid: "Q00", rationale: "Rabi first." },
+    first,
+  );
   assert.equal(step1.details.dispatched, true);
   const [action1] = fake.state.actions.filter((action) => action.session_id === sessionId);
   assert.deepEqual(action1.model, { provider: "ollama", model_id: "qwen3:32b", host: "pi" });
@@ -171,7 +237,15 @@ test("a model switch between steps attributes each step to its own model and rew
   const step2 = await call(
     "qdash_run_agent_session_step",
     "step-2",
-    { sessionId, taskName: "CheckChevron", qid: "Q00", rationale: "Chevron next.", assessment: "pass", interpretation: "Rabi oscillation is clean.", evidenceActionIds: [action1.action_id] },
+    {
+      sessionId,
+      taskName: "CheckChevron",
+      qid: "Q00",
+      rationale: "Chevron next.",
+      assessment: "pass",
+      interpretation: "Rabi oscillation is clean.",
+      evidenceActionIds: [action1.action_id],
+    },
     second,
   );
   assert.equal(step2.details.dispatched, true);
@@ -179,20 +253,48 @@ test("a model switch between steps attributes each step to its own model and rew
   assert.deepEqual(actions[1].model, { provider: "vllm", model_id: "qwen3:32b", host: "qdash-web-agent" });
   // The earlier record still names the model that took it.
   assert.deepEqual(actions[0].model, { provider: "ollama", model_id: "qwen3:32b", host: "pi" });
-  const decision = fake.state.decisions.find((item) => item.session_id === sessionId && item.next_action_id === actions[1].action_id);
+  const decision = fake.state.decisions.find(
+    (item) => item.session_id === sessionId && item.next_action_id === actions[1].action_id,
+  );
   assert.deepEqual(decision.model, { provider: "vllm", model_id: "qwen3:32b", host: "qdash-web-agent" });
 
   // A replay of the first call under the new model returns the first record unchanged.
-  await call("qdash_run_agent_session_step", "step-1", { sessionId, taskName: "CheckRabi", qid: "Q00", rationale: "Rabi first." }, second);
+  await call(
+    "qdash_run_agent_session_step",
+    "step-1",
+    { sessionId, taskName: "CheckRabi", qid: "Q00", rationale: "Rabi first." },
+    second,
+  );
   assert.equal(fake.state.actions.filter((action) => action.session_id === sessionId).length, 2);
-  assert.deepEqual(fake.state.actions.find((action) => action.action_id === action1.action_id).model.provider, "ollama");
+  assert.deepEqual(
+    fake.state.actions.find((action) => action.action_id === action1.action_id).model.provider,
+    "ollama",
+  );
 
-  const recorded = await call("qdash_record_agent_decision", "decide-1", { sessionId, interpretation: "Chevron shows the peak.", nextAction: "complete", evidenceActionIds: [actions[1].action_id], model: { provider: "claimed", model_id: "x" } }, {});
+  const recorded = await call(
+    "qdash_record_agent_decision",
+    "decide-1",
+    {
+      sessionId,
+      interpretation: "Chevron shows the peak.",
+      nextAction: "complete",
+      evidenceActionIds: [actions[1].action_id],
+      model: { provider: "claimed", model_id: "x" },
+    },
+    {},
+  );
   assert.equal(recorded.details.refused, undefined);
-  const unreported = fake.state.decisions.find((item) => item.session_id === sessionId && item.next_action === "complete");
+  const unreported = fake.state.decisions.find(
+    (item) => item.session_id === sessionId && item.next_action === "complete",
+  );
   assert.equal(unreported.model, null, "a model in the arguments is not an identity");
 
-  await call("qdash_request_agent_human", "human-1", { sessionId, reason: "agent_request", summary: "Check the readout.", question: "Is the readout stable?" }, second);
+  await call(
+    "qdash_request_agent_human",
+    "human-1",
+    { sessionId, reason: "agent_request", summary: "Check the readout.", question: "Is the readout stable?" },
+    second,
+  );
   const intervention = fake.state.interventions.find((item) => item.session_id === sessionId);
   assert.deepEqual(intervention.model, { provider: "vllm", model_id: "qwen3:32b", host: "qdash-web-agent" });
 
@@ -203,8 +305,14 @@ test("a model switch between steps attributes each step to its own model and rew
 
   const audit = await call("qdash_get_agent_session_audit", "audit", { sessionId }, {});
   const text = audit.content.map((block) => block.text).join("\n");
-  assert.match(text, new RegExp(`action_proposed \\[server_record, alice\\] \\{model ollama/qwen3:32b via pi\\}: Authorized CheckRabi`));
-  assert.match(text, /action_proposed \[server_record, alice\] \{model vllm\/qwen3:32b via qdash-web-agent\}: Authorized CheckChevron/);
+  assert.match(
+    text,
+    new RegExp(`action_proposed \\[server_record, alice\\] \\{model ollama/qwen3:32b via pi\\}: Authorized CheckRabi`),
+  );
+  assert.match(
+    text,
+    /action_proposed \[server_record, alice\] \{model vllm\/qwen3:32b via qdash-web-agent\}: Authorized CheckChevron/,
+  );
   assert.match(text, /model not reported/);
   assert.match(text, /not verified by QDash/);
   assert.match(text, /Assessed not stated; next complete[^\n]*\[missing: model\]/);

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -34,15 +34,13 @@ def _insert() -> MetricScriptDocument:
 
 
 def _load(script_id: str) -> MetricScriptDocument:
-    doc = cast(
-        "MetricScriptDocument | None", MetricScriptDocument.find_one({"script_id": script_id}).run()
-    )
+    doc = MetricScriptDocument.find_one({"script_id": script_id}).run()
     assert doc is not None
     return doc
 
 
 def _raw(script_id: str) -> dict[str, Any] | None:
-    raw: dict[str, Any] | None = MetricScriptDocument.get_motor_collection().find_one(
+    raw: dict[str, Any] | None = MetricScriptDocument.get_collection().find_one(
         {"script_id": script_id}
     )
     return raw
@@ -121,7 +119,9 @@ def test_saved_shape_matches_plain_save(init_db) -> None:
     stored = _raw(doc.script_id)
     assert stored is not None
     assert set(stored) == set(plain)
-    assert stored.pop("version") == plain.pop("version") + 1
+    stored_version = stored.pop("version")
+    plain_version = plain.pop("version")
+    assert stored_version == plain_version + 1
     plain["system_info"].pop("updated_at")
     stored["system_info"].pop("updated_at")
     assert stored == plain

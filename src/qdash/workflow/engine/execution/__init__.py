@@ -5,8 +5,8 @@ associated tasks, and results in MongoDB.
 
 Components
 ----------
-ExecutionService
-    High-level service for managing execution lifecycle:
+ExecutionRecord
+    Handle for one Execution record and its lifecycle:
     - Create new executions with metadata (tags, notes, project_id)
     - Track execution status (RUNNING -> COMPLETED/FAILED)
     - Update task results during execution
@@ -36,18 +36,18 @@ Execution Lifecycle
 
 Usage Example
 -------------
->>> from qdash.workflow.engine.execution import ExecutionService
->>> service = ExecutionService.create(
+>>> from qdash.workflow.engine.execution import ExecutionRecord
+>>> record = ExecutionRecord.create(
 ...     username="alice",
 ...     execution_id="20240101-001",
 ...     chip_id="64Qv3",
 ...     calib_data_path="/path/to/data",
 ...     name="1Q Calibration",
 ... )
->>> service.save()
->>> service.start()
+>>> record.save()
+>>> record.start()
 >>> # ... run tasks ...
->>> service.complete()
+>>> record.complete()
 
 MongoDB Integration
 -------------------
@@ -60,12 +60,12 @@ Executions are persisted to the `executions` collection with:
 """
 
 from qdash.workflow.engine.execution.models import ExecutionNote, StageResult
-from qdash.workflow.engine.execution.service import ExecutionService
+from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.execution.state_manager import ExecutionStateManager
 
 __all__ = [
     "ExecutionNote",
-    "ExecutionService",
+    "ExecutionRecord",
     "ExecutionStateManager",
     "StageResult",
 ]

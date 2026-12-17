@@ -4,7 +4,9 @@ Every class in a module, including nested classes, is a task when its body
 assigns a non-empty string literal to ``name``. The class attributes read are
 ``name``, ``task_type``, ``documentation``, ``input_parameters``/``input_spec``,
 ``run_parameters``/``run_spec``, and ``output_parameters``/``output_spec``, as plain
-or annotated assignments; the last assignment of an attribute wins.
+or annotated assignments; the last assignment of an attribute wins. Parameter
+declarations may reference the shared definitions of registry modules the source
+imports (see ``registry``).
 
 ``documentation`` must be ``None`` or a literal ``TaskDocumentation(...)`` call with
 keyword arguments. Any other declaration is reported in
@@ -28,14 +30,16 @@ from qdash.api.lib.task_catalog.parameters import (
     extract_parameter_names,
     extract_run_parameters,
 )
+from qdash.api.lib.task_catalog.registry import collect_parameter_namespaces
 from qdash.api.schemas.task_file import TaskInfo
-from qdash.datamodel.task import TaskDocumentation
+from qdash.plugin_sdk import TaskDocumentation
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
     from pathlib import Path
 
     from qdash.api.lib.task_catalog.constants import ConstantCollector
+    from qdash.api.lib.task_catalog.registry import ParameterNamespaces
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +70,11 @@ class _ClassDeclarations:
     output_parameters: list[str] = field(default_factory=list)
 
     def apply(
-        self, attribute: str, value: ast.expr | None, constants: Mapping[str, object]
+        self,
+        attribute: str,
+        value: ast.expr | None,
+        constants: Mapping[str, object],
+        namespaces: ParameterNamespaces,
     ) -> None:
         if attribute == "documentation":
             self.documentation = value
@@ -75,11 +83,11 @@ class _ClassDeclarations:
         elif attribute == "task_type":
             self.task_type = extract_string_value(value)
         elif attribute in RUN_PARAMETER_ATTRIBUTES:
-            self.run_parameters = extract_run_parameters(value, constants)
+            self.run_parameters = extract_run_parameters(value, constants, namespaces)
         elif attribute in INPUT_PARAMETER_ATTRIBUTES:
-            self.input_parameters = extract_parameter_metadata(value, constants)
+            self.input_parameters = extract_parameter_metadata(value, constants, namespaces)
         elif attribute in OUTPUT_PARAMETER_ATTRIBUTES:
-            self.output_parameters = extract_parameter_names(value)
+            self.output_parameters = extract_parameter_names(value, namespaces)
 
 
 def extract_tasks_from_source(
@@ -106,13 +114,14 @@ def extract_tasks_from_source(
     try:
         module = ast.parse(content)
     except PARSE_ERRORS as exc:
-        logger.warning(f"Cannot parse task file {relative_path}: {type(exc).__name__}")
+        logger.warning("Cannot parse task file %s: %s", relative_path, type(exc).__name__)
         return result
 
     constants = collector.collect(module, origin)
+    namespaces = collect_parameter_namespaces(module, origin, collector)
     for node in ast.walk(module):
         if isinstance(node, ast.ClassDef):
-            _extract_class(node, relative_path, constants, result)
+            _extract_class(node, relative_path, constants, namespaces, result)
     return result
 
 
@@ -120,11 +129,12 @@ def _extract_class(
     node: ast.ClassDef,
     relative_path: str,
     constants: Mapping[str, object],
+    namespaces: ParameterNamespaces,
     result: SourceExtraction,
 ) -> None:
     declarations = _ClassDeclarations()
     for attribute, value in _class_attribute_assignments(node):
-        declarations.apply(attribute, value, constants)
+        declarations.apply(attribute, value, constants, namespaces)
     if declarations.name is None or declarations.name == "":
         return
 

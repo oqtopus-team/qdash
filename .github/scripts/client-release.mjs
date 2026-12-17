@@ -10,6 +10,12 @@ const compare = (a, b) => {
   return 0;
 };
 
+/** The newest stable X.Y.Z among QDash vX.Y.Z tags, or 0.0.0 without one. */
+export function latestStable(tags) {
+  return tags.filter((tag) => /^v/.test(tag) && stable.test(tag.slice(1)))
+    .map((tag) => tag.slice(1)).sort(compare).at(-1) ?? "0.0.0";
+}
+
 /**
  * One QDash version for every client language. Stable versions come from QDash's
  * vX.Y.Z tag. Other builds use the next QDash patch and the commit's first-parent
@@ -19,8 +25,7 @@ const compare = (a, b) => {
  * run and hands it to the Python workflow through a release artifact (pypiRelease).
  */
 export function qdashRelease({ tags, ref, event, build }) {
-  const latest = tags.filter((tag) => /^v/.test(tag) && stable.test(tag.slice(1)))
-    .map((tag) => tag.slice(1)).sort(compare).at(-1) ?? "0.0.0";
+  const latest = latestStable(tags);
   if (ref.startsWith("refs/tags/v")) {
     const version = ref.slice("refs/tags/v".length);
     if (!stable.test(version) || version === "0.0.0" || compare(version, latest) < 0) {

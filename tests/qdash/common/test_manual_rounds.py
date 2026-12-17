@@ -206,8 +206,10 @@ def test_disjoint_couplings_on_unrelated_muxes_pass() -> None:
 def test_pairs_are_directed_and_never_reversed() -> None:
     issues = pair_round_issues(((("5", "4"),), (("9", "10"),)), WIRING, COUPLINGS)
     assert _reasons(issues) == [
-        "round 1 (5-4): 5-4 is not a coupling of the chip; 4-5 is, so swap control and target "
-        "to run that direction",
+        (
+            "round 1 (5-4): 5-4 is not a coupling of the chip; 4-5 is, so swap control and target "
+            "to run that direction"
+        ),
         "round 2 (9-10): 9-10 is not a coupling of the chip",
     ]
 
@@ -240,8 +242,10 @@ def test_one_qubit_rounds_must_name_exactly_the_candidates() -> None:
     assert qubit_candidate_issues(rounds, ["9", "8", "1", "0"]) == []
     issues = qubit_candidate_issues(rounds, ["0", "1", "8", "2", "3"])
     assert _reasons(issues) == [
-        "round 2 (9): qubit 9 is not among the step's current qubits (a target, not excluded, "
-        "and kept by earlier filters)",
+        (
+            "round 2 (9): qubit 9 is not among the step's current qubits (a target, not excluded, "
+            "and kept by earlier filters)"
+        ),
         "current qubits 2, 3 are in no round; add them to a round or remove them from the targets",
     ]
 

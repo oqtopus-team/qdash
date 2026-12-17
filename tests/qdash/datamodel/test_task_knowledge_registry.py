@@ -23,7 +23,9 @@ def _document(entries: dict[str, object], *, version: int = 1) -> dict[str, obje
 
 
 @pytest.fixture
-def knowledge_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def knowledge_repo(
+    isolated_config_caches: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
     repo = tmp_path / "task-knowledge"
     repo.mkdir()
     (repo / "task-knowledge.json").write_text(
@@ -301,5 +303,5 @@ def test_tasks_without_common_failures_offer_only_success() -> None:
     ],
 )
 def test_malformed_next_actions_are_rejected(data: dict[str, object]) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="validation error for NextAction"):
         tk.NextAction.model_validate(data)

@@ -21,6 +21,9 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, cast
 
+from qdash.api.lib.backend_manifest import get_backend_manifest
+from qdash.common.config.plugins import get_available_backends, get_default_backend
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -32,13 +35,13 @@ SOURCE_SUFFIXES = frozenset(
 )
 # Directory names never entered.
 SKIPPED_DIRS = frozenset({"__pycache__", "node_modules", ".venv", "venv", "site-packages"})
-# Paths inside the QDash root that hold per-project content; served through the
-# project-scoped flow API instead.
+# Paths inside the QDash root that may hold per-project content. Saved flows now live in
+# MongoDB and are served through the project-scoped flow API, but a checkout or container
+# upgraded from a release that stored them as files can still have them here.
 QDASH_EXCLUDED_PREFIXES = ("workflow/user_flows",)
 # Directories an installed package lives in; the segment after one names the package.
 INSTALL_DIRS = frozenset({"site-packages", "dist-packages"})
 
-DEFAULT_DEPENDENCIES = ("qubex", "qubecalib")
 MAX_FILE_BYTES = 1_000_000
 MAX_READ_LINES = 400
 MAX_SEARCH_RESULTS = 200
@@ -181,6 +184,7 @@ def _dependency_root(module: str) -> SourceRoot | None:
                     "direct_url.json" if revision is not None and revision != "" else None
                 )
             except ValueError:
+                # Malformed direct_url.json: the revision stays unknown.
                 pass
     return SourceRoot(
         name=module,
@@ -192,10 +196,31 @@ def _dependency_root(module: str) -> SourceRoot | None:
     )
 
 
+def _backend_source_dependencies() -> tuple[str, ...]:
+    """The ``source_dependencies`` of every available backend, the default backend's first.
+
+    A deployment that runs several backends exposes each one's packages. A backend whose
+    manifest cannot be loaded, the default one included, is logged and skipped.
+    """
+    default = get_default_backend()
+    backends = [default] if default else []
+    backends += [backend for backend in get_available_backends() if backend != default]
+    names: dict[str, None] = {}
+    for backend in backends:
+        try:
+            dependencies = get_backend_manifest(backend).source_dependencies
+        except ValueError as exc:
+            logger.warning("Skipping source dependencies of backend %s: %s", backend, exc)
+            continue
+        names.update(dict.fromkeys(dependencies))
+    return tuple(names)
+
+
 def _configured_dependencies() -> tuple[str, ...]:
+    """Dependencies to expose: ``QDASH_SOURCE_DEPENDENCIES``, else the backends' own."""
     raw = os.getenv("QDASH_SOURCE_DEPENDENCIES")
     if raw is None:
-        return DEFAULT_DEPENDENCIES
+        return _backend_source_dependencies()
     return tuple(name.strip() for name in raw.split(",") if name.strip().isidentifier())
 
 
@@ -271,9 +296,9 @@ class SourceAccessService:
         ``/app/.venv/lib/python3.11/site-packages/qubex/y.py``.
         Configured directory matches take precedence, with the most specific
         root winning when roots overlap. Under ``site-packages`` the package
-        is the segment that follows it. Elsewhere the QDash root wins over dependencies, because QDash's own tree has
-        directories named after them (``workflow/calibtasks/qubex/``); within a
-        root, the last segment with its name is used.
+        is the segment that follows it. Elsewhere the QDash root wins over dependencies, because QDash's own tree may have
+        directories named after them; within a root, the last segment with its
+        name is used.
         """
         candidate = PurePosixPath(path.strip().replace("\\", "/"))
         # A real checkout path is more precise than package-name heuristics.

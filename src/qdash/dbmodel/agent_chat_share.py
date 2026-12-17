@@ -4,11 +4,11 @@ from datetime import datetime
 from typing import Annotated, Any, ClassVar, Literal
 from uuid import uuid4
 
-from bunnet import Document
 from pydantic import BaseModel, ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
 from qdash.common.utils.datetime import now
+from qdash.dbmodel.odm import Document
 
 
 def new_share_id() -> str:

@@ -1,5 +1,5 @@
 import re
-from enum import Enum
+from enum import StrEnum
 from typing import Annotated
 from uuid import uuid4
 
@@ -14,7 +14,7 @@ Username = Annotated[str, StringConstraints(pattern=USERNAME_PATTERN)]
 _USERNAME_RE = re.compile(USERNAME_PATTERN)
 
 
-class SystemRole(str, Enum):
+class SystemRole(StrEnum):
     """System-level role for a user.
 
     ADMIN: Full system access, can manage all users and projects.

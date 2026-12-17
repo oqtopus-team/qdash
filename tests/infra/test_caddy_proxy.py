@@ -1,11 +1,14 @@
-"""Run config/caddy/Caddyfile against local upstreams.
+"""Run the Caddyfiles of config/caddy/ against local upstreams.
 
-Mock UI, API and Prefect servers check routing and the Prefect access gate. The QDash
-API, served by the gunicorn command of compose.yaml, checks the redirects browsers get.
-These tests need a Caddy executable (``CADDY_BIN`` or ``caddy`` on ``PATH``) and skip
-without one. QDASH_API_UPSTREAM and QDASH_UI_UPSTREAM point Caddy at local ports, as
-compose.yaml and compose.dev-local.yaml point it at their servers; the Prefect service
-name in the Caddyfile is swapped for a local port.
+Most tests run Caddyfile.dev, whose UI is a proxy, so a mock UI server sees what reaches
+it; the routes they check come from Caddyfile.common, which the production Caddyfile
+imports too. Mock UI, API and Prefect servers check routing and the Prefect access gate.
+The QDash API, served by the gunicorn command of compose.yaml, checks the redirects
+browsers get. The production Caddyfile serves a stand-in build of the UI from a local
+directory. These tests need a Caddy executable (``CADDY_BIN`` or ``caddy`` on ``PATH``)
+and skip without one. QDASH_API_UPSTREAM and QDASH_UI_UPSTREAM point Caddy at local
+ports, as compose.yaml and compose.dev-local.yaml point it at their servers; the Prefect
+service name and the /srv directory of the image are swapped for local ones.
 """
 
 import base64
@@ -32,14 +35,16 @@ import yaml
 from typing_extensions import override
 
 from qdash.api.lib.prefect_access import is_prefect_read_request
-from qdash.api.services.flow_service.execution import _flow_run_url
+from qdash.api.services.flow.execution import _flow_run_url
 
 # Module-scoped fixtures are built once per worker, so pytest-xdist's loadgroup keeps
 # this module's tests on one worker.
 pytestmark = pytest.mark.xdist_group("caddy_proxy")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CADDYFILE = REPO_ROOT / "config/caddy/Caddyfile"
+CADDY_DIR = REPO_ROOT / "config/caddy"
+DEV_CADDYFILE = CADDY_DIR / "Caddyfile.dev"
+SPA_CADDYFILE = CADDY_DIR / "Caddyfile"
 # The tunnel's public URL in .env; requests to its host come from browsers using HTTPS.
 PUBLIC_HTTPS_URL = "https://qdash.example.com"
 DEPLOYMENT_ID = "123e4567-e89b-12d3-a456-426614174000"
@@ -118,7 +123,7 @@ class MockHandler(BaseHTTPRequestHandler):
             self.stream_events(seen)
             return
 
-        # Prefect's event streams, and the Next.js dev server's HMR socket.
+        # Prefect's event streams, and the Vite dev server's HMR socket.
         if (
             seen.service in {"prefect", "ui"}
             and self.headers.get("Upgrade", "").lower() == "websocket"
@@ -148,7 +153,7 @@ class MockHandler(BaseHTTPRequestHandler):
         """Answer like the Agent chat stream: SSE events while the connection lasts."""
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", "no-cache, no-transform")
         # Chunked, as uvicorn sends a StreamingResponse, so Caddy sees each event's end
         # instead of an EOF-delimited body.
         self.send_header("Transfer-Encoding", "chunked")
@@ -200,18 +205,30 @@ class MockHandler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
 
-def local_caddyfile(port: int, upstreams: dict[str, int]) -> str:
-    """Return the Caddyfile listening on a local port, with Prefect at a local port."""
-    text = CADDYFILE.read_text()
+def write_local_caddyfiles(
+    directory: Path,
+    caddyfile: Path,
+    port: int,
+    upstreams: dict[str, int],
+    static_root: Path | None = None,
+) -> Path:
+    """Copy a Caddyfile and the routes it imports, listening and proxying locally."""
     replacements = {
-        # Any Host header, as through a tunnel, but listen on loopback only.
-        ":80 {": f"http://:{port} {{\n\tbind 127.0.0.1",
-        "prefect-server:4200": f"127.0.0.1:{upstreams['prefect']}",
+        caddyfile.name: {
+            # Any Host header, as through a tunnel, but listen on loopback only.
+            ":80 {": f"http://:{port} {{\n\tbind 127.0.0.1",
+        },
+        "Caddyfile.common": {"prefect-server:4200": f"127.0.0.1:{upstreams['prefect']}"},
     }
-    for compose_address, local_address in replacements.items():
-        assert compose_address in text, compose_address
-        text = text.replace(compose_address, local_address)
-    return text
+    if static_root is not None:
+        replacements[caddyfile.name]["root * /srv"] = f"root * {static_root}"
+    for name, swaps in replacements.items():
+        text = (CADDY_DIR / name).read_text()
+        for compose_address, local_address in swaps.items():
+            assert compose_address in text, (name, compose_address)
+            text = text.replace(compose_address, local_address)
+        (directory / name).write_text(text)
+    return directory / caddyfile.name
 
 
 def caddy_executable() -> str:
@@ -263,13 +280,17 @@ def running(
 
 @contextmanager
 def caddy_proxy(
-    tmp_path: Path, upstreams: dict[str, int], client_url: str
+    tmp_path: Path,
+    upstreams: dict[str, int],
+    client_url: str,
+    *,
+    caddyfile: Path = DEV_CADDYFILE,
+    static_root: Path | None = None,
 ) -> Generator[int, None, None]:
-    """Run Caddy with the repository Caddyfile in front of local upstreams."""
+    """Run Caddy with a repository Caddyfile in front of local upstreams."""
     caddy = caddy_executable()
     port = free_port()
-    config = tmp_path / "Caddyfile"
-    config.write_text(local_caddyfile(port, upstreams))
+    config = write_local_caddyfiles(tmp_path, caddyfile, port, upstreams, static_root)
     env = {
         "CLIENT_URL": client_url,
         "QDASH_API_UPSTREAM": f"127.0.0.1:{upstreams['api']}",
@@ -303,10 +324,41 @@ def caddy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
             server.server_close()
 
 
+def server_command(command: str | list[str]) -> list[str]:
+    """Return the server part of a Compose command, without the steps that run before it.
+
+    The api service runs ``sh -c "<migrations> && exec gunicorn ..."``; only the gunicorn
+    command is kept, so these tests never migrate a database. A plain string or list
+    command is returned as its arguments.
+    """
+    arguments = shlex.split(command) if isinstance(command, str) else list(command)
+    if arguments[:2] == ["sh", "-c"] and len(arguments) == 3:
+        arguments = shlex.split(arguments[2].rsplit("&&", 1)[-1])
+    return arguments[1:] if arguments[:1] == ["exec"] else arguments
+
+
+def compose_environment(service: dict[str, Any]) -> dict[str, str]:
+    """Return a Compose service's environment, written as a mapping or as KEY=VALUE items."""
+    environment = service.get("environment") or {}
+    if isinstance(environment, dict):
+        return {key: "" if value is None else str(value) for key, value in environment.items()}
+    return dict(item.split("=", 1) if "=" in item else (item, "") for item in environment)
+
+
+def compose_defaults(argument: str) -> str:
+    """Resolve ``${NAME:-default}`` to its default, as Compose does when NAME is unset."""
+    return re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", argument)
+
+
+def compose_server_command() -> list[str]:
+    """Return compose.yaml's api server command with unset variables at their defaults."""
+    compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
+    return [compose_defaults(a) for a in server_command(compose["services"]["api"]["command"])]
+
+
 def compose_api_command(module: str, port: int) -> list[str]:
     """Return the api service command of compose.yaml for a local app module and port."""
-    compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
-    command = shlex.split(compose["services"]["api"]["command"])
+    command = compose_server_command()
     assert command[:2] == ["gunicorn", "main:app"], command
     local: list[str] = [sys.executable, "-m", "gunicorn", module]
     arguments = iter(command[2:])
@@ -319,6 +371,71 @@ def compose_api_command(module: str, port: int) -> list[str]:
             continue
         local.append(argument)
     return local
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gunicorn main:app --bind :5715",
+        ["gunicorn", "main:app", "--bind", ":5715"],
+        [
+            "sh",
+            "-c",
+            "python -m qdash.dbmodel.migration run --execute && exec gunicorn main:app --bind :5715",
+        ],
+    ],
+    ids=["string", "list", "shell-with-migrations"],
+)
+def test_server_command_keeps_only_the_server(command: str | list[str]) -> None:
+    """These tests run compose.yaml's server, never the migrations that precede it."""
+    assert server_command(command) == ["gunicorn", "main:app", "--bind", ":5715"]
+
+
+def test_compose_api_command_runs_one_local_gunicorn_worker() -> None:
+    command = compose_api_command("caddy_test_api:app", 8123)
+
+    assert command[:4] == [sys.executable, "-m", "gunicorn", "caddy_test_api:app"]
+    assert "--reload" not in command
+    assert command[command.index("--workers") + 1] == "1"
+    assert command[command.index("--bind") + 1] == "127.0.0.1:8123"
+    assert "--forwarded-allow-ips=*" in command
+    assert not [argument for argument in command if "migration" in argument]
+
+
+def test_compose_api_server_runs_without_reload_at_info_level() -> None:
+    """The deployed API neither watches files nor logs at debug unless configured to."""
+    compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
+    raw = server_command(compose["services"]["api"]["command"])
+    command = compose_server_command()
+
+    assert "--reload" not in command
+    assert raw[raw.index("--workers") + 1] == "${API_WORKERS:-4}"
+    assert raw[raw.index("--log-level") + 1] == "${API_LOG_LEVEL:-info}"
+    assert command[command.index("--workers") + 1] == "4"
+    assert command[command.index("--log-level") + 1] == "info"
+
+
+def test_compose_defaults_resolves_unset_variables() -> None:
+    assert compose_defaults(":${API_PORT:-5715}") == ":5715"
+    assert compose_defaults("--forwarded-allow-ips=*") == "--forwarded-allow-ips=*"
+
+
+def test_compose_environment_reads_mappings_and_lists() -> None:
+    assert compose_environment({"environment": {"A": "1", "B": True, "C": None}}) == {
+        "A": "1",
+        "B": "True",
+        "C": "",
+    }
+    assert compose_environment({"environment": ["A=1", "B=x=y", "C"]}) == {
+        "A": "1",
+        "B": "x=y",
+        "C": "",
+    }
+    assert compose_environment({}) == {}
+    compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
+    prefect = compose_environment(compose["services"]["prefect-server"])
+    assert prefect["PREFECT_SERVER_UI_SERVE_BASE"] == "/prefect"
+    assert prefect["PREFECT_SERVER_UI_API_URL"] == "/prefect/api"
 
 
 # The QDash API app without its database startup; routing and redirects are unchanged.
@@ -410,9 +527,7 @@ def prefect_ui_proxy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[
     tmp_path = tmp_path_factory.mktemp("prefect-ui")
     (tmp_path / "caddy_test_prefect.py").write_text(PREFECT_UI_MODULE)
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
-    settings = dict(
-        setting.split("=", 1) for setting in compose["services"]["prefect-server"]["environment"]
-    )
+    settings = compose_environment(compose["services"]["prefect-server"])
     port = free_port()
     env = {
         "PYTHONPATH": os.pathsep.join([str(tmp_path), os.environ.get("PYTHONPATH", "")]),
@@ -520,6 +635,41 @@ def test_routes_ui_and_api(
     assert status == 200
     assert json.loads(body)["service"] == service
     assert json.loads(body)["path"] == upstream_path
+
+
+@pytest.mark.parametrize(
+    ("path", "status", "location"),
+    [
+        ("/files", 308, "/config"),
+        ("/files?path=a.yaml", 308, "/config?path=a.yaml"),
+        ("/task-knowledge", 308, "/knowledge"),
+        ("/task-knowledge/CheckRabi", 308, "/knowledge/CheckRabi"),
+        ("/task-knowledge/CheckRabi?tab=notes", 308, "/knowledge/CheckRabi?tab=notes"),
+        ("/provenance", 308, "/analysis"),
+        ("/execution/durations", 308, "/execution"),
+        ("/knowledge/files", 307, "/knowledge"),
+    ],
+)
+def test_renamed_pages_redirect_before_the_ui(
+    proxy: dict[str, Any], path: str, status: int, location: str
+) -> None:
+    """Bookmarks of renamed pages redirect, keeping the query, without reaching the UI."""
+    received, headers, _body = request(proxy, path)
+
+    assert received == status
+    assert headers["Location"] == location
+    assert proxy["seen"]["ui"].paths() == []
+
+
+@pytest.mark.parametrize(
+    "path", ["/files/settings.yaml", "/task-knowledge/a%3Fb", "/knowledge/CheckRabi"]
+)
+def test_other_paths_under_renamed_pages_reach_the_ui(proxy: dict[str, Any], path: str) -> None:
+    """Only the renamed pages redirect; the UI redirects task names that need escaping."""
+    status, _headers, body = request(proxy, path)
+
+    assert status == 200
+    assert json.loads(body) == {**json.loads(body), "service": "ui", "path": path}
 
 
 def test_api_post_body_reaches_the_api(proxy: dict[str, Any]) -> None:
@@ -804,12 +954,12 @@ def test_api_routes_requests_under_its_prefix(api_proxy: dict[str, Any]) -> None
     assert {"url": "/api"} in json.loads(body)["servers"]
 
 
-def test_next_dev_hmr_websocket_reaches_the_ui(proxy: dict[str, Any]) -> None:
-    """The Next.js 16 dev server's HMR socket (/_next/hmr) upgrades with the browser's Host."""
-    assert websocket_status(proxy, "/_next/hmr", None) == 101
+def test_vite_hmr_websocket_reaches_the_ui(proxy: dict[str, Any]) -> None:
+    """The Vite dev server's HMR socket (/?token=...) upgrades with the browser's Host."""
+    assert websocket_status(proxy, "/?token=hmr-token", None) == 101
 
     hmr = proxy["seen"]["ui"].requests[-1]
-    assert hmr["path"] == "/_next/hmr"
+    assert hmr["path"] == "/?token=hmr-token"
     assert hmr["headers"]["Host"] == f"127.0.0.1:{proxy['port']}"
     assert proxy["seen"]["api"].paths() == []
 
@@ -861,8 +1011,13 @@ def test_chat_stream_events_arrive_while_the_api_holds_the_connection(tmp_path: 
             caddy_proxy(tmp_path, upstreams, PUBLIC_HTTPS_URL) as port,
             socket.create_connection(("127.0.0.1", port), timeout=15) as sock,
         ):
+            # Disable downstream keep-alive on this single-request socket so Go's HTTP/1 server
+            # does not drain and close the request body while the upstream writer still checks it.
             sock.sendall(
                 f"POST {CHAT_STREAM} HTTP/1.1\r\nHost: localhost:5714\r\n"
+                "Connection: close\r\n"
+                # As browsers send it; the stream must still arrive uncompressed.
+                "Accept-Encoding: gzip, zstd\r\n"
                 "Authorization: Bearer user-token\r\nX-Project-Id: project-1\r\n"
                 f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode()
                 + body
@@ -870,7 +1025,9 @@ def test_chat_stream_events_arrive_while_the_api_holds_the_connection(tmp_path: 
             # The first event arrives while the API still holds the stream open.
             received = read_until(sock, b"data: first\n\n", diagnostics=diagnostics)
             assert b"200 OK" in received.split(b"\r\n", 1)[0]
-            assert b"text/event-stream" in received.lower()
+            headers = received.split(b"\r\n\r\n", 1)[0].lower()
+            assert b"text/event-stream" in headers
+            assert b"content-encoding" not in headers
             assert not seen.release_stream.is_set()
 
             with seen.lock:
@@ -889,3 +1046,99 @@ def test_chat_stream_events_arrive_while_the_api_holds_the_connection(tmp_path: 
         seen.release_stream.set()
         api.shutdown()
         api.server_close()
+
+
+INDEX_HTML = b"<!doctype html><title>QDash</title>\n"
+RUNTIME_CONFIG = b'window.__QDASH_CONFIG__ = {"env":"staging"};\n'
+# Longer than Caddy's minimum for compression.
+ASSET = b"export const chunk = 1;\n" * 64
+FAVICON = b"\x89PNG\r\n"
+IMMUTABLE = "public, max-age=31536000, immutable"
+
+
+@pytest.fixture(scope="module")
+def spa_proxy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
+    """Start the production Caddyfile over a stand-in build, with a mock API."""
+    caddy_executable()
+    root = tmp_path_factory.mktemp("srv")
+    (root / "assets").mkdir()
+    (root / "index.html").write_bytes(INDEX_HTML)
+    (root / "runtime-config.js").write_bytes(RUNTIME_CONFIG)
+    (root / "assets/index-abc123.js").write_bytes(ASSET)
+    (root / "favicon.png").write_bytes(FAVICON)
+    api = MockServer(("127.0.0.1", 0), MockHandler)
+    api.daemon_threads = True
+    api.seen = Seen("api")
+    threading.Thread(target=api.serve_forever, daemon=True).start()
+    # No UI upstream: the production Caddyfile serves the UI from the root directory.
+    upstreams = {"api": api.server_port, "prefect": free_port(), "ui": free_port()}
+    try:
+        with caddy_proxy(
+            tmp_path_factory.mktemp("caddy-spa"),
+            upstreams,
+            PUBLIC_HTTPS_URL,
+            caddyfile=SPA_CADDYFILE,
+            static_root=root,
+        ) as port:
+            yield {"port": port, "seen": {"api": api.seen}}
+    finally:
+        api.shutdown()
+        api.server_close()
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "cache_control"),
+    [
+        ("/", INDEX_HTML, "no-store"),
+        ("/index.html", INDEX_HTML, "no-store"),
+        # Pages of the app are index.html, whose router reads the path.
+        ("/home", INDEX_HTML, "no-store"),
+        ("/execution/chip-1?tab=tasks", INDEX_HTML, "no-store"),
+        ("/apix", INDEX_HTML, "no-store"),
+        ("/prefect-other", INDEX_HTML, "no-store"),
+        ("/runtime-config.js", RUNTIME_CONFIG, "no-store"),
+        ("/assets/index-abc123.js", ASSET, IMMUTABLE),
+        ("/favicon.png", FAVICON, None),
+    ],
+)
+def test_spa_serves_the_build_and_its_pages(
+    spa_proxy: dict[str, Any], path: str, body: bytes, cache_control: str | None
+) -> None:
+    """Built files are served as they are; any other path is the app page."""
+    status, headers, received = request(spa_proxy, path)
+
+    assert status == 200
+    assert received == body
+    assert headers.get("Cache-Control") == cache_control
+
+
+def test_spa_answers_a_missing_asset_with_404(spa_proxy: dict[str, Any]) -> None:
+    """A chunk of an older build is not found, rather than the app page under a .js name."""
+    status, headers, body = request(spa_proxy, "/assets/index-old.js")
+
+    assert status == 404
+    assert "Cache-Control" not in headers
+    assert body != INDEX_HTML
+
+
+def test_spa_compresses_assets(spa_proxy: dict[str, Any]) -> None:
+    """Assets are compressed for browsers that accept it."""
+    status, headers, _body = request(
+        spa_proxy, "/assets/index-abc123.js", headers={"Accept-Encoding": "gzip"}
+    )
+
+    assert status == 200
+    assert headers["Content-Encoding"] == "gzip"
+    assert headers["Cache-Control"] == IMMUTABLE
+
+
+def test_spa_keeps_the_shared_routes(spa_proxy: dict[str, Any]) -> None:
+    """The production Caddyfile imports the API proxy and the redirects of renamed pages."""
+    status, _headers, body = request(spa_proxy, "/api/auth/me")
+    assert status == 200
+    assert json.loads(body)["service"] == "api"
+    assert json.loads(body)["proto"] == "http"
+
+    status, headers, _body = request(spa_proxy, "/task-knowledge/CheckRabi?tab=notes")
+    assert status == 308
+    assert headers["Location"] == "/knowledge/CheckRabi?tab=notes"

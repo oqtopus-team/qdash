@@ -5,10 +5,13 @@ from __future__ import annotations
 import copy
 import json
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from qdash.api.metric_runtime.broker import metrics_catalog
 from qdash.api.metric_runtime.sdk import BrokerError
+
+if TYPE_CHECKING:
+    from qdash.api.metric_runtime.types import TopologyPayloadDict
 
 
 def grid_topology(
@@ -16,7 +19,7 @@ def grid_topology(
     couplings: list[list[int]],
     muxes: dict[str, list[int]] | None = None,
     columns: int = 4,
-) -> dict[str, Any]:
+) -> TopologyPayloadDict:
     """Topology payload with qubits laid out row by row."""
     return {
         "qubits": {
@@ -38,7 +41,7 @@ class FakeBroker:
     def __init__(
         self,
         *,
-        topology: dict[str, Any],
+        topology: TopologyPayloadDict,
         latest: dict[str, dict[str, dict[str, float]]] | None = None,
         history: dict[tuple[str, str], list[dict[str, Any]]] | None = None,
         errors: dict[str, str] | None = None,
@@ -92,11 +95,11 @@ class _InProcessChannel:
         self.broker = broker
 
     def call(self, op: str, args: dict[str, Any]) -> Any:
-        from qdash.api.metric_runtime import executor
+        from qdash.api.metric_runtime.executor import protocol
 
         answer = json.loads(
             json.dumps(
-                executor._answer(
+                protocol.answer(
                     self.broker, {"op": op, "args": args}, deadline=time.monotonic() + 60
                 )
             )
@@ -114,6 +117,7 @@ def install_inprocess_runtime(monkeypatch: Any) -> list[dict[str, Any]]:
     the list of requests seen.
     """
     from qdash.api.metric_runtime import executor, worker
+    from qdash.api.metric_runtime.executor import dispatch
     from qdash.api.metric_runtime.policy import diagnostic, error_message
 
     requests: list[dict[str, Any]] = []
@@ -129,5 +133,5 @@ def install_inprocess_runtime(monkeypatch: Any) -> list[dict[str, Any]]:
             raise executor.ScriptFailure(error_message(exc), diagnostics=[diagnostic(exc)]) from exc
         return executor.WorkerOutcome(result=json.loads(json.dumps(result)))
 
-    monkeypatch.setattr(executor, "run_worker", run_worker)
+    monkeypatch.setattr(dispatch, "run_worker", run_worker)
     return requests

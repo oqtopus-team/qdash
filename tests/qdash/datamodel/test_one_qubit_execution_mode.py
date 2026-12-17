@@ -9,9 +9,7 @@ from pydantic import ValidationError
 
 from qdash.datamodel.calibration_pipeline import (
     CalibrationPipelineSpec,
-    CustomOneQubitStep,
-    OneQubitCheckStep,
-    OneQubitFineTuneStep,
+    OneQubitStep,
     pipeline_warnings,
 )
 from qdash.datamodel.one_qubit_execution_mode import (
@@ -58,64 +56,52 @@ def test_validate_rejects_removed_and_unknown_values(value: object) -> None:
 
 
 def _spec(*steps: dict[str, Any]) -> dict[str, Any]:
-    return {"spec_version": 2, "targets": {"qids": ["0", "1"]}, "steps": list(steps)}
+    return {"spec_version": 3, "targets": {"qids": ["0", "1"]}, "steps": list(steps)}
 
 
-def _custom(**fields: Any) -> dict[str, Any]:
-    return {"type": "CustomOneQubit", "tasks": [{"name": "CheckRabi"}], **fields}
+def _one_qubit(**fields: Any) -> dict[str, Any]:
+    return {"type": "OneQubit", "tasks": [{"name": "CheckRabi"}], **fields}
 
 
-def _step(step_type: str, **fields: Any) -> dict[str, Any]:
-    return _custom(**fields) if step_type == "CustomOneQubit" else {"type": step_type, **fields}
-
-
-STEP_TYPES = ["OneQubitCheck", "OneQubitFineTune", "CustomOneQubit"]
-ONE_QUBIT_STEPS = (OneQubitCheckStep, OneQubitFineTuneStep, CustomOneQubitStep)
-
-
-@pytest.mark.parametrize("step_type", STEP_TYPES)
-def test_spec_default_execution_mode_is_parallel_by_round(step_type: str) -> None:
-    parsed = CalibrationPipelineSpec.model_validate(_spec(_step(step_type)))
+def test_spec_default_execution_mode_is_parallel_by_round() -> None:
+    parsed = CalibrationPipelineSpec.model_validate(_spec(_one_qubit()))
     step = parsed.steps[0]
-    assert isinstance(step, ONE_QUBIT_STEPS)
+    assert isinstance(step, OneQubitStep)
     assert step.execution_mode == "parallel_by_round"
     assert pipeline_warnings(parsed) == []
 
 
 @pytest.mark.parametrize("mode", ONE_QUBIT_EXECUTION_MODES)
 def test_spec_accepts_canonical_modes_and_round_trips(mode: str) -> None:
-    parsed = CalibrationPipelineSpec.model_validate(_spec(_custom(execution_mode=mode)))
+    parsed = CalibrationPipelineSpec.model_validate(_spec(_one_qubit(execution_mode=mode)))
     step = parsed.steps[0]
-    assert isinstance(step, CustomOneQubitStep)
+    assert isinstance(step, OneQubitStep)
     assert step.execution_mode == mode
     again = CalibrationPipelineSpec.model_validate(parsed.model_dump(mode="json"))
     assert again.model_dump(mode="json") == parsed.model_dump(mode="json")
     assert pipeline_warnings(parsed) == []
 
 
-@pytest.mark.parametrize("step_type", STEP_TYPES)
 @pytest.mark.parametrize("old", REMOVED)
-def test_spec_rejects_removed_mode_names(step_type: str, old: str) -> None:
+def test_spec_rejects_removed_mode_names(old: str) -> None:
     with pytest.raises(ValidationError, match="execution_mode"):
-        CalibrationPipelineSpec.model_validate(_spec(_step(step_type, execution_mode=old)))
+        CalibrationPipelineSpec.model_validate(_spec(_one_qubit(execution_mode=old)))
 
 
-@pytest.mark.parametrize("step_type", STEP_TYPES)
 @pytest.mark.parametrize("value", [*REMOVED, "parallel_by_mux"])
-def test_spec_rejects_the_removed_mode_key(step_type: str, value: str) -> None:
+def test_spec_rejects_the_removed_mode_key(value: str) -> None:
     # A saved spec that still uses ``mode`` fails instead of silently running the default.
     with pytest.raises(ValidationError, match="mode\n  Extra inputs are not permitted"):
-        CalibrationPipelineSpec.model_validate(_spec(_step(step_type, mode=value)))
+        CalibrationPipelineSpec.model_validate(_spec(_one_qubit(mode=value)))
 
 
 def test_schema_documents_execution_mode_only() -> None:
     schema = CalibrationPipelineSpec.model_json_schema()
-    for name in ("OneQubitCheckStep", "OneQubitFineTuneStep", "CustomOneQubitStep"):
-        properties = schema["$defs"][name]["properties"]
-        assert "mode" not in properties
-        assert properties["execution_mode"]["default"] == "parallel_by_round"
-        assert set(properties["execution_mode"]["enum"]) == set(ONE_QUBIT_STEP_EXECUTION_MODES)
-        assert "manual" in properties["execution_mode"]["enum"]
-        assert "rounds" in properties
-        description = properties["execution_mode"]["description"]
-        assert "rounds" in description and "deprecated" not in description
+    properties = schema["$defs"]["OneQubitStep"]["properties"]
+    assert "mode" not in properties
+    assert properties["execution_mode"]["default"] == "parallel_by_round"
+    assert set(properties["execution_mode"]["enum"]) == set(ONE_QUBIT_STEP_EXECUTION_MODES)
+    assert "manual" in properties["execution_mode"]["enum"]
+    assert "rounds" in properties
+    description = properties["execution_mode"]["description"]
+    assert "rounds" in description and "deprecated" not in description

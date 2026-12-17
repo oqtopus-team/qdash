@@ -9,6 +9,7 @@ import type { ExecuteFlowRequestCalibrationSessionId } from './executeFlowReques
 import type { ExecuteFlowRequestIdempotencyKey } from './executeFlowRequestIdempotencyKey';
 import type { ExecuteFlowRequestParameters } from './executeFlowRequestParameters';
 import type { ExecuteFlowRequestTargetOverride } from './executeFlowRequestTargetOverride';
+import type { ExecuteFlowRequestTriage } from './executeFlowRequestTriage';
 
 /**
  * Request to execute a Flow.
@@ -22,4 +23,6 @@ export interface ExecuteFlowRequest {
   calibration_session_id?: ExecuteFlowRequestCalibrationSessionId;
   /** A retry with the same key and request returns the recorded run instead of starting another, and a run whose launch outcome is unknown is never launched again with it. Without a key, every request starts a new run. */
   idempotency_key?: ExecuteFlowRequestIdempotencyKey;
+  /** Opt-in post-run Agent triage. When enabled, QDash checks the run's task results once its flow run ends and opens an Agent chat only for failed or borderline tasks. Refused (400) when the Agent is disabled or the run names no chip. */
+  triage?: ExecuteFlowRequestTriage;
 }

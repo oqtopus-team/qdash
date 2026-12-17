@@ -13,12 +13,16 @@ from ..core.pydantic_utilities import parse_obj_as
 from ..core.request_options import RequestOptions
 from ..errors.not_found_error import NotFoundError
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
+from ..types.admin_execution_lock_list_response import AdminExecutionLockListResponse
 from ..types.bulk_user_import_response import BulkUserImportResponse
 from ..types.config_reload_response import ConfigReloadResponse
+from ..types.force_release_execution_lock_response import ForceReleaseExecutionLockResponse
 from ..types.member_item import MemberItem
 from ..types.project_role import ProjectRole
 from ..types.qdash_api_schemas_admin_member_list_response import QdashApiSchemasAdminMemberListResponse
 from ..types.qdash_api_schemas_admin_project_list_response import QdashApiSchemasAdminProjectListResponse
+from ..types.reconcile_execution_lock_response import ReconcileExecutionLockResponse
+from ..types.success_response import SuccessResponse
 from ..types.system_role import SystemRole
 from ..types.user_detail_response import UserDetailResponse
 from ..types.user_list_response import UserListResponse
@@ -37,6 +41,10 @@ class RawAdminClient:
     ) -> HttpResponse[ConfigReloadResponse]:
         """
         Reload cached YAML configuration (admin only).
+
+        `app/plugins.yaml` is not reloaded: the API and the workflow workers load the enabled
+        plugins, their event hooks, and the backend configuration once per process. Restart both
+        after changing it.
 
         Parameters
         ----------
@@ -316,7 +324,7 @@ class RawAdminClient:
 
     def delete_user(
         self, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, str]]:
+    ) -> HttpResponse[SuccessResponse]:
         """
         Delete a user account (admin only).
 
@@ -329,7 +337,7 @@ class RawAdminClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, str]]
+        HttpResponse[SuccessResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -340,9 +348,9 @@ class RawAdminClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -525,7 +533,7 @@ class RawAdminClient:
 
     def delete_project(
         self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, str]]:
+    ) -> HttpResponse[SuccessResponse]:
         """
         Delete a project and all its memberships (admin only).
 
@@ -538,7 +546,7 @@ class RawAdminClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, str]]
+        HttpResponse[SuccessResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -549,9 +557,9 @@ class RawAdminClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -734,7 +742,7 @@ class RawAdminClient:
 
     def remove_project_member_admin(
         self, project_id: str, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, str]]:
+    ) -> HttpResponse[SuccessResponse]:
         """
         Remove a member from a project (admin only).
 
@@ -749,7 +757,7 @@ class RawAdminClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, str]]
+        HttpResponse[SuccessResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -760,9 +768,9 @@ class RawAdminClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -862,6 +870,202 @@ class RawAdminClient:
             )
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
+    def list_admin_execution_locks(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[AdminExecutionLockListResponse]:
+        """
+        List every project whose execution lock is held, with its claims and open executions.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[AdminExecutionLockListResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "admin/execution-locks",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AdminExecutionLockListResponse,
+                    parse_obj_as(
+                        type_=AdminExecutionLockListResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def reconcile_admin_execution_lock(
+        self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[ReconcileExecutionLockResponse]:
+        """
+        Release claims whose flow runs Prefect reports as ended; running claims are kept.
+
+        Parameters
+        ----------
+        project_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ReconcileExecutionLockResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"admin/execution-locks/{quote_path_param(project_id)}/reconcile",
+            method="POST",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ReconcileExecutionLockResponse,
+                    parse_obj_as(
+                        type_=ReconcileExecutionLockResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def force_release_admin_execution_lock(
+        self,
+        project_id: str,
+        *,
+        execution_id: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[ForceReleaseExecutionLockResponse]:
+        """
+        Cancel the Prefect runs best-effort, fail open executions and tasks, and clear claims.
+
+        Omitting ``execution_id`` releases every claim on the project. Prefect errors are
+        returned as warnings and never block the release.
+
+        Parameters
+        ----------
+        project_id : str
+
+        execution_id : typing.Optional[str]
+            Claim owner to release; omit to release every claim on the project
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ForceReleaseExecutionLockResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"admin/execution-locks/{quote_path_param(project_id)}/release",
+            method="POST",
+            json={
+                "execution_id": execution_id,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ForceReleaseExecutionLockResponse,
+                    parse_obj_as(
+                        type_=ForceReleaseExecutionLockResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
 
 class AsyncRawAdminClient:
     def __init__(self, *, client_wrapper: AsyncClientWrapper):
@@ -872,6 +1076,10 @@ class AsyncRawAdminClient:
     ) -> AsyncHttpResponse[ConfigReloadResponse]:
         """
         Reload cached YAML configuration (admin only).
+
+        `app/plugins.yaml` is not reloaded: the API and the workflow workers load the enabled
+        plugins, their event hooks, and the backend configuration once per process. Restart both
+        after changing it.
 
         Parameters
         ----------
@@ -1151,7 +1359,7 @@ class AsyncRawAdminClient:
 
     async def delete_user(
         self, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, str]]:
+    ) -> AsyncHttpResponse[SuccessResponse]:
         """
         Delete a user account (admin only).
 
@@ -1164,7 +1372,7 @@ class AsyncRawAdminClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, str]]
+        AsyncHttpResponse[SuccessResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1175,9 +1383,9 @@ class AsyncRawAdminClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1360,7 +1568,7 @@ class AsyncRawAdminClient:
 
     async def delete_project(
         self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, str]]:
+    ) -> AsyncHttpResponse[SuccessResponse]:
         """
         Delete a project and all its memberships (admin only).
 
@@ -1373,7 +1581,7 @@ class AsyncRawAdminClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, str]]
+        AsyncHttpResponse[SuccessResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1384,9 +1592,9 @@ class AsyncRawAdminClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1569,7 +1777,7 @@ class AsyncRawAdminClient:
 
     async def remove_project_member_admin(
         self, project_id: str, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, str]]:
+    ) -> AsyncHttpResponse[SuccessResponse]:
         """
         Remove a member from a project (admin only).
 
@@ -1584,7 +1792,7 @@ class AsyncRawAdminClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, str]]
+        AsyncHttpResponse[SuccessResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1595,9 +1803,9 @@ class AsyncRawAdminClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1662,6 +1870,202 @@ class AsyncRawAdminClient:
                     UserDetailResponse,
                     parse_obj_as(
                         type_=UserDetailResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def list_admin_execution_locks(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[AdminExecutionLockListResponse]:
+        """
+        List every project whose execution lock is held, with its claims and open executions.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[AdminExecutionLockListResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "admin/execution-locks",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AdminExecutionLockListResponse,
+                    parse_obj_as(
+                        type_=AdminExecutionLockListResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def reconcile_admin_execution_lock(
+        self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[ReconcileExecutionLockResponse]:
+        """
+        Release claims whose flow runs Prefect reports as ended; running claims are kept.
+
+        Parameters
+        ----------
+        project_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ReconcileExecutionLockResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"admin/execution-locks/{quote_path_param(project_id)}/reconcile",
+            method="POST",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ReconcileExecutionLockResponse,
+                    parse_obj_as(
+                        type_=ReconcileExecutionLockResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def force_release_admin_execution_lock(
+        self,
+        project_id: str,
+        *,
+        execution_id: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[ForceReleaseExecutionLockResponse]:
+        """
+        Cancel the Prefect runs best-effort, fail open executions and tasks, and clear claims.
+
+        Omitting ``execution_id`` releases every claim on the project. Prefect errors are
+        returned as warnings and never block the release.
+
+        Parameters
+        ----------
+        project_id : str
+
+        execution_id : typing.Optional[str]
+            Claim owner to release; omit to release every claim on the project
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ForceReleaseExecutionLockResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"admin/execution-locks/{quote_path_param(project_id)}/release",
+            method="POST",
+            json={
+                "execution_id": execution_id,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ForceReleaseExecutionLockResponse,
+                    parse_obj_as(
+                        type_=ForceReleaseExecutionLockResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )

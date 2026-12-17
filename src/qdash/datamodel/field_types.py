@@ -1,5 +1,6 @@
 """Annotated field types shared by domain models, documents, and API schemas."""
 
+import math
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 
@@ -44,3 +45,34 @@ ElapsedSeconds = Annotated[float | None, BeforeValidator(_elapsed_seconds)]
 
 TimezoneAwareDatetime = Annotated[datetime | None, BeforeValidator(_ensure_timezone)]
 """Optional datetime normalized to a timezone-aware value on validation."""
+
+
+def _without_non_finite(value: object) -> object:
+    """``value`` with every non-finite float, at any depth, replaced by ``None``."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: _without_non_finite(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_without_non_finite(item) for item in value]
+    return value
+
+
+def sanitize_calibration_data(value: object) -> dict[str, Any]:
+    """Read NaN and infinities in stored calibration data as missing; a stored 0 stays 0.
+
+    Records written before QDash rejected non-finite outputs may hold them. Only the loaded
+    model changes; the stored document is left as it is.
+
+    Raises:
+        TypeError: ``value`` is not a dictionary.
+    """
+    cleaned = _without_non_finite(value)
+    if not isinstance(cleaned, dict):
+        msg = "data must be a dictionary"
+        raise TypeError(msg)
+    return cleaned
+
+
+CalibrationData = Annotated[dict[str, Any], BeforeValidator(sanitize_calibration_data)]
+"""Per-qubit or per-coupling calibration data, read with non-finite floats as ``None``."""

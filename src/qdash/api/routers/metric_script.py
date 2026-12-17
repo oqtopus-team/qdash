@@ -16,11 +16,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from qdash.api.dependencies import get_metric_script_service
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.error import Detail
 from qdash.api.schemas.metric_script import (
     ListMetricScriptsResponse,
@@ -43,8 +39,8 @@ from qdash.api.services.source_format_service import format_source
 router = APIRouter()
 
 ServiceDep = Annotated[MetricScriptService, Depends(get_metric_script_service)]
-Viewer = Annotated[ProjectContext, Depends(get_project_context)]
-Editor = Annotated[ProjectContext, Depends(get_project_context_editor)]
+Viewer = ProjectContextDep
+Editor = EditorProjectContextDep
 
 
 @router.get(

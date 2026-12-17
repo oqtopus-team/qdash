@@ -6,6 +6,7 @@ import typing
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .task_invocation import TaskInvocation
+from .task_warning import TaskWarning
 
 
 class TaskResultListItem(UniversalBaseModel):
@@ -27,6 +28,11 @@ class TaskResultListItem(UniversalBaseModel):
     invocation: typing.Optional[TaskInvocation] = pydantic.Field(default=None)
     """
     Planned step and call this result executed; null for older results.
+    """
+
+    warnings: typing.Optional[typing.List[TaskWarning]] = pydantic.Field(default=None)
+    """
+    Borderline quality warnings the task reported; empty for clean or older results.
     """
 
     start_at: typing.Optional[dt.datetime] = None

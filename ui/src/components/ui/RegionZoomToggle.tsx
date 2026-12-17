@@ -1,5 +1,3 @@
-"use client";
-
 import { ZoomIn } from "lucide-react";
 
 interface RegionZoomToggleProps {

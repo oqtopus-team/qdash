@@ -20,7 +20,7 @@ export interface SubmitAgentActionRequest {
     qids?: string[];
     parameter_overrides?: Record<string, number>;
     diagnosis?: string;
-    /** The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target, and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task. */
+    /** The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target (and every qubit within max_rounds_per_qubit), and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task. */
     autonomous?: boolean;
     /** The finished identical action an autonomous step measures again on purpose */
     repeat_of_action_id?: string | null;

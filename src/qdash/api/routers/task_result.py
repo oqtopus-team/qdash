@@ -2,26 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
-import math
 from datetime import datetime  # noqa: TC003
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
-from qdash.api.dependencies import (
-    get_calibration_session_service,
-    get_flow_service,
-    get_task_file_service,
-    get_task_result_service,
+from qdash.api.dependencies.aliases import (
+    CalibrationSessionServiceDep,
+    FlowServiceDep,
+    TaskFileServiceDep,
+    TaskResultServiceDep,
 )
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
+from qdash.api.lib.backend_manifest import get_backend_manifest
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.schemas.task_result import (
     DownloadFiguresAsZipRequest,
@@ -29,13 +26,14 @@ from qdash.api.schemas.task_result import (
     TaskHistoryResponse,
     TaskResultExcludeRequest,
     TaskResultExcludeResponse,
+    TaskResultFilterParams,
     TaskResultListResponse,
+    TaskResultPaginationParams,
     TimeSeriesData,
+    TimeSeriesTaskResultParams,
 )
 from qdash.api.services.calibration_run_launch import launch_run
-from qdash.api.services.calibration_session_service import CalibrationSessionService
 from qdash.api.services.catalog_task_run import resolve_catalog_task, validate_overrides
-from qdash.api.services.flow_service import FlowService
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.run import RunIdentity, RunKind
@@ -45,16 +43,6 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-def _parameter_value(parameters: dict[str, Any] | None, name: str) -> Any:
-    """Return a persisted or override parameter value."""
-    if parameters is None:
-        return None
-    value = parameters.get(name)
-    if isinstance(value, dict):
-        return value.get("value")
-    return getattr(value, "value", value)
-
-
 def _validated_reexecution_overrides(
     task_file_service: TaskFileService,
     task_name: str,
@@ -62,8 +50,9 @@ def _validated_reexecution_overrides(
 ) -> dict[str, dict[str, Any]] | None:
     """Check re-execution overrides against the task definition before starting a run.
 
-    ``readout_duration`` configures the Qubex session, so it is kept as a run
-    override only for tasks that declare it.
+    A run parameter the backend's ``SessionRunPolicySpec.session_run_parameters`` lists
+    configures the whole session, so it is accepted for every task, checked against the
+    policy's declaration, and kept as a run override only for tasks that declare it.
     """
     if parameter_overrides is None or len(parameter_overrides) == 0:
         return parameter_overrides
@@ -73,71 +62,42 @@ def _validated_reexecution_overrides(
             status_code=400,
             detail=f"Invalid parameter overrides: unknown keys {sorted(unknown_keys)}",
         )
-    task, _ = resolve_catalog_task(task_file_service, task_name, None)
+    task, backend = resolve_catalog_task(task_file_service, task_name, None)
     input_overrides = dict(parameter_overrides.get("input") or {})
     run_overrides = dict(parameter_overrides.get("run") or {})
-    declares_readout_duration = "readout_duration" in task.run_parameters
-    if not declares_readout_duration and "readout_duration" in run_overrides:
-        # The duration still configures the Qubex session for tasks that do not
-        # expose it as a task-level run parameter. Add temporary metadata so the
-        # shared override validator rejects non-numeric or non-finite values.
-        task = task.model_copy(
-            update={
-                "run_parameters": {
-                    **task.run_parameters,
-                    "readout_duration": {"value_type": "float"},
-                }
-            }
-        )
+    policy = get_backend_manifest(backend).session_run_policy
+    session_only = {
+        name: declaration
+        for name, declaration in (policy.session_run_parameters if policy else {}).items()
+        if name not in task.run_parameters and name in run_overrides
+    }
+    if session_only:
+        task = task.model_copy(update={"run_parameters": {**task.run_parameters, **session_only}})
     validate_overrides(task, input_overrides, run_overrides)
-    if not declares_readout_duration:
-        run_overrides.pop("readout_duration", None)
+    for name in session_only:
+        run_overrides.pop(name)
     return {"input": input_overrides, "run": run_overrides}
 
 
-def _reexecution_readout_duration(
+def _reexecution_run_parameters(
     doc: Any,
     parameter_overrides: dict[str, dict[str, Any]] | None,
-) -> Any:
-    """Resolve the session duration while retaining legacy snapshot compatibility."""
-    run_overrides = (parameter_overrides or {}).get("run", {})
-    if "readout_duration" in run_overrides:
-        return _parameter_value(run_overrides, "readout_duration")
-
-    persisted_duration = _parameter_value(doc.run_parameters, "readout_duration")
-    if persisted_duration is not None:
-        return persisted_duration
-
-    legacy_inputs = doc.input_parameters or {}
-    legacy_duration = _parameter_value(legacy_inputs, "readout_duration")
-    if legacy_duration is not None:
-        return legacy_duration
-
-    role_durations = [
-        value
-        for name in ("control_readout_duration", "target_readout_duration")
-        if (value := _parameter_value(legacy_inputs, name)) is not None
-    ]
-    if not role_durations:
+) -> dict[str, Any] | None:
+    """The shared run values the default backend opens a re-execution's session with."""
+    # Task results record no backend, so a re-execution names none and the worker runs it
+    # on the default backend; the manifest is that backend's.
+    policy = get_backend_manifest(None).session_run_policy
+    if policy is None or policy.reexecution_run_parameters_builder is None:
         return None
-
     try:
-        numeric_durations = [float(value) for value in role_durations]
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(
-            status_code=400,
-            detail="The legacy snapshot contains an invalid readout duration",
-        ) from exc
-    if any(not math.isclose(duration, numeric_durations[0]) for duration in numeric_durations[1:]):
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "The legacy snapshot uses different control and target readout durations. "
-                "It cannot be reproduced with the session-scoped Qubex readout duration; "
-                "run a fresh calibration instead."
-            ),
+        built = policy.reexecution_run_parameters_builder(
+            (parameter_overrides or {}).get("run") or {},
+            doc.run_parameters or {},
+            doc.input_parameters or {},
         )
-    return role_durations[0]
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return dict(built) or None
 
 
 @router.get(
@@ -148,31 +108,10 @@ def _reexecution_readout_duration(
     response_model_exclude_none=True,
 )
 def list_task_results(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
-    status: Annotated[str | None, Query(description="Task status filter")] = None,
-    chip_id: Annotated[str | None, Query(description="Chip ID filter")] = None,
-    task_name: Annotated[str | None, Query(description="Task name filter")] = None,
-    qid: Annotated[str | None, Query(description="Qubit or coupling ID filter")] = None,
-    execution_id: Annotated[str | None, Query(description="Execution ID filter")] = None,
-    username: Annotated[str | None, Query(description="Username filter")] = None,
-    start_from: Annotated[
-        datetime | None, Query(description="Inclusive start time lower bound")
-    ] = None,
-    start_to: Annotated[
-        datetime | None, Query(description="Inclusive start time upper bound")
-    ] = None,
-    message_contains: Annotated[
-        str | None, Query(description="Case-insensitive message search")
-    ] = None,
-    step_id: Annotated[
-        str | None, Query(description="Planned step id filter (invocation.step_id)")
-    ] = None,
-    call_id: Annotated[
-        str | None, Query(description="Planned call id filter (invocation.call_id)")
-    ] = None,
-    skip: Annotated[int, Query(ge=0, description="Number of rows to skip")] = 0,
-    limit: Annotated[int, Query(ge=1, le=100, description="Maximum rows to return")] = 50,
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
+    filters: Annotated[TaskResultFilterParams, Query()],
+    page: Annotated[TaskResultPaginationParams, Query()],
 ) -> TaskResultListResponse:
     """List task results for cross-task investigation.
 
@@ -181,19 +120,19 @@ def list_task_results(
     """
     return service.list_task_results(
         project_id=ctx.project_id,
-        status=status,
-        chip_id=chip_id,
-        task_name=task_name,
-        qid=qid,
-        execution_id=execution_id,
-        username=username,
-        start_from=start_from,
-        start_to=start_to,
-        message_contains=message_contains,
-        step_id=step_id,
-        call_id=call_id,
-        skip=skip,
-        limit=limit,
+        status=filters.status,
+        chip_id=filters.chip_id,
+        task_name=filters.task_name,
+        qid=filters.qid,
+        execution_id=filters.execution_id,
+        username=filters.username,
+        start_from=filters.start_from,
+        start_to=filters.start_to,
+        message_contains=filters.message_contains,
+        step_id=filters.step_id,
+        call_id=filters.call_id,
+        skip=page.skip,
+        limit=page.limit,
     )
 
 
@@ -210,8 +149,8 @@ def list_task_results(
 def get_latest_qubit_task_results(
     chip_id: Annotated[str, Query(description="Chip ID")],
     task: Annotated[str, Query(description="Task name")],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
 ) -> LatestTaskResultResponse:
     """Get the latest qubit task results for all qubits on a chip.
 
@@ -260,8 +199,8 @@ def get_historical_qubit_task_results(
     chip_id: Annotated[str, Query(description="Chip ID")],
     task: Annotated[str, Query(description="Task name")],
     date: Annotated[str, Query(description="Date in YYYYMMDD format")],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
     start_at: Annotated[
         datetime | None, Query(description="Inclusive start time lower bound")
     ] = None,
@@ -298,7 +237,7 @@ def get_historical_qubit_task_results(
 
     """
     logger.debug(
-        f"Getting historical qubit task results for chip {chip_id}, task {task}, date {date}"
+        "Getting historical qubit task results for chip %s, task %s, date %s", chip_id, task, date
     )
     return service.get_historical_results(
         ctx.project_id,
@@ -322,8 +261,8 @@ def get_qubit_task_history(
     qid: str,
     chip_id: Annotated[str, Query(description="Chip ID")],
     task: Annotated[str, Query(description="Task name")],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
 ) -> TaskHistoryResponse:
     """Get complete task history for a specific qubit.
 
@@ -355,7 +294,7 @@ def get_qubit_task_history(
         If the chip is not found for the current project
 
     """
-    logger.debug(f"Getting qubit task history for chip {chip_id}, qid {qid}, task {task}")
+    logger.debug("Getting qubit task history for chip %s, qid %s, task %s", chip_id, qid, task)
     return service.get_history(ctx.project_id, chip_id, task, qid)
 
 
@@ -372,8 +311,8 @@ def get_qubit_task_history(
 def get_latest_coupling_task_results(
     chip_id: Annotated[str, Query(description="Chip ID")],
     task: Annotated[str, Query(description="Task name")],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
 ) -> LatestTaskResultResponse:
     """Get the latest coupling task results for all couplings on a chip.
 
@@ -423,8 +362,8 @@ def get_historical_coupling_task_results(
     chip_id: Annotated[str, Query(description="Chip ID")],
     task: Annotated[str, Query(description="Task name")],
     date: Annotated[str, Query(description="Date in YYYYMMDD format")],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
     start_at: Annotated[
         datetime | None, Query(description="Inclusive start time lower bound")
     ] = None,
@@ -461,7 +400,10 @@ def get_historical_coupling_task_results(
 
     """
     logger.debug(
-        f"Getting historical coupling task results for chip {chip_id}, task {task}, date {date}"
+        "Getting historical coupling task results for chip %s, task %s, date %s",
+        chip_id,
+        task,
+        date,
     )
     return service.get_historical_results(
         ctx.project_id,
@@ -485,8 +427,8 @@ def get_coupling_task_history(
     coupling_id: str,
     chip_id: Annotated[str, Query(description="Chip ID")],
     task: Annotated[str, Query(description="Task name")],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
 ) -> TaskHistoryResponse:
     """Get complete task history for a specific coupling.
 
@@ -519,7 +461,10 @@ def get_coupling_task_history(
 
     """
     logger.debug(
-        f"Getting coupling task history for chip {chip_id}, coupling {coupling_id}, task {task}"
+        "Getting coupling task history for chip %s, coupling %s, task %s",
+        chip_id,
+        coupling_id,
+        task,
     )
     return service.get_history(ctx.project_id, chip_id, task, coupling_id)
 
@@ -534,14 +479,9 @@ def get_coupling_task_history(
     operation_id="getTimeseriesTaskResults",
 )
 def get_timeseries_task_results(
-    chip_id: Annotated[str, Query(description="Chip ID")],
-    parameter: Annotated[str, Query(description="Parameter name")],
-    start_at: Annotated[str, Query(description="Start time in ISO format")],
-    end_at: Annotated[str, Query(description="End time in ISO format")],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
-    tag: Annotated[str | None, Query(description="Tag to filter by")] = None,
-    qid: Annotated[str | None, Query(description="Optional qubit ID to filter by")] = None,
+    params: Annotated[TimeSeriesTaskResultParams, Query()],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
 ) -> TimeSeriesData:
     """Get timeseries task results filtered by tag and parameter.
 
@@ -576,12 +516,20 @@ def get_timeseries_task_results(
     """
     logger.debug(
         "Getting timeseries task results for chip %s, tag %s, parameter %s, qid %s",
-        chip_id,
-        tag,
-        parameter,
-        qid,
+        params.chip_id,
+        params.tag,
+        params.parameter,
+        params.qid,
     )
-    return service.get_timeseries(chip_id, tag, parameter, ctx.project_id, qid, start_at, end_at)
+    return service.get_timeseries(
+        params.chip_id,
+        params.tag,
+        params.parameter,
+        ctx.project_id,
+        params.qid,
+        params.start_at,
+        params.end_at,
+    )
 
 
 # Single-Task Re-execution
@@ -595,11 +543,11 @@ def get_timeseries_task_results(
 )
 async def re_execute_task_result(
     task_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
-    flow_service: Annotated[FlowService, Depends(get_flow_service)],
-    task_file_service: Annotated[TaskFileService, Depends(get_task_file_service)],
-    sessions: Annotated[CalibrationSessionService, Depends(get_calibration_session_service)],
+    ctx: EditorProjectContextDep,
+    service: TaskResultServiceDep,
+    flow_service: FlowServiceDep,
+    task_file_service: TaskFileServiceDep,
+    sessions: CalibrationSessionServiceDep,
     parameter_overrides: Annotated[
         dict[str, dict[str, Any]] | None,
         Body(
@@ -672,11 +620,7 @@ async def re_execute_task_result(
     """
     from starlette.exceptions import HTTPException
 
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-
-    doc = TaskResultHistoryDocument.find_one(
-        {"project_id": ctx.project_id, "task_id": task_id}
-    ).run()
+    doc = await asyncio.to_thread(service.find_task_result, ctx.project_id, task_id)
 
     if doc is None:
         raise HTTPException(
@@ -691,19 +635,10 @@ async def re_execute_task_result(
             detail="You can only re-execute your own task results",
         )
 
-    readout_duration = _reexecution_readout_duration(doc, parameter_overrides)
-    parameter_overrides = _validated_reexecution_overrides(
-        task_file_service, doc.name, parameter_overrides
-    )
-    default_run_parameters = (
-        {
-            "readout_duration": {
-                "value": readout_duration,
-                "value_type": "float",
-            }
-        }
-        if readout_duration is not None
-        else None
+    default_run_parameters = _reexecution_run_parameters(doc, parameter_overrides)
+    # Reads and parses the task definition from disk, so keep it off the event loop.
+    parameter_overrides = await asyncio.to_thread(
+        _validated_reexecution_overrides, task_file_service, doc.name, parameter_overrides
     )
 
     async def dispatch(_: object, identity: RunIdentity | None) -> ExecuteFlowResponse:
@@ -763,7 +698,8 @@ async def re_execute_task_result(
 def set_task_result_excluded(
     task_id: str,
     body: TaskResultExcludeRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
+    service: TaskResultServiceDep,
 ) -> TaskResultExcludeResponse:
     """Toggle the excluded flag on a task result.
 
@@ -772,25 +708,20 @@ def set_task_result_excluded(
     """
     from starlette.exceptions import HTTPException
 
-    from qdash.common.utils.datetime import now
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-
-    doc = TaskResultHistoryDocument.find_one(
-        {"project_id": ctx.project_id, "task_id": task_id}
-    ).run()
+    doc = service.set_excluded(
+        ctx.project_id,
+        task_id,
+        excluded=body.excluded,
+        reason=body.reason,
+        user_id=ctx.user.user_id,
+        username=ctx.user.username,
+    )
 
     if doc is None:
         raise HTTPException(
             status_code=404,
             detail=f"Task result '{task_id}' not found",
         )
-
-    doc.excluded = body.excluded
-    doc.excluded_reason = body.reason if body.excluded else ""
-    doc.excluded_by_user_id = ctx.user.user_id
-    doc.excluded_by = ctx.user.username
-    doc.excluded_at = now()
-    doc.save()
 
     return TaskResultExcludeResponse(
         task_id=doc.task_id,
@@ -816,7 +747,7 @@ def set_task_result_excluded(
 )
 def download_figures_as_zip(
     body: DownloadFiguresAsZipRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
 ) -> FileResponse:
     """Download multiple calibration figures as a ZIP file.
 

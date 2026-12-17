@@ -115,8 +115,7 @@ class AgentSessionClient:
         """
         Create a bounded authorization scope for a user-operated local agent.
 
-        The new session's Slack start message, when agent notifications are on, is sent after
-        the response; the notification sweeper retries it.
+        The new session is announced to plugin hooks as an ``agent.session`` ``started`` event.
 
         Parameters
         ----------
@@ -311,7 +310,7 @@ class AgentSessionClient:
         Authorize and audit an action proposal without executing it.
 
         An authorized ``request_human`` also records an intervention, pauses the session on it,
-        and queues its Slack message and its Forum thread.
+        announces it to plugin hooks, and queues its Forum thread.
 
         Parameters
         ----------
@@ -332,7 +331,7 @@ class AgentSessionClient:
         diagnosis : typing.Optional[str]
 
         autonomous : typing.Optional[bool]
-            The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target, and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.
+            The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target (and every qubit within max_rounds_per_qubit), and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.
 
         repeat_of_action_id : typing.Optional[str]
             The finished identical action an autonomous step measures again on purpose
@@ -905,8 +904,8 @@ class AgentSessionClient:
         """
         Record that the agent needs a person and pause the session if it is active.
 
-        The record is saved before any Slack message or Forum thread is attempted, and it is
-        saved even when the session has no actions left or has expired.
+        The record is saved before it is announced to plugin hooks or its Forum thread is
+        attempted, and it is saved even when the session has no actions left or has expired.
 
         Parameters
         ----------
@@ -1199,45 +1198,6 @@ class AgentSessionClient:
             reason=reason,
             follow_up_intervention_id=follow_up_intervention_id,
             request_options=request_options,
-        )
-        return _response.data
-
-    def retry_agent_intervention_notification(
-        self, session_id: str, intervention_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AgentInterventionResponse:
-        """
-        Try once more to send an unsent Slack message; a sent message is never posted again.
-
-        Parameters
-        ----------
-        session_id : str
-
-        intervention_id : str
-
-        request_options : typing.Optional[RequestOptions]
-            Request-specific configuration.
-
-        Returns
-        -------
-        AgentInterventionResponse
-            Successful Response
-
-        Examples
-        --------
-        from qdash.sdk._generated import QDashApi
-
-        client = QDashApi(
-            project_id="YOUR_PROJECT_ID",
-            token="YOUR_TOKEN",
-            base_url="https://yourhost.com/path/to/api",
-        )
-        client.agent_session.retry_agent_intervention_notification(
-            session_id="session_id",
-            intervention_id="intervention_id",
-        )
-        """
-        _response = self._raw_client.retry_agent_intervention_notification(
-            session_id, intervention_id, request_options=request_options
         )
         return _response.data
 
@@ -1541,8 +1501,7 @@ class AsyncAgentSessionClient:
         """
         Create a bounded authorization scope for a user-operated local agent.
 
-        The new session's Slack start message, when agent notifications are on, is sent after
-        the response; the notification sweeper retries it.
+        The new session is announced to plugin hooks as an ``agent.session`` ``started`` event.
 
         Parameters
         ----------
@@ -1769,7 +1728,7 @@ class AsyncAgentSessionClient:
         Authorize and audit an action proposal without executing it.
 
         An authorized ``request_human`` also records an intervention, pauses the session on it,
-        and queues its Slack message and its Forum thread.
+        announces it to plugin hooks, and queues its Forum thread.
 
         Parameters
         ----------
@@ -1790,7 +1749,7 @@ class AsyncAgentSessionClient:
         diagnosis : typing.Optional[str]
 
         autonomous : typing.Optional[bool]
-            The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target, and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.
+            The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target (and every qubit within max_rounds_per_qubit), and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.
 
         repeat_of_action_id : typing.Optional[str]
             The finished identical action an autonomous step measures again on purpose
@@ -2453,8 +2412,8 @@ class AsyncAgentSessionClient:
         """
         Record that the agent needs a person and pause the session if it is active.
 
-        The record is saved before any Slack message or Forum thread is attempted, and it is
-        saved even when the session has no actions left or has expired.
+        The record is saved before it is announced to plugin hooks or its Forum thread is
+        attempted, and it is saved even when the session has no actions left or has expired.
 
         Parameters
         ----------
@@ -2787,53 +2746,6 @@ class AsyncAgentSessionClient:
             reason=reason,
             follow_up_intervention_id=follow_up_intervention_id,
             request_options=request_options,
-        )
-        return _response.data
-
-    async def retry_agent_intervention_notification(
-        self, session_id: str, intervention_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AgentInterventionResponse:
-        """
-        Try once more to send an unsent Slack message; a sent message is never posted again.
-
-        Parameters
-        ----------
-        session_id : str
-
-        intervention_id : str
-
-        request_options : typing.Optional[RequestOptions]
-            Request-specific configuration.
-
-        Returns
-        -------
-        AgentInterventionResponse
-            Successful Response
-
-        Examples
-        --------
-        import asyncio
-
-        from qdash.sdk._generated import AsyncQDashApi
-
-        client = AsyncQDashApi(
-            project_id="YOUR_PROJECT_ID",
-            token="YOUR_TOKEN",
-            base_url="https://yourhost.com/path/to/api",
-        )
-
-
-        async def main() -> None:
-            await client.agent_session.retry_agent_intervention_notification(
-                session_id="session_id",
-                intervention_id="intervention_id",
-            )
-
-
-        asyncio.run(main())
-        """
-        _response = await self._raw_client.retry_agent_intervention_notification(
-            session_id, intervention_id, request_options=request_options
         )
         return _response.data
 

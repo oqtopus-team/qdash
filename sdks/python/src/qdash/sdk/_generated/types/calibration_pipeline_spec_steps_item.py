@@ -8,12 +8,9 @@ import pydantic
 import typing_extensions
 from ..core.pydantic_utilities import UniversalBaseModel
 from .bring_up_step_execution_mode import BringUpStepExecutionMode
-from .custom_one_qubit_step_execution_mode import CustomOneQubitStepExecutionMode
-from .custom_two_qubit_step_execution_mode import CustomTwoQubitStepExecutionMode
-from .one_qubit_check_step_execution_mode import OneQubitCheckStepExecutionMode
-from .one_qubit_fine_tune_step_execution_mode import OneQubitFineTuneStepExecutionMode
+from .one_qubit_step_execution_mode import OneQubitStepExecutionMode
 from .task_call import TaskCall
-from .two_qubit_calibration_step_execution_mode import TwoQubitCalibrationStepExecutionMode
+from .two_qubit_step_execution_mode import TwoQubitStepExecutionMode
 
 
 class CalibrationPipelineSpecStepsItem_BringUp(UniversalBaseModel):
@@ -21,6 +18,7 @@ class CalibrationPipelineSpecStepsItem_BringUp(UniversalBaseModel):
     step_id: typing.Optional[str] = None
     tasks: typing.Optional[typing.List[TaskCall]] = None
     execution_mode: typing.Optional[BringUpStepExecutionMode] = None
+    continue_on_failure: typing.Optional[bool] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
 
@@ -30,29 +28,6 @@ class CalibrationPipelineSpecStepsItem_ConfigureAll(UniversalBaseModel):
     step_id: typing.Optional[str] = None
     mux_ids: typing.Optional[typing.List[int]] = None
     call: typing.Optional[TaskCall] = None
-
-    model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
-
-
-class CalibrationPipelineSpecStepsItem_CustomOneQubit(UniversalBaseModel):
-    type: typing.Literal["CustomOneQubit"] = "CustomOneQubit"
-    step_name: typing.Optional[str] = None
-    tasks: typing.List[TaskCall]
-    execution_mode: typing.Optional[CustomOneQubitStepExecutionMode] = None
-    rounds: typing.Optional[typing.List[typing.List[str]]] = None
-    continue_on_failure: typing.Optional[bool] = None
-
-    model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
-
-
-class CalibrationPipelineSpecStepsItem_CustomTwoQubit(UniversalBaseModel):
-    type: typing.Literal["CustomTwoQubit"] = "CustomTwoQubit"
-    step_name: typing.Optional[str] = None
-    tasks: typing.List[TaskCall]
-    execution_mode: typing.Optional[CustomTwoQubitStepExecutionMode] = None
-    rounds: typing.Optional[typing.List[typing.List[typing.List[str]]]] = None
-    max_parallel_ops: typing.Optional[int] = None
-    continue_on_failure: typing.Optional[bool] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
 
@@ -83,35 +58,25 @@ class CalibrationPipelineSpecStepsItem_GenerateCrSchedule(UniversalBaseModel):
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
 
 
-class CalibrationPipelineSpecStepsItem_OneQubitCheck(UniversalBaseModel):
-    type: typing.Literal["OneQubitCheck"] = "OneQubitCheck"
+class CalibrationPipelineSpecStepsItem_OneQubit(UniversalBaseModel):
+    type: typing.Literal["OneQubit"] = "OneQubit"
     step_id: typing.Optional[str] = None
-    execution_mode: typing.Optional[OneQubitCheckStepExecutionMode] = None
+    tasks: typing.List[TaskCall]
+    execution_mode: typing.Optional[OneQubitStepExecutionMode] = None
     rounds: typing.Optional[typing.List[typing.List[str]]] = None
-    tasks: typing.Optional[typing.List[TaskCall]] = None
-    configure: typing.Optional[bool] = None
+    continue_on_failure: typing.Optional[bool] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
 
 
-class CalibrationPipelineSpecStepsItem_OneQubitFineTune(UniversalBaseModel):
-    type: typing.Literal["OneQubitFineTune"] = "OneQubitFineTune"
+class CalibrationPipelineSpecStepsItem_TwoQubit(UniversalBaseModel):
+    type: typing.Literal["TwoQubit"] = "TwoQubit"
     step_id: typing.Optional[str] = None
-    execution_mode: typing.Optional[OneQubitFineTuneStepExecutionMode] = None
-    rounds: typing.Optional[typing.List[typing.List[str]]] = None
-    tasks: typing.Optional[typing.List[TaskCall]] = None
-    configure: typing.Optional[bool] = None
-
-    model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
-
-
-class CalibrationPipelineSpecStepsItem_TwoQubitCalibration(UniversalBaseModel):
-    type: typing.Literal["TwoQubitCalibration"] = "TwoQubitCalibration"
-    step_id: typing.Optional[str] = None
-    tasks: typing.Optional[typing.List[TaskCall]] = None
-    execution_mode: typing.Optional[TwoQubitCalibrationStepExecutionMode] = None
+    tasks: typing.List[TaskCall]
+    execution_mode: typing.Optional[TwoQubitStepExecutionMode] = None
     rounds: typing.Optional[typing.List[typing.List[typing.List[str]]]] = None
     max_parallel_ops: typing.Optional[int] = None
+    continue_on_failure: typing.Optional[bool] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
 
@@ -120,14 +85,11 @@ CalibrationPipelineSpecStepsItem = typing_extensions.Annotated[
     typing.Union[
         CalibrationPipelineSpecStepsItem_BringUp,
         CalibrationPipelineSpecStepsItem_ConfigureAll,
-        CalibrationPipelineSpecStepsItem_CustomOneQubit,
-        CalibrationPipelineSpecStepsItem_CustomTwoQubit,
         CalibrationPipelineSpecStepsItem_FilterByMetric,
         CalibrationPipelineSpecStepsItem_FilterByStatus,
         CalibrationPipelineSpecStepsItem_GenerateCrSchedule,
-        CalibrationPipelineSpecStepsItem_OneQubitCheck,
-        CalibrationPipelineSpecStepsItem_OneQubitFineTune,
-        CalibrationPipelineSpecStepsItem_TwoQubitCalibration,
+        CalibrationPipelineSpecStepsItem_OneQubit,
+        CalibrationPipelineSpecStepsItem_TwoQubit,
     ],
     pydantic.Field(discriminator="type"),
 ]

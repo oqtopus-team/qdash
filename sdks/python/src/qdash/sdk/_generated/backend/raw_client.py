@@ -22,7 +22,7 @@ class RawBackendClient:
         self, *, request_options: typing.Optional[RequestOptions] = None
     ) -> HttpResponse[ListBackendsResponse]:
         """
-        Retrieve a list of all registered backends
+        List the backends the deployment configures or its enabled plugins provide, then the backend records stored only for the current project
 
         Parameters
         ----------
@@ -78,7 +78,7 @@ class AsyncRawBackendClient:
         self, *, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[ListBackendsResponse]:
         """
-        Retrieve a list of all registered backends
+        List the backends the deployment configures or its enabled plugins provide, then the backend records stored only for the current project
 
         Parameters
         ----------

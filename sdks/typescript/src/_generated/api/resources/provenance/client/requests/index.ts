@@ -1,6 +1,7 @@
 export type { CompareExecutionsRequest } from "./CompareExecutionsRequest.js";
 export type { GetDegradationTrendsRequest } from "./GetDegradationTrendsRequest.js";
 export type { GetParameterHistoryRequest } from "./GetParameterHistoryRequest.js";
+export type { GetProvenanceActivityLineageRequest } from "./GetProvenanceActivityLineageRequest.js";
 export type { GetProvenanceEntityRequest } from "./GetProvenanceEntityRequest.js";
 export type { GetProvenanceImpactRequest } from "./GetProvenanceImpactRequest.js";
 export type { GetProvenanceLineageRequest } from "./GetProvenanceLineageRequest.js";

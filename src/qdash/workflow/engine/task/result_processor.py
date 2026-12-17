@@ -5,10 +5,12 @@ validation of task outputs, R² checks, and fidelity validation.
 """
 
 import logging
+import math
+import numbers
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import TypeVar
 
-from qdash.datamodel.task import ParameterModel
+from qdash.plugin_sdk import ParameterModel
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +27,28 @@ class R2ValidationError(TaskResultProcessingError):
 
 class FidelityValidationError(TaskResultProcessingError):
     """Exception raised when fidelity validation fails."""
+
+
+class OutputValueValidationError(TaskResultProcessingError):
+    """Exception raised when an output value or uncertainty is not a finite number."""
+
+
+def is_invalid_measurement(value: object) -> bool:
+    """Whether ``value`` cannot be stored as a measurement; ``None`` (missing) passes.
+
+    A finite real number passes. A bool, NumPy bool, NaN, infinity, string (even ``"5.25"``,
+    since a validated model never holds one), or any other object does not; such a value
+    reaches here only by mutating or copying a model without validation.
+    """
+    if value is None:
+        return False
+    if isinstance(value, bool) or getattr(getattr(value, "dtype", None), "kind", None) == "b":
+        return True
+    if not isinstance(value, numbers.Real):
+        return True
+    if isinstance(value, numbers.Integral):
+        return False
+    return not math.isfinite(value)
 
 
 class TaskResultProcessor:
@@ -88,6 +112,9 @@ class TaskResultProcessor:
 
         check_threshold = threshold if threshold is not None else self.r2_threshold
 
+        # A NaN would pass ``<=`` and be accepted as a good fit.
+        if is_invalid_measurement(r2_value):
+            raise R2ValidationError(f"R² value is not finite for qid {qid}: {r2_value}")
         if r2_value <= check_threshold:
             raise R2ValidationError(
                 f"R² value too low for qid {qid}: {r2_value:.4f} <= {check_threshold}"
@@ -100,11 +127,11 @@ class TaskResultProcessor:
         output_parameters: Mapping[str, ParameterModel],
         task_name: str,
     ) -> bool:
-        """Validate fidelity parameters (must be <= 1.0).
+        """Validate fidelity parameters (finite and within ``0.0 <= value <= 1.0``).
 
         Validates all output parameters whose name contains 'fidelity'.
-        Fidelity values exceeding 100% (1.0) indicate measurement or
-        calculation errors and should cause the task to fail.
+        A fidelity below 0%, above 100%, or not a finite number indicates a
+        measurement or calculation error and should cause the task to fail.
 
         Parameters
         ----------
@@ -121,7 +148,7 @@ class TaskResultProcessor:
         Raises
         ------
         FidelityValidationError
-            If any fidelity parameter exceeds 100%
+            If any fidelity parameter is not finite or lies outside 0%..100%
 
         """
         for param_name, param in output_parameters.items():
@@ -131,6 +158,14 @@ class TaskResultProcessor:
             if param.value is None:
                 continue
 
+            if is_invalid_measurement(param.value):
+                raise FidelityValidationError(
+                    f"Fidelity is not finite for {task_name}.{param_name}: {param.value}"
+                )
+            if param.value < 0.0:
+                raise FidelityValidationError(
+                    f"Fidelity is negative for {task_name}.{param_name}: {param.value * 100:.2f}%"
+                )
             if param.value > 1.0:
                 raise FidelityValidationError(
                     f"Fidelity exceeds 100% for {task_name}.{param_name}: {param.value * 100:.2f}%"
@@ -138,93 +173,30 @@ class TaskResultProcessor:
 
         return True
 
-    def get_output_parameter_names(self, output_parameters: dict[str, ParameterModel]) -> list[str]:
-        """Get list of output parameter names.
-
-        Parameters
-        ----------
-        output_parameters : dict[str, ParameterModel]
-            The output parameters
-
-        Returns
-        -------
-        list[str]
-            List of parameter names
-
-        """
-        return list(output_parameters.keys())
-
-    def filter_output_parameters_on_r2_failure(
+    def validate_output_values(
         self,
-        output_parameters: dict[str, ParameterT],
-    ) -> dict[str, ParameterT]:
-        """Filter out output parameters when R² validation fails.
-
-        This is called when R² is too low - we don't want to save
-        the unreliable calibration values.
-
-        Parameters
-        ----------
-        output_parameters : dict[str, ParameterModel]
-            The output parameters to filter
-
-        Returns
-        -------
-        dict[str, ParameterModel]
-            Empty dict (all parameters filtered out)
-
-        """
-        logger.warning(f"Filtering out {len(output_parameters)} output parameters due to low R²")
-        return {}
-
-    def process_run_result(
-        self,
-        raw_result: Any,
-        r2: dict[str, float] | None,
-        qid: str,
+        output_parameters: Mapping[str, ParameterModel],
         task_name: str,
-        r2_threshold: float | None = None,
-    ) -> dict[str, Any]:
-        """Process a run result, validating R² values.
+    ) -> bool:
+        """Validate that every output value and uncertainty is finite or missing.
 
-        Parameters
-        ----------
-        raw_result : Any
-            The raw result from the task run
-        r2 : dict[str, float] | None
-            R² values per qid
-        qid : str
-            The qubit ID
-        task_name : str
-            The task name
-        r2_threshold : float | None
-            Custom R² threshold
-
-        Returns
-        -------
-        dict[str, Any]
-            Dictionary with processed result info
+        ``None`` means missing and ``0``/``0.0`` is a valid measurement; a bool, NaN, or
+        infinity is never stored as a calibration value.
 
         Raises
         ------
-        R2ValidationError
-            If R² validation fails
+        OutputValueValidationError
+            If a ``value`` or ``error`` is a bool or a non-finite number
 
         """
-        result = {
-            "raw_result": raw_result,
-            "r2": r2,
-            "r2_valid": True,
-        }
-
-        if r2 is not None and qid in r2:
-            try:
-                self.validate_r2(r2, qid, r2_threshold)
-            except R2ValidationError:
-                result["r2_valid"] = False
-                raise
-
-        return result
+        for param_name, param in output_parameters.items():
+            for field_name, value in (("value", param.value), ("error", param.error)):
+                if is_invalid_measurement(value):
+                    raise OutputValueValidationError(
+                        f"Output {field_name} is not a finite number for "
+                        f"{task_name}.{param_name}: {value!r}"
+                    )
+        return True
 
     def process_output_parameters(
         self,
@@ -253,10 +225,13 @@ class TaskResultProcessor:
 
         Raises
         ------
+        OutputValueValidationError
+            If an output value or uncertainty is not finite
         FidelityValidationError
             If fidelity validation fails
 
         """
+        self.validate_output_values(output_parameters, task_name)
         # Validate fidelity for RB tasks
         self.validate_fidelity(output_parameters, task_name)
 

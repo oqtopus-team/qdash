@@ -22,6 +22,6 @@ export interface CreateChipRequest {
   chip_id: string;
   size?: number;
   topology_id?: CreateChipRequestTopologyId;
-  /** Qubex configuration directory to create; defaults to creating one */
+  /** Configuration directory to create; defaults to creating one */
   config?: CreateChipRequestConfig;
 }

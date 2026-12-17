@@ -19,6 +19,8 @@ export interface TaskResultListItem {
     source_task_id?: (string | null) | undefined;
     /** Planned step and call this result executed; null for older results. */
     invocation?: (QDashApi.TaskInvocation | null) | undefined;
+    /** Borderline quality warnings the task reported; empty for clean or older results. */
+    warnings?: QDashApi.TaskWarning[] | undefined;
     start_at?: (string | null) | undefined;
     end_at?: (string | null) | undefined;
     elapsed_time?: (string | null) | undefined;

@@ -14,7 +14,7 @@ from qdash.datamodel.sweep import (
     is_sweep_value_type,
     linspace,
     logspace,
-    range,
+    range,  # noqa: A004 - public sweep.range helper
     values,
 )
 

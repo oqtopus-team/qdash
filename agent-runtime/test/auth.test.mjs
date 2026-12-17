@@ -4,8 +4,8 @@ import { createServer } from "node:http";
 import { dirname } from "node:path";
 import { test } from "node:test";
 import qdashExtension from "@oqtopus-team/pi-qdash/extensions/qdash.ts";
-import { createQDashConnection, requestQDashAuth } from "../src/auth.ts";
-import { buildQDashExtension } from "../src/durable-tools.ts";
+import { createQDashConnection, requestQDashAuth } from "../src/server/auth.ts";
+import { buildQDashExtension } from "../src/durable/durable-tools.ts";
 
 function installedTools() {
   const tools = new Map();
@@ -81,12 +81,7 @@ test("real pi-qdash reads and approved writes keep concurrent users isolated", a
   const context = { abortSignal: new AbortController().signal };
   const results = await Promise.all(
     connections.map(async (connection) => {
-      const { extension, writeTools } = buildQDashExtension(
-        extensions,
-        {},
-        "/tmp",
-        connection,
-      );
+      const { extension, writeTools } = buildQDashExtension(extensions, {}, "/tmp", connection);
       const read = extension.tools.find((tool) => tool.name === "qdash_list_chips");
       for (const tool of extension.tools) {
         for (const hidden of ["configPath", "profile", "useEnv", "confirmWrite"]) {

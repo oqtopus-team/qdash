@@ -1,6 +1,6 @@
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -26,8 +26,8 @@ def test_migration_archives_duplicates_and_installs_project_indexes(init_db) -> 
         [("project_id", 1), ("chip_id", 1), ("qid", 1), ("username", 1)],
         unique=True,
     )
-    older = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    newer = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    older = datetime(2026, 1, 1, tzinfo=UTC)
+    newer = datetime(2026, 1, 2, tzinfo=UTC)
     qubits.insert_many(
         [
             {
@@ -38,7 +38,7 @@ def test_migration_archives_duplicates_and_installs_project_indexes(init_db) -> 
                 "data": {
                     "frequency": {
                         "value": 5.0,
-                        "calibrated_at": datetime(2026, 1, 3, tzinfo=timezone.utc),
+                        "calibrated_at": datetime(2026, 1, 3, tzinfo=UTC),
                     },
                     "t1": {"value": 100.0},
                 },
@@ -52,7 +52,7 @@ def test_migration_archives_duplicates_and_installs_project_indexes(init_db) -> 
                 "data": {
                     "frequency": {
                         "value": 5.1,
-                        "calibrated_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                        "calibrated_at": datetime(2026, 1, 1, tzinfo=UTC),
                     }
                 },
                 "system_info": {"created_at": newer, "updated_at": newer},
@@ -111,7 +111,8 @@ def test_migration_archives_duplicates_and_installs_project_indexes(init_db) -> 
     assert qubits.find_one({})["data"] == {
         "frequency": {
             "value": 5.0,
-            "calibrated_at": datetime(2026, 1, 3),
+            # PyMongo returns naive UTC datetimes without tz_aware=True.
+            "calibrated_at": datetime(2026, 1, 3),  # noqa: DTZ001
         },
         "t1": {"value": 100.0},
     }
@@ -288,7 +289,7 @@ def test_migration_reclaims_expired_lock(init_db) -> None:
     init_db["migration_lock"].insert_one(
         {
             "_id": MIGRATION_ID,
-            "acquired_at": datetime(2020, 1, 1, tzinfo=timezone.utc),
+            "acquired_at": datetime(2020, 1, 1, tzinfo=UTC),
         }
     )
 
@@ -301,7 +302,7 @@ def test_migration_rejects_active_lock(init_db) -> None:
     init_db["migration_lock"].insert_one(
         {
             "_id": MIGRATION_ID,
-            "acquired_at": datetime.now(timezone.utc),
+            "acquired_at": datetime.now(UTC),
         }
     )
 

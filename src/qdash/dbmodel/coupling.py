@@ -1,14 +1,19 @@
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
 from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.note import NoteModel
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.dbmodel._calib_target import (
+    calib_target_query,
+    merge_calib_data,
+    save_calib_edit,
+    save_status,
+)
 from qdash.dbmodel.coupling_history import CouplingHistoryDocument
-from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel.odm import Document
 
 
 class CouplingDocument(Document):
@@ -61,18 +66,36 @@ class CouplingDocument(Document):
                 ],
                 unique=True,
             ),
-            IndexModel([("project_id", ASCENDING), ("chip_id", ASCENDING)]),
         ]
 
     @staticmethod
     def merge_calib_data(existing: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
         """Merge calibration data recursively."""
-        for key, value in new.items():
-            if key in existing and isinstance(existing[key], dict) and isinstance(value, dict):
-                existing[key] = CouplingDocument.merge_calib_data(existing[key], value)
-            else:
-                existing[key] = value
-        return existing
+        return merge_calib_data(existing, new)
+
+    @classmethod
+    def _find_target(
+        cls, *, username: str, qid: str, chip_id: str, project_id: str | None
+    ) -> "CouplingDocument":
+        query = calib_target_query(
+            project_id=project_id, username=username, qid=qid, chip_id=chip_id
+        )
+        doc = cls.find_one(query).run()
+        if doc is None:
+            raise ValueError(f"Coupling {qid} not found in chip {chip_id}")
+        return doc
+
+    def _record_history(self) -> None:
+        CouplingHistoryDocument.create_history(
+            CouplingModel(
+                project_id=self.project_id,
+                user_id=self.user_id,
+                qid=self.qid,
+                chip_id=self.chip_id,
+                data=self.data,
+                username=self.username,
+            )
+        )
 
     @classmethod
     def update_calib_data(
@@ -84,29 +107,12 @@ class CouplingDocument(Document):
         project_id: str | None,
     ) -> "CouplingDocument":
         """Update the CouplingDocument's calibration data with new values."""
-        if project_id is not None:
-            query = {"project_id": project_id, "qid": qid, "chip_id": chip_id}
-        else:
-            query = {"username": username, "qid": qid, "chip_id": chip_id}
-        coupling_doc = cast("CouplingDocument | None", cls.find_one(query).run())
-
-        if coupling_doc is None:
-            raise ValueError(f"Coupling {qid} not found in chip {chip_id}")
-        coupling_doc.user_id = user_id_for_username(username)
-        coupling_doc.username = username
-        coupling_doc.data = CouplingDocument.merge_calib_data(coupling_doc.data, output_parameters)
-        coupling_doc.system_info.update_time()
-        coupling_doc.save()
-        # Create history entry for the updated coupling
-        coupling_model = CouplingModel(
-            project_id=coupling_doc.project_id,
-            user_id=coupling_doc.user_id,
-            qid=qid,
-            chip_id=chip_id,
-            data=coupling_doc.data,
-            username=username,
+        coupling_doc = cls._find_target(
+            username=username, qid=qid, chip_id=chip_id, project_id=project_id
         )
-        CouplingHistoryDocument.create_history(coupling_model)
+        coupling_doc.data = merge_calib_data(coupling_doc.data, output_parameters)
+        save_calib_edit(coupling_doc, username)
+        coupling_doc._record_history()
         return coupling_doc
 
     @classmethod
@@ -119,42 +125,21 @@ class CouplingDocument(Document):
         project_id: str | None,
     ) -> "CouplingDocument":
         """Delete one current calibration parameter and record a history snapshot."""
-        query = (
-            {"project_id": project_id, "qid": qid, "chip_id": chip_id}
-            if project_id is not None
-            else {"username": username, "qid": qid, "chip_id": chip_id}
+        coupling_doc = cls._find_target(
+            username=username, qid=qid, chip_id=chip_id, project_id=project_id
         )
-        coupling_doc = cast("CouplingDocument | None", cls.find_one(query).run())
-        if coupling_doc is None:
-            raise ValueError(f"Coupling {qid} not found in chip {chip_id}")
         if parameter_name not in coupling_doc.data:
             raise ValueError(f"Parameter {parameter_name} not found for coupling {qid}")
-
-        coupling_doc.user_id = user_id_for_username(username)
-        coupling_doc.username = username
         coupling_doc.data.pop(parameter_name)
-        coupling_doc.system_info.update_time()
-        coupling_doc.save()
-        CouplingHistoryDocument.create_history(
-            CouplingModel(
-                project_id=coupling_doc.project_id,
-                user_id=coupling_doc.user_id,
-                qid=qid,
-                chip_id=chip_id,
-                data=coupling_doc.data,
-                username=username,
-            )
-        )
+        save_calib_edit(coupling_doc, username)
+        coupling_doc._record_history()
         return coupling_doc
 
     @classmethod
     def update_status(cls, qid: str, chip_id: str, status: str) -> "CouplingDocument":
         """Update the CouplingDocument's status."""
-        coupling_doc = cast(
-            "CouplingDocument | None", cls.find_one({"qid": qid, "chip_id": chip_id}).run()
-        )
+        coupling_doc = cls.find_one({"qid": qid, "chip_id": chip_id}).run()
         if coupling_doc is None:
             raise ValueError(f"Coupling {qid} not found in chip {chip_id}")
-        coupling_doc.status = status
-        coupling_doc.save()
+        save_status(coupling_doc, status)
         return coupling_doc

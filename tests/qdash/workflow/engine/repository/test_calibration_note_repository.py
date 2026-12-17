@@ -277,7 +277,7 @@ class TestMongoCalibrationNoteRepository:
         collection = RecordingCollection()
         monkeypatch.setattr(
             CalibrationNoteDocument,
-            "get_motor_collection",
+            "get_collection",
             classmethod(lambda cls: collection),
         )
         monkeypatch.setattr(
@@ -310,7 +310,7 @@ class TestMongoCalibrationNoteRepository:
         collection = RecordingCollection()
         monkeypatch.setattr(
             CalibrationNoteDocument,
-            "get_motor_collection",
+            "get_collection",
             classmethod(lambda cls: collection),
         )
         monkeypatch.setattr(
@@ -344,7 +344,7 @@ class TestMongoCalibrationNoteRepository:
         collection = RecordingCollection()
         monkeypatch.setattr(
             CalibrationNoteDocument,
-            "get_motor_collection",
+            "get_collection",
             classmethod(lambda cls: collection),
         )
         monkeypatch.setattr(

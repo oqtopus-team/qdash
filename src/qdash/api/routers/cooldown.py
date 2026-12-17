@@ -5,14 +5,10 @@ from __future__ import annotations
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 
-from qdash.api.dependencies import get_cooldown_service
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
+from qdash.api.dependencies.aliases import CooldownServiceDep
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.cooldown import (
     CooldownCreateRequest,
     CooldownResponse,
@@ -20,7 +16,6 @@ from qdash.api.schemas.cooldown import (
     ListCooldownsResponse,
 )
 from qdash.api.schemas.success import SuccessResponse
-from qdash.api.services.cooldown_service import CooldownService
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -33,8 +28,8 @@ logger = logging.getLogger(__name__)
     response_model=ListCooldownsResponse,
 )
 def list_cooldowns(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[CooldownService, Depends(get_cooldown_service)],
+    ctx: ProjectContextDep,
+    service: CooldownServiceDep,
     cryo_id: Annotated[str | None, Query(description="Filter by cryostat")] = None,
     chip_id: Annotated[str | None, Query(description="Filter by chip membership")] = None,
 ) -> ListCooldownsResponse:
@@ -49,8 +44,8 @@ def list_cooldowns(
 )
 def get_cooldown(
     cooldown_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[CooldownService, Depends(get_cooldown_service)],
+    ctx: ProjectContextDep,
+    service: CooldownServiceDep,
 ) -> CooldownResponse:
     return service.get(project_id=ctx.project_id, cooldown_id=cooldown_id)
 
@@ -64,8 +59,8 @@ def get_cooldown(
 )
 def create_cooldown(
     body: CooldownCreateRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[CooldownService, Depends(get_cooldown_service)],
+    ctx: EditorProjectContextDep,
+    service: CooldownServiceDep,
 ) -> CooldownResponse:
     return service.create(project_id=ctx.project_id, body=body)
 
@@ -79,8 +74,8 @@ def create_cooldown(
 def update_cooldown(
     cooldown_id: str,
     body: CooldownUpdateRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[CooldownService, Depends(get_cooldown_service)],
+    ctx: EditorProjectContextDep,
+    service: CooldownServiceDep,
 ) -> CooldownResponse:
     return service.update(project_id=ctx.project_id, cooldown_id=cooldown_id, body=body)
 
@@ -93,8 +88,8 @@ def update_cooldown(
 )
 def delete_cooldown(
     cooldown_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[CooldownService, Depends(get_cooldown_service)],
+    ctx: EditorProjectContextDep,
+    service: CooldownServiceDep,
 ) -> SuccessResponse:
     return service.delete(project_id=ctx.project_id, cooldown_id=cooldown_id)
 
@@ -108,8 +103,8 @@ def delete_cooldown(
 def assign_chip(
     cooldown_id: str,
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[CooldownService, Depends(get_cooldown_service)],
+    ctx: EditorProjectContextDep,
+    service: CooldownServiceDep,
 ) -> CooldownResponse:
     return service.assign_chip(project_id=ctx.project_id, cooldown_id=cooldown_id, chip_id=chip_id)
 
@@ -123,8 +118,8 @@ def assign_chip(
 def unassign_chip(
     cooldown_id: str,
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[CooldownService, Depends(get_cooldown_service)],
+    ctx: EditorProjectContextDep,
+    service: CooldownServiceDep,
 ) -> CooldownResponse:
     return service.unassign_chip(
         project_id=ctx.project_id, cooldown_id=cooldown_id, chip_id=chip_id

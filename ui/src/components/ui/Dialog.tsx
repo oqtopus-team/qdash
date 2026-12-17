@@ -1,5 +1,3 @@
-"use client";
-
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import type { ComponentPropsWithoutRef, ElementRef } from "react";
 import { forwardRef } from "react";
@@ -36,6 +34,8 @@ export const DialogContent = forwardRef<
     <DialogOverlay className={overlayClassName} />
     <DialogPrimitive.Content
       ref={ref}
+      // Radix makes the rest of the page inert but does not announce that; mark the dialog modal.
+      aria-modal="true"
       className={mergeClassNames(
         "fixed left-1/2 top-1/2 z-[1200] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[var(--radius-box)] border border-base-content/10 bg-base-100 p-6 text-base-content shadow-2xl",
         className,

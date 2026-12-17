@@ -21,4 +21,10 @@ export interface CreateCalibrationSessionRequest {
      * @maxLength 500
      */
   objective: string;
+  /**
+     * Task output parameters the session's experiment comparison shows, in this order. Duplicates are dropped. When empty, the comparison shows every numeric output parameter the target's completed tasks published
+     * @maxItems 20
+     * @items.pattern ^[A-Za-z0-9_.]{1,100}$
+     */
+  tracked_parameters?: string[];
 }

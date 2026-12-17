@@ -110,14 +110,23 @@ class CalibrationPipelineClient:
             spec={
                 "default_run_parameters": {"interval": 153600},
                 "name": "coarse-then-two-pass-ramsey",
-                "spec_version": 2,
+                "spec_version": 3,
                 "steps": [
-                    {"execution_mode": "parallel_by_mux", "type": "OneQubitCheck"},
+                    {
+                        "execution_mode": "parallel_by_mux",
+                        "step_id": "coarse",
+                        "tasks": [
+                            {"name": "CheckRabi"},
+                            {"name": "CreateHPIPulse"},
+                            {"name": "CreatePIPulse"},
+                        ],
+                        "type": "OneQubit",
+                    },
                     {"type": "FilterByStatus"},
                     {
                         "continue_on_failure": True,
                         "execution_mode": "parallel_by_mux",
-                        "step_name": "coherence",
+                        "step_id": "coherence",
                         "tasks": [
                             {"name": "CheckT1"},
                             {
@@ -138,7 +147,7 @@ class CalibrationPipelineClient:
                                 },
                             },
                         ],
-                        "type": "CustomOneQubit",
+                        "type": "OneQubit",
                     },
                     {
                         "call_id": "ramsey_fine",
@@ -223,14 +232,23 @@ class CalibrationPipelineClient:
             spec={
                 "default_run_parameters": {"interval": 153600},
                 "name": "coarse-then-two-pass-ramsey",
-                "spec_version": 2,
+                "spec_version": 3,
                 "steps": [
-                    {"execution_mode": "parallel_by_mux", "type": "OneQubitCheck"},
+                    {
+                        "execution_mode": "parallel_by_mux",
+                        "step_id": "coarse",
+                        "tasks": [
+                            {"name": "CheckRabi"},
+                            {"name": "CreateHPIPulse"},
+                            {"name": "CreatePIPulse"},
+                        ],
+                        "type": "OneQubit",
+                    },
                     {"type": "FilterByStatus"},
                     {
                         "continue_on_failure": True,
                         "execution_mode": "parallel_by_mux",
-                        "step_name": "coherence",
+                        "step_id": "coherence",
                         "tasks": [
                             {"name": "CheckT1"},
                             {
@@ -251,7 +269,7 @@ class CalibrationPipelineClient:
                                 },
                             },
                         ],
-                        "type": "CustomOneQubit",
+                        "type": "OneQubit",
                     },
                     {
                         "call_id": "ramsey_fine",
@@ -337,14 +355,23 @@ class CalibrationPipelineClient:
             spec={
                 "default_run_parameters": {"interval": 153600},
                 "name": "coarse-then-two-pass-ramsey",
-                "spec_version": 2,
+                "spec_version": 3,
                 "steps": [
-                    {"execution_mode": "parallel_by_mux", "type": "OneQubitCheck"},
+                    {
+                        "execution_mode": "parallel_by_mux",
+                        "step_id": "coarse",
+                        "tasks": [
+                            {"name": "CheckRabi"},
+                            {"name": "CreateHPIPulse"},
+                            {"name": "CreatePIPulse"},
+                        ],
+                        "type": "OneQubit",
+                    },
                     {"type": "FilterByStatus"},
                     {
                         "continue_on_failure": True,
                         "execution_mode": "parallel_by_mux",
-                        "step_name": "coherence",
+                        "step_id": "coherence",
                         "tasks": [
                             {"name": "CheckT1"},
                             {
@@ -365,7 +392,7 @@ class CalibrationPipelineClient:
                                 },
                             },
                         ],
-                        "type": "CustomOneQubit",
+                        "type": "OneQubit",
                     },
                     {
                         "call_id": "ramsey_fine",
@@ -618,14 +645,23 @@ class AsyncCalibrationPipelineClient:
                 spec={
                     "default_run_parameters": {"interval": 153600},
                     "name": "coarse-then-two-pass-ramsey",
-                    "spec_version": 2,
+                    "spec_version": 3,
                     "steps": [
-                        {"execution_mode": "parallel_by_mux", "type": "OneQubitCheck"},
+                        {
+                            "execution_mode": "parallel_by_mux",
+                            "step_id": "coarse",
+                            "tasks": [
+                                {"name": "CheckRabi"},
+                                {"name": "CreateHPIPulse"},
+                                {"name": "CreatePIPulse"},
+                            ],
+                            "type": "OneQubit",
+                        },
                         {"type": "FilterByStatus"},
                         {
                             "continue_on_failure": True,
                             "execution_mode": "parallel_by_mux",
-                            "step_name": "coherence",
+                            "step_id": "coherence",
                             "tasks": [
                                 {"name": "CheckT1"},
                                 {
@@ -646,7 +682,7 @@ class AsyncCalibrationPipelineClient:
                                     },
                                 },
                             ],
-                            "type": "CustomOneQubit",
+                            "type": "OneQubit",
                         },
                         {
                             "call_id": "ramsey_fine",
@@ -739,14 +775,23 @@ class AsyncCalibrationPipelineClient:
                 spec={
                     "default_run_parameters": {"interval": 153600},
                     "name": "coarse-then-two-pass-ramsey",
-                    "spec_version": 2,
+                    "spec_version": 3,
                     "steps": [
-                        {"execution_mode": "parallel_by_mux", "type": "OneQubitCheck"},
+                        {
+                            "execution_mode": "parallel_by_mux",
+                            "step_id": "coarse",
+                            "tasks": [
+                                {"name": "CheckRabi"},
+                                {"name": "CreateHPIPulse"},
+                                {"name": "CreatePIPulse"},
+                            ],
+                            "type": "OneQubit",
+                        },
                         {"type": "FilterByStatus"},
                         {
                             "continue_on_failure": True,
                             "execution_mode": "parallel_by_mux",
-                            "step_name": "coherence",
+                            "step_id": "coherence",
                             "tasks": [
                                 {"name": "CheckT1"},
                                 {
@@ -767,7 +812,7 @@ class AsyncCalibrationPipelineClient:
                                     },
                                 },
                             ],
-                            "type": "CustomOneQubit",
+                            "type": "OneQubit",
                         },
                         {
                             "call_id": "ramsey_fine",
@@ -861,14 +906,23 @@ class AsyncCalibrationPipelineClient:
                 spec={
                     "default_run_parameters": {"interval": 153600},
                     "name": "coarse-then-two-pass-ramsey",
-                    "spec_version": 2,
+                    "spec_version": 3,
                     "steps": [
-                        {"execution_mode": "parallel_by_mux", "type": "OneQubitCheck"},
+                        {
+                            "execution_mode": "parallel_by_mux",
+                            "step_id": "coarse",
+                            "tasks": [
+                                {"name": "CheckRabi"},
+                                {"name": "CreateHPIPulse"},
+                                {"name": "CreatePIPulse"},
+                            ],
+                            "type": "OneQubit",
+                        },
                         {"type": "FilterByStatus"},
                         {
                             "continue_on_failure": True,
                             "execution_mode": "parallel_by_mux",
-                            "step_name": "coherence",
+                            "step_id": "coherence",
                             "tasks": [
                                 {"name": "CheckT1"},
                                 {
@@ -889,7 +943,7 @@ class AsyncCalibrationPipelineClient:
                                     },
                                 },
                             ],
-                            "type": "CustomOneQubit",
+                            "type": "OneQubit",
                         },
                         {
                             "call_id": "ramsey_fine",

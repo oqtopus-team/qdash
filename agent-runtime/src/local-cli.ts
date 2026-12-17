@@ -13,8 +13,13 @@ import {
   readAgentModelYaml,
   resolveAgentConfigPaths,
   resolveAgentModelFiles,
-} from "./agent-profile.ts";
-import { buildModelsConfig, CF_ACCESS_ENV, PROVIDER_ALIASES, type ModelsConfig } from "./models-config.ts";
+} from "./config/agent-profile.ts";
+import {
+  buildModelsConfig,
+  CF_ACCESS_ENV,
+  PROVIDER_ALIASES,
+  type ModelsConfig,
+} from "./config/models-config.ts";
 
 /**
  * Run the pi CLI from a QDash checkout with the Agent chat models.
@@ -42,7 +47,12 @@ export const THINKING_LEVELS: Record<string, string> = {
 };
 
 /** Variables taken from `.env` besides the ones a model names. */
-const SELECTION_ENV = [AGENT_PROFILE_ENV, LEGACY_AGENT_PROFILE_ENV, "CHAT_CONFIG_PATH", "EVALUATION_CONFIG_PATH"];
+const SELECTION_ENV = [
+  AGENT_PROFILE_ENV,
+  LEGACY_AGENT_PROFILE_ENV,
+  "CHAT_CONFIG_PATH",
+  "EVALUATION_CONFIG_PATH",
+];
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -90,11 +100,21 @@ export function parseDotenv(
   return { values, invalidLines };
 }
 
-const DOUBLE_ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "\r", '"': '"', "\\": "\\", $: "$" };
+const DOUBLE_ESCAPES: Record<string, string> = {
+  n: "\n",
+  t: "\t",
+  r: "\r",
+  '"': '"',
+  "\\": "\\",
+  $: "$",
+};
 const TRAILER = /^\s*(?:#.*)?$/;
 
 /** One value after `=`, or undefined when it is outside the supported syntax. */
-function parseValue(raw: string, resolveName: (name: string) => string | undefined): string | undefined {
+function parseValue(
+  raw: string,
+  resolveName: (name: string) => string | undefined,
+): string | undefined {
   if (raw.startsWith("'")) {
     const end = raw.indexOf("'", 1);
     if (end < 0 || !TRAILER.test(raw.slice(end + 1))) return undefined;
@@ -216,14 +236,19 @@ export function defaultChatModel(
   const first = Array.isArray(models) ? (models[0] as Record<string, unknown>) : undefined;
   const provider = typeof first?.provider === "string" ? first.provider : undefined;
   const name = typeof first?.name === "string" ? first.name : undefined;
-  if (!provider || !name) throw new Error("chat.yaml has no chat_models entry with provider and name");
+  if (!provider || !name)
+    throw new Error("chat.yaml has no chat_models entry with provider and name");
   const providerId = PROVIDER_ALIASES[provider] ?? provider;
-  if (typeof first?.base_url === "string" && !config.providers[providerId]?.models?.some((m) => m.id === name)) {
+  if (
+    typeof first?.base_url === "string" &&
+    !config.providers[providerId]?.models?.some((m) => m.id === name)
+  ) {
     throw new Error(
       `default chat model ${providerId}/${name} is not configured: ${first.base_url} does not resolve; set it in .env or the shell`,
     );
   }
-  const effort = typeof first?.reasoning_effort === "string" ? first.reasoning_effort.toLowerCase() : undefined;
+  const effort =
+    typeof first?.reasoning_effort === "string" ? first.reasoning_effort.toLowerCase() : undefined;
   const thinking = effort ? THINKING_LEVELS[effort] : undefined;
   return { model: `${providerId}/${name}`, ...(thinking ? { thinking } : {}) };
 }
@@ -238,9 +263,11 @@ export function modelOptions(args: readonly string[]): {
   const parsed = parseArgs([...args]);
   for (const name of ["model", "provider", "thinking"] as const) {
     if (parsed.unknownFlags.has(name)) {
-      throw new Error(parsed.unknownFlags.get(name) === true
-        ? `--${name} needs a value`
-        : `pass --${name} and its value as separate arguments`);
+      throw new Error(
+        parsed.unknownFlags.get(name) === true
+          ? `--${name} needs a value`
+          : `pass --${name} and its value as separate arguments`,
+      );
     }
   }
   const found: { model?: string; provider?: string; thinking?: string } = {};
@@ -274,7 +301,8 @@ export function selectModel(
     if (thinking && options.thinking === undefined) args.push("--thinking", thinking);
     return { model, source: "default", args };
   }
-  const explicit = options.provider === undefined ? options.model : `${options.provider}/${options.model}`;
+  const explicit =
+    options.provider === undefined ? options.model : `${options.provider}/${options.model}`;
   let inherited: string | undefined;
   if (options.thinking === undefined && options.provider === undefined) {
     try {
@@ -328,10 +356,15 @@ export function prepareLocalCli(
   for (let i = 0; i < argv.length; i += 1) {
     // Ask pi whether this token is an option, rather than a preceding
     // option's value or message text after `--`.
-    if (argv[i] === "--wait-stdin" && parseArgs([...piArgs, argv[i]]).unknownFlags.has("wait-stdin")) {
+    if (
+      argv[i] === "--wait-stdin" &&
+      parseArgs([...piArgs, argv[i]]).unknownFlags.has("wait-stdin")
+    ) {
       waitForStdin = true;
-    } else if ((argv[i] === "--env-file" || argv[i] === "--agent-dir") &&
-        parseArgs([...piArgs, argv[i]]).unknownFlags.has(argv[i].slice(2))) {
+    } else if (
+      (argv[i] === "--env-file" || argv[i] === "--agent-dir") &&
+      parseArgs([...piArgs, argv[i]]).unknownFlags.has(argv[i].slice(2))
+    ) {
       const value = argv[i + 1];
       if (!value) throw new Error(`${argv[i]} needs a path`);
       if (argv[i] === "--env-file") envFile = resolve(expandTilde(value));
@@ -359,10 +392,12 @@ export function prepareLocalCli(
 
   const selection = overlayEnv(baseEnv, fileValues, SELECTION_ENV);
   // AGENT_CONFIG_PATH (or the legacy COPILOT_CONFIG_PATH) comes from the shell only.
-  const { configPath: agentConfigPath } = resolveAgentConfigPaths(baseEnv, join(repoRoot, "config"), (message) =>
-    console.warn(`[pi-local] ${message}`),
+  const { configPath: agentConfigPath, overrideAgentDir } = resolveAgentConfigPaths(
+    baseEnv,
+    join(repoRoot, "config"),
+    (message) => console.warn(`[pi-local] ${message}`),
   );
-  const files = resolveAgentModelFiles(selection.env, agentConfigPath);
+  const files = resolveAgentModelFiles(selection.env, agentConfigPath, overrideAgentDir);
   const yaml = readAgentModelYaml(files);
   const { env, loaded } = overlayEnv(
     selection.env,
@@ -373,7 +408,9 @@ export function prepareLocalCli(
   const config = buildModelsConfig(yaml.chatYaml, yaml.evaluationYaml, env);
   const selected = selectModel(piArgs, yaml.chatYaml, config);
   mkdirSync(agentDir, { recursive: true, mode: 0o700 });
-  writeFileSync(join(agentDir, "models.json"), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  writeFileSync(join(agentDir, "models.json"), `${JSON.stringify(config, null, 2)}\n`, {
+    mode: 0o600,
+  });
 
   const args = ["-e", join(repoRoot, "packages/pi-qdash"), ...selected.args, ...piArgs];
   env.PI_CODING_AGENT_DIR = agentDir;
@@ -406,7 +443,11 @@ export const STDIN_GRACE_MS = 2000;
  *   launcher relays it, and when no byte arrives within STDIN_GRACE_MS it closes
  *   pi's stdin so the run starts without piped input.
  */
-export function stdinMode(args: readonly string[], stdinIsPipe: boolean, waitForStdin: boolean): "inherit" | "grace" {
+export function stdinMode(
+  args: readonly string[],
+  stdinIsPipe: boolean,
+  waitForStdin: boolean,
+): "inherit" | "grace" {
   if (!stdinIsPipe || waitForStdin) return "inherit";
   const parsed = parseArgs([...args]);
   if (parsed.mode === "rpc") return "inherit";
@@ -426,14 +467,30 @@ export function relayStdin(
 ): void {
   // pi may exit before it reads everything; a closed pipe is not an error here.
   output.on("error", () => {});
+  // The idle timeout, input's end (pipe() ends output) and an input error each
+  // finish the relay; only the first may end output.
+  let finished = false;
+  const finish = (): boolean => {
+    clearTimeout(timer);
+    if (finished) return false;
+    finished = true;
+    return true;
+  };
   const timer = setTimeout(() => {
+    if (!finish()) return;
     input.unpipe(output);
     input.pause();
     output.end();
     onIdle();
   }, graceMs);
   input.once("data", () => clearTimeout(timer));
-  input.once("end", () => clearTimeout(timer));
+  input.once("end", finish);
+  // pipe() does not forward a source error; end pi's stdin as if input ended.
+  input.on("error", () => {
+    if (!finish()) return;
+    input.unpipe(output);
+    output.end();
+  });
   input.pipe(output);
 }
 
@@ -441,7 +498,10 @@ export function relayStdin(
  * Pass SIGINT, SIGTERM and SIGHUP on to `child`, so stopping the launcher stops
  * pi instead of leaving it to run the prompt unattended.
  */
-export function forwardSignals(child: Pick<ChildProcess, "kill">, target: NodeJS.EventEmitter = process): void {
+export function forwardSignals(
+  child: Pick<ChildProcess, "kill">,
+  target: NodeJS.EventEmitter = process,
+): void {
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     target.on(signal, () => child.kill(signal));
   }

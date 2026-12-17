@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { startDiagramPan, zoomDiagram } from "@/lib/chatMermaidView";
 
 it("preserves wheel zoom translation during an ongoing drag", () => {

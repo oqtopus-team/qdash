@@ -8,7 +8,8 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
+    "resolveJsonModule": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "exec/**/*.ts", "metric-runner/**/*.ts", "validation/**/*.ts"]
+  "include": ["src/**/*.ts", "sandbox/**/*.ts", "metric-runner/**/*.ts", "validation/**/*.ts"]
 }

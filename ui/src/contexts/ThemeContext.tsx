@@ -1,9 +1,8 @@
-"use client";
-
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 import { themeChange } from "theme-change";
 import { AVAILABLE_THEMES, DARK_THEMES, type ThemeName } from "@/constants/themes";
+import { useRuntimeConfig } from "@/contexts/RuntimeConfigContext";
 
 type Theme = ThemeName;
 
@@ -18,23 +17,21 @@ function parseTheme(value: string | null | undefined): Theme | null {
   return AVAILABLE_THEMES.includes(value as Theme) ? (value as Theme) : null;
 }
 
-function getDefaultTheme(): Theme {
-  return parseTheme(process.env.NEXT_PUBLIC_DEFAULT_THEME) ?? "light";
-}
-
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>(getDefaultTheme);
+  const defaultTheme = parseTheme(useRuntimeConfig().defaultTheme) ?? "light";
+  const [theme, setThemeState] = useState<Theme>(defaultTheme);
 
+  // The default is fixed for the page's lifetime, so this runs once on mount.
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme");
-    const initialTheme = parseTheme(savedTheme) ?? getDefaultTheme();
+    const initialTheme = parseTheme(savedTheme) ?? defaultTheme;
     if (savedTheme && savedTheme !== initialTheme) {
       localStorage.setItem("theme", initialTheme);
     }
     setThemeState(initialTheme);
     document.documentElement.setAttribute("data-theme", initialTheme);
     themeChange(false);
-  }, []);
+  }, [defaultTheme]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);

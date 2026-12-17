@@ -12,7 +12,7 @@ from typing import Any, cast
 
 import httpx
 
-from qdash.api.services.pi_chat_service import RUNTIME_URL, QDashAuth, _runtime_headers
+from qdash.api.services.pi_chat import RUNTIME_URL, QDashAuth, runtime_headers
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +81,7 @@ async def evaluate_task_result(
     ) as client:
         response = await client.post(
             f"{RUNTIME_URL}/evaluate",
-            headers={**_runtime_headers(), **auth.headers()},
+            headers={**runtime_headers(), **auth.headers()},
             json=payload,
         )
     return _runtime_result(response)
@@ -115,7 +115,7 @@ async def preview_evaluation_prompts(
     ) as client:
         response = await client.post(
             f"{RUNTIME_URL}/evaluation-prompts",
-            headers={**_runtime_headers(), **auth.headers()},
+            headers={**runtime_headers(), **auth.headers()},
             json=payload,
         )
     return _runtime_result(response)

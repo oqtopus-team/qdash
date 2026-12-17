@@ -8,13 +8,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 # Re-exported: the audit services import the shared event from this module.
-from qdash.api.schemas.audit import (
-    AgentAuditActorKind as AgentAuditActorKind,  # noqa: PLC0414
-)
 from qdash.api.schemas.audit import AgentAuditEvent as AgentAuditEvent  # noqa: PLC0414, TC001
-from qdash.api.schemas.audit import (
-    AgentAuditProvenance as AgentAuditProvenance,  # noqa: PLC0414
-)
 from qdash.datamodel.agent_session import (
     AgentActionDecision,
     AgentActionType,
@@ -32,10 +26,8 @@ from qdash.datamodel.agent_session import (
     AgentInterventionResponseRecord,
     AgentInterventionStatus,
     AgentModelIdentity,
-    AgentNotificationStatus,
     AgentPlanCheckpoint,
     AgentResumeOutcomeRecord,
-    AgentSessionLifecycleEvent,
     AgentSessionPolicy,
     AgentSessionStatus,
     AgentSessionStopRecord,
@@ -119,19 +111,6 @@ class CreateAgentSessionRequest(BaseModel):
         return self
 
 
-class AgentSessionNotificationResponse(BaseModel):
-    """Slack delivery state of one session lifecycle message."""
-
-    event: AgentSessionLifecycleEvent
-    actor: str = ""
-    status: AgentNotificationStatus
-    attempts: int
-    last_error: str
-    last_attempt_at: datetime | None = None
-    next_attempt_at: datetime | None = None
-    sent_at: datetime | None = None
-
-
 class AgentSessionResponse(BaseModel):
     """Authoritative state returned for an agent session."""
 
@@ -156,20 +135,6 @@ class AgentSessionResponse(BaseModel):
     expires_at: datetime
     active_intervention_id: str | None = Field(
         default=None, description="The intervention the session waits on, if any"
-    )
-    start_notification: AgentSessionNotificationResponse | None = Field(
-        default=None,
-        description=(
-            "Slack delivery of the session's start message; null for a session created "
-            "before lifecycle messages existed"
-        ),
-    )
-    end_notification: AgentSessionNotificationResponse | None = Field(
-        default=None,
-        description=(
-            "Slack delivery of the session's end message, stored by the update that ended "
-            "it; null while the session is open"
-        ),
     )
     stop: AgentSessionStopRecord | None = Field(
         default=None,
@@ -219,7 +184,8 @@ class SubmitAgentActionRequest(BaseModel):
             "then also requires that the signed-in user created the session, that its "
             "autonomy is auto, that no measurement of the session is running, that an "
             "undispatched identical action is dispatched instead, that the task and qubit "
-            "stay within max_rounds_per_target, and that a finished identical measurement "
+            "stay within max_rounds_per_target (and every qubit within max_rounds_per_qubit), "
+            "and that a finished identical measurement "
             "is repeated only with repeat_of_action_id. A refused step is not recorded and "
             "uses no action budget. Only valid for run_task."
         ),
@@ -619,20 +585,6 @@ class RecordAgentResumeOutcomeRequest(BaseModel):
     follow_up_intervention_id: str | None = Field(default=None, min_length=1, max_length=200)
 
 
-class AgentNotificationDeliveryResponse(BaseModel):
-    """Slack delivery state shown with an intervention."""
-
-    status: AgentNotificationStatus
-    attempts: int
-    last_error: str
-    last_attempt_at: datetime | None = None
-    next_attempt_at: datetime | None = None
-    channel_id: str | None = None
-    message_ts: str | None = None
-    sent_at: datetime | None = None
-    last_reply_error: str = ""
-
-
 class AgentInterventionForumThreadResponse(BaseModel):
     """The Forum thread QDash opens for an intervention, and the attempts to open it."""
 
@@ -685,7 +637,6 @@ class AgentInterventionResponse(BaseModel):
     resumed_by: str | None = None
     resumed_at: datetime | None = None
     resume_outcome: AgentResumeOutcomeRecord | None = None
-    notification: AgentNotificationDeliveryResponse
     forum_thread: AgentInterventionForumThreadResponse | None = Field(
         default=None,
         description=(

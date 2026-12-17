@@ -35,8 +35,8 @@ calibration state.
   the averaged coherence tasks, HPI, PI, and DRAG pulse tasks, randomized benchmarking, and
   several noise measurements; read the catalog rather than relying on this list.
 - A Configure event is an explicit `Configure` call, a `ConfigureAll` that covers the qubit's
-  MUX, a step with `configure: true`, an agent session step with `reconfigure: true`, or a
-  template stage that configures.
+  MUX, an agent session step with `reconfigure: true`, or a template stage that configures. In
+  a pipeline, a step configures only through its own `Configure` call.
 - A `CheckRabi` before that event never substitutes, even from the same day or the same
   execution. A later Configure event invalidates the normalization again.
 - A `CheckRabi` call with `update_calibration_parameters: false`, or an agent session candidate

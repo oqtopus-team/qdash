@@ -1,21 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildQDashGuidanceSection } from "../.test-dist/lib/guidance-hook.js";
-import { applyToolPolicy } from "../.test-dist/lib/script-policy.js";
+import { buildQDashGuidanceSection } from "../.test-dist/lib/guidance/guidance-hook.js";
+import { applyToolPolicy } from "../.test-dist/lib/scripts/script-policy.js";
 import {
   intentRoutingGuide,
   intentSearchLine,
   QDASH_TOOL_INTENTS,
   toolIntents,
   withIntentSearchText,
-} from "../.test-dist/lib/tool-intents.js";
+} from "../.test-dist/lib/guidance/tool-intents.js";
 import {
   DEFERRED_TOOL_NAMES,
   NESTED_READ_TOOL_NAMES,
   REVIEWED_WRITE_TOOL_NAMES,
   SESSION_GRANTED_WRITE_TOOL_NAMES,
-} from "../.test-dist/lib/tool-policy.js";
+} from "../.test-dist/lib/policy/tool-policy.js";
 import qdashExtension from "../.test-dist/qdash.js";
 
 /** Every tool pi-qdash registers, with the policy applied, as pi sees them. */
@@ -71,7 +71,12 @@ test("only deferred tools get the request-type search line, after their first li
 });
 
 test("the guide maps request types to available tools only, and marks deferred ones", () => {
-  const available = ["qdash_get_chip_metrics", "qdash_get_task_result", "qdash_get_task_result_evidence", "qdash_plan_pipeline"];
+  const available = [
+    "qdash_get_chip_metrics",
+    "qdash_get_task_result",
+    "qdash_get_task_result_evidence",
+    "qdash_plan_pipeline",
+  ];
   const guide = intentRoutingGuide(available, ["qdash_get_task_result_evidence", "qdash_plan_pipeline"]);
   assert.match(guide, /- Stored values \([^)]*\): `qdash_get_chip_metrics`, `qdash_get_task_result`$/m);
   assert.match(guide, /- Diagnosis \([^)]*\): `qdash_get_task_result_evidence`\*$/m);
@@ -88,23 +93,26 @@ test("the guide lets the request type change or mix within a conversation", () =
   assert.match(guide, /move between these at any turn, or combine them: choose again for each request/);
   assert.match(guide, /keep using tools already loaded/);
   assert.match(guide, /A tool not listed here is still available/);
-  assert.match(guide, /Writes \(run, save, commit, or apply only when the user asks; each keeps its approval or session grant\)/);
+  assert.match(
+    guide,
+    /Writes \(run, save, commit, or apply only when the user asks; each keeps its approval or session grant\)/,
+  );
   // A tool may serve several request types.
   assert.deepEqual(toolIntents("qdash_get_task_result_evidence"), ["diagnosis"]);
   assert.deepEqual(toolIntents("qdash_not_classified"), []);
 });
 
 test("the pi CLI guidance includes the request-type guide for the run's tools", () => {
-  const section = buildQDashGuidanceSection(
-    ["tool_search", "qdash_get_chip_metrics", "qdash_get_task_result"],
-    null,
-    { deferredTools: ["qdash_get_task_result_evidence", "qdash_list_cooldowns"] },
-  );
+  const section = buildQDashGuidanceSection(["tool_search", "qdash_get_chip_metrics", "qdash_get_task_result"], null, {
+    deferredTools: ["qdash_get_task_result_evidence", "qdash_list_cooldowns"],
+  });
   assert.match(section, /QDash tools by request type:/);
   assert.match(section, /`qdash_get_task_result_evidence`\*/);
   // A tool the guide marks is not listed again as another deferred tool.
   assert.doesNotMatch(section, /Deferred tools: .*qdash_get_task_result_evidence/);
   // Without tool_search, deferred tools are not reachable and not named.
-  const noLoader = buildQDashGuidanceSection(["qdash_get_chip_metrics"], null, { deferredTools: ["qdash_get_task_result_evidence"] });
+  const noLoader = buildQDashGuidanceSection(["qdash_get_chip_metrics"], null, {
+    deferredTools: ["qdash_get_task_result_evidence"],
+  });
   assert.doesNotMatch(noLoader, /qdash_get_task_result_evidence|tool_search/);
 });

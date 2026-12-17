@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
   COOLDOWN_NOT_ASSOCIATED,
@@ -11,7 +11,9 @@ import {
 } from "../src/index.js";
 
 type Schema = { properties: Record<string, unknown>; required?: string[] };
-const openapi = JSON.parse(readFileSync(new URL("../../../docs/oas/openapi.json", import.meta.url), "utf8")) as {
+const openapi = JSON.parse(
+  readFileSync(new URL("../../../docs/oas/openapi.json", import.meta.url), "utf8"),
+) as {
   components: { schemas: Record<string, Schema> };
   paths: Record<string, Record<string, unknown>>;
 };
@@ -40,7 +42,9 @@ const result = (overrides: Partial<TaskResultResponse> = {}): TaskResultResponse
       json_figure_path: [],
       raw_data_path: [],
       input_parameters: {},
-      output_parameters: { t1: { value: 31.5, unit: "us" } } as unknown as TaskResultResponse["output_parameters"],
+      output_parameters: {
+        t1: { value: 31.5, unit: "us" },
+      } as unknown as TaskResultResponse["output_parameters"],
       output_parameter_names: ["t1", "t1_fit_r2"],
       run_parameters: {},
       message: "fit did not converge",
@@ -56,7 +60,15 @@ const result = (overrides: Partial<TaskResultResponse> = {}): TaskResultResponse
 
 const execution = (tasks: unknown[], chipId = "C") =>
   published(
-    { name: "run", status: "failed", flow_name: "one_qubit", chip_id: chipId, task: tasks, note: {}, tags: [] },
+    {
+      name: "run",
+      status: "failed",
+      flow_name: "one_qubit",
+      chip_id: chipId,
+      task: tasks,
+      note: {},
+      tags: [],
+    },
     "ExecutionResponseDetail",
   );
 
@@ -90,13 +102,20 @@ function qdashWith(routes: Record<string, Body>) {
     requests.push(url.pathname);
     projects.push(request.headers.get("X-Project-Id"));
     const json = (body: unknown, status = 200) =>
-      new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
     const body = routes[url.pathname];
     if (body === undefined) return json({ detail: `no ${url.pathname}` }, 404);
-    if (body && typeof body === "object" && "__status" in body) return json({ detail: "unavailable" }, (body as { __status: number }).__status);
+    if (body && typeof body === "object" && "__status" in body)
+      return json({ detail: "unavailable" }, (body as { __status: number }).__status);
     return json(body);
   };
-  const qdash = new QDash({ baseUrl: "https://qdash.example/api", apiToken: "token", projectId: "p-1", readAttempts: 1 }, { fetch });
+  const qdash = new QDash(
+    { baseUrl: "https://qdash.example/api", apiToken: "token", projectId: "p-1", readAttempts: 1 },
+    { fetch },
+  );
   return { qdash, requests, projects };
 }
 
@@ -111,20 +130,30 @@ describe("qdash.taskResults.evidence", () => {
     });
     const evidence = await qdash.taskResults.evidence("t-1", { cooldownId: "2026-001" });
 
-    expect(requests).toEqual(["/api/tasks/t-1/result", "/api/executions/e-1", "/api/chips/C/qubits/6", "/api/cooldowns/2026-001"]);
+    expect(requests).toEqual([
+      "/api/tasks/t-1/result",
+      "/api/executions/e-1",
+      "/api/chips/C/qubits/6",
+      "/api/cooldowns/2026-001",
+    ]);
     // Every read stays in the client's project.
     expect(projects).toEqual(["p-1", "p-1", "p-1", "p-1"]);
     expect(evidence.taskId).toBe("t-1");
     // QDash's status is kept as it is.
     expect(evidence.result.status).toBe("failed");
-    expect(evidence.execution).toMatchObject({ status: "ok", value: { task: own, chipMatches: true } });
+    expect(evidence.execution).toMatchObject({
+      status: "ok",
+      value: { task: own, chipMatches: true },
+    });
     expect(evidence.target).toMatchObject({
       status: "ok",
       value: {
         kind: "qubit",
         kindSource: "execution_task_type",
         id: "6",
-        outputs: { t1: { stored: { value: 24, unit: "us", task_id: "t-old" }, fromThisResult: false } },
+        outputs: {
+          t1: { stored: { value: 24, unit: "us", task_id: "t-old" }, fromThisResult: false },
+        },
         outputsNotStored: ["t1_fit_r2"],
       },
     });
@@ -141,7 +170,10 @@ describe("qdash.taskResults.evidence", () => {
       "/api/chips/C/qubits/6": qubit({}),
     });
     const evidence = await qdash.taskResults.evidence("t-1");
-    expect(evidence.cooldown).toEqual({ status: "not_associated", reason: COOLDOWN_NOT_ASSOCIATED });
+    expect(evidence.cooldown).toEqual({
+      status: "not_associated",
+      reason: COOLDOWN_NOT_ASSOCIATED,
+    });
     expect(requests.some((path) => path.startsWith("/api/cooldowns"))).toBe(false);
     // The execution does not list the result: said, not guessed.
     expect(evidence.execution).toMatchObject({ status: "ok", value: { task: null } });
@@ -152,10 +184,20 @@ describe("qdash.taskResults.evidence", () => {
       "/api/tasks/t-1/result": result(),
       "/api/executions/e-1": execution([]),
       "/api/chips/C/qubits/6": qubit({}),
-      "/api/cooldowns/2025-009": cooldown({ cooldown_id: "2025-009", chip_ids: ["D"], started_at: "2025-01-01T00:00:00Z", ended_at: "2025-02-01T00:00:00Z" }),
+      "/api/cooldowns/2025-009": cooldown({
+        cooldown_id: "2025-009",
+        chip_ids: ["D"],
+        started_at: "2025-01-01T00:00:00Z",
+        ended_at: "2025-02-01T00:00:00Z",
+      }),
     });
-    const { cooldown: context } = await qdash.taskResults.evidence("t-1", { cooldownId: "2025-009" });
-    expect(context).toMatchObject({ status: "ok", value: { association: "named", checks: { chipListed: false, resultStartWithin: false } } });
+    const { cooldown: context } = await qdash.taskResults.evidence("t-1", {
+      cooldownId: "2025-009",
+    });
+    expect(context).toMatchObject({
+      status: "ok",
+      value: { association: "named", checks: { chipListed: false, resultStartWithin: false } },
+    });
   });
 
   it("reports failed secondary reads with their status and substitutes nothing", async () => {
@@ -170,7 +212,8 @@ describe("qdash.taskResults.evidence", () => {
     // Without the execution, the kind comes from the qid format.
     expect(evidence.target).toMatchObject({ status: "failed", statusCode: 500 });
     expect(evidence.cooldown).toMatchObject({ status: "failed", statusCode: 404 });
-    for (const part of [evidence.execution, evidence.target, evidence.cooldown]) expect(part).not.toHaveProperty("value");
+    for (const part of [evidence.execution, evidence.target, evidence.cooldown])
+      expect(part).not.toHaveProperty("value");
   });
 
   it("marks parts with nothing to read from as not applicable", async () => {
@@ -187,20 +230,36 @@ describe("qdash.taskResults.evidence", () => {
     const { qdash, requests } = qdashWith({
       "/api/tasks/t-1/result": result({ qid: "6-7" }),
       "/api/executions/e-1": execution([{ task_id: "t-1", status: "failed" }]),
-      "/api/chips/C/couplings/6-7": published({ qid: "6-7", chip_id: "C", status: "active", data: {} }, "CouplingResponse"),
+      "/api/chips/C/couplings/6-7": published(
+        { qid: "6-7", chip_id: "C", status: "active", data: {} },
+        "CouplingResponse",
+      ),
     });
     const { target } = await qdash.taskResults.evidence("t-1");
-    expect(target).toMatchObject({ status: "ok", value: { kind: "coupling", kindSource: "qid_format" } });
+    expect(target).toMatchObject({
+      status: "ok",
+      value: { kind: "coupling", kindSource: "qid_format" },
+    });
     expect(requests).toContain("/api/chips/C/couplings/6-7");
   });
 
   it("rejects a failed or mismatched result read, and invalid arguments before any request", async () => {
-    await expect(qdashWith({ "/api/tasks/t-1/result": httpError(500) }).qdash.taskResults.evidence("t-1")).rejects.toBeInstanceOf(QDashApiError);
-    await expect(qdashWith({ "/api/tasks/t-1/result": result({ task_id: "t-2" }) }).qdash.taskResults.evidence("t-1")).rejects.toThrow(/task_id "t-2"/);
+    await expect(
+      qdashWith({ "/api/tasks/t-1/result": httpError(500) }).qdash.taskResults.evidence("t-1"),
+    ).rejects.toBeInstanceOf(QDashApiError);
+    await expect(
+      qdashWith({ "/api/tasks/t-1/result": result({ task_id: "t-2" }) }).qdash.taskResults.evidence(
+        "t-1",
+      ),
+    ).rejects.toThrow(/task_id "t-2"/);
     const { qdash, requests } = qdashWith({});
     await expect(qdash.taskResults.evidence(" ")).rejects.toBeInstanceOf(QDashValidationError);
-    await expect(qdash.taskResults.evidence("t-1", { cooldownId: "" })).rejects.toThrow(/cooldownId/);
-    await expect(qdash.taskResults.evidence("t-1", { since: "x" } as never)).rejects.toThrow(/since is not an option/);
+    await expect(qdash.taskResults.evidence("t-1", { cooldownId: "" })).rejects.toThrow(
+      /cooldownId/,
+    );
+    await expect(qdash.taskResults.evidence("t-1", { since: "x" } as never)).rejects.toThrow(
+      /since is not an option/,
+    );
     expect(requests).toEqual([]);
   });
 
@@ -208,7 +267,9 @@ describe("qdash.taskResults.evidence", () => {
     const { qdash, requests } = qdashWith({
       "/api/tasks/t-1/result": result({ qid: "", execution_id: "" }),
     });
-    const { cooldown: context } = await qdash.taskResults.evidence("t-1", { cooldownId: "../chips" });
+    const { cooldown: context } = await qdash.taskResults.evidence("t-1", {
+      cooldownId: "../chips",
+    });
     expect(requests[1]).toBe("/api/cooldowns/..%2Fchips");
     expect(context.status).toBe("failed");
   });

@@ -10,11 +10,10 @@ from qdash.workflow.service.steps import (
     FilterByMetric,
     FilterByStatus,
     GenerateCRSchedule,
-    OneQubitCheck,
-    OneQubitFineTune,
-    Pipeline,
+    OneQubit,
     StepContext,
-    TwoQubitCalibration,
+    StepSequence,
+    TwoQubit,
 )
 from qdash.workflow.service.targets import MuxTargets
 from tests.qdash.workflow.calibration_session_fake import (
@@ -23,7 +22,7 @@ from tests.qdash.workflow.calibration_session_fake import (
 )
 from tests.qdash.workflow.task_call_helpers import names, settings
 
-fast_full_module = importlib.import_module("qdash.workflow.templates.fast_full_calibration")
+fast_full_module = importlib.import_module("qdash_qubex.templates.fast_full_calibration")
 
 
 FakeCalibService = fake_session_class()
@@ -44,14 +43,24 @@ def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> No
     steps = result["steps"]
     assert [type(step) for step in steps] == [
         ConfigureAll,
-        OneQubitCheck,
+        OneQubit,
         FilterByStatus,
         ConfigureAll,
-        OneQubitFineTune,
+        OneQubit,
         FilterByMetric,
         GenerateCRSchedule,
-        TwoQubitCalibration,
+        TwoQubit,
     ]
+
+    # The steps keep the former step ids, and the X90 filter reads the fine-tune IRB call.
+    assert steps[1].step_id == "one_qubit_check"
+    assert steps[2].step == "one_qubit_check"
+    assert steps[4].step_id == "one_qubit_fine_tune"
+    metric_filter = steps[5]
+    assert metric_filter.step == "one_qubit_fine_tune"
+    assert metric_filter.call_id == "X90InterleavedRandomizedBenchmarking"
+    assert metric_filter.metric == "x90_gate_fidelity"
+    assert steps[7].step_id == "two_qubit_calibration"
 
     one_qubit_check = steps[1]
     assert names(one_qubit_check.tasks) == [
@@ -82,7 +91,7 @@ def test_fast_full_calibration_reconfigures_before_fine_tune(monkeypatch) -> Non
     ]
 
     # The repeated ConfigureAll needs its own step_id for the plan to validate.
-    Pipeline(steps)
+    StepSequence(steps)
     configure_steps = [step for step in steps if isinstance(step, ConfigureAll)]
     assert [step.resolved_step_id for step in configure_steps] == [
         "configure_all",
@@ -90,7 +99,7 @@ def test_fast_full_calibration_reconfigures_before_fine_tune(monkeypatch) -> Non
     ]
     second = steps.index(configure_steps[1])
     assert isinstance(steps[second - 1], FilterByStatus)
-    assert isinstance(steps[second + 1], OneQubitFineTune)
+    assert isinstance(steps[second + 1], OneQubit)
 
 
 def test_fast_full_calibration_second_configure_keeps_filtered_candidates(monkeypatch) -> None:

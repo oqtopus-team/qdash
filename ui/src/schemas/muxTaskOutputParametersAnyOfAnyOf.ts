@@ -7,6 +7,7 @@
  */
 import type { MuxTaskOutputParametersAnyOfAnyOfCalibratedAt } from './muxTaskOutputParametersAnyOfAnyOfCalibratedAt';
 import type { MuxTaskOutputParametersAnyOfAnyOfDatabaseUpdatesItem } from './muxTaskOutputParametersAnyOfAnyOfDatabaseUpdatesItem';
+import type { MuxTaskOutputParametersAnyOfAnyOfError } from './muxTaskOutputParametersAnyOfAnyOfError';
 import type { MuxTaskOutputParametersAnyOfAnyOfSource } from './muxTaskOutputParametersAnyOfAnyOfSource';
 
 /**
@@ -19,7 +20,7 @@ export type MuxTaskOutputParametersAnyOfAnyOf = {
   required?: boolean;
   value?: unknown;
   value_type?: string;
-  error?: number;
+  error?: MuxTaskOutputParametersAnyOfAnyOfError;
   unit?: string;
   description?: string;
   calibrated_at?: MuxTaskOutputParametersAnyOfAnyOfCalibratedAt;

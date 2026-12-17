@@ -7,6 +7,7 @@
  */
 import type { MetricHistoryItemOutputParametersAnyOfAnyOfCalibratedAt } from './metricHistoryItemOutputParametersAnyOfAnyOfCalibratedAt';
 import type { MetricHistoryItemOutputParametersAnyOfAnyOfDatabaseUpdatesItem } from './metricHistoryItemOutputParametersAnyOfAnyOfDatabaseUpdatesItem';
+import type { MetricHistoryItemOutputParametersAnyOfAnyOfError } from './metricHistoryItemOutputParametersAnyOfAnyOfError';
 import type { MetricHistoryItemOutputParametersAnyOfAnyOfSource } from './metricHistoryItemOutputParametersAnyOfAnyOfSource';
 
 /**
@@ -19,7 +20,7 @@ export type MetricHistoryItemOutputParametersAnyOfAnyOf = {
   required?: boolean;
   value?: unknown;
   value_type?: string;
-  error?: number;
+  error?: MetricHistoryItemOutputParametersAnyOfAnyOfError;
   unit?: string;
   description?: string;
   calibrated_at?: MetricHistoryItemOutputParametersAnyOfAnyOfCalibratedAt;

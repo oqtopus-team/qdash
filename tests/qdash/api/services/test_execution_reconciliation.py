@@ -8,13 +8,14 @@ from uuid import uuid4
 
 import pytest
 
-import qdash.api.services.execution_service as execution_service
+import qdash.api.services.execution.service as execution_service
+from qdash.api.adapters.prefect import flow_runs as prefect_flow_runs
 from qdash.api.services.calibration_session_lifecycle import CalibrationSessionLifecycle
+from qdash.api.services.execution import RUNNING_LOCK_RECONCILE_INTERVAL_SECONDS
 from qdash.api.services.execution_reconciliation import (
     MISSING_FLOW_RUN_GRACE_SECONDS,
     ORPHAN_LOCK_GRACE_SECONDS,
 )
-from qdash.api.services.execution_service import RUNNING_LOCK_RECONCILE_INTERVAL_SECONDS
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.repository.execution_lock import MongoExecutionLockRepository
@@ -36,14 +37,14 @@ from tests.qdash.api.services.test_execution_service import (
 def _stub_prefect(monkeypatch: Any, runs: list[Any]) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        execution_service, "get_client", _make_get_client(_FakeSyncClient(runs), calls)
+        prefect_flow_runs, "get_client", _make_get_client(_FakeSyncClient(runs), calls)
     )
     return calls
 
 
 def _age_claim(owner: str, seconds: float) -> None:
     """Backdate one owner's claim, as if it had been taken ``seconds`` ago."""
-    ExecutionLockDocument.get_motor_collection().update_one(
+    ExecutionLockDocument.get_collection().update_one(
         {"project_id": PROJECT_ID, "claims.execution_id": owner},
         {"$set": {"claims.$.claimed_at": now() - timedelta(seconds=seconds)}},
     )
@@ -139,7 +140,7 @@ def test_a_legacy_claim_without_a_timestamp_ages_from_the_lock_record(
 ) -> None:
     """Claims written before claimed_at existed fall back to the record's last update."""
     stale = now() - timedelta(seconds=ORPHAN_LOCK_GRACE_SECONDS + 60)
-    ExecutionLockDocument.get_motor_collection().insert_one(
+    ExecutionLockDocument.get_collection().insert_one(
         {
             "project_id": PROJECT_ID,
             "locked": True,
@@ -198,7 +199,7 @@ def test_an_open_execution_is_kept_when_prefect_cannot_be_read(
     execution.start_at = now() - timedelta(days=1)
     execution.save()
     _claim("exec-1")
-    monkeypatch.setattr(execution_service, "get_client", _make_get_client(_RaisingSyncClient(), []))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(_RaisingSyncClient(), []))
 
     _make_service().reconcile_project_locks(PROJECT_ID)
 

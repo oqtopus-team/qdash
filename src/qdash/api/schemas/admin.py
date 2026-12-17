@@ -77,7 +77,18 @@ class UserDetailResponse(BaseModel):
 class ConfigReloadResponse(BaseModel):
     """Response model for config cache reload."""
 
-    cleared: list[str] = Field(default_factory=list)
+    cleared: list[str] = Field(
+        default_factory=list,
+        description="Configuration files whose cached contents the API reads again",
+    )
+    restart_required: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Configuration files a reload does not apply; restart the API and the workflow "
+            "workers after changing them"
+        ),
+    )
+    message: str = Field(default="", description="What the reload applied and what it did not")
 
 
 # --- Member Management ---
@@ -133,3 +144,75 @@ class BulkUserImportResponse(BaseModel):
     skipped: int
     failed: int
     total: int
+
+
+# --- Execution Locks ---
+
+
+class AdminExecutionLockClaim(BaseModel):
+    """One hardware-resource claim held on a project's execution lock."""
+
+    execution_id: str | None = None
+    chip_id: str = ""
+    resources: list[str] = Field(default_factory=list)
+    exclusive: bool = False
+    claimed_at: datetime | None = None
+
+
+class AdminOpenExecution(BaseModel):
+    """An execution of a locked project that is still open."""
+
+    execution_id: str
+    name: str
+    chip_id: str
+    status: str
+    start_at: datetime | None = None
+    flow_run_id: str | None = None
+
+
+class AdminExecutionLockItem(BaseModel):
+    """A project's execution lock, with its claims and open executions."""
+
+    project_id: str
+    project_name: str | None = None
+    locked: bool
+    execution_id: str | None = Field(
+        default=None, description="Top-level lock owner, set by legacy project-wide locks"
+    )
+    updated_at: datetime | None = None
+    claims: list[AdminExecutionLockClaim] = Field(default_factory=list)
+    open_executions: list[AdminOpenExecution] = Field(default_factory=list)
+
+
+class AdminExecutionLockListResponse(BaseModel):
+    """Execution locks that are held or still carry claims."""
+
+    locks: list[AdminExecutionLockItem]
+    total: int
+
+
+class ReconcileExecutionLockResponse(BaseModel):
+    """A project's execution lock state after reconciliation against Prefect."""
+
+    project_id: str
+    locked: bool
+    remaining_claim_count: int
+
+
+class ForceReleaseExecutionLockRequest(BaseModel):
+    """Release one claim owner, or the whole project lock when omitted."""
+
+    execution_id: str | None = Field(
+        default=None,
+        description="Claim owner to release; omit to release every claim on the project",
+    )
+
+
+class ForceReleaseExecutionLockResponse(BaseModel):
+    """Outcome of a force release of an execution lock."""
+
+    project_id: str
+    released: bool
+    cancelled_flow_run_ids: list[str] = Field(default_factory=list)
+    closed_execution_ids: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)

@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
+from qdash.plugin_sdk import AgentInterventionEvent, AgentSessionEvent, PluginEvent
 from tests.qdash.api.routers import test_agent_intervention as interventions
-from tests.qdash.api.routers.test_agent_intervention import (
-    FakeSlack,
-    _headers,
-    _open_intervention,
-)
+from tests.qdash.api.routers.test_agent_intervention import _headers, _open_intervention
 
-# The intervention tests' fixture: two projects, their members, and a fake Slack.
-slack = interventions.slack
+# The intervention tests' fixture: two projects, their members, and the agent events.
+lab = interventions.lab
 
 
 def test_an_editor_stops_a_paused_session_and_it_is_announced_and_audited(
-    test_client, slack: FakeSlack
+    test_client, lab: list[PluginEvent]
 ) -> None:
     session_id, created = _open_intervention(test_client)
     path = f"/agent-sessions/{session_id}/stop"
@@ -42,15 +39,18 @@ def test_an_editor_stops_a_paused_session_and_it_is_announced_and_audited(
     assert result["closed_intervention_ids"] == [created["intervention_id"]]
     assert result["in_flight"] == []
 
-    # The end is announced once, and the expert's thread says who stopped it.
-    assert [call["text"].split(":")[0] for call in slack.session_calls] == [
-        "Agent session started",
-        "Agent session cancelled",
+    # The end is announced once, and the closed intervention says who stopped it.
+    def session_events() -> list[tuple[str, str]]:
+        return [(e.action, e.actor) for e in lab if isinstance(e, AgentSessionEvent)]
+
+    assert session_events() == [("started", "owner"), ("cancelled", "owner")]
+    closed = [e for e in lab if isinstance(e, AgentInterventionEvent) and e.action == "closed"]
+    assert [(e.intervention_id, e.status, e.detail) for e in closed] == [
+        (created["intervention_id"], "stopped", "owner stopped the session.")
     ]
-    assert any("owner stopped the session." in call.get("text", "") for call in slack.calls)
     repeat = test_client.post(path, headers=_headers("owner-token"), json=body)
     assert repeat.json()["outcome"] == "already_stopped"
-    assert len(slack.session_calls) == 2
+    assert len(session_events()) == 2
 
     audit = test_client.get(
         f"/agent-sessions/{session_id}/audit", headers=_headers("viewer-token")

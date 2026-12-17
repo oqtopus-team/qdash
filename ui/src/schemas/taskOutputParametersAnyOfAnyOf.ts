@@ -7,6 +7,7 @@
  */
 import type { TaskOutputParametersAnyOfAnyOfCalibratedAt } from './taskOutputParametersAnyOfAnyOfCalibratedAt';
 import type { TaskOutputParametersAnyOfAnyOfDatabaseUpdatesItem } from './taskOutputParametersAnyOfAnyOfDatabaseUpdatesItem';
+import type { TaskOutputParametersAnyOfAnyOfError } from './taskOutputParametersAnyOfAnyOfError';
 import type { TaskOutputParametersAnyOfAnyOfSource } from './taskOutputParametersAnyOfAnyOfSource';
 
 /**
@@ -19,7 +20,7 @@ export type TaskOutputParametersAnyOfAnyOf = {
   required?: boolean;
   value?: unknown;
   value_type?: string;
-  error?: number;
+  error?: TaskOutputParametersAnyOfAnyOfError;
   unit?: string;
   description?: string;
   calibrated_at?: TaskOutputParametersAnyOfAnyOfCalibratedAt;

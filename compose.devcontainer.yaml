@@ -30,12 +30,9 @@ services:
         target: /workspace/qdash/.venv
         volume:
           nocopy: true
-      - type: volume
-        source: devcontainer-next
-        target: /workspace/qdash/ui/.next
-        volume:
-          nocopy: true
       - /var/run/docker.sock:/var/run/docker.sock
+      # Bun's isolated store lives in the root node_modules; the UI links into it.
+      - /workspace/qdash/node_modules
       - /workspace/qdash/ui/node_modules
     environment:
       - PYTHONPATH=/workspace/qdash/src
@@ -65,6 +62,5 @@ networks:
     external: false
 volumes:
   devcontainer-venv:
-  devcontainer-next:
 # if following feature is enabled, this file should be moved to .devcontainer/compose.yaml
 # https://github.com/microsoft/vscode-remote-release/issues/4885

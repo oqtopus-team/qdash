@@ -15,7 +15,7 @@ from qdash.workflow.service.targets import MuxTargets
 
 if TYPE_CHECKING:
     from qdash.datamodel.task_call import TaskCall
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import Target
 
@@ -61,7 +61,7 @@ class ConfigureAll(CalibrationStep):
         logger = get_run_logger()
         mux_ids = self._resolve_mux_ids(session, targets)
 
-        logger.info(f"[{self.name}] Configuring boxes for {len(mux_ids)} MUXes")
+        logger.info("[%s] Configuring boxes for %s MUXes", self.name, len(mux_ids))
         # The pipeline opened this step's Execution and closes it however it ends.
         plan = self.step_calls(session)
         call = plan.calls[0]
@@ -76,7 +76,7 @@ class ConfigureAll(CalibrationStep):
             invocation=plan.invocation(call),
         )
 
-        logger.info(f"[{self.name}] Completed")
+        logger.info("[%s] Completed", self.name)
         return ctx
 
     def _resolve_mux_ids(self, session: ExecutionRuntime, targets: Target) -> list[int]:
@@ -85,7 +85,9 @@ class ConfigureAll(CalibrationStep):
             return list(self.mux_ids)
         if isinstance(targets, MuxTargets):
             return list(targets.mux_ids)
-        qids = targets.to_qids(session.chip_id, mux_mapping=session.mux_mapping)
+        qids = targets.to_qids(
+            session.chip_id, mux_mapping=session.mux_mapping, backend_name=session.backend_name
+        )
         mux_ids, standalone_qids = session.mux_mapping.partition_qids(qids)
         if standalone_qids:
             # Boxes are configured per MUX; a standalone qubit has no MUX to configure.

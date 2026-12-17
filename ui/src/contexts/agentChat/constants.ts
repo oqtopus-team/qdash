@@ -1,4 +1,6 @@
-export const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "/api";
+import { API_BASE_URL } from "@/lib/api/baseUrl";
+
+export const BASE_URL = API_BASE_URL;
 export const SESSIONS_PATH = "/agent/chat/sessions";
 
 /**

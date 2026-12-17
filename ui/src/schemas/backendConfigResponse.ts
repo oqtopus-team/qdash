@@ -12,7 +12,7 @@ import type { BackendConfigResponseCategories } from './backendConfigResponseCat
  * Response model for backend configuration.
  */
 export interface BackendConfigResponse {
-  default_backend?: string;
+  default_backend: string;
   backends?: BackendConfigResponseBackends;
   categories?: BackendConfigResponseCategories;
 }

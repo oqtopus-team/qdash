@@ -148,11 +148,7 @@ export class QDashConfig {
       ...(optional(env.QDASH_PROXY) ? { proxy: env.QDASH_PROXY } : {}),
       userAgent: env.QDASH_USER_AGENT ?? "qdash-client-ts/dev",
       retry: {
-        maxAttempts: positiveNumber(
-          env.QDASH_RETRY_MAX_ATTEMPTS,
-          "QDASH_RETRY_MAX_ATTEMPTS",
-          3,
-        ),
+        maxAttempts: positiveNumber(env.QDASH_RETRY_MAX_ATTEMPTS, "QDASH_RETRY_MAX_ATTEMPTS", 3),
         baseDelaySeconds: nonNegativeNumber(
           env.QDASH_RETRY_BACKOFF_SECONDS,
           "QDASH_RETRY_BACKOFF_SECONDS",
@@ -229,9 +225,7 @@ export class QDashConfig {
       ...(this.apiToken ? { api_token: this.apiToken } : {}),
       ...(this.projectId ? { project_id: this.projectId } : {}),
       ...(this.cfAccessClientId ? { cf_access_client_id: this.cfAccessClientId } : {}),
-      ...(this.cfAccessClientSecret
-        ? { cf_access_client_secret: this.cfAccessClientSecret }
-        : {}),
+      ...(this.cfAccessClientSecret ? { cf_access_client_secret: this.cfAccessClientSecret } : {}),
       timeout_seconds: this.timeoutSeconds,
       verify_tls: this.verifyTls,
       ...(this.proxy ? { proxy: this.proxy } : {}),

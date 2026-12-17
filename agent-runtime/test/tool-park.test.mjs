@@ -24,11 +24,15 @@ import {
 } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 
-import { modelOnly, toolPolicyExtension } from "../src/codemode.ts";
+import { modelOnly, toolPolicyExtension } from "../src/tools/codemode.ts";
 
 const context = BACKGROUND_CONTEXT;
 
-const Go = defineSignal({ name: "qdash-test.go", version: 1, schema: Type.Object({ note: Type.String() }) });
+const Go = defineSignal({
+  name: "qdash-test.go",
+  version: 1,
+  schema: Type.Object({ note: Type.String() }),
+});
 
 /** An internal tool only `caller` may call, like present_results' classifier. */
 function internalTool(runs) {
@@ -53,8 +57,14 @@ async function open(tools, { internalCalls }) {
   const registry = createRegistry();
   registry.install(defineExtension({ name: "tools", tools }));
   registry.install(toolPolicyExtension({ nestedTools: [], deferredTools: [], internalCalls }));
-  const harness = await Harness.open(new MemoryStorage(), { models, registry, settings: { retry: { enabled: false } } }, context);
-  const conversation = await harness.root(context, { agent: { model: { provider: model.provider, modelId: model.id } } });
+  const harness = await Harness.open(
+    new MemoryStorage(),
+    { models, registry, settings: { retry: { enabled: false } } },
+    context,
+  );
+  const conversation = await harness.root(context, {
+    agent: { model: { provider: model.provider, modelId: model.id } },
+  });
   harness.resume();
   return { faux, harness, conversation };
 }
@@ -63,7 +73,10 @@ async function open(tools, { internalCalls }) {
 async function parkedCall(harness, callId) {
   for (let i = 0; i < 300; i++) {
     const { tasks } = await harness.inspect(context);
-    const task = tasks.find((candidate) => candidate.record.kind === "pi.tool" && candidate.record.input?.callId === callId);
+    const task = tasks.find(
+      (candidate) =>
+        candidate.record.kind === "pi.tool" && candidate.record.input?.callId === callId,
+    );
     if (task?.state.kind === "sleeping") return task.record.id;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
@@ -92,24 +105,35 @@ test("a caller that parks keeps its park, wakes on a signal, and may call its in
         }
         wakes.push({ reason: api.wake.reason, checkpoint: api.checkpoint });
         const signal = await api.readSignal(Go, "go", ctx);
-        const nested = await api.executeTool("internal_check", { n: 2 }, ctx, { key: "after-wake" });
+        const nested = await api.executeTool("internal_check", { n: 2 }, ctx, {
+          key: "after-wake",
+        });
         return {
-          output: [{ type: "text", text: `woke with ${signal.value.note}; ${nested.structuredOutput}` }],
+          output: [
+            { type: "text", text: `woke with ${signal.value.note}; ${nested.structuredOutput}` },
+          ],
         };
       },
     }),
   );
-  const chat = await open([caller, internalTool(runs)], { internalCalls: { internal_check: ["parking_caller"] } });
+  const chat = await open([caller, internalTool(runs)], {
+    internalCalls: { internal_check: ["parking_caller"] },
+  });
   try {
     chat.faux.setResponses([
-      fauxAssistantMessage([fauxToolCall("parking_caller", {}, { id: "c1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall("parking_caller", {}, { id: "c1" })], {
+        stopReason: "toolUse",
+      }),
       fauxAssistantMessage(fauxText("done")),
     ]);
     const submission = await chat.conversation.submit({ type: "input", content: "go" }, context);
     // The wrapped caller parked: its task sleeps instead of ending invalid_park.
     const taskId = await parkedCall(chat.harness, "c1");
     assert.deepEqual(runs, [1]);
-    assert.equal(await chat.harness.signal(taskId, Go, "go", { note: "approved" }, context), "delivered");
+    assert.equal(
+      await chat.harness.signal(taskId, Go, "go", { note: "approved" }, context),
+      "delivered",
+    );
     const settled = await submission.wait(context);
     assert.equal(settled.status, "done");
 
@@ -134,12 +158,16 @@ test("a tool that is not an internal tool's caller stays blocked from it after a
       replay: "safe",
       execute: async (_args, api, ctx) => {
         if (api.wake === undefined) return { kind: "sleep", signals: [Go.key("go")] };
-        const nested = await api.executeTool("internal_check", { n: 9 }, ctx, { key: "after-wake" });
+        const nested = await api.executeTool("internal_check", { n: 9 }, ctx, {
+          key: "after-wake",
+        });
         return { output: [{ type: "text", text: nested.isError ? "blocked" : "ran" }] };
       },
     }),
   );
-  const chat = await open([intruder, internalTool(runs)], { internalCalls: { internal_check: ["parking_caller"] } });
+  const chat = await open([intruder, internalTool(runs)], {
+    internalCalls: { internal_check: ["parking_caller"] },
+  });
   try {
     chat.faux.setResponses([
       fauxAssistantMessage([fauxToolCall("intruder", {}, { id: "i1" })], { stopReason: "toolUse" }),
@@ -171,10 +199,14 @@ test("aborting a parked caller runs the tool's own cancel", async () => {
       },
     }),
   );
-  const chat = await open([caller, internalTool([])], { internalCalls: { internal_check: ["parking_caller"] } });
+  const chat = await open([caller, internalTool([])], {
+    internalCalls: { internal_check: ["parking_caller"] },
+  });
   try {
     chat.faux.setResponses([
-      fauxAssistantMessage([fauxToolCall("parking_caller", {}, { id: "c1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall("parking_caller", {}, { id: "c1" })], {
+        stopReason: "toolUse",
+      }),
       fauxAssistantMessage(fauxText("never")),
     ]);
     await chat.conversation.submit({ type: "input", content: "go" }, context);
@@ -198,22 +230,51 @@ test("a caller may park on an internal call it started without waiting", async (
         // The nested call's policy check runs after this run returned its park,
         // so no code of the caller is executing in this process by then.
         if (api.wake === undefined) {
-          const started = await api.executeTool("internal_check", { n: 3 }, ctx, { key: "check", wait: false });
-          return { kind: "wait", checkpoint: { taskId: started.taskId }, on: [started.taskId], policy: "all" };
+          const started = await api.executeTool("internal_check", { n: 3 }, ctx, {
+            key: "check",
+            wait: false,
+          });
+          return {
+            kind: "wait",
+            checkpoint: { taskId: started.taskId },
+            on: [started.taskId],
+            policy: "all",
+          };
         }
-        const again = await api.executeTool("internal_check", { n: 3 }, ctx, { key: "check", wait: false });
+        const again = await api.executeTool("internal_check", { n: 3 }, ctx, {
+          key: "check",
+          wait: false,
+        });
         const result = await again.result(ctx);
-        return { output: [{ type: "text", text: `${api.wake.reason}: ${result.isError ? "blocked" : result.structuredOutput}` }] };
+        return {
+          output: [
+            {
+              type: "text",
+              text: `${api.wake.reason}: ${result.isError ? "blocked" : result.structuredOutput}`,
+            },
+          ],
+        };
       },
     }),
   );
-  const chat = await open([caller, internalTool(runs)], { internalCalls: { internal_check: ["parking_caller"] } });
+  const chat = await open([caller, internalTool(runs)], {
+    internalCalls: { internal_check: ["parking_caller"] },
+  });
   try {
     chat.faux.setResponses([
-      fauxAssistantMessage([fauxToolCall("parking_caller", {}, { id: "c1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall("parking_caller", {}, { id: "c1" })], {
+        stopReason: "toolUse",
+      }),
       fauxAssistantMessage(fauxText("done")),
     ]);
-    assert.equal((await (await chat.conversation.submit({ type: "input", content: "go" }, context)).wait(context)).status, "done");
+    assert.equal(
+      (
+        await (
+          await chat.conversation.submit({ type: "input", content: "go" }, context)
+        ).wait(context)
+      ).status,
+      "done",
+    );
     const [result] = await toolResults(chat.conversation);
     assert.equal(result.content[0].text, "tasks: checked 3");
     assert.deepEqual(runs, [3]);

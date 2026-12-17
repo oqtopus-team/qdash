@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "vite-plus/test";
 
 import {
   dateTimeLocalToDate,
@@ -6,6 +6,7 @@ import {
   dateToDateKey,
   dateToDateTimeLocal,
   formatDateTime,
+  formatElapsedTime,
   formatRelativeFutureTime,
   formatRelativeTime,
   getTimezoneOffsetString,
@@ -142,5 +143,23 @@ describe("dateTimeLocalToDate", () => {
     expect(end).not.toBeNull();
     const diffHours = (end!.getTime() - start!.getTime()) / (60 * 60 * 1000);
     expect(diffHours).toBe(23);
+  });
+});
+
+describe("formatElapsedTime", () => {
+  it("formats durations as H:MM:SS like the API", () => {
+    expect(formatElapsedTime(0)).toBe("0:00:00");
+    expect(formatElapsedTime(5_999)).toBe("0:00:05");
+    expect(formatElapsedTime(135_000)).toBe("0:02:15");
+    expect(formatElapsedTime(3_909_000)).toBe("1:05:09");
+  });
+
+  it("clamps a negative duration to zero", () => {
+    expect(formatElapsedTime(-4_000)).toBe("0:00:00");
+  });
+
+  it("shows zero for a non-finite duration", () => {
+    expect(formatElapsedTime(Number.NaN)).toBe("0:00:00");
+    expect(formatElapsedTime(Number.POSITIVE_INFINITY)).toBe("0:00:00");
   });
 });

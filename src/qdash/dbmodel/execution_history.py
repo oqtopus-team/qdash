@@ -1,8 +1,7 @@
 # dbmodel/execution_history.py
 from datetime import timedelta
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
@@ -10,6 +9,7 @@ from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.field_types import ElapsedSeconds, TimezoneAwareDatetime
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel.odm import Document
 
 
 class ExecutionHistoryDocument(Document):
@@ -60,7 +60,13 @@ class ExecutionHistoryDocument(Document):
             IndexModel(
                 [("project_id", ASCENDING), ("chip_id", ASCENDING), ("start_at", DESCENDING)]
             ),
-            IndexModel([("project_id", ASCENDING), ("chip_id", ASCENDING)]),
+            IndexModel([("project_id", ASCENDING), ("start_at", DESCENDING)]),
+            # Resolve an execution from its Prefect flow run. Partial, not sparse: a compound
+            # sparse index still holds every row with a project_id.
+            IndexModel(
+                [("project_id", ASCENDING), ("note.flow_run_id", ASCENDING)],
+                partialFilterExpression={"note.flow_run_id": {"$type": "string"}},
+            ),
             # The step executions of a calibration run, which the worker stamps in the note.
             IndexModel(
                 [("project_id", ASCENDING), ("note.calibration_run_id", ASCENDING)],
@@ -96,15 +102,12 @@ class ExecutionHistoryDocument(Document):
 
     @classmethod
     def upsert_document(cls, execution_model: ExecutionModel) -> "ExecutionHistoryDocument":
-        doc = cast(
-            "ExecutionHistoryDocument | None",
-            cls.find_one(
-                {
-                    "project_id": execution_model.project_id,
-                    "execution_id": execution_model.execution_id,
-                }
-            ).run(),
-        )
+        doc = cls.find_one(
+            {
+                "project_id": execution_model.project_id,
+                "execution_id": execution_model.execution_id,
+            }
+        ).run()
         if doc is None:
             doc = cls.from_execution_model(execution_model)
             doc.save()

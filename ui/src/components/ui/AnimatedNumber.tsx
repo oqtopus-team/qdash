@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 

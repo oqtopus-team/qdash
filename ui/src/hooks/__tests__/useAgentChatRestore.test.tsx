@@ -1,12 +1,12 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   AgentChatSessionProvider,
   useAgentChatSessionContext,
 } from "@/contexts/AgentChatSessionContext";
-import { readStoredTurns, storeTurn } from "@/lib/agentTurnStore";
+import { readStoredTurns, storeTurn } from "@/lib/agentChat/agentTurnStore";
 import type { AgentBlocksResult, TraceStep } from "@/types/agentChat";
 
 import { useAgentChat } from "../useAgentChat";
@@ -167,7 +167,7 @@ async function startWaitingTurn(hook: Awaited<ReturnType<typeof renderChat>>) {
 
 describe("a running turn across surfaces and navigation", () => {
   it("keeps the turn and its one stream while a chat surface closes and opens again", async () => {
-    // One provider, as in AppLayout; the surface (sidebar, floating window) comes and goes.
+    // One provider, as in AuthenticatedShell; the surface (sidebar, floating window) comes and goes.
     function Surface() {
       const { liveTurn, send, session } = useAgentChat("s1");
       return (

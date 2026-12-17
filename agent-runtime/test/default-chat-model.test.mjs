@@ -7,7 +7,12 @@ import { test } from "node:test";
 import { streamSimple as anthropicStream } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 
-import { buildModelsConfig, missingCredentialMessage, NATIVE_API_KEY_ENV, supportedThinkingLevel } from "../src/models-config.ts";
+import {
+  buildModelsConfig,
+  missingCredentialMessage,
+  NATIVE_API_KEY_ENV,
+  supportedThinkingLevel,
+} from "../src/config/models-config.ts";
 
 // The committed default chat model, resolved the way the runtime resolves it: models.json
 // built from config/agent/*.yaml, then pi's bundled catalog. Offline: no model is called,
@@ -62,8 +67,14 @@ test("a chat on a native OpenAI model without OPENAI_API_KEY is refused with wha
     cleanup();
     assert.equal(missing, true);
     const message = missingCredentialMessage("openai", "gpt-6-sol", !missing);
-    assert.match(message, /^openai\/gpt-6-sol needs OPENAI_API_KEY in the agent runtime's environment/);
-    assert.match(message, /Set OPENAI_API_KEY in \.env and recreate the agent-runtime container, or choose another model\./);
+    assert.match(
+      message,
+      /^openai\/gpt-6-sol needs OPENAI_API_KEY in the agent runtime's environment/,
+    );
+    assert.match(
+      message,
+      /Set OPENAI_API_KEY in \.env and recreate the agent-runtime container, or choose another model\./,
+    );
 
     // With the variable set, the catalog provider is authenticated from it.
     process.env.OPENAI_API_KEY = "placeholder-not-a-key";
@@ -77,7 +88,10 @@ test("a chat on a native OpenAI model without OPENAI_API_KEY is refused with wha
     else process.env.OPENAI_API_KEY = saved;
   }
   // Endpoints with their own key (Qwen through openai-compatible-chat) are not checked here.
-  assert.equal(missingCredentialMessage("openai-compatible-chat", "qwen3.8-flash-next", false), undefined);
+  assert.equal(
+    missingCredentialMessage("openai-compatible-chat", "qwen3.8-flash-next", false),
+    undefined,
+  );
 });
 
 // Anthropic's key variables, cleared so a developer's own environment cannot leak into a test.
@@ -99,7 +113,11 @@ test("Claude Opus 5.5 is offered on Anthropic's own Messages API, from the bundl
   try {
     // GPT-6 Sol stays the default; Qwen and Opus are the other choices.
     assert.match(chatYaml, /chat_models:\n(?:\s*#.*\n)*\s*- provider: openai\n\s*name: gpt-6-sol/);
-    assert.equal(models.providers.anthropic, undefined, "no endpoint, sampling, or limits of its own");
+    assert.equal(
+      models.providers.anthropic,
+      undefined,
+      "no endpoint, sampling, or limits of its own",
+    );
     const model = runtime.getModel("anthropic", "claude-opus-5-5");
     assert.ok(model, "claude-opus-5-5 is in the pinned pi-ai catalog");
     assert.equal(model.provider, "anthropic");
@@ -114,7 +132,8 @@ test("Claude Opus 5.5 is offered on Anthropic's own Messages API, from the bundl
     // Its thinking is always on: Off and Minimal run at Low, the rest as asked; unset stays unset.
     assert.equal(supportedThinkingLevel(model, "off"), "low");
     assert.equal(supportedThinkingLevel(model, "minimal"), "low");
-    for (const level of ["low", "medium", "high"]) assert.equal(supportedThinkingLevel(model, level), level);
+    for (const level of ["low", "medium", "high"])
+      assert.equal(supportedThinkingLevel(model, level), level);
     assert.equal(supportedThinkingLevel(model, undefined), undefined);
     // GPT-6 Sol can turn thinking off, so Off stays Off there.
     assert.equal(supportedThinkingLevel(runtime.getModel("openai", "gpt-6-sol"), "off"), "off");
@@ -127,7 +146,12 @@ test("Claude Opus 5.5 is offered on Anthropic's own Messages API, from the bundl
       const events = anthropicStream(
         offline,
         { messages: [{ role: "user", content: "hi", timestamp: 0 }], tools: [] },
-        { apiKey: "placeholder-not-a-key", reasoning: level, temperature: 0.7, onPayload: (body) => (payload = body) },
+        {
+          apiKey: "placeholder-not-a-key",
+          reasoning: level,
+          temperature: 0.7,
+          onPayload: (body) => (payload = body),
+        },
       );
       for await (const _event of events) {
         // Drained; the request itself fails to connect.
@@ -167,5 +191,65 @@ test("a chat on Claude Opus 5.5 without ANTHROPIC_API_KEY is refused with what t
     assert.doesNotMatch(JSON.stringify(auth), /placeholder-not-a-key/);
   } finally {
     restore();
+  }
+});
+
+// Google's key variables, cleared so a developer's own environment cannot leak into a test.
+const GOOGLE_ENV = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_CLOUD_API_KEY"];
+
+test("Gemini 4 Neon is a native Google model that authenticates with GEMINI_API_KEY", async () => {
+  assert.equal(NATIVE_API_KEY_ENV.google, "GEMINI_API_KEY");
+  const saved = Object.fromEntries(GOOGLE_ENV.map((name) => [name, process.env[name]]));
+  for (const name of GOOGLE_ENV) delete process.env[name];
+  try {
+    let { runtime, models, cleanup } = await runtimeWith({});
+    assert.equal(models.providers.google, undefined, "no endpoint, sampling, or limits of its own");
+    const model = runtime.getModel("google", "gemini-4-neon");
+    assert.ok(model, "gemini-4-neon is in the pinned pi-ai catalog");
+    assert.deepEqual(model.input, ["text", "image"]);
+    assert.equal(model.reasoning, true);
+    const missing = (await runtime.checkAuth("google")) === undefined;
+    cleanup();
+    assert.equal(missing, true);
+    assert.match(
+      missingCredentialMessage("google", "gemini-4-neon", !missing),
+      /^google\/gemini-4-neon needs GEMINI_API_KEY in the agent runtime's environment, and it is not set\. Set GEMINI_API_KEY in \.env/,
+    );
+
+    process.env.GEMINI_API_KEY = "placeholder-not-a-key";
+    ({ runtime, cleanup } = await runtimeWith({}));
+    const auth = await runtime.checkAuth("google");
+    cleanup();
+    assert.equal(auth?.source, "GEMINI_API_KEY");
+    assert.doesNotMatch(JSON.stringify(auth), /placeholder-not-a-key/);
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
+test("the commercial evaluation models come from the bundled catalog and accept figures", async () => {
+  const { runtime, cleanup } = await runtimeWith({});
+  try {
+    for (const [provider, id] of [
+      ["openai", "gpt-6-sol"],
+      ["openai", "gpt-6-astra"],
+      ["anthropic", "claude-opus-5-5"],
+      ["google", "gemini-4-neon"],
+    ]) {
+      const model = runtime.getModel(provider, id);
+      assert.ok(model, `${provider}/${id} is in the pinned pi-ai catalog`);
+      assert.ok(model.input.includes("image"), `${provider}/${id} reads figures`);
+      assert.match(evaluationYaml, new RegExp(`- provider: ${provider}\\n\\s*name: ${id}\\n`));
+    }
+    // GPT-6 Astra is the configured default evaluation model.
+    assert.match(
+      evaluationYaml,
+      /evaluation_models:\n(?:\s*#.*\n)*\s*- provider: openai\n\s*name: gpt-6-astra\n/,
+    );
+  } finally {
+    cleanup();
   }
 });

@@ -1,18 +1,5 @@
 """Shared configuration helpers and runtime path definitions."""
 
-from qdash.common.config.backend import (
-    BackendConfig,
-    BackendDefinition,
-    get_available_backends,
-    get_default_backend,
-    get_task_category,
-    get_tasks,
-    is_task_available,
-    load_backend_config,
-)
-from qdash.common.config.backend import (
-    clear_cache as clear_backend_cache,
-)
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.metrics import (
     CdfGroup,
@@ -30,24 +17,35 @@ from qdash.common.config.metrics import (
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
     resolve_calib_data_path,
-    resolve_calibtasks_base_path,
-    resolve_config_base_path,
+    resolve_custom_calibtasks_path,
     resolve_served_calib_data_path,
-    resolve_user_flows_dir,
     resolve_workflow_path,
     resolve_workflow_service_dir,
     resolve_workflow_templates_dir,
-    to_container_user_flow_path,
 )
 from qdash.common.config.paths import (
     CALIB_DATA_BASE,
     CALIBTASKS_DIR,
     CONFIG_DIR,
-    QUBEX_CONFIG_BASE,
+    CONFIG_OVERRIDE_DIR,
+    CONFIG_OVERRIDE_DIR_ENV,
     SERVICE_DIR,
     TEMPLATES_DIR,
-    USER_FLOWS_DIR,
     WORKFLOW_DIR,
+    resolve_config_override_dir,
+)
+from qdash.common.config.plugins import (
+    BackendDefinition,
+    PluginsConfig,
+    get_available_backends,
+    get_default_backend,
+    get_task_category,
+    get_tasks,
+    is_task_available,
+    load_plugins_config,
+)
+from qdash.common.config.plugins import (
+    clear_cache as clear_plugins_cache,
 )
 from qdash.common.config.topology import (
     TOPOLOGIES_DIR,
@@ -55,6 +53,7 @@ from qdash.common.config.topology import (
     QubitPosition,
     TopologyDefinition,
     VisualizationConfig,
+    clear_topology_cache,
     list_topologies,
     load_topology,
 )
@@ -63,13 +62,12 @@ __all__ = [
     "CALIBTASKS_DIR",
     "CALIB_DATA_BASE",
     "CONFIG_DIR",
-    "QUBEX_CONFIG_BASE",
+    "CONFIG_OVERRIDE_DIR",
+    "CONFIG_OVERRIDE_DIR_ENV",
     "SERVICE_DIR",
     "TEMPLATES_DIR",
     "TOPOLOGIES_DIR",
-    "USER_FLOWS_DIR",
     "WORKFLOW_DIR",
-    "BackendConfig",
     "BackendDefinition",
     "CdfGroup",
     "CdfGroupsConfig",
@@ -79,13 +77,15 @@ __all__ = [
     "MetricsConfig",
     "MuxesSource",
     "PathOutsideCalibData",
+    "PluginsConfig",
     "QubitPosition",
     "ThresholdConfig",
     "ThresholdRange",
     "TopologyDefinition",
     "VisualizationConfig",
-    "clear_backend_cache",
     "clear_metrics_config_cache",
+    "clear_plugins_cache",
+    "clear_topology_cache",
     "get_available_backends",
     "get_coupling_metric_metadata",
     "get_default_backend",
@@ -94,16 +94,14 @@ __all__ = [
     "get_tasks",
     "is_task_available",
     "list_topologies",
-    "load_backend_config",
     "load_metrics_config",
+    "load_plugins_config",
     "load_topology",
     "resolve_calib_data_path",
-    "resolve_calibtasks_base_path",
-    "resolve_config_base_path",
+    "resolve_config_override_dir",
+    "resolve_custom_calibtasks_path",
     "resolve_served_calib_data_path",
-    "resolve_user_flows_dir",
     "resolve_workflow_path",
     "resolve_workflow_service_dir",
     "resolve_workflow_templates_dir",
-    "to_container_user_flow_path",
 ]

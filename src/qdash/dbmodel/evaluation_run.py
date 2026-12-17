@@ -3,7 +3,6 @@
 from datetime import datetime
 from typing import Annotated, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
@@ -14,6 +13,7 @@ from qdash.datamodel.evaluation import (
     EvaluationTrigger,
     EvaluatorModel,
 )
+from qdash.dbmodel.odm import Document
 
 
 class EvaluationRunDocument(Document):

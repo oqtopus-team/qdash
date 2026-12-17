@@ -1,18 +1,26 @@
+import { RouterContextProvider } from "@tanstack/react-router";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ChatDockProvider, useChatDock } from "../ChatDockContext";
 import { AgentChatSessionProvider, useAgentChatSessionContext } from "../AgentChatSessionContext";
+import { createTestRouter } from "@/test/router";
 import type { InvestigationTarget } from "@/types/agentChat";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/execution" }));
-
-const wrapper = ({ children }: { children: ReactNode }) => (
-  <AgentChatSessionProvider>
-    <ChatDockProvider>{children}</ChatDockProvider>
-  </AgentChatSessionProvider>
-);
+/** The dock and chat store on the Execution page, which investigations report as their page. */
+function createWrapper() {
+  const router = createTestRouter("/execution");
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <RouterContextProvider router={router}>
+        <AgentChatSessionProvider>
+          <ChatDockProvider>{children}</ChatDockProvider>
+        </AgentChatSessionProvider>
+      </RouterContextProvider>
+    );
+  };
+}
 
 const EXECUTION_ONLY: InvestigationTarget = {
   executionId: "exec-1",
@@ -66,7 +74,7 @@ function useDockAndStore() {
 }
 
 async function renderDock() {
-  const rendered = renderHook(useDockAndStore, { wrapper });
+  const rendered = renderHook(useDockAndStore, { wrapper: createWrapper() });
   await waitFor(() => expect(rendered.result.current.store.isLoadingSessions).toBe(false));
   return rendered;
 }

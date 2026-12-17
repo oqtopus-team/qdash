@@ -8,7 +8,7 @@ import type * as QDashApi from "../index.js";
 export interface AgentChatSessionResponse {
     session_id: string;
     title: string;
-    context?: (Record<string, unknown> | null) | undefined;
+    context?: (QDashApi.AgentChatContext | null) | undefined;
     messages?: QDashApi.AgentChatMessageSchema[] | undefined;
     branch?: (QDashApi.AgentChatBranchSchema | null) | undefined;
     /** The latest turn the server records for the chat */

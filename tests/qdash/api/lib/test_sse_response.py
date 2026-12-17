@@ -6,6 +6,7 @@ import asyncio
 from typing import TYPE_CHECKING
 
 import anyio
+import anyio.lowlevel
 import pytest
 from starlette.requests import ClientDisconnect
 
@@ -42,7 +43,7 @@ async def test_send_error_closes_subscriber_even_while_response_and_traceback_ar
             yield "data: one\n\n"
             await release_turn.wait()
         finally:
-            await anyio.sleep(0)
+            await anyio.lowlevel.checkpoint()
             subscribed.clear()
             cleanup_finished.set()
 
@@ -79,7 +80,7 @@ async def test_normal_end_finishes_generator_cleanup() -> None:
         try:
             yield "one"
         finally:
-            await anyio.sleep(0)
+            await anyio.lowlevel.checkpoint()
             cleanup_finished.set()
 
     async def send(message: Message) -> None:
@@ -102,7 +103,7 @@ async def test_request_cancellation_closes_suspended_subscriber(version: str) ->
             yield "one"
         finally:
             # A cancellation scope must not interrupt an asynchronous finalizer.
-            await anyio.sleep(0)
+            await anyio.lowlevel.checkpoint()
             cleanup_finished.set()
 
     async def send(message: Message) -> None:
@@ -128,7 +129,7 @@ async def test_legacy_disconnect_closes_suspended_subscriber() -> None:
         try:
             yield "one"
         finally:
-            await anyio.sleep(0)
+            await anyio.lowlevel.checkpoint()
             cleanup_finished.set()
 
     async def disconnected() -> Message:

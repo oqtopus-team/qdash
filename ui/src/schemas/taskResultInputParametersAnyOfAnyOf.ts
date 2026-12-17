@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { TaskResultInputParametersAnyOfAnyOfCalibratedAt } from './taskResultInputParametersAnyOfAnyOfCalibratedAt';
+import type { TaskResultInputParametersAnyOfAnyOfError } from './taskResultInputParametersAnyOfAnyOfError';
 import type { TaskResultInputParametersAnyOfAnyOfSource } from './taskResultInputParametersAnyOfAnyOfSource';
 
 /**
@@ -18,7 +19,7 @@ export type TaskResultInputParametersAnyOfAnyOf = {
   required?: boolean;
   value?: unknown;
   value_type?: string;
-  error?: number;
+  error?: TaskResultInputParametersAnyOfAnyOfError;
   unit?: string;
   description?: string;
   calibrated_at?: TaskResultInputParametersAnyOfAnyOfCalibratedAt;

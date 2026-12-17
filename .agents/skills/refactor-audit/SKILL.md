@@ -27,7 +27,7 @@ locations, intended shared owner, expected benefit, compatibility risks, and dis
 Count new helpers and adapters when estimating savings; keep test growth separate.
 
 QDash has source consumers as well as runtime callers. Before extracting calibration task
-declarations, inspect `src/qdash/api/services/task_file_service.py`: source-parsed metadata
+declarations, inspect `src/qdash/api/lib/task_catalog/`: source-parsed metadata
 can disappear when literal declarations move behind an unrecognized factory. Verify the
 consumer's output as well as the loaded task's values. Check package exports and build inputs
 before sharing code across the pi packages, runtime, clients, or SDKs.
@@ -70,7 +70,9 @@ This skill does not authorize delegation, pushing, or PR creation by itself.
 
 Review the integrated diff for differences hidden by extraction, especially caller policies
 that a shared helper now controls. Run relevant focused checks and the repository's required
-checks. For separate PRs, validate each branch on its actual base; a successful combined-tree
+checks. When a unit splits a file or removes `as unknown as` casts, lower or delete the matching
+entries in `_FILE_LINE_LIMIT_BASELINE` and `_AS_UNKNOWN_AS_BASELINE` in
+`tests/infra/test_code_quality_guardrails.py` in the same unit. For separate PRs, validate each branch on its actual base; a successful combined-tree
 check is not evidence that every subset works. Follow `AGENTS.md` for staging, Nix, commits,
 and the full pre-push gate rather than replacing them with a lighter skill-specific check.
 

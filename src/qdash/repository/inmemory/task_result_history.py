@@ -145,6 +145,19 @@ class InMemoryTaskResultHistoryRepository:
             reverse=True,
         )
 
+    def find_latest_mux_tasks(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        qids: list[str],
+        task_names: list[str],
+    ) -> list[TaskResultHistoryEntry]:
+        """The entries ``find_latest_by_chip_and_qids`` returns; they hold every MUX field."""
+        return self.find_latest_by_chip_and_qids(
+            project_id=project_id, chip_id=chip_id, qids=qids, task_names=task_names
+        )
+
     def get_all(self) -> list[TaskResultHistoryEntry]:
         """Get all stored task results (test helper).
 

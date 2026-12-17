@@ -11,11 +11,23 @@ import type * as QDashApi from "../../../../index.js";
  *                 "interval": 153600
  *             },
  *             "name": "coarse-then-two-pass-ramsey",
- *             "spec_version": 2,
+ *             "spec_version": 3,
  *             "steps": [
  *                 {
  *                     "execution_mode": "parallel_by_mux",
- *                     "type": "OneQubitCheck"
+ *                     "step_id": "coarse",
+ *                     "tasks": [
+ *                         {
+ *                             "name": "CheckRabi"
+ *                         },
+ *                         {
+ *                             "name": "CreateHPIPulse"
+ *                         },
+ *                         {
+ *                             "name": "CreatePIPulse"
+ *                         }
+ *                     ],
+ *                     "type": "OneQubit"
  *                 },
  *                 {
  *                     "type": "FilterByStatus"
@@ -23,7 +35,7 @@ import type * as QDashApi from "../../../../index.js";
  *                 {
  *                     "continue_on_failure": true,
  *                     "execution_mode": "parallel_by_mux",
- *                     "step_name": "coherence",
+ *                     "step_id": "coherence",
  *                     "tasks": [
  *                         {
  *                             "name": "CheckT1"
@@ -53,7 +65,7 @@ import type * as QDashApi from "../../../../index.js";
  *                             }
  *                         }
  *                     ],
- *                     "type": "CustomOneQubit"
+ *                     "type": "OneQubit"
  *                 },
  *                 {
  *                     "call_id": "ramsey_fine",

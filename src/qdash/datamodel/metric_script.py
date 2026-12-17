@@ -259,7 +259,7 @@ def normalize_target_key(value: str, target: MetricTarget | None = None) -> str:
         return str(int(digits))
 
     if not isinstance(value, str):
-        raise ValueError(f"Invalid target {value!r}")
+        raise ValueError(f"Invalid target {value!r}")  # noqa: TRY004 - invalid target value; documented ValueError contract
     ends = value.replace(">", "-").split("-")
     if len(ends) == 2:
         if target == "qubit":

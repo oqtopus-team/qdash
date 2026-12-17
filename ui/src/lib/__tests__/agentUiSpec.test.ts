@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
   parseUiBlock,
@@ -6,7 +6,7 @@ import {
   uiSpecToText,
   validateUiSpec,
   type UiSpec,
-} from "../agentUiSpec";
+} from "@oqtopus-team/agent-ui-spec";
 
 const spec: UiSpec = {
   root: "card",

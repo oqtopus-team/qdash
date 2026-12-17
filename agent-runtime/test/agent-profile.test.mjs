@@ -1,5 +1,15 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -14,9 +24,9 @@ import {
   resolveAgentModelFiles,
   selectedAgentProfile,
   validateAgentProfileDocument,
-} from "../src/agent-profile.ts";
-import { loadLanguageConfig } from "../src/config.ts";
-import { writeModelsConfig } from "../src/models-config.ts";
+} from "../src/config/agent-profile.ts";
+import { loadLanguageConfig } from "../src/config/config.ts";
+import { writeModelsConfig } from "../src/config/models-config.ts";
 
 const REPO_AGENT = new URL("../../config/agent/", import.meta.url);
 // The cases the API's tests/qdash/common/config/test_agent_profile.py checks too.
@@ -92,7 +102,10 @@ for (const testCase of CASES.renamed_env) {
     const warnings = [];
     const select = () => selectedAgentProfile(testCase.env, (message) => warnings.push(message));
     if (testCase.error) {
-      assert.throws(select, (error) => error instanceof AgentProfileError && error.message.includes(testCase.error));
+      assert.throws(
+        select,
+        (error) => error instanceof AgentProfileError && error.message.includes(testCase.error),
+      );
     } else {
       assert.equal(select(), testCase.profile ?? undefined);
     }
@@ -103,7 +116,8 @@ test("AGENT_CONFIG_PATH and its legacy name COPILOT_CONFIG_PATH name config.yaml
   const dir = fixture();
   try {
     const warnings = [];
-    const resolve = (env) => resolveAgentConfigPaths(env, dir.root, (message) => warnings.push(message));
+    const resolve = (env) =>
+      resolveAgentConfigPaths(env, dir.root, (message) => warnings.push(message));
     assert.deepEqual(resolve({}), {
       configPath: join(dir.agent, "config.yaml"),
       classifierPath: join(dir.agent, "classifier.yaml"),
@@ -146,7 +160,10 @@ for (const testCase of CASES.config_paths) {
         renameSync(join(root, "config", "agent"), join(root, "config", "copilot"));
       }
       const env = Object.fromEntries(
-        Object.entries(testCase.env).map(([name, value]) => [name, value.replaceAll("{root}", root)]),
+        Object.entries(testCase.env).map(([name, value]) => [
+          name,
+          value.replaceAll("{root}", root),
+        ]),
       );
       // Resolve and load the way SharedRuntime.create does.
       const load = () => {
@@ -157,7 +174,10 @@ for (const testCase of CASES.config_paths) {
         return { responseLanguage, models: generate(env, configPath, root) };
       };
       if (testCase.error) {
-        assert.throws(load, (error) => error instanceof AgentProfileError && error.message.includes(testCase.error));
+        assert.throws(
+          load,
+          (error) => error instanceof AgentProfileError && error.message.includes(testCase.error),
+        );
         return;
       }
       const { responseLanguage, models } = load();
@@ -210,7 +230,9 @@ test("the default files keep a missing evaluation.yaml optional", () => {
   const dir = fixture();
   try {
     unlinkSync(join(dir.agent, "evaluation.yaml"));
-    assert.deepEqual(generate({}, dir.configPath, dir.root), ["openai-compatible-chat/default-chat"]);
+    assert.deepEqual(generate({}, dir.configPath, dir.root), [
+      "openai-compatible-chat/default-chat",
+    ]);
   } finally {
     dir.cleanup();
   }
@@ -336,7 +358,8 @@ for (const name of CASES.invalid_names) {
     try {
       assert.throws(
         () => resolveAgentModelFiles({ [AGENT_PROFILE_ENV]: name }, dir.configPath),
-        (error) => error instanceof AgentProfileError && /not a valid profile name/.test(error.message),
+        (error) =>
+          error instanceof AgentProfileError && /not a valid profile name/.test(error.message),
       );
     } finally {
       dir.cleanup();
@@ -404,7 +427,8 @@ for (const doc of CASES.unreadable_documents) {
       assert.throws(
         () => generate({ [AGENT_PROFILE_ENV]: "site" }, dir.configPath, dir.root),
         (error) =>
-          error instanceof AgentProfileError && /cannot read Agent profile file/.test(error.message),
+          error instanceof AgentProfileError &&
+          /cannot read Agent profile file/.test(error.message),
       );
       assert.throws(() => readFileSync(join(dir.root, "models.json")), { code: "ENOENT" });
     } finally {
@@ -439,13 +463,17 @@ for (const value of ["lots", "'4096'", "true", "4096.5", "0"]) {
 test("the default files are not checked field by field", () => {
   const dir = fixture();
   try {
-    write(join(dir.agent, "chat.yaml"), `${chat("default-chat")}    max_output_tokens: lots\n    unknown_key: 1\n`);
+    write(
+      join(dir.agent, "chat.yaml"),
+      `${chat("default-chat")}    max_output_tokens: lots\n    unknown_key: 1\n`,
+    );
     const { path } = writeModelsConfig(
       resolveAgentModelFiles({}, dir.configPath),
       join(dir.root, "models.json"),
       ENDPOINTS,
     );
-    const model = JSON.parse(readFileSync(path, "utf8")).providers["openai-compatible-chat"].models[0];
+    const model = JSON.parse(readFileSync(path, "utf8")).providers["openai-compatible-chat"]
+      .models[0];
     assert.equal(model.maxTokens, 4096);
   } finally {
     dir.cleanup();
@@ -460,7 +488,10 @@ test("every generation field of a valid profile reaches models.json", () => {
     write(join(dir.agent, "profiles", "site", "chat.yaml"), full.yaml);
     const env = { [AGENT_PROFILE_ENV]: "site" };
     const files = resolveAgentModelFiles(env, dir.configPath);
-    const { path } = writeModelsConfig(files, join(dir.root, "models.json"), { ...ENDPOINTS, ...env });
+    const { path } = writeModelsConfig(files, join(dir.root, "models.json"), {
+      ...ENDPOINTS,
+      ...env,
+    });
     const provider = JSON.parse(readFileSync(path, "utf8")).providers["openai-compatible-site"];
     assert.equal(provider.api, "openai-completions");
     assert.equal(provider.baseUrl, "http://site.invalid/v1");
@@ -477,7 +508,14 @@ test("every generation field of a valid profile reaches models.json", () => {
         requiresToolsWithToolHistory: false,
       },
       input: ["text", "image"],
-      samplingParams: { min_p: 0, presence_penalty: 1.5, temperature: 0, top_p: 1, top_k: -1, keep_alive: "30m" },
+      samplingParams: {
+        min_p: 0,
+        presence_penalty: 1.5,
+        temperature: 0,
+        top_p: 1,
+        top_k: -1,
+        keep_alive: "30m",
+      },
       samplingParamsByThinkingLevel: { low: { temperature: 1 }, xhigh: { top_p: 0.95 } },
     });
   } finally {

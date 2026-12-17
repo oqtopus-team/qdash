@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 if TYPE_CHECKING:
-    from qdash.api.services.flow_service import FlowService
+    from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -27,7 +27,7 @@ from qdash.api.schemas.agent_session import (
     SubmitAgentActionRequest,
 )
 from qdash.api.schemas.task_file import ListTaskInfoResponse, TaskInfo
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.datamodel.agent_session import (
     AgentActionDecision,
     AgentActionType,
@@ -989,7 +989,7 @@ def test_a_session_change_before_the_set_reservation_frees_the_key(
         result = candidates(**kwargs)
         if not bumped:
             bumped.append(True)
-            AgentSessionDocument.get_motor_collection().update_one(
+            AgentSessionDocument.get_collection().update_one(
                 {"session_id": session_id}, {"$inc": {"state_version": 1}}
             )
         return result
@@ -1652,7 +1652,7 @@ async def test_a_stand_alone_session_record_still_records_its_action_runs_withou
     show that the action's run is recorded and handed to the worker without a session.
     """
     session = _create_session(service)
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session.session_id},
         {
             "$set": {
@@ -1662,7 +1662,7 @@ async def test_a_stand_alone_session_record_still_records_its_action_runs_withou
             }
         },
     )
-    CalibrationSessionDocument.get_motor_collection().delete_many({})
+    CalibrationSessionDocument.get_collection().delete_many({})
     action = service.submit_action(
         project_id="project-1", session_id=session.session_id, body=_run_task_action()
     )

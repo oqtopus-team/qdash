@@ -10,14 +10,14 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { QDashConnection } from "../lib/qdash-connection.js";
+import type { QDashConnection } from "../lib/connection/qdash-connection.js";
 import type { QDashApi, TaskResultContext, TaskResultEvidence } from "@oqtopus-team/qdash-sdk";
 import { Type } from "typebox";
 
-import { qdashObjectLinks, qdashWebBaseUrl } from "../lib/links.js";
-import { redact, toTextToolResult } from "../lib/results.js";
-import { sdkSession, type SdkSessionFactory } from "../lib/sdk-session.js";
-import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection.js";
+import { qdashObjectLinks, qdashWebBaseUrl } from "../lib/render/links.js";
+import { redact, toTextToolResult } from "../lib/query/results.js";
+import { sdkSession, type SdkSessionFactory } from "../lib/connection/sdk-session.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
 
 export const TASK_RESULT_EVIDENCE_TOOL = "qdash_get_task_result_evidence";
 
@@ -85,13 +85,15 @@ export function boundValue(value: unknown, depth = 0): unknown {
 
 function pick(object: unknown, keys: readonly string[]): Json {
   if (!isObject(object)) return {};
-  return Object.fromEntries(keys.filter((key) => object[key] !== undefined).map((key) => [key, boundValue(object[key])]));
+  return Object.fromEntries(
+    keys.filter((key) => object[key] !== undefined).map((key) => [key, boundValue(object[key])]),
+  );
 }
 
 function countBy(items: unknown[], key: string): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const item of items) {
-    const value = isObject(item) ? str(item[key]) ?? "unknown" : "unknown";
+    const value = isObject(item) ? (str(item[key]) ?? "unknown") : "unknown";
     counts[value] = (counts[value] ?? 0) + 1;
   }
   return counts;
@@ -108,9 +110,20 @@ function presentResult(result: QDashApi.TaskResultResponse): Json {
   const stack = str(result.stack_trace);
   return {
     ...pick(result, [
-      "task_name", "status", "flow_name", "username",
-      "start_at", "end_at", "elapsed_time", "message", "tags",
-      "output_parameter_names", "output_parameters", "input_parameters", "run_parameters", "invocation",
+      "task_name",
+      "status",
+      "flow_name",
+      "username",
+      "start_at",
+      "end_at",
+      "elapsed_time",
+      "message",
+      "tags",
+      "output_parameter_names",
+      "output_parameters",
+      "input_parameters",
+      "run_parameters",
+      "invocation",
     ]),
     // Identifiers must stay whole. The final budget pass can omit them, but
     // string truncation would manufacture a different identifier.
@@ -121,7 +134,9 @@ function presentResult(result: QDashApi.TaskResultResponse): Json {
     ),
     re_execution_count: count(result.re_executions),
     re_executions: boundValue(result.re_executions ?? []),
-    stack_trace: stack ? { present: true, tail: stack.length > 1500 ? `…${stack.slice(-1500)}` : stack } : { present: false },
+    stack_trace: stack
+      ? { present: true, tail: stack.length > 1500 ? `…${stack.slice(-1500)}` : stack }
+      : { present: false },
     figures: {
       figure_count: count(result.figure_path),
       json_figure_count: count(result.json_figure_path),
@@ -143,12 +158,34 @@ export function presentEvidence(evidence: TaskResultEvidence, links: Record<stri
         execution_id: str(result.execution_id),
         execution_status: typeof execution.status === "string" ? execution.status : undefined,
         ...pick(execution, [
-          "name", "flow_name", "chip_id", "username", "start_at", "end_at", "elapsed_time", "message", "tags",
-          "pipeline", "agent_session", "calibration_session",
+          "name",
+          "flow_name",
+          "chip_id",
+          "username",
+          "start_at",
+          "end_at",
+          "elapsed_time",
+          "message",
+          "tags",
+          "pipeline",
+          "agent_session",
+          "calibration_session",
         ]),
         task_count: tasks.length,
         task_status_counts: countBy(tasks, "status"),
-        this_task: task ? pick(task, ["task_id", "name", "task_type", "qid", "status", "message", "upstream_id", "start_at", "end_at"]) : null,
+        this_task: task
+          ? pick(task, [
+              "task_id",
+              "name",
+              "task_type",
+              "qid",
+              "status",
+              "message",
+              "upstream_id",
+              "start_at",
+              "end_at",
+            ])
+          : null,
         ...(task ? {} : { this_task_note: "The execution does not list this task result." }),
         chip_matches_result: chipMatches,
       };
@@ -165,7 +202,13 @@ export function presentEvidence(evidence: TaskResultEvidence, links: Record<stri
         state_status: str(state.status),
         stored_parameter_count: isObject(state.data) ? Object.keys(state.data).length : 0,
         stored_values_for_outputs: Object.fromEntries(
-          shown.map((name) => [name, { stored: boundValue(target.outputs[name]!.stored), from_this_result: target.outputs[name]!.fromThisResult }]),
+          shown.map((name) => [
+            name,
+            {
+              stored: boundValue(target.outputs[name]!.stored),
+              from_this_result: target.outputs[name]!.fromThisResult,
+            },
+          ]),
         ),
         outputs_not_stored: boundValue(target.outputsNotStored),
         ...(names.length > shown.length ? { outputs_omitted: names.length - shown.length } : {}),
@@ -184,7 +227,8 @@ export function presentEvidence(evidence: TaskResultEvidence, links: Record<stri
       execution_id: str(result.execution_id) ?? null,
       chip_id: str(result.chip_id) ?? null,
       qid: str(result.qid) ?? null,
-      cooldown_id: evidence.cooldown.status === "ok" ? str(evidence.cooldown.value.cooldown.cooldown_id) ?? null : null,
+      cooldown_id:
+        evidence.cooldown.status === "ok" ? (str(evidence.cooldown.value.cooldown.cooldown_id) ?? null) : null,
     },
   };
   return fitToBound(redact(presented) as Json);
@@ -209,7 +253,10 @@ function fitToBound(evidence: Json): Json {
   result.omitted_for_size = omitted;
   const target = fitted.target as Json;
   if (byteLength(fitted) > EVIDENCE_BOUNDS.maxBytes && target.status === "ok") {
-    fitted.target = { ...target, stored_values_for_outputs: "omitted for size; read with qdash_list_chip_qubits or qdash_list_chip_couplings" };
+    fitted.target = {
+      ...target,
+      stored_values_for_outputs: "omitted for size; read with qdash_list_chip_qubits or qdash_list_chip_couplings",
+    };
   }
   if (byteLength(fitted) <= EVIDENCE_BOUNDS.maxBytes) return fitted;
 
@@ -255,7 +302,8 @@ function fitToBound(evidence: Json): Json {
 function partLine(label: string, part: Json, ok: (data: Json) => string): string {
   if (part.omitted_for_size) return `${label}: ${part.status}; details omitted for size.`;
   if (part.status === "ok") return `${label}: ${ok(part)}`;
-  if (part.status === "failed") return `${label}: read failed (${truncate(String(part.error), 300)}); no other data is substituted.`;
+  if (part.status === "failed")
+    return `${label}: read failed (${truncate(String(part.error), 300)}); no other data is substituted.`;
   return `${label}: ${part.status === "not_associated" ? "not associated" : "not applicable"} — ${part.reason}`;
 }
 
@@ -278,11 +326,21 @@ export function evidenceText(evidence: Json): string {
   return [
     `Task result ${str(result.task_id) ?? evidence.task_id} ${str(result.task_name) ?? ""}${target}${chip}: status ${str(result.status) ?? "unknown"}`,
     ...(message ? [`message: ${truncate(message, 300)}`] : []),
-    ...(outputs.length ? [`outputs: ${outputs.map(([name, value]) => `${name}=${formatValue(value)}`).join(", ")}`] : []),
-    partLine("execution", evidence.execution as Json, (data) =>
-      `${str(data.execution_id) ?? ""} status ${str(data.execution_status) ?? "unknown"}, flow ${str(data.flow_name) ?? "-"}, ${data.task_count} tasks${data.this_task ? "" : "; this result is not listed in it"}`),
-    partLine("target", evidence.target as Json, (data) =>
-      `${data.kind} ${data.id} status ${str(data.state_status) ?? "unknown"}, ${Object.keys(isObject(data.stored_values_for_outputs) ? data.stored_values_for_outputs : {}).length} output parameters stored`),
+    ...(outputs.length
+      ? [`outputs: ${outputs.map(([name, value]) => `${name}=${formatValue(value)}`).join(", ")}`]
+      : []),
+    partLine(
+      "execution",
+      evidence.execution as Json,
+      (data) =>
+        `${str(data.execution_id) ?? ""} status ${str(data.execution_status) ?? "unknown"}, flow ${str(data.flow_name) ?? "-"}, ${data.task_count} tasks${data.this_task ? "" : "; this result is not listed in it"}`,
+    ),
+    partLine(
+      "target",
+      evidence.target as Json,
+      (data) =>
+        `${data.kind} ${data.id} status ${str(data.state_status) ?? "unknown"}, ${Object.keys(isObject(data.stored_values_for_outputs) ? data.stored_values_for_outputs : {}).length} output parameters stored`,
+    ),
     partLine("cooldown", evidence.cooldown as Json, (data) => {
       const checks = isObject(data.checks) ? data.checks : {};
       return `${str(data.cooldown_id)} named by the caller; chip listed: ${checks.chip_listed_in_cooldown}, result start within: ${checks.result_start_within_cooldown}`;
@@ -293,7 +351,10 @@ export function evidenceText(evidence: Json): string {
   ].join("\n");
 }
 
-export function registerTaskResultEvidenceTool(pi: Pick<ExtensionAPI, "registerTool">, deps: TaskResultEvidenceDependencies): void {
+export function registerTaskResultEvidenceTool(
+  pi: Pick<ExtensionAPI, "registerTool">,
+  deps: TaskResultEvidenceDependencies,
+): void {
   pi.registerTool({
     name: TASK_RESULT_EVIDENCE_TOOL,
     label: "QDash Task Result Evidence",
@@ -310,11 +371,19 @@ export function registerTaskResultEvidenceTool(pi: Pick<ExtensionAPI, "registerT
       configPath: Type.Optional(Type.String({ description: CONFIG_PATH_DESCRIPTION })),
       useEnv: Type.Optional(Type.Boolean({ description: "Force QDASH_* environment variables instead of a profile." })),
       taskId: Type.String({ description: "Task result ID, as in qdash_list_task_results." }),
-      cooldownId: Type.Optional(Type.String({ description: "A cooldown to check against the result, from qdash_list_cooldowns. Never inferred when omitted." })),
+      cooldownId: Type.Optional(
+        Type.String({
+          description:
+            "A cooldown to check against the result, from qdash_list_cooldowns. Never inferred when omitted.",
+        }),
+      ),
     }),
     async execute(_toolCallId, params: EvidenceParams) {
       const client = await deps.makeClient(params);
-      const evidence = await (deps.sdk ?? sdkSession)(client).taskResults.evidence(params.taskId, params.cooldownId ? { cooldownId: params.cooldownId } : {});
+      const evidence = await (deps.sdk ?? sdkSession)(client).taskResults.evidence(
+        params.taskId,
+        params.cooldownId ? { cooldownId: params.cooldownId } : {},
+      );
       const result = evidence.result;
       const executionId = str(result.execution_id);
       const chipId = str(result.chip_id);
@@ -324,7 +393,10 @@ export function registerTaskResultEvidenceTool(pi: Pick<ExtensionAPI, "registerT
         ...(chipId ? { chip_id: chipId } : {}),
       });
       const presented = presentEvidence(evidence, links);
-      return toTextToolResult(evidenceText(presented), presented, { tool: TASK_RESULT_EVIDENCE_TOOL, webBaseUrl: qdashWebBaseUrl(client) });
+      return toTextToolResult(evidenceText(presented), presented, {
+        tool: TASK_RESULT_EVIDENCE_TOOL,
+        webBaseUrl: qdashWebBaseUrl(client),
+      });
     },
   });
 }

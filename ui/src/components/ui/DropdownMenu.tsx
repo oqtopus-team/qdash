@@ -1,5 +1,3 @@
-"use client";
-
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { Check } from "lucide-react";
 import type { ComponentPropsWithoutRef, ElementRef } from "react";

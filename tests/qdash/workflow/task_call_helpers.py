@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 
     from qdash.calibration import TaskCall as TaskCallDefinition
     from qdash.datamodel.task_call import TaskCall
+    from qdash.datamodel.task_settings import TaskSettingsDict
 
 
 def names(calls: Iterable[TaskCallDefinition] | None) -> list[str]:
@@ -27,7 +28,7 @@ def call_ids(calls: Iterable[TaskCallDefinition] | None) -> list[str]:
 def effective_settings(
     calls: Iterable[TaskCall] | None,
     task_parameters: Mapping[str, Any] | None = None,
-) -> list[tuple[str, dict[str, Any]]]:
+) -> list[tuple[str, TaskSettingsDict]]:
     """Each call's resolved id and its settings merged over ``task_parameters``.
 
     The result is a list in call order, so repeated tasks keep one entry per call.
@@ -38,9 +39,9 @@ def effective_settings(
 
 def settings(
     run: Mapping[str, Any] | None = None,
-    input: Mapping[str, Any] | None = None,
+    input: Mapping[str, Any] | None = None,  # noqa: A002 - mirrors the task-call key
     update_calibration_parameters: bool | None = None,
-) -> dict[str, Any]:
+) -> TaskSettingsDict:
     """Canonical settings for plain values, as a call reports them."""
     return TaskSettings(
         run=dict(run) if run is not None else None,

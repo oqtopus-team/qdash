@@ -1,0 +1,48 @@
+---
+title: "Developer Guide"
+description: "Where to start when you change QDash: setup, architecture, conventions, and the contribution flow."
+---
+
+Start with [Setup](/developer-guide/setup/), make a change, then follow [Development Flow](/developer-guide/development-flow/)
+to test it and open a pull request. For product operation, use the [User Guide](/user-guide/).
+
+## Make a First Change
+
+<Steps>
+
+1. Complete [Setup](/developer-guide/setup/), then create a [work branch](/developer-guide/development-flow/#branch-strategy).
+2. Choose a change below and follow its component guide.
+3. Run the component's focused test, then the [pre-push check](/developer-guide/development-flow/#before-pushing).
+4. Open a pull request against `develop` and describe the behavior and verification.
+
+</Steps>
+
+## Find the Right Area
+
+<CardGrid>
+  <Card title="Architecture" icon="ph:tree-structure" href="/developer-guide/architecture/">
+    How the UI, API, and worker divide a run.
+  </Card>
+  <Card title="API and stored data" icon="ph:plugs" href="/developer-guide/api/design/">
+    Routes, schemas, operation IDs, and repositories.
+  </Card>
+  <Card title="Pages and interactions" icon="ph:browser" href="/developer-guide/ui/architecture/">
+    Routes, components, and state in the Vite single-page UI.
+  </Card>
+  <Card title="Calibration execution" icon="ph:flow-arrow" href="/developer-guide/workflow/engine-architecture/">
+    The workflow engine, tasks, and parameter resolution.
+  </Card>
+  <Card title="Chat and AI evaluation" icon="ph:robot" href="/developer-guide/agent/architecture/">
+    The agent runtime, tools, and evaluations.
+  </Card>
+  <Card title="Documentation" icon="ph:book-open" href="/developer-guide/docs-guidelines/">
+    How to write and check pages on this site.
+  </Card>
+</CardGrid>
+
+Use the [Codebase map](/developer-guide/codebase/) to find code, [Commands](/developer-guide/commands/) for task names, [Testing](/developer-guide/testing/) to choose checks,
+and [Reference](/reference/) for APIs and data models.
+
+Shared code follows the [datetime](/developer-guide/conventions/datetime/),
+[unit handling](/developer-guide/conventions/units/), [logging](/developer-guide/conventions/logging/), and
+[credential scanning](/developer-guide/conventions/credential-scan/) rules.

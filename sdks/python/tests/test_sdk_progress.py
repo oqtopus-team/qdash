@@ -162,11 +162,15 @@ def test_redirected_stderr_gets_one_line_per_change_by_default(
 
     assert detail.pipeline is not None and detail.pipeline.status == "completed"
     assert capsys.readouterr().err.splitlines() == [
-        "qdash: pipeline run exec-1: running | steps 0/2 ended | "
-        "step 1 s1 running, tasks 1/4 finished | elapsed 0s",
+        (
+            "qdash: pipeline run exec-1: running | steps 0/2 ended | "
+            "step 1 s1 running, tasks 1/4 finished | elapsed 0s"
+        ),
         # The first step's execution completed; the whole run is still running.
-        "qdash: pipeline run exec-1: running | steps 1/2 ended | "
-        "step 2 s2 running, tasks 0/2 finished | elapsed 10s",
+        (
+            "qdash: pipeline run exec-1: running | steps 1/2 ended | "
+            "step 2 s2 running, tasks 0/2 finished | elapsed 10s"
+        ),
         "qdash: pipeline run exec-1: completed | steps 2/2 ended | elapsed 15s",
     ]
     # Exactly the reads the wait makes anyway: one per poll.

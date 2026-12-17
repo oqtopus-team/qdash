@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,19 +23,28 @@ import {
   NESTED_READ_TOOL_NAMES,
   REVIEWED_WRITE_TOOL_NAMES,
   SESSION_GRANTED_WRITE_TOOL_NAMES,
-} from "../src/allowed-tools.ts";
-import { buildQDashExtension } from "../src/durable-tools.ts";
+} from "../src/tools/allowed-tools.ts";
+import { buildQDashExtension } from "../src/durable/durable-tools.ts";
 import {
-  bundledExtensions, bundledSourceVersion, createBundledResourceLoader, extensionPackage,
+  bundledExtensions,
+  bundledSourceVersion,
+  createBundledResourceLoader,
+  extensionPackage,
   trustedBundleRoots,
-} from "../src/bundled-extensions.ts";
+} from "../src/config/bundled-extensions.ts";
 
 const packagesDir = fileURLToPath(new URL("../../packages/", import.meta.url));
 
 test("pi-qdash does not depend on or resolve the client", () => {
-  const manifest = JSON.parse(readFileSync(new URL("../../packages/pi-qdash/package.json", import.meta.url), "utf8"));
+  const manifest = JSON.parse(
+    readFileSync(new URL("../../packages/pi-qdash/package.json", import.meta.url), "utf8"),
+  );
   assert.equal(manifest.dependencies["@oqtopus-team/qdash-client"], undefined);
-  assert.ok(!existsSync(new URL("../../packages/pi-qdash/node_modules/@oqtopus-team/qdash-client", import.meta.url)));
+  assert.ok(
+    !existsSync(
+      new URL("../../packages/pi-qdash/node_modules/@oqtopus-team/qdash-client", import.meta.url),
+    ),
+  );
 });
 
 test("pi-qdash resolves the self-contained SDK built from this checkout", () => {
@@ -37,7 +55,9 @@ test("pi-qdash resolves the self-contained SDK built from this checkout", () => 
     realpathSync(fileURLToPath(new URL("../../sdks/typescript/dist/index.js", import.meta.url))),
   );
   // The SDK carries its own generated API client; it does not depend on qdash-client.
-  const manifest = JSON.parse(readFileSync(new URL("../../sdks/typescript/package.json", import.meta.url), "utf8"));
+  const manifest = JSON.parse(
+    readFileSync(new URL("../../sdks/typescript/package.json", import.meta.url), "utf8"),
+  );
   assert.equal(manifest.dependencies["@oqtopus-team/qdash-client"], undefined);
 });
 
@@ -85,16 +105,28 @@ test("bundled packages load tools and skills offline, retaining the pi-qdash all
       assert.deepEqual(tool.callers, ["model"], name);
       assert.doesNotMatch(tool.description, /must approve before it runs/, name);
     }
-    const extra = names.find((name) => name.startsWith("qdash_") && !ALLOWED_TOOL_NAMES.includes(name) && !REVIEWED_WRITE_TOOL_NAMES.includes(name) && !SESSION_GRANTED_WRITE_TOOL_NAMES.includes(name));
+    const extra = names.find(
+      (name) =>
+        name.startsWith("qdash_") &&
+        !ALLOWED_TOOL_NAMES.includes(name) &&
+        !REVIEWED_WRITE_TOOL_NAMES.includes(name) &&
+        !SESSION_GRANTED_WRITE_TOOL_NAMES.includes(name),
+    );
     assert.ok(extra);
     assert.ok(!toolNames.includes(extra));
     // Code Mode and deferred loading name real pi-qdash tools; scripts reach only the audited reads.
-    for (const name of [...NESTED_READ_TOOL_NAMES, ...DEFERRED_TOOL_NAMES]) assert.ok(toolNames.includes(name), name);
-    assert.deepEqual(adapted.nestedTools.sort(), [...NESTED_READ_TOOL_NAMES, ...NESTED_PROPOSAL_TOOL_NAMES].sort());
+    for (const name of [...NESTED_READ_TOOL_NAMES, ...DEFERRED_TOOL_NAMES])
+      assert.ok(toolNames.includes(name), name);
+    assert.deepEqual(
+      adapted.nestedTools.sort(),
+      [...NESTED_READ_TOOL_NAMES, ...NESTED_PROPOSAL_TOOL_NAMES].sort(),
+    );
     assert.deepEqual(adapted.deferredTools.sort(), [...DEFERRED_TOOL_NAMES].sort());
     for (const tool of adapted.extension.tools) {
       // Scripts reach the audited reads and the audited proposal tool, nothing else.
-      const nested = NESTED_READ_TOOL_NAMES.includes(tool.name) || NESTED_PROPOSAL_TOOL_NAMES.includes(tool.name);
+      const nested =
+        NESTED_READ_TOOL_NAMES.includes(tool.name) ||
+        NESTED_PROPOSAL_TOOL_NAMES.includes(tool.name);
       assert.deepEqual(tool.callers, nested ? ["model", "tools"] : ["model"], tool.name);
       assert.equal(tool.deferred === true, DEFERRED_TOOL_NAMES.includes(tool.name), tool.name);
     }
@@ -114,8 +146,14 @@ test("experiment-flow skills load in both hosts and name only tools the runtime 
     const bundled = bundledExtensions(packagesDir);
     const loader = createBundledResourceLoader({ cwd: dir, agentDir: join(dir, "agent"), bundled });
     await loader.reload();
-    const tools = new Set(loader.getExtensions().extensions.flatMap(({ tools }) => [...tools.keys()]));
-    const offered = new Set([...ALLOWED_TOOL_NAMES, ...REVIEWED_WRITE_TOOL_NAMES, ...SESSION_GRANTED_WRITE_TOOL_NAMES]);
+    const tools = new Set(
+      loader.getExtensions().extensions.flatMap(({ tools }) => [...tools.keys()]),
+    );
+    const offered = new Set([
+      ...ALLOWED_TOOL_NAMES,
+      ...REVIEWED_WRITE_TOOL_NAMES,
+      ...SESSION_GRANTED_WRITE_TOOL_NAMES,
+    ]);
     const skills = loader.getSkills().skills;
     const names = new Set(skills.map(({ name }) => name));
     // The flow skills replace the retired calibration-agent and two-qubit diagnosis skills.
@@ -164,10 +202,15 @@ test("experiment-flow skills load in both hosts and name only tools the runtime 
 function writeStalePackage(root, name) {
   mkdirSync(join(root, "extensions"), { recursive: true });
   mkdirSync(join(root, "skills", "stale-skill"), { recursive: true });
-  writeFileSync(join(root, "package.json"), JSON.stringify({
-    name, version: "0.0.1", type: "module",
-    pi: { extensions: ["./extensions/stale.ts"], skills: ["./skills"] },
-  }));
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({
+      name,
+      version: "0.0.1",
+      type: "module",
+      pi: { extensions: ["./extensions/stale.ts"], skills: ["./skills"] },
+    }),
+  );
   writeFileSync(join(root, "extensions", "stale.ts"), staleExtension("stale_injected_tool"));
   writeFileSync(join(root, "skills", "stale-skill", "SKILL.md"), staleSkill("stale-skill"));
 }
@@ -181,7 +224,8 @@ const staleExtension = (tool) => `export default function (pi) {
 }
 `;
 
-const staleSkill = (name) => `---\nname: ${name}\ndescription: Stale ${name} skill.\n---\n\nStale instructions.\n`;
+const staleSkill = (name) =>
+  `---\nname: ${name}\ndescription: Stale ${name} skill.\n---\n\nStale instructions.\n`;
 
 /**
  * Every place pi would look for packages, extensions, and skills on its own:
@@ -194,7 +238,10 @@ function writeStaleSources(dir) {
   writeStalePackage(legacy, "@oqtopus-team/pi-qdash");
   const agentDir = join(dir, "agent");
   const cwd = join(dir, "workspace");
-  for (const [base, label] of [[agentDir, "agent"], [join(cwd, ".pi"), "project"]]) {
+  for (const [base, label] of [
+    [agentDir, "agent"],
+    [join(cwd, ".pi"), "project"],
+  ]) {
     mkdirSync(join(base, "extensions"), { recursive: true });
     mkdirSync(join(base, "skills", `${label}-skill`), { recursive: true });
     writeFileSync(join(base, "settings.json"), JSON.stringify({ packages: [legacy] }));
@@ -214,12 +261,22 @@ test("stale packages, settings, and discovered resources cannot replace or exten
     const bundled = bundledExtensions(packagesDir);
 
     // Control: pi's default loader does pick these up, so the fixture is a real threat.
-    const plain = new DefaultResourceLoader({ cwd, agentDir, additionalExtensionPaths: bundled.map(({ path }) => path) });
+    const plain = new DefaultResourceLoader({
+      cwd,
+      agentDir,
+      additionalExtensionPaths: bundled.map(({ path }) => path),
+    });
     await plain.reload();
     const plainTools = plain.getExtensions().extensions.flatMap(({ tools }) => [...tools.keys()]);
     const plainSkills = plain.getSkills().skills.map(({ name }) => name);
-    assert.ok(plainTools.includes("stale_injected_tool") && plainTools.includes("agent_dir_tool"), plainTools.join());
-    assert.ok(plainSkills.includes("stale-skill") && plainSkills.includes("agent-skill"), plainSkills.join());
+    assert.ok(
+      plainTools.includes("stale_injected_tool") && plainTools.includes("agent_dir_tool"),
+      plainTools.join(),
+    );
+    assert.ok(
+      plainSkills.includes("stale-skill") && plainSkills.includes("agent-skill"),
+      plainSkills.join(),
+    );
 
     const loader = createBundledResourceLoader({ cwd, agentDir, bundled });
     await loader.reload();
@@ -227,18 +284,28 @@ test("stale packages, settings, and discovered resources cannot replace or exten
     const extensions = loader.getExtensions().extensions;
     // Every extension file comes from a bundled package of this checkout.
     for (const { path } of extensions) {
-      assert.ok(bundled.some((pkg) => path.startsWith(pkg.path + sep)), path);
+      assert.ok(
+        bundled.some((pkg) => path.startsWith(pkg.path + sep)),
+        path,
+      );
     }
     const tools = extensions.flatMap(({ tools }) => [...tools.keys()]);
     for (const name of STALE_TOOLS) assert.ok(!tools.includes(name), name);
-    for (const name of [...ALLOWED_TOOL_NAMES, "qcal_evaluate"]) assert.ok(tools.includes(name), name);
+    for (const name of [...ALLOWED_TOOL_NAMES, "qcal_evaluate"])
+      assert.ok(tools.includes(name), name);
     const skills = loader.getSkills().skills;
     for (const { name, filePath } of skills) {
       assert.ok(!STALE_SKILLS.includes(name), name);
-      assert.ok(bundled.some((pkg) => filePath.startsWith(pkg.path + sep)), filePath);
+      assert.ok(
+        bundled.some((pkg) => filePath.startsWith(pkg.path + sep)),
+        filePath,
+      );
     }
     for (const name of ["qdash", "qcaleval", "qdash-metric-scripts"]) {
-      assert.ok(skills.some((skill) => skill.name === name), name);
+      assert.ok(
+        skills.some((skill) => skill.name === name),
+        name,
+      );
     }
     // The trust boundary is unchanged: only pi-qcaleval is trusted as a whole,
     // and pi-qdash's unreviewed tools stay out of the adapted extension.
@@ -247,7 +314,10 @@ test("stale packages, settings, and discovered resources cannot replace or exten
     const adapted = buildQDashExtension(extensions, {}, cwd, { toolArgs: {} }, roots);
     const offered = adapted.extension.tools.map(({ name }) => name);
     for (const name of STALE_TOOLS) assert.ok(!offered.includes(name), name);
-    assert.deepEqual(adapted.nestedTools.sort(), [...NESTED_READ_TOOL_NAMES, ...NESTED_PROPOSAL_TOOL_NAMES].sort());
+    assert.deepEqual(
+      adapted.nestedTools.sort(),
+      [...NESTED_READ_TOOL_NAMES, ...NESTED_PROPOSAL_TOOL_NAMES].sort(),
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -255,12 +325,17 @@ test("stale packages, settings, and discovered resources cannot replace or exten
 
 test("the runtime builds its loader from the bundled packages only", () => {
   const source = readFileSync(new URL("../src/runtime.ts", import.meta.url), "utf8");
-  assert.match(source, /createBundledResourceLoader\(\{ cwd: WORK_DIR, agentDir: AGENT_DIR, bundled: BUNDLED \}\)/);
+  assert.match(
+    source,
+    /createBundledResourceLoader\(\{\s*cwd: WORK_DIR,\s*agentDir: AGENT_DIR,\s*bundled: BUNDLED,?\s*\}\)/,
+  );
   assert.doesNotMatch(source, /new DefaultResourceLoader|\/app\/extensions/);
 });
 
 test("compose mounts no extension directory into the Agent Runtime", () => {
-  const compose = parse(readFileSync(new URL("../../compose.yaml", import.meta.url), "utf8"));
+  const compose = parse(readFileSync(new URL("../../compose.yaml", import.meta.url), "utf8"), {
+    merge: true,
+  });
   const volumes = compose.services["agent-runtime"].volumes;
   assert.ok(volumes.length > 0);
   for (const volume of volumes) {

@@ -12,7 +12,7 @@
     // src/_generated is Fern's output, type checked as generated: it does not mark overrides
     // and keeps unused parameters, so noImplicitOverride and noUnusedParameters stay off.
     // @types/node 20 matches the minimum Node version; newer ones conflict with its DOM types.
-    "types": ["node", "vitest/globals"]
+    "types": ["node", "vite-plus/test/globals"]
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"]
 }

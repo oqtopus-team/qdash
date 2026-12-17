@@ -37,7 +37,7 @@ def swap_after_listing(
 
     Returns a one-element list that becomes ``[True]`` when the swap ran.
     """
-    watched_ids = {_identity(os.stat(path)) for path in watched}
+    watched_ids = {_identity(path.stat()) for path in watched}
     swapped = [False]
     real_listdir = os.listdir
     real_scandir = os.scandir
@@ -46,7 +46,8 @@ def swap_after_listing(
         if swapped[0]:
             return
         try:
-            listed_stat = os.fstat(listed) if isinstance(listed, int) else os.stat(listed)
+            # ``listed`` is whatever the hooked call received: a descriptor, str, bytes or path.
+            listed_stat = os.fstat(listed) if isinstance(listed, int) else os.stat(listed)  # noqa: PTH116
         except (OSError, TypeError):
             return
         if _identity(listed_stat) in watched_ids:

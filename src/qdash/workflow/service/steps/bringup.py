@@ -28,7 +28,6 @@ from qdash.workflow.service._internal.call_runner import (
     latest_call_output,
 )
 from qdash.workflow.service.results import (
-    OneQubitResult,
     build_one_qubit_result,
     normalize_metric_value,
 )
@@ -36,7 +35,7 @@ from qdash.workflow.service.steps.base import CalibrationStep
 from qdash.workflow.service.tasks import BRINGUP_TASKS
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import Target
 
@@ -63,6 +62,13 @@ class BringUp(CalibrationStep):
     explicit qubit targets run directly in parallel. The modes are described in
     :mod:`qdash.datamodel.one_qubit_execution_mode`.
 
+    ``continue_on_failure`` keeps a qubit's later calls running after one of its
+    calls fails. Bring-up calls usually feed each other, so the default stays
+    fail-fast; a call's ``on_failure`` overrides the step's policy for that call.
+    Under a continuing policy, a MUX member records a MUX call its representative
+    failed as skipped and runs its own later calls; set ``on_failure="stop"`` on
+    the MUX call to keep the members fail-fast.
+
     Provides: bringup
 
     Metrics extracted:
@@ -85,6 +91,7 @@ class BringUp(CalibrationStep):
     execution_mode: OneQubitExecutionMode = "parallel_by_mux"
     tasks: list[TaskCall] = field(default_factory=lambda: list(BRINGUP_TASKS))
     resonator_assignment_order: list[int] | None = None
+    continue_on_failure: bool = False
 
     step_metrics: ClassVar[tuple[str, ...]] = BRINGUP_METRICS
 
@@ -140,11 +147,13 @@ class BringUp(CalibrationStep):
         plan = self.step_calls(session)
 
         logger.info(
-            f"[{self.name}] Starting with execution_mode={self.execution_mode}, "
-            f"{len(plan.calls)} calls"
+            "[%s] Starting with execution_mode=%s, %s calls",
+            self.name,
+            self.execution_mode,
+            len(plan.calls),
         )
 
-        from qdash.workflow.service.strategy import OneQubitConfig, get_one_qubit_strategy
+        from qdash.workflow.service._internal.strategy import OneQubitConfig, get_one_qubit_strategy
         from qdash.workflow.service.targets import MuxTargets
 
         if isinstance(targets, MuxTargets):
@@ -156,7 +165,11 @@ class BringUp(CalibrationStep):
             strategy = get_one_qubit_strategy(self.execution_mode)
             raw_results = strategy.execute(session, config)
         else:
-            qids = targets.to_qids(session.chip_id, mux_mapping=session.mux_mapping)
+            qids = targets.to_qids(
+                session.chip_id,
+                mux_mapping=session.mux_mapping,
+                backend_name=session.backend_name,
+            )
             _, standalone_qids = session.mux_mapping.partition_qids(qids)
             if standalone_qids:
                 # Bring-up runs MUX-level tasks; a standalone qubit has no MUX.
@@ -167,25 +180,27 @@ class BringUp(CalibrationStep):
                 raise ValueError(msg)
             raw_results = self._execute_direct(session, qids, plan)
 
-        # Build typed result
-        result = self._build_result(raw_results)
-
-        # Store in context metadata
+        result = build_one_qubit_result(raw_results, self.resolved_step_id, self._extract_metrics)
         ctx.metadata["bringup"] = result
         ctx.record_step_result(self.resolved_step_id, result)
 
-        # Count actual executions (exclude skipped)
+        # A qubit that skipped a MUX task (not the MUX representative) is not a
+        # processed MUX.
         executed_count = sum(
             1
-            for qid, data in result.qubits.items()
-            if data.status == "success" and not data.raw.get("_skipped", False)
+            for data in result.qubits.values()
+            if data.status == "success"
+            and not any(
+                call.get("reason") == NOT_MUX_REPRESENTATIVE for call in call_results(data.raw)
+            )
         )
         total_muxes = len(targets.mux_ids) if isinstance(targets, MuxTargets) else 0
 
         logger.info(
-            f"[{self.name}] Completed. "
-            f"{executed_count} MUX(es) processed"
-            + (f" (out of {total_muxes} MUXes)" if total_muxes else "")
+            "[%s] Completed. %s MUX(es) processed%s",
+            self.name,
+            executed_count,
+            f" (out of {total_muxes} MUXes)" if total_muxes else "",
         )
         return ctx
 
@@ -206,20 +221,6 @@ class BringUp(CalibrationStep):
             worker=session.worker_spec(),
         )
         return {"direct": results}
-
-    def _build_result(self, raw_results: dict[str, Any]) -> OneQubitResult:
-        """Build typed result from raw backend data."""
-        for stage_data in raw_results.values():
-            if not isinstance(stage_data, dict):
-                continue
-            for raw in stage_data.values():
-                # A qubit that skipped a MUX task (not the MUX representative) is
-                # marked so the summary does not count it as a processed MUX.
-                if isinstance(raw, dict) and any(
-                    call.get("reason") == NOT_MUX_REPRESENTATIVE for call in call_results(raw)
-                ):
-                    raw["_skipped"] = True
-        return build_one_qubit_result(raw_results, self.resolved_step_id, self._extract_metrics)
 
     def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
         """Extract metrics from the latest call of each task in the step."""

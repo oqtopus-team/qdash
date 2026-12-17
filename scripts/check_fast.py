@@ -35,8 +35,10 @@ TYPECHECK_ROOTS = (
     "clients/python/src/qdash/client",
     "sdks/python/src/qdash/sdk",
     "sdks/python/src/qdash/calibration",
+    "sdks/plugin-python/src/qdash/plugin_sdk",
     "clients/python/tests",
     "sdks/python/tests",
+    "sdks/plugin-python/tests",
     "tests",
 )
 PYTEST_FLAGS = ("-q", "-p", "no:cov", "-p", "no:typeguard", "--tb=short")
@@ -50,6 +52,12 @@ TEST_LOCATIONS = (
     ("clients/python/src/qdash/client/", ("clients/python/tests/",)),
     ("sdks/python/src/qdash/sdk/", ("sdks/python/tests/",)),
     ("sdks/python/src/qdash/calibration/", ("sdks/python/tests/",)),
+    ("sdks/plugin-python/src/qdash/plugin_sdk/", ("sdks/plugin-python/tests/",)),
+    ("plugins/qdash-qubex/src/qdash_qubex/", ("plugins/qdash-qubex/tests/",)),
+    (
+        "plugins/qdash-qubex-emulator/src/qdash_qubex_emulator/",
+        ("plugins/qdash-qubex-emulator/tests/",),
+    ),
 )
 # Changing one of these files runs the package's own checks.
 PACKAGE_TASKS = (
@@ -59,6 +67,9 @@ PACKAGE_TASKS = (
     ("packages/pi-qcaleval/", ("ci-pi-packages",)),
     ("agent-runtime/", ("ci-agent-runtime",)),
 )
+# The TypeScript packages that the root vite.config.ts lints and formats, and the config itself.
+TS_LINT_PREFIXES = ("agent-runtime/", "clients/typescript/", "sdks/typescript/", "packages/")
+TS_LINT_CONFIG = "vite.config.ts"
 # Files Vitest can trace imports of; others, such as package.json, make it run every test.
 VITEST_SOURCES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs")
 
@@ -121,7 +132,7 @@ def changed_files(base: str, git: Git) -> tuple[list[str], list[str]]:
 
 
 def _is_test_file(path: str) -> bool:
-    # The python_files pattern of pytest.ini.
+    # The python_files pattern of [tool.pytest.ini_options] in pyproject.toml.
     name = PurePosixPath(path).name
     return name.startswith("test_") and name.endswith(".py")
 
@@ -214,10 +225,14 @@ def build_plan(
             steps.append(
                 Step(
                     "UI related tests",
-                    ("bunx", "vitest", "related", "--run", "--passWithNoTests", *sources),
+                    ("bunx", "vp", "test", "related", "--run", "--passWithNoTests", *sources),
                     "ui",
                 )
             )
+
+    if any(path.startswith(TS_LINT_PREFIXES) or path == TS_LINT_CONFIG for path in files):
+        steps.append(Step("TypeScript packages format", ("bun", "run", "fmt:ts:check")))
+        steps.append(Step("TypeScript packages lint", ("bun", "run", "lint:ts")))
 
     tasks: list[str] = []
     for prefix, names in PACKAGE_TASKS:

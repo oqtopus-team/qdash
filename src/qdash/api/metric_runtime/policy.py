@@ -14,9 +14,12 @@ from __future__ import annotations
 import ast
 import builtins
 import traceback
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from qdash.api.metric_runtime.sdk import SCRIPT_FILENAME
+
+if TYPE_CHECKING:
+    from qdash.api.metric_runtime.types import DiagnosticDict
 
 # Add a library here only when the API image ships it and its results are supported.
 ALLOWED_IMPORTS = frozenset({"numpy", "scipy", "math", "statistics", "qdash_metrics"})
@@ -29,7 +32,7 @@ SCRIPT_PREFIX = SCRIPT_FILENAME.split(":", 1)[0] + ":"
 class ScriptPolicyError(ValueError):
     """A script statement violates the import policy."""
 
-    def __init__(self, message: str, line: int | None = None, column: int | None = None):
+    def __init__(self, message: str, line: int | None = None, column: int | None = None) -> None:
         super().__init__(message)
         self.line, self.column = line, column
 
@@ -83,8 +86,9 @@ def script_builtins() -> dict[str, Any]:
 
     def safe_import(
         name: str,
-        globals: Any = None,
-        locals: Any = None,
+        # Same signature as builtins.__import__, which callers may pass by keyword.
+        globals: Any = None,  # noqa: A002
+        locals: Any = None,  # noqa: A002
         fromlist: Any = (),
         level: int = 0,
     ) -> Any:
@@ -104,20 +108,28 @@ def script_builtins() -> dict[str, Any]:
     return values
 
 
-def diagnostic(exc: BaseException) -> dict[str, Any]:
+def diagnostic(exc: BaseException) -> DiagnosticDict:
     """``{message, line?, column?, function?}`` pointing at the script's own frame."""
-    result: dict[str, Any] = {"message": f"{type(exc).__name__}: {exc}"}
+    line: int | None = None
+    column: int | None = None
+    function: str | None = None
     if isinstance(exc, SyntaxError) and (exc.filename or "").startswith(SCRIPT_PREFIX):
-        result.update(line=exc.lineno, column=exc.offset)
+        line, column = exc.lineno, exc.offset
     elif isinstance(exc, ScriptPolicyError):
-        result.update(line=exc.line, column=exc.column)
+        line, column = exc.line, exc.column
     for frame in reversed(traceback.extract_tb(exc.__traceback__)):
         if frame.filename.startswith(SCRIPT_PREFIX):
-            result.update(line=frame.lineno, function=frame.name)
-            if frame.name == "<module>":
-                result.pop("function")
+            line = frame.lineno
+            function = None if frame.name == "<module>" else frame.name
             break
-    return {key: value for key, value in result.items() if value is not None}
+    result: DiagnosticDict = {"message": f"{type(exc).__name__}: {exc}"}
+    if line is not None:
+        result["line"] = line
+    if column is not None:
+        result["column"] = column
+    if function is not None:
+        result["function"] = function
+    return result
 
 
 def error_message(exc: BaseException) -> str:
@@ -129,4 +141,4 @@ def error_message(exc: BaseException) -> str:
         if "function" in detail:
             suffix += f", {detail['function']}"
         suffix += ")"
-    return str(detail["message"]) + suffix
+    return detail["message"] + suffix

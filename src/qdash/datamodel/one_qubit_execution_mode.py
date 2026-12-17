@@ -71,7 +71,7 @@ OneQubitStepExecutionMode = Literal[
     "sequential",
     "manual",
 ]
-"""Modes of ``OneQubitCheck``, ``OneQubitFineTune`` and ``CustomOneQubit``."""
+"""Modes of the ``OneQubit`` step."""
 
 ONE_QUBIT_STEP_EXECUTION_MODES: tuple[OneQubitStepExecutionMode, ...] = (
     *ONE_QUBIT_EXECUTION_MODES,

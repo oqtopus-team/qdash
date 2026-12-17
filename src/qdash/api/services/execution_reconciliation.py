@@ -10,11 +10,14 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, NamedTuple
 from uuid import UUID
 
+from qdash.api.services.triage_tool_trace import redact_secrets
 from qdash.common.utils.datetime import now
 from qdash.repository.execution_finalizer import finalize_executions_by_flow_run_id
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+    from collections.abc import Sequence
+
+    from qdash.repository.execution_history import ExecutionHistoryRecord
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +68,74 @@ _COMPLETED_STATE_OUTCOMES: dict[str, ReconcileOutcome] = {
 _MISSING_FLOW_RUN_OUTCOME = ReconcileOutcome(
     "failed", "Prefect flow run not found during reconciliation", close_tasks=True
 )
+
+_TRACEBACK_HEADER = "Traceback (most recent call last):"
+# Markers Python prints between the tracebacks of a chained exception. The segment before the
+# first marker is the root cause; Prefect's outer wrapper (``ScriptError``) comes after it.
+_CHAINED_EXCEPTION_MARKERS = (
+    "The above exception was the direct cause of the following exception:",
+    "During handling of the above exception, another exception occurred:",
+)
+
+
+def _collapse_whitespace(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _exception_line(traceback_text: str) -> str | None:
+    """The exception raised by the last traceback in ``traceback_text``, as one line.
+
+    Frame lines are indented; the exception (and any continuation of a multiline message)
+    follows them unindented.
+    """
+    _, _, frames = traceback_text.rpartition(_TRACEBACK_HEADER)
+    lines = frames.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() and not line[0].isspace():
+            return _collapse_whitespace("\n".join(lines[index:])) or None
+    return None
+
+
+def _summarize_log_message(message: str) -> str | None:
+    if _TRACEBACK_HEADER not in message:
+        return _collapse_whitespace(message) or None
+    root = message
+    for marker in _CHAINED_EXCEPTION_MARKERS:
+        root = root.split(marker, 1)[0]
+    exception = _exception_line(root) or _exception_line(message)
+    if exception is not None:
+        return exception
+    # A traceback cut off before its exception line holds only frames and source lines, which
+    # can quote secrets; report the text that introduced it instead, if any.
+    return _collapse_whitespace(message.split(_TRACEBACK_HEADER, 1)[0]) or None
+
+
+def extract_error_summary(log_messages: Sequence[str], *, max_length: int = 500) -> str | None:
+    """A one-line summary of why a flow run failed, from its error log messages.
+
+    ``log_messages`` are newest first, as Prefect returns them. A message that carries a
+    traceback is preferred over plain ones, since Prefect follows a crash with generic
+    messages such as the process exit code. For a chained exception, the root cause is
+    reported rather than Prefect's wrapper around it. Credentials in the summary are
+    redacted before it is cut to ``max_length`` characters (with a trailing ``...`` when
+    there is room for one). None when every message is blank, no summary can be drawn
+    without quoting source lines, or ``max_length`` is not positive.
+    """
+    if max_length <= 0:
+        return None
+    messages = [message for message in log_messages if message.strip()]
+    if not messages:
+        return None
+    chosen = next((m for m in messages if _TRACEBACK_HEADER in m), messages[0])
+    summary = _summarize_log_message(chosen)
+    if summary is None:
+        return None
+    summary = redact_secrets(summary)
+    if len(summary) > max_length:
+        if max_length <= 3:
+            return summary[:max_length]
+        summary = summary[: max_length - 3].rstrip() + "..."
+    return summary
 
 
 def older_than(moment: datetime | None, seconds: float, current: datetime) -> bool:
@@ -132,7 +203,7 @@ def close_reconciled_docs(
     *,
     project_id: str,
     flow_run_id: str,
-    docs: list[ExecutionHistoryDocument],
+    docs: list[ExecutionHistoryRecord],
     outcome: ReconcileOutcome,
 ) -> None:
     """Finalize a group of same-flow-run-id executions and patch them in place.

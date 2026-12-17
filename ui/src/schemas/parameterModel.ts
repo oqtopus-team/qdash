@@ -5,6 +5,7 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
+import type { ParameterModelError } from './parameterModelError';
 import type { ParameterModelSource } from './parameterModelSource';
 import type { ParameterModelValue } from './parameterModelValue';
 
@@ -24,7 +25,8 @@ import type { ParameterModelValue } from './parameterModelValue';
  *         - "coupling": Use coupling qid as-is (for 2-qubit tasks)
  *     value: The parameter value.
  *     value_type: The type of the value (default: "float").
- *     error: The error/uncertainty of the value.
+ *     error: The error/uncertainty of the value; None when not reported, distinct from
+ *         a measured zero.
  *     unit: The unit of measurement.
  *     description: Description of the parameter.
  *     calibrated_at: When the calibration was performed.
@@ -38,7 +40,7 @@ export interface ParameterModel {
   required?: boolean;
   value?: ParameterModelValue;
   value_type?: string;
-  error?: number;
+  error?: ParameterModelError;
   unit?: string;
   description?: string;
   /** The time when the calibration was performed */

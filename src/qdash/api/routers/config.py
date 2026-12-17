@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
 
 from qdash.api.dependencies import get_config_service
+from qdash.api.lib.cache_control import STATIC_CONFIG_CACHE_CONTROL
 from qdash.api.services.config_service import ConfigService
 
 router = APIRouter(tags=["config"])
@@ -48,6 +49,7 @@ class AllConfigResponse(BaseModel):
 )
 def get_config_all(
     service: Annotated[ConfigService, Depends(get_config_service)],
+    response: Response,
 ) -> AllConfigResponse:
     """Get all application configuration.
 
@@ -60,6 +62,7 @@ def get_config_all(
         All application configuration
 
     """
+    response.headers["Cache-Control"] = STATIC_CONFIG_CACHE_CONTROL
     config = service.get_all_config()
     ui = config["ui"]
     task_files = ui["task_files"]

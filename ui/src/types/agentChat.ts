@@ -1,6 +1,6 @@
 /** Shared types for every Agent chat surface (page, sidebar, floating window). */
 
-import type { UiBlockPayload } from "@/lib/agentUiSpec";
+import type { UiBlockPayload } from "@oqtopus-team/agent-ui-spec";
 
 /** The task result a chat is about; its first turn opens with the result's context and figures. */
 export interface TaskChatContext {

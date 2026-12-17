@@ -6,22 +6,24 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { Harness, MemoryStorage, ToolResultEntry } from "@earendil-works/pi-durable";
-import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
 import { Type } from "typebox";
 
-import { buildAgentExtension, buildChatRegistry } from "../src/chat-registry.ts";
-import { PRESENTATION_INTERNAL_CALLS } from "../src/presentation-tool.ts";
-import { latestFigures } from "../src/figure-context.ts";
+import { buildAgentExtension, buildChatRegistry } from "../src/chat/chat-registry.ts";
+import { PRESENTATION_INTERNAL_CALLS } from "../src/tools/presentation-tool.ts";
+import { latestFigures } from "../src/context/figure-context.ts";
 import {
   MAX_DECODED_IMAGE_PIXELS,
   createBoundedImageProcessor,
   declaredImageDimensions,
-} from "../src/image-fit.ts";
+} from "../src/context/image-fit.ts";
 import { fitInputContent } from "../src/runtime.ts";
 
 const context = BACKGROUND_CONTEXT;
-const connection = { toolArgs: { profile: "runtime", configPath: "/private/config.ini", useEnv: false } };
+const connection = {
+  toolArgs: { profile: "runtime", configPath: "/private/config.ini", useEnv: false },
+};
 const modelRuntime = { getModel: () => undefined };
 const LOCAL = "/app/packages/local";
 
@@ -96,7 +98,9 @@ async function runToolTurn(extensions, imageProcessor, { codingTools = false } =
   models.setProvider(faux.provider);
   const model = faux.getModel();
   faux.setResponses([
-    fauxAssistantMessage([fauxToolCall("qdash_get_figure", {}, { id: "fig-1" })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("qdash_get_figure", {}, { id: "fig-1" })], {
+      stopReason: "toolUse",
+    }),
     fauxAssistantMessage([fauxText("done")]),
   ]);
   const chat = buildChatRegistry(
@@ -122,7 +126,10 @@ async function runToolTurn(extensions, imageProcessor, { codingTools = false } =
   });
   harness.resume();
   try {
-    const submission = await conversation.submit({ type: "input", content: "Inspect figure" }, context);
+    const submission = await conversation.submit(
+      { type: "input", content: "Inspect figure" },
+      context,
+    );
     const settled = await submission.wait(context);
     assert.equal(settled.status, "done");
     const view = await conversation.context(context);
@@ -139,7 +146,7 @@ async function runToolTurn(extensions, imageProcessor, { codingTools = false } =
   }
 }
 
-const processorPromise = createNodePhotonImages({ idleMs: 100 });
+const processorPromise = createNodePiImages({ idleMs: 100 });
 
 test("small valid PNG passes through buildChatRegistry unchanged and stays intact for transcript readers", async () => {
   const processor = await processorPromise;
@@ -190,7 +197,10 @@ test("corrupt image bytes returned by a tool are omitted with an explanation ins
     ],
   }));
   const { entry, message } = await runToolTurn([tool], processor);
-  assert.deepEqual(message.content.filter((block) => block.type === "image"), []);
+  assert.deepEqual(
+    message.content.filter((block) => block.type === "image"),
+    [],
+  );
   const diagnostics = entry.data?.diagnostics ?? [];
   assert.equal(diagnostics.length, 1);
   assert.equal(diagnostics[0].code, "image");
@@ -204,16 +214,20 @@ test("wrong declared image MIME type is corrected to the actual bytes MIME type"
     content: [{ type: "image", data: realPng, mimeType: "image/jpeg" }],
   }));
   const { message } = await runToolTurn([tool], processor);
-  assert.deepEqual(message.content.filter((block) => block.type === "image"), [
-    { type: "image", data: realPng, mimeType: "image/png" },
-  ]);
+  assert.deepEqual(
+    message.content.filter((block) => block.type === "image"),
+    [{ type: "image", data: realPng, mimeType: "image/png" }],
+  );
 });
 
 test("fitInputContent keeps valid user images unchanged, resizes oversized ones, and omits corrupt ones", async () => {
   const processor = await processorPromise;
   const smallPng = makePng(4, 4).toString("base64");
   const unchanged = await fitInputContent(
-    [{ type: "text", text: "Look at this" }, { type: "image", data: smallPng, mimeType: "image/png" }],
+    [
+      { type: "text", text: "Look at this" },
+      { type: "image", data: smallPng, mimeType: "image/png" },
+    ],
     DEFAULT_IMAGE_LIMITS,
     processor,
   );
@@ -224,24 +238,39 @@ test("fitInputContent keeps valid user images unchanged, resizes oversized ones,
 
   const widePng = makePng(2100, 10).toString("base64");
   const resized = await fitInputContent(
-    [{ type: "text", text: "Wide user image" }, { type: "image", data: widePng, mimeType: "image/png" }],
+    [
+      { type: "text", text: "Wide user image" },
+      { type: "image", data: widePng, mimeType: "image/png" },
+    ],
     DEFAULT_IMAGE_LIMITS,
     processor,
   );
   const resizedImages = resized.filter((block) => block.type === "image");
   assert.equal(resizedImages.length, 1);
   assert.ok(readPngDimensions(resizedImages[0].data).width <= DEFAULT_IMAGE_LIMITS.maxWidth);
-  const resizeNotes = resized.filter((block) => block.type === "text").map((block) => block.text).join("\n");
+  const resizeNotes = resized
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("\n");
   assert.match(resizeNotes, /Resized from 2100x10 to /);
 
   const corrupt = Buffer.from("invalid-image-bytes", "utf8").toString("base64");
   const omitted = await fitInputContent(
-    [{ type: "text", text: "Broken attachment" }, { type: "image", data: corrupt, mimeType: "image/png" }],
+    [
+      { type: "text", text: "Broken attachment" },
+      { type: "image", data: corrupt, mimeType: "image/png" },
+    ],
     DEFAULT_IMAGE_LIMITS,
     processor,
   );
-  assert.deepEqual(omitted.filter((block) => block.type === "image"), []);
-  const omitNotes = omitted.filter((block) => block.type === "text").map((block) => block.text).join("\n");
+  assert.deepEqual(
+    omitted.filter((block) => block.type === "image"),
+    [],
+  );
+  const omitNotes = omitted
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("\n");
   assert.match(omitNotes, /cannot be prepared for the model and was left out/);
 });
 
@@ -252,7 +281,12 @@ test("buildChatRegistry with codingTools: true registers workspace tools alongsi
     content: [{ type: "image", data: widePng, mimeType: "image/png" }],
   }));
   const { chat, entry } = await runToolTurn([tool], processor, { codingTools: true });
-  const toolNames = new Set(chat.registry.snapshot().tools().map(({ tool: registered }) => registered.name));
+  const toolNames = new Set(
+    chat.registry
+      .snapshot()
+      .tools()
+      .map(({ tool: registered }) => registered.name),
+  );
   for (const expected of ["read", "write", "edit", "bash"]) {
     assert.ok(toolNames.has(expected), `missing ${expected}`);
   }
@@ -346,19 +380,40 @@ function makeBmpHeader(width, heightSigned) {
 }
 
 test("declaredImageDimensions parses PNG, JPEG, GIF, WebP, and BMP headers without decoding pixels", () => {
-  assert.deepEqual(declaredImageDimensions(makePngHeader(30000, 30000)), { width: 30000, height: 30000 });
-  assert.deepEqual(declaredImageDimensions(makeJpegHeader(6400, 4800)), { width: 6400, height: 4800 });
+  assert.deepEqual(declaredImageDimensions(makePngHeader(30000, 30000)), {
+    width: 30000,
+    height: 30000,
+  });
+  assert.deepEqual(declaredImageDimensions(makeJpegHeader(6400, 4800)), {
+    width: 6400,
+    height: 4800,
+  });
   assert.deepEqual(declaredImageDimensions(makeGifHeader(800, 600)), { width: 800, height: 600 });
-  assert.deepEqual(declaredImageDimensions(makeWebpVp8Header(1200, 900)), { width: 1200, height: 900 });
-  assert.deepEqual(declaredImageDimensions(makeWebpVp8lHeader(1024, 768)), { width: 1024, height: 768 });
-  assert.deepEqual(declaredImageDimensions(makeWebpVp8xHeader(4096, 3072)), { width: 4096, height: 3072 });
-  assert.deepEqual(declaredImageDimensions(makeBmpHeader(1920, 1080)), { width: 1920, height: 1080 });
-  assert.deepEqual(declaredImageDimensions(makeBmpHeader(1920, -1080)), { width: 1920, height: 1080 });
+  assert.deepEqual(declaredImageDimensions(makeWebpVp8Header(1200, 900)), {
+    width: 1200,
+    height: 900,
+  });
+  assert.deepEqual(declaredImageDimensions(makeWebpVp8lHeader(1024, 768)), {
+    width: 1024,
+    height: 768,
+  });
+  assert.deepEqual(declaredImageDimensions(makeWebpVp8xHeader(4096, 3072)), {
+    width: 4096,
+    height: 3072,
+  });
+  assert.deepEqual(declaredImageDimensions(makeBmpHeader(1920, 1080)), {
+    width: 1920,
+    height: 1080,
+  });
+  assert.deepEqual(declaredImageDimensions(makeBmpHeader(1920, -1080)), {
+    width: 1920,
+    height: 1080,
+  });
   assert.equal(declaredImageDimensions(makePngHeader(0, 100)), undefined);
   assert.equal(declaredImageDimensions(Buffer.from("II*\x00not-tiff-bomb", "latin1")), undefined);
 });
 
-test("createBoundedImageProcessor rejects decompression bombs and unknown formats before invoking Photon", async () => {
+test("createBoundedImageProcessor rejects decompression bombs and unknown formats before invoking the inner processor", async () => {
   let innerCalls = 0;
   const spyInner = {
     async prepare() {
@@ -382,31 +437,49 @@ test("createBoundedImageProcessor rejects decompression bombs and unknown format
   assert.equal(innerCalls, 0);
 
   // Within the pixel cap delegates cleanly.
-  assert.deepEqual(await bounded.prepare(makePngHeader(4000, 4000), "image/png", DEFAULT_IMAGE_LIMITS), {
-    data: "ok",
-    mimeType: "image/png",
-  });
+  assert.deepEqual(
+    await bounded.prepare(makePngHeader(4000, 4000), "image/png", DEFAULT_IMAGE_LIMITS),
+    {
+      data: "ok",
+      mimeType: "image/png",
+    },
+  );
   assert.equal(innerCalls, 1);
 });
 
-test("bounded Photon processor omits 30000x30000 PNG bombs in fitInputContent and buildChatRegistry without allocating pixels", async () => {
+test("bounded pi-images processor omits 30000x30000 PNG bombs in fitInputContent and buildChatRegistry without allocating pixels", async () => {
   const processor = createBoundedImageProcessor(await processorPromise);
   const bombBase64 = makePngHeader(30000, 30000).toString("base64");
 
   const fitted = await fitInputContent(
-    [{ type: "text", text: "Huge image" }, { type: "image", data: bombBase64, mimeType: "image/png" }],
+    [
+      { type: "text", text: "Huge image" },
+      { type: "image", data: bombBase64, mimeType: "image/png" },
+    ],
     DEFAULT_IMAGE_LIMITS,
     processor,
   );
-  assert.deepEqual(fitted.filter((block) => block.type === "image"), []);
-  const text = fitted.filter((block) => block.type === "text").map((block) => block.text).join("\n");
+  assert.deepEqual(
+    fitted.filter((block) => block.type === "image"),
+    [],
+  );
+  const text = fitted
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("\n");
   assert.match(text, /cannot be prepared for the model and was left out/);
 
   const tool = imageTool("qdash_get_figure", () => ({
     content: [{ type: "image", data: bombBase64, mimeType: "image/png" }],
   }));
   const { entry, message } = await runToolTurn([tool], processor);
-  assert.deepEqual(message.content.filter((block) => block.type === "image"), []);
+  assert.deepEqual(
+    message.content.filter((block) => block.type === "image"),
+    [],
+  );
   assert.equal(entry.data?.diagnostics?.[0]?.code, "image");
-  assert.match(entry.data?.diagnostics?.[0]?.message ?? "", /cannot be prepared for the model and was left out/);
+  assert.match(
+    entry.data?.diagnostics?.[0]?.message ?? "",
+    /cannot be prepared for the model and was left out/,
+  );
 });

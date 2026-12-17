@@ -1,11 +1,31 @@
-import { useCallback, useState, useEffect } from "react";
+import { useCallback } from "react";
 
-import { useQueryState, parseAsString } from "nuqs";
+import { getRouteApi } from "@tanstack/react-router";
+import { z } from "zod";
 
-import { type SelectionMode, type MetricType } from "./types";
-import { useRangeModeUrlState } from "./useRangeModeUrlState";
+import { timeRangeSearchShape, useTimeRangeSearch } from "./timeRangeSearch";
+import { METRIC_TYPES, type MetricType, SELECTION_MODES, type SelectionMode } from "./types";
+
+/** The values the Metrics page URL leaves out: the route strips them from every navigation. */
+export const METRICS_SEARCH_DEFAULTS = { mode: "latest", type: "qubit", metric: "t1" } as const;
+
+/**
+ * The Metrics page's URL: the chip, how each entity's value is picked (`mode`), qubit or coupling
+ * metrics (`type`), the metric, and the `start` and `end` of the time range. A missing, repeated
+ * or unknown `mode` or `type` reads as its default.
+ */
+export const metricsSearchSchema = z.object({
+  chip: z.string().optional().catch(undefined),
+  mode: z.enum(SELECTION_MODES).catch(METRICS_SEARCH_DEFAULTS.mode),
+  type: z.enum(METRIC_TYPES).catch(METRICS_SEARCH_DEFAULTS.type),
+  metric: z.string().catch(METRICS_SEARCH_DEFAULTS.metric),
+  ...timeRangeSearchShape,
+});
+
+type MetricsSearch = z.output<typeof metricsSearchSchema>;
 
 interface UseMetricsUrlStateResult {
+  /** The URL's chip, or `""` when it names none. */
   selectedChip: string;
   selectionMode: SelectionMode;
   metricType: MetricType;
@@ -19,68 +39,54 @@ interface UseMetricsUrlStateResult {
   setStartDate: (date: string) => void;
   setEndDate: (date: string) => void;
   setQuickRange: (days: number) => void;
-  isInitialized: boolean;
 }
 
+const metricsRoute = getRouteApi("/_auth/metrics");
+
+/**
+ * Chip, selection mode, metric and time range of the Metrics page, kept in the URL so reload and
+ * a shared link restore them. Each change replaces the current history entry, as it did under
+ * `nuqs`.
+ */
 export function useMetricsUrlState(): UseMetricsUrlStateResult {
-  const [isInitialized, setIsInitialized] = useState(false);
+  const { chip, mode, type, metric, start, end } = metricsRoute.useSearch();
+  const navigate = metricsRoute.useNavigate();
 
-  const [selectedChip, setSelectedChipState] = useQueryState("chip", parseAsString);
+  const update = useCallback(
+    (changes: Partial<MetricsSearch>) => {
+      void navigate({
+        search: (prev) => ({ ...prev, ...changes }),
+        replace: true,
+        hash: true,
+        resetScroll: false,
+      });
+    },
+    [navigate],
+  );
 
-  const [selectionMode, setSelectionModeState] = useQueryState("mode", parseAsString);
-
-  const [metricType, setMetricTypeState] = useQueryState("type", parseAsString);
-
-  const [selectedMetric, setSelectedMetricState] = useQueryState("metric", parseAsString);
-
-  const { startDate, endDate, setStartDate, setEndDate, setQuickRange } = useRangeModeUrlState();
-
-  useEffect(() => {
-    setIsInitialized(true);
-  }, []);
+  const range = useTimeRangeSearch({ start, end }, update);
 
   const setSelectedChip = useCallback(
-    (chip: string) => {
-      setSelectedChipState(chip || null);
-    },
-    [setSelectedChipState],
+    (next: string) => update({ chip: next || undefined }),
+    [update],
   );
-
-  const setSelectionMode = useCallback(
-    (mode: SelectionMode) => {
-      setSelectionModeState(mode === "latest" ? null : mode);
-    },
-    [setSelectionModeState],
-  );
-
-  const setMetricType = useCallback(
-    (type: MetricType) => {
-      setMetricTypeState(type === "qubit" ? null : type);
-    },
-    [setMetricTypeState],
-  );
-
-  const setSelectedMetric = useCallback(
-    (metric: string) => {
-      setSelectedMetricState(metric === "t1" ? null : metric);
-    },
-    [setSelectedMetricState],
-  );
+  const setSelectionMode = useCallback((next: SelectionMode) => update({ mode: next }), [update]);
+  const setMetricType = useCallback((next: MetricType) => update({ type: next }), [update]);
+  const setSelectedMetric = useCallback((next: string) => update({ metric: next }), [update]);
 
   return {
-    selectedChip: selectedChip ?? "",
-    selectionMode: (selectionMode as SelectionMode) ?? "latest",
-    metricType: (metricType as MetricType) ?? "qubit",
-    selectedMetric: selectedMetric ?? "t1",
-    startDate,
-    endDate,
+    selectedChip: chip ?? "",
+    selectionMode: mode,
+    metricType: type,
+    selectedMetric: metric,
+    startDate: range.startDate,
+    endDate: range.endDate,
     setSelectedChip,
     setSelectionMode,
     setMetricType,
     setSelectedMetric,
-    setStartDate,
-    setEndDate,
-    setQuickRange,
-    isInitialized,
+    setStartDate: range.setStartDate,
+    setEndDate: range.setEndDate,
+    setQuickRange: range.setQuickRange,
   };
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
   appendArgsDelta,
@@ -7,8 +7,8 @@ import {
   endTool,
   startDraft,
   startTool,
-} from "@/lib/agentChatStream";
-import { consumeSSEEvents } from "@/lib/sse-utils";
+} from "@/lib/agentChat/agentChatStream";
+import { consumeSSEEvents } from "@/lib/agentChat/sseUtils";
 import type { LiveTurn } from "@/types/agentChat";
 
 import sharedCases from "../../../../agent-runtime/testdata/presentation-v1.json";

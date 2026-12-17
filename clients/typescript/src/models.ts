@@ -1,1 +1,1 @@
-export type * from "../../../ui/src/schemas/index.js";
+export type * from "./generated/schemas/index.js";

@@ -220,6 +220,9 @@ class TopologyDefinition(BaseModel):
 
 
 TOPOLOGIES_DIR = "domain/topologies"
+TOPOLOGY_SUFFIXES = (".yaml", ".yml")
+
+logger = logging.getLogger(__name__)
 
 
 def _get_config_dir() -> Path:
@@ -231,44 +234,252 @@ def _topologies_dir() -> Path:
     return _get_config_dir() / TOPOLOGIES_DIR
 
 
-@lru_cache(maxsize=32)
-def load_topology(topology_id: str) -> TopologyDefinition:
-    """Load a specific topology definition."""
-    topology_path = _topologies_dir() / f"{topology_id}.yaml"
+def _core_topology_dirs() -> list[Path]:
+    """The core topology directories, base first, then the override layer's when present.
 
-    if not topology_path.exists():
-        raise FileNotFoundError(f"Topology file not found: {topology_path}")
+    A topology in the override layer adds an ID or replaces the base topology with the
+    same file stem; base topologies it does not name stay available.
+    """
+    dirs = [_topologies_dir()]
+    override_dir = ConfigLoader.get_config_override_dir()
+    if override_dir is not None:
+        dirs.append(override_dir / TOPOLOGIES_DIR)
+    return dirs
 
-    with topology_path.open(encoding="utf-8") as f:
+
+def _core_topology_files() -> dict[str, Path]:
+    """Every core topology file by stem; the override layer wins over the base.
+
+    An override file whose ``id`` differs from its file name is skipped, as in a plugin
+    directory: it would be listed under an ID that :func:`load_topology` cannot find.
+    """
+    files: dict[str, Path] = {}
+    base, *overrides = _core_topology_dirs()
+    if base.is_dir():
+        files.update(_topology_files(base))
+    for directory in overrides:
+        if directory.is_dir():
+            files.update(_topology_files(directory, check_id=True))
+    return files
+
+
+def _topology_files(directory: Path, *, check_id: bool = False) -> dict[str, Path]:
+    """Return each topology file in ``directory`` by its stem; ``.yaml`` wins over ``.yml``.
+
+    With ``check_id`` a file whose ``id`` differs from its stem is skipped, so a sibling
+    with the other suffix can still count.
+    """
+    files: dict[str, Path] = {}
+    for suffix in TOPOLOGY_SUFFIXES:
+        for path in sorted(directory.glob(f"*{suffix}")):
+            if path.stem in files or not path.is_file():
+                continue
+            if check_id and not _declares_its_stem(path):
+                continue
+            files[path.stem] = path
+    return files
+
+
+def _declares_its_stem(path: Path) -> bool:
+    """Whether a topology file's ``id`` equals its stem.
+
+    A file that cannot be read or parsed passes, so loading it reports the real error.
+    """
+    try:
+        with path.open(encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ValueError):
+        return True
+    if not isinstance(data, dict) or "id" not in data or data["id"] == path.stem:
+        return True
+    logger.warning(
+        "Skipping override topology %s: its id %r must equal the file name %r",
+        path,
+        data["id"],
+        path.stem,
+    )
+    return False
+
+
+def _core_topology_path(topology_id: str) -> Path | None:
+    return _core_topology_files().get(topology_id)
+
+
+def _read_topology(path: Path) -> TopologyDefinition:
+    with path.open(encoding="utf-8") as f:
         data = yaml.safe_load(f)
-
     return TopologyDefinition(**data)
 
 
-def list_topologies(size: int | None = None) -> list[dict[str, str]]:
-    """List all available topology definitions."""
-    topologies_dir = _topologies_dir()
+def _plugin_topology_dirs() -> list[tuple[str, Path]]:
+    """Return ``(backend name, directory)`` for every enabled backend contributing topologies.
 
-    if not topologies_dir.exists():
-        return []
+    A resolver that raises or returns a missing directory is logged and skipped, so one
+    broken plugin never hides the core topologies or another plugin's.
+    """
+    # Imported here: ``qdash.common.plugins`` imports ``qdash.common.config`` while loading.
+    from qdash.common.plugins import iter_backend_specs
 
-    topologies = []
-    for path in topologies_dir.glob("*.yaml"):
+    dirs: list[tuple[str, Path]] = []
+    for _spec, backend in iter_backend_specs():
+        manifest = backend.manifest
+        if manifest is None:
+            continue
+        try:
+            directory = manifest.resolve_topologies_dir()
+        except Exception:
+            logger.warning(
+                "Backend %r topologies directory could not be resolved",
+                manifest.name,
+                exc_info=True,
+            )
+            continue
+        if directory is None:
+            continue
+        if not directory.is_dir():
+            logger.warning(
+                "Backend %r topologies directory not found: %s", manifest.name, directory
+            )
+            continue
+        dirs.append((manifest.name, directory))
+    return dirs
+
+
+def _read_plugin_directory(backend_name: str, directory: Path) -> dict[str, TopologyDefinition]:
+    """Return the valid topologies of one plugin directory by ID; log and skip the rest.
+
+    ``.yaml`` is tried before ``.yml`` for each file name, and a sibling counts only once
+    an earlier one failed to load. A file that resolves outside ``directory``, such as
+    through a symlink, does not parse, fails validation, or whose ``id`` differs from its
+    file name is skipped.
+    """
+    try:
+        root = directory.resolve()
+    except (OSError, RuntimeError) as exc:
+        logger.warning(
+            "Skipping backend %r topologies directory %s: %s", backend_name, directory, exc
+        )
+        return {}
+    topologies: dict[str, TopologyDefinition] = {}
+    for suffix in TOPOLOGY_SUFFIXES:
+        for path in sorted(directory.glob(f"*{suffix}")):
+            topology_id = path.stem
+            if topology_id in topologies:
+                continue
+            try:
+                # strict: a dangling link or a symlink loop raises instead of resolving.
+                resolved = path.resolve(strict=True)
+            except (OSError, RuntimeError) as exc:
+                logger.warning("Skipping backend %r topology %s: %s", backend_name, path, exc)
+                continue
+            if not resolved.is_relative_to(root):
+                logger.warning(
+                    "Skipping backend %r topology %s: it resolves outside %s",
+                    backend_name,
+                    path,
+                    root,
+                )
+                continue
+            if not resolved.is_file():
+                continue
+            try:
+                topology = _read_topology(path)
+            except Exception as exc:
+                # Plugin data: one broken file must not break the topology list.
+                logger.warning(
+                    "Skipping invalid backend %r topology %s: %s", backend_name, path, exc
+                )
+                continue
+            if topology.id != topology_id:
+                logger.warning(
+                    "Skipping backend %r topology %s: its id %r must equal the file name %r",
+                    backend_name,
+                    path,
+                    topology.id,
+                    topology_id,
+                )
+                continue
+            topologies[topology_id] = topology
+    return topologies
+
+
+@lru_cache(maxsize=1)
+def _plugin_topologies() -> dict[str, TopologyDefinition]:
+    """Return every valid plugin-contributed topology by ID, core IDs excluded.
+
+    Plugins are read in plugin id order and the first backend to declare an ID keeps it.
+    """
+    core_ids = set(_core_topology_files())
+    owners: dict[str, str] = {}
+    topologies: dict[str, TopologyDefinition] = {}
+    for backend_name, directory in _plugin_topology_dirs():
+        for topology_id, topology in _read_plugin_directory(backend_name, directory).items():
+            if topology_id in core_ids:
+                logger.warning(
+                    "Ignoring backend %r topology %r: a core topology has the same ID",
+                    backend_name,
+                    topology_id,
+                )
+                continue
+            if topology_id in owners:
+                logger.warning(
+                    "Ignoring backend %r topology %r: backend %r already declares it",
+                    backend_name,
+                    topology_id,
+                    owners[topology_id],
+                )
+                continue
+            owners[topology_id] = backend_name
+            topologies[topology_id] = topology
+    return topologies
+
+
+@lru_cache(maxsize=32)
+def load_topology(topology_id: str) -> TopologyDefinition:
+    """Load a topology definition from the core directories, else from a plugin backend.
+
+    The override layer's ``domain/topologies`` is searched before the base directory.
+
+    Raises:
+        FileNotFoundError: Neither the core directory nor an enabled plugin has it.
+        ValueError: The core template is invalid.
+    """
+    core_path = _core_topology_path(topology_id)
+    if core_path is not None:
+        return _read_topology(core_path)
+    plugin_topology = _plugin_topologies().get(topology_id)
+    if plugin_topology is not None:
+        return plugin_topology
+    msg = f"Topology file not found: {_topologies_dir() / f'{topology_id}.yaml'}"
+    raise FileNotFoundError(msg)
+
+
+def clear_topology_cache() -> None:
+    """Forget loaded topologies so core and plugin templates are read again."""
+    load_topology.cache_clear()
+    _plugin_topologies.cache_clear()
+
+
+def list_topologies(size: int | None = None) -> list[dict[str, Any]]:
+    """List the core and plugin-contributed topology definitions, sorted by ID."""
+    topologies: dict[str, dict[str, Any]] = {}
+    for stem, path in _core_topology_files().items():
         try:
             with path.open(encoding="utf-8") as f:
                 data = yaml.safe_load(f)
-            num_qubits = data.get("num_qubits", 0)
-            if size is not None and num_qubits != size:
-                continue
-            topologies.append(
-                {
-                    "id": data.get("id", path.stem),
-                    "name": data.get("name", path.stem),
-                    "num_qubits": num_qubits,
-                }
-            )
+            topologies[stem] = {
+                "id": data.get("id", stem),
+                "name": data.get("name", stem),
+                "num_qubits": data.get("num_qubits", 0),
+            }
         except Exception:
-            logging.getLogger(__name__).warning("Skipping invalid topology file: %s", path)
-            continue
-
-    return sorted(topologies, key=lambda x: x["id"])
+            logger.warning("Skipping invalid topology file: %s", path)
+    for topology_id, topology in _plugin_topologies().items():
+        topologies.setdefault(
+            topology_id,
+            {"id": topology.id, "name": topology.name, "num_qubits": topology.num_qubits},
+        )
+    return sorted(
+        (item for item in topologies.values() if size is None or item["num_qubits"] == size),
+        key=lambda item: item["id"],
+    )

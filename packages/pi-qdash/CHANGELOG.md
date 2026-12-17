@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read execution triage wiring from the covering cooldown itself, since QDash cooldown lists no longer carry wiring documents; a failed read is reported as a failed wiring part.
+
+- Add `qdash_submit_triage_report`, which validates a triage's structured report: one finding per flagged qubit or coupling, classified by closed `cause` and `status` vocabularies read from a contract generated from QDash's datamodel. The bring-up skill classifies on the same two axes.
+
 - Snapshot plan previews before CLI approval so later resolver mutations cannot change the approved content.
 
 - Store validated pipeline proposals from Code Mode and run them by reference with a preserved approval preview.

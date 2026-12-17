@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime  # noqa: TC003 - Bunnet resolves this runtime annotation
+from datetime import datetime  # noqa: TC003 - Pydantic resolves this runtime annotation
 from typing import Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
@@ -22,15 +21,14 @@ from qdash.datamodel.agent_session import (
     AgentInterventionResponseRecord,
     AgentInterventionStatus,
     AgentModelIdentity,
-    AgentNotificationDelivery,
     AgentPlanCheckpoint,
     AgentResumeOutcomeRecord,
-    AgentSessionNotification,
     AgentSessionPolicy,
     AgentSessionStatus,
     AgentSessionStopRecord,
 )
 from qdash.datamodel.calibration_session import CalibrationAdmission  # noqa: TC001
+from qdash.dbmodel.odm import Document
 
 
 class AgentSessionDocument(Document):
@@ -72,12 +70,6 @@ class AgentSessionDocument(Document):
     # Last time an operation passed the execution gate; the gate update serializes every
     # dispatch against a pause.
     execution_gate_at: datetime | None = None
-    # Slack lifecycle messages. ``start_notification`` is stored with the new session; None
-    # marks a session created before lifecycle messages existed, which never gets an end
-    # message either. ``end_notification`` is stored by the update that ends the session,
-    # and only that update, so a session has at most one end event.
-    start_notification: AgentSessionNotification | None = None
-    end_notification: AgentSessionNotification | None = None
     # Set by the update that stopped the session on a stop request; None otherwise (an
     # expert's stop answer is recorded on its intervention).
     stop: AgentSessionStopRecord | None = None
@@ -315,14 +307,25 @@ class AgentActionDocument(Document):
                     ("created_at", ASCENDING),
                 ]
             ),
+            # Resolve the action that dispatched an operation or an execution.
+            # Partial, not sparse: a compound sparse index still holds every row with a
+            # project_id, and most actions never dispatch.
+            IndexModel(
+                [("project_id", ASCENDING), ("operation_id", ASCENDING)],
+                partialFilterExpression={"operation_id": {"$type": "string"}},
+            ),
+            IndexModel(
+                [("project_id", ASCENDING), ("execution_id", ASCENDING)],
+                partialFilterExpression={"execution_id": {"$type": "string"}},
+            ),
         ]
 
 
 class AgentInterventionDocument(Document):
     """Durable record of an agent stopping for a person, and of the person's answer.
 
-    QDash is the source of truth for the intervention; Slack only points to it. The record
-    keeps references to actions, executions, task results, and evaluations, not log output.
+    QDash is the source of truth for the intervention; notifications only point to it. The
+    record keeps references to actions, executions, task results, and evaluations, not log output.
     """
 
     intervention_id: str
@@ -353,7 +356,6 @@ class AgentInterventionDocument(Document):
     resumed_by: str | None = None
     resumed_at: datetime | None = None
     resume_outcome: AgentResumeOutcomeRecord | None = None
-    notification: AgentNotificationDelivery = Field(default_factory=AgentNotificationDelivery)
     # The Forum thread QDash opens for the expert discussion; None on records from before
     # Forum threads existed. The intervention, not the thread, stays authoritative.
     forum_thread: AgentInterventionForumThread | None = None
@@ -384,12 +386,6 @@ class AgentInterventionDocument(Document):
                     ("project_id", ASCENDING),
                     ("session_id", ASCENDING),
                     ("created_at", DESCENDING),
-                ]
-            ),
-            IndexModel(
-                [
-                    ("notification.status", ASCENDING),
-                    ("notification.next_attempt_at", ASCENDING),
                 ]
             ),
             IndexModel(

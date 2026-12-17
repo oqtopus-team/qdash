@@ -98,7 +98,7 @@ def arange(start: SweepArgument, stop: SweepArgument, step: SweepArgument) -> Sw
 
 
 # Named after the builtin it declares; this module does not use the builtin.
-def range(start: int, stop: int, step: int) -> Sweep:
+def range(start: int, stop: int, step: int) -> Sweep:  # noqa: A001
     """Python ``range(start, stop, step)``, declared for the worker to expand."""
     for name, value in (("start", start), ("stop", stop), ("step", step)):
         if isinstance(value, bool) or not isinstance(value, int):

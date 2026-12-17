@@ -69,3 +69,14 @@ class SourceFileResponse(BaseModel):
     content: str
     truncated: bool = Field(description="More lines follow the returned range")
     revision: str | None = None
+
+
+class SourceSearchParams(BaseModel):
+    """Query parameters of the Agent source search."""
+
+    query: str = Field(min_length=1, max_length=200)
+    root: str | None = Field(default=None, max_length=100)
+    path_prefix: str | None = Field(default=None, max_length=300)
+    mode: str = Field(default="content", pattern="^(content|path)$")
+    case_sensitive: bool = False
+    limit: int = Field(default=50, ge=1, le=200)

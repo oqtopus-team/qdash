@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" role="img" aria-label="The agent uses Code Mode reads, proposal storage, and pure calibration builders to prepare proposals. Direct tools submit operations to QDash authorization and execution. Recorded evidence feeds the next agent decision; Code Mode cannot dispatch measurements or commits.">
 <style>
 .cd-reasoning { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", sans-serif); }
-.cd-reasoning .box { fill: var(--vp-c-bg-soft, #f6f6f7); stroke: var(--vp-c-divider, #c2c2c4); stroke-width: 1.5; }
-.cd-reasoning .accent { fill: var(--vp-c-brand-soft, #e8efff); stroke: var(--vp-c-brand-1, #3451b2); stroke-width: 1.5; }
+.cd-reasoning .box { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+.cd-reasoning .accent { fill: var(--qd-diag-accent-fill, rgba(61, 74, 184, 0.07)); stroke: var(--qd-diag-accent-border, #9ca1cf); stroke-width: 1.25; }
 .cd-reasoning text { fill: var(--vp-c-text-1, #202127); text-anchor: middle; font-size: 18px; }
 .cd-reasoning .title { font-weight: 650; font-size: 21px; }
 .cd-reasoning .note { fill: var(--vp-c-text-2, #5b5b66); font-size: 16px; }
-.cd-reasoning .edge { fill: none; stroke: var(--vp-c-text-2, #5b5b66); stroke-width: 1.6; marker-end: url(#cd-reasoning-arrow); }
+.cd-reasoning .edge { fill: none; stroke: var(--qd-diag-edge, #6b6b6b); stroke-width: 1.25; marker-end: url(#cd-reasoning-arrow); }
 </style>
 <defs><marker id="cd-reasoning-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10Z" fill="var(--vp-c-text-2, #5b5b66)"/></marker></defs>
 <g class="cd-reasoning">

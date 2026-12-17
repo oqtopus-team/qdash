@@ -27,7 +27,7 @@ class CandidateQubitFilter(CRPairFilter):
         ```
     """
 
-    def __init__(self, candidate_qubits: list[str] | None):
+    def __init__(self, candidate_qubits: list[str] | None) -> None:
         """Initialize candidate qubit filter.
 
         Args:
@@ -60,7 +60,7 @@ class CandidateQubitFilter(CRPairFilter):
         ]
 
         self._filtered_count = len(filtered)
-        logger.info(f"CandidateQubitFilter: {self._total_count} → {self._filtered_count} pairs")
+        logger.info("CandidateQubitFilter: %s → %s pairs", self._total_count, self._filtered_count)
         return filtered
 
     @override

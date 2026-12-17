@@ -6,9 +6,32 @@
 # single-result runs, the chat planner). Chat and planner models live in
 # chat.yaml; the pi runtime builds its models.json from both files.
 
-# Models that judge calibration plots. The first is the default in the evaluation
-# request dialog; a run passes its selected model explicitly to pi-qcaleval.
+# Models that judge calibration plots. The first available entry is the default;
+# the UI hides models without credentials, Settings picks a user's default, and
+# the evaluation request dialog can override it per run. A request without a
+# model runs the first entry whose credential the agent runtime has. A run passes its selected
+# model explicitly to pi-qcaleval.
 evaluation_models:
+  # Commercial models from pi's bundled catalog: no base_url and no sampling
+  # settings. Each needs its provider's key in .env (OPENAI_API_KEY,
+  # ANTHROPIC_API_KEY, GEMINI_API_KEY), read by the agent runtime only; without
+  # it the model is hidden from the evaluation model menus. All accept figures.
+  # GPT-6 Astra is the configured default.
+  - provider: openai
+    name: gpt-6-astra
+    api_style: responses
+    reasoning_effort: medium
+  - provider: openai
+    name: gpt-6-sol
+    api_style: responses
+    reasoning_effort: medium
+  - provider: anthropic
+    name: claude-opus-5-5
+    reasoning_effort: medium
+  - provider: google
+    name: gemini-4-neon
+    reasoning_effort: medium
+
   # NVIDIA Ising-Calibration: Gemma 4 31B fine-tuned on qubit calibration plots
   # (fit quality, parameter extraction, success classification). Served by an
   # OpenAI-compatible endpoint such as vLLM; the base URL below must include /v1.

@@ -48,6 +48,8 @@ export interface TaskResultResponse {
     tags?: string[] | undefined;
     message?: string | undefined;
     stack_trace?: string | undefined;
+    /** Borderline quality warnings the task reported; empty for clean or older results. */
+    warnings?: QDashApi.TaskWarning[] | undefined;
     source_task_id?: (string | null) | undefined;
     re_executions?: QDashApi.ReExecutionEntry[] | undefined;
     start_at?: (string | null) | undefined;

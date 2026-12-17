@@ -1,6 +1,6 @@
 """Tests for provenance router endpoints."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 
@@ -79,8 +79,8 @@ def sample_parameter_versions(test_project):
             unit="GHz",
             error=0.01,
             version=i + 1,
-            valid_from=datetime(2025, 1, 1, 10 + i, 0, 0),
-            valid_until=datetime(2025, 1, 1, 11 + i, 0, 0) if i < 2 else None,
+            valid_from=datetime(2025, 1, 1, 10 + i, 0, 0, tzinfo=UTC),
+            valid_until=datetime(2025, 1, 1, 11 + i, 0, 0, tzinfo=UTC) if i < 2 else None,
             execution_id=f"exec-00{i}",
             task_id="task-001",
             task_name="CheckQubitFrequency",
@@ -100,7 +100,7 @@ def sample_parameter_versions(test_project):
         unit="MHz",
         error=0.5,
         version=1,
-        valid_from=datetime(2025, 1, 1, 12, 0, 0),
+        valid_from=datetime(2025, 1, 1, 12, 0, 0, tzinfo=UTC),
         valid_until=None,
         execution_id="exec-002",
         task_id="task-002",
@@ -127,8 +127,8 @@ def sample_activities(test_project):
             task_name="CheckQubitFrequency",
             task_type="qubit",
             qid="Q0",
-            started_at=datetime(2025, 1, 1, 10 + i, 0, 0),
-            ended_at=datetime(2025, 1, 1, 10 + i, 5, 0),
+            started_at=datetime(2025, 1, 1, 10 + i, 0, 0, tzinfo=UTC),
+            ended_at=datetime(2025, 1, 1, 10 + i, 5, 0, tzinfo=UTC),
             status="completed",
             project_id="test_project",
             chip_id="chip-001",
@@ -399,6 +399,44 @@ class TestProvenanceRouter:
         assert response.status_code == 200
         data = response.json()
         assert len(data["versions"]) <= 2
+
+    def test_get_parameter_history_filters_by_chip_id(
+        self, test_client, test_project, auth_headers
+    ):
+        """Versions recorded on another chip with the same qid are excluded."""
+        for version, chip_id in enumerate(["144Qv1", "144Qv2", "144Qv1", "144Qv2"], start=1):
+            ParameterVersionDocument(
+                entity_id=f"resonator_frequency:46:exec-{version}:task-{version}",
+                parameter_name="resonator_frequency",
+                qid="46",
+                value=10.0 + version * 0.01,
+                value_type="float",
+                unit="GHz",
+                version=version,
+                valid_from=datetime(2025, 1, 1, 10 + version, 0, 0, tzinfo=UTC),
+                execution_id=f"exec-{version}",
+                task_id=f"task-{version}",
+                task_name="CheckResonatorSpectroscopy",
+                project_id="test_project",
+                chip_id=chip_id,
+            ).insert()
+
+        scoped = test_client.get(
+            "/provenance/history?parameter_name=resonator_frequency&qid=46&chip_id=144Qv2",
+            headers=auth_headers,
+        )
+        unscoped = test_client.get(
+            "/provenance/history?parameter_name=resonator_frequency&qid=46",
+            headers=auth_headers,
+        )
+
+        assert scoped.status_code == 200
+        scoped_versions = scoped.json()["versions"]
+        assert [v["version"] for v in scoped_versions] == [4, 2]
+        assert {v["chip_id"] for v in scoped_versions} == {"144Qv2"}
+        assert scoped.json()["total_versions"] == 2
+        assert unscoped.status_code == 200
+        assert unscoped.json()["total_versions"] == 4
 
     def test_get_parameter_history_missing_params(self, test_client, test_project, auth_headers):
         """Test that missing query parameters return 422."""

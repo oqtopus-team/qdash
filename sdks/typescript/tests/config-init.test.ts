@@ -1,24 +1,54 @@
-import { existsSync, lstatSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { parse as parseToml } from "smol-toml";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { renderConfig, runCli, tomlKey, tomlString } from "../src/config-init.js";
 import { QDashConfig } from "../src/index.js";
+import { entry } from "../vite.config.js";
 
 const SECRET = "s3cret-token-value";
-const testdata = (name: string) => readFileSync(new URL(`../../testdata/${name}`, import.meta.url), "utf8");
+const testdata = (name: string) =>
+  readFileSync(new URL(`../../testdata/${name}`, import.meta.url), "utf8");
 // The file both SDKs' `qdash config init` writes without options.
 const DEFAULT_FILE = testdata("config_init_default.toml");
 // The file both SDKs write for TOKEN_ENV_ARGV.
 const TOKEN_ENV_FILE = testdata("config_init_token_env.toml");
-const TOKEN_ENV_ARGV = ["--profile", "lab", "--base-url", "https://qdash.example/api", "--project-id", "p1", "--api-token-env", "QDASH_LAB_TOKEN"];
+const TOKEN_ENV_ARGV = [
+  "--profile",
+  "lab",
+  "--base-url",
+  "https://qdash.example/api",
+  "--project-id",
+  "p1",
+  "--api-token-env",
+  "QDASH_LAB_TOKEN",
+];
 // Every profile key of config.toml (the profile fields of config.ts).
 const PROFILE_KEYS = [
-  "api_token", "api_token_env", "base_url", "cf_access_client_id", "cf_access_client_secret", "password_env",
-  "project_id", "proxy", "read_attempts", "timeout_sec", "user_agent", "username", "verify_tls",
+  "api_token",
+  "api_token_env",
+  "base_url",
+  "cf_access_client_id",
+  "cf_access_client_secret",
+  "password_env",
+  "project_id",
+  "proxy",
+  "read_attempts",
+  "timeout_sec",
+  "user_agent",
+  "username",
+  "verify_tls",
 ];
 
 /** The profile table `name` of a config file. */
@@ -36,9 +66,10 @@ function commentedSettings(text: string): Record<string, unknown> {
   }
   return settings;
 }
-const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+const packageJson = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+) as {
   bin: Record<string, string>;
-  scripts: Record<string, string>;
 };
 
 let dir: string;
@@ -50,14 +81,17 @@ beforeEach(() => {
   err = [];
 });
 
-function run(argv: string[], env: Record<string, string> = { XDG_CONFIG_HOME: join(dir, "xdg") }): number {
+function run(
+  argv: string[],
+  env: Record<string, string> = { XDG_CONFIG_HOME: join(dir, "xdg") },
+): number {
   return runCli(argv, { env, stdout: (line) => out.push(line), stderr: (line) => err.push(line) });
 }
 
 describe("qdash config init", () => {
   it("is the package's qdash executable", () => {
     expect(packageJson.bin).toEqual({ qdash: "./dist/cli.js" });
-    expect(packageJson.scripts.build).toContain("src/cli.ts");
+    expect(entry).toContain("src/cli.ts");
   });
 
   it("writes the default profile at the default path, owner-only", async () => {
@@ -66,7 +100,9 @@ describe("qdash config init", () => {
     expect(readFileSync(path, "utf8")).toBe(DEFAULT_FILE);
     if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(out.join("\n")).toContain(`Created ${path} with profile local as default_profile.`);
-    expect(out.join("\n")).toContain(`paste your QDash API token (Settings > API Token) into api_token in ${path}`);
+    expect(out.join("\n")).toContain(
+      `paste your QDash API token (Settings > API Token) into api_token in ${path}`,
+    );
     expect(out.join("\n")).not.toContain("export");
     expect(out.join("\n")).not.toContain("not the default config path");
 
@@ -74,12 +110,23 @@ describe("qdash config init", () => {
     const config = await QDashConfig.fromFile(undefined, undefined, {
       env: { XDG_CONFIG_HOME: join(dir, "xdg"), QDASH_LOCAL_TOKEN: SECRET },
     });
-    expect(config.options()).toEqual({ baseUrl: "http://localhost:5714/api", timeoutSec: 30, verifyTls: true, readAttempts: 3 });
+    expect(config.options()).toEqual({
+      baseUrl: "http://localhost:5714/api",
+      timeoutSec: 30,
+      verifyTls: true,
+      readAttempts: 3,
+    });
   });
 
   it("lists every profile key, setting only the common ones", () => {
     const active = profileTable(DEFAULT_FILE, "local");
-    expect(active).toEqual({ base_url: "http://localhost:5714/api", api_token: "", timeout_sec: 30, verify_tls: true, read_attempts: 3 });
+    expect(active).toEqual({
+      base_url: "http://localhost:5714/api",
+      api_token: "",
+      timeout_sec: 30,
+      verify_tls: true,
+      read_attempts: 3,
+    });
     const commented = commentedSettings(DEFAULT_FILE);
     expect(Object.keys(commented).filter((key) => key in active)).toEqual([]);
     expect([...Object.keys(commented), ...Object.keys(active)].sort()).toEqual(PROFILE_KEYS);
@@ -96,41 +143,70 @@ describe("qdash config init", () => {
     expect(out.join("\n")).toContain("export QDASH_LAB_TOKEN=<token>");
 
     const active = profileTable(text, "lab");
-    expect([active.api_token_env, active.project_id, "api_token" in active]).toEqual(["QDASH_LAB_TOKEN", "p1", false]);
+    expect([active.api_token_env, active.project_id, "api_token" in active]).toEqual([
+      "QDASH_LAB_TOKEN",
+      "p1",
+      false,
+    ]);
     expect(text.split("project_id = ").length).toBe(2);
     const commented = commentedSettings(text);
     expect(Object.keys(commented).filter((key) => key in active)).toEqual([]);
     expect([...Object.keys(commented), ...Object.keys(active)].sort()).toEqual(PROFILE_KEYS);
     expect("api_token" in commented).toBe(true);
 
-    const config = await QDashConfig.fromFile(undefined, path, { env: { QDASH_LAB_TOKEN: SECRET } });
+    const config = await QDashConfig.fromFile(undefined, path, {
+      env: { QDASH_LAB_TOKEN: SECRET },
+    });
     expect([config.apiToken, config.projectId, config.username]).toEqual([SECRET, "p1", undefined]);
   });
 
   it("writes custom values that read back, creating parent directories", async () => {
     const path = join(dir, "a", "b", "lab.toml");
-    const argv = ["config", "init", "--profile", "lab", "--base-url", "https://qdash.example/api", "--project-id", "p1", "--api-token-env", "QDASH_LAB_TOKEN", "--path", path];
+    const argv = [
+      "config",
+      "init",
+      "--profile",
+      "lab",
+      "--base-url",
+      "https://qdash.example/api",
+      "--project-id",
+      "p1",
+      "--api-token-env",
+      "QDASH_LAB_TOKEN",
+      "--path",
+      path,
+    ];
     expect(run(argv)).toBe(0);
     expect(out.join("\n")).toContain("not the default config path");
     expect(existsSync(join(dir, "xdg"))).toBe(false);
     const config = await QDashConfig.fromFile(undefined, path, { env: { QDASH_LAB_TOKEN: "t" } });
-    expect([config.baseUrl, config.apiToken, config.projectId]).toEqual(["https://qdash.example/api", "t", "p1"]);
+    expect([config.baseUrl, config.apiToken, config.projectId]).toEqual([
+      "https://qdash.example/api",
+      "t",
+      "p1",
+    ]);
   });
 
-  it.each(["lab.dev", 'quote " and \\ backslash', "tab\tnew\nline", "ünïcode 量子", "[x]", "del\x7f"])(
-    "escapes the profile name %j",
-    async (profile) => {
-      const path = join(dir, "config.toml");
-      const url = 'http://h/"\\\n';
-      expect(run(["config", "init", "--profile", profile, "--base-url", url, "--path", path])).toBe(0);
-      const document = parseToml(readFileSync(path, "utf8")) as Record<string, unknown>;
-      expect(Object.keys(document).sort()).toEqual(["default_profile", profile].sort());
-      expect(document.default_profile).toBe(profile);
-      const env = { QDASH_LOCAL_TOKEN: "t" };
-      expect((await QDashConfig.fromFile(undefined, path, { env })).baseUrl).toBe(url);
-      expect((await QDashConfig.fromFile(profile, path, { env })).baseUrl).toBe(url);
-    },
-  );
+  it.each([
+    "lab.dev",
+    'quote " and \\ backslash',
+    "tab\tnew\nline",
+    "ünïcode 量子",
+    "[x]",
+    "del\x7f",
+  ])("escapes the profile name %j", async (profile) => {
+    const path = join(dir, "config.toml");
+    const url = 'http://h/"\\\n';
+    expect(run(["config", "init", "--profile", profile, "--base-url", url, "--path", path])).toBe(
+      0,
+    );
+    const document = parseToml(readFileSync(path, "utf8")) as Record<string, unknown>;
+    expect(Object.keys(document).sort()).toEqual(["default_profile", profile].sort());
+    expect(document.default_profile).toBe(profile);
+    const env = { QDASH_LOCAL_TOKEN: "t" };
+    expect((await QDashConfig.fromFile(undefined, path, { env })).baseUrl).toBe(url);
+    expect((await QDashConfig.fromFile(profile, path, { env })).baseUrl).toBe(url);
+  });
 
   it("renders TOML like the Python SDK", () => {
     expect(tomlKey("local-1_A")).toBe("local-1_A");
@@ -183,13 +259,16 @@ describe("qdash config init", () => {
     expect(existsSync(join(dir, "xdg"))).toBe(false);
   });
 
-  it.each([[[]], [["config"]], [["config", "init", "--bogus"]], [["other"]], [["config", "init", "extra"]]])(
-    "exits 2 on usage %j",
-    (argv) => {
-      expect(run(argv)).toBe(2);
-      expect(err.join("\n")).toContain("qdash: error:");
-    },
-  );
+  it.each([
+    [[]],
+    [["config"]],
+    [["config", "init", "--bogus"]],
+    [["other"]],
+    [["config", "init", "extra"]],
+  ])("exits 2 on usage %j", (argv) => {
+    expect(run(argv)).toBe(2);
+    expect(err.join("\n")).toContain("qdash: error:");
+  });
 
   it("prints help with exit 0", () => {
     expect(run(["config", "init", "--help"])).toBe(0);

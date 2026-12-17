@@ -9,7 +9,16 @@
  * --check regenerates into a temporary tree and fails when the committed tree differs.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,13 +52,21 @@ function runFern() {
   const version = JSON.parse(readFileSync(join(FERN_DIR, "fern.config.json"), "utf8")).version;
   rmSync(FERN_OUTPUT, { recursive: true, force: true });
   const npx = process.platform === "win32" ? "npx.cmd" : "npx";
-  const result = spawnSync(npx, ["--yes", `fern-api@${version}`, "generate", "--group", FERN_GROUP, "--local", "--force"], {
-    cwd: FERN_DIR,
-    encoding: "utf8",
-  });
+  const result = spawnSync(
+    npx,
+    ["--yes", `fern-api@${version}`, "generate", "--group", FERN_GROUP, "--local", "--force"],
+    {
+      cwd: FERN_DIR,
+      encoding: "utf8",
+    },
+  );
   if (result.error || result.status !== 0) {
-    process.stderr.write(`${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? `${result.error.message}\n` : ""}`);
-    throw new Error("Fern generation failed (are npx and Docker available, and is Docker running?)");
+    process.stderr.write(
+      `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? `${result.error.message}\n` : ""}`,
+    );
+    throw new Error(
+      "Fern generation failed (are npx and Docker available, and is Docker running?)",
+    );
   }
   const generated = files(FERN_OUTPUT);
   if (generated.size === 0) throw new Error(`Fern wrote no TypeScript sources to ${FERN_OUTPUT}`);
@@ -66,7 +83,9 @@ function write(generated, target) {
 }
 
 function differences(expected, actual) {
-  const changed = [...expected.keys()].filter((name) => !actual.has(name) || !actual.get(name).equals(expected.get(name)));
+  const changed = [...expected.keys()].filter(
+    (name) => !actual.has(name) || !actual.get(name).equals(expected.get(name)),
+  );
   changed.push(...[...actual.keys()].filter((name) => !expected.has(name)));
   return changed.sort();
 }
@@ -81,9 +100,14 @@ if (!check) {
     write(generated, scratch);
     const changed = differences(files(scratch), files(TARGET));
     if (changed.length > 0) {
-      const listed = changed.slice(0, 20).map((name) => `\n  ${name}`).join("");
+      const listed = changed
+        .slice(0, 20)
+        .map((name) => `\n  ${name}`)
+        .join("");
       const more = changed.length > 20 ? `\n  ... and ${changed.length - 20} more` : "";
-      console.error(`sdks/typescript/src/_generated is stale; run: task generate-typescript-sdk${listed}${more}`);
+      console.error(
+        `sdks/typescript/src/_generated is stale; run: task generate-typescript-sdk${listed}${more}`,
+      );
       process.exitCode = 1;
     }
   } finally {

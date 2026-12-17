@@ -94,7 +94,10 @@ export class Script {
    * Read the source text of `path` as UTF-8; the name defaults to the file's
    * base name without extension. The file is never imported or executed.
    */
-  static async fromFile(path: string, options: Partial<Omit<ScriptOptions, "source">> = {}): Promise<Script> {
+  static async fromFile(
+    path: string,
+    options: Partial<Omit<ScriptOptions, "source">> = {},
+  ): Promise<Script> {
     const source = await readFile(path, "utf8");
     return new Script({ ...options, name: options.name ?? basename(path, extname(path)), source });
   }
@@ -115,7 +118,10 @@ export class Script {
 
   /** The `PATCH /metric-scripts/{id}` body; unchanged source adds no revision. */
   updateRequest(expectedRevision?: number): MetricScriptUpdateRequest {
-    return { ...this.fields(), ...(expectedRevision !== undefined ? { expected_revision: expectedRevision } : {}) };
+    return {
+      ...this.fields(),
+      ...(expectedRevision !== undefined ? { expected_revision: expectedRevision } : {}),
+    };
   }
 }
 
@@ -235,12 +241,19 @@ export class Dashboard {
   }
 
   private nextLayout(type: string): PanelLayoutModel {
-    const bottom = this.panels.reduce((max, panel) => Math.max(max, panel.layout.y + panel.layout.h), 0);
+    const bottom = this.panels.reduce(
+      (max, panel) => Math.max(max, panel.layout.y + panel.layout.h),
+      0,
+    );
     return { x: 0, y: bottom, ...(PANEL_SIZES[type] ?? { w: 6, h: 3 }) };
   }
 
   private panelId(base: string): string {
-    const slug = base.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "panel";
+    const slug =
+      base
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "panel";
     const taken = new Set(this.panels.map((panel) => panel.panel_id));
     let candidate = slug.slice(0, MAX_PANEL_ID);
     for (let number = 2; taken.has(candidate); number += 1) {
@@ -273,13 +286,15 @@ export class Dashboard {
     let view = options.view;
     if (metric.result === "series") {
       view ??= "timeseries";
-      if (view !== "timeseries") throw new Error(`${metric.id} returns a time series; use view "timeseries"`);
+      if (view !== "timeseries")
+        throw new Error(`${metric.id} returns a time series; use view "timeseries"`);
       if (targets.length < 1 || targets.length > MAX_SERIES_TARGETS) {
         throw new Error(`${metric.id} is a series metric: pass 1 to ${MAX_SERIES_TARGETS} targets`);
       }
     } else {
       view ??= "map";
-      if (view === "timeseries") throw new Error(`${metric.id} returns one value per target; use "map" or "table"`);
+      if (view === "timeseries")
+        throw new Error(`${metric.id} returns one value per target; use "map" or "table"`);
       if (targets.length > 0) throw new Error("targets apply only to series metrics");
     }
     const config: MetricScriptPanelConfig = {
@@ -331,13 +346,17 @@ export class Dashboard {
 
   /** The `PATCH /dashboards/{id}` body; its panels replace the stored ones. */
   updateRequest(expectedVersion?: number): DashboardUpdateRequest {
-    return { ...this.fields(), ...(expectedVersion !== undefined ? { expected_version: expectedVersion } : {}) };
+    return {
+      ...this.fields(),
+      ...(expectedVersion !== undefined ? { expected_version: expectedVersion } : {}),
+    };
   }
 }
 
 function diagnosticText(response: MetricScriptResponse): string[] {
   return response.diagnostics.map(
-    (diagnostic) => `${typeof diagnostic.line === "number" ? `line ${diagnostic.line}: ` : ""}${diagnostic.message}`,
+    (diagnostic) =>
+      `${typeof diagnostic.line === "number" ? `line ${diagnostic.line}: ` : ""}${diagnostic.message}`,
   );
 }
 
@@ -384,14 +403,22 @@ export class SavedScript {
   /** The metric `metricId` of the bound revision; `MetricScriptError` when it cannot back a panel. */
   metric(metricId: string): ScriptMetric {
     const where = `metric script '${this.name}' (${this.scriptId})`;
-    if (this.revision === null) throw new MetricScriptError(`${where} has no valid revision`, this.scriptId, null);
+    if (this.revision === null)
+      throw new MetricScriptError(`${where} has no valid revision`, this.scriptId, null);
     if (!this.entry()) {
-      throw new MetricScriptError(`revision ${this.revision} of ${where} is not in its history`, this.scriptId, this.revision);
+      throw new MetricScriptError(
+        `revision ${this.revision} of ${where} is not in its history`,
+        this.scriptId,
+        this.revision,
+      );
     }
     if (!this.valid) {
       const diagnostics = this.diagnostics;
       throw new MetricScriptError(
-        [`revision ${this.revision} of ${where} did not validate`, ...diagnostics.map((line) => `- ${line}`)].join("\n"),
+        [
+          `revision ${this.revision} of ${where} did not validate`,
+          ...diagnostics.map((line) => `- ${line}`),
+        ].join("\n"),
         this.scriptId,
         this.revision,
         diagnostics,
@@ -417,7 +444,11 @@ export class Scripts {
 
   /** Scripts visible to the caller: shared with the project or their own. */
   async list(): Promise<MetricScriptSummary[]> {
-    return (await read(this.context.reads, (requestOptions) => this.context.api.metricScript.listMetricScripts(requestOptions))).scripts;
+    return (
+      await read(this.context.reads, (requestOptions) =>
+        this.context.api.metricScript.listMetricScripts(requestOptions),
+      )
+    ).scripts;
   }
 
   /** A saved script bound to `revision`, by default its active (last valid) revision. */
@@ -429,7 +460,10 @@ export class Scripts {
   }
 
   /** A local `Script` holding a starter template's source; nothing is saved. */
-  async template(templateId: string, options: Partial<Omit<ScriptOptions, "source">> = {}): Promise<Script> {
+  async template(
+    templateId: string,
+    options: Partial<Omit<ScriptOptions, "source">> = {},
+  ): Promise<Script> {
     const { templates } = await read(this.context.reads, (requestOptions) =>
       this.context.api.metricScript.listMetricScriptTemplates(requestOptions),
     );
@@ -450,7 +484,9 @@ export class Scripts {
   validate(script: Script | string): Promise<MetricScriptValidateResponse> {
     const source = typeof script === "string" ? script : script.source;
     // A POST: sent once, like every request that is not a GET.
-    return call(() => this.context.api.metricScript.validateMetricScript({ source }, writeOptions()));
+    return call(() =>
+      this.context.api.metricScript.validateMetricScript({ source }, writeOptions()),
+    );
   }
 
   /** Save a new script; the result is bound to its first revision, valid or not. Sent once. */
@@ -473,7 +509,9 @@ export class Scripts {
     options: { expectedRevision?: number } = {},
   ): Promise<SavedScript> {
     const scriptId = typeof target === "string" ? target : target.scriptId;
-    const expected = options.expectedRevision ?? (typeof target === "string" ? undefined : target.response.revision);
+    const expected =
+      options.expectedRevision ??
+      (typeof target === "string" ? undefined : target.response.revision);
     const response = await call(() =>
       this.context.api.metricScript.updateMetricScript(
         { script_id: scriptId, ...script.updateRequest(expected) },
@@ -516,7 +554,11 @@ export class Dashboards {
 
   /** Dashboards visible to the caller: shared with the project or their own. */
   async list(): Promise<DashboardResponse[]> {
-    return (await read(this.context.reads, (requestOptions) => this.context.api.dashboard.listDashboards(requestOptions))).dashboards;
+    return (
+      await read(this.context.reads, (requestOptions) =>
+        this.context.api.dashboard.listDashboards(requestOptions),
+      )
+    ).dashboards;
   }
 
   async get(dashboardId: string): Promise<SavedDashboard> {
@@ -526,7 +568,9 @@ export class Dashboards {
   /** Save a new dashboard owned by the caller. Sent once. */
   async create(dashboard: Dashboard): Promise<SavedDashboard> {
     return new SavedDashboard(
-      await call(() => this.context.api.dashboard.createDashboard(dashboard.createRequest(), writeOptions())),
+      await call(() =>
+        this.context.api.dashboard.createDashboard(dashboard.createRequest(), writeOptions()),
+      ),
     );
   }
 

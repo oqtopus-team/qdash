@@ -123,7 +123,15 @@ class MarkdownPanelConfig(BaseModel):
     content: str = Field(default="", max_length=20000)
 
 
-PANEL_CONFIG_MODELS: dict[str, type[BaseModel]] = {
+PanelConfig = (
+    QubitMetricPanelConfig
+    | CouplingMetricPanelConfig
+    | MetricScriptPanelConfig
+    | MarkdownPanelConfig
+)
+"""A parsed ``DashboardPanelModel.config``; ``PANEL_CONFIG_MODELS`` picks the model by type."""
+
+PANEL_CONFIG_MODELS: dict[PanelType, type[PanelConfig]] = {
     "qubit_metric": QubitMetricPanelConfig,
     "coupling_metric": CouplingMetricPanelConfig,
     "metric_script": MetricScriptPanelConfig,

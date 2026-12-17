@@ -8,12 +8,19 @@ Centralising these definitions avoids circular imports between modules
 that need to reference TaskProtocol or TaskExecutionResult.
 """
 
+from collections.abc import Mapping
 from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
 
-from qdash.datamodel.task import CalibDataModel, OutputParameterModel
-from qdash.workflow.calibtasks.results import PostProcessResult, PreProcessResult, RunResult
+from qdash.datamodel.task import CalibDataModel
+from qdash.plugin_sdk import (
+    OutputParameterModel,
+    PostProcessResult,
+    PreProcessResult,
+    RunParameterModel,
+    RunResult,
+)
 
 
 @runtime_checkable
@@ -28,6 +35,11 @@ class TaskProtocol(Protocol):
     input_overrides: dict[str, Any]
     run_overrides: dict[str, Any]
     run_parameters: dict[str, Any]
+
+    @property
+    def persist_calibration_note(self) -> bool:
+        """Whether qubex calibration-note values are published after the task."""
+        ...
 
     def get_name(self) -> str:
         """Get task name."""
@@ -49,12 +61,22 @@ class TaskProtocol(Protocol):
         """Run preprocessing."""
         ...
 
+    def validate_run_snapshot(self, parameters: Mapping[str, Any]) -> None:
+        """Reject re-execution snapshot run parameters the task cannot replay."""
+        ...
+
     def prepare_run(self, backend: Any, qid: str) -> None:
         """Apply resolved inputs immediately before task execution."""
         ...
 
     def resolve_run_parameters(self, backend: Any, qid: str) -> None:
-        """Resolve backend-dependent defaults before recording run parameters."""
+        """Resolve backend- or input-dependent run parameters before they are recorded.
+
+        In single-qid ``TaskExecutor.execute()`` this runs after preprocess,
+        explicit input overrides, and effective-input validation, and before
+        ``prepare_run()`` and ``run()``. ``execute_batch()`` does not run
+        preprocess, so inputs there come from a snapshot or the task defaults.
+        """
         ...
 
     def run(self, backend: Any, qid: str) -> RunResult | None:
@@ -87,23 +109,24 @@ class TaskProtocol(Protocol):
 
 
 @runtime_checkable
+class PostBatchRunParametersTask(Protocol):
+    """A batch task that can report a qid's run parameters as ``batch_run`` measured them.
+
+    The executor records each qid's run parameters before ``batch_run``. A task whose
+    batch run changes a qid's measurement (for example a retry that widens one qubit's
+    sweep) implements this optional hook so that qid's record names what ran.
+    """
+
+    def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
+        """``qid``'s own run parameters when ``batch_run`` changed them, else ``None``."""
+        ...
+
+
+@runtime_checkable
 class BackendProtocol(Protocol):
     """Protocol for backend objects."""
 
     name: str
-
-    def update_note(
-        self,
-        username: str,
-        chip_id: str,
-        calib_dir: str,
-        execution_id: str,
-        task_manager_id: str,
-        project_id: str | None = None,
-        qid: str | None = None,
-    ) -> None:
-        """Update calibration note."""
-        ...
 
 
 class TaskExecutionError(Exception):
@@ -116,6 +139,17 @@ class PostprocessValidationError(ValueError):
     It is a ``ValueError`` so existing handlers treat it as a validation failure;
     the executor distinguishes it to still fan out a MUX-level result.
     """
+
+
+MAX_STACK_TRACE_LENGTH = 10000
+_TRUNCATED_STACK_TRACE_LENGTH = 9950
+
+
+def truncate_stack_trace(stack_trace: str) -> str:
+    """Cap a stack trace at the length stored on a task record."""
+    if len(stack_trace) > MAX_STACK_TRACE_LENGTH:
+        return stack_trace[:_TRUNCATED_STACK_TRACE_LENGTH] + "\n... (truncated)"
+    return stack_trace
 
 
 class TaskExecutionResult(BaseModel):

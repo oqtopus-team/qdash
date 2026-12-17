@@ -228,16 +228,30 @@ test("the Python workflow publishes only from the TypeScript pipeline's release 
   assert.match(steps, /channel: \$\{\{ steps\.release\.outputs\.channel \}\}/);
   assert.match(steps, /SETUPTOOLS_SCM_PRETEND_VERSION: \$\{\{ steps\.release\.outputs\.version \|\| steps\.check\.outputs\.version \}\}/);
   const publish = python.slice(python.indexOf("\n  publish:\n"), python.indexOf("\n  publish-sdk:\n"));
-  const publishSdk = python.slice(python.indexOf("\n  publish-sdk:\n"));
-  for (const [job, dist] of [[publish, "qdash-client-dist"], [publishSdk, "qdash-sdk-dist"]]) {
+  const publishSdk = python.slice(python.indexOf("\n  publish-sdk:\n"), python.indexOf("\n  publish-plugin-sdk:\n"));
+  const publishPluginSdk = python.slice(python.indexOf("\n  publish-plugin-sdk:\n"));
+  for (const [job, dist] of [
+    [publish, "qdash-client-dist"],
+    [publishSdk, "qdash-sdk-dist"],
+    [publishPluginSdk, "qdash-plugin-sdk-dist"],
+  ]) {
     assert.match(job, /github\.event_name == 'workflow_run' &&/);
     assert.match(job, /pypa\/gh-action-pypi-publish@/);
     // Each publisher uploads only its own package, and no repository code runs there.
     assert.deepEqual([...job.matchAll(/^\s+name: (qdash-\S+-dist)$/gm)].map((m) => m[1]), [dist]);
     assert.doesNotMatch(job, /actions\/checkout@|\n\s+run:/);
   }
-  // The SDK publishes after the client, so one release record lands as a pair.
+  // The SDK publishes after the client and the plugin SDK after the SDK.
   assert.match(publishSdk, /needs: \[build, publish\]/);
+  assert.match(publishPluginSdk, /needs: \[build, publish-sdk\]/);
+  // Each publish job's artifact is uploaded by the build job from its own wheel glob.
+  for (const [dist, glob] of [
+    ["qdash-client-dist", "qdash_client-*"],
+    ["qdash-sdk-dist", "qdash_sdk-*"],
+    ["qdash-plugin-sdk-dist", "qdash_plugin_sdk-*"],
+  ]) {
+    assert.ok(steps.includes(`name: ${dist}\n          path: source/dist/${glob}\n          if-no-files-found: error`), dist);
+  }
   // Both packages of one run carry the record's version; the self-contained SDK must not
   // depend on qdash-client, and its tests run without the client installed.
   assert.match(steps, /uv build --package qdash-client --out-dir dist\n\s+uv build --package qdash-sdk --out-dir dist/);

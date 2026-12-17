@@ -84,7 +84,14 @@ async function fakeQDash(t, { rows, details = {}, total = rows.length }) {
       response.writeHead(status, { "content-type": "application/json" });
       response.end(JSON.stringify(body));
     };
-    if (url.pathname === "/task-results") return send(200, { items: rows, total, skip: 0, limit: Number(url.searchParams.get("limit")), status_counts: {} });
+    if (url.pathname === "/task-results")
+      return send(200, {
+        items: rows,
+        total,
+        skip: 0,
+        limit: Number(url.searchParams.get("limit")),
+        status_counts: {},
+      });
     const match = url.pathname.match(/^\/tasks\/([^/]+)\/result$/);
     if (match) {
       const body = details[decodeURIComponent(match[1])];
@@ -93,7 +100,13 @@ async function fakeQDash(t, { rows, details = {}, total = rows.length }) {
       return send(200, body);
     }
     const history = url.pathname.match(/^\/task-results\/(qubits|couplings)\/([^/]+)\/history$/);
-    if (history) return send(200, { name: url.searchParams.get("task"), data: { "t1-new": { task_id: "t1-new", name: "CheckT1", qid: decodeURIComponent(history[2]), status: "completed" } } });
+    if (history)
+      return send(200, {
+        name: url.searchParams.get("task"),
+        data: {
+          "t1-new": { task_id: "t1-new", name: "CheckT1", qid: decodeURIComponent(history[2]), status: "completed" },
+        },
+      });
     return send(404, { detail: `no ${url.pathname}` });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -108,9 +121,18 @@ async function fakeQDash(t, { rows, details = {}, total = rows.length }) {
     }
   });
   const tools = new Map();
-  qdashExtension({ registerTool: (tool) => tools.set(tool.name, tool), registerCommand() {}, on() {}, appendEntry() {} });
+  qdashExtension({
+    registerTool: (tool) => tools.set(tool.name, tool),
+    registerCommand() {},
+    on() {},
+    appendEntry() {},
+  });
   const run = (name, params) => tools.get(name).execute("t", { useEnv: true, chipId: "C", ...params });
-  const detailReads = () => requests.filter((request) => request.path.startsWith("/tasks/")).map((request) => request.path).sort();
+  const detailReads = () =>
+    requests
+      .filter((request) => request.path.startsWith("/tasks/"))
+      .map((request) => request.path)
+      .sort();
   return { run, requests, detailReads };
 }
 
@@ -124,21 +146,26 @@ test("qdash_compare_calibration reads the two newest results' details and report
       "t1-old": detail(t1Old, { t1: output(24.0, "us"), t1_fit_r2: output(0.98, "") }),
       "t1-oldest": detail(t1Oldest, { t1: output(1, "us") }),
       "rabi-new": detail(rabiNew, { rabi_amplitude: output(0.42, "a.u."), rabi_frequency: output(12.1, "MHz") }),
-      "rabi-old": detail(rabiOld, { rabi_amplitude: output(0.40, "a.u.") }),
+      "rabi-old": detail(rabiOld, { rabi_amplitude: output(0.4, "a.u.") }),
     },
   });
   const result = await run("qdash_compare_calibration", { qid: "6", limit: 5 });
   const data = result.details.data;
   assert.deepEqual(requests[0], { path: "/task-results", query: { chip_id: "C", qid: "6", limit: "5" } });
   // Only the newest two of each task are read; the third CheckT1 result is not.
-  assert.deepEqual(detailReads(), ["/tasks/rabi-new/result", "/tasks/rabi-old/result", "/tasks/t1-new/result", "/tasks/t1-old/result"]);
+  assert.deepEqual(detailReads(), [
+    "/tasks/rabi-new/result",
+    "/tasks/rabi-old/result",
+    "/tasks/t1-new/result",
+    "/tasks/t1-old/result",
+  ]);
   const byTask = Object.fromEntries(data.compared.map((item) => [item.task, item]));
   assert.equal(byTask.CheckT1.before.task_id, "t1-old");
   assert.equal(byTask.CheckT1.after.task_id, "t1-new");
   assert.equal(byTask.CheckT1.status, "compared");
   assert.deepEqual(byTask.CheckT1.changes, { t1: { before: 24.0, after: 31.5 } });
   assert.deepEqual(byTask.CheckRabi.changes, {
-    rabi_amplitude: { before: 0.40, after: 0.42 },
+    rabi_amplitude: { before: 0.4, after: 0.42 },
     rabi_frequency: { before: undefined, after: 12.1 },
   });
   assert.deepEqual(data.insufficient, []);
@@ -151,7 +178,10 @@ test("a task with a single result is listed as not compared, and no detail is re
   const { run, detailReads } = await fakeQDash(t, { rows: [echoOnly, t1New], total: 40 });
   const result = await run("qdash_compare_calibration", { qid: "6" });
   assert.deepEqual(result.details.data.compared, []);
-  assert.deepEqual(result.details.data.insufficient, [{ task: "CheckT2Echo", results: 1 }, { task: "CheckT1", results: 1 }]);
+  assert.deepEqual(result.details.data.insufficient, [
+    { task: "CheckT2Echo", results: 1 },
+    { task: "CheckT1", results: 1 },
+  ]);
   assert.deepEqual(detailReads(), []);
   assert.match(textOf(result), /Not enough repeated task results to compare among the 2 newest of 40/);
   assert.match(textOf(result), /single result, not compared: CheckT2Echo, CheckT1/);
@@ -159,7 +189,10 @@ test("a task with a single result is listed as not compared, and no detail is re
 });
 
 test("an unreadable detail is presented as unavailable, not unchanged", async (t) => {
-  const { run } = await fakeQDash(t, { rows: [t1New, t1Old], details: { "t1-new": detail(t1New, { t1: output(31.5, "us") }) } });
+  const { run } = await fakeQDash(t, {
+    rows: [t1New, t1Old],
+    details: { "t1-new": detail(t1New, { t1: output(31.5, "us") }) },
+  });
   const result = await run("qdash_compare_calibration", { qid: "6" });
   const [item] = result.details.data.compared;
   assert.equal(item.status, "unavailable");
@@ -173,7 +206,10 @@ test("the limit is clamped to the SDK's 2 to 100 rows instead of failing", async
   const { run, requests } = await fakeQDash(t, { rows: [] });
   await run("qdash_compare_calibration", { qid: "6", limit: 1 });
   await run("qdash_compare_calibration", { qid: "6", limit: 500 });
-  assert.deepEqual(requests.map((request) => request.query.limit), ["2", "100"]);
+  assert.deepEqual(
+    requests.map((request) => request.query.limit),
+    ["2", "100"],
+  );
 });
 
 test("a coupling target is compared through the list's qid filter", async (t) => {
@@ -181,7 +217,10 @@ test("a coupling target is compared through the list's qid filter", async (t) =>
   const cOld = row("c-old", "CheckCrossResonance", "6-7", "2026-11-21T10:00:00Z");
   const { run, requests } = await fakeQDash(t, {
     rows: [cNew, cOld],
-    details: { "c-new": detail(cNew, { cr_amplitude: output(0.8, "") }), "c-old": detail(cOld, { cr_amplitude: output(0.7, "") }) },
+    details: {
+      "c-new": detail(cNew, { cr_amplitude: output(0.8, "") }),
+      "c-old": detail(cOld, { cr_amplitude: output(0.7, "") }),
+    },
   });
   const result = await run("qdash_compare_calibration", { couplingId: "6-7" });
   assert.equal(requests[0].query.qid, "6-7");
@@ -192,11 +231,18 @@ test("a coupling target is compared through the list's qid filter", async (t) =>
 test("qubit_history and coupling_history send chip_id and task only", async (t) => {
   const { run, requests } = await fakeQDash(t, { rows: [] });
   const qubit = await run("qdash_query", { action: "qubit_history", qid: "6", task: "CheckT1" });
-  const coupling = await run("qdash_query", { action: "coupling_history", couplingId: "6-7", taskName: "CheckCrossResonance" });
-  assert.deepEqual(requests.map((request) => [request.path, request.query]), [
-    ["/task-results/qubits/6/history", { chip_id: "C", task: "CheckT1" }],
-    ["/task-results/couplings/6-7/history", { chip_id: "C", task: "CheckCrossResonance" }],
-  ]);
+  const coupling = await run("qdash_query", {
+    action: "coupling_history",
+    couplingId: "6-7",
+    taskName: "CheckCrossResonance",
+  });
+  assert.deepEqual(
+    requests.map((request) => [request.path, request.query]),
+    [
+      ["/task-results/qubits/6/history", { chip_id: "C", task: "CheckT1" }],
+      ["/task-results/couplings/6-7/history", { chip_id: "C", task: "CheckCrossResonance" }],
+    ],
+  );
   assert.equal(qubit.details.data.name, "CheckT1");
   assert.equal(coupling.details.data.data["t1-new"].qid, "6-7");
 });
@@ -207,11 +253,16 @@ test("qubit_history and coupling_history refuse a date before any request", asyn
     [{ action: "qubit_history", qid: "6", task: "CheckT1", date: "20261120" }, "qid"],
     [{ action: "coupling_history", couplingId: "6-7", task: "CheckCrossResonance", date: "20261120" }, "couplingId"],
   ]) {
-    await assert.rejects(run("qdash_query", params), (error) =>
-      new RegExp(`^${params.action}: date cannot filter ${params.action}`).test(error.message)
-      && /Omit date to read the whole history/.test(error.message)
-      && new RegExp(`task_results action \\(or qdash_list_task_results\\) with ${target}, taskName, startFrom and startTo`).test(error.message)
-      && /No request was sent/.test(error.message));
+    await assert.rejects(
+      run("qdash_query", params),
+      (error) =>
+        new RegExp(`^${params.action}: date cannot filter ${params.action}`).test(error.message) &&
+        /Omit date to read the whole history/.test(error.message) &&
+        new RegExp(
+          `task_results action \\(or qdash_list_task_results\\) with ${target}, taskName, startFrom and startTo`,
+        ).test(error.message) &&
+        /No request was sent/.test(error.message),
+    );
   }
   assert.deepEqual(requests, []);
 });

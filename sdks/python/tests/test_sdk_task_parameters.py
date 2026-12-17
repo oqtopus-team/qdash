@@ -103,7 +103,7 @@ def test_load_without_backend_reads_the_configured_default() -> None:
     server = Server(
         {
             ("GET", "/task-files/settings"): [
-                httpx.Response(200, json={"default_backend": "fake"})
+                httpx.Response(200, json={"default_backend": "qubex_emulator"})
             ],
             CATALOG: catalog(t1_info()),
             QUBIT_0: qubit("0", {"qubit_frequency": 5.0}),
@@ -111,8 +111,8 @@ def test_load_without_backend_reads_the_configured_default() -> None:
     )
     with server.session() as qdash:
         params = qdash.tasks.load_parameters("CheckT1", chip_id=CHIP, qid="0")
-    assert params.backend_name == "fake"
-    assert server.requests[1].url.params["backend"] == "fake"
+    assert params.backend_name == "qubex_emulator"
+    assert server.requests[1].url.params["backend"] == "qubex_emulator"
     assert len(server.requests) == 3
 
 
@@ -301,7 +301,8 @@ def test_snapshots_are_independent_of_the_response_and_each_other() -> None:
     assert first.definition.run_parameters == definition.run_parameters
     assert first.definition.run_parameters is not None
     assert first.definition.run_parameters["time_range"]["value"] == [2, 5, 51]
-    assert first.definition is not first.definition
+    read_once, read_again = first.definition, first.definition
+    assert read_once is not read_again
 
 
 def loaded(data: dict[str, Any] | None = None) -> TaskParameters:

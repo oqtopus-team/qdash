@@ -12,12 +12,8 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.api.schemas.agent_session import AgentAuditEvent
 from qdash.api.services.agent_execution_links import OPEN_EXECUTION_STATUSES
-from qdash.api.services.agent_session_audit import (
-    KIND_RANK as AGENT_KIND_RANK,
-)
-from qdash.api.services.agent_session_audit import (
-    AgentSessionAuditService,
-)
+from qdash.api.services.agent_session.audit import AgentSessionAuditService
+from qdash.api.services.agent_session.audit_events import KIND_RANK as AGENT_KIND_RANK
 from qdash.api.services.agent_session_gate import load_agent_session
 from qdash.api.services.audit_timeline import bounded_text, number_events, utc
 from qdash.api.services.calibration_audit_records import (
@@ -36,10 +32,8 @@ from qdash.datamodel.calibration_session import (
 )
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.calibration_session import (
-        CalibrationPipelineRunDocument,
-        CalibrationSessionDocument,
-    )
+    from qdash.repository.calibration_session import CalibrationSessionRecord
+    from qdash.repository.run_dispatch import RunRecord
 
 # Task facts one measurement event lists.
 MAX_TASKS_PER_EVENT = 100
@@ -56,7 +50,7 @@ KIND_RANK = {
 }
 
 
-def session_timeline(session: CalibrationSessionDocument) -> list[AgentAuditEvent]:
+def session_timeline(session: CalibrationSessionRecord) -> list[AgentAuditEvent]:
     """Every event of the calibration session, in stable chronological order."""
     records = CalibrationAuditRecords(session)
     events: list[AgentAuditEvent] = []
@@ -187,15 +181,15 @@ def session_timeline(session: CalibrationSessionDocument) -> list[AgentAuditEven
         if admission != CalibrationAdmission.ADMITTED:
             continue
         loaded = load_agent_session(session.project_id, agent.session_id)
-        for event in AgentSessionAuditService().timeline(loaded):
-            events.append(
-                event.model_copy(
-                    update={
-                        "event_id": f"agent_session:{agent.session_id}:{event.event_id}",
-                        "agent_session_id": agent.session_id,
-                    }
-                )
+        events.extend(
+            event.model_copy(
+                update={
+                    "event_id": f"agent_session:{agent.session_id}:{event.event_id}",
+                    "agent_session_id": agent.session_id,
+                }
             )
+            for event in AgentSessionAuditService().timeline(loaded)
+        )
 
     if session.status == CalibrationSessionStatus.CLOSED and session.closed_at is not None:
         add(
@@ -222,9 +216,7 @@ def session_timeline(session: CalibrationSessionDocument) -> list[AgentAuditEven
     return events
 
 
-def _run_events(
-    records: CalibrationAuditRecords, run: CalibrationPipelineRunDocument, cited: bool, add: Any
-) -> None:
+def _run_events(records: CalibrationAuditRecords, run: RunRecord, cited: bool, add: Any) -> None:
     """A run's request, its dispatch, and a measurement per step execution of the run."""
     origin = run.reported_origin
     agent_tool = origin is not None and origin.source == "agent_tool"

@@ -4,6 +4,8 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
+from .resolved_pipeline_step_kind import ResolvedPipelineStepKind
+from .resolved_step_reference import ResolvedStepReference
 from .resolved_task_call import ResolvedTaskCall
 
 
@@ -28,7 +30,7 @@ class ResolvedPipelineStep(UniversalBaseModel):
     Plan-scoped id of a calibration step; filters reference it.
     """
 
-    kind: str = pydantic.Field()
+    kind: ResolvedPipelineStepKind = pydantic.Field()
     """
     "calibration" runs hardware; "transform" only filters.
     """
@@ -43,7 +45,7 @@ class ResolvedPipelineStep(UniversalBaseModel):
     The calls each target runs, in order.
     """
 
-    reference: typing.Optional[typing.Dict[str, typing.Any]] = pydantic.Field(default=None)
+    reference: typing.Optional[ResolvedStepReference] = pydantic.Field(default=None)
     """
     For filters: the step and call they read, or null for the default.
     """

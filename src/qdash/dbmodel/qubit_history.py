@@ -1,6 +1,5 @@
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
@@ -8,6 +7,7 @@ from qdash.common.utils.datetime import local_now
 from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.lookups import current_cooldown_id, user_id_for_username
+from qdash.dbmodel.odm import Document
 
 
 class QubitHistoryDocument(Document):
@@ -86,17 +86,14 @@ class QubitHistoryDocument(Document):
             msg = "QubitDocument.username is required to create history"
             raise ValueError(msg)
         user_id = qubit.user_id or user_id_for_username(username)
-        existing_history = cast(
-            "QubitHistoryDocument | None",
-            cls.find_one(
-                {
-                    "project_id": qubit.project_id,
-                    "chip_id": qubit.chip_id,
-                    "qid": qubit.qid,
-                    "recorded_date": today,
-                }
-            ).run(),
-        )
+        existing_history = cls.find_one(
+            {
+                "project_id": qubit.project_id,
+                "chip_id": qubit.chip_id,
+                "qid": qubit.qid,
+                "recorded_date": today,
+            }
+        ).run()
         if existing_history is not None:
             history = existing_history
             history.user_id = user_id

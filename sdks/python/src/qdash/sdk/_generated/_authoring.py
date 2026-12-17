@@ -6,7 +6,8 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from typing_extensions import TypeAliasType
 
 
 class AbsolutePeriod(BaseModel):
@@ -19,14 +20,7 @@ class AbsolutePeriod(BaseModel):
     end: Annotated[AwareDatetime, Field(title='End')]
 
 
-class StepId(RootModel[str]):
-    root: Annotated[str, Field(pattern='^[a-z][a-z0-9_]{0,63}$', title='Step Id')]
-    """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice.
-    """
-
-
-class ExecutionMode(StrEnum):
+class BringUpStepExecutionMode(StrEnum):
     """
     How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. Bring-up has no manual rounds.
     """
@@ -37,59 +31,12 @@ class ExecutionMode(StrEnum):
     sequential = 'sequential'
 
 
-class StepId1(RootModel[str]):
-    root: Annotated[str, Field(pattern='^[a-z][a-z0-9_]{0,63}$', title='Step Id')]
-
-
-class ExecutionMode1(StrEnum):
-    """
-    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written.
-    """
-
-    parallel_by_round = 'parallel_by_round'
-    parallel_by_mux = 'parallel_by_mux'
-    simultaneous_spectroscopy = 'simultaneous_spectroscopy'
-    sequential = 'sequential'
-    manual = 'manual'
-
-
-class ExecutionMode2(StrEnum):
-    """
-    automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written.
-    """
-
-    automatic = 'automatic'
-    manual = 'manual'
-
-
-class Round(RootModel[list[str]]):
-    root: Annotated[list[str], Field(max_length=2, min_length=2)]
-
-
-class MaxParallelOps(RootModel[int]):
-    root: Annotated[int, Field(ge=1, le=100, title='Max Parallel Ops')]
-    """
-    Pairs per automatically generated CR group; omitted or null uses 10. Rejected with execution_mode manual unless omitted or null.
-    """
-
-
-class Visibility(StrEnum):
+class DashboardCreateRequestVisibility(StrEnum):
     private = 'private'
     project = 'project'
 
 
-class ChipId(RootModel[str]):
-    root: Annotated[str, Field(max_length=100, title='Chip Id')]
-
-
-class TemplateId(RootModel[str]):
-    root: Annotated[str, Field(max_length=100, title='Template Id')]
-    """
-    Template whose panels are copied into the dashboard when panels is empty
-    """
-
-
-class Type(StrEnum):
+class DashboardPanelModelType(StrEnum):
     """
     Panel kind
     """
@@ -100,35 +47,18 @@ class Type(StrEnum):
     markdown = 'markdown'
 
 
-class Name(RootModel[str]):
-    root: Annotated[str, Field(max_length=200, min_length=1, title='Name')]
+class DashboardUpdateRequestVisibility(StrEnum):
+    private = 'private'
+    project = 'project'
 
 
-class Description(RootModel[str]):
-    root: Annotated[str, Field(max_length=2000, title='Description')]
-
-
-class ExpectedVersion(RootModel[int]):
-    root: Annotated[int, Field(ge=0, title='Expected Version')]
-    """
-    Reject with 409 unless the dashboard is still at this version; omit to update whatever is stored
-    """
-
-
-class Step(RootModel[str]):
-    root: Annotated[str, Field(pattern='^[a-z][a-z0-9_]{0,63}$', title='Step')]
-    """
-    step_id of an earlier one-qubit step to read. Omitted: the latest of OneQubitFineTune and OneQubitCheck, as in version 1.
-    """
-
-
-class CallId(RootModel[str]):
-    root: Annotated[
-        str, Field(pattern='^[A-Za-z][A-Za-z0-9_.-]{0,63}$', title='Call Id')
-    ]
-    """
-    call_id within `step` to read; requires `step`.
-    """
+DashboardUpdateRequestExpectedVersion = TypeAliasType(
+    "DashboardUpdateRequestExpectedVersion",
+    Annotated[int, Field(ge=0, title='Expected Version')],
+)
+"""
+Reject with 409 unless the dashboard is still at this version; omit to update whatever is stored
+"""
 
 
 class FilterByMetricStep(BaseModel):
@@ -139,18 +69,25 @@ class FilterByMetricStep(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    step: Annotated[Step | None, Field(title='Step')] = None
+    step: Annotated[
+        Annotated[str, StringConstraints(pattern=r'^[a-z][a-z0-9_]{0,63}$')] | None,
+        Field(title='Step'),
+    ] = None
     """
-    step_id of an earlier one-qubit step to read. Omitted: the latest of OneQubitFineTune and OneQubitCheck, as in version 1.
+    step_id of an earlier OneQubit or BringUp step to read. Omitted: the latest OneQubit or BringUp step before this filter.
     """
-    call_id: Annotated[CallId | None, Field(title='Call Id')] = None
+    call_id: Annotated[
+        Annotated[str, StringConstraints(pattern=r'^[A-Za-z][A-Za-z0-9_.-]{0,63}$')]
+        | None,
+        Field(title='Call Id'),
+    ] = None
     """
-    call_id within `step` to read; requires `step`.
+    call_id to read within `step`, or within the latest earlier OneQubit or BringUp step when `step` is omitted.
     """
     type: Annotated[Literal['FilterByMetric'], Field(title='Type')]
     metric: Annotated[str, Field(min_length=1, title='Metric')]
     """
-    Metric name, e.g. "x90_fidelity". With call_id it is an output parameter of that call, e.g. "t2_star".
+    With call_id, an output parameter of that call, e.g. "x90_gate_fidelity" of X90InterleavedRandomizedBenchmarking or "t2_star" of CheckRamsey. Without call_id, a metric the step derives; only BringUp derives any, e.g. "qubit_frequency".
     """
     threshold: Annotated[float, Field(title='Threshold')]
     """
@@ -166,13 +103,20 @@ class FilterByStatusStep(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    step: Annotated[Step | None, Field(title='Step')] = None
+    step: Annotated[
+        Annotated[str, StringConstraints(pattern=r'^[a-z][a-z0-9_]{0,63}$')] | None,
+        Field(title='Step'),
+    ] = None
     """
-    step_id of an earlier one-qubit step to read. Omitted: the latest of OneQubitFineTune and OneQubitCheck, as in version 1.
+    step_id of an earlier OneQubit or BringUp step to read. Omitted: the latest OneQubit or BringUp step before this filter.
     """
-    call_id: Annotated[CallId | None, Field(title='Call Id')] = None
+    call_id: Annotated[
+        Annotated[str, StringConstraints(pattern=r'^[A-Za-z][A-Za-z0-9_.-]{0,63}$')]
+        | None,
+        Field(title='Call Id'),
+    ] = None
     """
-    call_id within `step` to read; requires `step`.
+    call_id to read within `step`, or within the latest earlier OneQubit or BringUp step when `step` is omitted.
     """
     type: Annotated[Literal['FilterByStatus'], Field(title='Type')]
 
@@ -193,18 +137,9 @@ class GenerateCRScheduleStep(BaseModel):
     """
 
 
-class Source(RootModel[str]):
-    root: Annotated[str, Field(max_length=262144, title='Source')]
-    """
-    Python source (≤ 256 KiB)
-    """
-
-
-class TemplateId1(RootModel[str]):
-    root: Annotated[str, Field(max_length=100, title='Template Id')]
-    """
-    Template to copy when source is omitted
-    """
+class MetricScriptCreateRequestVisibility(StrEnum):
+    private = 'private'
+    project = 'project'
 
 
 class MetricScriptCreateRequest(BaseModel):
@@ -214,36 +149,46 @@ class MetricScriptCreateRequest(BaseModel):
 
     name: Annotated[str, Field(max_length=120, min_length=1, title='Name')]
     description: Annotated[str, Field(max_length=2000, title='Description')] = ''
-    visibility: Annotated[Visibility, Field(title='Visibility')] = Visibility.private
-    source: Annotated[Source | None, Field(title='Source')] = None
+    visibility: Annotated[
+        MetricScriptCreateRequestVisibility, Field(title='Visibility')
+    ] = MetricScriptCreateRequestVisibility.private
+    source: Annotated[
+        Annotated[str, StringConstraints(max_length=262144)] | None,
+        Field(title='Source'),
+    ] = None
     """
     Python source (≤ 256 KiB)
     """
-    template_id: Annotated[TemplateId1 | None, Field(title='Template Id')] = None
+    template_id: Annotated[
+        Annotated[str, StringConstraints(max_length=100)] | None,
+        Field(title='Template Id'),
+    ] = None
     """
     Template to copy when source is omitted
     """
 
 
-class Target(RootModel[str]):
-    root: Annotated[str, Field(max_length=32, min_length=1)]
+MetricScriptEvaluateRequestTargets = TypeAliasType(
+    "MetricScriptEvaluateRequestTargets",
+    Annotated[
+        list[Annotated[str, StringConstraints(min_length=1, max_length=32)]],
+        Field(max_length=16, title='Targets'),
+    ],
+)
+"""
+Series metrics only, and required for them: 1 to 16 qubit IDs ('5') or directed pairs ('5>6'); only these are evaluated. Scalar metrics take none and cover the whole chip
+"""
 
 
-class Targets(RootModel[list[Target]]):
-    root: Annotated[list[Target], Field(max_length=16, title='Targets')]
-    """
-    Series metrics only, and required for them: 1 to 16 qubit IDs ('5') or directed pairs ('5>6'); only these are evaluated. Scalar metrics take none and cover the whole chip
-    """
+MetricScriptEvaluateRequestRevision = TypeAliasType(
+    "MetricScriptEvaluateRequestRevision", Annotated[int, Field(ge=1, title='Revision')]
+)
+"""
+Revision to evaluate; defaults to the active one
+"""
 
 
-class Revision(RootModel[int]):
-    root: Annotated[int, Field(ge=1, title='Revision')]
-    """
-    Revision to evaluate; defaults to the active one
-    """
-
-
-class View(StrEnum):
+class MetricScriptPanelConfigView(StrEnum):
     """
     map or table for scalar metrics; timeseries for series
     """
@@ -253,7 +198,7 @@ class View(StrEnum):
     timeseries = 'timeseries'
 
 
-class Direction(StrEnum):
+class MetricScriptPanelConfigDirection(StrEnum):
     """
     Pair maps: which edge directions to draw
     """
@@ -263,19 +208,18 @@ class Direction(StrEnum):
     reverse = 'reverse'
 
 
-class Name1(RootModel[str]):
-    root: Annotated[str, Field(max_length=120, min_length=1, title='Name')]
+class MetricScriptUpdateRequestVisibility(StrEnum):
+    private = 'private'
+    project = 'project'
 
 
-class Source1(RootModel[str]):
-    root: Annotated[str, Field(max_length=262144, title='Source')]
-
-
-class ExpectedRevision(RootModel[int]):
-    root: Annotated[int, Field(ge=1, title='Expected Revision')]
-    """
-    Reject with 409 unless the script is still at this revision
-    """
+MetricScriptUpdateRequestExpectedRevision = TypeAliasType(
+    "MetricScriptUpdateRequestExpectedRevision",
+    Annotated[int, Field(ge=1, title='Expected Revision')],
+)
+"""
+Reject with 409 unless the script is still at this revision
+"""
 
 
 class MetricScriptUpdateRequest(BaseModel):
@@ -283,26 +227,31 @@ class MetricScriptUpdateRequest(BaseModel):
     Body for updating a script; a new ``source`` is validated and saved as a revision.
     """
 
-    name: Annotated[Name1 | None, Field(title='Name')] = None
-    description: Annotated[Description | None, Field(title='Description')] = None
-    visibility: Annotated[Visibility | None, Field(title='Visibility')] = None
-    source: Annotated[Source1 | None, Field(title='Source')] = None
+    name: Annotated[
+        Annotated[str, StringConstraints(min_length=1, max_length=120)] | None,
+        Field(title='Name'),
+    ] = None
+    description: Annotated[
+        Annotated[str, StringConstraints(max_length=2000)] | None,
+        Field(title='Description'),
+    ] = None
+    visibility: Annotated[
+        MetricScriptUpdateRequestVisibility | None, Field(title='Visibility')
+    ] = None
+    source: Annotated[
+        Annotated[str, StringConstraints(max_length=262144)] | None,
+        Field(title='Source'),
+    ] = None
     expected_revision: Annotated[
-        ExpectedRevision | None, Field(title='Expected Revision')
+        MetricScriptUpdateRequestExpectedRevision | None,
+        Field(title='Expected Revision'),
     ] = None
     """
     Reject with 409 unless the script is still at this revision
     """
 
 
-class StepId2(RootModel[str]):
-    root: Annotated[str, Field(pattern='^[a-z][a-z0-9_]{0,63}$', title='Step Id')]
-    """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice.
-    """
-
-
-class ExecutionMode3(StrEnum):
+class OneQubitStepExecutionMode(StrEnum):
     """
     Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written.
     """
@@ -337,8 +286,9 @@ class PanelLayoutModel(BaseModel):
     """
 
 
-class Pair(RootModel[list[str]]):
-    root: Annotated[list[str], Field(max_length=2, min_length=2)]
+PipelineTargetsPair = TypeAliasType(
+    "PipelineTargetsPair", Annotated[list[str], Field(max_length=2, min_length=2)]
+)
 
 
 class PipelineTargets(BaseModel):
@@ -360,7 +310,7 @@ class PipelineTargets(BaseModel):
     """
     MUX ids; every qubit of each MUX is a target. Set exactly one of qids, mux_ids and pairs, as a nonempty list without duplicates.
     """
-    pairs: Annotated[list[Pair] | None, Field(title='Pairs')] = None
+    pairs: Annotated[list[PipelineTargetsPair] | None, Field(title='Pairs')] = None
     """
     Directed coupling pairs [control, target], e.g. [["0", "1"], ["4", "5"]]; the candidate qubits are their qubits and the candidate couplings the pairs, in that direction. Set exactly one of qids, mux_ids and pairs.
     """
@@ -379,16 +329,7 @@ class RelativePeriod(BaseModel):
     days: Annotated[int, Field(ge=1, le=400, title='Days')] = 14
 
 
-class CallId2(RootModel[str]):
-    root: Annotated[
-        str, Field(pattern='^[A-Za-z][A-Za-z0-9_.-]{0,63}$', title='Call Id')
-    ]
-    """
-    Identifier of this call, unique within its step. Defaults to the task name; required on every occurrence of a task that appears more than once.
-    """
-
-
-class OnFailure(StrEnum):
+class TaskCallOnFailure(StrEnum):
     """
     "stop" skips this target's later calls in the step when this call fails; "continue" runs them. None inherits the step's continue_on_failure.
     """
@@ -409,7 +350,11 @@ class TaskCall(BaseModel):
     """
     Registered task name, e.g. "CheckRamsey".
     """
-    call_id: Annotated[CallId2 | None, Field(title='Call Id')] = None
+    call_id: Annotated[
+        Annotated[str, StringConstraints(pattern=r'^[A-Za-z][A-Za-z0-9_.-]{0,63}$')]
+        | None,
+        Field(title='Call Id'),
+    ] = None
     """
     Identifier of this call, unique within its step. Defaults to the task name; required on every occurrence of a task that appears more than once.
     """
@@ -427,7 +372,7 @@ class TaskCall(BaseModel):
     """
     False records outputs as measurement history only. None inherits the next layer and finally the workflow's policy.
     """
-    on_failure: Annotated[OnFailure | None, Field(title='On Failure')] = None
+    on_failure: Annotated[TaskCallOnFailure | None, Field(title='On Failure')] = None
     """
     "stop" skips this target's later calls in the step when this call fails; "continue" runs them. None inherits the step's continue_on_failure.
     """
@@ -461,7 +406,7 @@ class TaskSettings(BaseModel):
     """
 
 
-class ExecutionMode5(StrEnum):
+class TwoQubitStepExecutionMode(StrEnum):
     """
     automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written.
     """
@@ -470,38 +415,65 @@ class ExecutionMode5(StrEnum):
     manual = 'manual'
 
 
-class TwoQubitCalibrationStep(BaseModel):
+TwoQubitStepRound = TypeAliasType(
+    "TwoQubitStepRound", Annotated[list[str], Field(max_length=2, min_length=2)]
+)
+
+
+TwoQubitStepMaxParallelOps = TypeAliasType(
+    "TwoQubitStepMaxParallelOps",
+    Annotated[int, Field(ge=1, le=100, title='Max Parallel Ops')],
+)
+"""
+Pairs per automatically generated CR group; omitted or null uses 10. Rejected with execution_mode manual unless omitted or null.
+"""
+
+
+class TwoQubitStep(BaseModel):
     """
-    Full coupling calibration on the scheduled pairs.
+    The listed coupling task calls, in order, on the candidate couplings.
+
+    ``max_parallel_ops`` is ``None`` when unset, as in the workflow's two-qubit step, so a
+    client that serializes every field can send ``null`` for a manual step. Dumps leave a
+    manual step's cap out and write the cap an automatic step runs with.
     """
 
     model_config = ConfigDict(
         extra='forbid',
     )
-    type: Annotated[Literal['TwoQubitCalibration'], Field(title='Type')]
-    step_id: Annotated[StepId2 | None, Field(title='Step Id')] = None
+    type: Annotated[Literal['TwoQubit'], Field(title='Type')]
+    step_id: Annotated[
+        Annotated[str, StringConstraints(pattern=r'^[a-z][a-z0-9_]{0,63}$')] | None,
+        Field(title='Step Id'),
+    ] = None
     """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice.
+    Identifier of this step, unique within the pipeline; filters reference it. Defaults to "two_qubit". Set it when a pipeline runs the same step type twice.
     """
-    tasks: Annotated[list[TaskCall] | None, Field(title='Tasks')] = None
+    tasks: Annotated[list[TaskCall], Field(min_length=1, title='Tasks')]
     """
-    Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Defaults to FULL_2Q_TASKS.
+    Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id.
     """
-    execution_mode: Annotated[ExecutionMode5, Field(title='Execution Mode')] = (
-        ExecutionMode5.automatic
-    )
+    execution_mode: Annotated[
+        TwoQubitStepExecutionMode, Field(title='Execution Mode')
+    ] = TwoQubitStepExecutionMode.automatic
     """
     automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written.
     """
-    rounds: Annotated[list[list[Round]] | None, Field(title='Rounds')] = None
+    rounds: Annotated[list[list[TwoQubitStepRound]] | None, Field(title='Rounds')] = (
+        None
+    )
     """
     Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of directed [control, target] pairs, e.g. [[["0", "1"], ["4", "5"]], [["8", "9"]]]. Each pair must be a chip coupling in that direction, the pairs of a round may not share a qubit, a MUX or a modeled readout/control module, and both qubits of every pair must be current candidates. Rounds are never regrouped, reversed or split.
     """
     max_parallel_ops: Annotated[
-        MaxParallelOps | None, Field(title='Max Parallel Ops')
+        TwoQubitStepMaxParallelOps | None, Field(title='Max Parallel Ops')
     ] = None
     """
     Pairs per automatically generated CR group; omitted or null uses 10. Rejected with execution_mode manual unless omitted or null.
+    """
+    continue_on_failure: Annotated[bool, Field(title='Continue On Failure')] = False
+    """
+    Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
     """
 
 
@@ -514,7 +486,10 @@ class BringUpStep(BaseModel):
         extra='forbid',
     )
     type: Annotated[Literal['BringUp'], Field(title='Type')]
-    step_id: Annotated[StepId | None, Field(title='Step Id')] = None
+    step_id: Annotated[
+        Annotated[str, StringConstraints(pattern=r'^[a-z][a-z0-9_]{0,63}$')] | None,
+        Field(title='Step Id'),
+    ] = None
     """
     Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice.
     """
@@ -522,11 +497,15 @@ class BringUpStep(BaseModel):
     """
     Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Defaults to BRINGUP_TASKS.
     """
-    execution_mode: Annotated[ExecutionMode, Field(title='Execution Mode')] = (
-        ExecutionMode.parallel_by_mux
-    )
+    execution_mode: Annotated[
+        BringUpStepExecutionMode, Field(title='Execution Mode')
+    ] = BringUpStepExecutionMode.parallel_by_mux
     """
     How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. Bring-up has no manual rounds.
+    """
+    continue_on_failure: Annotated[bool, Field(title='Continue On Failure')] = False
+    """
+    Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
     """
 
 
@@ -539,7 +518,10 @@ class ConfigureAllStep(BaseModel):
         extra='forbid',
     )
     type: Annotated[Literal['ConfigureAll'], Field(title='Type')]
-    step_id: Annotated[StepId1 | None, Field(title='Step Id')] = None
+    step_id: Annotated[
+        Annotated[str, StringConstraints(pattern=r'^[a-z][a-z0-9_]{0,63}$')] | None,
+        Field(title='Step Id'),
+    ] = None
     mux_ids: Annotated[list[int] | None, Field(title='Mux Ids')] = None
     """
     MUXes to configure; defaults to the targets' MUXes.
@@ -547,82 +529,6 @@ class ConfigureAllStep(BaseModel):
     call: TaskCall | None = None
     """
     Settings of the ConfigureAll call, e.g. {"name": "ConfigureAll", "run": {"configuration_mode": "ge-ef-cr"}}. Its name must be ConfigureAll. The step's mux_ids, or the targets' MUXes, replace any run.mux_ids. Defaults to a call without settings of its own.
-    """
-
-
-class CustomOneQubitStep(BaseModel):
-    """
-    Any sequence of qubit task calls on the current candidate qubits.
-    """
-
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    type: Annotated[Literal['CustomOneQubit'], Field(title='Type')]
-    step_name: Annotated[
-        str, Field(pattern='^[a-z][a-z0-9_]{0,63}$', title='Step Name')
-    ] = 'custom_one_qubit'
-    """
-    Name and step_id of this step; unique within the pipeline.
-    """
-    tasks: Annotated[list[TaskCall], Field(min_length=1, title='Tasks')]
-    """
-    Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id.
-    """
-    execution_mode: Annotated[ExecutionMode1, Field(title='Execution Mode')] = (
-        ExecutionMode1.parallel_by_round
-    )
-    """
-    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written.
-    """
-    rounds: Annotated[list[list[str]] | None, Field(title='Rounds')] = None
-    """
-    Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [["0", "8"], ["1", "9"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped.
-    """
-    continue_on_failure: Annotated[bool, Field(title='Continue On Failure')] = False
-    """
-    Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
-    """
-
-
-class CustomTwoQubitStep(BaseModel):
-    """
-    Any sequence of coupling task calls on the candidate couplings.
-    """
-
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    type: Annotated[Literal['CustomTwoQubit'], Field(title='Type')]
-    step_name: Annotated[
-        str, Field(pattern='^[a-z][a-z0-9_]{0,63}$', title='Step Name')
-    ] = 'custom_two_qubit'
-    """
-    Name and step_id of this step; unique within the pipeline.
-    """
-    tasks: Annotated[list[TaskCall], Field(min_length=1, title='Tasks')]
-    """
-    Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id.
-    """
-    execution_mode: Annotated[ExecutionMode2, Field(title='Execution Mode')] = (
-        ExecutionMode2.automatic
-    )
-    """
-    automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written.
-    """
-    rounds: Annotated[list[list[Round]] | None, Field(title='Rounds')] = None
-    """
-    Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of directed [control, target] pairs, e.g. [[["0", "1"], ["4", "5"]], [["8", "9"]]]. Each pair must be a chip coupling in that direction, the pairs of a round may not share a qubit, a MUX or a modeled readout/control module, and both qubits of every pair must be current candidates. Rounds are never regrouped, reversed or split.
-    """
-    max_parallel_ops: Annotated[
-        MaxParallelOps | None, Field(title='Max Parallel Ops')
-    ] = None
-    """
-    Pairs per automatically generated CR group; omitted or null uses 10. Rejected with execution_mode manual unless omitted or null.
-    """
-    continue_on_failure: Annotated[bool, Field(title='Continue On Failure')] = False
-    """
-    Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
     """
 
 
@@ -638,7 +544,7 @@ class DashboardPanelModel(BaseModel):
     """
     Dashboard-unique ID
     """
-    type: Annotated[Type, Field(title='Type')]
+    type: Annotated[DashboardPanelModelType, Field(title='Type')]
     """
     Panel kind
     """
@@ -653,8 +559,10 @@ class DashboardPanelModel(BaseModel):
     """
 
 
-class Panels(RootModel[list[DashboardPanelModel]]):
-    root: Annotated[list[DashboardPanelModel], Field(max_length=50, title='Panels')]
+DashboardUpdateRequestPanels = TypeAliasType(
+    "DashboardUpdateRequestPanels",
+    Annotated[list[DashboardPanelModel], Field(max_length=50, title='Panels')],
+)
 
 
 class DashboardUpdateRequest(BaseModel):
@@ -662,13 +570,23 @@ class DashboardUpdateRequest(BaseModel):
     Body for updating a dashboard. ``panels`` replaces the whole list.
     """
 
-    name: Annotated[Name | None, Field(title='Name')] = None
-    description: Annotated[Description | None, Field(title='Description')] = None
-    visibility: Annotated[Visibility | None, Field(title='Visibility')] = None
-    chip_id: Annotated[ChipId | None, Field(title='Chip Id')] = None
-    panels: Annotated[Panels | None, Field(title='Panels')] = None
+    name: Annotated[
+        Annotated[str, StringConstraints(min_length=1, max_length=200)] | None,
+        Field(title='Name'),
+    ] = None
+    description: Annotated[
+        Annotated[str, StringConstraints(max_length=2000)] | None,
+        Field(title='Description'),
+    ] = None
+    visibility: Annotated[
+        DashboardUpdateRequestVisibility | None, Field(title='Visibility')
+    ] = None
+    chip_id: Annotated[
+        Annotated[str, StringConstraints(max_length=100)] | None, Field(title='Chip Id')
+    ] = None
+    panels: Annotated[DashboardUpdateRequestPanels | None, Field(title='Panels')] = None
     expected_version: Annotated[
-        ExpectedVersion | None, Field(title='Expected Version')
+        DashboardUpdateRequestExpectedVersion | None, Field(title='Expected Version')
     ] = None
     """
     Reject with 409 unless the dashboard is still at this version; omit to update whatever is stored
@@ -689,11 +607,15 @@ class MetricScriptEvaluateRequest(BaseModel):
     params: Annotated[
         dict[str, bool | int | float | str] | None, Field(title='Params')
     ] = None
-    targets: Annotated[Targets | None, Field(title='Targets')] = None
+    targets: Annotated[
+        MetricScriptEvaluateRequestTargets | None, Field(title='Targets')
+    ] = None
     """
     Series metrics only, and required for them: 1 to 16 qubit IDs ('5') or directed pairs ('5>6'); only these are evaluated. Scalar metrics take none and cover the whole chip
     """
-    revision: Annotated[Revision | None, Field(title='Revision')] = None
+    revision: Annotated[
+        MetricScriptEvaluateRequestRevision | None, Field(title='Revision')
+    ] = None
     """
     Revision to evaluate; defaults to the active one
     """
@@ -730,7 +652,9 @@ class MetricScriptPanelConfig(BaseModel):
     params: Annotated[
         dict[str, bool | int | float | str] | None, Field(title='Params')
     ] = None
-    view: Annotated[View, Field(title='View')] = View.map
+    view: Annotated[MetricScriptPanelConfigView, Field(title='View')] = (
+        MetricScriptPanelConfigView.map
+    )
     """
     map or table for scalar metrics; timeseries for series
     """
@@ -738,7 +662,9 @@ class MetricScriptPanelConfig(BaseModel):
     """
     Series metrics: 1 to 16 qubit IDs ('5') or directed pairs ('5>6') to evaluate and draw. Empty for scalar metrics
     """
-    direction: Annotated[Direction, Field(title='Direction')] = Direction.both
+    direction: Annotated[MetricScriptPanelConfigDirection, Field(title='Direction')] = (
+        MetricScriptPanelConfigDirection.both
+    )
     """
     Pair maps: which edge directions to draw
     """
@@ -748,22 +674,32 @@ class MetricScriptPanelConfig(BaseModel):
     """
 
 
-class OneQubitCheckStep(BaseModel):
+class OneQubitStep(BaseModel):
     """
-    Coarse one-qubit characterization (Rabi, HPI, PI pulses).
+    The listed qubit task calls, in order, on every candidate qubit.
+
+    The first one-qubit step runs on the pipeline targets. After a filter or an earlier
+    OneQubit or BringUp step it runs on the current candidate qubits.
     """
 
     model_config = ConfigDict(
         extra='forbid',
     )
-    type: Annotated[Literal['OneQubitCheck'], Field(title='Type')]
-    step_id: Annotated[StepId2 | None, Field(title='Step Id')] = None
+    type: Annotated[Literal['OneQubit'], Field(title='Type')]
+    step_id: Annotated[
+        Annotated[str, StringConstraints(pattern=r'^[a-z][a-z0-9_]{0,63}$')] | None,
+        Field(title='Step Id'),
+    ] = None
     """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice.
+    Identifier of this step, unique within the pipeline; filters reference it. Defaults to "one_qubit". Set it when a pipeline runs the same step type twice.
     """
-    execution_mode: Annotated[ExecutionMode3, Field(title='Execution Mode')] = (
-        ExecutionMode3.parallel_by_round
-    )
+    tasks: Annotated[list[TaskCall], Field(min_length=1, title='Tasks')]
+    """
+    Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Put a {"name": "Configure"} call first to configure each qubit before its tasks.
+    """
+    execution_mode: Annotated[
+        OneQubitStepExecutionMode, Field(title='Execution Mode')
+    ] = OneQubitStepExecutionMode.parallel_by_round
     """
     Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written.
     """
@@ -771,46 +707,9 @@ class OneQubitCheckStep(BaseModel):
     """
     Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [["0", "8"], ["1", "9"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped.
     """
-    tasks: Annotated[list[TaskCall] | None, Field(title='Tasks')] = None
+    continue_on_failure: Annotated[bool, Field(title='Continue On Failure')] = False
     """
-    Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Defaults to CHECK_1Q_TASKS.
-    """
-    configure: Annotated[bool, Field(title='Configure')] = False
-    """
-    Run Configure before the first task.
-    """
-
-
-class OneQubitFineTuneStep(BaseModel):
-    """
-    Fine one-qubit calibration (DRAG, readout classification, benchmarking).
-    """
-
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    type: Annotated[Literal['OneQubitFineTune'], Field(title='Type')]
-    step_id: Annotated[StepId2 | None, Field(title='Step Id')] = None
-    """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice.
-    """
-    execution_mode: Annotated[ExecutionMode3, Field(title='Execution Mode')] = (
-        ExecutionMode3.parallel_by_round
-    )
-    """
-    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written.
-    """
-    rounds: Annotated[list[list[str]] | None, Field(title='Rounds')] = None
-    """
-    Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [["0", "8"], ["1", "9"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped.
-    """
-    tasks: Annotated[list[TaskCall] | None, Field(title='Tasks')] = None
-    """
-    Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Defaults to FULL_1Q_TASKS_AFTER_CHECK.
-    """
-    configure: Annotated[bool, Field(title='Configure')] = False
-    """
-    Run Configure before the first task.
+    Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
     """
 
 
@@ -822,9 +721,9 @@ class CalibrationPipelineSpec(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    spec_version: Annotated[Literal[2], Field(title='Spec Version')]
+    spec_version: Annotated[Literal[3], Field(title='Spec Version')]
     """
-    Spec format version. Convert a version 1 spec with migrate_pipeline_spec.
+    Spec format version. Older versions are rejected with a description of the changes; QDash does not convert them.
     """
     name: Annotated[
         str | None, Field(pattern='^[A-Za-z][A-Za-z0-9_-]{0,63}$', title='Name')
@@ -838,14 +737,11 @@ class CalibrationPipelineSpec(BaseModel):
             Annotated[
                 ConfigureAllStep
                 | BringUpStep
-                | OneQubitCheckStep
-                | OneQubitFineTuneStep
-                | CustomOneQubitStep
+                | OneQubitStep
                 | FilterByStatusStep
                 | FilterByMetricStep
                 | GenerateCRScheduleStep
-                | TwoQubitCalibrationStep
-                | CustomTwoQubitStep,
+                | TwoQubitStep,
                 Field(discriminator='type'),
             ]
         ],
@@ -874,12 +770,19 @@ class DashboardCreateRequest(BaseModel):
 
     name: Annotated[str, Field(max_length=200, min_length=1, title='Name')]
     description: Annotated[str, Field(max_length=2000, title='Description')] = ''
-    visibility: Annotated[Visibility, Field(title='Visibility')] = Visibility.private
-    chip_id: Annotated[ChipId | None, Field(title='Chip Id')] = None
+    visibility: Annotated[
+        DashboardCreateRequestVisibility, Field(title='Visibility')
+    ] = DashboardCreateRequestVisibility.private
+    chip_id: Annotated[
+        Annotated[str, StringConstraints(max_length=100)] | None, Field(title='Chip Id')
+    ] = None
     panels: Annotated[
         list[DashboardPanelModel] | None, Field(max_length=50, title='Panels')
     ] = None
-    template_id: Annotated[TemplateId | None, Field(title='Template Id')] = None
+    template_id: Annotated[
+        Annotated[str, StringConstraints(max_length=100)] | None,
+        Field(title='Template Id'),
+    ] = None
     """
     Template whose panels are copied into the dashboard when panels is empty
     """

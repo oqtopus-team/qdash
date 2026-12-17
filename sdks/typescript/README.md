@@ -17,11 +17,11 @@ an existing file. For `QDash.fromEnv()`, set `QDASH_BASE_URL`, `QDASH_API_TOKEN`
 `QDASH_PROJECT_ID` instead.
 
 ```ts
-import { QDash, customOneQubit, qubitTargets } from "@oqtopus-team/qdash-sdk";
+import { QDash, oneQubit, qubitTargets } from "@oqtopus-team/qdash-sdk";
 
 const qdash = QDash.fromEnv(); // or await QDash.fromProfile("local")
 const chip = qdash.chip("64Qv3");
-const steps = [customOneQubit({ step_name: "t1", tasks: [{ name: "CheckT1" }] })];
+const steps = [oneQubit({ step_id: "t1", tasks: [{ name: "CheckT1" }] })];
 
 const check = await chip.validateCalibration(qubitTargets(["0", "1"]), steps); // nothing runs
 if (!check.valid) throw new Error("Invalid calibration spec");
@@ -50,41 +50,18 @@ invalid local inputs; server validation still checks the chip, task catalog, and
 See the [definition reference](https://oqtopus-team.github.io/qdash/reference/clients/typescript#define-a-calibration)
 for Python mappings and serialization rules.
 
-## Summarize Task Results
+## Summarize and Inspect Results
 
-Reuse a configured `qdash` session to aggregate multiple pages:
-
-```ts
-const summary = await qdash.taskResults.summarize({ chipId: "64Qv3", maxRows: 1000 });
-if (!summary.complete) console.warn(summary.diagnostics);
-console.log(summary.aggregates.byStatus);
-```
-
-Aggregates count only the distinct rows read. Check `complete` before treating them as full
-counts; even a complete offset read is not a snapshot. See the
-[summary contract](https://oqtopus-team.github.io/qdash/reference/clients/typescript#summarize-task-results)
-for filters, limits, and recovery.
-
-## Read a Result with Context
-
-Reuse a configured `qdash` session and a task ID from `qdash.api.taskResult.listTaskResults()`:
-
-```ts
-const page = await qdash.api.taskResult.listTaskResults({ chip_id: "64Qv3", qid: "0", limit: 1 });
-if (!page.items[0]) throw new Error("No saved results for this target");
-const evidence = await qdash.taskResults.evidence(page.items[0].task_id);
-console.log(evidence.result.output_parameters);
-if (evidence.target.status === "ok") console.log(evidence.target.value.outputs);
-```
-
-This reads the result, its execution, and its target's current stored values. Secondary reads
-report missing or failed context without discarding the result. Cooldown is `not_associated`
-unless you pass `{ cooldownId }`; a supplied cooldown is checked, not treated as proven provenance.
-See the [result context contract](https://oqtopus-team.github.io/qdash/reference/clients/typescript#read-a-result-with-context).
-
-Use `qdash.read` and `qdash.send` for generated reads and writes with SDK error handling,
-or `qdash.fetch` for a response body such as a figure download. See the
-[API reference](https://oqtopus-team.github.io/qdash/reference/clients/typescript#generated-api).
+- **Multi-page summaries**: `qdash.taskResults.summarize()` aggregates results across pages and
+  reports completeness diagnostics. See the
+  [summary contract](https://oqtopus-team.github.io/qdash/reference/clients/typescript/#summarize-task-results).
+- **Result context**: `qdash.taskResults.evidence(taskId, { cooldownId? })` joins a task result
+  with its execution, current target state, and optional cooldown check, keeping partial failures
+  explicit. See the
+  [result context contract](https://oqtopus-team.github.io/qdash/reference/clients/typescript/#read-a-result-with-context).
+- **Generated API**: Use `qdash.read` and `qdash.send` for generated reads and writes with SDK
+  error handling, or `qdash.fetch` for raw responses such as figure downloads. See the
+  [API reference](https://oqtopus-team.github.io/qdash/reference/clients/typescript/#generated-api).
 
 ## Develop the Package
 

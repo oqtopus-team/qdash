@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- viewport-fit=cover exposes the safe-area insets the app chrome and mobile tab bar pad by. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Quantum Dashboard" />
+    <link rel="icon" href="/favicon.png" />
+    <title>QDash</title>
+    <!-- Deployment settings (window.__QDASH_CONFIG__), served per environment, not built in. -->
+    <script src="/runtime-config.js" vite-ignore></script>
+    <!-- Apply the theme before the first paint so the page does not flash the default theme. -->
+    <script>
+      document.documentElement.setAttribute(
+        "data-theme",
+        localStorage.getItem("theme") || window.__QDASH_CONFIG__?.defaultTheme || "light",
+      );
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

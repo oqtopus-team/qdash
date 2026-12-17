@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 
 import type { ParameterModel } from "@/schemas";
-import type { ParameterKey, TagKey, TimeSeriesDataPoint, TimeRangeState } from "@/types/qubit";
+import type { ParameterKey, TagKey, TimeSeriesDataPoint, TimeRangeState } from "@/types/analysis";
 
 import { useListTags } from "@/client/tag/tag";
 import { useGetTimeseriesTaskResults } from "@/client/task-result/task-result";
@@ -57,7 +57,7 @@ export function useQubitTimeseries(options: UseQubitTimeseriesOptions) {
       .map((point: ParameterModel) => ({
         time: formatDateTime(point.calibrated_at),
         value: point.value || 0,
-        error: point.error,
+        error: point.error ?? undefined,
         unit: point.unit || "a.u.",
       }))
       .sort((a, b) => a.time.localeCompare(b.time));

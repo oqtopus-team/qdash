@@ -58,18 +58,24 @@ pytest_plugins = ("pytest_asyncio",)
 os.environ["ENV"] = "test"
 os.environ.setdefault("CLIENT_URL", "http://localhost:3000")
 os.environ.setdefault("PREFECT_API_URL", "http://localhost:4200/api")
-# Never inherit real Slack credentials or enable outbound notifications in tests.
-os.environ["SLACK_BOT_TOKEN"] = "test-token"  # noqa: S105
-os.environ["SLACK_CHANNEL_ID"] = "test-channel"
-os.environ["SLACK_FORUM_NOTIFICATION"] = "false"
-os.environ["SLACK_FORUM_CHANNEL_ID"] = ""
-os.environ["SLACK_AGENT_NOTIFICATION"] = "false"
-os.environ["SLACK_AGENT_CHANNEL_ID"] = ""
+# The qdash-slack plugin's settings: a developer's real webhook or bot must not reach tests.
+for _slack_plugin_setting in (
+    "QDASH_SLACK_WEBHOOK_URL",
+    "QDASH_SLACK_BOT_TOKEN",
+    "QDASH_SLACK_CHANNEL_ID",
+    "QDASH_SLACK_AGENT_CHANNEL_ID",
+    "QDASH_SLACK_EVENTS",
+    "QDASH_SLACK_TIMEOUT_SECONDS",
+):
+    os.environ.pop(_slack_plugin_setting, None)
 os.environ.setdefault("POSTGRES_DATA_PATH", "/tmp/postgres")
 os.environ.setdefault("MONGO_DATA_PATH", "/tmp/mongo")
 os.environ.setdefault("CALIB_DATA_PATH", "/tmp/calib")
+# Tests read config/ through ConfigLoader._CONFIG_DIR, never a developer's own config tree.
+os.environ.pop("QDASH_CONFIG_DIR", None)
+# Nor a developer's configuration override layer.
+os.environ.pop("QDASH_CONFIG_OVERRIDE_DIR", None)
 os.environ.setdefault("QPU_DATA_PATH", "/tmp/qpu")
-os.environ["SLACK_APP_TOKEN"] = "test-app-token"  # noqa: S105
 os.environ.setdefault("OPENAI_API_KEY", "test-openai-key")
 # Tests read the default Agent model files unless they select a profile.
 os.environ.pop("QDASH_AGENT_PROFILE", None)
@@ -81,32 +87,6 @@ os.environ.pop("QDASH_AGENT_PROFILE", None)
 import plotly.io as _plotly_io  # noqa: E402
 
 _plotly_io.renderers.default = ""
-
-
-def _patched_command(self: Any, command: dict[str, Any] | str, **kwargs: Any) -> dict[str, Any]:
-    """Patch mongomock's command method to support Bunnet's buildInfo call."""
-    if isinstance(command, str):
-        command = {command: 1}
-    if "ping" in command:
-        return {"ok": 1.0}
-    if "buildInfo" in command:
-        # Return mock MongoDB version info for Bunnet initialization
-        return {
-            "version": "6.0.0",
-            "versionArray": [6, 0, 0, 0],
-            "ok": 1.0,
-        }
-    if "create" in command:
-        # Support collection creation
-        return {"ok": 1.0}
-    if "listIndexes" in command:
-        # Support index listing
-        return {"cursor": {"firstBatch": [], "id": 0, "ns": ""}, "ok": 1.0}
-    if "createIndexes" in command:
-        # Support index creation
-        return {"ok": 1.0}
-    # Default: return ok for other commands
-    return {"ok": 1.0}
 
 
 def _patched_create_indexes(self: Any, indexes: list[IndexModel], session: Any = None) -> list[str]:
@@ -136,8 +116,31 @@ def _patched_create_indexes(self: Any, indexes: list[IndexModel], session: Any =
 
 
 @pytest.fixture
+def reset_topology_config_caches() -> Generator[None, None, None]:
+    """Clear topology, metrics and plugin-config caches around a test that swaps the config dir.
+
+    ``list_topologies``, a ``load_topology`` miss and ``load_metrics_config`` read the plugin
+    specs, which cache ``plugins.yaml`` from the current ``ConfigLoader`` directory. Request
+    this fixture through ``pytest.mark.usefixtures`` and without ``monkeypatch``, so it is set
+    up before and torn down after the ``monkeypatch`` that restores the directory, and drops
+    what the temporary directory cached.
+    """
+    from qdash.common.config.metrics import clear_metrics_config_cache
+    from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
+    from qdash.common.config.topology import clear_topology_cache
+
+    clear_topology_cache()
+    clear_metrics_config_cache()
+    clear_plugins_config_cache()
+    yield
+    clear_topology_cache()
+    clear_metrics_config_cache()
+    clear_plugins_config_cache()
+
+
+@pytest.fixture
 def init_db() -> Generator[Database[Any], None, None]:
-    """Initialize Bunnet with in-memory mongomock database.
+    """Initialize the ODM with an in-memory mongomock database.
 
     This fixture sets up an in-memory MongoDB using mongomock,
     eliminating the need for a real MongoDB instance.
@@ -149,7 +152,7 @@ def init_db() -> Generator[Database[Any], None, None]:
 
     """
     import qdash.api.db.session as db_session
-    from qdash.api.db.session import set_test_client
+    from qdash.api.db.session import close_db, set_test_client
 
     # Reset global database reference before setting up test database
     db_session._database = None
@@ -158,11 +161,7 @@ def init_db() -> Generator[Database[Any], None, None]:
     client: mongomock.MongoClient[dict[str, Any]] = mongomock.MongoClient()
     db_name = "qdash_test"
 
-    # Patch mongomock's command method to support Bunnet
-    with (
-        patch.object(mongomock.Database, "command", _patched_command),
-        patch.object(mongomock.Collection, "create_indexes", _patched_create_indexes),
-    ):
+    with patch.object(mongomock.Collection, "create_indexes", _patched_create_indexes):
         set_test_client(client, db_name=db_name)
         db = client[db_name]
         yield db
@@ -170,7 +169,9 @@ def init_db() -> Generator[Database[Any], None, None]:
     # Clean up: drop all collections after each test
     for collection_name in db.list_collection_names():
         db.drop_collection(collection_name)
-    client.close()
+    # Closes the client and drops the module's references to it, so no later test on this
+    # worker reaches a closed in-memory database through them.
+    close_db()
 
 
 @pytest.fixture
@@ -196,3 +197,26 @@ def test_client(init_db):
     from qdash.api.main import app
 
     return TestClient(app)
+
+
+@pytest.fixture
+def isolated_config_caches() -> Generator[None, None, None]:
+    """Clear the plugins.yaml and task-knowledge caches around a test that moves the config dir.
+
+    A task-knowledge lookup reads ``plugins.yaml`` to find the enabled knowledge plugins, and
+    ``load_plugins_config`` caches what it read. Under a patched config directory that would
+    leave the temporary configuration cached for every later test in the worker. The metrics
+    configuration, which merges the metrics enabled plugins contribute, is cleared for the
+    same reason.
+    """
+    from qdash.common.config.metrics import clear_metrics_config_cache
+    from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
+    from qdash.datamodel.task_knowledge import clear_task_knowledge_cache
+
+    clear_plugins_config_cache()
+    clear_metrics_config_cache()
+    clear_task_knowledge_cache()
+    yield
+    clear_plugins_config_cache()
+    clear_metrics_config_cache()
+    clear_task_knowledge_cache()

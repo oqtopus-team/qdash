@@ -51,7 +51,7 @@ def flow_body() -> dict[str, Any]:
         "code": "from prefect import flow\n",
         "default_parameters": {"qids": ["0"], "shots": 1024},
         "default_run_parameters": {"interval": 262_144},
-        "file_path": "user_flows/coherence_check.py",
+        "file_path": "project-1/coherence_check.py",
     }
 
 

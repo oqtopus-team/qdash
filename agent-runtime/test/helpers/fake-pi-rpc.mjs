@@ -15,7 +15,13 @@ const waiting = new Map();
 
 function onRecord(record) {
   if (record.type === "prompt") {
-    out({ id: record.id, type: "response", command: "prompt", success: true, data: { disposition: "started" } });
+    out({
+      id: record.id,
+      type: "response",
+      command: "prompt",
+      success: true,
+      data: { disposition: "started" },
+    });
     if (mode === "approve") void approveFlow();
     if (mode === "plan") void planFlow();
   } else if (record.type === "extension_ui_response") {
@@ -25,7 +31,11 @@ function onRecord(record) {
   }
 }
 
-function dialog(id, title, message = "qdash_create_agent_session will create or modify data in QDash. Continue?") {
+function dialog(
+  id,
+  title,
+  message = "qdash_create_agent_session will create or modify data in QDash. Continue?",
+) {
   return new Promise((resolve) => {
     waiting.set(id, resolve);
     out({ type: "extension_ui_request", id, method: "confirm", title, message });
@@ -36,35 +46,88 @@ async function planFlow() {
   out({ type: "agent_start" });
   const args = { chipId: "agentval-loop", planId: "cpp-1", calibrationSessionId: "cs-1" };
   out({ type: "tool_execution_start", toolCallId: "run-1", toolName: "qdash_run_pipeline", args });
-  const answer = await dialog("ui-plan", "Approve QDash write operation?", process.env.FAKE_PI_DIALOG_MESSAGE ?? "");
+  const answer = await dialog(
+    "ui-plan",
+    "Approve QDash write operation?",
+    process.env.FAKE_PI_DIALOG_MESSAGE ?? "",
+  );
   out({
     type: "tool_execution_end",
     toolCallId: "run-1",
     toolName: "qdash_run_pipeline",
-    result: { content: [{ type: "text", text: answer.confirmed ? "Plan cpp-1 started" : "QDash write operation rejected by user" }] },
+    result: {
+      content: [
+        {
+          type: "text",
+          text: answer.confirmed ? "Plan cpp-1 started" : "QDash write operation rejected by user",
+        },
+      ],
+    },
     isError: !answer.confirmed,
   });
-  out({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Done." }], usage: { totalTokens: 7 } } });
+  out({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "Done." }],
+      usage: { totalTokens: 7 },
+    },
+  });
   out({ type: "agent_settled", aborted: false });
 }
 
 async function approveFlow() {
   out({ type: "agent_start" });
-  out({ type: "tool_execution_start", toolCallId: "read-1", toolName: "qdash_get_chip", args: { chipId: "agentval-x" } });
-  out({ type: "tool_execution_start", toolCallId: "call-1", toolName: "qdash_create_agent_session", args: { chipId: "agentval-x", policy: { qids: ["4"], note: "x".repeat(2000) } } });
-  out({ type: "extension_ui_request", id: "notify-1", method: "notify", message: "fire and forget" });
+  out({
+    type: "tool_execution_start",
+    toolCallId: "read-1",
+    toolName: "qdash_get_chip",
+    args: { chipId: "agentval-x" },
+  });
+  out({
+    type: "tool_execution_start",
+    toolCallId: "call-1",
+    toolName: "qdash_create_agent_session",
+    args: { chipId: "agentval-x", policy: { qids: ["4"], note: "x".repeat(2000) } },
+  });
+  out({
+    type: "extension_ui_request",
+    id: "notify-1",
+    method: "notify",
+    message: "fire and forget",
+  });
   const answer = await dialog("ui-1", "Approve QDash write operation?");
-  out({ type: "tool_execution_end", toolCallId: "read-1", toolName: "qdash_get_chip", result: { content: [{ type: "text", text: "chip" }] }, isError: false });
+  out({
+    type: "tool_execution_end",
+    toolCallId: "read-1",
+    toolName: "qdash_get_chip",
+    result: { content: [{ type: "text", text: "chip" }] },
+    isError: false,
+  });
   out({
     type: "tool_execution_end",
     toolCallId: "call-1",
     toolName: "qdash_create_agent_session",
-    result: { content: [{ type: "text", text: answer.confirmed ? "created" : "QDash write operation rejected by user" }] },
+    result: {
+      content: [
+        {
+          type: "text",
+          text: answer.confirmed ? "created" : "QDash write operation rejected by user",
+        },
+      ],
+    },
     isError: !answer.confirmed,
     durationMs: 12,
   });
   // A line separator inside a JSON string must not split the record.
-  out({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Stored T1 is 25.3 us. Done." }], usage: { totalTokens: 42 } } });
+  out({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "Stored T1 is 25.3 us. Done." }],
+      usage: { totalTokens: 42 },
+    },
+  });
   out({ type: "agent_settled", aborted: false });
 }
 

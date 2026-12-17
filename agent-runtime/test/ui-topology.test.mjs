@@ -3,8 +3,13 @@ import { test } from "node:test";
 
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 
-import { UI_SPEC_LIMITS, uiBlockFromDetails, uiTool, validateUiSpec } from "../src/ui-tool.ts";
-import { normalizeUiTopology } from "../src/ui-topology.ts";
+import {
+  UI_SPEC_LIMITS,
+  uiBlockFromDetails,
+  uiTool,
+  validateUiSpec,
+} from "../src/tools/ui-tool.ts";
+import { normalizeUiTopology } from "../src/tools/ui-topology.ts";
 
 async function callAsHarness(args) {
   const prepared = uiTool.prepareArguments(args);
@@ -24,7 +29,10 @@ const table = {
     { key: "qid", label: "Qubit" },
     { key: "t1", label: "T1 (us)", align: "right" },
   ],
-  rows: [["Q00", 41.2], ["Q01", 38.9]],
+  rows: [
+    ["Q00", 41.2],
+    ["Q01", 38.9],
+  ],
 };
 
 /**
@@ -98,7 +106,10 @@ test("a repeated child is listed once", async () => {
   const { details, output } = await callAsHarness({
     root: "s",
     stacks: [{ id: "s", children: ["a", "b", "a"] }],
-    texts: [{ id: "a", text: "A" }, { id: "b", text: "B" }],
+    texts: [
+      { id: "a", text: "A" },
+      { id: "b", text: "B" },
+    ],
   });
   assert.deepEqual(details.ui.spec.elements.s.children, ["a", "b"]);
   assert.match(output[0].text, /removed the repeated "a" from "s"\.children/);
@@ -135,7 +146,10 @@ test("orphans are wrapped with the root when the root is not a vertical stack", 
     children: ["s", "a"],
   });
   assert.deepEqual(spec.elements.s.children, ["m"]);
-  assert.match(horizontal.output[0].text, /wrapped the root "s" and the unplaced "a" in a new vertical stack "ui-root"/);
+  assert.match(
+    horizontal.output[0].text,
+    /wrapped the root "s" and the unplaced "a" in a new vertical stack "ui-root"/,
+  );
 
   // A leaf root, and an id already taken by the model.
   const leaf = await callAsHarness({
@@ -199,7 +213,12 @@ test("a child of two unrelated containers is rejected with both named", async ()
 test("cycles, missing ids, a parented root and leaf children are not repaired", async () => {
   const base = { metrics: [{ id: "m", label: "T1", value: 1 }] };
   await assert.rejects(
-    callAsHarness({ ...base, root: "a", stacks: [{ id: "a", children: ["b", "m"] }], cards: [{ id: "b", children: ["a"] }] }),
+    callAsHarness({
+      ...base,
+      root: "a",
+      stacks: [{ id: "a", children: ["b", "m"] }],
+      cards: [{ id: "b", children: ["a"] }],
+    }),
     /cycle/,
   );
   // A cycle among orphans is not attached either.
@@ -213,11 +232,23 @@ test("cycles, missing ids, a parented root and leaf children are not repaired", 
     /render_ui spec is invalid/,
   );
   await assert.rejects(
-    callAsHarness({ ...base, root: "s", stacks: [{ id: "s", children: ["m", "nope"] }], texts: [{ id: "o", text: "x" }] }),
+    callAsHarness({
+      ...base,
+      root: "s",
+      stacks: [{ id: "s", children: ["m", "nope"] }],
+      texts: [{ id: "o", text: "x" }],
+    }),
     /nope/,
   );
   await assert.rejects(
-    callAsHarness({ ...base, root: "s", stacks: [{ id: "s", children: ["m"] }, { id: "p", children: ["s"] }] }),
+    callAsHarness({
+      ...base,
+      root: "s",
+      stacks: [
+        { id: "s", children: ["m"] },
+        { id: "p", children: ["s"] },
+      ],
+    }),
     /the root "s" is listed as a child of "p"/,
   );
   const leafChildren = normalizeUiTopology({
@@ -234,20 +265,36 @@ test("cycles, missing ids, a parented root and leaf children are not repaired", 
 test("repairs never hide invalid props, links, duplicate ids or limits", async () => {
   const orphanText = [{ id: "o", text: "x" }];
   await assert.rejects(
-    callAsHarness({ root: "s", stacks: [{ id: "s", children: [] }], metrics: [{ id: "m", label: "T1", value: "" }], texts: orphanText }),
+    callAsHarness({
+      root: "s",
+      stacks: [{ id: "s", children: [] }],
+      metrics: [{ id: "m", label: "T1", value: "" }],
+      texts: orphanText,
+    }),
     /elements\.m \(Metric\) props: value/,
   );
   await assert.rejects(
-    callAsHarness({ root: "s", stacks: [{ id: "s", children: [] }], links: [{ id: "l", label: "x", href: "https://evil.example" }] }),
+    callAsHarness({
+      root: "s",
+      stacks: [{ id: "s", children: [] }],
+      links: [{ id: "l", label: "x", href: "https://evil.example" }],
+    }),
     /render_ui spec is invalid/,
   );
   await assert.rejects(
-    callAsHarness({ root: "s", stacks: [{ id: "s", children: [] }], texts: [{ id: "s", text: "x" }] }),
+    callAsHarness({
+      root: "s",
+      stacks: [{ id: "s", children: [] }],
+      texts: [{ id: "s", text: "x" }],
+    }),
     /element id "s" is used by another element/,
   );
 
   // A vertical root without room for the orphans is wrapped instead.
-  const placed = Array.from({ length: UI_SPEC_LIMITS.maxChildren - 2 }, (_, i) => ({ id: `p${i}`, text: "x" }));
+  const placed = Array.from({ length: UI_SPEC_LIMITS.maxChildren - 2 }, (_, i) => ({
+    id: `p${i}`,
+    text: "x",
+  }));
   const extra = Array.from({ length: 3 }, (_, i) => ({ id: `o${i}`, text: "x" }));
   const wrapped = await callAsHarness({
     root: "s",
@@ -261,14 +308,20 @@ test("repairs never hide invalid props, links, duplicate ids or limits", async (
     callAsHarness({
       root: "s",
       stacks: [{ id: "s", direction: "horizontal", children: [] }],
-      texts: Array.from({ length: UI_SPEC_LIMITS.maxChildren }, (_, i) => ({ id: `o${i}`, text: "x" })),
+      texts: Array.from({ length: UI_SPEC_LIMITS.maxChildren }, (_, i) => ({
+        id: `o${i}`,
+        text: "x",
+      })),
     }),
     /not reachable from root/,
   );
   const full = {
     root: "s",
     stacks: [{ id: "s", direction: "horizontal", children: [] }],
-    texts: Array.from({ length: UI_SPEC_LIMITS.maxElements - 1 }, (_, i) => ({ id: `o${i}`, text: "x" })),
+    texts: Array.from({ length: UI_SPEC_LIMITS.maxElements - 1 }, (_, i) => ({
+      id: `o${i}`,
+      text: "x",
+    })),
   };
   await assert.rejects(callAsHarness(full), /not reachable from root/);
 

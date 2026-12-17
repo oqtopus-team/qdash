@@ -23,4 +23,6 @@ export interface MuxTask {
     end_at?: (string | null) | undefined;
     elapsed_time?: (string | null) | undefined;
     task_type?: (string | null) | undefined;
+    /** Borderline quality warnings the task reported; empty for clean or older results. */
+    warnings?: QDashApi.TaskWarning[] | undefined;
 }

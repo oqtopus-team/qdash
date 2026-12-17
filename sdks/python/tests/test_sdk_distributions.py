@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import email
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -39,7 +40,7 @@ CHECK_SDK = """
 import importlib.util
 import math
 
-from qdash.calibration import CouplingTargets, TwoQubitCalibration, pipeline_spec
+from qdash.calibration import CouplingTargets, TaskCall, TwoQubit, pipeline_spec
 from qdash.sdk import (
     CalibrationSession,
     QDash,
@@ -49,13 +50,19 @@ from qdash.sdk import (
     Workflow,
     WorkflowRun,
 )
-from qdash.sdk.calibration import CustomOneQubit, QubitTargets, TaskCall, sweep
+from qdash.sdk.calibration import OneQubit, QubitTargets, sweep
 from qdash.sdk.pipeline import Pipeline
 from qdash.sdk.types import ExecutionResponseDetail
 
 pairs = pipeline_spec(
     CouplingTargets([("0", "1")]),
-    [TwoQubitCalibration(execution_mode="manual", rounds=[[("0", "1")]])],
+    [
+        TwoQubit(
+            execution_mode="manual",
+            rounds=[[("0", "1")]],
+            tasks=[TaskCall(name="CheckCrossResonance")],
+        )
+    ],
 )
 assert pairs["targets"] == {"pairs": [["0", "1"]]}, pairs
 assert CalibrationSession.__module__ == "qdash.sdk._calibration_session"
@@ -63,9 +70,9 @@ assert CalibrationSession.__module__ == "qdash.sdk._calibration_session"
 time_range = sweep.logspace(math.log10(300), math.log10(500_000), 51)
 spec = Pipeline(
     targets=QubitTargets(["0", "1"]),
-    steps=[CustomOneQubit(tasks=[TaskCall(name="CheckT1", run={"time_range": time_range})])],
+    steps=[OneQubit(tasks=[TaskCall(name="CheckT1", run={"time_range": time_range})])],
 ).to_spec()
-assert spec["steps"][0]["type"] == "CustomOneQubit", spec
+assert spec["steps"][0]["type"] == "OneQubit", spec
 
 # Opening a session and reaching its operations sends nothing to the unreachable host.
 with QDash(QDashConfig(base_url="http://qdash.invalid", api_token="t")) as session:
@@ -173,6 +180,20 @@ def test_both_packages_carry_the_version_and_the_sdk_needs_no_client(dists, vers
     client = wheel_metadata(dists["qdash-client", version][1])
     assert client["Version"] == version
     assert not any("qdash-sdk" in r for r in client.get_all("Requires-Dist") or [])
+
+
+@pytest.mark.parametrize("package", ["qdash-client", "qdash-sdk"])
+def test_published_metadata_has_no_upper_bounds_or_pins(dists, package: str) -> None:
+    # Users install these next to their own stacks, so only floors may constrain resolution.
+    sdist, wheel = dists[package, STABLE]
+
+    for metadata in (wheel_metadata(wheel), sdist_metadata(sdist)):
+        specifiers = [metadata["Requires-Python"]]
+        specifiers += [r.split(";")[0] for r in metadata.get_all("Requires-Dist") or []]
+        for specifier in specifiers:
+            # Only floors and exclusions are allowed; "<", "<=", "==", "===" and "~=" all cap.
+            operators = re.findall(r"[<>=!~]=?=?", specifier)
+            assert operators and set(operators) <= {">=", ">", "!="}, specifier
 
 
 def test_each_wheel_ships_only_its_own_namespace(dists) -> None:

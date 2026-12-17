@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ESTIMATE_UNDERCOUNT, compactionBudget } from "../src/budget.ts";
+import { ESTIMATE_UNDERCOUNT, compactionBudget } from "../src/chat/budget.ts";
 
 test("thresholds give out the provider's room divided by the estimate undercount", () => {
   // qwen in chat.yaml: 64k window, 16k output. A prompt pi estimated under its

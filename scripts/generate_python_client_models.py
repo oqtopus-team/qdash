@@ -8,59 +8,17 @@ import sys
 import tempfile
 from pathlib import Path
 
+from codegen.python_options import LEGACY_CLIENT_CODEGEN_OPTIONS, run_datamodel_codegen
+
 DEFAULT_INPUT = Path("docs/oas/openapi.json")
 DEFAULT_OUTPUT = Path("clients/python/src/qdash/client/services/models.py")
-
-# Keep these options in one place so `task generate` and the `--check` gate agree.
-CODEGEN_OPTIONS = (
-    "--use-schema-description",
-    "--target-python-version",
-    "3.12",
-    "--field-constraints",
-    "--use-annotated",
-    "--use-field-description",
-    "--input-file-type",
-    "openapi",
-    "--collapse-root-models",
-    "--enum-field-as-literal",
-    "one",
-    "--set-default-enum-member",
-    "--use-union-operator",
-    "--use-subclass-enum",
-    "--output-model-type",
-    "pydantic_v2.BaseModel",
-    "--disable-timestamp",
-    "--use-standard-collections",
-    "--strict-nullable",
-    "--use-default",
-    # Pin the formatters datamodel-codegen applies before Ruff so the output stays stable when
-    # its default changes.
-    "--formatters",
-    "black",
-    "isort",
-)
 
 
 def render_models(openapi: Path) -> str:
     """Return the formatted models module generated from ``openapi``."""
     with tempfile.TemporaryDirectory() as tmp:
         output = Path(tmp) / "models.py"
-        subprocess.run(  # noqa: S603
-            [
-                sys.executable,
-                # The pinned release warns about future default changes the options above pin.
-                "-W",
-                "ignore::FutureWarning",
-                "-m",
-                "datamodel_code_generator",
-                *CODEGEN_OPTIONS,
-                "--input",
-                str(openapi),
-                "--output",
-                str(output),
-            ],
-            check=True,
-        )
+        run_datamodel_codegen(openapi, output, options=LEGACY_CLIENT_CODEGEN_OPTIONS)
         generated = output.read_text(encoding="utf-8")
     # Format as the client's models file so Ruff applies the repository settings to any output.
     formatted = subprocess.run(  # noqa: S603

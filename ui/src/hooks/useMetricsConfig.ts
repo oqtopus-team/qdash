@@ -7,7 +7,12 @@
 
 import { useMemo } from "react";
 
-import { useGetMetricsConfig } from "@/client/metrics/metrics";
+import type { QueryClient } from "@tanstack/react-query";
+
+import { getGetMetricsConfigQueryOptions, useGetMetricsConfig } from "@/client/metrics/metrics";
+
+/** The configuration rarely changes, so it is fetched once and kept for the whole session. */
+const METRICS_CONFIG_CACHE = { staleTime: Infinity, gcTime: Infinity } as const;
 
 interface EvaluationConfig {
   mode: "maximize" | "minimize" | "none";
@@ -101,8 +106,7 @@ export function useMetricsConfig(enabled = true) {
     useGetMetricsConfig({
       query: {
         enabled,
-        staleTime: Infinity, // Config rarely changes, cache indefinitely
-        gcTime: Infinity, // Keep in cache forever
+        ...METRICS_CONFIG_CACHE,
       },
     });
 
@@ -186,4 +190,11 @@ export function useMetricsConfig(enabled = true) {
     isRetryingAfterError: isLoading && errorUpdateCount > 0,
     refetch,
   };
+}
+
+/** Fills the cache `useMetricsConfig` reads, for a route loader to start before the page. */
+export function prefetchMetricsConfig(queryClient: QueryClient): Promise<void> {
+  return queryClient.prefetchQuery(
+    getGetMetricsConfigQueryOptions({ query: METRICS_CONFIG_CACHE }),
+  );
 }

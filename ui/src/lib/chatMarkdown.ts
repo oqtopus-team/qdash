@@ -8,6 +8,7 @@ import {
   type MermaidResult,
 } from "@/lib/chatMermaid";
 import { getChatCodePlugin } from "@/lib/highlight";
+import { stripInvisibleUrlChars } from "@/lib/markdown";
 
 /**
  * Chat answers render with @pierre/words, which takes HTML-string hooks and
@@ -222,6 +223,17 @@ function linkHook(html: string): string {
   if (href === undefined) return `<span data-markdown="blocked-link">${body}</span>`;
   if (href.startsWith("#")) return html;
   return `<a data-markdown="a"${match[2]} target="_blank" rel="noopener noreferrer">${body}</a>`;
+}
+
+/**
+ * Runs on each link and image URL before the renderer's own scheme check.
+ * The renderer has already percent-encoded the URL, so a model's stray U+200C
+ * arrives as `%E2%80%8C` and would turn `/task-results/...` into a relative
+ * path. Keep this function stable: the renderer resets when the hook appears
+ * or disappears.
+ */
+export function chatUrlTransform(url: string): string {
+  return stripInvisibleUrlChars(url);
 }
 
 const MATH_SVG = /^<svg[^>]*\sdata-markdown="(math|math-display)"/;

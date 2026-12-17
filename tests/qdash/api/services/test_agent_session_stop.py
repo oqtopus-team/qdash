@@ -14,8 +14,9 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastapi import HTTPException
 
+import qdash.api.services.agent_session.dispatch as dispatch_module
+import qdash.api.services.agent_session.lifecycle as lifecycle_module
 import qdash.api.services.agent_session_gate as gate
-import qdash.api.services.agent_session_service as session_service_module
 from qdash.api.schemas.agent_session import (
     ClaimAgentResumeRequest,
     ExecuteAgentActionRequest,
@@ -30,6 +31,7 @@ from qdash.dbmodel.agent_session import (
     AgentInterventionDocument,
     AgentSessionDocument,
 )
+from qdash.plugin_sdk import AgentSessionEvent, PluginEvent
 from tests.qdash.api.services import test_agent_session_barrier as barrier
 from tests.qdash.api.services.test_agent_session_barrier import (
     PROJECT,
@@ -42,17 +44,25 @@ from tests.qdash.api.services.test_agent_session_barrier import (
     _state,
 )
 
-# The barrier tests' fixtures: a project, a chip, Slack, and the catalog of one task.
-slack = barrier.slack
+# The barrier tests' fixtures: a project, a chip, recorded plugin events, and one task.
+emitted = barrier.emitted
 interventions = barrier.interventions
 sessions = barrier.sessions
 catalog = barrier.catalog
 
 if TYPE_CHECKING:
-    from qdash.api.services.agent_intervention_service import AgentInterventionService
-    from qdash.api.services.agent_session_service import AgentSessionService
-    from qdash.api.services.flow_service import FlowService
+    from qdash.api.services.agent_intervention import AgentInterventionService
+    from qdash.api.services.agent_session import AgentSessionService
+    from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService
+
+
+def _session_ends(emitted: list[PluginEvent]) -> list[tuple[str, str]]:
+    return [
+        (event.action, event.actor)
+        for event in emitted
+        if isinstance(event, AgentSessionEvent) and event.action != "started"
+    ]
 
 
 def _stop(
@@ -86,7 +96,7 @@ def _submit(sessions: AgentSessionService, session_id: str, key: str, kind: Agen
 
 
 def test_a_stop_ends_an_active_session_once_and_records_who_and_why(
-    sessions: AgentSessionService,
+    sessions: AgentSessionService, emitted: list[PluginEvent]
 ) -> None:
     session_id = _session(sessions)
     before = _state(session_id)
@@ -103,9 +113,7 @@ def test_a_stop_ends_an_active_session_once_and_records_who_and_why(
         "The user asked to stop",
         "active",
     )
-    assert stopped.session.end_notification is not None
-    assert stopped.session.end_notification.event.value == "cancelled"
-    assert stopped.session.end_notification.actor == "tester"
+    assert _session_ends(emitted) == [("cancelled", "tester")]
 
     # A repeat is a no-op; the same key with another reason is a different request.
     again = _stop(sessions, session_id)
@@ -178,7 +186,7 @@ def test_a_question_reopened_by_a_response_the_stop_beat_is_closed_on_the_next_r
     intervention_id = _pause(interventions, session_id)
     _stop(sessions, session_id)
     # A response that was being recorded lost the session to the stop and rolled back.
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": intervention_id}, {"$set": {"status": "open"}}
     )
     [item] = interventions.list_interventions(project_id=PROJECT, session_id=session_id).items
@@ -207,25 +215,24 @@ def test_a_session_out_of_actions_can_still_be_completed_or_stopped(
 
 
 def test_an_expired_session_is_reported_as_ended_not_stopped(
-    sessions: AgentSessionService,
+    sessions: AgentSessionService, emitted: list[PluginEvent]
 ) -> None:
     session_id = _session(sessions)
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session_id}, {"$set": {"expires_at": now() - timedelta(minutes=1)}}
     )
     result = _stop(sessions, session_id)
     assert result.outcome == "already_ended"
     assert result.session.status.value == "expired"
     assert result.session.stop is None
-    assert result.session.end_notification is not None
-    assert result.session.end_notification.event.value == "expired"
+    assert _session_ends(emitted) == [("expired", "")]
 
 
 def test_a_stop_that_races_other_writes_retries_on_what_they_stored(
     sessions: AgentSessionService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session_id = _session(sessions)
-    real = sessions._get_session_document
+    real = lifecycle_module.load_agent_session
     raced: list[str] = []
 
     def submit_first(project_id: str, sid: str) -> Any:
@@ -236,7 +243,7 @@ def test_a_stop_that_races_other_writes_retries_on_what_they_stored(
             _authorize_run(sessions, session_id, key="racing")
         return doc
 
-    monkeypatch.setattr(sessions, "_get_session_document", submit_first)
+    monkeypatch.setattr(lifecycle_module, "load_agent_session", submit_first)
     stopped = _stop(sessions, session_id)
     assert stopped.outcome == "stopped"
     # The stop recorded the version it actually ended, after the racing submission.
@@ -260,7 +267,7 @@ async def test_a_stop_that_wins_before_the_dispatch_gate_dispatches_nothing(
         reports.append(_stop(sessions, session_id))
         return real_gate(project_id, sid)
 
-    monkeypatch.setattr(session_service_module, "pass_execution_gate", stop_first)
+    monkeypatch.setattr(dispatch_module, "pass_execution_gate", stop_first)
     flow = FakeFlowService()
     with pytest.raises(HTTPException) as refused:
         await sessions.execute_action(
@@ -327,3 +334,19 @@ async def test_a_dispatch_that_passed_the_gate_first_is_reported_not_cancelled(
     assert refused.value.status_code == 409
     assert "cancelled" in str(refused.value.detail)
     assert _stop(sessions, session_id).in_flight == []
+
+
+def test_the_sweep_expires_an_overdue_session_and_announces_it_once(
+    sessions: AgentSessionService, emitted: list[PluginEvent]
+) -> None:
+    from qdash.api.services.agent_intervention.sweeper import expire_overdue_sessions
+
+    session_id = _session(sessions)
+    AgentSessionDocument.get_collection().update_one(
+        {"session_id": session_id}, {"$set": {"expires_at": now() - timedelta(minutes=1)}}
+    )
+
+    assert expire_overdue_sessions() == 1
+    assert expire_overdue_sessions() == 0
+    assert _state(session_id).status.value == "expired"
+    assert _session_ends(emitted) == [("expired", "")]

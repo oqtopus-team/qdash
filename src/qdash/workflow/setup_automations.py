@@ -67,12 +67,12 @@ async def _ensure_zombie_automation(client: PrefectClient) -> None:
     """Create the zombie-detection automation unless one with the same name exists."""
     existing = await client.read_automations_by_name(AUTOMATION_NAME)
     if existing:
-        logger.info(f"Automation '{AUTOMATION_NAME}' already exists: {existing[0].id}")
+        logger.info("Automation '%s' already exists: %s", AUTOMATION_NAME, existing[0].id)
         return
 
-    logger.info(f"Creating automation '{AUTOMATION_NAME}'...")
+    logger.info("Creating automation '%s'...", AUTOMATION_NAME)
     automation_id = await client.create_automation(_build_zombie_automation())
-    logger.info(f"Automation '{AUTOMATION_NAME}' created: {automation_id}")
+    logger.info("Automation '%s' created: %s", AUTOMATION_NAME, automation_id)
 
 
 async def setup_automations() -> None:

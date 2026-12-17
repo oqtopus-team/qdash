@@ -6,21 +6,14 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Query, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
-from fastapi.security import (
-    HTTPAuthorizationCredentials,  # noqa: TC002 - FastAPI resolves annotations
-)
 
-from qdash.api.dependencies import get_forum_service
-from qdash.api.lib.auth import bearer_scheme
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-    get_project_context_owner,
-)
-from qdash.api.lib.sse import sse_event
+from qdash.api.dependencies.aliases import ForumServiceDep
+from qdash.api.lib.auth import BearerCredentialsDep
+from qdash.api.lib.project import EditorProjectContextDep, OwnerProjectContextDep, ProjectContextDep
+from qdash.api.lib.request_limits import MULTIPART_OVERHEAD_BYTES
+from qdash.api.lib.sse import ClosingStreamingResponse, sse_event
 from qdash.api.schemas.forum import (
     ForumAiReplyRequest,
     ForumCategoryCreate,
@@ -31,6 +24,8 @@ from qdash.api.schemas.forum import (
     ForumLabelResponse,
     ForumLabelUpdate,
     ForumPostCreate,
+    ForumPostFilterParams,
+    ForumPostPaginationParams,
     ForumPostResponse,
     ForumPostUpdate,
     ListForumCategoriesResponse,
@@ -38,8 +33,9 @@ from qdash.api.schemas.forum import (
     ListForumPostsResponse,
 )
 from qdash.api.schemas.success import SuccessResponse
-from qdash.api.services import pi_chat_service
-from qdash.api.services.forum_service import ForumService
+from qdash.api.services import pi_chat
+from qdash.api.services.forum import ForumService
+from qdash.api.services.forum.media import MAX_IMAGE_SIZE
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -56,8 +52,8 @@ logger = logging.getLogger(__name__)
     response_model=ListForumCategoriesResponse,
 )
 def list_forum_categories(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
+    ctx: ProjectContextDep,
+    service: ForumServiceDep,
     include_archived: Annotated[
         bool,
         Query(description="Include archived categories"),
@@ -76,8 +72,8 @@ def list_forum_categories(
 )
 def create_forum_category(
     body: ForumCategoryCreate,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_owner)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
+    ctx: OwnerProjectContextDep,
+    service: ForumServiceDep,
 ) -> ForumCategoryResponse:
     """Create a forum category. Only project owners can manage categories."""
     return service.create_category(
@@ -100,8 +96,8 @@ def create_forum_category(
 def update_forum_category(
     category_key: str,
     body: ForumCategoryUpdate,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_owner)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
+    ctx: OwnerProjectContextDep,
+    service: ForumServiceDep,
 ) -> ForumCategoryResponse:
     """Update a forum category. Only project owners can manage categories."""
     return service.update_category(
@@ -124,8 +120,8 @@ def update_forum_category(
 )
 def delete_forum_category(
     category_key: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_owner)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
+    ctx: OwnerProjectContextDep,
+    service: ForumServiceDep,
 ) -> SuccessResponse:
     """Archive a forum category. Existing threads keep their category key."""
     return service.delete_category(project_id=ctx.project_id, key=category_key)
@@ -138,8 +134,8 @@ def delete_forum_category(
     response_model=ListForumLabelsResponse,
 )
 def list_forum_labels(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
+    ctx: ProjectContextDep,
+    service: ForumServiceDep,
 ) -> ListForumLabelsResponse:
     """List forum labels for the active project."""
     return service.list_labels(project_id=ctx.project_id)
@@ -154,8 +150,8 @@ def list_forum_labels(
 )
 def create_forum_label(
     body: ForumLabelCreate,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
+    ctx: EditorProjectContextDep,
+    service: ForumServiceDep,
 ) -> ForumLabelResponse:
     """Create a forum label. Only project owners and editors can manage labels; the key is server-generated."""
     return service.create_label(
@@ -175,8 +171,8 @@ def create_forum_label(
 def update_forum_label(
     label_key: str,
     body: ForumLabelUpdate,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
+    ctx: EditorProjectContextDep,
+    service: ForumServiceDep,
 ) -> ForumLabelResponse:
     """Update a forum label. Only project owners and editors can manage labels."""
     return service.update_label(
@@ -196,8 +192,8 @@ def update_forum_label(
 )
 def delete_forum_label(
     label_key: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
+    ctx: EditorProjectContextDep,
+    service: ForumServiceDep,
 ) -> SuccessResponse:
     """Delete a forum label. Only project owners and editors can manage labels."""
     return service.delete_label(project_id=ctx.project_id, key=label_key)
@@ -210,81 +206,26 @@ def delete_forum_label(
     response_model=ListForumPostsResponse,
 )
 def list_forum_posts(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
-    skip: Annotated[int, Query(ge=0, description="Number of items to skip")] = 0,
-    limit: Annotated[int, Query(ge=1, le=200, description="Max items to return")] = 50,
-    category: Annotated[
-        str | None,
-        Query(
-            min_length=1,
-            max_length=64,
-            pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$",
-            description="Filter by category key",
-        ),
-    ] = None,
-    label: Annotated[
-        str | None,
-        Query(
-            min_length=1,
-            max_length=32,
-            pattern=r"^[a-z0-9][a-z0-9_-]{0,31}$",
-            description="Filter by thread label",
-        ),
-    ] = None,
-    chip_id: Annotated[
-        str | None,
-        Query(max_length=128, description="Filter by linked chip ID"),
-    ] = None,
-    target_type: Annotated[
-        str | None,
-        Query(pattern=r"^(qubit|coupling)$", description="Filter by linked target type"),
-    ] = None,
-    target_id: Annotated[
-        str | None,
-        Query(max_length=128, description="Filter by linked target ID"),
-    ] = None,
-    cooldown_id: Annotated[
-        str | None,
-        Query(max_length=128, description="Filter by linked cool-down ID"),
-    ] = None,
-    task_id: Annotated[
-        str | None,
-        Query(max_length=128, description="Only threads about this task result"),
-    ] = None,
-    number: Annotated[
-        int | None,
-        Query(ge=1, description="Filter by project-scoped forum thread number"),
-    ] = None,
-    status: Annotated[
-        str | None,
-        Query(
-            pattern=r"^(open|investigating|identified|resolved|all)$",
-            description="Filter by workflow status. Default open; 'all' lists every status.",
-        ),
-    ] = "open",
-    q: Annotated[
-        str | None,
-        Query(
-            max_length=128, description="Search title, content, number, target, assignee, or status"
-        ),
-    ] = None,
+    ctx: ProjectContextDep,
+    service: ForumServiceDep,
+    page: Annotated[ForumPostPaginationParams, Query()],
+    filters: Annotated[ForumPostFilterParams, Query()],
 ) -> ListForumPostsResponse:
     """List root forum threads for the active project."""
     return service.list_posts(
         project_id=ctx.project_id,
-        skip=skip,
-        limit=limit,
-        category=category,
-        label=label,
-        chip_id=chip_id,
-        target_type=target_type,
-        target_id=target_id,
-        cooldown_id=cooldown_id,
-        task_id=task_id,
-        number=number,
-        status=status,
-        q=q,
+        skip=page.skip,
+        limit=page.limit,
+        category=filters.category,
+        label=filters.label,
+        chip_id=filters.chip_id,
+        target_type=filters.target_type,
+        target_id=filters.target_id,
+        cooldown_id=filters.cooldown_id,
+        task_id=filters.task_id,
+        number=filters.number,
+        status=filters.status,
+        q=filters.q,
     )
 
 
@@ -298,8 +239,8 @@ def list_forum_posts(
 def create_forum_post(
     body: ForumPostCreate,
     background_tasks: BackgroundTasks,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
+    ctx: ProjectContextDep,
+    service: ForumServiceDep,
 ) -> ForumPostResponse:
     """Create a new project forum thread or reply."""
     return service.create_post(
@@ -330,8 +271,8 @@ def create_forum_post(
 )
 def get_forum_post(
     post_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
+    ctx: ProjectContextDep,
+    service: ForumServiceDep,
 ) -> ForumPostResponse:
     """Get a forum post by ID."""
     return service.get_post(project_id=ctx.project_id, post_id=post_id)
@@ -345,8 +286,8 @@ def get_forum_post(
 )
 def get_forum_post_replies(
     post_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
+    ctx: ProjectContextDep,
+    service: ForumServiceDep,
     skip: Annotated[int, Query(ge=0, description="Number of replies to skip")] = 0,
     limit: Annotated[int, Query(ge=1, le=200, description="Max replies to return")] = 100,
 ) -> list[ForumPostResponse]:
@@ -360,14 +301,17 @@ def get_forum_post_replies(
     operation_id="uploadForumImage",
     response_model=ForumImageUploadResponse,
     responses={400: {"description": "Unsupported image type or image exceeds the 5 MB limit"}},
+    # Headroom over the image limit for multipart framing keeps a slightly larger image on
+    # the service's 400; anything bigger is refused with 413 before it is read into memory.
+    max_body_size=MAX_IMAGE_SIZE + MULTIPART_OVERHEAD_BYTES,
 )
 async def upload_forum_image(
     file: UploadFile,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
 ) -> ForumImageUploadResponse:
     """Upload an image to attach to a forum post. Returns the image URL."""
     data = await file.read()
-    url = ForumService.upload_image(data, file.content_type or "")
+    url = await asyncio.to_thread(ForumService.upload_image, data, file.content_type or "")
     return ForumImageUploadResponse(url=url)
 
 
@@ -393,9 +337,9 @@ Do not repeat the thread or restate the question."""
 async def forum_ai_reply_stream(
     post_id: str,
     body: ForumAiReplyRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
-    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
+    ctx: ProjectContextDep,
+    service: ForumServiceDep,
+    credentials: BearerCredentialsDep,
 ) -> StreamingResponse:
     """SSE endpoint that generates an AI reply in a forum thread."""
 
@@ -411,7 +355,9 @@ async def forum_ai_reply_stream(
         yield sse_event("status", {"step": "load_forum", "message": "Forumを読み込み中..."})
         await asyncio.sleep(0)
 
-        ai_context = service.build_ai_reply_context(project_id=ctx.project_id, post_id=post_id)
+        ai_context = await asyncio.to_thread(
+            service.build_ai_reply_context, project_id=ctx.project_id, post_id=post_id
+        )
         if ai_context["root_doc"] is None:
             yield sse_event("error", {"step": "load_forum", "detail": "Forum post not found"})
             return
@@ -435,9 +381,9 @@ async def forum_ai_reply_stream(
 
         yield sse_event("status", {"step": "run_chat", "message": "AIが応答中..."})
         result: dict[str, Any] | None = None
-        async for event in pi_chat_service.thread_reply(
+        async for event in pi_chat.thread_reply(
             username=ctx.user.username,
-            auth=pi_chat_service.QDashAuth(credentials.credentials, ctx.project_id),
+            auth=pi_chat.QDashAuth(credentials.credentials, ctx.project_id),
             config=config,
             scope="forum",
             instruction=_FORUM_REPLY_INSTRUCTION,
@@ -463,7 +409,8 @@ async def forum_ai_reply_stream(
             )
             return
 
-        saved_response = service.save_ai_reply(
+        saved_response = await asyncio.to_thread(
+            service.save_ai_reply,
             project_id=ctx.project_id,
             parent_id=actual_root_id,
             content=markdown_content,
@@ -472,10 +419,10 @@ async def forum_ai_reply_stream(
         yield sse_event("status", {"step": "complete", "message": "完了"})
         yield sse_event("result", saved_response.model_dump(mode="json"))
 
-    return StreamingResponse(
+    return ClosingStreamingResponse(
         event_generator(),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
 
 
@@ -489,8 +436,8 @@ def update_forum_post(
     post_id: str,
     body: ForumPostUpdate,
     background_tasks: BackgroundTasks,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
+    ctx: ProjectContextDep,
+    service: ForumServiceDep,
 ) -> ForumPostResponse:
     """Update a forum post, or update root-thread metadata as a project editor."""
     # Distinguish "content_blocks omitted" (leave unchanged) from "explicitly []"
@@ -534,8 +481,8 @@ def update_forum_post(
 )
 def delete_forum_post(
     post_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
+    ctx: ProjectContextDep,
+    service: ForumServiceDep,
 ) -> SuccessResponse:
     """Delete a forum post. Only the author can delete."""
     return service.delete_post(
@@ -555,8 +502,8 @@ def delete_forum_post(
 def close_forum_post(
     post_id: str,
     background_tasks: BackgroundTasks,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
+    ctx: ProjectContextDep,
+    service: ForumServiceDep,
 ) -> SuccessResponse:
     """Close a forum thread. Only the author or project owner can close."""
     return service.close_post(
@@ -577,8 +524,8 @@ def close_forum_post(
 def reopen_forum_post(
     post_id: str,
     background_tasks: BackgroundTasks,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ForumService, Depends(get_forum_service)],
+    ctx: ProjectContextDep,
+    service: ForumServiceDep,
 ) -> SuccessResponse:
     """Reopen a forum thread. Only the author or project owner can reopen."""
     return service.reopen_post(

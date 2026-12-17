@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 
 from qdash.api.dependencies import get_device_topology_service
-from qdash.api.lib.project import ProjectContext, get_project_context
+from qdash.api.lib.project import ProjectContextDep
 from qdash.api.schemas.device_topology import (
     Device,
     DeviceTopologyRequest,
@@ -21,13 +21,12 @@ router = APIRouter()
 
 @router.post(
     "/device-topology",
-    response_model=Device,
     summary="Get the device topology",
     description="Get the device topology.",
     operation_id="getDeviceTopology",
 )
 def get_device_topology(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     request: DeviceTopologyRequest,
     service: Annotated[DeviceTopologyService, Depends(get_device_topology_service)],
 ) -> Device:
@@ -73,7 +72,7 @@ def get_device_topology(
     operation_id="getDeviceTopologyPlot",
 )
 def get_device_topology_plot(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     device: Device,
 ) -> Response:
     """Get the device topology as a PNG image.
@@ -88,6 +87,6 @@ def get_device_topology_plot(
         Response: PNG image of the device topology
 
     """
-    logger.info(f"project: {ctx.project_id}, user: {ctx.user.username}")
+    logger.info("project: %s, user: %s", ctx.project_id, ctx.user.username)
     plot_bytes = DeviceTopologyService.generate_plot(device.model_dump())
     return Response(content=plot_bytes, media_type="image/png")

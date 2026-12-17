@@ -27,7 +27,7 @@ class IntraThenInterMuxScheduler(CRSchedulingStrategy):
         ```
     """
 
-    def __init__(self, inner_scheduler: CRSchedulingStrategy):
+    def __init__(self, inner_scheduler: CRSchedulingStrategy) -> None:
         """Initialize intra-then-inter MUX scheduler.
 
         Args:
@@ -50,7 +50,9 @@ class IntraThenInterMuxScheduler(CRSchedulingStrategy):
         inter_groups = self.inner_scheduler.schedule(inter_mux, context) if inter_mux else []
 
         logger.info(
-            f"IntraThenInterMuxScheduler: {self._fast_count} intra-MUX, {self._slow_count} inter-MUX pairs"
+            "IntraThenInterMuxScheduler: %s intra-MUX, %s inter-MUX pairs",
+            self._fast_count,
+            self._slow_count,
         )
         return intra_groups + inter_groups
 

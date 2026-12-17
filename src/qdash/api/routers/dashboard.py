@@ -11,11 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from qdash.api.dependencies import get_dashboard_service
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.dashboard import (
     DashboardCreateRequest,
     DashboardResponse,
@@ -39,7 +35,7 @@ ServiceDep = Annotated[DashboardService, Depends(get_dashboard_service)]
     response_model=ListDashboardsResponse,
 )
 def list_dashboards(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: ServiceDep,
 ) -> ListDashboardsResponse:
     """Return project-shared dashboards and the caller's own, newest update first."""
@@ -53,7 +49,7 @@ def list_dashboards(
     response_model=ListDashboardTemplatesResponse,
 )
 def list_dashboard_templates(
-    _ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    _ctx: ProjectContextDep,
     service: ServiceDep,
 ) -> ListDashboardTemplatesResponse:
     """Return the templates a new dashboard can copy its panels from."""
@@ -68,7 +64,7 @@ def list_dashboard_templates(
 )
 def preview_dashboard_template(
     template_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: ServiceDep,
 ) -> DashboardTemplatePreviewResponse:
     """Return the panels a dashboard created from the template now would hold.
@@ -87,7 +83,7 @@ def preview_dashboard_template(
 )
 def get_dashboard(
     dashboard_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: ServiceDep,
 ) -> DashboardResponse:
     """Return a dashboard the caller owns or that is shared with the project."""
@@ -103,7 +99,7 @@ def get_dashboard(
 )
 def create_dashboard(
     body: DashboardCreateRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: ServiceDep,
 ) -> DashboardResponse:
     """Create a dashboard owned by the caller."""
@@ -119,7 +115,7 @@ def create_dashboard(
 def update_dashboard(
     dashboard_id: str,
     body: DashboardUpdateRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: ServiceDep,
 ) -> DashboardResponse:
     """Update a dashboard. A provided ``panels`` list replaces the previous one."""
@@ -134,7 +130,7 @@ def update_dashboard(
 )
 def delete_dashboard(
     dashboard_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: ServiceDep,
 ) -> SuccessResponse:
     """Delete a dashboard owned by the caller, or any dashboard as project owner."""
@@ -150,7 +146,7 @@ def delete_dashboard(
 )
 def duplicate_dashboard(
     dashboard_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: ServiceDep,
 ) -> DashboardResponse:
     """Copy a visible dashboard into a private dashboard owned by the caller."""

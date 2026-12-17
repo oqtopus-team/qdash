@@ -23,6 +23,7 @@ import type { TaskTaskId } from './taskTaskId';
 import type { TaskTaskType } from './taskTaskType';
 import type { TaskUpstreamId } from './taskUpstreamId';
 import type { TaskUserId } from './taskUserId';
+import type { TaskWarning } from './taskWarning';
 
 /**
  * Task is a Pydantic model that represents a task.
@@ -50,5 +51,7 @@ export interface Task {
   task_type?: TaskTaskType;
   /** Planned step and call this result executed; null for older results. */
   invocation?: TaskInvocationProperty;
+  /** Borderline quality warnings the task reported; empty for clean or older results. */
+  warnings?: TaskWarning[];
   default_view?: boolean;
 }

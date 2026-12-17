@@ -6,6 +6,7 @@ import typing
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .agent_chat_branch_schema import AgentChatBranchSchema
+from .agent_chat_context import AgentChatContext
 
 
 class AgentChatSessionSummary(UniversalBaseModel):
@@ -15,7 +16,7 @@ class AgentChatSessionSummary(UniversalBaseModel):
 
     session_id: str
     title: str
-    context: typing.Optional[typing.Dict[str, typing.Any]] = None
+    context: typing.Optional[AgentChatContext] = None
     message_count: typing.Optional[int] = None
     branch: typing.Optional[AgentChatBranchSchema] = None
     created_at: dt.datetime

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import pytest
@@ -71,16 +71,13 @@ def _stuck_apply(
 
 
 def _saved(commit_id: str = "commit-1") -> AgentCandidateCommitDocument:
-    saved = cast(
-        "AgentCandidateCommitDocument | None",
-        AgentCandidateCommitDocument.find_one({"commit_id": commit_id}).run(),
-    )
+    saved = AgentCandidateCommitDocument.find_one({"commit_id": commit_id}).run()
     assert saved is not None
     return saved
 
 
 def _leases() -> int:
-    return cast("int", AgentBackendApplyLockDocument.find({}).count())
+    return AgentBackendApplyLockDocument.find({}).count()
 
 
 def _prefect(states: dict[str, str | None]) -> Any:
@@ -165,8 +162,8 @@ def test_a_retry_minted_after_the_read_is_never_touched(init_db: Any) -> None:
     _stuck_apply(backend_status="queued", operation_id=old_run, requested_ago=3600)
 
     def retried_meanwhile(_ids: Sequence[str]) -> Mapping[str, str | None]:
-        AgentBackendApplyLockDocument.get_motor_collection().delete_many({})
-        AgentCandidateCommitDocument.get_motor_collection().update_one(
+        AgentBackendApplyLockDocument.get_collection().delete_many({})
+        AgentCandidateCommitDocument.get_collection().update_one(
             {"commit_id": "commit-1"},
             {"$set": {"backend_status": "dispatching", "backend_dispatch_token": RETRY_ATTEMPT}},
         )

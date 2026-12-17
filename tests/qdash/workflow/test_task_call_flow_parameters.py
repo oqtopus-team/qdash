@@ -25,7 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = Path(__file__).with_name("task_call_flow_contract.py")
 # Every built-in template with a ``tasks: list[TaskCall] | None`` flow parameter.
 TEMPLATES = [
-    "fake_backend",
+    "qubex_emulator",
     "simple",
     "two_qubit",
     "two_qubit_manual_rounds",
@@ -78,7 +78,7 @@ def test_structured_calls_reach_the_step_unchanged(contract: dict[str, Any], tem
     # written; the worker's step normalizes them exactly as before.
     assert result["validated"] == contract["calls"]
     # The same task twice in one step, each call with its own id and settings.
-    assert result["step_type"] in {"CustomOneQubit", "CustomTwoQubit"}
+    assert result["step_type"] in {"OneQubit", "TwoQubit"}
     assert result["step_calls"] == expected
 
 

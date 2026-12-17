@@ -1,4 +1,10 @@
-"""HTTP endpoints for policy-governed local agent sessions."""
+"""HTTP endpoints for policy-governed local agent sessions (``/agent-sessions``).
+
+A local agent session governs a local coding agent that runs calibration work:
+it records the agent's actions, candidates, gates, interventions, and audit
+trail under a project policy. Saved Agent chat conversations are a separate
+concept served by ``qdash.api.routers.agent.sessions``.
+"""
 
 from __future__ import annotations
 
@@ -10,15 +16,13 @@ from qdash.api.dependencies import (
     get_agent_intervention_forum_service,
     get_agent_intervention_service,
     get_agent_session_audit_service,
-    get_agent_session_service,
-    get_flow_service,
-    get_task_file_service,
 )
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
+from qdash.api.dependencies.aliases import (
+    AgentSessionServiceDep,
+    FlowServiceDep,
+    TaskFileServiceDep,
 )
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.agent_session import (
     AgentActionResponse,
     AgentCandidateCommitResponse,
@@ -48,22 +52,13 @@ from qdash.api.schemas.agent_session import (
     StopAgentSessionResponse,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_intervention_forum import AgentInterventionForumService
-from qdash.api.services.agent_intervention_service import AgentInterventionService
-from qdash.api.services.agent_session_audit import (
-    DEFAULT_PAGE_SIZE,
-    MAX_PAGE_SIZE,
-    AgentSessionAuditService,
+from qdash.api.services.agent_intervention import (
+    AgentInterventionForumService,
+    AgentInterventionService,
 )
-from qdash.api.services.agent_session_notifications import AgentSessionNotificationService
-from qdash.api.services.agent_session_service import AgentSessionService
-from qdash.api.services.flow_service import FlowService
-from qdash.api.services.task_file_service import TaskFileService
-from qdash.datamodel.agent_session import (
-    AgentActionDecision,
-    AgentActionType,
-    AgentSessionStatus,
-)
+from qdash.api.services.agent_session import AgentSessionAuditService
+from qdash.api.services.audit_timeline import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
+from qdash.datamodel.agent_session import AgentSessionStatus
 
 router = APIRouter(prefix="/agent-sessions")
 
@@ -83,24 +78,18 @@ ForumThreadService = Annotated[
 )
 def create_agent_session(
     body: CreateAgentSessionRequest,
-    background_tasks: BackgroundTasks,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[AgentSessionService, Depends(get_agent_session_service)],
+    ctx: EditorProjectContextDep,
+    service: AgentSessionServiceDep,
 ) -> AgentSessionResponse:
     """Create a bounded authorization scope for a user-operated local agent.
 
-    The new session's Slack start message, when agent notifications are on, is sent after
-    the response; the notification sweeper retries it.
+    The new session is announced to plugin hooks as an ``agent.session`` ``started`` event.
     """
-    session = service.create_session(
+    return service.create_session(
         project_id=ctx.project_id,
         username=ctx.user.username,
         body=body,
     )
-    background_tasks.add_task(
-        service.notifications.deliver, session.session_id, "start_notification"
-    )
-    return session
 
 
 @router.get(
@@ -110,8 +99,8 @@ def create_agent_session(
     operation_id="listAgentSessions",
 )
 def list_agent_sessions(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[AgentSessionService, Depends(get_agent_session_service)],
+    ctx: ProjectContextDep,
+    service: AgentSessionServiceDep,
     chip_id: Annotated[str | None, Query(max_length=200)] = None,
     status_filter: Annotated[
         list[AgentSessionStatus] | None,
@@ -138,8 +127,8 @@ def list_agent_sessions(
 )
 def get_agent_session(
     session_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[AgentSessionService, Depends(get_agent_session_service)],
+    ctx: ProjectContextDep,
+    service: AgentSessionServiceDep,
 ) -> AgentSessionResponse:
     """Get authoritative state for an agent session."""
     return service.get_session(project_id=ctx.project_id, session_id=session_id)
@@ -154,8 +143,8 @@ def get_agent_session(
 def evaluate_agent_candidate_gate(
     session_id: str,
     body: EvaluateCandidateGateRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[AgentSessionService, Depends(get_agent_session_service)],
+    ctx: ProjectContextDep,
+    service: AgentSessionServiceDep,
 ) -> CandidateGateResponse:
     """Evaluate a numeric candidate against session-owned bounds without writing it."""
     return service.evaluate_candidate_gate(
@@ -176,14 +165,14 @@ def submit_agent_action(
     session_id: str,
     body: SubmitAgentActionRequest,
     background_tasks: BackgroundTasks,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[AgentSessionService, Depends(get_agent_session_service)],
+    ctx: EditorProjectContextDep,
+    service: AgentSessionServiceDep,
     forum_threads: ForumThreadService,
 ) -> AgentActionResponse:
     """Authorize and audit an action proposal without executing it.
 
     An authorized ``request_human`` also records an intervention, pauses the session on it,
-    and queues its Slack message and its Forum thread.
+    announces it to plugin hooks, and queues its Forum thread.
     """
     action = service.submit_action(
         project_id=ctx.project_id,
@@ -192,15 +181,7 @@ def submit_agent_action(
         username=ctx.user.username,
     )
     if action.intervention_id is not None and action.intervention_id != "":
-        background_tasks.add_task(
-            service.interventions.deliver_notification, action.intervention_id
-        )
         background_tasks.add_task(forum_threads.ensure_thread, action.intervention_id)
-    if (
-        action.action_type == AgentActionType.COMPLETE_SESSION
-        and action.decision == AgentActionDecision.AUTHORIZED
-    ):
-        background_tasks.add_task(service.notifications.deliver, session_id, "end_notification")
     return action
 
 
@@ -213,9 +194,8 @@ def submit_agent_action(
 def stop_agent_session(
     session_id: str,
     body: StopAgentSessionRequest,
-    background_tasks: BackgroundTasks,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[AgentSessionService, Depends(get_agent_session_service)],
+    ctx: EditorProjectContextDep,
+    service: AgentSessionServiceDep,
 ) -> StopAgentSessionResponse:
     """End an active or paused session's authority on a person's request.
 
@@ -225,19 +205,12 @@ def stop_agent_session(
     before the stop is not cancelled; ``in_flight`` lists those still unsettled. A session
     that already ended is returned unchanged (``already_ended``).
     """
-    result = service.stop_session(
+    return service.stop_session(
         project_id=ctx.project_id,
         session_id=session_id,
         username=ctx.user.username,
         body=body,
     )
-    if result.outcome != "already_ended":
-        # The stop stored its end message; send it now (a no-op once sent).
-        background_tasks.add_task(service.notifications.deliver, session_id, "end_notification")
-    text = f"{result.session.stop.stopped_by} stopped the session." if result.session.stop else ""
-    for intervention_id in result.closed_intervention_ids:
-        background_tasks.add_task(service.interventions.post_update, intervention_id, text)
-    return result
 
 
 @router.get(
@@ -248,8 +221,8 @@ def stop_agent_session(
 )
 def list_agent_actions(
     session_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[AgentSessionService, Depends(get_agent_session_service)],
+    ctx: ProjectContextDep,
+    service: AgentSessionServiceDep,
 ) -> ListAgentActionsResponse:
     """List the ordered audit trail for an agent session."""
     return service.list_actions(project_id=ctx.project_id, session_id=session_id)
@@ -264,8 +237,8 @@ def list_agent_actions(
 def list_agent_action_candidates(
     session_id: str,
     action_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[AgentSessionService, Depends(get_agent_session_service)],
+    ctx: ProjectContextDep,
+    service: AgentSessionServiceDep,
 ) -> ListAgentCandidatesResponse:
     """Read candidates and provenance from an action's authoritative task result."""
     return service.list_action_candidates(
@@ -287,8 +260,8 @@ def commit_agent_action_candidate(
     action_id: str,
     parameter_name: str,
     body: CommitAgentCandidateRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[AgentSessionService, Depends(get_agent_session_service)],
+    ctx: EditorProjectContextDep,
+    service: AgentSessionServiceDep,
 ) -> AgentCandidateCommitResponse:
     """Commit a revalidated task-result candidate into QDash calibration state."""
     return service.commit_action_candidate(
@@ -311,8 +284,8 @@ def commit_agent_action_candidate(
 def commit_agent_candidate_set(
     session_id: str,
     body: CommitAgentCandidateSetRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[AgentSessionService, Depends(get_agent_session_service)],
+    ctx: EditorProjectContextDep,
+    service: AgentSessionServiceDep,
 ) -> AgentCandidateSetCommitResponse:
     """Validate a final candidate set and persist it with one Qubit save."""
     return service.commit_candidate_set(
@@ -332,8 +305,8 @@ def commit_agent_candidate_set(
 def get_agent_candidate_set_commit(
     session_id: str,
     commit_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[AgentSessionService, Depends(get_agent_session_service)],
+    ctx: ProjectContextDep,
+    service: AgentSessionServiceDep,
 ) -> AgentCandidateSetCommitResponse:
     """Get one audited final candidate-set commit."""
     return service.get_candidate_set_commit(
@@ -352,8 +325,8 @@ def get_agent_candidate_set_commit(
 def get_agent_candidate_commit(
     session_id: str,
     commit_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[AgentSessionService, Depends(get_agent_session_service)],
+    ctx: ProjectContextDep,
+    service: AgentSessionServiceDep,
 ) -> AgentCandidateCommitResponse:
     """Get commit persistence and worker-side backend apply state."""
     return service.get_candidate_commit(
@@ -373,9 +346,9 @@ async def apply_agent_candidate_commit(
     session_id: str,
     commit_id: str,
     body: ApplyAgentCandidateRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[AgentSessionService, Depends(get_agent_session_service)],
-    flow_service: Annotated[FlowService, Depends(get_flow_service)],
+    ctx: EditorProjectContextDep,
+    service: AgentSessionServiceDep,
+    flow_service: FlowServiceDep,
 ) -> AgentCandidateCommitResponse:
     """Dispatch a committed, gated candidate to the worker-side backend."""
     return await service.apply_candidate_to_backend(
@@ -397,8 +370,8 @@ async def apply_agent_candidate_commit(
 def get_agent_action(
     session_id: str,
     action_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[AgentSessionService, Depends(get_agent_session_service)],
+    ctx: ProjectContextDep,
+    service: AgentSessionServiceDep,
 ) -> AgentActionResponse:
     """Get one action and its current dispatch status."""
     return service.get_action(
@@ -418,10 +391,10 @@ async def execute_agent_action(
     session_id: str,
     action_id: str,
     body: ExecuteAgentActionRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[AgentSessionService, Depends(get_agent_session_service)],
-    flow_service: Annotated[FlowService, Depends(get_flow_service)],
-    task_file_service: Annotated[TaskFileService, Depends(get_task_file_service)],
+    ctx: EditorProjectContextDep,
+    service: AgentSessionServiceDep,
+    flow_service: FlowServiceDep,
+    task_file_service: TaskFileServiceDep,
 ) -> AgentActionResponse:
     """Dispatch one authorized run-task action to the system workflow."""
     return await service.execute_action(
@@ -446,14 +419,14 @@ def create_agent_intervention(
     session_id: str,
     body: CreateAgentInterventionRequest,
     background_tasks: BackgroundTasks,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: InterventionService,
     forum_threads: ForumThreadService,
 ) -> AgentInterventionResponse:
     """Record that the agent needs a person and pause the session if it is active.
 
-    The record is saved before any Slack message or Forum thread is attempted, and it is
-    saved even when the session has no actions left or has expired.
+    The record is saved before it is announced to plugin hooks or its Forum thread is
+    attempted, and it is saved even when the session has no actions left or has expired.
     """
     intervention = service.create_intervention(
         project_id=ctx.project_id,
@@ -461,7 +434,6 @@ def create_agent_intervention(
         username=ctx.user.username,
         body=body,
     )
-    background_tasks.add_task(service.deliver_notification, intervention.intervention_id)
     background_tasks.add_task(forum_threads.ensure_thread, intervention.intervention_id)
     return intervention
 
@@ -474,7 +446,7 @@ def create_agent_intervention(
 )
 def list_agent_interventions(
     session_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: InterventionService,
 ) -> ListAgentInterventionsResponse:
     """List a session's interventions, newest first."""
@@ -490,7 +462,7 @@ def list_agent_interventions(
 def get_agent_intervention(
     session_id: str,
     intervention_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: InterventionService,
 ) -> AgentInterventionResponse:
     """Get an intervention with the session state needed to answer it."""
@@ -509,39 +481,20 @@ def respond_agent_intervention(
     session_id: str,
     intervention_id: str,
     body: RespondAgentInterventionRequest,
-    background_tasks: BackgroundTasks,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: InterventionService,
 ) -> AgentInterventionResponse:
     """Record an expert's guidance and either stop the session or authorize a resume.
 
     A plan with a checkpoint stays paused until its runner claims the resume.
     """
-    result = service.respond(
+    return service.respond(
         project_id=ctx.project_id,
         session_id=session_id,
         intervention_id=intervention_id,
         username=ctx.user.username,
         body=body,
     )
-    text = {
-        "stopped": f"{ctx.user.username} stopped the session.",
-        "resumed": f"{ctx.user.username} reactivated the session for the agent.",
-        "resume_authorized": (
-            f"{ctx.user.username} authorized a resume; the plan continues when its runner "
-            "claims it."
-        ),
-    }.get(result.status.value)
-    if text is not None:
-        background_tasks.add_task(service.post_update, intervention_id, text)
-    if result.status.value == "stopped":
-        # A stop that ended the session stored its end message; send it now.
-        background_tasks.add_task(
-            AgentSessionNotificationService(service.notifier).deliver,
-            session_id,
-            "end_notification",
-        )
-    return result
 
 
 @router.post(
@@ -554,22 +507,17 @@ def claim_agent_intervention_resume(
     session_id: str,
     intervention_id: str,
     body: ClaimAgentResumeRequest,
-    background_tasks: BackgroundTasks,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: InterventionService,
 ) -> AgentInterventionResponse:
     """Reactivate the paused session for the one runner that holds the claim key."""
-    result = service.claim_resume(
+    return service.claim_resume(
         project_id=ctx.project_id,
         session_id=session_id,
         intervention_id=intervention_id,
         username=ctx.user.username,
         body=body,
     )
-    background_tasks.add_task(
-        service.post_update, intervention_id, f"The runner of {ctx.user.username} resumed the plan."
-    )
-    return result
 
 
 @router.post(
@@ -582,42 +530,16 @@ def record_agent_resume_outcome(
     session_id: str,
     intervention_id: str,
     body: RecordAgentResumeOutcomeRequest,
-    background_tasks: BackgroundTasks,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: InterventionService,
 ) -> AgentInterventionResponse:
     """Record how the resumed run ended."""
-    result = service.record_resume_outcome(
+    return service.record_resume_outcome(
         project_id=ctx.project_id,
         session_id=session_id,
         intervention_id=intervention_id,
         username=ctx.user.username,
         body=body,
-    )
-    background_tasks.add_task(
-        service.post_update, intervention_id, f"The resumed plan ended: {body.transition}."
-    )
-    return result
-
-
-@router.post(
-    "/{session_id}/interventions/{intervention_id}/notification/retry",
-    response_model=AgentInterventionResponse,
-    summary="Retry an agent intervention Slack message",
-    operation_id="retryAgentInterventionNotification",
-)
-def retry_agent_intervention_notification(
-    session_id: str,
-    intervention_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: InterventionService,
-) -> AgentInterventionResponse:
-    """Try once more to send an unsent Slack message; a sent message is never posted again."""
-    return service.retry_notification(
-        project_id=ctx.project_id,
-        session_id=session_id,
-        intervention_id=intervention_id,
-        username=ctx.user.username,
     )
 
 
@@ -634,7 +556,7 @@ AuditService = Annotated[AgentSessionAuditService, Depends(get_agent_session_aud
 def record_agent_decision(
     session_id: str,
     body: RecordAgentDecisionRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: AuditService,
 ) -> AgentDecisionResponse:
     """Append the agent's reading of a result and its next step to the session's audit.
@@ -658,7 +580,7 @@ def record_agent_decision(
 )
 def list_agent_decisions(
     session_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: AuditService,
 ) -> ListAgentDecisionsResponse:
     """List a session's recorded decisions, oldest first."""
@@ -673,7 +595,7 @@ def list_agent_decisions(
 )
 def get_agent_session_audit(
     session_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: AuditService,
     cursor: Annotated[str | None, Query(max_length=1000)] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
@@ -693,7 +615,7 @@ def get_agent_session_audit(
 def export_agent_session_audit(
     session_id: str,
     response: Response,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: AuditService,
 ) -> AgentSessionAuditResponse:
     """Export the whole audit as versioned JSON; refused rather than cut short when too long."""

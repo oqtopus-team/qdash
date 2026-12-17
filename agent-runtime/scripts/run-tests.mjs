@@ -86,7 +86,10 @@ function workerCount(flag) {
 function splitFiles(files, workers) {
   const estimate = (file) => MEASURED_SECONDS[file] ?? DEFAULT_SECONDS;
   const ordered = [...files].sort((a, b) => estimate(b) - estimate(a) || a.localeCompare(b));
-  const batches = Array.from({ length: Math.min(workers, files.length) }, () => ({ files: [], load: 0 }));
+  const batches = Array.from({ length: Math.min(workers, files.length) }, () => ({
+    files: [],
+    load: 0,
+  }));
   for (const file of ordered) {
     const lightest = batches.reduce((min, batch) => (batch.load < min.load ? batch : min));
     lightest.files.push(file);
@@ -149,7 +152,9 @@ async function main() {
   const totals = { pass: 0, skip: 0, fail: 0 };
   for (const result of results) {
     const status = result.code === 0 ? "ok" : `FAILED (${result.signal ?? `exit ${result.code}`})`;
-    console.log(`\n=== worker ${result.index + 1}/${results.length}: ${result.files.length} files, ${result.seconds.toFixed(1)}s, ${status}`);
+    console.log(
+      `\n=== worker ${result.index + 1}/${results.length}: ${result.files.length} files, ${result.seconds.toFixed(1)}s, ${status}`,
+    );
     process.stdout.write(result.output);
     for (const label of Object.keys(totals)) totals[label] += count(result.output, label);
   }

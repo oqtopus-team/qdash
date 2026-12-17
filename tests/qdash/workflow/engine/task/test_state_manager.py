@@ -2,7 +2,8 @@
 
 import pytest
 
-from qdash.datamodel.task import ParameterModel, TaskStatusModel
+from qdash.datamodel.task import TaskStatusModel
+from qdash.plugin_sdk import ParameterModel
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 
 
@@ -100,6 +101,18 @@ class TestTaskStatusTransitions:
         assert task.status == TaskStatusModel.RUNNING
         assert task.start_at != ""
 
+    def test_start_task_clears_warnings_of_an_earlier_attempt(self):
+        """A new attempt starts without the warnings of the previous one."""
+        from qdash.plugin_sdk import TaskWarning
+
+        tsm = TaskStateManager(qids=["0"])
+        task = tsm._ensure_task_exists("CheckRabi", "qubit", "0")
+        task.warnings = [TaskWarning(code="weak_contrast", message="contrast 0.1")]
+
+        tsm.start_task("CheckRabi", "qubit", "0")
+
+        assert tsm.get_task("CheckRabi", "qubit", "0").warnings == []
+
     def test_end_task_sets_end_time(self):
         """Test end_task sets end_at and elapsed_time."""
         tsm = TaskStateManager(qids=["0"])
@@ -131,15 +144,6 @@ class TestTaskStatusTransitions:
         task = tsm.get_task("CheckRabi", "qubit", "0")
         assert task.status == TaskStatusModel.FAILED
         assert task.message == "Error"
-
-    def test_update_status_to_skipped(self):
-        """Test update_task_status_to_skipped."""
-        tsm = TaskStateManager(qids=["0"])
-
-        tsm.update_task_status_to_skipped("CheckRabi", "Skipped", "qubit", "0")
-
-        task = tsm.get_task("CheckRabi", "qubit", "0")
-        assert task.status == TaskStatusModel.SKIPPED
 
 
 class TestParameterManagement:
@@ -299,37 +303,6 @@ class TestParameterManagement:
         assert "t1" in tsm.calib_data.qubit["0"]
 
 
-class TestBatchOperations:
-    """Test batch operations."""
-
-    def test_start_all_qid_tasks(self):
-        """Test start_all_qid_tasks starts tasks for all qids."""
-        qids = ["0", "1", "2"]
-        tsm = TaskStateManager(qids=qids)
-        for qid in qids:
-            tsm._ensure_task_exists("CheckRabi", "qubit", qid)
-
-        tsm.start_all_qid_tasks("CheckRabi", "qubit", qids)
-
-        for qid in qids:
-            task = tsm.get_task("CheckRabi", "qubit", qid)
-            assert task.status == TaskStatusModel.RUNNING
-
-    def test_update_not_executed_tasks_to_skipped(self):
-        """Test update_not_executed_tasks_to_skipped marks scheduled tasks."""
-        tsm = TaskStateManager(qids=["0"])
-        tsm._ensure_task_exists("Task1", "qubit", "0")
-        tsm._ensure_task_exists("Task2", "qubit", "0")
-        tsm.update_task_status_to_completed("Task1", "Done", "qubit", "0")
-
-        tsm.update_not_executed_tasks_to_skipped("qubit", "0")
-
-        task1 = tsm.get_task("Task1", "qubit", "0")
-        task2 = tsm.get_task("Task2", "qubit", "0")
-        assert task1.status == TaskStatusModel.COMPLETED
-        assert task2.status == TaskStatusModel.SKIPPED
-
-
 class TestCalibDataRetrieval:
     """Test calibration data retrieval."""
 
@@ -342,21 +315,11 @@ class TestCalibDataRetrieval:
 
         assert "freq" in data
 
-    def test_get_coupling_calib_data(self):
-        """Test get_coupling_calib_data."""
-        tsm = TaskStateManager()
-        tsm.calib_data.coupling["0-1"] = {"coupling": ParameterModel(value=0.05)}
-
-        data = tsm.get_coupling_calib_data("0-1")
-
-        assert "coupling" in data
-
     def test_get_calib_data_returns_empty_for_unknown(self):
         """Test get_calib_data returns empty dict for unknown qid."""
         tsm = TaskStateManager()
 
         assert tsm.get_qubit_calib_data("unknown") == {}
-        assert tsm.get_coupling_calib_data("unknown") == {}
 
 
 class TestFigureAndDataPaths:
@@ -382,35 +345,3 @@ class TestFigureAndDataPaths:
 
         task = tsm.get_task("CheckRabi", "qubit", "0")
         assert task.raw_data_path == ["/path/to/raw.csv"]
-
-
-class TestTaskChecks:
-    """Test task check methods."""
-
-    def test_this_task_is_completed_returns_true(self):
-        """Test this_task_is_completed returns True for completed task."""
-        tsm = TaskStateManager(qids=["0"])
-        tsm.update_task_status_to_completed("CheckRabi", "Done", "qubit", "0")
-
-        assert tsm.this_task_is_completed("CheckRabi", "qubit", "0") is True
-
-    def test_this_task_is_completed_returns_false(self):
-        """Test this_task_is_completed returns False for non-completed task."""
-        tsm = TaskStateManager(qids=["0"])
-        tsm._ensure_task_exists("CheckRabi", "qubit", "0")
-
-        assert tsm.this_task_is_completed("CheckRabi", "qubit", "0") is False
-
-    def test_this_task_is_completed_returns_false_for_nonexistent(self):
-        """Test this_task_is_completed returns False for nonexistent task."""
-        tsm = TaskStateManager(qids=["0"])
-
-        assert tsm.this_task_is_completed("Unknown", "qubit", "0") is False
-
-    def test_has_only_qubit_or_global_tasks(self):
-        """Test has_only_qubit_or_global_tasks."""
-        tsm = TaskStateManager(qids=["0"])
-        tsm._ensure_task_exists("QubitTask", "qubit", "0")
-        tsm._ensure_task_exists("GlobalTask", "global", "")
-
-        assert tsm.has_only_qubit_or_global_tasks(["QubitTask", "GlobalTask"]) is True

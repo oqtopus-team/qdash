@@ -3,16 +3,11 @@
 from __future__ import annotations
 
 import logging
-from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 
-from qdash.api.dependencies import get_cryostat_service
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
+from qdash.api.dependencies.aliases import CryostatServiceDep
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.cryostat import (
     CryostatCreateRequest,
     CryostatResponse,
@@ -20,7 +15,6 @@ from qdash.api.schemas.cryostat import (
     ListCryostatsResponse,
 )
 from qdash.api.schemas.success import SuccessResponse
-from qdash.api.services.cryostat_service import CryostatService
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -33,8 +27,8 @@ logger = logging.getLogger(__name__)
     response_model=ListCryostatsResponse,
 )
 def list_cryostats(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[CryostatService, Depends(get_cryostat_service)],
+    ctx: ProjectContextDep,
+    service: CryostatServiceDep,
 ) -> ListCryostatsResponse:
     return service.list_all(project_id=ctx.project_id)
 
@@ -47,8 +41,8 @@ def list_cryostats(
 )
 def get_cryostat(
     cryo_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[CryostatService, Depends(get_cryostat_service)],
+    ctx: ProjectContextDep,
+    service: CryostatServiceDep,
 ) -> CryostatResponse:
     return service.get(project_id=ctx.project_id, cryo_id=cryo_id)
 
@@ -62,8 +56,8 @@ def get_cryostat(
 )
 def create_cryostat(
     body: CryostatCreateRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[CryostatService, Depends(get_cryostat_service)],
+    ctx: EditorProjectContextDep,
+    service: CryostatServiceDep,
 ) -> CryostatResponse:
     return service.create(project_id=ctx.project_id, body=body)
 
@@ -77,8 +71,8 @@ def create_cryostat(
 def update_cryostat(
     cryo_id: str,
     body: CryostatUpdateRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[CryostatService, Depends(get_cryostat_service)],
+    ctx: EditorProjectContextDep,
+    service: CryostatServiceDep,
 ) -> CryostatResponse:
     return service.update(project_id=ctx.project_id, cryo_id=cryo_id, body=body)
 
@@ -91,7 +85,7 @@ def update_cryostat(
 )
 def delete_cryostat(
     cryo_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[CryostatService, Depends(get_cryostat_service)],
+    ctx: EditorProjectContextDep,
+    service: CryostatServiceDep,
 ) -> SuccessResponse:
     return service.delete(project_id=ctx.project_id, cryo_id=cryo_id)

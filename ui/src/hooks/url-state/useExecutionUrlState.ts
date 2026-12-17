@@ -1,8 +1,34 @@
-import { useCallback, useState, useEffect } from "react";
+import { useCallback } from "react";
 
-import { parseAsString, useQueryStates } from "nuqs";
+import { getRouteApi } from "@tanstack/react-router";
+import { z } from "zod";
 
-import { cleanPage, executionViewParsers } from "@/lib/executionArea";
+import { isExecutionDay } from "@/lib/executionArea";
+import { searchFlag, searchPage } from "@/lib/router/searchSchema";
+
+/** The values the Executions URL leaves out: the route strips them from every navigation. */
+export const EXECUTION_SEARCH_DEFAULTS = { date: "latest", flat: false, page: 1 } as const;
+
+/**
+ * The Executions list's view as a URL holds it: a picked day (`date`, absent for the latest
+ * runs), the flat list instead of grouped sessions (`flat=true`), and the page. A missing or
+ * invalid value reads as its default, so an old link opens the grouped latest runs. The
+ * execution and calibration session pages carry the same fields to link back to the list.
+ */
+export const executionViewSearchShape = {
+  date: z
+    .string()
+    .refine((value) => value === EXECUTION_SEARCH_DEFAULTS.date || isExecutionDay(value))
+    .catch(EXECUTION_SEARCH_DEFAULTS.date),
+  flat: searchFlag,
+  page: searchPage,
+};
+
+/** The Executions list's URL: the chip, and the view `executionViewSearchShape` reads. */
+export const executionSearchSchema = z.object({
+  chip: z.string().optional().catch(undefined),
+  ...executionViewSearchShape,
+});
 
 interface UseExecutionUrlStateResult {
   selectedChip: string | null;
@@ -14,26 +40,26 @@ interface UseExecutionUrlStateResult {
   groupSessions: boolean;
   /** One-based page, at least 1. A missing, non-numeric or non-positive `page` reads as 1. */
   page: number;
+  // The list changes resolve once the router has applied the new URL, which happens after
+  // the call returns; a caller that waits for the new list can await them in a transition.
   /** Picks another chip: its own days apply, so the day and page are reset. */
-  changeChip: (chip: string | null) => void;
+  changeChip: (chip: string | null) => Promise<void>;
   /** Picks a day, or `"latest"`, and returns to the first page. */
-  changeDate: (date: string) => void;
+  changeDate: (date: string) => Promise<void>;
   /** Groups sessions or shows the flat list, and returns to the first page. */
-  changeGrouping: (grouped: boolean) => void;
+  changeGrouping: (grouped: boolean) => Promise<void>;
   /** Goes to a page; `replace` corrects the URL without adding a history entry. */
-  setPage: (page: number, options?: { replace?: boolean }) => void;
+  setPage: (page: number, options?: { replace?: boolean }) => Promise<void>;
   /**
    * Sets the default chip of a newly switched project and drops the previous chip's day and
    * page, in one URL update without a history entry.
    */
   resetForProject: (chip: string) => void;
-  isInitialized: boolean;
 }
 
-const parsers = {
-  chip: parseAsString,
-  ...executionViewParsers,
-};
+type ExecutionSearch = z.output<typeof executionSearchSchema>;
+
+const executionRoute = getRouteApi("/_auth/execution/");
 
 /**
  * Chip, day, grouping and page of the Executions list, kept in the URL so reload, Back and a
@@ -41,73 +67,61 @@ const parsers = {
  * entry and returns to the first page.
  */
 export function useExecutionUrlState(): UseExecutionUrlStateResult {
-  const [isInitialized, setIsInitialized] = useState(false);
-  const [state, setState] = useQueryStates(parsers);
+  const { chip, date, flat, page } = executionRoute.useSearch();
+  const navigate = executionRoute.useNavigate();
 
-  // Mark as initialized after first render
-  useEffect(() => {
-    setIsInitialized(true);
-  }, []);
+  const update = useCallback(
+    (changes: Partial<ExecutionSearch>, history: "push" | "replace") =>
+      navigate({
+        search: (prev) => ({ ...prev, ...changes }),
+        replace: history === "replace",
+        hash: true,
+        resetScroll: false,
+      }),
+    [navigate],
+  );
 
   const setSelectedChip = useCallback(
-    (chip: string | null) => {
-      void setState({ chip: chip || null }); // null removes the parameter from URL
-    },
-    [setState],
+    (next: string | null) => void update({ chip: next || undefined }, "replace"),
+    [update],
   );
 
   const changeChip = useCallback(
-    (chip: string | null) => {
-      void setState({ chip: chip || null, date: null, page: null }, { history: "push" });
-    },
-    [setState],
+    (next: string | null) => update({ chip: next || undefined, date: "latest", page: 1 }, "push"),
+    [update],
   );
 
   const changeDate = useCallback(
-    (date: string) => {
-      void setState(
-        { date: date && date !== "latest" ? date : null, page: null },
-        { history: "push" },
-      );
-    },
-    [setState],
+    (next: string) => update({ date: next || "latest", page: 1 }, "push"),
+    [update],
   );
 
   const changeGrouping = useCallback(
-    (grouped: boolean) => {
-      void setState({ flat: grouped ? null : true, page: null }, { history: "push" });
-    },
-    [setState],
+    (grouped: boolean) => update({ flat: !grouped, page: 1 }, "push"),
+    [update],
   );
 
   const setPage = useCallback(
-    (page: number, options: { replace?: boolean } = {}) => {
-      void setState(
-        { page: page > 1 ? Math.floor(page) : null },
-        { history: options.replace ? "replace" : "push" },
-      );
-    },
-    [setState],
+    (next: number, options: { replace?: boolean } = {}) =>
+      update({ page: next > 1 ? Math.floor(next) : 1 }, options.replace ? "replace" : "push"),
+    [update],
   );
 
   const resetForProject = useCallback(
-    (chip: string) => {
-      void setState({ chip: chip || null, date: null, page: null });
-    },
-    [setState],
+    (next: string) => void update({ chip: next || undefined, date: "latest", page: 1 }, "replace"),
+    [update],
   );
 
   return {
-    selectedChip: state.chip,
+    selectedChip: chip ?? null,
     setSelectedChip,
-    selectedDate: state.date ?? "latest",
-    groupSessions: !state.flat,
-    page: cleanPage(state.page),
+    selectedDate: date,
+    groupSessions: !flat,
+    page,
     changeChip,
     changeDate,
     changeGrouping,
     setPage,
     resetForProject,
-    isInitialized,
   };
 }

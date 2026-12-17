@@ -33,9 +33,9 @@ def get_current_user_id(username: str | None = Depends(username_header)) -> str:
                 logger.debug("Falling back to username as current user ID")
                 return cast("str", user.username)
     except Exception as e:
-        logger.debug(f"Error getting user from username: {e}")
+        logger.debug("Error getting user from username: %s", e)
 
     # Return default user
     default_user = "default"
-    logger.debug(f"Using default user: {default_user}")
+    logger.debug("Using default user: %s", default_user)
     return default_user

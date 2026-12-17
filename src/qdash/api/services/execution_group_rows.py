@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict, cast
 
 from qdash.api.schemas.execution_group import (
     AgentSessionChildExecution,
@@ -39,7 +39,7 @@ from qdash.api.services.calibration_session_links import (
     agent_session_parents,
     resolve_execution_relations,
 )
-from qdash.api.services.execution_service import execution_summary
+from qdash.api.services.execution import execution_summary
 from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_session import (
     CalibrationRunKind,
@@ -47,18 +47,23 @@ from qdash.datamodel.calibration_session import (
     CalibrationSessionOrigin,
     CalibrationSessionStatus,
 )
-from qdash.dbmodel.agent_session import (
-    AgentActionDocument,
-    AgentDecisionDocument,
-    AgentInterventionDocument,
-    AgentSessionDocument,
+from qdash.repository.agent_session import (
+    AgentActionRecord,
+    AgentSessionRecord,
+    MongoAgentSessionRepository,
 )
-from qdash.dbmodel.calibration_session import CalibrationDecisionDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.repository.calibration_session import MongoCalibrationSessionRepository
+from qdash.repository.execution_history import MongoExecutionHistoryRepository
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
+
     from qdash.api.schemas.execution import ExecutionResponseSummary
-    from qdash.api.services.calibration_session_groups import ChipCalibrationGroups, RunExecution
+    from qdash.api.services.calibration_session_groups import (
+        CalibrationRunProjection,
+        ChipCalibrationGroups,
+        RunExecution,
+    )
 
 # Executions one session row of the list carries; the graph lists every one.
 MAX_LIST_CHILDREN = 20
@@ -66,18 +71,45 @@ MAX_LIST_CHILDREN = 20
 MAX_LIST_RUNS = 20
 MAX_LIST_AGENT_SESSIONS = 20
 
+# Kinds of row the grouped list shows.
+RowKind = Literal["execution", "agent_session", "calibration_session"]
 # One entry of a cut page: row kind, row key, and the moment the row is ordered by.
-PageEntry = tuple[str, str, datetime | None]
+PageEntry = tuple[RowKind, str, datetime | None]
 
 
-def run_target_qids(run: dict[str, Any]) -> list[str]:
+class CalibrationDecisionConclusionProjection(TypedDict, total=False):
+    """The conclusion fields of a decision the list row shows."""
+
+    outcome: str | None
+    recommended_candidate_id: str | None
+
+
+class CalibrationDecisionExperimentProjection(TypedDict, total=False):
+    """The experiment field of a decision the list row reads, for its targets."""
+
+    target: str | None
+
+
+class CalibrationDecisionProjection(TypedDict):
+    """A calibration decision projected to the fields its session's list row reads."""
+
+    decision_id: str
+    calibration_session_id: str
+    recorded_at: NotRequired[datetime | None]
+    quota_slot: NotRequired[int | None]
+    conclusion: NotRequired[CalibrationDecisionConclusionProjection | None]
+    supersedes_decision_id: NotRequired[str | None]
+    experiment: NotRequired[CalibrationDecisionExperimentProjection | None]
+
+
+def run_target_qids(run: CalibrationRunProjection) -> list[str]:
     """The qubits QDash resolved for a dispatched run, from its stored dispatch response."""
     targets = (run.get("response") or {}).get("targets") or {}
     qids = targets.get("qids") if isinstance(targets, dict) else None
     return [str(qid) for qid in qids] if isinstance(qids, list) else []
 
 
-def _run_dispatch(run: dict[str, Any]) -> str:
+def _run_dispatch(run: CalibrationRunProjection) -> str:
     """A run projection's dispatch status, stale dispatching read as unknown everywhere."""
     from qdash.api.services.calibration_session_service import DISPATCH_STALE_AFTER
 
@@ -98,7 +130,7 @@ def page_items(
     page: list[PageEntry],
     links: ChipLinks,
     calib: ChipCalibrationGroups,
-    in_window: Any,
+    in_window: Callable[[datetime | None], bool],
 ) -> list[ExecutionGroupItem]:
     """Rows of one page, with batched reads for every session on it."""
     cs_ids = [key for kind, key, _ in page if kind == "calibration_session"]
@@ -125,35 +157,27 @@ def page_items(
     )
     executions = {
         doc.execution_id: doc
-        for doc in cast(
-            "list[ExecutionHistoryDocument]",
-            ExecutionHistoryDocument.find(
-                {"project_id": project_id, "execution_id": {"$in": execution_ids}}
-            ).run(),
+        for doc in MongoExecutionHistoryRepository().list_rows_by_ids(
+            project_id=project_id, execution_ids=execution_ids
         )
     }
-    sessions: dict[str, AgentSessionDocument] = {}
-    actions: dict[str, list[AgentActionDocument]] = {}
+    agent_sessions = MongoAgentSessionRepository()
+    sessions: dict[str, AgentSessionRecord] = {}
+    actions: dict[str, list[AgentActionRecord]] = {}
     open_interventions: Counter[str] = Counter()
     decisions: Counter[str] = Counter()
     if session_ids:
-        scope = {"project_id": project_id, "session_id": {"$in": session_ids}}
-        for session in cast("list[AgentSessionDocument]", AgentSessionDocument.find(scope).run()):
+        for session in agent_sessions.list_sessions(project_id, session_ids):
             sessions[session.session_id] = session
-        for action in cast("list[AgentActionDocument]", AgentActionDocument.find(scope).run()):
+        for action in agent_sessions.list_actions(project_id, session_ids):
             actions.setdefault(action.session_id, []).append(action)
         for session in sessions.values():
             # Actions counted by the session but not written to their collection yet.
             actions[session.session_id] = with_pending(session, actions.get(session.session_id, []))
-        for doc in AgentInterventionDocument.get_motor_collection().find(
-            {**scope, "status": {"$in": sorted(UNANSWERED_INTERVENTION_STATUSES)}},
-            {"_id": 0, "session_id": 1},
-        ):
-            open_interventions[str(doc["session_id"])] += 1
-        for doc in AgentDecisionDocument.get_motor_collection().find(
-            scope, {"_id": 0, "session_id": 1}
-        ):
-            decisions[str(doc["session_id"])] += 1
+        open_interventions = agent_sessions.count_interventions(
+            project_id, session_ids, statuses=UNANSWERED_INTERVENTION_STATUSES
+        )
+        decisions = agent_sessions.count_decisions(project_id, session_ids)
     # Every agent session of every calibration session row, for the targets and counts.
     all_nested = sorted(
         {agent_id for cs_id in cs_ids for agent_id in calib.agents.get(cs_id, [])} - set(sessions)
@@ -162,13 +186,7 @@ def page_items(
         s.session_id: list(s.policy.qids) for s in sessions.values()
     }
     if all_nested:
-        for doc in AgentSessionDocument.get_motor_collection().find(
-            {"project_id": project_id, "session_id": {"$in": all_nested}},
-            {"_id": 0, "session_id": 1, "policy.qids": 1},
-        ):
-            nested_qids[str(doc["session_id"])] = [
-                str(q) for q in (doc.get("policy") or {}).get("qids") or []
-            ]
+        nested_qids.update(agent_sessions.policy_qids(project_id, all_nested))
     cs_decisions = _calibration_decisions(project_id, cs_ids)
 
     # Calibration sessions and reported origins of every execution on the page, and the
@@ -284,28 +302,18 @@ def page_items(
     return items
 
 
-def _calibration_decisions(project_id: str, cs_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+def _calibration_decisions(
+    project_id: str, cs_ids: list[str]
+) -> dict[str, list[CalibrationDecisionProjection]]:
     """Decisions of the page's calibration sessions, oldest first, in one query."""
-    found: dict[str, list[dict[str, Any]]] = {}
+    found: dict[str, list[CalibrationDecisionProjection]] = {}
     if not cs_ids:
         return found
-    for doc in (
-        CalibrationDecisionDocument.get_motor_collection()
-        .find(
-            {"project_id": project_id, "calibration_session_id": {"$in": cs_ids}},
-            {
-                "_id": 0,
-                "decision_id": 1,
-                "calibration_session_id": 1,
-                "recorded_at": 1,
-                "quota_slot": 1,
-                "conclusion": 1,
-                "supersedes_decision_id": 1,
-                "experiment.target": 1,
-            },
-        )
-        .sort([("recorded_at", 1), ("quota_slot", 1)])
-    ):
+    docs = cast(
+        "Iterable[CalibrationDecisionProjection]",
+        MongoCalibrationSessionRepository().list_decision_rows(project_id, cs_ids),
+    )
+    for doc in docs:
         found.setdefault(str(doc["calibration_session_id"]), []).append(doc)
     return found
 
@@ -317,13 +325,13 @@ def _calibration_item(
     project_id: str,
     links: ChipLinks,
     calib: ChipCalibrationGroups,
-    in_window: Any,
-    shown_runs: list[dict[str, Any]],
+    in_window: Callable[[datetime | None], bool],
+    shown_runs: list[CalibrationRunProjection],
     run_children: dict[str, list[RunExecution]],
     nested: list[CalibrationGroupAgentSession],
     nested_qids: dict[str, list[str]],
-    decision_docs: list[dict[str, Any]],
-    summary_of: Any,
+    decision_docs: list[CalibrationDecisionProjection],
+    summary_of: Callable[[str], ExecutionResponseSummary | None],
 ) -> ExecutionGroupItem:
     """A calibration session row: its summary, latest runs, and nested agent sessions."""
     doc = calib.sessions[key]
@@ -353,18 +361,22 @@ def _calibration_item(
     superseded = {d.get("supersedes_decision_id") for d in decision_docs}
     for decision in decision_docs:
         target = (decision.get("experiment") or {}).get("target")
-        if target:
+        if target is not None and target != "":
             targets.add(str(target))
     concluded = [
-        d for d in decision_docs if d.get("conclusion") and d["decision_id"] not in superseded
+        (d, conclusion)
+        for d in decision_docs
+        if (conclusion := d.get("conclusion")) is not None
+        and len(conclusion) > 0
+        and d["decision_id"] not in superseded
     ]
     recommendation = None
     if concluded:
-        latest = concluded[-1]
+        latest, conclusion = concluded[-1]
         recommendation = CalibrationRecommendationRef(
             decision_id=str(latest["decision_id"]),
-            outcome=str(latest["conclusion"].get("outcome")),
-            recommended_candidate_id=latest["conclusion"].get("recommended_candidate_id"),
+            outcome=str(conclusion.get("outcome")),
+            recommended_candidate_id=conclusion.get("recommended_candidate_id"),
             recorded_at=cast("datetime", utc(latest.get("recorded_at"))),
         )
     status_value = str(doc.get("status") or "open")

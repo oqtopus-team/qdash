@@ -203,7 +203,7 @@ class ConstantCollector:
         source_path = self.resolve_import(node, origin)
         if source_path is None or source_path in visited or len(visited) > MAX_IMPORT_DEPTH:
             return
-        imported_module = self._parse(source_path)
+        imported_module = self.parse_module(source_path)
         if imported_module is None:
             return
         imported = self._collect(imported_module, source_path, visited | {source_path})
@@ -232,7 +232,8 @@ class ConstantCollector:
                 return resolved if is_within(resolved, self._roots) else None
         return None
 
-    def _parse(self, path: Path) -> ast.Module | None:
+    def parse_module(self, path: Path) -> ast.Module | None:
+        """Return the cached parse of a confined source file, or ``None`` if unreadable."""
         if path not in self._parsed:
             self._parsed[path] = _parse_module_file(path)
         return self._parsed[path]

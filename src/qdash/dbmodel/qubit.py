@@ -1,13 +1,18 @@
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
 from qdash.datamodel.note import NoteModel
 from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel._calib_target import (
+    calib_target_query,
+    merge_calib_data,
+    save_calib_edit,
+    save_status,
+)
+from qdash.dbmodel.odm import Document
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
 
 
@@ -62,18 +67,36 @@ class QubitDocument(Document):
                 ],
                 unique=True,
             ),
-            IndexModel([("project_id", ASCENDING), ("chip_id", ASCENDING)]),
         ]
 
     @staticmethod
     def merge_calib_data(existing: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
         """Merge calibration data recursively."""
-        for key, value in new.items():
-            if key in existing and isinstance(existing[key], dict) and isinstance(value, dict):
-                existing[key] = QubitDocument.merge_calib_data(existing[key], value)
-            else:
-                existing[key] = value
-        return existing
+        return merge_calib_data(existing, new)
+
+    @classmethod
+    def _find_target(
+        cls, *, username: str, qid: str, chip_id: str, project_id: str | None
+    ) -> "QubitDocument":
+        query = calib_target_query(
+            project_id=project_id, username=username, qid=qid, chip_id=chip_id
+        )
+        doc = cls.find_one(query).run()
+        if doc is None:
+            raise ValueError(f"Qubit {qid} not found in chip {chip_id}")
+        return doc
+
+    def _record_history(self) -> None:
+        QubitHistoryDocument.create_history(
+            QubitModel(
+                project_id=self.project_id,
+                user_id=self.user_id,
+                qid=self.qid,
+                chip_id=self.chip_id,
+                data=self.data,
+                username=self.username,
+            )
+        )
 
     @classmethod
     def update_calib_data(
@@ -85,30 +108,12 @@ class QubitDocument(Document):
         project_id: str | None,
     ) -> "QubitDocument":
         """Update the QubitDocument's calibration data with new values."""
-        if project_id is not None:
-            query = {"project_id": project_id, "qid": qid, "chip_id": chip_id}
-        else:
-            query = {"username": username, "qid": qid, "chip_id": chip_id}
-        qubit_doc = cast("QubitDocument | None", cls.find_one(query).run())
-
-        if qubit_doc is None:
-            raise ValueError(f"Qubit {qid} not found in chip {chip_id}")
-        # Merge new calibration data into the existing data
-        qubit_doc.user_id = user_id_for_username(username)
-        qubit_doc.username = username
-        qubit_doc.data = QubitDocument.merge_calib_data(qubit_doc.data, output_parameters)
-        qubit_doc.system_info.update_time()
-        qubit_doc.save()
-        # Create history entry for the updated qubit
-        qubit_model = QubitModel(
-            project_id=qubit_doc.project_id,
-            user_id=qubit_doc.user_id,
-            qid=qid,
-            chip_id=chip_id,
-            data=qubit_doc.data,
-            username=username,
+        qubit_doc = cls._find_target(
+            username=username, qid=qid, chip_id=chip_id, project_id=project_id
         )
-        QubitHistoryDocument.create_history(qubit_model)
+        qubit_doc.data = merge_calib_data(qubit_doc.data, output_parameters)
+        save_calib_edit(qubit_doc, username)
+        qubit_doc._record_history()
         return qubit_doc
 
     @classmethod
@@ -121,41 +126,21 @@ class QubitDocument(Document):
         project_id: str | None,
     ) -> "QubitDocument":
         """Delete one current calibration parameter and record a history snapshot."""
-        query = (
-            {"project_id": project_id, "qid": qid, "chip_id": chip_id}
-            if project_id is not None
-            else {"username": username, "qid": qid, "chip_id": chip_id}
+        qubit_doc = cls._find_target(
+            username=username, qid=qid, chip_id=chip_id, project_id=project_id
         )
-        qubit_doc = cast("QubitDocument | None", cls.find_one(query).run())
-        if qubit_doc is None:
-            raise ValueError(f"Qubit {qid} not found in chip {chip_id}")
         if parameter_name not in qubit_doc.data:
             raise ValueError(f"Parameter {parameter_name} not found for qubit {qid}")
-
-        qubit_doc.user_id = user_id_for_username(username)
-        qubit_doc.username = username
         qubit_doc.data.pop(parameter_name)
-        qubit_doc.system_info.update_time()
-        qubit_doc.save()
-        QubitHistoryDocument.create_history(
-            QubitModel(
-                project_id=qubit_doc.project_id,
-                user_id=qubit_doc.user_id,
-                qid=qid,
-                chip_id=chip_id,
-                data=qubit_doc.data,
-                username=username,
-            )
-        )
+        save_calib_edit(qubit_doc, username)
+        qubit_doc._record_history()
         return qubit_doc
 
     @classmethod
     def update_status(cls, qid: str, chip_id: str, status: str) -> "QubitDocument":
         """Update the QubitDocument's status."""
-        doc = cast("QubitDocument | None", cls.find_one({"qid": qid, "chip_id": chip_id}).run())
-        if doc is None:
+        qubit_doc = cls.find_one({"qid": qid, "chip_id": chip_id}).run()
+        if qubit_doc is None:
             raise ValueError(f"Qubit {qid} not found in chip {chip_id}")
-        doc.status = status
-        doc.system_info.update_time()
-        doc.save()
-        return doc
+        save_status(qubit_doc, status)
+        return qubit_doc

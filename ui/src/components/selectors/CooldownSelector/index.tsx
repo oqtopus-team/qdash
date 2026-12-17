@@ -1,17 +1,9 @@
-"use client";
-
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import Select, { type SingleValue } from "react-select";
-
 import { useListCooldowns } from "@/client/cooldown/cooldown";
+import { Combobox } from "@/components/ui/Combobox";
+import type { SelectOption } from "@/components/ui/selectOptions";
 import type { CooldownResponse } from "@/schemas";
-import { useSelectStyles } from "@/hooks/useSelectStyles";
-
-interface CooldownOption {
-  value: string;
-  label: string;
-}
 
 interface CooldownSelectorProps {
   /** Restrict to cool-downs that contain this chip. Required. */
@@ -29,7 +21,7 @@ const DEFAULT_PLACEHOLDER = "Filter by cool-down…";
 
 /**
  * Picks one of the chip's cool-downs and emits the full record. Matches
- * ChipSelector's react-select look. Callers decide how to apply the choice
+ * ChipSelector's combobox look. Callers decide how to apply the choice
  * (set a date range, jump to a date, set ``cooldown_id`` filter, etc.).
  */
 export function CooldownSelector({
@@ -45,7 +37,7 @@ export function CooldownSelector({
   );
   const cooldowns = useMemo(() => data?.data?.cooldowns ?? [], [data?.data?.cooldowns]);
 
-  const options = useMemo<CooldownOption[]>(
+  const options = useMemo<SelectOption[]>(
     () =>
       cooldowns.map((c) => ({
         value: c.cooldown_id,
@@ -54,14 +46,11 @@ export function CooldownSelector({
     [cooldowns],
   );
 
-  const styles = useSelectStyles<CooldownOption>();
   const isControlled = selectedCooldownId !== undefined;
   const [internalSelectedCooldownId, setInternalSelectedCooldownId] = useState<string | null>(null);
   const effectiveSelectedCooldownId = isControlled
     ? selectedCooldownId
     : internalSelectedCooldownId;
-  const selectedOption =
-    options.find((option) => option.value === effectiveSelectedCooldownId) ?? null;
   const autoPickedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -100,9 +89,9 @@ export function CooldownSelector({
   }
   if (options.length === 0) return null;
 
-  const handleChange = (option: SingleValue<CooldownOption>) => {
-    if (!option) return;
-    const cd = cooldowns.find((c) => c.cooldown_id === option.value);
+  const handleChange = (cooldownId: string | null) => {
+    if (!cooldownId) return;
+    const cd = cooldowns.find((c) => c.cooldown_id === cooldownId);
     if (!cd) return;
     if (!isControlled) setInternalSelectedCooldownId(cd.cooldown_id);
     onPick(cd);
@@ -110,14 +99,12 @@ export function CooldownSelector({
 
   return (
     <div className="cooldown-selector-control">
-      <Select<CooldownOption>
+      <Combobox
         options={options}
-        value={selectedOption}
-        onChange={handleChange}
+        value={effectiveSelectedCooldownId ?? null}
+        onValueChange={handleChange}
         placeholder={placeholder}
-        isClearable={false}
-        className="text-base-content"
-        styles={styles}
+        aria-label="Cool-down"
       />
     </div>
   );

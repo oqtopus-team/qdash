@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * Vertical timeline of agent steps, each one a collapsible row: a marker on
  * the left joined to the next step by a thin line, a one-line trigger, and

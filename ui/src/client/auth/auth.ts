@@ -26,12 +26,11 @@ import type {
 
 import type {
   BodyLogin,
-  ChangePassword200,
   HTTPValidationError,
-  Logout200,
   PasswordChange,
   PasswordReset,
   PasswordResetResponse,
+  SuccessResponse,
   TokenResponse,
   User,
   UserCreate,
@@ -404,7 +403,7 @@ export const useUpdateCurrentUserProfile = <TError = void | HTTPValidationError,
  *
  * Returns
  * -------
- * dict[str, str]
+ * SuccessResponse
  *     Success message confirming logout
  * @summary Logout user
  */
@@ -414,7 +413,7 @@ export const logout = (
 ) => {
 
 
-      return customInstance<Logout200>(
+      return customInstance<SuccessResponse>(
       {url: `/auth/logout`, method: 'POST', signal
     },
       options);
@@ -481,7 +480,7 @@ export const useLogout = <TError = void,
  *
  * Returns
  * -------
- * dict[str, str]
+ * SuccessResponse
  *     Success message confirming password change
  * @summary Change user password
  */
@@ -491,7 +490,7 @@ export const changePassword = (
 ) => {
 
 
-      return customInstance<ChangePassword200>(
+      return customInstance<SuccessResponse>(
       {url: `/auth/change-password`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: passwordChange, signal

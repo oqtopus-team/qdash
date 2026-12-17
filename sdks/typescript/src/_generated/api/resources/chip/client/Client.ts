@@ -89,13 +89,15 @@ export class ChipClient {
     /**
      * Create a new chip in the current project.
      *
-     * Besides the database records, this creates ``<chip_id>/`` in the Qubex
-     * configuration tree (``system_id == chip_id``) unless ``config.create`` is
-     * false or the directory already exists. Wiring and hardware files are copied
-     * from ``config.source_system_id`` when given; parameter files always start
-     * from QDash's templates. ``config.preset`` writes a complete virtual
-     * configuration instead; the ``fake`` preset is accepted only when the
-     * deployment backend is fake and the chip uses the preset's topology.
+     * Besides the database records, this has the deployment backend create
+     * ``<chip_id>/`` in its configuration tree (``system_id == chip_id``) unless
+     * ``config.create`` is false, the backend keeps chips in the database only, or the
+     * directory already exists. Hardware files are copied from
+     * ``config.source_system_id`` when given; parameter files always start from the
+     * backend's templates. ``config.preset`` writes a complete virtual
+     * configuration instead; a preset is accepted only when the deployment backend
+     * publishes it and the chip uses the preset's topology. ``config.deployment_backend``
+     * selects another backend's configuration tree and presets.
      *
      * Parameters
      * ----------
@@ -103,8 +105,8 @@ export class ChipClient {
      *     Chip creation request containing chip_id, size and configuration options
      * ctx : ProjectContext
      *     Project context with editor permission
-     * scaffolder : ChipConfigScaffolder
-     *     Writer of the chip's configuration directory
+     * config_setup : ChipConfigSetup
+     *     Creator of the chip's configuration directory
      *
      * Returns
      * -------
@@ -116,11 +118,14 @@ export class ChipClient {
      * HTTPException
      *     If chip_id already exists, size is invalid, or the configuration
      *     source cannot be used
+     * HTTP 500 with code ``chip_create_failed``
+     *     If the chip cannot be created for an unexpected reason
      *
      * @param {QDashApi.CreateChipRequest} request
      * @param {ChipClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
@@ -173,6 +178,11 @@ export class ChipClient {
             switch (_response.error.statusCode) {
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                case 500:
+                    throw new QDashApi.InternalServerError(
+                        _response.error.body as QDashApi.OperationErrorDetail,
+                        _response.rawResponse,
+                    );
                 default:
                     throw new errors.ApiError({
                         statusCode: _response.error.statusCode,
@@ -186,11 +196,13 @@ export class ChipClient {
     }
 
     /**
-     * List the systems in the Qubex configuration tree that have a wiring file.
+     * List the systems in the backend's configuration tree a new chip can copy.
      *
      * QDash runs every chip with ``system_id == chip_id``, so each entry is also a
-     * chip directory of the tree.
+     * chip directory of the tree. The response also lists the controller backends a new
+     * chip may run and the presets of the deployment backend.
      *
+     * @param {QDashApi.ListChipConfigSourcesRequest} request
      * @param {ChipClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link QDashApi.UnprocessableEntityError}
@@ -201,14 +213,20 @@ export class ChipClient {
      *     await client.chip.listChipConfigSources()
      */
     public listChipConfigSources(
+        request: QDashApi.ListChipConfigSourcesRequest = {},
         requestOptions?: ChipClient.RequestOptions,
     ): core.HttpResponsePromise<QDashApi.ListConfigSourcesResponse> {
-        return core.HttpResponsePromise.fromPromise(this.__listChipConfigSources(requestOptions));
+        return core.HttpResponsePromise.fromPromise(this.__listChipConfigSources(request, requestOptions));
     }
 
     private async __listChipConfigSources(
+        request: QDashApi.ListChipConfigSourcesRequest = {},
         requestOptions?: ChipClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.ListConfigSourcesResponse>> {
+        const { backend } = request;
+        const _queryParams: Record<string, unknown> = {
+            backend,
+        };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -224,7 +242,11 @@ export class ChipClient {
             ),
             method: "GET",
             headers: _headers,
-            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
             timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
             maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
             abortSignal: requestOptions?.abortSignal,
@@ -1248,6 +1270,7 @@ export class ChipClient {
      * @param {ChipClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
@@ -1302,6 +1325,11 @@ export class ChipClient {
             switch (_response.error.statusCode) {
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                case 500:
+                    throw new QDashApi.InternalServerError(
+                        _response.error.body as QDashApi.OperationErrorDetail,
+                        _response.rawResponse,
+                    );
                 default:
                     throw new errors.ApiError({
                         statusCode: _response.error.statusCode,
@@ -1335,6 +1363,7 @@ export class ChipClient {
      * @param {ChipClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
@@ -1389,6 +1418,11 @@ export class ChipClient {
             switch (_response.error.statusCode) {
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                case 500:
+                    throw new QDashApi.InternalServerError(
+                        _response.error.body as QDashApi.OperationErrorDetail,
+                        _response.rawResponse,
+                    );
                 default:
                     throw new errors.ApiError({
                         statusCode: _response.error.statusCode,
@@ -1697,7 +1731,7 @@ export class ChipClient {
      * - Coupling: zx90_gate_fidelity, bell_state_fidelity, static_zz_interaction,
      *             qubit_qubit_coupling_strength
      *
-     * Coupling strength is stored, returned, and displayed in MHz.
+     * Coupling strength is stored and returned in GHz, and scaled to MHz for display.
      *
      * Parameters
      * ----------

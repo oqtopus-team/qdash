@@ -38,3 +38,9 @@ class UnreadNotificationCountResponse(BaseModel):
     """Unread notification count."""
 
     unread_count: int = Field(..., ge=0)
+
+
+class MarkNotificationsReadResponse(BaseModel):
+    """Number of notifications that changed to read."""
+
+    updated: int

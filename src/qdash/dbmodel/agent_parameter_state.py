@@ -77,7 +77,7 @@ def _qubit_filter(project_id: str, chip_id: str, qid: str) -> dict[str, Any]:
 def read_parameter(project_id: str, chip_id: str, qid: str, name: str) -> StoredParameter | None:
     """The stored ``data.<name>`` of a qubit, raw; None when the qubit does not exist."""
     field = f"data.{_checked_name(name)}"
-    raw = QubitDocument.get_motor_collection().find_one(
+    raw = QubitDocument.get_collection().find_one(
         _qubit_filter(project_id, chip_id, qid), {field: 1}
     )
     if raw is None:
@@ -120,7 +120,7 @@ def compare_and_set_parameter(
     base = deepcopy(expected.value) if isinstance(expected.value, dict) else {}
     merged = QubitDocument.merge_calib_data(base, deepcopy(snapshot))
     user_id = user_id_for_username(username)
-    updated = QubitDocument.get_motor_collection().find_one_and_update(
+    updated = QubitDocument.get_collection().find_one_and_update(
         {**_qubit_filter(project_id, chip_id, qid), **condition},
         {
             "$set": {
@@ -162,7 +162,7 @@ def acquire_backend_apply_lock(
     compare-and-delete and the insert is tried once more.
     """
     key = apply_lock_key(chip_id)
-    collection = AgentBackendApplyLockDocument.get_motor_collection()
+    collection = AgentBackendApplyLockDocument.get_collection()
     record = {
         "lock_key": key,
         "project_id": project_id,
@@ -175,14 +175,15 @@ def acquire_backend_apply_lock(
     for _ in range(2):
         try:
             collection.insert_one(dict(record))
-            return None
         except DuplicateKeyError:
             holder = collection.find_one({"lock_key": key})
+        else:
+            return None
         if holder is None:
             continue
         if holder.get("commit_id") == commit_id and holder.get("token") == token:
             return None
-        holding = AgentCandidateCommitDocument.get_motor_collection().find_one(
+        holding = AgentCandidateCommitDocument.get_collection().find_one(
             {
                 "commit_id": holder.get("commit_id"),
                 "backend_dispatch_token": holder.get("token"),
@@ -203,7 +204,7 @@ def holds_backend_apply_lock(chip_id: str, commit_id: str, token: str | None) ->
     """Whether the apply of ``commit_id`` with ``token`` holds the chip's lease."""
     if token is None or token == "":
         return False
-    found = AgentBackendApplyLockDocument.get_motor_collection().find_one(
+    found = AgentBackendApplyLockDocument.get_collection().find_one(
         {"lock_key": apply_lock_key(chip_id), "commit_id": commit_id, "token": token}
     )
     return found is not None
@@ -213,6 +214,6 @@ def release_backend_apply_lock(chip_id: str, commit_id: str, token: str | None) 
     """Release the chip's lease if this apply holds it."""
     if token is None or token == "":
         return
-    AgentBackendApplyLockDocument.get_motor_collection().delete_one(
+    AgentBackendApplyLockDocument.get_collection().delete_one(
         {"lock_key": apply_lock_key(chip_id), "commit_id": commit_id, "token": token}
     )

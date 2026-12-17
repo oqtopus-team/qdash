@@ -1,6 +1,5 @@
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
@@ -8,6 +7,7 @@ from qdash.common.utils.datetime import local_now
 from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.lookups import current_cooldown_id, user_id_for_username
+from qdash.dbmodel.odm import Document
 
 
 class CouplingHistoryDocument(Document):
@@ -86,17 +86,14 @@ class CouplingHistoryDocument(Document):
             msg = "CouplingDocument.username is required to create history"
             raise ValueError(msg)
         user_id = coupling.user_id or user_id_for_username(username)
-        existing_history = cast(
-            "CouplingHistoryDocument | None",
-            cls.find_one(
-                {
-                    "project_id": coupling.project_id,
-                    "chip_id": coupling.chip_id,
-                    "qid": coupling.qid,
-                    "recorded_date": today,
-                }
-            ).run(),
-        )
+        existing_history = cls.find_one(
+            {
+                "project_id": coupling.project_id,
+                "chip_id": coupling.chip_id,
+                "qid": coupling.qid,
+                "recorded_date": today,
+            }
+        ).run()
         if existing_history is not None:
             history = existing_history
             history.user_id = user_id

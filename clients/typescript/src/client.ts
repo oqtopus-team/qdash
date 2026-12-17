@@ -3,7 +3,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { getQDashAPI } from "./generated/api.js";
 
 import { QDashConfig } from "./config.js";
-import { QDashApiError, QDashNotFoundError, QDashTimeoutError, QDashValidationError } from "./errors.js";
+import {
+  QDashApiError,
+  QDashNotFoundError,
+  QDashTimeoutError,
+  QDashValidationError,
+} from "./errors.js";
 import type {
   AgentActionResponse,
   AgentDecisionAssessment,
@@ -402,7 +407,8 @@ function checkInteger(
   hint?: string,
 ): void {
   if (value === undefined) return;
-  if (Number.isInteger(value) && value >= minimum && (maximum === undefined || value <= maximum)) return;
+  if (Number.isInteger(value) && value >= minimum && (maximum === undefined || value <= maximum))
+    return;
   const range = maximum === undefined ? `${minimum} or more` : `from ${minimum} to ${maximum}`;
   throw new QDashValidationError(
     `${name} must be an integer ${range} (got ${String(value)})${hint ? `. ${hint}.` : "."}`,
@@ -413,7 +419,11 @@ function checkInteger(
 const EXECUTION_LIST_OPTIONS = new Set(["chipId", "skip", "limit", "date", "timezone"]);
 
 function isIntegerIn(value: unknown, minimum: number, maximum?: number): boolean {
-  return Number.isInteger(value) && (value as number) >= minimum && (maximum === undefined || (value as number) <= maximum);
+  return (
+    Number.isInteger(value) &&
+    (value as number) >= minimum &&
+    (maximum === undefined || (value as number) <= maximum)
+  );
 }
 
 /**
@@ -435,11 +445,17 @@ export function executionListProblems(options: Readonly<Record<string, unknown>>
     );
   }
   const unknown = Object.keys(options).filter(
-    (key) => supplied(key) && key !== "flowName" && key !== "status" && !EXECUTION_LIST_OPTIONS.has(key),
+    (key) =>
+      supplied(key) && key !== "flowName" && key !== "status" && !EXECUTION_LIST_OPTIONS.has(key),
   );
-  if (unknown.length > 0) problems.push(`${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of listExecutions`);
+  if (unknown.length > 0)
+    problems.push(
+      `${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of listExecutions`,
+    );
   if (supplied("limit") && !isIntegerIn(options.limit, 1, EXECUTIONS_MAX_PAGE_SIZE)) {
-    problems.push(`limit must be an integer from 1 to ${EXECUTIONS_MAX_PAGE_SIZE} (got ${JSON.stringify(options.limit)})`);
+    problems.push(
+      `limit must be an integer from 1 to ${EXECUTIONS_MAX_PAGE_SIZE} (got ${JSON.stringify(options.limit)})`,
+    );
   }
   if (supplied("skip") && !isIntegerIn(options.skip, 0)) {
     problems.push(`skip must be an integer of 0 or more (got ${JSON.stringify(options.skip)})`);
@@ -447,8 +463,13 @@ export function executionListProblems(options: Readonly<Record<string, unknown>>
   if (supplied("date") && !(typeof options.date === "string" && /^\d{8}$/.test(options.date))) {
     problems.push(`date must be YYYYMMDD (got ${JSON.stringify(options.date)})`);
   }
-  if (supplied("timezone") && !(typeof options.timezone === "string" && options.timezone.trim() !== "")) {
-    problems.push(`timezone must be a non-empty IANA time zone name (got ${JSON.stringify(options.timezone)})`);
+  if (
+    supplied("timezone") &&
+    !(typeof options.timezone === "string" && options.timezone.trim() !== "")
+  ) {
+    problems.push(
+      `timezone must be a non-empty IANA time zone name (got ${JSON.stringify(options.timezone)})`,
+    );
   }
   return problems;
 }
@@ -456,7 +477,9 @@ export function executionListProblems(options: Readonly<Record<string, unknown>>
 /** Throw `QDashValidationError` naming `field` when `value` is not a non-empty string. */
 function requireText(field: string, value: unknown, purpose: string): string {
   if (typeof value === "string" && value.trim() !== "") return value;
-  throw new QDashValidationError(`${field} is required to ${purpose}.`, { payload: { field, value } });
+  throw new QDashValidationError(`${field} is required to ${purpose}.`, {
+    payload: { field, value },
+  });
 }
 
 /** Throw before any request when a task-history call is given an option the route does not take. */
@@ -471,8 +494,13 @@ function checkTaskHistoryOptions(
       `date cannot filter a task history: it returns every result of the task for one target, newest first. Omit date, or use listTaskResults({ chipId, ${target === "qid" ? "qid" : "qid: couplingId"}, taskName, startFrom, startTo }) for one period`,
     );
   }
-  const unknown = supplied.filter((key) => key !== "date" && !["chipId", "task", target].includes(key));
-  if (unknown.length > 0) problems.push(`${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of a task history`);
+  const unknown = supplied.filter(
+    (key) => key !== "date" && !["chipId", "task", target].includes(key),
+  );
+  if (unknown.length > 0)
+    problems.push(
+      `${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of a task history`,
+    );
   if (problems.length > 0) {
     throw new QDashValidationError(`${problems.join("; ")}.`, { payload: { problems } });
   }
@@ -482,16 +510,24 @@ function checkTaskHistoryOptions(
 function checkTaskHistory(payload: unknown, route: string): TaskHistoryResponse {
   const body = payload as Partial<TaskHistoryResponse> | null;
   const problems: string[] = [];
-  if (!body || typeof body !== "object" || Array.isArray(body)) problems.push("the body is not an object");
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    problems.push("the body is not an object");
   else {
     if (typeof body.name !== "string") problems.push("name is not a string");
-    if (!body.data || typeof body.data !== "object" || Array.isArray(body.data)) problems.push("data is not an object");
-    else if (Object.values(body.data).some((entry) => !entry || typeof entry !== "object" || Array.isArray(entry))) {
+    if (!body.data || typeof body.data !== "object" || Array.isArray(body.data))
+      problems.push("data is not an object");
+    else if (
+      Object.values(body.data).some(
+        (entry) => !entry || typeof entry !== "object" || Array.isArray(entry),
+      )
+    ) {
       problems.push("a data entry is not an object");
     }
   }
   if (problems.length > 0) {
-    throw new QDashApiError(`Unexpected GET ${route} response: ${problems.join("; ")}`, { payload });
+    throw new QDashApiError(`Unexpected GET ${route} response: ${problems.join("; ")}`, {
+      payload,
+    });
   }
   return body as TaskHistoryResponse;
 }
@@ -521,11 +557,14 @@ function checkTaskResultPage(payload: unknown): TaskResultListResponse {
   if (!page || typeof page !== "object") problems.push("the body is not an object");
   else {
     if (!Array.isArray(page.items)) problems.push("items is not an array");
-    else if (page.items.some((item) => !item || typeof item.task_id !== "string")) problems.push("an item has no task_id");
+    else if (page.items.some((item) => !item || typeof item.task_id !== "string"))
+      problems.push("an item has no task_id");
     if (!Number.isInteger(page.total)) problems.push("total is not an integer");
   }
   if (problems.length > 0) {
-    throw new QDashApiError(`Unexpected GET /task-results response: ${problems.join("; ")}`, { payload });
+    throw new QDashApiError(`Unexpected GET /task-results response: ${problems.join("; ")}`, {
+      payload,
+    });
   }
   return page as TaskResultListResponse;
 }
@@ -623,7 +662,10 @@ export class QDashClient {
     chipId: string,
     options: PaginationOptions = {},
   ): Promise<ListQubitsResponse> {
-    return this.get(`/chips/${pathPart(chipId)}/qubits`, query({ limit: options.limit, offset: options.offset }));
+    return this.get(
+      `/chips/${pathPart(chipId)}/qubits`,
+      query({ limit: options.limit, offset: options.offset }),
+    );
   }
 
   async getChipQubit(chipId: string, qid: string): Promise<QubitResponse> {
@@ -634,16 +676,17 @@ export class QDashClient {
     chipId: string,
     options: PaginationOptions = {},
   ): Promise<ListCouplingsResponse> {
-    return this.get(`/chips/${pathPart(chipId)}/couplings`, query({ limit: options.limit, offset: options.offset }));
+    return this.get(
+      `/chips/${pathPart(chipId)}/couplings`,
+      query({ limit: options.limit, offset: options.offset }),
+    );
   }
 
   async getChipCoupling(chipId: string, couplingId: string): Promise<CouplingResponse> {
     return this.get(`/chips/${pathPart(chipId)}/couplings/${pathPart(couplingId)}`);
   }
 
-  async getTaskResultsTimeseries(
-    options: TaskResultsTimeseriesOptions,
-  ): Promise<TimeSeriesData> {
+  async getTaskResultsTimeseries(options: TaskResultsTimeseriesOptions): Promise<TimeSeriesData> {
     return this.get(
       "/task-results/timeseries",
       query({
@@ -749,7 +792,11 @@ export class QDashClient {
    */
   async getCouplingTaskHistory(options: CouplingTaskHistoryOptions): Promise<TaskHistoryResponse> {
     const chipId = requireText("chipId", options?.chipId, "read a task history");
-    const couplingId = requireText("couplingId", options.couplingId, "read a coupling task history");
+    const couplingId = requireText(
+      "couplingId",
+      options.couplingId,
+      "read a coupling task history",
+    );
     const task = requireText("task", options.task, "read a task history");
     checkTaskHistoryOptions(options as unknown as Record<string, unknown>, "couplingId");
     const route = `/task-results/couplings/${pathPart(couplingId)}/history`;
@@ -818,9 +865,7 @@ export class QDashClient {
   }
 
   async getFilesTree(): Promise<FileTreeNode[]> {
-    const payload = await this.get<{ tree?: FileTreeNode[] } | FileTreeNode[]>(
-      "/files/tree",
-    );
+    const payload = await this.get<{ tree?: FileTreeNode[] } | FileTreeNode[]>("/files/tree");
     return Array.isArray(payload) ? payload : (payload.tree ?? []);
   }
 
@@ -844,7 +889,7 @@ export class QDashClient {
     return this.get(`/flows/${pathPart(name)}`);
   }
 
-  /** List flow templates, optionally only those written for one backend (e.g. "fake"). */
+  /** List flow templates, optionally only those written for one backend (e.g. "qubex_emulator"). */
   async listFlowTemplates(backend?: string): Promise<FlowTemplate[]> {
     return this.get("/flows/templates", query({ backend }));
   }
@@ -878,9 +923,14 @@ export class QDashClient {
       ...(key != null ? { idempotency_key: key } : {}),
     });
     // A server that predates run recording ignores both fields and starts the flow anyway.
-    if ((id != null || key != null) && (typeof result?.calibration_run_id !== "string" ||
-        (id != null && result.calibration_session_id !== id))) {
-      throw new Error("Workflow result unknown: the run may have started without its calibration session or key. Do not retry automatically; reconcile the execution first.");
+    if (
+      (id != null || key != null) &&
+      (typeof result?.calibration_run_id !== "string" ||
+        (id != null && result.calibration_session_id !== id))
+    ) {
+      throw new Error(
+        "Workflow result unknown: the run may have started without its calibration session or key. Do not retry automatically; reconcile the execution first.",
+      );
     }
     return result;
   }
@@ -963,9 +1013,7 @@ export class QDashClient {
     return this.get(`/dashboards/templates/${pathPart(templateId)}/preview`);
   }
 
-  async createDashboard(
-    request: DashboardCreateRequest,
-  ): Promise<DashboardResponse> {
+  async createDashboard(request: DashboardCreateRequest): Promise<DashboardResponse> {
     return this.post("/dashboards", request);
   }
 
@@ -1104,7 +1152,9 @@ export class QDashClient {
       skill_version: options.skillVersion ?? "",
       skill_hash: options.skillHash ?? "",
       ...(options.model ? { model: options.model } : {}),
-      ...(options.calibrationSessionId !== undefined ? { calibration_session_id: options.calibrationSessionId } : {}),
+      ...(options.calibrationSessionId !== undefined
+        ? { calibration_session_id: options.calibrationSessionId }
+        : {}),
     });
   }
 
@@ -1132,7 +1182,10 @@ export class QDashClient {
    * stopped it, and the operations that passed the session gate before and still run;
    * QDash does not cancel those.
    */
-  async stopAgentSession(sessionId: string, options: StopAgentSessionOptions): Promise<StopAgentSessionResponse> {
+  async stopAgentSession(
+    sessionId: string,
+    options: StopAgentSessionOptions,
+  ): Promise<StopAgentSessionResponse> {
     return this.post(`/agent-sessions/${pathPart(sessionId)}/stop`, {
       idempotency_key: options.idempotencyKey,
       reason: options.reason,
@@ -1310,12 +1363,10 @@ export class QDashClient {
     actionId: string,
     options: PollOptions = {},
   ): Promise<AgentActionResponse> {
-    return this.pollAgentAction(
-      sessionId,
-      actionId,
-      "execution_id",
-      { timeoutSeconds: 600, ...options },
-    );
+    return this.pollAgentAction(sessionId, actionId, "execution_id", {
+      timeoutSeconds: 600,
+      ...options,
+    });
   }
 
   async listAgentActionCandidates(
@@ -1393,15 +1444,12 @@ export class QDashClient {
       autonomous?: boolean;
     },
   ): Promise<AgentCandidateCommitResponse> {
-    return this.post(
-      `/agent-sessions/${pathPart(sessionId)}/commits/${pathPart(commitId)}/apply`,
-      {
-        idempotency_key: options.idempotencyKey,
-        expected_state_version: options.expectedStateVersion,
-        push_to_github: options.pushToGithub ?? false,
-        ...(options.autonomous ? { autonomous: true } : {}),
-      },
-    );
+    return this.post(`/agent-sessions/${pathPart(sessionId)}/commits/${pathPart(commitId)}/apply`, {
+      idempotency_key: options.idempotencyKey,
+      expected_state_version: options.expectedStateVersion,
+      push_to_github: options.pushToGithub ?? false,
+      ...(options.autonomous ? { autonomous: true } : {}),
+    });
   }
 
   async waitForAgentCandidateApply(
@@ -1425,15 +1473,17 @@ export class QDashClient {
     }
   }
 
-  async listForumPosts(options: {
-    category?: string;
-    status?: string;
-    chipId?: string;
-    targetType?: string;
-    targetId?: string;
-    skip?: number;
-    limit?: number;
-  } = {}): Promise<ListForumPostsResponse> {
+  async listForumPosts(
+    options: {
+      category?: string;
+      status?: string;
+      chipId?: string;
+      targetType?: string;
+      targetId?: string;
+      skip?: number;
+      limit?: number;
+    } = {},
+  ): Promise<ListForumPostsResponse> {
     return this.get(
       "/forum/posts",
       query({
@@ -1456,10 +1506,7 @@ export class QDashClient {
     return this.get(`/forum/posts/${pathPart(postId)}`);
   }
 
-  async updateForumPost(
-    postId: string,
-    request: ForumPostUpdate,
-  ): Promise<ForumPostResponse> {
+  async updateForumPost(postId: string, request: ForumPostUpdate): Promise<ForumPostResponse> {
     return this.patch(`/forum/posts/${pathPart(postId)}`, request);
   }
 
@@ -1502,9 +1549,7 @@ export class QDashClient {
     );
   }
 
-  async getRecentChanges(
-    options: RecentChangesOptions = {},
-  ): Promise<RecentChangesResponse> {
+  async getRecentChanges(options: RecentChangesOptions = {}): Promise<RecentChangesResponse> {
     return this.get(
       "/provenance/changes",
       query({
@@ -1542,14 +1587,22 @@ export class QDashClient {
    * A readable parent proves support before a write. It cannot make mixed-version API
    * fleets safe; the response check detects a lost association without retrying the write.
    */
-  private guardAssociatedWrites(api: ReturnType<typeof getQDashAPI>): ReturnType<typeof getQDashAPI> {
-    const preflight = async (id: string, chipId: string, options: Parameters<typeof api.getCalibrationSession>[1]) => {
+  private guardAssociatedWrites(
+    api: ReturnType<typeof getQDashAPI>,
+  ): ReturnType<typeof getQDashAPI> {
+    const preflight = async (
+      id: string,
+      chipId: string,
+      options: Parameters<typeof api.getCalibrationSession>[1],
+    ) => {
       if (!id.trim()) throw new TypeError("calibration_session_id must be non-empty");
       const parent = await api.getCalibrationSession(id, options);
       // Closed parents can still return an idempotent replay. The API decides whether a
       // new child may start; do not turn this capability check into a second policy gate.
       if (!parent || parent.calibration_session_id !== id || parent.chip_id !== chipId) {
-        throw new Error("Calibration session preflight failed; nothing dispatched. Check server compatibility.");
+        throw new Error(
+          "Calibration session preflight failed; nothing dispatched. Check server compatibility.",
+        );
       }
     };
     return {
@@ -1569,14 +1622,24 @@ export class QDashClient {
         if (id != null) await preflight(id, request.chip_id, options);
         const result = await api.executeCalibrationPipeline(request, options);
         // A server that predates run recording ignores both fields and launches anyway.
-        const recorded = !!result && typeof result.pipeline_run_id === "string" &&
-          !!result.pipeline_run_id.trim() && typeof result.calibration_session_id === "string";
-        if ((id != null || key != null) && (!recorded || (id != null && result.calibration_session_id !== id))) {
-          throw new Error("Pipeline result unknown: the execution may have started without its association. Do not retry automatically or use a new key; reconcile the execution first.");
+        const recorded =
+          !!result &&
+          typeof result.pipeline_run_id === "string" &&
+          !!result.pipeline_run_id.trim() &&
+          typeof result.calibration_session_id === "string";
+        if (
+          (id != null || key != null) &&
+          (!recorded || (id != null && result.calibration_session_id !== id))
+        ) {
+          throw new Error(
+            "Pipeline result unknown: the execution may have started without its association. Do not retry automatically or use a new key; reconcile the execution first.",
+          );
         }
         // A server that drops the decision would record the run without its intent.
         if (decision != null && result.decision_id !== decision) {
-          throw new Error(`Pipeline result unknown: the run may have been recorded without its decision ${decision}. Do not retry automatically or use a new key; reconcile the run in the calibration session audit first.`);
+          throw new Error(
+            `Pipeline result unknown: the run may have been recorded without its decision ${decision}. Do not retry automatically or use a new key; reconcile the run in the calibration session audit first.`,
+          );
         }
         return result;
       },
@@ -1584,18 +1647,22 @@ export class QDashClient {
         const id = request.calibration_session_id;
         if (id != null) await preflight(id, request.chip_id, options);
         const result = await api.createAgentSession(request, options);
-        if (id != null && (!result || result.calibration_session_id !== id ||
-            result.calibration_admission !== "admitted")) {
-          throw new Error("Agent session creation result unknown: a session may exist without its requested admission. Do not retry automatically or run actions; reconcile the session first.");
+        if (
+          id != null &&
+          (!result ||
+            result.calibration_session_id !== id ||
+            result.calibration_admission !== "admitted")
+        ) {
+          throw new Error(
+            "Agent session creation result unknown: a session may exist without its requested admission. Do not retry automatically or run actions; reconcile the session first.",
+          );
         }
         return result;
       },
     };
   }
 
-  private bindGeneratedApi(
-    api: ReturnType<typeof getQDashAPI>,
-  ): ReturnType<typeof getQDashAPI> {
+  private bindGeneratedApi(api: ReturnType<typeof getQDashAPI>): ReturnType<typeof getQDashAPI> {
     const entries = Object.entries(api).map(([name, method]) => {
       const generated = method as (...args: unknown[]) => unknown;
       const bound = (...args: unknown[]) => {

@@ -9,7 +9,10 @@ from typing import TYPE_CHECKING, Any
 from typing_extensions import override
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.datamodel.chip import ChipModel
+    from qdash.repository.types import CalibrationEntity
 
 
 @dataclass
@@ -32,7 +35,7 @@ class FilterContext:
     grid_size: int
     qubit_frequency: dict[str, float] = field(default_factory=dict)
     qid_to_mux: dict[str, int] = field(default_factory=dict)
-    qubit_models: dict[str, Any] = field(default_factory=dict)
+    qubit_models: Mapping[str, CalibrationEntity] = field(default_factory=dict)
     topology_directions: set[str] | None = None
     standalone_qids: frozenset[str] = field(default_factory=frozenset)
 
@@ -44,10 +47,13 @@ class ScheduleContext:
     Attributes:
         qid_to_mux: Mapping from qubit ID to MUX ID
         mux_conflict_map: MUX conflict relationships
+        qubit_conflict_map: Qubit ID -> other qubits it shares a hardware
+            resource with; empty when the wiring declares no per-qubit resources
     """
 
     qid_to_mux: dict[str, int]
     mux_conflict_map: dict[int, set[int]]
+    qubit_conflict_map: dict[str, set[str]] = field(default_factory=dict)
 
 
 class CRPairFilter(ABC):

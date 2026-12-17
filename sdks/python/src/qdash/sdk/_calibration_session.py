@@ -7,14 +7,14 @@ it and never closes it.
 
 .. code-block:: python
 
-    from qdash.calibration import CustomOneQubit, QubitTargets, TaskCall
+    from qdash.calibration import OneQubit, QubitTargets, TaskCall
     from qdash.sdk import CalibrationSession, QDash
 
     client = QDash.from_env()
     session = CalibrationSession.create(client, chip_id="64Qv3", name="Coherence check")
     result = session.run(
         targets=QubitTargets(["0", "1"]),
-        steps=[CustomOneQubit(step_name="t1", tasks=[TaskCall(name="CheckT1")])],
+        steps=[OneQubit(step_id="t1", tasks=[TaskCall(name="CheckT1")])],
     )
     print(result.status, result.execution_ids)
     session.close()

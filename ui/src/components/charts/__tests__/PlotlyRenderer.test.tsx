@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { PlotlyRenderer, plotlySizingProps } from "@/components/charts/PlotlyRenderer";
 
@@ -10,7 +10,7 @@ const plotProps = vi.hoisted(() => ({
 }));
 
 vi.mock("@/components/charts/Plot", () => ({
-  default: (props: Record<string, unknown>) => {
+  default: function PlotStub(props: Record<string, unknown>) {
     plotProps.calls.push(props);
     return <div data-testid="plot" />;
   },
@@ -113,5 +113,30 @@ describe("PlotlyRenderer", () => {
     expect(props.onClick).toBe(onClick);
     expect(props.data).toHaveLength(2);
     expect((props.data as { x: number[] }[])[1].x).toEqual([5]);
+  });
+
+  it("passes the same figure props across parent re-renders", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const tree = (label: string) => (
+      <QueryClientProvider client={client}>
+        <PlotlyRenderer
+          fullPath="/figure-d.json"
+          className={label}
+          highlightPoint={{ x: 1, y: 2, label: "Manual correction" }}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree("a"));
+    await waitFor(() => expect(plotProps.calls.length).toBeGreaterThan(0));
+    const before = plotProps.calls[plotProps.calls.length - 1];
+
+    rerender(tree("b"));
+    const after = plotProps.calls[plotProps.calls.length - 1];
+    expect(after).not.toBe(before);
+    expect(after.data).toBe(before.data);
+    expect(after.layout).toBe(before.layout);
+    expect(after.config).toBe(before.config);
   });
 });

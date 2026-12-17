@@ -1,11 +1,14 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { RuntimeConfigProvider } from "@/contexts/RuntimeConfigContext";
 import { ThemeProvider, useTheme } from "@/contexts/ThemeContext";
 
 vi.mock("theme-change", () => ({
   themeChange: vi.fn(),
 }));
+
+const RUNTIME_CONFIG = { env: "", defaultTheme: "dark", apiUrl: "/api", timezone: "Asia/Tokyo" };
 
 function ThemeValue() {
   const { theme } = useTheme();
@@ -20,8 +23,8 @@ describe("ThemeProvider", () => {
     vi.unstubAllEnvs();
   });
 
-  it("uses NEXT_PUBLIC_DEFAULT_THEME when no preference is saved", async () => {
-    vi.stubEnv("NEXT_PUBLIC_DEFAULT_THEME", "dark");
+  it("uses VITE_DEFAULT_THEME when no preference is saved", async () => {
+    vi.stubEnv("VITE_DEFAULT_THEME", "dark");
 
     render(
       <ThemeProvider>
@@ -34,7 +37,7 @@ describe("ThemeProvider", () => {
   });
 
   it("prefers a saved theme over the configured default", async () => {
-    vi.stubEnv("NEXT_PUBLIC_DEFAULT_THEME", "light");
+    vi.stubEnv("VITE_DEFAULT_THEME", "light");
     localStorage.setItem("theme", "synthwave");
 
     render(
@@ -49,7 +52,7 @@ describe("ThemeProvider", () => {
   });
 
   it("falls back to light when the configured default is invalid", async () => {
-    vi.stubEnv("NEXT_PUBLIC_DEFAULT_THEME", "unknown");
+    vi.stubEnv("VITE_DEFAULT_THEME", "unknown");
 
     render(
       <ThemeProvider>
@@ -59,5 +62,34 @@ describe("ThemeProvider", () => {
 
     await waitFor(() => expect(screen.getByText("light")).toBeTruthy());
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+  });
+
+  it("uses the runtime DEFAULT_THEME over the build-time default", async () => {
+    vi.stubEnv("VITE_DEFAULT_THEME", "light");
+
+    render(
+      <RuntimeConfigProvider value={RUNTIME_CONFIG}>
+        <ThemeProvider>
+          <ThemeValue />
+        </ThemeProvider>
+      </RuntimeConfigProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText("dark")).toBeTruthy());
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  });
+
+  it("prefers a saved theme over the runtime default", async () => {
+    localStorage.setItem("theme", "synthwave");
+
+    render(
+      <RuntimeConfigProvider value={RUNTIME_CONFIG}>
+        <ThemeProvider>
+          <ThemeValue />
+        </ThemeProvider>
+      </RuntimeConfigProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText("synthwave")).toBeTruthy());
   });
 });

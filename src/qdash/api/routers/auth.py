@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Response, status
 
 from qdash.api.dependencies import get_auth_service
-from qdash.api.lib.auth import authenticate_user, get_admin_user, get_current_active_user
+from qdash.api.lib.auth import AdminUserDep, CurrentUserDep, authenticate_user
 from qdash.api.lib.prefect_access import is_prefect_read_request
 from qdash.api.schemas.auth import (
     PasswordChange,
@@ -18,6 +18,7 @@ from qdash.api.schemas.auth import (
     UserProfileUpdate,
     UserWithToken,
 )
+from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.auth_service import AuthService
 from qdash.datamodel.user import SystemRole
 
@@ -29,10 +30,10 @@ router = APIRouter(
 )
 
 
-@router.post("/login", response_model=TokenResponse, summary="Login user", operation_id="login")
+@router.post("/login", summary="Login user", operation_id="login")
 def login(
-    username: str = Form(),
-    password: str = Form(),
+    username: Annotated[str, Form()],
+    password: Annotated[str, Form()],
 ) -> TokenResponse:
     """Authenticate user and return access token.
 
@@ -54,7 +55,7 @@ def login(
         401 if authentication fails due to incorrect username or password
 
     """
-    logger.debug(f"Login attempt for user: {username}")
+    logger.debug("Login attempt for user: %s", username)
     user = authenticate_user(username, password)
     if not user:
         raise HTTPException(
@@ -62,7 +63,7 @@ def login(
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    logger.debug(f"Login successful for user: {user.username}")
+    logger.debug("Login successful for user: %s", user.username)
     return TokenResponse(
         access_token=user.access_token,
         token_type="bearer",
@@ -75,13 +76,12 @@ def login(
 
 @router.post(
     "/register",
-    response_model=UserWithToken,
     summary="Register a new user (admin only)",
     operation_id="registerUser",
 )
 def register_user(
     user_data: UserCreate,
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> UserWithToken:
     """Register a new user account (admin only).
@@ -133,8 +133,8 @@ def register_user(
     )
 
 
-@router.get("/me", response_model=User, summary="Get current user", operation_id="getCurrentUser")
-def get_current_user(current_user: Annotated[User, Depends(get_current_active_user)]) -> User:
+@router.get("/me", summary="Get current user", operation_id="getCurrentUser")
+def get_current_user(current_user: CurrentUserDep) -> User:
     """Get current authenticated user information.
 
     Parameters
@@ -148,7 +148,7 @@ def get_current_user(current_user: Annotated[User, Depends(get_current_active_us
         Current user's profile information
 
     """
-    logger.debug(f"Reading user info for: {current_user.username}")
+    logger.debug("Reading user info for: %s", current_user.username)
     return current_user
 
 
@@ -158,7 +158,7 @@ def get_current_user(current_user: Annotated[User, Depends(get_current_active_us
     status_code=status.HTTP_204_NO_CONTENT,
 )
 def check_prefect_access(
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
     x_forwarded_method: Annotated[str | None, Header()] = None,
     x_forwarded_uri: Annotated[str | None, Header()] = None,
     x_forwarded_upgrade: Annotated[str | None, Header()] = None,
@@ -212,13 +212,12 @@ def check_prefect_access(
 
 @router.patch(
     "/me",
-    response_model=User,
     summary="Update current user profile",
     operation_id="updateCurrentUserProfile",
 )
 def update_current_user_profile(
     profile_data: UserProfileUpdate,
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> User:
     """Update the current user's editable profile fields."""
@@ -227,29 +226,28 @@ def update_current_user_profile(
 
 
 @router.post("/logout", summary="Logout user", operation_id="logout")
-def logout() -> dict[str, str]:
+def logout() -> SuccessResponse:
     """Logout the current user.
 
     Returns
     -------
-    dict[str, str]
+    SuccessResponse
         Success message confirming logout
 
     """
-    return {"message": "Successfully logged out"}
+    return SuccessResponse(message="Successfully logged out")
 
 
 @router.post(
     "/change-password",
-    response_model=dict[str, str],
     summary="Change user password",
     operation_id="changePassword",
 )
 def change_password(
     password_data: PasswordChange,
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
-) -> dict[str, str]:
+) -> SuccessResponse:
     """Change the current user's password.
 
     Parameters
@@ -263,7 +261,7 @@ def change_password(
 
     Returns
     -------
-    dict[str, str]
+    SuccessResponse
         Success message confirming password change
 
     """
@@ -272,13 +270,12 @@ def change_password(
 
 @router.post(
     "/reset-password",
-    response_model=PasswordResetResponse,
     summary="Reset user password (admin only)",
     operation_id="resetPassword",
 )
 def reset_password(
     password_data: PasswordReset,
-    admin: Annotated[User, Depends(get_admin_user)],
+    admin: AdminUserDep,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> PasswordResetResponse:
     """Reset a user's password (admin only).

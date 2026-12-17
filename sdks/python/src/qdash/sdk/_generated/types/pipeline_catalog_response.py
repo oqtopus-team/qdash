@@ -17,12 +17,12 @@ class PipelineCatalogResponse(UniversalBaseModel):
     step_types: typing.List[PipelineStepTypeInfo]
     one_qubit_execution_modes: typing.List[str] = pydantic.Field()
     """
-    Values OneQubitCheck, OneQubitFineTune and CustomOneQubit accept for execution_mode; manual requires rounds.
+    Values OneQubit accepts for execution_mode; manual requires rounds.
     """
 
     two_qubit_execution_modes: typing.List[str] = pydantic.Field()
     """
-    Values TwoQubitCalibration and CustomTwoQubit accept for execution_mode; manual requires rounds.
+    Values TwoQubit accepts for execution_mode; manual requires rounds.
     """
 
     tasks: typing.Dict[str, typing.List[str]] = pydantic.Field()

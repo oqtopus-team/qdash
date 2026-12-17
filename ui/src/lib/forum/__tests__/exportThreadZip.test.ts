@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { strFromU8, unzipSync, type Unzipped } from "fflate";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { formatDateTime } from "@/lib/utils/datetime";
 import type { ForumPostResponse } from "@/schemas";

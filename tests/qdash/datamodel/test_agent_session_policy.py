@@ -25,10 +25,10 @@ def test_policy_confirms_each_step_unless_auto_is_granted() -> None:
 
 @pytest.mark.parametrize("rounds", [0, 21])
 def test_round_budget_is_bounded(rounds: int) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="max_rounds_per_target"):
         _policy(max_rounds_per_target=rounds)
 
 
 def test_unknown_autonomy_is_rejected() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="autonomy"):
         _policy(autonomy="unattended")

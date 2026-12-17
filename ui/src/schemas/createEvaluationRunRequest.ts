@@ -37,6 +37,6 @@ export interface CreateEvaluationRunRequest {
   with_examples?: boolean;
   /** "direct" runs the evaluation tools; "planner" lets the chat planner call them */
   mode?: CreateEvaluationRunRequestMode;
-  /** Configured evaluation model to use; defaults to evaluation_models[0] */
+  /** Configured evaluation model to use; defaults to the first evaluation model whose credential the agent runtime has (evaluation_models[0] when unknown) */
   evaluation_model?: CreateEvaluationRunRequestEvaluationModel;
 }

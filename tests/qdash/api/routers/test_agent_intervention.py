@@ -7,36 +7,19 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.api.dependencies import get_agent_intervention_service, get_agent_session_service
-from qdash.api.services.agent_intervention_service import AgentInterventionService
-from qdash.api.services.agent_intervention_slack import AgentInterventionSlackNotifier
-from qdash.api.services.agent_session_service import AgentSessionService
-from qdash.config import get_settings
+from qdash.api.services.agent_intervention import AgentInterventionService
+from qdash.api.services.agent_session import AgentSessionService
+from qdash.common.plugins import clear_event_bus, get_event_bus
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.user import UserDocument
+from qdash.plugin_sdk import AgentInterventionEvent, AgentSessionEvent, PluginEvent
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-
-
-class FakeSlack:
-    """Records intervention messages in ``calls`` and session start/end in ``session_calls``."""
-
-    def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
-        self.session_calls: list[dict[str, Any]] = []
-
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
-        kwargs["channel"] = channel
-        lifecycle = str(kwargs.get("text", "")).startswith("Agent session ")
-        if lifecycle:
-            self.session_calls.append(kwargs)
-            return {"channel": kwargs["channel"], "ts": f"{len(self.session_calls)}.500"}
-        self.calls.append(kwargs)
-        return {"channel": kwargs["channel"], "ts": f"{len(self.calls)}.000"}
 
 
 def _user(username: str, token: str) -> UserDocument:
@@ -68,20 +51,15 @@ def _headers(token: str, project_id: str = "lab-a") -> dict[str, str]:
 
 
 @pytest.fixture
-def slack(test_client) -> Iterator[FakeSlack]:
+def lab(test_client) -> Iterator[list[PluginEvent]]:
+    """Two projects with their members; yields the agent events plugin hooks received."""
     from qdash.api.main import app
 
-    fake = FakeSlack()
-    settings = get_settings().model_copy(
-        update={
-            "slack_bot_token": "xoxb-test",
-            "slack_agent_notification": True,
-            "slack_agent_channel_id": "C-agent",
-        }
+    received: list[PluginEvent] = []
+    get_event_bus().register_hook(
+        "agent-events", received.append, events=("agent.intervention", "agent.session")
     )
-    interventions = AgentInterventionService(
-        notifier=AgentInterventionSlackNotifier(settings=settings, client=fake)
-    )
+    interventions = AgentInterventionService()
     app.dependency_overrides[get_agent_intervention_service] = lambda: interventions
     app.dependency_overrides[get_agent_session_service] = lambda: AgentSessionService(
         intervention_service=interventions
@@ -107,7 +85,8 @@ def slack(test_client) -> Iterator[FakeSlack]:
     _member("lab-a", viewer, ProjectRole.VIEWER)
     _member("lab-b", owner, ProjectRole.OWNER)
     _member("lab-b", outsider, ProjectRole.OWNER)
-    yield fake
+    yield received
+    clear_event_bus()
     app.dependency_overrides.pop(get_agent_intervention_service, None)
     app.dependency_overrides.pop(get_agent_session_service, None)
 
@@ -158,7 +137,7 @@ def _open_intervention(test_client) -> tuple[str, dict[str, Any]]:
     return session_id, created.json()
 
 
-def test_viewer_reads_but_only_an_editor_answers(test_client, slack: FakeSlack) -> None:
+def test_viewer_reads_but_only_an_editor_answers(test_client, lab: list[PluginEvent]) -> None:
     session_id, created = _open_intervention(test_client)
     intervention_id = created["intervention_id"]
     path = f"/agent-sessions/{session_id}/interventions/{intervention_id}"
@@ -168,9 +147,7 @@ def test_viewer_reads_but_only_an_editor_answers(test_client, slack: FakeSlack) 
     body = viewed.json()
     assert body["status"] == "open"
     assert body["page_path"] == path
-    # The background task ran after the response: the Slack message was sent once.
-    assert body["notification"]["status"] == "sent"
-    assert len(slack.calls) == 1
+    assert "notification" not in body
     listed = test_client.get(
         f"/agent-sessions/{session_id}/interventions", headers=_headers("viewer-token")
     )
@@ -184,15 +161,11 @@ def test_viewer_reads_but_only_an_editor_answers(test_client, slack: FakeSlack) 
     }
     refused = test_client.post(f"{path}/respond", headers=_headers("viewer-token"), json=answer)
     assert refused.status_code == 403
-    retry = test_client.post(f"{path}/notification/retry", headers=_headers("viewer-token"))
-    assert retry.status_code == 403
 
     answered = test_client.post(f"{path}/respond", headers=_headers("owner-token"), json=answer)
     assert answered.status_code == 200, answered.text
     assert answered.json()["status"] == "resume_authorized"
     assert answered.json()["response"]["responded_by"] == "owner"
-    # The thread got a reply about the decision.
-    assert slack.calls[-1]["thread_ts"] == "1.000"
 
     claimed = test_client.post(
         f"{path}/claim-resume", headers=_headers("owner-token"), json={"claim_key": "c-1"}
@@ -200,9 +173,55 @@ def test_viewer_reads_but_only_an_editor_answers(test_client, slack: FakeSlack) 
     assert claimed.status_code == 200
     session = test_client.get(f"/agent-sessions/{session_id}", headers=_headers("owner-token"))
     assert session.json()["status"] == "active"
+    assert [e.action for e in lab if isinstance(e, AgentInterventionEvent)] == [
+        "opened",
+        "resume",
+        "resumed",
+    ]
 
 
-def test_other_projects_cannot_see_or_answer(test_client, slack: FakeSlack) -> None:
+def test_opening_and_answering_emit_agent_intervention_events(
+    test_client, lab: list[PluginEvent]
+) -> None:
+    session_id, created = _open_intervention(test_client)
+    intervention_id = created["intervention_id"]
+    path = f"/agent-sessions/{session_id}/interventions/{intervention_id}"
+    answered = test_client.post(
+        f"{path}/respond",
+        headers=_headers("owner-token"),
+        json={
+            "idempotency_key": "r-1",
+            "expected_state_version": created["session_state_version"],
+            "decision": "stop",
+        },
+    )
+    assert answered.status_code == 200, answered.text
+
+    received = [e for e in lab if isinstance(e, AgentInterventionEvent)]
+    assert [(e.action, e.status, e.actor) for e in received] == [
+        ("opened", "open", "owner"),
+        ("stop", "stopped", "owner"),
+    ]
+    opened = received[0]
+    assert isinstance(opened, AgentInterventionEvent)
+    assert (opened.project_id, opened.session_id, opened.intervention_id) == (
+        "lab-a",
+        session_id,
+        intervention_id,
+    )
+    assert (opened.reason, opened.task_name, opened.qids) == (
+        "unknown_outcome",
+        "CheckRabi",
+        ("Q00",),
+    )
+    assert (opened.summary, opened.question) == (
+        "CheckRabi reported LOW_CONTRAST",
+        "Rerun Rabi or stop?",
+    )
+    assert opened.url.endswith(f"{path}?project=lab-a")
+
+
+def test_other_projects_cannot_see_or_answer(test_client, lab: list[PluginEvent]) -> None:
     session_id, created = _open_intervention(test_client)
     path = f"/agent-sessions/{session_id}/interventions/{created['intervention_id']}"
 
@@ -232,7 +251,7 @@ def _create_session(test_client, token: str, project_id: str = "lab-a", qid: str
 
 
 def test_list_sessions_filters_settles_and_keeps_projects_apart(
-    test_client, slack: FakeSlack
+    test_client, lab: list[PluginEvent]
 ) -> None:
     from qdash.dbmodel.agent_session import AgentSessionDocument
     from qdash.dbmodel.project_membership import ProjectMembershipDocument
@@ -298,36 +317,40 @@ def test_list_sessions_filters_settles_and_keeps_projects_apart(
 
 
 def test_session_start_and_stop_are_announced_for_the_owning_project(
-    test_client, slack: FakeSlack
+    test_client, lab: list[PluginEvent]
 ) -> None:
-    """The start message follows creation; an editor's stop ends it with a cancel message."""
+    """Creation emits ``started``; an editor's stop answer ends it with ``cancelled``."""
     session_id, created = _open_intervention(test_client)
-    assert [call["text"].split(":")[0] for call in slack.session_calls] == ["Agent session started"]
-    title = slack.session_calls[0]["attachments"][0]["blocks"][0]["text"]["text"]
-    assert f"/agent-sessions/{session_id}?project=lab-a" in title
+
+    def announced() -> list[tuple[str, str, str]]:
+        return [(e.action, e.status, e.actor) for e in lab if isinstance(e, AgentSessionEvent)]
+
+    assert announced() == [("started", "active", "owner")]
+    started = next(e for e in lab if isinstance(e, AgentSessionEvent))
+    assert (started.project_id, started.session_id, started.qids) == ("lab-a", session_id, ("Q00",))
+    assert started.url.endswith(f"/agent-sessions/{session_id}?project=lab-a")
 
     # A viewer cannot stop it, so nothing ends and nothing more is announced.
     body = {"idempotency_key": "stop-1", "expected_state_version": 1, "decision": "stop"}
     path = f"/agent-sessions/{session_id}/interventions/{created['intervention_id']}/respond"
     assert test_client.post(path, headers=_headers("viewer-token"), json=body).status_code == 403
-    assert len(slack.session_calls) == 1
+    assert len(announced()) == 1
 
     state = test_client.get(f"/agent-sessions/{session_id}", headers=_headers("owner-token"))
     body["expected_state_version"] = state.json()["state_version"]
     answered = test_client.post(path, headers=_headers("owner-token"), json=body)
     assert answered.status_code == 200, answered.text
-    assert [call["text"].split(":")[0] for call in slack.session_calls] == [
-        "Agent session started",
-        "Agent session cancelled",
+    assert announced() == [
+        ("started", "active", "owner"),
+        ("cancelled", "cancelled", "owner"),
     ]
     session = test_client.get(f"/agent-sessions/{session_id}", headers=_headers("owner-token"))
-    assert session.json()["end_notification"]["event"] == "cancelled"
-    assert session.json()["end_notification"]["status"] == "sent"
-    assert session.json()["start_notification"]["status"] == "sent"
+    assert "start_notification" not in session.json()
+    assert "end_notification" not in session.json()
 
 
 def test_both_ways_of_asking_for_an_expert_open_a_forum_thread_in_the_project(
-    test_client, slack: FakeSlack
+    test_client, lab: list[PluginEvent]
 ) -> None:
     session_id, created = _open_intervention(test_client)
     path = f"/agent-sessions/{session_id}/interventions/{created['intervention_id']}"

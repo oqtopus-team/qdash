@@ -1,0 +1,129 @@
+name: Weekly Code Quality Report
+
+# Runs the CodeQL code-quality suites that GitHub Code Quality uses and keeps one open issue
+# listing the actionable findings. SARIF stays in the run (artifacts) and is not uploaded to
+# code scanning, so this needs no security-events permission.
+
+on:
+  schedule:
+    # Monday 00:00 UTC (09:00 JST).
+    - cron: "0 0 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # build-mode is only accepted with one language per job.
+        language: [python, javascript-typescript]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          # Run only the code-quality suite, as GitHub Code Quality does, not the default
+          # security queries.
+          config: |
+            disable-default-queries: true
+            queries:
+              - uses: code-quality
+
+      - name: Run CodeQL analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+          output: ${{ runner.temp }}/codeql-sarif
+          upload: never
+          upload-database: false
+
+      - name: Upload SARIF
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: codeql-sarif-${{ matrix.language }}
+          path: ${{ runner.temp }}/codeql-sarif/*.sarif
+          if-no-files-found: error
+          retention-days: 30
+
+  report:
+    name: Update tracking issue
+    needs: analyze
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Download SARIF
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          pattern: codeql-sarif-*
+          path: ${{ runner.temp }}/codeql-sarif
+
+      - name: Render report
+        id: render
+        run: |
+          python3 scripts/code_quality_local.py \
+            --report-from "${RUNNER_TEMP}/codeql-sarif" \
+            --report-output "${RUNNER_TEMP}/code-quality-report.md"
+          cat "${RUNNER_TEMP}/code-quality-report.md" >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Create, update, or close the tracking issue
+        env:
+          ACTIONABLE: ${{ steps.render.outputs.actionable }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          MARKER: "<!-- code-quality-weekly-report -->"
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: "chore(quality): weekly Code Quality report"
+        run: |
+          set -euo pipefail
+          report="${RUNNER_TEMP}/code-quality-report.md"
+          # The hidden marker in the body identifies the tracking issue; the creator filter
+          # keeps a human-written issue that quotes the marker from being overwritten.
+          # shellcheck disable=SC2016 # $ENV is a jq variable, not a shell expansion.
+          existing="$(
+            gh api --paginate --method GET "repos/${GH_REPO}/issues" \
+              -f state=open -f creator='github-actions[bot]' -f per_page=100 \
+              --jq '.[] | select(.pull_request == null)
+                | select((.body // "") | contains($ENV.MARKER)) | .number' \
+              | sort -n | head -n 1
+          )"
+
+          if [ "${ACTIONABLE}" -gt 0 ]; then
+            if [ -n "${existing}" ]; then
+              gh issue edit "${existing}" --body-file "${report}"
+              echo "Updated issue #${existing} (${ACTIONABLE} actionable findings)"
+            else
+              gh issue create --title "${TITLE}" --body-file "${report}"
+            fi
+          elif [ -n "${existing}" ]; then
+            gh issue edit "${existing}" --body-file "${report}"
+            gh issue close "${existing}" \
+              --comment "All actionable Code Quality findings are resolved as of ${GITHUB_SHA} (${RUN_URL})."
+            echo "Closed issue #${existing}"
+          else
+            echo "No actionable findings and no open tracking issue"
+          fi

@@ -1,0 +1,55 @@
+# QDash Workflow
+
+This package holds the Prefect workflow engine, calibration tasks, and backends. Follow the
+repository-root `AGENTS.md` for shared policies, checks, and commits. Read
+[engine architecture](../../../docs/src/content/docs/developer-guide/workflow/engine-architecture.mdx),
+[parameter resolution](../../../docs/src/content/docs/developer-guide/workflow/parameter-resolution.mdx), and
+[workflow testing](../../../docs/src/content/docs/developer-guide/workflow/testing.mdx) before changing tasks or
+the engine.
+
+## Calibration tasks
+
+- The API serves task metadata from the catalogs the plugins ship:
+  `scripts/generate_task_catalog.py` parses the task packages of the workspace plugins
+  (`plugins/qdash-qubex/src/qdash_qubex/tasks/`, `plugins/qdash-qubex-emulator/src/qdash_qubex_emulator/tasks/`) with `ast`, without importing them,
+  through `src/qdash/api/lib/task_catalog/`. Keep task names, `TaskDocumentation`, and
+  parameter specs as literal declarations or recognized helper calls. Moving them behind an
+  unrecognized factory silently drops them from the catalog.
+- Custom tasks outside the package load from `CALIB_TASKS_EXTRA_PATHS` through
+  `calibtasks/extensions.py`; keep its override and naming rules in step with
+  `src/qdash/api/lib/task_catalog/overlay.py`.
+- Run `task generate-task-catalog` after editing declarations and review the plugins'
+  `task_catalog.json` files, such as `plugins/qdash-qubex/src/qdash_qubex/task_catalog.json`;
+  a drift test fails until you do.
+- Declare Qubex inputs and outputs with `inputs(...)` and `outputs(...)` from
+  `qdash.plugin_sdk` and the `ParameterDef` registry in
+  `plugins/qdash-qubex/src/qdash_qubex/tasks/params.py`; do not repeat a parameter's unit, type, or description.
+- Store values in the canonical units in
+  [Units](../../../docs/src/content/docs/developer-guide/conventions/units.mdx). Convert to and from Qubex
+  units only at the backend boundary.
+- Keep hardware calls in the run phase and publication policy in the engine.
+
+## Backends
+
+- `backends/` holds `BaseBackend` and the registry; QDash core builds in no backend. The `qubex`
+  backend and its tasks live in the `qdash-qubex` plugin (`plugins/qdash-qubex/`), and the
+  `qubex_emulator` backend in the `qdash-qubex-emulator` plugin (`plugins/qdash-qubex-emulator/`).
+  The engine and `calibtasks/` depend on `backends/`; it never imports `calibtasks/`, and
+  `engine/`, `service/`, and `worker/` never import a concrete backend or its tasks
+  (`tests/infra/test_architecture_boundaries.py`). Put backend-specific behavior behind a
+  `BaseBackend` class hook read through `backend_class(name)`, not a backend-name branch.
+- A backend loads through an `adapter` in `config/app/plugins.yaml` or a `qdash.plugins`
+  `BackendSpec`; `qubex` and `qubex_emulator` come from their workspace plugins. A backend that borrows
+  another backend's tasks sets `inherits_tasks_from` on its manifest, and the loader routes them
+  without naming either backend; never name a backend in `calibtasks/loader.py`.
+
+## Tests
+
+- The Qubex emulator simulator in
+  `plugins/qdash-qubex-emulator/src/qdash_qubex_emulator/backend/simulator/` is split by domain
+  (measurement, calibration, characterization, two-qubit, simulation). Add emulator behavior to the
+  module that owns its domain, and keep each module under its line limit.
+- Tests run under pytest-xdist `--dist loadgroup`. A test module that uses a `scope="module"`
+  fixture sets `pytestmark = pytest.mark.xdist_group("<name>")`.
+
+Run `task test-workflow` while iterating and the full `task check` before pushing.

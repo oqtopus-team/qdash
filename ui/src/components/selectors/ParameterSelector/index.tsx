@@ -1,15 +1,6 @@
-"use client";
+import { useMemo } from "react";
 
-import Select from "react-select";
-
-import { useSelectStyles } from "@/hooks/useSelectStyles";
-
-import type { SingleValue } from "react-select";
-
-interface ParameterOption {
-  value: string;
-  label: string;
-}
+import { Combobox } from "@/components/ui/Combobox";
 
 interface ParameterSelectorProps {
   parameters: string[];
@@ -24,25 +15,19 @@ export function ParameterSelector({
   onParameterSelect,
   disabled = false,
 }: ParameterSelectorProps) {
-  const styles = useSelectStyles<ParameterOption>();
-  const options: ParameterOption[] = parameters.map((param) => ({
-    value: param,
-    label: param,
-  }));
-
-  const handleChange = (option: SingleValue<ParameterOption>) => {
-    onParameterSelect(option ? option.value : "");
-  };
+  const options = useMemo(
+    () => parameters.map((param) => ({ value: param, label: param })),
+    [parameters],
+  );
 
   return (
-    <Select<ParameterOption>
-      styles={styles}
+    <Combobox
       options={options}
-      value={options.find((option) => option.value === selectedParameter) ?? null}
-      onChange={handleChange}
+      value={selectedParameter || null}
+      onValueChange={(parameter) => onParameterSelect(parameter ?? "")}
       placeholder="Select parameter"
-      className="text-base-content w-full"
-      isDisabled={disabled}
+      disabled={disabled}
+      aria-label="Parameter"
     />
   );
 }

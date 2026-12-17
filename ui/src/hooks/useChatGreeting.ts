@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 
 /** Use the viewer's local time after hydration, and refresh while the chat stays open. */

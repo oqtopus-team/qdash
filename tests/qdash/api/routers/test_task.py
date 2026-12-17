@@ -1,7 +1,7 @@
 """Tests for task API routes."""
 
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -13,6 +13,7 @@ from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.schemas.task import QuickRunTaskRequest
 from qdash.api.schemas.task_file import ListTaskInfoResponse, TaskInfo
 from qdash.api.services.calibration_session_service import PipelineDispatch
+from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.run import RunIdentity
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
@@ -58,6 +59,11 @@ def _stub(**attrs: Any) -> Any:
     return SimpleNamespace(**attrs)
 
 
+def _task_results() -> Any:
+    """A task result service whose lookup reads the (patched) task result document."""
+    return _stub(find_task_result=TaskResultService.find_task_result)
+
+
 def _sessions() -> Any:
     return _Sessions()
 
@@ -99,7 +105,7 @@ async def test_catalog_run_source_is_provenance_only(
     monkeypatch: pytest.MonkeyPatch, source_error: str | None
 ) -> None:
     monkeypatch.setattr(
-        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["fake"]
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["qubex_emulator"]
     )
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: True
@@ -118,7 +124,7 @@ async def test_catalog_run_source_is_provenance_only(
     kwargs: dict[str, Any] = {
         "task_name": "CheckRabi",
         "body": QuickRunTaskRequest(
-            chip_id="chip-1", qid="0", backend_name="fake", source_task_id="source-1"
+            chip_id="chip-1", qid="0", backend_name="qubex_emulator", source_task_id="source-1"
         ),
         "ctx": _project_context(),
         "flow_service": SimpleNamespace(execute_single_task_from_snapshot=execute),
@@ -150,7 +156,7 @@ async def test_quick_run_passes_readout_duration_to_task_and_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["fake"]
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["qubex_emulator"]
     )
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: True
@@ -162,7 +168,7 @@ async def test_quick_run_passes_readout_duration_to_task_and_session(
         body=QuickRunTaskRequest(
             chip_id="chip-1",
             qid="0",
-            backend_name="fake",
+            backend_name="qubex_emulator",
             run_parameter_overrides={"readout_duration": 2048},
         ),
         ctx=_project_context(),
@@ -183,7 +189,7 @@ async def test_quick_run_passes_readout_duration_to_task_and_session(
 async def test_quick_run_passes_sweep_form_to_task(monkeypatch: pytest.MonkeyPatch) -> None:
     """A sweep parameter may run in another form; the type travels with the value."""
     monkeypatch.setattr(
-        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["fake"]
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["qubex_emulator"]
     )
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: True
@@ -195,7 +201,7 @@ async def test_quick_run_passes_sweep_form_to_task(monkeypatch: pytest.MonkeyPat
         body=QuickRunTaskRequest(
             chip_id="chip-1",
             qid="0",
-            backend_name="fake",
+            backend_name="qubex_emulator",
             run_parameter_overrides={
                 "frequency_range": {"value": [5.75, 6.75, 11], "value_type": "np.linspace"},
                 "resonator_assignment_order": [3, 0, 2, 1],
@@ -225,7 +231,7 @@ async def test_quick_run_passes_sweep_form_to_task(monkeypatch: pytest.MonkeyPat
 @pytest.mark.asyncio
 async def test_quick_run_task_rejects_disabled_task(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["fake"]
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["qubex_emulator"]
     )
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: False
@@ -235,7 +241,7 @@ async def test_quick_run_task_rejects_disabled_task(monkeypatch: pytest.MonkeyPa
     with pytest.raises(HTTPException, match="not enabled") as exc_info:
         await quick_run_task(
             task_name="DisabledTask",
-            body=QuickRunTaskRequest(chip_id="chip-1", qid="0", backend_name="fake"),
+            body=QuickRunTaskRequest(chip_id="chip-1", qid="0", backend_name="qubex_emulator"),
             ctx=_project_context(),
             flow_service=flow_service,
             task_service=_stub(),
@@ -251,9 +257,11 @@ async def test_quick_run_task_rejects_disabled_task(monkeypatch: pytest.MonkeyPa
 async def test_quick_run_task_resolves_and_validates_default_backend(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("qdash.api.services.catalog_task_run.get_default_backend", lambda: "fake")
     monkeypatch.setattr(
-        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["fake"]
+        "qdash.api.services.catalog_task_run.get_default_backend", lambda: "qubex_emulator"
+    )
+    monkeypatch.setattr(
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["qubex_emulator"]
     )
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: True
@@ -284,7 +292,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
     execute.assert_awaited_once()
     # The worker stamps the recorded run on the execution.
     assert execute.await_args_list[0].kwargs["calibration_run"] == _Sessions.identity
-    assert execute.await_args_list[0].kwargs["backend_name"] == "fake"
+    assert execute.await_args_list[0].kwargs["backend_name"] == "qubex_emulator"
 
 
 @pytest.mark.asyncio
@@ -295,7 +303,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 input_parameter_overrides={"typo": 1.0},
             ),
             "unknown input parameters: typo",
@@ -304,7 +312,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 run_parameter_overrides={"shotz": 100},
             ),
             "unknown run parameters: shotz",
@@ -313,7 +321,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 input_parameter_overrides={"readout_duration": 1024},
             ),
             "unknown input parameters: readout_duration",
@@ -322,7 +330,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 input_parameter_overrides={"qubit_frequency": "5.0"},
                 run_parameter_overrides={"shots": 100.5},
             ),
@@ -332,7 +340,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 run_parameter_overrides={"resonator_assignment_order": "[3, 0, 2, 1]"},
             ),
             "invalid parameter types: run.resonator_assignment_order must be list",
@@ -341,7 +349,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 run_parameter_overrides={"frequency_range": [5.75, 6.75]},
             ),
             "invalid parameter types: run.frequency_range must be np.arange",
@@ -350,7 +358,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 run_parameter_overrides={
                     "frequency_range": {"value": [5.75, 6.75], "value_type": "np.linspace"}
                 },
@@ -361,7 +369,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 run_parameter_overrides={"shots": {"value": [0, 1, 2], "value_type": "range"}},
             ),
             "invalid parameter types: run.shots declares int and cannot take range",
@@ -370,7 +378,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 run_parameter_overrides={"frequency_range": {"value": 6.0, "value_type": "float"}},
             ),
             "invalid parameter types: run.frequency_range declares np.arange and cannot take float",
@@ -383,7 +391,7 @@ async def test_quick_run_task_rejects_invalid_overrides(
     message: str,
 ) -> None:
     monkeypatch.setattr(
-        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["fake"]
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["qubex_emulator"]
     )
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: True
@@ -430,7 +438,7 @@ async def test_re_execute_passes_snapshot_or_override_duration_to_session(
     await re_execute_task_result(
         task_id="task-1",
         ctx=_project_context(),
-        service=_stub(),
+        service=_task_results(),
         flow_service=_stub(execute_single_task_from_snapshot=execute),
         task_file_service=_task_file_service(_task_info()),
         sessions=_sessions(),
@@ -482,7 +490,7 @@ async def test_re_execute_restores_legacy_snapshot_duration(
     await re_execute_task_result(
         task_id="task-1",
         ctx=_project_context(),
-        service=_stub(),
+        service=_task_results(),
         flow_service=_stub(execute_single_task_from_snapshot=execute),
         task_file_service=_task_file_service(_task_info()),
         sessions=_sessions(),
@@ -521,7 +529,7 @@ async def test_re_execute_rejects_conflicting_legacy_two_qubit_durations(
         await re_execute_task_result(
             task_id="task-1",
             ctx=_project_context(),
-            service=_stub(),
+            service=_task_results(),
             flow_service=_stub(execute_single_task_from_snapshot=execute),
             task_file_service=_task_file_service(_task_info()),
             sessions=_sessions(),
@@ -529,6 +537,53 @@ async def test_re_execute_rejects_conflicting_legacy_two_qubit_durations(
 
     assert exc_info.value.status_code == 400
     execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_re_execute_on_backend_without_session_duration_skips_qubex_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Conflicting legacy durations matter only to a session-wide readout_duration."""
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_backend")
+    monkeypatch.setattr(
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["my_backend"]
+    )
+    monkeypatch.setattr(
+        "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: True
+    )
+    doc = SimpleNamespace(
+        username="alice",
+        name="CheckRabi",
+        qid="0",
+        chip_id="chip-1",
+        execution_id="exec-1",
+        tags=["calibration"],
+        input_parameters={
+            "control_readout_duration": {"value": 1024},
+            "target_readout_duration": {"value": 2048},
+        },
+        run_parameters={},
+    )
+    monkeypatch.setattr(
+        TaskResultHistoryDocument,
+        "find_one",
+        lambda *_args: SimpleNamespace(run=lambda: doc),
+    )
+    execute = AsyncMock()
+
+    await re_execute_task_result(
+        task_id="task-1",
+        ctx=_project_context(),
+        service=_task_results(),
+        flow_service=_stub(execute_single_task_from_snapshot=execute),
+        task_file_service=_task_file_service(_task_info()),
+        sessions=_sessions(),
+        parameter_overrides={"run": {"readout_duration": 512}},
+    )
+
+    sent = execute.await_args_list[0].kwargs
+    assert sent["default_run_parameters"] is None
+    assert sent["parameter_overrides"] == {"input": {}, "run": {"readout_duration": 512}}
 
 
 def _reexecution_doc(monkeypatch: pytest.MonkeyPatch, name: str = "CheckRabi") -> None:
@@ -547,10 +602,6 @@ def _reexecution_doc(monkeypatch: pytest.MonkeyPatch, name: str = "CheckRabi") -
         "find_one",
         lambda *_args: SimpleNamespace(run=lambda: doc),
     )
-
-
-def _empty_namespace() -> SimpleNamespace:
-    return SimpleNamespace()
 
 
 @pytest.mark.parametrize(
@@ -590,7 +641,7 @@ def test_re_execute_rejects_overrides_the_task_cannot_apply_via_http(
     previous_overrides = app.dependency_overrides.copy()
     app.dependency_overrides[get_current_active_user] = lambda: _project_context().user
     app.dependency_overrides[get_project_context_editor] = _project_context
-    app.dependency_overrides[get_task_result_service] = _empty_namespace
+    app.dependency_overrides[get_task_result_service] = _task_results
     app.dependency_overrides[get_flow_service] = lambda: SimpleNamespace(
         execute_single_task_from_snapshot=execute
     )
@@ -635,7 +686,7 @@ def test_re_execute_rejects_invalid_session_duration_via_http(
     previous_overrides = app.dependency_overrides.copy()
     app.dependency_overrides[get_current_active_user] = lambda: _project_context().user
     app.dependency_overrides[get_project_context_editor] = _project_context
-    app.dependency_overrides[get_task_result_service] = _empty_namespace
+    app.dependency_overrides[get_task_result_service] = _task_results
     app.dependency_overrides[get_flow_service] = lambda: SimpleNamespace(
         execute_single_task_from_snapshot=execute
     )
@@ -673,7 +724,7 @@ async def test_re_execute_keeps_session_duration_out_of_undeclared_run_overrides
     await re_execute_task_result(
         task_id="task-1",
         ctx=_project_context(),
-        service=_stub(),
+        service=_task_results(),
         flow_service=_stub(execute_single_task_from_snapshot=execute),
         task_file_service=_task_file_service(task),
         sessions=_sessions(),
@@ -706,7 +757,7 @@ def _quick_run_client(
     from qdash.api.routers.task import router
 
     monkeypatch.setattr(
-        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["fake"]
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["qubex_emulator"]
     )
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: True
@@ -727,7 +778,7 @@ def _quick_run_client(
 
 
 def _busy() -> Mock:
-    from qdash.api.services.flow_service.execution import EXECUTION_IN_PROGRESS_DETAIL
+    from qdash.api.services.flow.execution import EXECUTION_IN_PROGRESS_DETAIL
 
     return Mock(side_effect=HTTPException(status_code=409, detail=EXECUTION_IN_PROGRESS_DETAIL))
 
@@ -736,8 +787,8 @@ def _recorded() -> tuple[int, int]:
     from qdash.dbmodel.calibration_session import CalibrationSessionDocument
     from qdash.dbmodel.run import RunDocument
 
-    sessions = cast("int", CalibrationSessionDocument.find_all().count())
-    runs = cast("int", RunDocument.find_all().count())
+    sessions = CalibrationSessionDocument.find_all().count()
+    runs = RunDocument.find_all().count()
     return sessions, runs
 
 
@@ -749,7 +800,7 @@ def test_quick_run_on_busy_hardware_records_nothing(
     ensure = _busy()
     client = _quick_run_client(execute, monkeypatch, ensure)
 
-    body: dict[str, Any] = {"chip_id": "chip-1", "qid": "0", "backend_name": "fake"}
+    body: dict[str, Any] = {"chip_id": "chip-1", "qid": "0", "backend_name": "qubex_emulator"}
     if key is not None:
         body["idempotency_key"] = key
     response = client.post("/tasks/CheckRabi/execute", json=body)
@@ -773,7 +824,12 @@ def test_quick_run_on_free_hardware_is_recorded_and_dispatched(
 
     response = client.post(
         "/tasks/CheckRabi/execute",
-        json={"chip_id": "chip-1", "qid": "4", "backend_name": "fake", "idempotency_key": "k"},
+        json={
+            "chip_id": "chip-1",
+            "qid": "4",
+            "backend_name": "qubex_emulator",
+            "idempotency_key": "k",
+        },
     )
 
     assert response.status_code == 200, response.text
@@ -796,7 +852,7 @@ def test_quick_run_invalid_overrides_are_refused_before_the_hardware_check(
         json={
             "chip_id": "chip-1",
             "qid": "0",
-            "backend_name": "fake",
+            "backend_name": "qubex_emulator",
             "run_parameter_overrides": {"shotz": 1},
         },
     )
@@ -824,7 +880,7 @@ def test_re_execute_on_busy_hardware_records_nothing(
     previous_overrides = app.dependency_overrides.copy()
     app.dependency_overrides[get_current_active_user] = lambda: _project_context().user
     app.dependency_overrides[get_project_context_editor] = _project_context
-    app.dependency_overrides[get_task_result_service] = _empty_namespace
+    app.dependency_overrides[get_task_result_service] = _task_results
     app.dependency_overrides[get_flow_service] = lambda: SimpleNamespace(
         execute_single_task_from_snapshot=execute, ensure_hardware_available=ensure
     )
@@ -880,7 +936,7 @@ def test_quick_run_resolves_update_calibration_parameters(
     with caplog.at_level("WARNING", logger="qdash.api.schemas.task"):
         response = client.post(
             "/tasks/CheckRabi/execute",
-            json={"chip_id": "chip-1", "qid": "0", "backend_name": "fake", **fields},
+            json={"chip_id": "chip-1", "qid": "0", "backend_name": "qubex_emulator", **fields},
         )
 
     assert response.status_code == 200, response.text
@@ -905,7 +961,7 @@ def test_quick_run_rejects_conflicting_update_aliases(
 
     response = client.post(
         "/tasks/CheckRabi/execute",
-        json={"chip_id": "chip-1", "qid": "0", "backend_name": "fake", **fields},
+        json={"chip_id": "chip-1", "qid": "0", "backend_name": "qubex_emulator", **fields},
     )
 
     assert response.status_code == 422

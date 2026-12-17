@@ -6,6 +6,7 @@ Nothing is expanded locally: the worker builds the points from the declaration, 
 helpers need no NumPy. The same module is ``qdash.workflow.sweep``.
 """
 
-from qdash.calibration.sweep import Sweep, arange, linspace, logspace, range, values
+# ``range`` is the public sweep.range helper, named after the builtin it declares.
+from qdash.calibration.sweep import Sweep, arange, linspace, logspace, range, values  # noqa: A004
 
 __all__ = ["Sweep", "arange", "linspace", "logspace", "range", "values"]

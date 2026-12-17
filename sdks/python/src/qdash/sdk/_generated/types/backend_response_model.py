@@ -4,17 +4,47 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
+from .backend_response_model_source import BackendResponseModelSource
 
 
 class BackendResponseModel(UniversalBaseModel):
     """
-    Response model for backend operations.
-
-    Inherits from BackendModel and is used to format the response
-    for backend-related API endpoints.
+    One backend a project can run calibrations on.
     """
 
-    name: str
-    username: str
+    name: str = pydantic.Field()
+    """
+    Backend name
+    """
+
+    username: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Creator username for project database records, or empty for deployment-configured/plugin backends
+    """
+
+    display_name: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Human-readable backend display name from its manifest, or the backend name
+    """
+
+    description: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Backend description from plugins.yaml, when configured
+    """
+
+    source: typing.Optional[BackendResponseModelSource] = pydantic.Field(default=None)
+    """
+    Where the backend comes from: an enabled plugin, a plugins.yaml entry, or only a project database record
+    """
+
+    work_pool: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Prefect work pool that runs this backend
+    """
+
+    is_default: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Whether this backend is the deployment default backend
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

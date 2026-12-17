@@ -1,5 +1,5 @@
 import type { Layout } from "plotly.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { chartTheme, seriesColor, themedLayout } from "@/lib/chartTheme";
 

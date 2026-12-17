@@ -8,7 +8,7 @@ import type * as QDashApi from "../index.js";
 export interface AgentChatSessionSummary {
     session_id: string;
     title: string;
-    context?: (Record<string, unknown> | null) | undefined;
+    context?: (QDashApi.AgentChatContext | null) | undefined;
     message_count?: number | undefined;
     branch?: (QDashApi.AgentChatBranchSchema | null) | undefined;
     created_at: string;

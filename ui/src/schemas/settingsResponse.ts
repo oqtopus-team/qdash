@@ -14,7 +14,6 @@ export interface SettingsResponse {
   client_url?: string;
   api_cors_origins?: string[];
   prefect_api_url: string;
-  slack_channel_id?: string;
   postgres_data_path: string;
   mongo_data_path: string;
   calib_data_path: string;

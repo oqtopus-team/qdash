@@ -54,8 +54,10 @@ class MuxMembershipFilter(CRPairFilter):
         self._output = len(filtered)
         if self._input != self._output:
             logger.warning(
-                f"MuxMembershipFilter: filtered {self._input - self._output} pairs "
-                f"with qubits missing from MUX config ({self._input} → {self._output})"
+                "MuxMembershipFilter: filtered %s pairs with qubits missing from MUX config (%s → %s)",
+                self._input - self._output,
+                self._input,
+                self._output,
             )
         return filtered
 

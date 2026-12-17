@@ -186,8 +186,8 @@ the session's scope. Ask before committing anything from that result and before 
 depends on it. Call `qdash_request_agent_human` with
 the reason, a short summary of what you measured and saw, one concrete question, and the
 actions tried in `attemptActionIds`, so the expert sees their executions and results. QDash
-pauses the session and posts the question to the agent Slack channel when one is configured;
-the expert answers on the QDash intervention page.
+pauses the session and announces the question to its plugin hooks, such as the Slack plugin when
+one is installed; the expert answers on the QDash intervention page.
 
 When a step fails, the wait result and the session context already hold what you need to
 decide: the status, QDash's message, the effective inputs, and the absence of outputs. Call

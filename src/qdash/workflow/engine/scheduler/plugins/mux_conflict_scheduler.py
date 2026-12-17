@@ -29,7 +29,9 @@ class MuxConflictScheduler(CRSchedulingStrategy):
         ```
     """
 
-    def __init__(self, max_parallel_ops: int = 10, coloring_strategy: str = "largest_first"):
+    def __init__(
+        self, max_parallel_ops: int = 10, coloring_strategy: str = "largest_first"
+    ) -> None:
         """Initialize MUX conflict scheduler.
 
         Args:
@@ -49,12 +51,15 @@ class MuxConflictScheduler(CRSchedulingStrategy):
             context.mux_conflict_map,
             self.max_parallel_ops,
             self.coloring_strategy,
+            context.qubit_conflict_map,
         )
 
         self._num_groups = len(groups)
         logger.info(
-            f"MuxConflictScheduler: {len(pairs)} pairs → {self._num_groups} groups "
-            f"(strategy={self.coloring_strategy})"
+            "MuxConflictScheduler: %s pairs → %s groups (strategy=%s)",
+            len(pairs),
+            self._num_groups,
+            self.coloring_strategy,
         )
         return list(groups)
 

@@ -11,7 +11,7 @@ PNG = b"\x89PNG\r\n\x1a\n"
 JPEG = b"\xff\xd8\xff"
 
 
-@pytest.mark.parametrize("mime,header", [("image/png", PNG), ("image/jpeg", JPEG)])
+@pytest.mark.parametrize(("mime", "header"), [("image/png", PNG), ("image/jpeg", JPEG)])
 def test_accepts_matching_base64_image(mime: str, header: bytes) -> None:
     """Both wire aliases and Python field names validate the declared format."""
     data = base64.b64encode(header).decode()

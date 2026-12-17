@@ -12,4 +12,6 @@ export interface BringUpStep {
     tasks?: (QDashApi.TaskCall[] | null) | undefined;
     /** How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. Bring-up has no manual rounds. */
     execution_mode?: QDashApi.BringUpStepExecutionMode | undefined;
+    /** Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call. */
+    continue_on_failure?: boolean | undefined;
 }

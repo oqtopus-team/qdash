@@ -5,6 +5,7 @@ import typing
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
 from ..types.chip_metrics_response import ChipMetricsResponse
+from ..types.metrics_config import MetricsConfig
 from ..types.qubit_metric_history_response import QubitMetricHistoryResponse
 from .raw_client import AsyncRawMetricsClient, RawMetricsClient
 from .types.download_metrics_pdf_request_selection_mode import DownloadMetricsPdfRequestSelectionMode
@@ -26,9 +27,7 @@ class MetricsClient:
         """
         return self._raw_client
 
-    def get_metrics_config(
-        self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    def get_metrics_config(self, *, request_options: typing.Optional[RequestOptions] = None) -> MetricsConfig:
         """
         Get metrics metadata configuration for visualization.
 
@@ -37,8 +36,8 @@ class MetricsClient:
 
         Returns
         -------
-        dict[str, Any]
-            Dictionary with metrics configuration including:
+        MetricsConfig
+            Metrics configuration including:
             - qubit_metrics: Metadata for single-qubit metrics (frequency, T1, T2, fidelities)
             - coupling_metrics: Metadata for two-qubit coupling metrics (ZX90, Bell state)
             - color_scale: Color scale configuration for heatmap visualization
@@ -50,7 +49,7 @@ class MetricsClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        MetricsConfig
             Successful Response
 
         Examples
@@ -386,9 +385,7 @@ class AsyncMetricsClient:
         """
         return self._raw_client
 
-    async def get_metrics_config(
-        self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    async def get_metrics_config(self, *, request_options: typing.Optional[RequestOptions] = None) -> MetricsConfig:
         """
         Get metrics metadata configuration for visualization.
 
@@ -397,8 +394,8 @@ class AsyncMetricsClient:
 
         Returns
         -------
-        dict[str, Any]
-            Dictionary with metrics configuration including:
+        MetricsConfig
+            Metrics configuration including:
             - qubit_metrics: Metadata for single-qubit metrics (frequency, T1, T2, fidelities)
             - coupling_metrics: Metadata for two-qubit coupling metrics (ZX90, Bell state)
             - color_scale: Color scale configuration for heatmap visualization
@@ -410,7 +407,7 @@ class AsyncMetricsClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        MetricsConfig
             Successful Response
 
         Examples

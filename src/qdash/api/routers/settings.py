@@ -15,7 +15,6 @@ logger = getLogger("uvicorn.app")
 
 @router.get(
     "/settings",
-    response_model=SettingsResponse,
     summary="Get settings",
     description="Get settings from the server",
     operation_id="getSettings",

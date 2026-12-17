@@ -184,6 +184,101 @@ class RawProvenanceClient:
             )
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
+    def get_provenance_activity_lineage(
+        self,
+        execution_id: str,
+        task_id: str,
+        *,
+        max_depth: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[LineageResponse]:
+        """
+        Get the lineage of a task run, starting from its activity.
+
+        Follows the ``used`` relations of the task to the parameter versions it consumed, then
+        ``wasGeneratedBy`` and ``wasDerivedFrom`` backward to the upstream tasks, including tasks
+        of earlier executions. A failed task that produced no parameter still has this lineage.
+
+        Parameters
+        ----------
+        ctx : ProjectContext
+            Project context with user and project information
+        service : ProvenanceService
+            Provenance service instance
+        execution_id : str
+            Execution that ran the task
+        task_id : str
+            Task identifier
+        max_depth : int
+            Maximum traversal depth (1-20)
+
+        Returns
+        -------
+        LineageResponse
+            Lineage graph whose origin is the task's activity node
+
+        Raises
+        ------
+        HTTPException
+            404 if the project has no provenance activity for the task
+
+        Parameters
+        ----------
+        execution_id : str
+            Execution identifier
+
+        task_id : str
+            Task identifier within the execution
+
+        max_depth : typing.Optional[int]
+            Maximum traversal depth
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[LineageResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"provenance/activities/{quote_path_param(execution_id)}/{quote_path_param(task_id)}/lineage",
+            method="GET",
+            params={
+                "max_depth": max_depth,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    LineageResponse,
+                    parse_obj_as(
+                        type_=LineageResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
     def get_provenance_impact(
         self,
         entity_id: str,
@@ -357,6 +452,7 @@ class RawProvenanceClient:
         parameter_name: str,
         qid: str,
         limit: typing.Optional[int] = None,
+        chip_id: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[ParameterHistoryResponse]:
         """
@@ -377,6 +473,8 @@ class RawProvenanceClient:
             Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
         limit : int
             Maximum number of versions to return
+        chip_id : str | None
+            Chip to scope the history to, or None for every chip
 
         Returns
         -------
@@ -394,6 +492,9 @@ class RawProvenanceClient:
         limit : typing.Optional[int]
             Maximum number of versions
 
+        chip_id : typing.Optional[str]
+            Restrict the history to versions recorded on this chip. Omit to include versions from every chip.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -409,6 +510,7 @@ class RawProvenanceClient:
                 "parameter_name": parameter_name,
                 "qid": qid,
                 "limit": limit,
+                "chip_id": chip_id,
             },
             request_options=request_options,
         )
@@ -1020,6 +1122,101 @@ class AsyncRawProvenanceClient:
             )
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
+    async def get_provenance_activity_lineage(
+        self,
+        execution_id: str,
+        task_id: str,
+        *,
+        max_depth: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[LineageResponse]:
+        """
+        Get the lineage of a task run, starting from its activity.
+
+        Follows the ``used`` relations of the task to the parameter versions it consumed, then
+        ``wasGeneratedBy`` and ``wasDerivedFrom`` backward to the upstream tasks, including tasks
+        of earlier executions. A failed task that produced no parameter still has this lineage.
+
+        Parameters
+        ----------
+        ctx : ProjectContext
+            Project context with user and project information
+        service : ProvenanceService
+            Provenance service instance
+        execution_id : str
+            Execution that ran the task
+        task_id : str
+            Task identifier
+        max_depth : int
+            Maximum traversal depth (1-20)
+
+        Returns
+        -------
+        LineageResponse
+            Lineage graph whose origin is the task's activity node
+
+        Raises
+        ------
+        HTTPException
+            404 if the project has no provenance activity for the task
+
+        Parameters
+        ----------
+        execution_id : str
+            Execution identifier
+
+        task_id : str
+            Task identifier within the execution
+
+        max_depth : typing.Optional[int]
+            Maximum traversal depth
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[LineageResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"provenance/activities/{quote_path_param(execution_id)}/{quote_path_param(task_id)}/lineage",
+            method="GET",
+            params={
+                "max_depth": max_depth,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    LineageResponse,
+                    parse_obj_as(
+                        type_=LineageResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
     async def get_provenance_impact(
         self,
         entity_id: str,
@@ -1193,6 +1390,7 @@ class AsyncRawProvenanceClient:
         parameter_name: str,
         qid: str,
         limit: typing.Optional[int] = None,
+        chip_id: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[ParameterHistoryResponse]:
         """
@@ -1213,6 +1411,8 @@ class AsyncRawProvenanceClient:
             Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
         limit : int
             Maximum number of versions to return
+        chip_id : str | None
+            Chip to scope the history to, or None for every chip
 
         Returns
         -------
@@ -1230,6 +1430,9 @@ class AsyncRawProvenanceClient:
         limit : typing.Optional[int]
             Maximum number of versions
 
+        chip_id : typing.Optional[str]
+            Restrict the history to versions recorded on this chip. Omit to include versions from every chip.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -1245,6 +1448,7 @@ class AsyncRawProvenanceClient:
                 "parameter_name": parameter_name,
                 "qid": qid,
                 "limit": limit,
+                "chip_id": chip_id,
             },
             request_options=request_options,
         )

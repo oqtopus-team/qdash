@@ -17,7 +17,6 @@ import hashlib
 import io
 import json
 import logging
-import os
 import re
 import shutil
 import stat
@@ -31,7 +30,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
 
-from qdash.common.config.paths import CALIB_DATA_BASE
+from qdash.common.config.paths import resolve_calib_data_base
 from qdash.common.utils.datetime import now
 from qdash.datamodel.task_knowledge import get_task_knowledge, parse_task_dir
 
@@ -203,7 +202,7 @@ class KnowledgeDraftStore:
     """Create and read a project's task-knowledge drafts."""
 
     def __init__(self, base_dir: Path | None = None) -> None:
-        self._base_dir = base_dir or CALIB_DATA_BASE
+        self._base_dir = base_dir or resolve_calib_data_base()
 
     def _drafts_dir(self, project_id: str) -> Path:
         if not _PROJECT_ID_RE.fullmatch(project_id):
@@ -216,7 +215,8 @@ class KnowledgeDraftStore:
         """Store an uploaded zip as a draft, or return the draft it already is.
 
         Raises 400 when the zip is not one usable task directory and 503 when
-        the knowledge repository's generator is not available to parse it.
+        the knowledge repository's generator cannot parse it. Without a checkout
+        holding ``generate.py``, QDash's built-in reader of the same layout parses it.
         """
         if len(data) > MAX_ZIP_BYTES:
             raise _bad_request(f"the zip exceeds {MAX_ZIP_BYTES // 2**20} MB")
@@ -258,7 +258,7 @@ class KnowledgeDraftStore:
                 json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
             )
             try:
-                os.replace(staging, drafts_dir / draft_id)
+                staging.replace(drafts_dir / draft_id)
             except OSError:
                 # The same zip was stored concurrently; that copy stands.
                 if not (drafts_dir / draft_id / "draft.json").is_file():

@@ -530,8 +530,10 @@ class RawTaskClient:
             The task name (e.g. "CheckT1", "CheckRabi").
         service : TaskService
             The task service instance.
-        backend : str
-            The backend name (default "qubex").
+        backend : str | None
+            The backend name. Omitted means the configured default backend
+            (``DEFAULT_BACKEND`` or ``plugins.yaml``). Task knowledge is not
+            backend-specific, so the value does not change the response.
 
         Returns
         -------
@@ -543,7 +545,7 @@ class RawTaskClient:
         task_name : str
 
         backend : typing.Optional[str]
-            Backend name
+            Backend name; omit to use the configured default backend
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1099,8 +1101,10 @@ class AsyncRawTaskClient:
             The task name (e.g. "CheckT1", "CheckRabi").
         service : TaskService
             The task service instance.
-        backend : str
-            The backend name (default "qubex").
+        backend : str | None
+            The backend name. Omitted means the configured default backend
+            (``DEFAULT_BACKEND`` or ``plugins.yaml``). Task knowledge is not
+            backend-specific, so the value does not change the response.
 
         Returns
         -------
@@ -1112,7 +1116,7 @@ class AsyncRawTaskClient:
         task_name : str
 
         backend : typing.Optional[str]
-            Backend name
+            Backend name; omit to use the configured default backend
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.

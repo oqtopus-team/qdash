@@ -66,9 +66,7 @@ def ensure_timezone(value: datetime | None) -> datetime | None:
             )
         return value
 
-    from datetime import timezone as dt_timezone
-
-    return value.replace(tzinfo=dt_timezone.utc)
+    return value.replace(tzinfo=UTC)
 
 
 def to_datetime(value: str | datetime | PendulumDateTime | None) -> datetime | None:

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { buildModelsConfig, chatCompactionOverrides } from "../src/models-config.ts";
-import { compactionBudget } from "../src/budget.ts";
+import { buildModelsConfig, chatCompactionOverrides } from "../src/config/models-config.ts";
+import { compactionBudget } from "../src/chat/budget.ts";
 
 const YAML = `
 chat_models:
@@ -62,8 +62,9 @@ test("configured chat models keep separate compaction budgets across model switc
       maxTokens: 8_192,
     },
   };
-  const overrides = chatCompactionOverrides(YAML, (provider, modelId) =>
-    limits[`${provider}/${modelId}`],
+  const overrides = chatCompactionOverrides(
+    YAML,
+    (provider, modelId) => limits[`${provider}/${modelId}`],
   );
   assert.deepEqual(overrides, {
     "openai-compatible-local/gemma4:31b": compactionBudget(65_536, 16_384),
@@ -294,7 +295,10 @@ chat_models:
 
   const messages = warn.mock.calls.map((call) => String(call.arguments[0]));
   assert.equal(messages.length, 3);
-  assert.match(messages[0], /prompt_cache_key_mode on openai-compatible-chat\/bad: expected one of auto, enabled, disabled/);
+  assert.match(
+    messages[0],
+    /prompt_cache_key_mode on openai-compatible-chat\/bad: expected one of auto, enabled, disabled/,
+  );
   assert.match(messages[1], /requires_non_null_assistant_content .*expected true or false/);
   assert.match(messages[2], /requires_tools_with_tool_history .*expected true or false/);
   for (const message of messages) assert.doesNotMatch(message, /secret-gateway-key/);
@@ -350,14 +354,8 @@ evaluation_models:
   });
 
   assert.equal(providers["openai-compatible-chat"].baseUrl, "https://chat.example/v1");
-  assert.equal(
-    providers["openai-compatible-evaluation"].baseUrl,
-    "https://evaluation.example/v1",
-  );
-  assert.equal(
-    providers["openai-compatible-evaluation"].compat.maxTokensField,
-    "max_tokens",
-  );
+  assert.equal(providers["openai-compatible-evaluation"].baseUrl, "https://evaluation.example/v1");
+  assert.equal(providers["openai-compatible-evaluation"].compat.maxTokensField, "max_tokens");
 });
 
 test("a catalog model only gets overrides", () => {
@@ -468,7 +466,10 @@ test("Access headers share credentials across chat and evaluation without persis
     "CF-Access-Client-Id": "$CF_ACCESS_CLIENT_ID",
     "CF-Access-Client-Secret": "$CF_ACCESS_CLIENT_SECRET",
   });
-  assert.equal(config.providers["openai-compatible-chat"].apiKey, "$OPENAI_COMPATIBLE_API_KEY_CHAT");
+  assert.equal(
+    config.providers["openai-compatible-chat"].apiKey,
+    "$OPENAI_COMPATIBLE_API_KEY_CHAT",
+  );
   assert.equal(config.providers["openai-compatible-evaluation"].apiKey, "openai-compatible");
   for (const secret of ["shared-client.access", "shared-secret", "origin-key"]) {
     assert.equal(JSON.stringify(config).includes(secret), false);
@@ -476,30 +477,48 @@ test("Access headers share credentials across chat and evaluation without persis
 });
 
 test("Access supports arbitrary endpoint suffixes", () => {
-  const config = buildModelsConfig(ACCESS_CHAT.replaceAll("_CHAT", "_EVALUATION_VLLM"), ACCESS_EVALUATION, {
-    OPENAI_COMPATIBLE_BASE_URL_EVALUATION_VLLM: "https://vllm.example.com/v1",
-    CF_ACCESS_CLIENT_ID: "client.access",
-    CF_ACCESS_CLIENT_SECRET: "secret",
-    OPENAI_COMPATIBLE_BASE_URL_EVALUATION: "http://local:8000/v1",
-  });
-  assert.equal(config.providers["openai-compatible-chat"].headers["CF-Access-Client-Id"], "$CF_ACCESS_CLIENT_ID");
-  assert.deepEqual(config.providers["openai-compatible-evaluation"].headers, config.providers["openai-compatible-chat"].headers);
+  const config = buildModelsConfig(
+    ACCESS_CHAT.replaceAll("_CHAT", "_EVALUATION_VLLM"),
+    ACCESS_EVALUATION,
+    {
+      OPENAI_COMPATIBLE_BASE_URL_EVALUATION_VLLM: "https://vllm.example.com/v1",
+      CF_ACCESS_CLIENT_ID: "client.access",
+      CF_ACCESS_CLIENT_SECRET: "secret",
+      OPENAI_COMPATIBLE_BASE_URL_EVALUATION: "http://local:8000/v1",
+    },
+  );
+  assert.equal(
+    config.providers["openai-compatible-chat"].headers["CF-Access-Client-Id"],
+    "$CF_ACCESS_CLIENT_ID",
+  );
+  assert.deepEqual(
+    config.providers["openai-compatible-evaluation"].headers,
+    config.providers["openai-compatible-chat"].headers,
+  );
 });
 
 for (const missing of ["CF_ACCESS_CLIENT_ID", "CF_ACCESS_CLIENT_SECRET"]) {
   test(`Access rejects missing or blank ${missing} without exposing credentials`, () => {
     for (const value of [undefined, "", " "]) {
-      assert.throws(() => buildModelsConfig(ACCESS_CHAT, undefined, { ...accessEnv, [missing]: value }),
-        { message: "Cloudflare Access requires both CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET" });
+      assert.throws(
+        () => buildModelsConfig(ACCESS_CHAT, undefined, { ...accessEnv, [missing]: value }),
+        {
+          message:
+            "Cloudflare Access requires both CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET",
+        },
+      );
     }
   });
 }
 
 test("Access credentials are not attached to unrelated literal URLs", () => {
-  const config = buildModelsConfig(ACCESS_CHAT.replace("env:OPENAI_COMPATIBLE_BASE_URL_CHAT", "https://other.example.com/v1"), undefined, accessEnv);
+  const config = buildModelsConfig(
+    ACCESS_CHAT.replace("env:OPENAI_COMPATIBLE_BASE_URL_CHAT", "https://other.example.com/v1"),
+    undefined,
+    accessEnv,
+  );
   assert.equal(config.providers["openai-compatible-chat"].headers, undefined);
 });
-
 
 test("empty Access settings preserve API-key-only configuration", () => {
   const config = buildModelsConfig(ACCESS_CHAT, undefined, {
@@ -508,5 +527,8 @@ test("empty Access settings preserve API-key-only configuration", () => {
     CF_ACCESS_CLIENT_SECRET: "",
   });
   assert.equal(config.providers["openai-compatible-chat"].headers, undefined);
-  assert.equal(config.providers["openai-compatible-chat"].apiKey, "$OPENAI_COMPATIBLE_API_KEY_CHAT");
+  assert.equal(
+    config.providers["openai-compatible-chat"].apiKey,
+    "$OPENAI_COMPATIBLE_API_KEY_CHAT",
+  );
 });

@@ -168,7 +168,7 @@ def _commit_file(target: Path, write: Any, *, overwrite: bool) -> None:
     try:
         write(temporary)
         if overwrite:
-            os.replace(temporary, target)
+            temporary.replace(target)
             return
         os.link(temporary, target)
     except BaseException:

@@ -4,7 +4,13 @@ import typing
 
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
+from ..types.file_content_response import FileContentResponse
 from ..types.file_tree_node import FileTreeNode
+from ..types.git_pull_response import GitPullResponse
+from ..types.git_push_response import GitPushResponse
+from ..types.git_status_response import GitStatusResponse
+from ..types.save_file_response import SaveFileResponse
+from ..types.validate_file_response import ValidateFileResponse
 from .raw_client import AsyncRawFileClient, RawFileClient
 
 # this is used as the default value for optional parameters
@@ -108,10 +114,15 @@ class FileClient:
         _response = self._raw_client.download_zip_file(path=path, request_options=request_options)
         return _response.data
 
-    def get_file_tree(self, *, request_options: typing.Optional[RequestOptions] = None) -> typing.List[FileTreeNode]:
+    def get_file_tree(
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
+    ) -> typing.List[FileTreeNode]:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -131,23 +142,30 @@ class FileClient:
         )
         client.file.get_file_tree()
         """
-        _response = self._raw_client.get_file_tree(request_options=request_options)
+        _response = self._raw_client.get_file_tree(backend=backend, request_options=request_options)
         return _response.data
 
     def get_file_content(
-        self, *, path: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+        self,
+        *,
+        path: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> FileContentResponse:
         """
         Parameters
         ----------
         path : str
+
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        FileContentResponse
             Successful Response
 
         Examples
@@ -163,12 +181,17 @@ class FileClient:
             path="path",
         )
         """
-        _response = self._raw_client.get_file_content(path=path, request_options=request_options)
+        _response = self._raw_client.get_file_content(path=path, backend=backend, request_options=request_options)
         return _response.data
 
     def save_file_content(
-        self, *, path: str, content: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+        self,
+        *,
+        path: str,
+        content: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> SaveFileResponse:
         """
         Parameters
         ----------
@@ -176,12 +199,15 @@ class FileClient:
 
         content : str
 
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
         Returns
         -------
-        typing.Dict[str, str]
+        SaveFileResponse
             Successful Response
 
         Examples
@@ -198,16 +224,25 @@ class FileClient:
             content="content",
         )
         """
-        _response = self._raw_client.save_file_content(path=path, content=content, request_options=request_options)
+        _response = self._raw_client.save_file_content(
+            path=path, content=content, backend=backend, request_options=request_options
+        )
         return _response.data
 
     def get_file_image(
-        self, *, path: str, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        path: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> typing.Iterator[bytes]:
         """
         Parameters
         ----------
         path : str
+
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration. You can pass in configuration such as `chunk_size`, and more to customize the request and response.
@@ -230,12 +265,17 @@ class FileClient:
             path="path",
         )
         """
-        with self._raw_client.get_file_image(path=path, request_options=request_options) as r:
+        with self._raw_client.get_file_image(path=path, backend=backend, request_options=request_options) as r:
             yield from r.data
 
     def validate_file_content(
-        self, *, content: str, file_type: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+        self,
+        *,
+        content: str,
+        file_type: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ValidateFileResponse:
         """
         Parameters
         ----------
@@ -243,12 +283,15 @@ class FileClient:
 
         file_type : str
 
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        ValidateFileResponse
             Successful Response
 
         Examples
@@ -266,22 +309,25 @@ class FileClient:
         )
         """
         _response = self._raw_client.validate_file_content(
-            content=content, file_type=file_type, request_options=request_options
+            content=content, file_type=file_type, backend=backend, request_options=request_options
         )
         return _response.data
 
     def get_git_status(
-        self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
+    ) -> GitStatusResponse:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        GitStatusResponse
             Successful Response
 
         Examples
@@ -295,21 +341,24 @@ class FileClient:
         )
         client.file.get_git_status()
         """
-        _response = self._raw_client.get_git_status(request_options=request_options)
+        _response = self._raw_client.get_git_status(backend=backend, request_options=request_options)
         return _response.data
 
     def git_pull_config(
-        self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
+    ) -> GitPullResponse:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        GitPullResponse
             Successful Response
 
         Examples
@@ -323,15 +372,22 @@ class FileClient:
         )
         client.file.git_pull_config()
         """
-        _response = self._raw_client.git_pull_config(request_options=request_options)
+        _response = self._raw_client.git_pull_config(backend=backend, request_options=request_options)
         return _response.data
 
     def git_push_config(
-        self, *, commit_message: typing.Optional[str] = OMIT, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+        self,
+        *,
+        backend: typing.Optional[str] = None,
+        commit_message: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> GitPushResponse:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         commit_message : typing.Optional[str]
 
         request_options : typing.Optional[RequestOptions]
@@ -339,7 +395,7 @@ class FileClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        GitPushResponse
             Successful Response
 
         Examples
@@ -353,7 +409,9 @@ class FileClient:
         )
         client.file.git_push_config()
         """
-        _response = self._raw_client.git_push_config(commit_message=commit_message, request_options=request_options)
+        _response = self._raw_client.git_push_config(
+            backend=backend, commit_message=commit_message, request_options=request_options
+        )
         return _response.data
 
 
@@ -471,11 +529,14 @@ class AsyncFileClient:
         return _response.data
 
     async def get_file_tree(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> typing.List[FileTreeNode]:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -503,23 +564,30 @@ class AsyncFileClient:
 
         asyncio.run(main())
         """
-        _response = await self._raw_client.get_file_tree(request_options=request_options)
+        _response = await self._raw_client.get_file_tree(backend=backend, request_options=request_options)
         return _response.data
 
     async def get_file_content(
-        self, *, path: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+        self,
+        *,
+        path: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> FileContentResponse:
         """
         Parameters
         ----------
         path : str
+
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        FileContentResponse
             Successful Response
 
         Examples
@@ -543,12 +611,17 @@ class AsyncFileClient:
 
         asyncio.run(main())
         """
-        _response = await self._raw_client.get_file_content(path=path, request_options=request_options)
+        _response = await self._raw_client.get_file_content(path=path, backend=backend, request_options=request_options)
         return _response.data
 
     async def save_file_content(
-        self, *, path: str, content: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+        self,
+        *,
+        path: str,
+        content: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> SaveFileResponse:
         """
         Parameters
         ----------
@@ -556,12 +629,15 @@ class AsyncFileClient:
 
         content : str
 
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
         Returns
         -------
-        typing.Dict[str, str]
+        SaveFileResponse
             Successful Response
 
         Examples
@@ -587,17 +663,24 @@ class AsyncFileClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.save_file_content(
-            path=path, content=content, request_options=request_options
+            path=path, content=content, backend=backend, request_options=request_options
         )
         return _response.data
 
     async def get_file_image(
-        self, *, path: str, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        path: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> typing.AsyncIterator[bytes]:
         """
         Parameters
         ----------
         path : str
+
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration. You can pass in configuration such as `chunk_size`, and more to customize the request and response.
@@ -628,13 +711,18 @@ class AsyncFileClient:
 
         asyncio.run(main())
         """
-        async with self._raw_client.get_file_image(path=path, request_options=request_options) as r:
+        async with self._raw_client.get_file_image(path=path, backend=backend, request_options=request_options) as r:
             async for _chunk in r.data:
                 yield _chunk
 
     async def validate_file_content(
-        self, *, content: str, file_type: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+        self,
+        *,
+        content: str,
+        file_type: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ValidateFileResponse:
         """
         Parameters
         ----------
@@ -642,12 +730,15 @@ class AsyncFileClient:
 
         file_type : str
 
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        ValidateFileResponse
             Successful Response
 
         Examples
@@ -673,22 +764,25 @@ class AsyncFileClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.validate_file_content(
-            content=content, file_type=file_type, request_options=request_options
+            content=content, file_type=file_type, backend=backend, request_options=request_options
         )
         return _response.data
 
     async def get_git_status(
-        self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
+    ) -> GitStatusResponse:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        GitStatusResponse
             Successful Response
 
         Examples
@@ -710,21 +804,24 @@ class AsyncFileClient:
 
         asyncio.run(main())
         """
-        _response = await self._raw_client.get_git_status(request_options=request_options)
+        _response = await self._raw_client.get_git_status(backend=backend, request_options=request_options)
         return _response.data
 
     async def git_pull_config(
-        self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
+    ) -> GitPullResponse:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        GitPullResponse
             Successful Response
 
         Examples
@@ -746,15 +843,22 @@ class AsyncFileClient:
 
         asyncio.run(main())
         """
-        _response = await self._raw_client.git_pull_config(request_options=request_options)
+        _response = await self._raw_client.git_pull_config(backend=backend, request_options=request_options)
         return _response.data
 
     async def git_push_config(
-        self, *, commit_message: typing.Optional[str] = OMIT, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+        self,
+        *,
+        backend: typing.Optional[str] = None,
+        commit_message: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> GitPushResponse:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         commit_message : typing.Optional[str]
 
         request_options : typing.Optional[RequestOptions]
@@ -762,7 +866,7 @@ class AsyncFileClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        GitPushResponse
             Successful Response
 
         Examples
@@ -785,6 +889,6 @@ class AsyncFileClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.git_push_config(
-            commit_message=commit_message, request_options=request_options
+            backend=backend, commit_message=commit_message, request_options=request_options
         )
         return _response.data

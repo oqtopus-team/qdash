@@ -1,0 +1,94 @@
+name: Plugin Emulators (Real Libraries)
+
+# Backend CI runs the emulator plugins' mocked suites; their real_backend tests skip there
+# because Qibocal and tergite-tuner are optional extras outside the uv workspace. This workflow
+# installs each plugin with its backend extra in an isolated virtual environment, next to only
+# the plugin SDK, and fails when the real suite skips instead of running.
+on:
+  schedule:
+    # Sunday 03:00 UTC: catches upstream releases within the extras' version ranges.
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - "plugins/qdash-qibocal-emulator/**"
+      - "plugins/qdash-tergite-emulator/**"
+      - "sdks/plugin-python/**"
+      - "scripts/check_real_backend_junit.py"
+      - ".github/workflows/plugin-emulators-real.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qibocal-real:
+    name: Qibocal emulator on real Qibocal (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "latest"
+
+      - name: Create an isolated environment with the backend extra
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/venv"
+          uv pip install --python "$RUNNER_TEMP/venv/bin/python" \
+            ./sdks/plugin-python "./plugins/qdash-qibocal-emulator[backend]" pytest
+          "$RUNNER_TEMP/venv/bin/python" -c "import qibocal, qibolab"
+
+      - name: Run the real Qibocal tests
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -m pytest plugins/qdash-qibocal-emulator/tests/test_real_qibocal.py \
+            -m real_backend -v -rs --junitxml="$RUNNER_TEMP/qibocal-real.xml"
+
+      - name: Check that the real tests ran
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" scripts/check_real_backend_junit.py "$RUNNER_TEMP/qibocal-real.xml" \
+            --library qibocal --library qibolab
+
+  tergite-real:
+    name: Tergite emulator on real tergite-tuner (Python 3.13)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "latest"
+
+      # tergite-tuner 2026.10 requires Python >=3.13,<3.14.
+      - name: Create an isolated environment with the backend extra
+        run: |
+          uv venv --python 3.13 "$RUNNER_TEMP/venv"
+          uv pip install --python "$RUNNER_TEMP/venv/bin/python" \
+            ./sdks/plugin-python "./plugins/qdash-tergite-emulator[backend]" pytest
+          "$RUNNER_TEMP/venv/bin/python" -c "import tergite_tuner"
+
+      # The test that drives the QDash backend factory and task loader skips here: the
+      # environment holds only the plugin SDK, not the QDash server.
+      - name: Run the real tergite-tuner tests
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -m pytest plugins/qdash-tergite-emulator/tests/test_real_tergite.py \
+            -m real_backend -v -rs --junitxml="$RUNNER_TEMP/tergite-real.xml"
+
+      - name: Check that the real tests ran
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" scripts/check_real_backend_junit.py "$RUNNER_TEMP/tergite-real.xml" \
+            --library tergite_tuner

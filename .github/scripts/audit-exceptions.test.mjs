@@ -34,8 +34,8 @@ function run(code, options) {
   return { status, calls, logs };
 }
 
-test("the checked-in exception is valid while it is active", () => {
-  assert.deepEqual(ignoreArgs(AUDIT_EXCEPTIONS, before), ["--ignore=GHSA-fc5q-39xc-vjpf"]);
+test("the checked-in exceptions are valid and active now", () => {
+  assert.equal(ignoreArgs(AUDIT_EXCEPTIONS, new Date()).length, AUDIT_EXCEPTIONS.length);
 });
 
 test("an active exception adds only its exact GHSA ignore and passes a clean audit", () => {

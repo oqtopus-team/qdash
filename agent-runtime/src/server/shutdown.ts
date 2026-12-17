@@ -1,0 +1,104 @@
+/**
+ * Graceful shutdown of the runtime's HTTP server on SIGTERM or SIGINT.
+ *
+ * The server stops accepting connections and reports itself draining on
+ * `/health`, then waits for every store hold to be released and every running
+ * `/evaluate` request to answer. A chat turn, a fork, a deletion, or a stop
+ * releases its hold once it has closed its SQLite store; an evaluation holds no
+ * store, so it is counted on its own. Turns are left to finish rather than
+ * aborted, so a turn the user is waiting for is not reported as stopped by a
+ * restart. When the work does not drain within the grace period the process
+ * exits anyway; the durable stores recover an interrupted turn on the next
+ * start, as after a crash. A second signal, or a drain that hangs, can never
+ * keep the process alive past the force-exit deadline.
+ */
+
+export const DEFAULT_SHUTDOWN_GRACE_MS = 10_000;
+const POLL_MS = 100;
+// Extra time after the grace period before the process is forced down.
+const FORCE_EXIT_MARGIN_MS = 2_000;
+
+export interface ShutdownTarget {
+  /** Stop accepting new connections. */
+  close(): void;
+  /** End the connections still open, such as idle keep-alives and streams. */
+  closeAllConnections(): void;
+}
+
+export interface ShutdownOptions {
+  server: ShutdownTarget;
+  /** The holds of the stores in use; empty once every store is closed. */
+  holds: { readonly size: number };
+  /** The requests running without a store hold; `evaluating` is 0 once they have answered. */
+  load?: { readonly evaluating: number };
+  graceMs: number;
+  exit(code: number): void;
+  log?(message: string): void;
+  pollMs?: number;
+  /** Arms a timer that runs even if the drain hangs; it must not keep the process alive. */
+  setForceTimer?(callback: () => void, ms: number): void;
+}
+
+export interface GracefulShutdown {
+  /** Whether a shutdown has started, so `/health` can report the server as draining. */
+  readonly draining: boolean;
+  /** Drain and exit; later calls return the first call's promise. */
+  shutdown(signal: string): Promise<void>;
+}
+
+function unrefTimer(callback: () => void, ms: number): void {
+  setTimeout(callback, ms).unref();
+}
+
+/** Build the shutdown of `options.server`; see the module comment. */
+export function gracefulShutdown(options: ShutdownOptions): GracefulShutdown {
+  const log = options.log ?? ((message: string) => console.log(message));
+  const pollMs = options.pollMs ?? POLL_MS;
+  const setForceTimer = options.setForceTimer ?? unrefTimer;
+  let running: Promise<void> | undefined;
+  const evaluating = () => options.load?.evaluating ?? 0;
+  const busy = () => options.holds.size > 0 || evaluating() > 0;
+
+  async function drain(signal: string): Promise<void> {
+    log(
+      `[agent-runtime] ${signal}: draining ${options.holds.size} open store(s) and ` +
+        `${evaluating()} evaluation(s)`,
+    );
+    setForceTimer(() => {
+      log("[agent-runtime] shutdown did not finish; forcing exit");
+      options.exit(1);
+    }, options.graceMs + FORCE_EXIT_MARGIN_MS);
+    options.server.close();
+    const deadline = Date.now() + options.graceMs;
+    while (busy() && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+    }
+    if (busy()) {
+      log(
+        `[agent-runtime] ${options.holds.size} store(s) still open and ${evaluating()} ` +
+          `evaluation(s) still running after ${options.graceMs} ms; exiting, open stores ` +
+          "recover on the next start",
+      );
+    }
+    options.server.closeAllConnections();
+    options.exit(0);
+  }
+
+  return {
+    get draining() {
+      return running !== undefined;
+    },
+    shutdown(signal: string): Promise<void> {
+      running ??= drain(signal);
+      return running;
+    },
+  };
+}
+
+/** The grace period from `AGENT_RUNTIME_SHUTDOWN_GRACE_MS`, or the default when unset or invalid. */
+export function shutdownGraceMs(raw: string | undefined): number {
+  const value = Number(raw);
+  return raw !== undefined && raw.trim() !== "" && Number.isFinite(value) && value >= 0
+    ? value
+    : DEFAULT_SHUTDOWN_GRACE_MS;
+}

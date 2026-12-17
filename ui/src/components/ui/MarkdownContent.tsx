@@ -1,18 +1,20 @@
-"use client";
-
 import React, { useEffect, useMemo, useRef } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { parseMarkdown } from "@tanstack/markdown";
+import {
+  Markdown,
+  type MarkdownComponentProps,
+  type MarkdownComponents,
+} from "@tanstack/markdown/react";
 import { useQuery } from "@tanstack/react-query";
-import dynamic from "next/dynamic";
+import { lazyComponent } from "@/lib/lazyComponent";
 import { ImageIcon, BarChart3, Code2 } from "lucide-react";
-import { CodeBlock } from "@/components/features/chat/CodeBlock";
+import { CodeBlock } from "@/components/ui/CodeBlock";
 import { renderMermaid } from "@/lib/chatMermaid";
+import { createHeadingSlugger, markdownOptions } from "@/lib/markdown";
 
-const ChatPlotlyChart = dynamic(
-  () => import("@/components/features/chat/ChatPlotlyChart").then((m) => m.ChatPlotlyChart),
-  { ssr: false },
-);
+const ExpandablePlotlyChart = lazyComponent(async () => ({
+  default: (await import("@/components/charts/ExpandablePlotlyChart")).ExpandablePlotlyChart,
+}));
 
 /**
  * Renders a mermaid diagram from a code string on the client. Rendering goes
@@ -122,7 +124,6 @@ function PreviewBadge({
 function MarkdownImage({ src, alt, ...props }: React.ComponentPropsWithoutRef<"img">) {
   return (
     <>
-      {/* eslint-disable-next-line @next/next/no-img-element -- markdown can include arbitrary remote/data URLs */}
       <img
         src={src}
         alt={alt ?? ""}
@@ -134,137 +135,108 @@ function MarkdownImage({ src, alt, ...props }: React.ComponentPropsWithoutRef<"i
   );
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const previewComponents: Record<string, React.ComponentType<any>> = {
+/**
+ * Fenced blocks without a language arrive as `language-plaintext`; they keep
+ * the inline-code styling instead of becoming a `CodeBlock`.
+ */
+const PLAIN_LANGUAGE = "plaintext";
+
+function fencedLanguage(className: string | undefined): string | null {
+  const match = /language-(\w+)/.exec(className ?? "");
+  return match && match[1] !== PLAIN_LANGUAGE ? match[1] : null;
+}
+
+function InlineCode({ children }: { children?: React.ReactNode }) {
+  return <code className="bg-base-200 px-1 py-0.5 rounded text-sm">{children}</code>;
+}
+
+function withMentions(children: React.ReactNode): React.ReactNode {
+  return React.Children.map(children, (child) => {
+    if (typeof child === "string" && HAS_MENTION_RE.test(child)) {
+      return highlightMentions(child);
+    }
+    return child;
+  });
+}
+
+function MentionParagraph({ children, ...props }: MarkdownComponentProps<"p">) {
+  return <p {...props}>{withMentions(children)}</p>;
+}
+
+function MentionListItem({ children, ...props }: MarkdownComponentProps<"li">) {
+  return <li {...props}>{withMentions(children)}</li>;
+}
+
+type PreProps = MarkdownComponentProps<"pre"> & { "data-lang"?: string };
+
+type HeadingTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
+
+/**
+ * A heading keeping the anchor `id` the parser gave it (see `createHeadingSlugger`), so a link to
+ * `#<slug>` scrolls to it; `scroll-mt-20` keeps it clear of the sticky header.
+ */
+function anchoredHeading(Tag: HeadingTag) {
+  function AnchoredHeading({ children, ...props }: MarkdownComponentProps<HeadingTag>) {
+    return (
+      <Tag
+        {...props}
+        className={props.className ? `scroll-mt-20 ${props.className}` : "scroll-mt-20"}
+      >
+        {children}
+      </Tag>
+    );
+  }
+  AnchoredHeading.displayName = `Anchored${Tag.toUpperCase()}`;
+  return AnchoredHeading;
+}
+
+const previewComponents = {
   img() {
     return <PreviewBadge icon={ImageIcon} label="image" />;
   },
-  code({
-    className,
-    children,
-    ...props
-  }: React.ComponentPropsWithoutRef<"code"> & { className?: string }) {
-    const match = /language-(\w+)/.exec(className || "");
-    if (match) {
-      if (match[1] === "mermaid") {
-        return <PreviewBadge icon={BarChart3} label="diagram" />;
-      }
-      if (match[1] === "json") {
-        const plotly = tryParsePlotlyJson(String(children));
-        if (plotly) {
-          return <PreviewBadge icon={BarChart3} label="chart" />;
-        }
-      }
-      return <PreviewBadge icon={Code2} label={match[1]} />;
+  code({ className, children }) {
+    const lang = fencedLanguage(className);
+    if (lang === null) return <InlineCode>{children}</InlineCode>;
+    if (lang === "mermaid") return <PreviewBadge icon={BarChart3} label="diagram" />;
+    if (lang === "json" && tryParsePlotlyJson(String(children))) {
+      return <PreviewBadge icon={BarChart3} label="chart" />;
     }
-    return (
-      <code className="bg-base-200 px-1 py-0.5 rounded text-sm" {...props}>
-        {children}
-      </code>
-    );
+    return <PreviewBadge icon={Code2} label={lang} />;
   },
-  pre({ children }: React.ComponentPropsWithoutRef<"pre">) {
+  pre({ children }) {
     return <>{children}</>;
   },
-  p({ children, ...props }: React.ComponentPropsWithoutRef<"p">) {
-    return (
-      <p {...props}>
-        {React.Children.map(children, (child) => {
-          if (typeof child === "string" && HAS_MENTION_RE.test(child)) {
-            return highlightMentions(child);
-          }
-          return child;
-        })}
-      </p>
-    );
-  },
-};
+  p: MentionParagraph,
+} satisfies MarkdownComponents;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const markdownComponents: Record<string, React.ComponentType<any>> = {
-  code({
-    className,
-    children,
-    ...props
-  }: React.ComponentPropsWithoutRef<"code"> & { className?: string }) {
-    const match = /language-(\w+)/.exec(className || "");
+const markdownComponents = {
+  code({ className, children }) {
+    const lang = fencedLanguage(className);
+    if (lang === null) return <InlineCode>{children}</InlineCode>;
+
     const codeString = String(children).replace(/\n$/, "");
-
-    // Render mermaid diagrams
-    if (match && match[1] === "mermaid") {
-      return <MermaidDiagram code={codeString} />;
-    }
-
-    // Render Plotly charts from JSON code blocks
-    if (match && match[1] === "json") {
+    if (lang === "mermaid") return <MermaidDiagram code={codeString} />;
+    if (lang === "json") {
       const plotly = tryParsePlotlyJson(codeString);
-      if (plotly) {
-        return <ChatPlotlyChart data={plotly.data} layout={plotly.layout} />;
-      }
+      if (plotly) return <ExpandablePlotlyChart data={plotly.data} layout={plotly.layout} />;
     }
-
-    if (match) {
-      return <CodeBlock language={match[1]}>{codeString}</CodeBlock>;
-    }
-    return (
-      <code className="bg-base-200 px-1 py-0.5 rounded text-sm" {...props}>
-        {children}
-      </code>
-    );
+    return <CodeBlock language={lang}>{codeString}</CodeBlock>;
+  },
+  // The `code` replacement renders its own block container, so only a fence
+  // without a language keeps the `<pre>` the renderer emits.
+  pre({ children, "data-lang": lang }: PreProps) {
+    return lang === PLAIN_LANGUAGE ? <pre>{children}</pre> : <>{children}</>;
   },
   img: MarkdownImage,
-  // Intercept paragraph nodes to highlight @mentions in text
-  p({ children, ...props }: React.ComponentPropsWithoutRef<"p">) {
-    return (
-      <p {...props}>
-        {React.Children.map(children, (child) => {
-          if (typeof child === "string" && HAS_MENTION_RE.test(child)) {
-            return highlightMentions(child);
-          }
-          return child;
-        })}
-      </p>
-    );
-  },
-  // Also handle mentions in list items
-  li({ children, ...props }: React.ComponentPropsWithoutRef<"li">) {
-    return (
-      <li {...props}>
-        {React.Children.map(children, (child) => {
-          if (typeof child === "string" && HAS_MENTION_RE.test(child)) {
-            return highlightMentions(child);
-          }
-          return child;
-        })}
-      </li>
-    );
-  },
-};
-
-/**
- * Custom URL transform that extends the default behaviour to allow
- * `data:` URIs.  react-markdown v10 strips any protocol not in its
- * safe-list (http, https, mailto …) which breaks inline base64 images
- * returned by the task-knowledge API.
- */
-function urlTransform(url: string): string {
-  if (/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(url)) return url;
-  // Fall back to the built-in sanitisation for everything else.
-  const colon = url.indexOf(":");
-  const questionMark = url.indexOf("?");
-  const numberSign = url.indexOf("#");
-  const slash = url.indexOf("/");
-  if (
-    colon === -1 ||
-    (slash !== -1 && colon > slash) ||
-    (questionMark !== -1 && colon > questionMark) ||
-    (numberSign !== -1 && colon > numberSign) ||
-    /^(https?|ircs?|mailto|xmpp)$/i.test(url.slice(0, colon))
-  ) {
-    return url;
-  }
-  return "";
-}
+  p: MentionParagraph,
+  li: MentionListItem,
+  h1: anchoredHeading("h1"),
+  h2: anchoredHeading("h2"),
+  h3: anchoredHeading("h3"),
+  h4: anchoredHeading("h4"),
+  h5: anchoredHeading("h5"),
+  h6: anchoredHeading("h6"),
+} satisfies MarkdownComponents;
 
 /**
  * Loads images the browser cannot fetch from their `src`: paths relative to a
@@ -311,7 +283,6 @@ function LoadedImage({
   }
   return (
     <>
-      {/* eslint-disable-next-line @next/next/no-img-element -- blob URL of an authenticated workspace image */}
       <img
         src={url}
         alt={alt ?? ""}
@@ -344,13 +315,22 @@ export function MarkdownContent({
     if (!imageLoader) return markdownComponents;
     return {
       ...markdownComponents,
-      img({ src, alt, ...props }: React.ComponentPropsWithoutRef<"img">) {
+      img({ src, alt, ...props }: MarkdownComponentProps<"img">) {
         const path = typeof src === "string" ? imageLoader.resolve(src) : null;
         if (path == null) return <MarkdownImage src={src} alt={alt} {...props} />;
         return <LoadedImage loader={imageLoader} path={path} alt={alt} {...props} />;
       },
-    };
+    } satisfies MarkdownComponents;
   }, [preview, imageLoader]);
+  // Parsed once per document with its own slugger, so repeated headings get unique anchors in
+  // document order, and a rerender of the same content keeps them.
+  const parsed = useMemo(
+    () =>
+      preview
+        ? content
+        : parseMarkdown(content, { ...markdownOptions, headingIds: createHeadingSlugger() }),
+    [preview, content],
+  );
 
   return (
     <div
@@ -360,13 +340,9 @@ export function MarkdownContent({
           : ""
       } ${className ?? ""}`}
     >
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        urlTransform={urlTransform}
-        components={components}
-      >
-        {content}
-      </ReactMarkdown>
+      <Markdown {...markdownOptions} components={components}>
+        {parsed}
+      </Markdown>
     </div>
   );
 }

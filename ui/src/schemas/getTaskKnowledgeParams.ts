@@ -8,7 +8,7 @@
 
 export type GetTaskKnowledgeParams = {
 /**
- * Backend name
+ * Backend name; omit to use the configured default backend
  */
-backend?: string;
+backend?: string | null;
 };

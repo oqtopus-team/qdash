@@ -6,16 +6,15 @@ This module defines transform steps that filter candidate qubits:
 
 Which result a filter reads:
 
-* ``step`` and ``call_id`` set: that one call of that step. A qubit passes only
-  when the call succeeded on it (and, for ``FilterByMetric``, its output
-  parameter ``metric`` meets the threshold). A failed, skipped, or missing call
-  removes the qubit; another call of the same task is never used instead.
-* ``step`` only: that step's per-qubit status, or its step-level metrics for
-  ``FilterByMetric`` (built-in steps derive them; custom steps have none, so
-  they need ``call_id``).
-* Neither: the latest built-in one-qubit result, ``OneQubitFineTune`` if it
-  ran, else ``OneQubitCheck``, as before task calls existed. Custom and bring-up
-  steps are not read this way.
+* The source step is ``step`` when set, else the latest ``OneQubit`` or
+  ``BringUp`` step before the filter. One must run before the filter.
+* With ``call_id``: that one call of the source step. A qubit passes only when
+  the call succeeded on it (and, for ``FilterByMetric``, its output parameter
+  ``metric`` meets the threshold). A failed, skipped, or missing call removes
+  the qubit; another call of the same task is never used instead.
+* Without ``call_id``: the source step's per-qubit status, or its step-level
+  metrics for ``FilterByMetric``. Only ``BringUp`` derives step-level metrics;
+  read a ``OneQubit`` step's values through ``call_id``.
 
 Status here is completion and acceptance of the step's own calls in this run,
 not the latest value stored in the calibration database.
@@ -23,6 +22,7 @@ not the latest value stored in the calibration database.
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -41,14 +41,17 @@ from qdash.workflow.service.steps.base import CandidateSnapshot, TransformStep
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service.steps.base import CalibrationStep
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import Target
 
-_ONE_QUBIT_STEP_TYPES = frozenset(
-    {"BringUp", "CustomOneQubit", "OneQubitCheck", "OneQubitFineTune"}
-)
+_ONE_QUBIT_STEP_TYPES = frozenset({"BringUp", "OneQubit"})
+
+
+def has_one_qubit_result(step: CalibrationStep) -> bool:
+    """Whether a filter can read the step's per-qubit result."""
+    return type(step).__name__ in _ONE_QUBIT_STEP_TYPES
 
 
 @dataclass
@@ -57,18 +60,19 @@ class StepReferenceFilter(TransformStep):
 
     step: str | None = field(default=None, kw_only=True)
     call_id: str | None = field(default=None, kw_only=True)
+    # The step_id the last execute read, for result_record.
+    _read_step: str | None = field(default=None, init=False, repr=False, compare=False)
 
     @property
     def references_step(self) -> bool:
-        """Whether the filter names its source instead of using the default."""
+        """Whether the filter names its source step or call instead of the default."""
         return self.step is not None or self.call_id is not None
 
     @property
     @override
     def requires(self) -> set[str]:
-        if self.step is not None:
-            return {self.step}
-        return {"one_qubit_check"} | {"one_qubit_fine_tune"}
+        """The named step; without one, the latest earlier one-qubit step (checked apart)."""
+        return {self.step} if self.step is not None else set()
 
     @property
     @override
@@ -76,34 +80,47 @@ class StepReferenceFilter(TransformStep):
         return {"candidate_qids"}
 
     def _source_label(self) -> str:
-        if self.step is None:
-            return "latest one-qubit check/fine-tune"
+        source = self.step if self.step is not None else "latest one-qubit step"
         if self.call_id is None:
-            return f"step {self.step}"
-        return f"{self.step}.{self.call_id}"
+            return f"step {source}" if self.step is not None else source
+        return f"{source}.{self.call_id}"
 
-    def validate_reference(self, earlier: Mapping[str, CalibrationStep]) -> None:
-        """Raise if the referenced step or call does not run before this filter."""
-        if self.call_id is not None and self.step is None:
-            raise ValueError(f"{self.name}: call_id {self.call_id!r} needs the step it belongs to")
-        assert self.step is not None
-        target = earlier.get(self.step)
-        if target is None:
-            known = ", ".join(earlier) or "none"
+    def validate_reference(
+        self,
+        earlier: Mapping[str, CalibrationStep],
+        latest_one_qubit: CalibrationStep | None = None,
+    ) -> None:
+        """Raise if the step or call the filter reads does not run before it.
+
+        ``latest_one_qubit`` is the latest earlier OneQubit or BringUp step, which a
+        filter without ``step`` reads.
+        """
+        if self.step is None:
+            if latest_one_qubit is None:
+                raise ValueError(
+                    f"{self.name}: reads the latest earlier OneQubit or BringUp step, but none "
+                    "runs before it; add one before the filter or set step"
+                )
+            target = latest_one_qubit
+        else:
+            found = earlier.get(self.step)
+            if found is None:
+                known = ", ".join(earlier) or "none"
+                raise ValueError(
+                    f"{self.name}: step {self.step!r} is not an earlier step (earlier: {known})"
+                )
+            target = found
+        if not has_one_qubit_result(target):
             raise ValueError(
-                f"{self.name}: step {self.step!r} is not an earlier step (earlier: {known})"
-            )
-        if type(target).__name__ not in _ONE_QUBIT_STEP_TYPES:
-            raise ValueError(
-                f"{self.name}: step {self.step!r} is a {type(target).__name__}, which has no "
-                "per-qubit result"
+                f"{self.name}: step {target.resolved_step_id!r} is a {type(target).__name__}, "
+                "which has no per-qubit result"
             )
         if self.call_id is not None:
             call_ids = [call.resolved_call_id for call in target.calls()]
             if self.call_id not in call_ids:
                 raise ValueError(
-                    f"{self.name}: step {self.step!r} has no call {self.call_id!r} "
-                    f"(calls: {', '.join(call_ids)})"
+                    f"{self.name}: step {target.resolved_step_id!r} has no call "
+                    f"{self.call_id!r} (calls: {', '.join(call_ids)})"
                 )
         self._validate_step_level(target)
 
@@ -142,7 +159,7 @@ class StepReferenceFilter(TransformStep):
         )
         update: dict[str, object] = {
             "kind": "filter",
-            "source_step": self.step,
+            "source_step": self._read_step or self.step,
             "source_call_id": self.call_id,
             "source_found": applied is not None,
         }
@@ -158,7 +175,10 @@ class StepReferenceFilter(TransformStep):
 
     def _source(self, ctx: StepContext) -> OneQubitResult | None:
         if self.step is None:
-            return ctx.get_latest_one_qubit_result()
+            latest = ctx.get_latest_one_qubit_result()
+            self._read_step = latest.step_id if latest is not None else None
+            return latest
+        self._read_step = self.step
         result = ctx.get_step_result(self.step)
         if result is None:
             # The step ran but produced nothing (e.g. no candidates): nothing passes.
@@ -166,6 +186,53 @@ class StepReferenceFilter(TransformStep):
         if not isinstance(result, OneQubitResult):
             raise TypeError(f"{self.name}: step {self.step!r} has no per-qubit result")
         return result
+
+    @abstractmethod
+    def _select_qids(self, result: OneQubitResult) -> list[str]:
+        """The qubits of ``result`` that pass the filter."""
+
+    @abstractmethod
+    def _criteria_expression(self) -> str:
+        """The filter condition, e.g. ``t1 >= 10.0``, without its source."""
+
+    @override
+    def execute(
+        self,
+        session: ExecutionRuntime,
+        targets: Target,
+        ctx: StepContext,
+    ) -> StepContext:
+        """Keep the candidate qubits that pass the filter on the selected result."""
+        logger = get_run_logger()
+
+        result = self._source(ctx)
+        if result is None:
+            logger.warning("[%s] No 1-qubit results found, keeping all candidates", self.name)
+            return ctx
+
+        input_qids = ctx.candidate_qids.copy()
+        output_qids = sorted(set(self._select_qids(result)) & set(input_qids))
+
+        expression = self._criteria_expression()
+        criteria = f"{self._source_label()}: {expression}"
+        logger.info(
+            "[%s] Filtered %s -> %s qubits (%s)",
+            self.name,
+            len(input_qids),
+            len(output_qids),
+            criteria,
+        )
+
+        ctx.candidate_qids = output_qids
+        ctx.filters.append(
+            FilterResult(
+                input_qids=input_qids,
+                output_qids=output_qids,
+                filter_criteria=criteria if self.references_step else expression,
+                excluded_reasons=self._excluded_reasons(result, input_qids, output_qids),
+            )
+        )
+        return ctx
 
 
 @dataclass
@@ -176,7 +243,7 @@ class FilterByMetric(StepReferenceFilter):
     selected result meets the threshold. With ``call_id`` the metric is an
     output parameter of that call (e.g. ``"t2_star"`` of a ``CheckRamsey`` call).
 
-    Requires: the referenced step, else one_qubit_check or one_qubit_fine_tune
+    Requires: the referenced step, else an earlier OneQubit or BringUp step
     Provides: filter result appended to ctx.filters
     """
 
@@ -220,49 +287,20 @@ class FilterByMetric(StepReferenceFilter):
         if self.metric not in metrics:
             derived = ", ".join(metrics) or "none"
             raise ValueError(
-                f"{self.name}: step {self.step!r} derives the metrics {derived}; set call_id "
-                f"to read output parameter {self.metric!r} of one of its calls"
+                f"{self.name}: step {target.resolved_step_id!r} derives the metrics {derived}; "
+                f"set call_id to read an output parameter of one of its calls, e.g. "
+                'call_id="X90InterleavedRandomizedBenchmarking", metric="x90_gate_fidelity"'
             )
 
     @override
-    def execute(
-        self,
-        session: ExecutionRuntime,
-        targets: Target,
-        ctx: StepContext,
-    ) -> StepContext:
-        """Filter candidate qubits by metric threshold."""
-        logger = get_run_logger()
-
-        result = self._source(ctx)
-        if result is None:
-            logger.warning(f"[{self.name}] No 1-qubit results found, keeping all candidates")
-            return ctx
-
-        input_qids = ctx.candidate_qids.copy()
+    def _select_qids(self, result: OneQubitResult) -> list[str]:
         if self.call_id is not None:
-            output_qids = result.filter_by_call_metric(self.call_id, self.metric, self.threshold)
-        else:
-            output_qids = result.filter_by_metric(self.metric, self.threshold)
+            return result.filter_by_call_metric(self.call_id, self.metric, self.threshold)
+        return result.filter_by_metric(self.metric, self.threshold)
 
-        # Intersect with current candidates
-        output_qids = sorted(set(output_qids) & set(input_qids))
-
-        criteria = f"{self._source_label()}: {self.metric} >= {self.threshold}"
-        logger.info(f"[{self.name}] Filtered {len(input_qids)} -> {len(output_qids)} ({criteria})")
-
-        ctx.candidate_qids = output_qids
-        ctx.filters.append(
-            FilterResult(
-                input_qids=input_qids,
-                output_qids=output_qids,
-                filter_criteria=(
-                    criteria if self.references_step else f"{self.metric} >= {self.threshold}"
-                ),
-                excluded_reasons=self._excluded_reasons(result, input_qids, output_qids),
-            )
-        )
-        return ctx
+    @override
+    def _criteria_expression(self) -> str:
+        return f"{self.metric} >= {self.threshold}"
 
 
 @dataclass
@@ -271,7 +309,7 @@ class FilterByStatus(StepReferenceFilter):
 
     Keeps only qubits whose selected step (or call) succeeded.
 
-    Requires: the referenced step, else one_qubit_check or one_qubit_fine_tune
+    Requires: the referenced step, else an earlier OneQubit or BringUp step
     Provides: candidate_qids
     """
 
@@ -287,45 +325,11 @@ class FilterByStatus(StepReferenceFilter):
         return super()._value_reason(data)
 
     @override
-    def execute(
-        self,
-        session: ExecutionRuntime,
-        targets: Target,
-        ctx: StepContext,
-    ) -> StepContext:
-        """Filter candidate qubits by success status."""
-        logger = get_run_logger()
-
-        result = self._source(ctx)
-        if result is None:
-            logger.warning(f"[{self.name}] No 1-qubit results found")
-            return ctx
-
-        input_qids = ctx.candidate_qids.copy()
+    def _select_qids(self, result: OneQubitResult) -> list[str]:
         if self.call_id is not None:
-            output_qids = result.call_succeeded_qids(self.call_id)
-        else:
-            output_qids = result.successful_qids()
+            return result.call_succeeded_qids(self.call_id)
+        return result.successful_qids()
 
-        # Intersect with current candidates
-        output_qids = sorted(set(output_qids) & set(input_qids))
-
-        logger.info(
-            f"[{self.name}] Filtered {len(input_qids)} -> {len(output_qids)} qubits "
-            f"({self._source_label()})"
-        )
-
-        ctx.candidate_qids = output_qids
-        ctx.filters.append(
-            FilterResult(
-                input_qids=input_qids,
-                output_qids=output_qids,
-                filter_criteria=(
-                    f"{self._source_label()}: status == success"
-                    if self.references_step
-                    else "status == success"
-                ),
-                excluded_reasons=self._excluded_reasons(result, input_qids, output_qids),
-            )
-        )
-        return ctx
+    @override
+    def _criteria_expression(self) -> str:
+        return "status == success"

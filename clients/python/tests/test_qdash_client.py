@@ -867,7 +867,7 @@ def test_task_file_and_flow_read_helpers_return_models() -> None:
                     },
                 )
             case "/flows/templates":
-                if request.url.params.get("backend") in {"fake", ""}:
+                if request.url.params.get("backend") in {"qubex_emulator", ""}:
                     return httpx.Response(200, json=[])
                 return httpx.Response(200, json=[flow_template_payload])
             case "/flows/templates/rabi":
@@ -928,7 +928,7 @@ def test_task_file_and_flow_read_helpers_return_models() -> None:
         assert activity.buckets[0].failed == 1 and activity.buckets[1].total == 0
         assert isinstance(client.list_flow_templates()[0], FlowTemplate)
         assert client.list_flow_templates()[0].backend == "qubex"
-        assert client.list_flow_templates(backend="fake") == []
+        assert client.list_flow_templates(backend="qubex_emulator") == []
         # An explicit empty backend is sent as-is and matches nothing, like the API.
         assert client.list_flow_templates(backend="") == []
         assert isinstance(client.get_flow_template("rabi"), FlowTemplateWithCode)
@@ -1556,7 +1556,7 @@ def test_agent_session_client_methods() -> None:
         **commit_payload,
         "backend_status": "applied",
         "backend_operation_id": "backend-operation-1",
-        "backend_name": "fake",
+        "backend_name": "qubex_emulator",
         "backend_target_files": ["shots.yaml"],
         "backend_changed_files": ["shots.yaml"],
         "backend_verified": True,

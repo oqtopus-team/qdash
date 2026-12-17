@@ -7,17 +7,22 @@
  */
 import type { ConfigPresetResponse } from './configPresetResponse';
 import type { ConfigSourceResponse } from './configSourceResponse';
+import type { ListConfigSourcesResponseDefaultControllerBackend } from './listConfigSourcesResponseDefaultControllerBackend';
 import type { ListConfigSourcesResponseDeploymentBackend } from './listConfigSourcesResponseDeploymentBackend';
 
 /**
  * Systems available as wiring sources for a new chip.
  */
 export interface ListConfigSourcesResponse {
-  /** Whether a Qubex configuration tree is mounted */
+  /** Whether the deployment backend sets up chips in a configuration tree and the tree is mounted */
   available: boolean;
   sources: ConfigSourceResponse[];
-  /** Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or fake */
+  /** Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or qubex_emulator */
   deployment_backend?: ListConfigSourcesResponseDeploymentBackend;
-  /** Presets of the deployment backend, listed even when no tree is mounted; the fake preset only on the fake backend */
+  /** Controller backends a new chip may run, for ChipConfigOptions.backend; empty when the deployment backend has none */
+  controller_backends?: string[];
+  /** Controller backend a new chip runs when the request names none */
+  default_controller_backend?: ListConfigSourcesResponseDefaultControllerBackend;
+  /** Presets of the deployment backend, listed even when no tree is mounted */
   presets?: ConfigPresetResponse[];
 }

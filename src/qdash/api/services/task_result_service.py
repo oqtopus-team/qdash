@@ -14,8 +14,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from bunnet import SortDirection
-
 from qdash.api.schemas.task_result import (
     LatestTaskResultResponse,
     TaskHistoryResponse,
@@ -25,10 +23,12 @@ from qdash.api.schemas.task_result import (
     TimeSeriesData,
     TimeSeriesProjection,
 )
+from qdash.common.config.metrics import get_metric_storage_unit
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
     resolve_served_calib_data_path,
 )
+from qdash.common.units.metrics import can_convert_metric_unit, convert_metric_value
 from qdash.common.utils.datetime import (
     end_of_day,
     now,
@@ -36,17 +36,41 @@ from qdash.common.utils.datetime import (
     parse_elapsed_time,
     start_of_day,
 )
-from qdash.datamodel.task import ParameterModel
+from qdash.plugin_sdk import ParameterModel
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
+from qdash.repository.task_result_record import MongoTaskResultRecordRepository
+from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+    from qdash.plugin_sdk import Unit
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
+    from qdash.repository.task_result_history import TaskResultHistoryRecord, TaskResultListRow
 
 logger = logging.getLogger(__name__)
 
 
-def _document_to_task_result(doc: TaskResultHistoryDocument) -> TaskResult:
-    """Convert a TaskResultHistoryDocument to a TaskResult schema."""
+def _to_metric_unit(param: ParameterModel, target_unit: Unit | None) -> ParameterModel:
+    """Return ``param`` with value and error in ``target_unit``, leaving the input unchanged."""
+    if target_unit is None or param.value is None or param.unit == target_unit:
+        return param
+    if not can_convert_metric_unit(param.unit, target_unit):
+        # Unlabeled, unknown, or incompatible units: keep the record as stored.
+        return param
+    return param.model_copy(
+        update={
+            "value": convert_metric_value(param.value, param.unit, target_unit),
+            "error": (
+                None
+                if param.error is None
+                else convert_metric_value(param.error, param.unit, target_unit)
+            ),
+            "unit": target_unit.value,
+        }
+    )
+
+
+def _document_to_task_result(doc: TaskResultHistoryRecord) -> TaskResult:
+    """Convert a stored task result to a TaskResult schema."""
     return TaskResult(
         task_id=doc.task_id,
         execution_id=doc.execution_id,
@@ -66,6 +90,7 @@ def _document_to_task_result(doc: TaskResultHistoryDocument) -> TaskResult:
         elapsed_time=parse_elapsed_time(doc.elapsed_time),
         task_type=doc.task_type,
         invocation=doc.invocation,
+        warnings=list(doc.warnings),
     )
 
 
@@ -76,9 +101,13 @@ class TaskResultService:
         self,
         chip_repository: ChipRepository,
         task_result_repository: TaskResultHistoryRepository,
+        task_result_record_repository: MongoTaskResultRecordRepository | None = None,
     ) -> None:
         self._chip_repo = chip_repository
         self._task_result_repo = task_result_repository
+        self._task_result_records = (
+            task_result_record_repository or MongoTaskResultRecordRepository()
+        )
 
     def list_task_results(
         self,
@@ -103,8 +132,6 @@ class TaskResultService:
         ``step_id`` and ``call_id`` select the results of one planned call, for
         example the fine ``CheckRamsey`` of a step that also runs a coarse one.
         """
-        from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-
         query: dict[str, Any] = {"project_id": project_id}
         if status is not None and status != "":
             query["status"] = status
@@ -132,28 +159,22 @@ class TaskResultService:
         if message_contains is not None and message_contains != "":
             query["message"] = {"$regex": re.escape(message_contains), "$options": "i"}
 
-        total = TaskResultHistoryDocument.find(query).count()
-        docs = list(
-            TaskResultHistoryDocument.find(query)
-            .sort([("start_at", SortDirection.DESCENDING), ("task_id", SortDirection.ASCENDING)])
-            .skip(skip)
-            .limit(limit)
-            .run()
-        )
+        rows = self._task_result_records.list_rows(query, skip=skip, limit=limit)
 
         count_query = {key: value for key, value in query.items() if key != "status"}
-        status_docs = TaskResultHistoryDocument.aggregate(
-            [
-                {"$match": count_query},
-                {"$group": {"_id": "$status", "count": {"$sum": 1}}},
-            ]
-        ).run()
-        status_counts = {
-            str(row.get("_id") or "unknown"): int(row.get("count") or 0) for row in status_docs
-        }
+        counts_by_status = self._task_result_records.count_by_status(count_query)
+        status_counts: dict[str, int] = {}
+        # The status counts cover every match of the other filters, so the total is read
+        # from them rather than counted again: all of them, or the stored status filtered on.
+        total = 0
+        for stored_status, count in counts_by_status.items():
+            key = str(stored_status or "unknown")
+            status_counts[key] = status_counts.get(key, 0) + count
+            if "status" not in query or stored_status == query["status"]:
+                total += count
 
         return TaskResultListResponse(
-            items=[self._document_to_list_item(doc) for doc in docs],
+            items=[self._row_to_list_item(row) for row in rows],
             total=total,
             skip=skip,
             limit=limit,
@@ -161,23 +182,55 @@ class TaskResultService:
         )
 
     @staticmethod
-    def _document_to_list_item(doc: TaskResultHistoryDocument) -> TaskResultListItem:
+    def _row_to_list_item(row: TaskResultListRow) -> TaskResultListItem:
         return TaskResultListItem(
-            task_id=doc.task_id,
-            task_name=doc.name,
-            qid=doc.qid,
-            chip_id=doc.chip_id,
-            status=doc.status,
-            execution_id=doc.execution_id,
-            user_id=doc.user_id,
-            username=doc.username,
-            message=doc.message,
-            has_stack_trace=bool(doc.stack_trace),
-            source_task_id=doc.source_task_id,
-            invocation=doc.invocation,
-            start_at=doc.start_at,
-            end_at=doc.end_at,
-            elapsed_time=parse_elapsed_time(doc.elapsed_time),
+            task_id=row.task_id,
+            task_name=row.name,
+            qid=row.qid,
+            chip_id=row.chip_id,
+            status=row.status,
+            execution_id=row.execution_id,
+            user_id=row.user_id,
+            username=row.username,
+            message=row.message or "",
+            has_stack_trace=bool(row.stack_trace),
+            source_task_id=row.source_task_id,
+            invocation=row.invocation,
+            warnings=list(row.warnings or []),
+            start_at=row.start_at,
+            end_at=row.end_at,
+            elapsed_time=parse_elapsed_time(row.elapsed_time),
+        )
+
+    @staticmethod
+    def find_task_result(project_id: str, task_id: str) -> TaskResultHistoryRecord | None:
+        """Return one task result of the project, or None when it does not exist."""
+        return MongoTaskResultHistoryRepository().find_by_task_id(
+            project_id=project_id, task_id=task_id
+        )
+
+    def set_excluded(
+        self,
+        project_id: str,
+        task_id: str,
+        *,
+        excluded: bool,
+        reason: str,
+        user_id: str,
+        username: str,
+    ) -> TaskResultHistoryRecord | None:
+        """Record whether a task result is excluded from metrics aggregations.
+
+        The reason is kept only while the result is excluded. Returns the updated result,
+        or None when the project has no such task result.
+        """
+        return self._task_result_records.set_excluded(
+            project_id=project_id,
+            task_id=task_id,
+            excluded=excluded,
+            reason=reason,
+            user_id=user_id,
+            username=username,
         )
 
     def get_latest_results(
@@ -279,18 +332,16 @@ class TaskResultService:
         else:
             qids = self._get_historical_entity_ids(project_id, chip_id, entity_type, date)
 
-        all_results = self._task_result_repo.find(
-            {
-                "project_id": project_id,
-                "chip_id": chip_id,
-                "name": task,
-                "qid": {"$in": qids},
-                "start_at": {"$gte": start_time, "$lt": end_time},
-            },
-            sort=[("end_at", SortDirection.DESCENDING)],
+        task_results = self._organize_by_qid(
+            self._task_result_records.find_latest_in_window(
+                project_id=project_id,
+                chip_id=chip_id,
+                task=task,
+                qids=qids,
+                start_time=start_time,
+                end_time=end_time,
+            )
         )
-
-        task_results = self._organize_by_qid(all_results)
 
         results = {}
         for qid in qids:
@@ -331,7 +382,7 @@ class TaskResultService:
         TaskHistoryResponse
 
         """
-        chip = self._chip_repo.find_one_document({"project_id": project_id, "chip_id": chip_id})
+        chip = self._chip_repo.find_by_id(project_id, chip_id)
         if chip is None:
             raise ValueError(f"Chip {chip_id} not found in project {project_id}")
 
@@ -400,6 +451,8 @@ class TaskResultService:
         }
         if tag is not None:
             query_filter["tags"] = tag
+        if target_qid is not None:
+            query_filter["qid"] = target_qid
 
         task_results = self._task_result_repo.find_with_projection(
             query_filter,
@@ -408,24 +461,23 @@ class TaskResultService:
         )
 
         timeseries_by_qid: dict[str, list[ParameterModel]] = {}
+        target_unit = get_metric_storage_unit(parameter)
 
         for task_result in task_results:
             qid = task_result.qid
-            if target_qid is not None and qid != target_qid:
-                continue
             if qid not in timeseries_by_qid:
                 timeseries_by_qid[qid] = []
             if parameter not in task_result.output_parameters:
                 logger.warning(
-                    f"Parameter '{parameter}' not found in output_parameters for task_result "
-                    f"(qid={qid}, start_at={task_result.start_at}), skipping"
+                    "Parameter '%s' not found in output_parameters for task_result (qid=%s, start_at=%s), skipping",
+                    parameter,
+                    qid,
+                    task_result.start_at,
                 )
                 continue
             param_data = task_result.output_parameters[parameter]
-            if isinstance(param_data, dict):
-                timeseries_by_qid[qid].append(ParameterModel(**param_data))
-            else:
-                timeseries_by_qid[qid].append(param_data)
+            param = ParameterModel(**param_data) if isinstance(param_data, dict) else param_data
+            timeseries_by_qid[qid].append(_to_metric_unit(param, target_unit))
 
         return TimeSeriesData(data=timeseries_by_qid)
 
@@ -461,10 +513,10 @@ class TaskResultService:
 
     @staticmethod
     def _organize_by_qid(
-        results: list[TaskResultHistoryDocument],
-    ) -> dict[str, TaskResultHistoryDocument]:
+        results: list[TaskResultHistoryRecord],
+    ) -> dict[str, TaskResultHistoryRecord]:
         """Organize results by qid, keeping only the first (most recent) per qid."""
-        task_results: dict[str, TaskResultHistoryDocument] = {}
+        task_results: dict[str, TaskResultHistoryRecord] = {}
         for result in results:
             if result.qid not in task_results:
                 task_results[result.qid] = result
@@ -513,6 +565,7 @@ class TaskResultService:
             if len(missing) > 5:
                 detail += "..."
             raise HTTPException(status_code=400, detail=detail)
+        files = [resolved for _, resolved in resolved_paths if resolved is not None]
 
         safe_filename = (
             "".join(c for c in filename if c.isalnum() or c in "._-").strip() or "figures.zip"
@@ -524,8 +577,7 @@ class TaskResultService:
             archive_path = Path(temporary_file.name)
         try:
             with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as zf:
-                for _, path in resolved_paths:
-                    assert path is not None  # missing paths were rejected above
+                for path in files:
                     zf.write(path, path.name)
         except Exception:
             archive_path.unlink(missing_ok=True)

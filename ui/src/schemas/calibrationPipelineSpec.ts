@@ -14,8 +14,8 @@ import type { PipelineTargets } from './pipelineTargets';
  * A complete, runnable calibration pipeline.
  */
 export interface CalibrationPipelineSpec {
-  /** Spec format version. Convert a version 1 spec with migrate_pipeline_spec. */
-  spec_version: 2;
+  /** Spec format version. Older versions are rejected with a description of the changes; QDash does not convert them. */
+  spec_version: 3;
   /**
      * Optional display name of the run. Each step's execution is named <name>_<step name> when given, and after the step alone when omitted.
      * @pattern ^[A-Za-z][A-Za-z0-9_-]{0,63}$

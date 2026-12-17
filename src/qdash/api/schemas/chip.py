@@ -9,6 +9,7 @@ from qdash.common.utils.chip_id import validate_chip_id
 from qdash.datamodel.field_types import ElapsedTime
 from qdash.datamodel.note import NoteModel
 from qdash.datamodel.task import TaskResultInputParameter, TaskResultOutputParameter
+from qdash.plugin_sdk import TaskWarning
 
 
 class ChipResponse(BaseModel):
@@ -40,7 +41,7 @@ class ChipResponse(BaseModel):
 
 
 class ChipConfigOptions(BaseModel):
-    """How to create ``<chip_id>/`` in the Qubex configuration tree (system_id == chip_id)."""
+    """How to create ``<chip_id>/`` in the backend's configuration tree (system_id == chip_id)."""
 
     create: bool = Field(
         default=True, description="Create the directory when it does not exist yet"
@@ -49,17 +50,38 @@ class ChipConfigOptions(BaseModel):
         default=None,
         description="Existing system whose wiring and hardware files are copied; empty wiring when omitted",
     )
-    backend: Literal["quel1", "quel3"] | None = Field(
+    backend: str | None = Field(
         default=None,
-        description="Backend of the new system; taken from the source system when one is given",
-    )
-    preset: Literal["fake"] | None = Field(
-        default=None,
+        min_length=1,
         description=(
-            "Write a complete virtual configuration instead of hardware files. 'fake' is "
-            "offered only when the deployment backend is fake and needs its preset topology"
+            "Controller backend of the new system, one of the controller_backends "
+            "listChipConfigSources returns; taken from the source system when one is given"
         ),
     )
+    preset: str | None = Field(
+        default=None,
+        min_length=1,
+        description=(
+            "Write a complete virtual configuration instead of hardware files. Accepts a "
+            "preset_id the deployment backend publishes in listChipConfigSources; the chip "
+            "must use the preset's topology"
+        ),
+    )
+    deployment_backend: str | None = Field(
+        default=None,
+        description=(
+            "Deployment backend whose configuration tree and presets to use; null, empty or "
+            "whitespace-only uses the configured default backend"
+        ),
+    )
+
+    @field_validator("deployment_backend")
+    @classmethod
+    def normalize_deployment_backend(cls, value: str | None) -> str | None:
+        """Trim the name; an empty one means the default backend, as in listChipConfigSources."""
+        if value is None:
+            return None
+        return value.strip() or None
 
     @model_validator(mode="after")
     def validate_preset(self) -> "ChipConfigOptions":
@@ -91,7 +113,7 @@ class CreateChipRequest(BaseModel):
     topology_id: str | None = None
     config: ChipConfigOptions | None = Field(
         default=None,
-        description="Qubex configuration directory to create; defaults to creating one",
+        description="Configuration directory to create; defaults to creating one",
     )
 
     @field_validator("chip_id")
@@ -122,7 +144,7 @@ class ConfigSourceResponse(BaseModel):
     """An existing system whose wiring a new chip can copy."""
 
     system_id: str
-    backend: str
+    backend: str = Field(description="Controller backend the system runs")
     mux_count: int
     files: list[str]
 
@@ -144,18 +166,34 @@ class ConfigPresetResponse(BaseModel):
 class ListConfigSourcesResponse(BaseModel):
     """Systems available as wiring sources for a new chip."""
 
-    available: bool = Field(description="Whether a Qubex configuration tree is mounted")
+    available: bool = Field(
+        description=(
+            "Whether the deployment backend sets up chips in a configuration tree and the "
+            "tree is mounted"
+        )
+    )
     sources: list[ConfigSourceResponse]
     deployment_backend: str | None = Field(
         default=None,
-        description="Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or fake",
+        description=(
+            "Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or "
+            "qubex_emulator"
+        ),
+    )
+    controller_backends: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Controller backends a new chip may run, for ChipConfigOptions.backend; empty "
+            "when the deployment backend has none"
+        ),
+    )
+    default_controller_backend: str | None = Field(
+        default=None,
+        description="Controller backend a new chip runs when the request names none",
     )
     presets: list[ConfigPresetResponse] = Field(
         default_factory=list,
-        description=(
-            "Presets of the deployment backend, listed even when no tree is mounted; "
-            "the fake preset only on the fake backend"
-        ),
+        description=("Presets of the deployment backend, listed even when no tree is mounted"),
     )
 
 
@@ -224,6 +262,10 @@ class MuxTask(BaseModel):
     end_at: datetime | None = None
     elapsed_time: ElapsedTime = None
     task_type: str | None = None
+    warnings: list[TaskWarning] = Field(
+        default_factory=list,
+        description="Borderline quality warnings the task reported; empty for clean or older results.",
+    )
 
 
 class MuxDetailResponse(BaseModel):

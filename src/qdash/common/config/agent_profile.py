@@ -11,6 +11,12 @@ files. ``config.yaml`` and ``classifier.yaml`` are shared by every profile.
 names another file; the default files and ``profiles/`` are read next to it
 (``resolve_agent_config_path``, ``resolve_agent_model_files``).
 
+A configuration override directory (``QDASH_CONFIG_OVERRIDE_DIR``, see
+``qdash.common.config.paths``) may hold its own ``agent/`` tree. Unless
+``AGENT_CONFIG_PATH`` names ``config.yaml``, each of its files is deep-merged over
+the bundled file of the same name (``resolve_agent_override_dir``); a profile file
+there replaces the bundled one, since a profile file holds a single list.
+
 The legacy names ``QDASH_COPILOT_PROFILE`` and ``COPILOT_CONFIG_PATH`` and a
 ``config/copilot`` directory are still accepted for now
 (``renamed_env_value``); setting both names of a variable to different
@@ -21,7 +27,7 @@ by field (``validate_agent_profile_document``); the default files keep their
 lenient loading.
 
 The Pi Agent Runtime applies the same rules in
-``agent-runtime/src/agent-profile.ts``; keep the two in step.
+``agent-runtime/src/config/agent-profile.ts``; keep the two in step.
 """
 
 from __future__ import annotations
@@ -39,7 +45,7 @@ import yaml
 from typing_extensions import override
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +137,31 @@ def selected_agent_profile(environ: Mapping[str, str] | None = None) -> str | No
     return name
 
 
+def explicit_agent_config_path(environ: Mapping[str, str] | None = None) -> str | None:
+    """The non-empty ``AGENT_CONFIG_PATH`` (or legacy ``COPILOT_CONFIG_PATH``), or ``None``."""
+    env = os.environ if environ is None else environ
+    explicit = renamed_env_value(env, AGENT_CONFIG_PATH_ENV, LEGACY_AGENT_CONFIG_PATH_ENV)
+    if explicit is None or explicit[1] == "":
+        return None
+    return explicit[1]
+
+
+def resolve_agent_override_dir(
+    override_root: Path | None, environ: Mapping[str, str] | None = None
+) -> Path | None:
+    """The ``agent/`` directory of the configuration override layer, or ``None``.
+
+    ``None`` when there is no override root, when ``AGENT_CONFIG_PATH`` names
+    ``config.yaml`` explicitly (an explicit file is used as given, without layers),
+    or when the override root has neither ``agent/`` nor a legacy ``copilot/``. The
+    runtime applies the same rules in ``resolveAgentConfigPaths``.
+    """
+    if override_root is None or explicit_agent_config_path(environ) is not None:
+        return None
+    agent_dir = default_agent_config_dir(override_root)
+    return agent_dir if agent_dir.is_dir() else None
+
+
 def resolve_agent_config_path(config_root: Path, environ: Mapping[str, str] | None = None) -> Path:
     """The shared ``config.yaml`` of the Agent.
 
@@ -168,16 +199,25 @@ class AgentModelFiles:
     evaluation: Path
     profile: str | None = None
     """The selected profile; ``None`` for the default files."""
+    chat_override: Path | None = None
+    """A ``chat.yaml`` from the override layer, deep-merged over ``chat``."""
+    evaluation_override: Path | None = None
+    """An ``evaluation.yaml`` from the override layer, deep-merged over ``evaluation``."""
 
 
 def resolve_agent_model_files(
-    agent_config_path: Path, environ: Mapping[str, str] | None = None
+    agent_config_path: Path,
+    environ: Mapping[str, str] | None = None,
+    override_agent_dir: Path | None = None,
 ) -> AgentModelFiles:
     """Where the chat and evaluation models come from.
 
     The default files and ``profiles/`` sit next to ``agent_config_path``.
     ``CHAT_CONFIG_PATH`` and ``EVALUATION_CONFIG_PATH`` replace the default
-    files when set and non-empty, and conflict with a named profile. The
+    files when set and non-empty, and conflict with a named profile.
+    ``override_agent_dir`` (see ``resolve_agent_override_dir``) adds the
+    same-named files of the override layer: a default file that a variable
+    names is used alone, and a profile may live in either layer or both. The
     runtime applies the same rules in ``resolveAgentModelFiles``.
     """
     env = os.environ if environ is None else environ
@@ -187,6 +227,10 @@ def resolve_agent_model_files(
         return AgentModelFiles(
             chat=Path(env.get(CHAT_CONFIG_PATH_ENV) or agent_dir / "chat.yaml"),
             evaluation=Path(env.get(EVALUATION_CONFIG_PATH_ENV) or agent_dir / "evaluation.yaml"),
+            chat_override=_override_file(env, CHAT_CONFIG_PATH_ENV, override_agent_dir, "chat"),
+            evaluation_override=_override_file(
+                env, EVALUATION_CONFIG_PATH_ENV, override_agent_dir, "evaluation"
+            ),
         )
     overrides = [
         name
@@ -198,38 +242,79 @@ def resolve_agent_model_files(
             f"{AGENT_PROFILE_ENV}={profile} conflicts with {' and '.join(overrides)}; "
             "set one or the other"
         )
-    files = agent_profile_files(agent_dir, profile)
-    return AgentModelFiles(chat=files["chat"], evaluation=files["evaluation"], profile=profile)
+    layers = [agent_dir] if override_agent_dir is None else [agent_dir, override_agent_dir]
+    files = layered_agent_profile_files(layers, profile)
+    chat, evaluation = files["chat"], files["evaluation"]
+    return AgentModelFiles(
+        chat=chat[0],
+        evaluation=evaluation[0],
+        profile=profile,
+        chat_override=chat[1] if len(chat) > 1 else None,
+        evaluation_override=evaluation[1] if len(evaluation) > 1 else None,
+    )
+
+
+def _override_file(
+    env: Mapping[str, str], variable: str, override_agent_dir: Path | None, kind: ProfileFileKind
+) -> Path | None:
+    """The override layer's default ``<kind>.yaml`` unless ``variable`` names the file."""
+    if override_agent_dir is None or env.get(variable, "") != "":
+        return None
+    path = override_agent_dir / f"{kind}.yaml"
+    return path if path.is_file() else None
 
 
 def agent_profile_files(agent_dir: Path, profile: str) -> dict[ProfileFileKind, Path]:
     """The chat and evaluation files of a profile, which must exist inside its directory."""
+    return {
+        kind: paths[0] for kind, paths in layered_agent_profile_files([agent_dir], profile).items()
+    }
+
+
+def layered_agent_profile_files(
+    agent_dirs: Sequence[Path], profile: str
+) -> dict[ProfileFileKind, list[Path]]:
+    """The chat and evaluation files of a profile across layers, lowest layer first.
+
+    The profile directory must exist in at least one layer, and each file in at least
+    one of those. Every file found must resolve inside its own layer's ``profiles/``.
+    """
     if not PROFILE_NAME_PATTERN.fullmatch(profile):
         raise AgentProfileError(f"invalid Agent profile name {profile!r}")
-    profiles_root = (agent_dir / PROFILES_DIRNAME).resolve()
-    profile_dir = agent_dir / PROFILES_DIRNAME / profile
-    if not profile_dir.is_dir():
+    candidates = [(agent_dir, agent_dir / PROFILES_DIRNAME / profile) for agent_dir in agent_dirs]
+    present = [
+        (agent_dir, profile_dir) for agent_dir, profile_dir in candidates if profile_dir.is_dir()
+    ]
+    if not present:
+        base_dir = candidates[0][0]
         # A profile added under the pre-rename config/copilot is not read from there.
-        legacy_dir = agent_dir.parent / LEGACY_AGENT_CONFIG_DIRNAME / PROFILES_DIRNAME / profile
+        legacy_dir = base_dir.parent / LEGACY_AGENT_CONFIG_DIRNAME / PROFILES_DIRNAME / profile
         hint = f"; move {legacy_dir} there" if legacy_dir.is_dir() else ""
+        missing = " nor ".join(str(profile_dir) for _, profile_dir in candidates)
         raise AgentProfileError(
-            f"Agent profile {profile!r} not found: {profile_dir} is not a directory "
+            f"Agent profile {profile!r} not found: {missing} is not a directory "
             f"(set by {AGENT_PROFILE_ENV}){hint}"
         )
-    files: dict[ProfileFileKind, Path] = {}
+    files: dict[ProfileFileKind, list[Path]] = {}
     for kind in PROFILE_FILE_KEYS:
-        path = profile_dir / f"{kind}.yaml"
-        if not path.is_file():
+        paths: list[Path] = []
+        for agent_dir, profile_dir in present:
+            path = profile_dir / f"{kind}.yaml"
+            if not path.is_file():
+                continue
+            profiles_root = (agent_dir / PROFILES_DIRNAME).resolve()
+            # A symlinked profile directory or file must still resolve under profiles/.
+            if not path.resolve().is_relative_to(profiles_root):
+                raise AgentProfileError(
+                    f"Agent profile {profile!r}: {path} resolves outside {profiles_root}"
+                )
+            paths.append(path)
+        if not paths:
             raise AgentProfileError(
-                f"Agent profile {profile!r} is missing {path}; a profile needs both "
-                "chat.yaml and evaluation.yaml"
+                f"Agent profile {profile!r} is missing {present[0][1] / f'{kind}.yaml'}; "
+                "a profile needs both chat.yaml and evaluation.yaml"
             )
-        # A symlinked profile directory or file must still resolve under profiles/.
-        if not path.resolve().is_relative_to(profiles_root):
-            raise AgentProfileError(
-                f"Agent profile {profile!r}: {path} resolves outside {profiles_root}"
-            )
-        files[kind] = path
+        files[kind] = paths
     return files
 
 
@@ -264,7 +349,8 @@ _CORE_FLOAT = re.compile(
 class _ProfileYamlLoader(yaml.SafeLoader):
     """SafeLoader restricted to the YAML 1.2 core schema the runtime uses."""
 
-    yaml_implicit_resolvers: dict[Any, Any] = {}
+    # PyYAML reads this class-level registry; typeshed types it as an instance attribute.
+    yaml_implicit_resolvers: dict[Any, Any] = {}  # noqa: RUF012
 
     @override
     def construct_mapping(self, node: yaml.Node, deep: bool = False) -> dict[Any, Any]:
@@ -288,10 +374,8 @@ class _ProfileYamlLoader(yaml.SafeLoader):
 
     def construct_core_int(self, node: yaml.ScalarNode) -> int:
         value = str(self.construct_scalar(node))
-        if value.startswith("0o"):
-            return int(value[2:], 8)
-        if value.startswith("0x"):
-            return int(value[2:], 16)
+        if value.startswith(("0o", "0x")):
+            return int(value, 0)
         return int(value, 10)
 
 
@@ -322,7 +406,7 @@ def parse_agent_profile_yaml(text: str) -> object:
 # runtime builds anything from them, so a wrongly typed or unsupported value
 # fails with its file, entry and field instead of being coerced by the API's
 # ModelConfig or dropped by the runtime's models.json generation. The default
-# files are not checked here. agent-runtime/src/agent-profile.ts applies the
+# files are not checked here. agent-runtime/src/config/agent-profile.ts applies the
 # same rules with the same messages.
 
 PROFILE_MODEL_FIELDS: frozenset[str] = frozenset(
@@ -502,7 +586,7 @@ def _validate_profile_model(where: str, model: dict[Any, Any]) -> None:
     if unknown:
         raise AgentProfileError(
             f"{where} has unknown field(s) {', '.join(unknown)}; see "
-            "docs/developer-guide/agent/model-configuration.md#deployment-profiles"
+            "docs/src/content/docs/developer-guide/agent/model-configuration.mdx#deployment-profiles"
         )
     for field in ("provider", "name"):
         if field not in model:

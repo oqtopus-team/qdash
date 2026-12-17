@@ -1,6 +1,9 @@
 """Tests for note router endpoints."""
 
 from datetime import UTC, datetime
+from typing import Any
+
+from pydantic import BaseModel
 
 from qdash.datamodel.note import NoteCommentModel, NoteModel
 from qdash.datamodel.project import ProjectRole
@@ -172,12 +175,12 @@ def test_qubit_summary_notes_are_scoped_to_cooldown(test_client, init_db):
     )
     assert response.status_code == 200
 
-    doc = QubitDocument.find_one(QubitDocument.qid == "21").run()
+    doc = QubitDocument.find_one({"qid": "21"}).run()
     assert doc is not None
     assert doc.note.content == ""
     notes = {
         note.scope_key: note.note.content
-        for note in TargetNoteDocument.find(TargetNoteDocument.target_id == "21").run()
+        for note in TargetNoteDocument.find({"target_id": "21"}).run()
     }
     assert notes == {
         "cooldown:cd-1": "first cooldown summary",
@@ -344,10 +347,10 @@ def test_qubit_metric_notes_are_scoped_to_current_cooldown_fallback(test_client,
     )
 
     assert response.status_code == 200
-    doc = QubitDocument.find_one(QubitDocument.qid == "21").run()
+    doc = QubitDocument.find_one({"qid": "21"}).run()
     assert doc is not None
     assert doc.metric_notes == {}
-    metric_note = MetricNoteDocument.find_one(MetricNoteDocument.target_id == "21").run()
+    metric_note = MetricNoteDocument.find_one({"target_id": "21"}).run()
     assert metric_note is not None
     assert metric_note.scope_key == "cooldown:cd-1"
     assert metric_note.note.content == "first cooldown note"
@@ -356,7 +359,7 @@ def test_qubit_metric_notes_are_scoped_to_current_cooldown_fallback(test_client,
     assert summary.status_code == 200
     assert summary.json()["qubits"][0]["metric_notes"]["t1"]["content"] == "first cooldown note"
 
-    chip = ChipDocument.find_one(ChipDocument.chip_id == "chip-1").run()
+    chip = ChipDocument.find_one({"chip_id": "chip-1"}).run()
     assert chip is not None
     chip.current_cooldown_id = "cd-2"
     chip.save()
@@ -375,7 +378,7 @@ def test_qubit_metric_notes_are_scoped_to_current_cooldown_fallback(test_client,
     assert response.status_code == 200
     notes = {
         note.scope_key: note.note.content
-        for note in MetricNoteDocument.find(MetricNoteDocument.target_id == "21").run()
+        for note in MetricNoteDocument.find({"target_id": "21"}).run()
     }
     assert notes == {
         "cooldown:cd-1": "first cooldown note",
@@ -409,7 +412,7 @@ def test_coupling_metric_note_delete_uses_current_cooldown_scope(test_client, in
     )
 
     assert response.status_code == 200
-    assert list(MetricNoteDocument.find(MetricNoteDocument.target_id == "21-22").run()) == []
+    assert list(MetricNoteDocument.find({"target_id": "21-22"}).run()) == []
 
 
 def test_metric_notes_without_active_cooldown_use_legacy_scope(test_client, init_db):
@@ -431,10 +434,10 @@ def test_metric_notes_without_active_cooldown_use_legacy_scope(test_client, init
     )
 
     assert response.status_code == 200
-    doc = QubitDocument.find_one(QubitDocument.qid == "21").run()
+    doc = QubitDocument.find_one({"qid": "21"}).run()
     assert doc is not None
     assert doc.metric_notes == {}
-    metric_note = MetricNoteDocument.find_one(MetricNoteDocument.target_id == "21").run()
+    metric_note = MetricNoteDocument.find_one({"target_id": "21"}).run()
     assert metric_note is not None
     assert metric_note.scope_key == "global"
     assert metric_note.note.content == "legacy note"
@@ -464,7 +467,7 @@ def test_metric_notes_can_use_explicit_time_range_scope(test_client, init_db):
     )
 
     assert response.status_code == 200
-    metric_note = MetricNoteDocument.find_one(MetricNoteDocument.target_id == "21").run()
+    metric_note = MetricNoteDocument.find_one({"target_id": "21"}).run()
     assert metric_note is not None
     assert metric_note.scope_type == "time_range"
     assert metric_note.scope_source == "manual_time_range"
@@ -564,7 +567,7 @@ def test_notes_summary_prefers_exact_scope_when_time_ranges_overlap(test_client,
         json={"content": "exact scope note"},
     )
     assert exact.status_code == 200
-    assert len(list(MetricNoteDocument.find(MetricNoteDocument.target_id == "21").run())) == 2
+    assert len(list(MetricNoteDocument.find({"target_id": "21"}).run())) == 2
 
     # The requested window matches the second note's scope key exactly while
     # still overlapping the first. The exact-scope note must win regardless of
@@ -606,7 +609,7 @@ def test_time_range_scope_infers_later_cooldown_document(test_client, init_db):
     )
 
     assert response.status_code == 200
-    metric_note = MetricNoteDocument.find_one(MetricNoteDocument.target_id == "21").run()
+    metric_note = MetricNoteDocument.find_one({"target_id": "21"}).run()
     assert metric_note is not None
     assert metric_note.scope_key == "cooldown:cd-later"
     assert metric_note.scope_source == "inferred_from_range"
@@ -665,7 +668,7 @@ def test_qubit_note_creates_missing_topology_target(test_client, init_db):
     )
 
     assert response.status_code == 200
-    doc = QubitDocument.find_one(QubitDocument.qid == "21").run()
+    doc = QubitDocument.find_one({"qid": "21"}).run()
     assert doc is not None
     assert doc.data == {}
     assert doc.note.content == "No data yet; check wiring before next run."
@@ -682,7 +685,7 @@ def test_qubit_note_rejects_target_outside_topology(test_client, init_db):
     )
 
     assert response.status_code == 404
-    assert QubitDocument.find_one(QubitDocument.qid == "999").run() is None
+    assert QubitDocument.find_one({"qid": "999"}).run() is None
 
 
 def test_coupling_note_creates_missing_topology_target(test_client, init_db):
@@ -696,7 +699,7 @@ def test_coupling_note_creates_missing_topology_target(test_client, init_db):
     )
 
     assert response.status_code == 200
-    doc = CouplingDocument.find_one(CouplingDocument.qid == "0-1").run()
+    doc = CouplingDocument.find_one({"qid": "0-1"}).run()
     assert doc is not None
     assert doc.data == {}
     assert doc.note.content == "No coupling data yet."
@@ -713,10 +716,10 @@ def test_qubit_metric_note_creates_missing_topology_target(test_client, init_db)
     )
 
     assert response.status_code == 200
-    doc = QubitDocument.find_one(QubitDocument.qid == "21").run()
+    doc = QubitDocument.find_one({"qid": "21"}).run()
     assert doc is not None
     assert doc.data == {}
-    metric_note = MetricNoteDocument.find_one(MetricNoteDocument.target_id == "21").run()
+    metric_note = MetricNoteDocument.find_one({"target_id": "21"}).run()
     assert metric_note is not None
     assert metric_note.scope_key == "global"
     assert metric_note.note.content == "No metric data yet; check next cooldown."
@@ -739,10 +742,10 @@ def test_coupling_metric_note_creates_missing_topology_target(test_client, init_
     )
 
     assert response.status_code == 200
-    doc = CouplingDocument.find_one(CouplingDocument.qid == "0-1").run()
+    doc = CouplingDocument.find_one({"qid": "0-1"}).run()
     assert doc is not None
     assert doc.data == {}
-    metric_note = MetricNoteDocument.find_one(MetricNoteDocument.target_id == "0-1").run()
+    metric_note = MetricNoteDocument.find_one({"target_id": "0-1"}).run()
     assert metric_note is not None
     assert metric_note.scope_key == "global"
     assert metric_note.note.content == "No coupling metric data yet."
@@ -793,7 +796,7 @@ def test_migrate_legacy_target_notes_to_comments(test_client, init_db):
     dry_run_stats = migrate_legacy_target_notes_to_comments(dry_run=True)
     assert dry_run_stats["legacy_notes_found"] == 2
     assert dry_run_stats["comments_created"] == 2
-    doc = QubitDocument.find_one(QubitDocument.qid == "21").run()
+    doc = QubitDocument.find_one({"qid": "21"}).run()
     assert doc is not None
     assert doc.note.content == "Legacy global summary"
 
@@ -802,18 +805,13 @@ def test_migrate_legacy_target_notes_to_comments(test_client, init_db):
     assert execute_stats["comments_created"] == 2
     assert execute_stats["notes_cleared"] == 2
 
-    doc = QubitDocument.find_one(QubitDocument.qid == "21").run()
+    doc = QubitDocument.find_one({"qid": "21"}).run()
     assert doc is not None
     assert doc.note.content == ""
-    global_note = TargetNoteDocument.find_one(
-        TargetNoteDocument.target_id == "21",
-        TargetNoteDocument.scope_key == "global",
-    ).run()
+    global_note = TargetNoteDocument.find_one({"target_id": "21", "scope_key": "global"}).run()
     assert global_note is None
 
-    cooldown_note = TargetNoteDocument.find_one(
-        TargetNoteDocument.scope_key == "cooldown:cd-1"
-    ).run()
+    cooldown_note = TargetNoteDocument.find_one({"scope_key": "cooldown:cd-1"}).run()
     assert cooldown_note is not None
     assert cooldown_note.note.content == ""
     assert len(cooldown_note.comments) == 2
@@ -842,9 +840,7 @@ def test_migrate_legacy_target_notes_to_comments(test_client, init_db):
     second_stats = migrate_legacy_target_notes_to_comments(dry_run=False)
     assert second_stats["legacy_notes_found"] == 0
     assert second_stats["comments_created"] == 0
-    cooldown_note = TargetNoteDocument.find_one(
-        TargetNoteDocument.scope_key == "cooldown:cd-1"
-    ).run()
+    cooldown_note = TargetNoteDocument.find_one({"scope_key": "cooldown:cd-1"}).run()
     assert cooldown_note is not None
     assert len(cooldown_note.comments) == 2
 
@@ -890,10 +886,8 @@ def test_migrate_legacy_target_notes_to_comments_relocates_prior_global_entries(
     stats = migrate_legacy_target_notes_to_comments(dry_run=False)
 
     assert stats["comments_relocated"] == 1
-    assert TargetNoteDocument.find_one(TargetNoteDocument.scope_key == "global").run() is None
-    cooldown_note = TargetNoteDocument.find_one(
-        TargetNoteDocument.scope_key == "cooldown:cd-1"
-    ).run()
+    assert TargetNoteDocument.find_one({"scope_key": "global"}).run() is None
+    cooldown_note = TargetNoteDocument.find_one({"scope_key": "cooldown:cd-1"}).run()
     assert cooldown_note is not None
     assert len(cooldown_note.comments) == 1
     assert cooldown_note.comments[0].content == "Previously migrated global summary"
@@ -942,13 +936,13 @@ def test_migrate_metric_notes_to_target_notes_dry_run_and_execute(test_client, i
     dry_run_stats = migrate_metric_notes_to_target_notes(dry_run=True)
     assert dry_run_stats["metric_notes_found"] == 1
     assert dry_run_stats["targets_updated"] == 1
-    doc = QubitDocument.find_one(QubitDocument.qid == "21").run()
+    doc = QubitDocument.find_one({"qid": "21"}).run()
     assert doc is not None
     assert doc.note.content == "Pinned summary"
 
     execute_stats = migrate_metric_notes_to_target_notes(dry_run=False)
     assert execute_stats["targets_updated"] == 1
-    doc = QubitDocument.find_one(QubitDocument.qid == "21").run()
+    doc = QubitDocument.find_one({"qid": "21"}).run()
     assert doc is not None
     assert "Pinned summary" in doc.note.content
     assert "## Legacy metric notes" in doc.note.content
@@ -1018,14 +1012,14 @@ def test_migrate_metric_notes_to_latest_cooldown_target_notes(test_client, init_
 
     dry_run_stats = migrate_metric_notes_to_latest_cooldown_target_notes(dry_run=True)
     assert dry_run_stats["targets_updated"] == 1
-    target_note = TargetNoteDocument.find_one(TargetNoteDocument.scope_key == "cooldown:cd-2").run()
+    target_note = TargetNoteDocument.find_one({"scope_key": "cooldown:cd-2"}).run()
     assert target_note is not None
     assert target_note.note.content == "Latest CD summary"
 
     execute_stats = migrate_metric_notes_to_latest_cooldown_target_notes(dry_run=False)
     assert execute_stats["targets_updated"] == 1
     assert execute_stats["metric_notes_deleted"] == 0
-    target_note = TargetNoteDocument.find_one(TargetNoteDocument.scope_key == "cooldown:cd-2").run()
+    target_note = TargetNoteDocument.find_one({"scope_key": "cooldown:cd-2"}).run()
     assert target_note is not None
     assert target_note.note.content.startswith("Latest CD summary")
     assert "## Migrated legacy metric notes" in target_note.note.content
@@ -1076,8 +1070,8 @@ def test_migrate_metric_notes_to_latest_cooldown_target_notes_can_delete_source(
 
     assert stats["targets_updated"] == 1
     assert stats["metric_notes_deleted"] == 1
-    assert list(MetricNoteDocument.find(MetricNoteDocument.target_id == "21").run()) == []
-    target_note = TargetNoteDocument.find_one(TargetNoteDocument.target_id == "21").run()
+    assert list(MetricNoteDocument.find({"target_id": "21"}).run()) == []
+    target_note = TargetNoteDocument.find_one({"target_id": "21"}).run()
     assert target_note is not None
     assert "Delete after migration" in target_note.note.content
 
@@ -1130,10 +1124,10 @@ def test_coupling_metric_note_delete_removes_legacy_embedded_entry(test_client, 
 
     assert response.status_code == 200
     assert response.json()["message"] == "Coupling metric note deleted"
-    doc = CouplingDocument.find_one(CouplingDocument.qid == "21-22").run()
+    doc = CouplingDocument.find_one({"qid": "21-22"}).run()
     assert doc is not None
     assert doc.metric_notes == {}
-    event = NoteEventDocument.find_one(NoteEventDocument.target_id == "21-22").run()
+    event = NoteEventDocument.find_one({"target_id": "21-22"}).run()
     assert event is not None
     assert (event.scope, event.metric_key, event.action) == (
         "coupling_metric",
@@ -1190,7 +1184,7 @@ def test_coupling_note_comment_lifecycle_records_scope(test_client, init_db):
     )
     assert created.status_code == 200
     comment_id = created.json()["comment_id"]
-    target_note = TargetNoteDocument.find_one(TargetNoteDocument.target_id == "21-22").run()
+    target_note = TargetNoteDocument.find_one({"target_id": "21-22"}).run()
     assert target_note is not None
     assert (target_note.target_type, target_note.scope_key, target_note.cooldown_id) == (
         "coupling",
@@ -1203,7 +1197,7 @@ def test_coupling_note_comment_lifecycle_records_scope(test_client, init_db):
     )
     assert deleted.status_code == 200
     assert deleted.json()["message"] == "Target note comment deleted"
-    events = list(NoteEventDocument.find(NoteEventDocument.target_id == "21-22").run())
+    events = list(NoteEventDocument.find({"target_id": "21-22"}).run())
     assert [(e.scope, e.action) for e in events] == [("coupling", "upsert"), ("coupling", "delete")]
     for event in events:
         assert event.extra == {
@@ -1213,3 +1207,48 @@ def test_coupling_note_comment_lifecycle_records_scope(test_client, init_db):
             "scope_type": "cooldown",
             "cooldown_id": "cd-1",
         }
+
+
+def test_notes_summary_reads_only_task_results_with_a_dated_user_note(
+    test_client, init_db, monkeypatch
+):
+    headers = _create_project_user()
+    _create_chip(cooldown_id=None)
+    _create_task_result(task_id="task-unnoted")
+    _create_task_result(
+        task_id="task-noted",
+        qid="5",
+        note=NoteModel(
+            content="Drifted after the fridge cycle",
+            updated_by="note_user",
+            updated_at=datetime(2026, 5, 19, tzinfo=UTC),
+        ),
+    )
+    queries: list[tuple[dict[str, Any], type[BaseModel]]] = []
+    find = TaskResultHistoryDocument.find
+
+    class _SpyFinder:
+        def __init__(self, query: dict[str, Any]) -> None:
+            self._finder: Any = find(query)
+            self._query = query
+
+        def project(self, model: type[BaseModel]) -> "_SpyFinder":
+            queries.append((self._query, model))
+            self._finder = self._finder.project(model)
+            return self
+
+        def to_list(self) -> list[Any]:
+            return self._finder.to_list()
+
+    monkeypatch.setattr(TaskResultHistoryDocument, "find", _SpyFinder)
+
+    response = test_client.get("/chips/chip-1/notes-summary", headers=headers)
+
+    assert response.status_code == 200
+    assert [(n["task_id"], n["qid"]) for n in response.json()["task_notes"]] == [
+        ("task-noted", "5")
+    ]
+    [(query, model)] = queries
+    # The same predicate as the partial project_chip_user_note_idx, so the planner uses it.
+    assert query["user_note.updated_at"] == {"$type": "date"}
+    assert set(model.model_fields) == {"task_id", "qid", "user_note"}

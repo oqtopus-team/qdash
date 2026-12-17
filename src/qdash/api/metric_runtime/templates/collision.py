@@ -70,14 +70,15 @@ class Inputs:
     def read(self, key, q, unit, default=None, note=None):
         try:
             value = float(self.ctx.data[key][q].latest().to(unit).magnitude)
-            if value == 0:
-                raise MissingData(f"{key}[Q{q}] is zero")
-            return value
         except (MissingData, KeyError):
-            if default is None:
-                raise MissingData(f"{key}[Q{q}] is missing") from None
-            self.notes.append(note or f"Default {key}[Q{q}]: {default:g} {unit}")
-            return default
+            value = 0.0
+        # A zero reading is treated like a missing one.
+        if value != 0:
+            return value
+        if default is None:
+            raise MissingData(f"{key}[Q{q}] is missing")
+        self.notes.append(note or f"Default {key}[Q{q}]: {default:g} {unit}")
+        return default
 
     def f(self, q):
         return self.read("qubit_frequency", q, "GHz")
@@ -202,6 +203,18 @@ def evaluate(kind, target, ctx):
     x = Inputs(ctx)
     params = ctx.params
     checks = []
+
+    def not_evaluated(reason):
+        return CellResult(
+            None,
+            color=GRAY,
+            assessment={
+                "label": f"Not evaluated: {reason}",
+                "checks": checks,
+                "estimates": dedupe(x.notes),
+            },
+        )
+
     try:
         if kind == "Type0A":
             q = target
@@ -314,28 +327,20 @@ def evaluate(kind, target, ctx):
         if not checks:
             return None
         score = max(v for _, v in checks)
-        if not math.isfinite(score):
-            raise ValueError("Nonfinite approximation")
-        verdict = "exceeded" if score > 1 else "boundary" if score == 1 else "within limit"
-        return CellResult(
-            score,
-            color=RED if score > 1 else ORANGE if score == 1 else BLUE,
-            assessment={
-                "label": f"{score:.2f}× {verdict}",
-                "checks": checks,
-                "estimates": dedupe(x.notes),
-            },
-        )
     except (MissingData, ZeroDivisionError, ValueError, OverflowError) as exc:
-        return CellResult(
-            None,
-            color=GRAY,
-            assessment={
-                "label": f"Not evaluated: {exc}",
-                "checks": checks,
-                "estimates": dedupe(x.notes),
-            },
-        )
+        return not_evaluated(exc)
+    if not math.isfinite(score):
+        return not_evaluated("Nonfinite approximation")
+    verdict = "exceeded" if score > 1 else "boundary" if score == 1 else "within limit"
+    return CellResult(
+        score,
+        color=RED if score > 1 else ORANGE if score == 1 else BLUE,
+        assessment={
+            "label": f"{score:.2f}× {verdict}",
+            "checks": checks,
+            "estimates": dedupe(x.notes),
+        },
+    )
 
 
 def register(kind, description):

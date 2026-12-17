@@ -1,7 +1,9 @@
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 
+import { readRuntimeConfig } from "@/lib/runtimeConfig";
+
 /** Time zone every date in the UI is shown in; also defines which calendar day a run belongs to. */
-export const DEFAULT_TIMEZONE = process.env.NEXT_PUBLIC_TIMEZONE || "Asia/Tokyo";
+export const DEFAULT_TIMEZONE = readRuntimeConfig().timezone;
 const ISO_DATETIME_WITHOUT_TIMEZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
 const DATETIME_LOCAL_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 
@@ -14,6 +16,19 @@ export function normalizeUtcInput(utcString: string): string {
 
 function parseUtcDate(utcString: string): Date {
   return new Date(normalizeUtcInput(utcString));
+}
+
+/**
+ * Format an elapsed duration as `H:MM:SS`, the format the API uses for `elapsed_time`.
+ * Negative values, such as from clock skew between server and browser, and non-finite values
+ * show as `0:00:00`.
+ */
+export function formatElapsedTime(elapsedMs: number): string {
+  const totalSeconds = Number.isFinite(elapsedMs) ? Math.max(0, Math.floor(elapsedMs / 1000)) : 0;
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
 export function dateToDateTimeLocal(date: Date, timezone: string = DEFAULT_TIMEZONE): string {

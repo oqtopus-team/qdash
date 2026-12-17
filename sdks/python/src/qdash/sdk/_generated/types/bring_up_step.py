@@ -28,4 +28,9 @@ class BringUpStep(UniversalBaseModel):
     How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. Bring-up has no manual rounds.
     """
 
+    continue_on_failure: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
+    """
+
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

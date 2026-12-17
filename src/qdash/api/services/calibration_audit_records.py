@@ -9,53 +9,76 @@ validates, writes, or projects events.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
 
 from qdash.api.services.audit_timeline import scalar, scalar_parameters, utc
-from qdash.datamodel.calibration_session import CalibrationRunKind
-from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import (
-    CalibrationDecisionDocument,
-    CalibrationPipelineRunDocument,
-    CalibrationSessionDocument,
+from qdash.repository import calibration_audit
+from qdash.repository.calibration_audit import (
+    TASK_FIELDS,
+    AuditExecutionNoteProjection,
+    AuditExecutionProjection,
+    AuditTaskProjection,
 )
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.calibration_session import MongoCalibrationSessionRepository
 
 if TYPE_CHECKING:
     from qdash.datamodel.calibration_session import CalibrationPipelineRunStatus
+    from qdash.repository.calibration_session import CalibrationSessionRecord
+    from qdash.repository.run_dispatch import RunRecord
 
-# Task result fields the audit reads.
-TASK_FIELDS = {
-    "_id": 0,
-    "task_id": 1,
-    "name": 1,
-    "status": 1,
-    "qid": 1,
-    "chip_id": 1,
-    "execution_id": 1,
-    "start_at": 1,
-    "end_at": 1,
-    "elapsed_time": 1,
-    "output_parameters": 1,
-    "run_parameters": 1,
-}
+# The projections and fields the audit reads are the repository's; re-exported for callers.
+__all__ = [
+    "EPOCH",
+    "TASK_FIELDS",
+    "AuditExecutionNoteProjection",
+    "AuditExecutionProjection",
+    "AuditTaskProjection",
+    "CalibrationAuditRecords",
+    "RequestedTaskCall",
+    "TaskFacts",
+    "load_session",
+    "number",
+    "param_value",
+    "requested_task_calls",
+    "run_dispatch_status",
+    "run_target_qids",
+    "task_facts",
+]
+
 # Sort key for a record without a time: before every recorded one.
 EPOCH = datetime.min.replace(tzinfo=UTC)
 
 
-def load_session(project_id: str, calibration_session_id: str) -> CalibrationSessionDocument:
+class RequestedTaskCall(TypedDict):
+    """One task call of a stored spec, with the run parameters it requested as scalars."""
+
+    step: str
+    task_name: str
+    call_id: str | None
+    run: dict[str, Any]
+
+
+class TaskFacts(TypedDict):
+    """A task result's identity, status, executed run parameters, and outputs."""
+
+    task_id: str
+    name: str | None
+    qid: str | None
+    status: str | None
+    execution_id: str | None
+    elapsed_seconds: float | None
+    executed_run_parameters: dict[str, dict[str, Any]]
+    outputs: dict[str, dict[str, Any]]
+    omitted_non_scalar_or_extra_parameters: NotRequired[int]
+
+
+def load_session(project_id: str, calibration_session_id: str) -> CalibrationSessionRecord:
     """The calibration session of the project, or 404."""
-    doc = cast(
-        "CalibrationSessionDocument | None",
-        CalibrationSessionDocument.find_one(
-            {"project_id": project_id, "calibration_session_id": calibration_session_id}
-        ).run(),
-    )
+    doc = MongoCalibrationSessionRepository().find(project_id, calibration_session_id)
     if doc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -64,16 +87,16 @@ def load_session(project_id: str, calibration_session_id: str) -> CalibrationSes
     return doc
 
 
-def run_dispatch_status(run: CalibrationPipelineRunDocument) -> CalibrationPipelineRunStatus:
+def run_dispatch_status(run: RunRecord) -> CalibrationPipelineRunStatus:
     """The run's dispatch status with staleness applied, as every other read reports it."""
     from qdash.api.services.calibration_session_service import dispatch_status
 
     return dispatch_status(run)
 
 
-def run_target_qids(run: CalibrationPipelineRunDocument | dict[str, Any]) -> list[str]:
+def run_target_qids(run: RunRecord | Mapping[str, Any]) -> list[str]:
     """The qubits QDash resolved for a dispatched run, from its stored dispatch response."""
-    response = run.get("response") if isinstance(run, dict) else run.response
+    response = run.get("response") if isinstance(run, Mapping) else run.response
     targets = (response or {}).get("targets") or {}
     qids = targets.get("qids") if isinstance(targets, dict) else None
     return [str(qid) for qid in qids] if isinstance(qids, list) else []
@@ -93,9 +116,9 @@ def param_value(entry: Any) -> Any:
     return scalar(entry)
 
 
-def requested_task_calls(spec: dict[str, Any] | None) -> list[dict[str, Any]]:
+def requested_task_calls(spec: Mapping[str, Any] | None) -> list[RequestedTaskCall]:
     """Each task call of a stored spec with the run parameters it requested, as scalars."""
-    calls: list[dict[str, Any]] = []
+    calls: list[RequestedTaskCall] = []
     for index, step in enumerate((spec or {}).get("steps") or []):
         if not isinstance(step, dict):
             continue
@@ -108,7 +131,7 @@ def requested_task_calls(spec: dict[str, Any] | None) -> list[dict[str, Any]]:
             run: dict[str, Any] = raw_run if isinstance(raw_run, dict) else {}
             calls.append(
                 {
-                    "step": step.get("step_name") or step.get("name") or f"steps[{index}]",
+                    "step": step.get("step_id") or step.get("name") or f"steps[{index}]",
                     "task_name": str(task.get("name") or ""),
                     "call_id": task.get("call_id"),
                     "run": {key: param_value(value) for key, value in sorted(run.items())},
@@ -117,11 +140,11 @@ def requested_task_calls(spec: dict[str, Any] | None) -> list[dict[str, Any]]:
     return calls
 
 
-def task_facts(task: dict[str, Any]) -> dict[str, Any]:
+def task_facts(task: AuditTaskProjection) -> TaskFacts:
     """A task result's identity, status, executed run parameters, and outputs, as scalars."""
     outputs, dropped_outputs = scalar_parameters(task.get("output_parameters"))
     executed, dropped_run = scalar_parameters(task.get("run_parameters"))
-    facts: dict[str, Any] = {
+    facts: TaskFacts = {
         "task_id": str(task["task_id"]),
         "name": task.get("name"),
         "qid": task.get("qid"),
@@ -139,40 +162,15 @@ def task_facts(task: dict[str, Any]) -> dict[str, Any]:
 class CalibrationAuditRecords:
     """Every record of one calibration session its audit reads, in batched queries."""
 
-    def __init__(self, session: CalibrationSessionDocument) -> None:
+    def __init__(self, session: CalibrationSessionRecord) -> None:
         project_id, chip_id = session.project_id, session.chip_id
-        scope = {"project_id": project_id, "calibration_session_id": session.calibration_session_id}
         self.session = session
-        # An agent action's run is audited through its agent session.
-        self.runs = cast(
-            "list[CalibrationPipelineRunDocument]",
-            CalibrationPipelineRunDocument.find(
-                {**scope, "run_kind": {"$ne": CalibrationRunKind.AGENT_ACTION.value}},
-                sort=[
-                    ("requested_at", SortDirection.ASCENDING),
-                    ("run_id", SortDirection.ASCENDING),
-                ],
-            ).run(),
+        self.runs = calibration_audit.list_audited_runs(project_id, session.calibration_session_id)
+        self.decisions = calibration_audit.list_decisions(
+            project_id, session.calibration_session_id
         )
-        self.decisions = cast(
-            "list[CalibrationDecisionDocument]",
-            CalibrationDecisionDocument.find(
-                scope,
-                sort=[
-                    ("recorded_at", SortDirection.ASCENDING),
-                    ("quota_slot", SortDirection.ASCENDING),
-                ],
-            ).run(),
-        )
-        self.agents = cast(
-            "list[AgentSessionDocument]",
-            AgentSessionDocument.find(
-                scope,
-                sort=[
-                    ("created_at", SortDirection.ASCENDING),
-                    ("session_id", SortDirection.ASCENDING),
-                ],
-            ).run(),
+        self.agents = calibration_audit.list_agent_sessions(
+            project_id, session.calibration_session_id
         )
         # Step executions of each run: those the worker stamped with the run, or, for a run
         # recorded before the stamp existed, those of its flow run.
@@ -182,68 +180,41 @@ class CalibrationAuditRecords:
             for run in self.runs
             if run.flow_run_id is not None and run.flow_run_id != ""
         }
-        self.flows: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        if by_id:
-            run_clauses: list[dict[str, Any]] = [
-                {"note.calibration_run_id": {"$in": sorted(by_id)}}
-            ]
-            if by_flow:
-                run_clauses.append(
-                    {
-                        "note.flow_run_id": {"$in": sorted(by_flow)},
-                        "note.calibration_run_id": {"$exists": False},
-                    }
-                )
-            for doc in ExecutionHistoryDocument.get_motor_collection().find(
-                {"project_id": project_id, "chip_id": chip_id, "$or": run_clauses},
-                {
-                    "_id": 0,
-                    "execution_id": 1,
-                    "status": 1,
-                    "start_at": 1,
-                    "end_at": 1,
-                    "note.flow_run_id": 1,
-                    "note.calibration_run_id": 1,
-                    "note.step_index": 1,
-                },
-            ):
-                note = doc.get("note") or {}
-                # The stamp names the run; only an execution without one is found by its flow run.
-                stamp = note.get("calibration_run_id")
-                run = (
-                    by_id.get(str(stamp))
-                    if stamp
-                    else by_flow.get(str(note.get("flow_run_id") or ""))
-                )
-                if run is not None:
-                    self.flows[run.run_id].append(doc)
+        self.flows: dict[str, list[AuditExecutionProjection]] = defaultdict(list)
+        executions = calibration_audit.list_run_executions(
+            project_id, chip_id, sorted(by_id), sorted(by_flow)
+        )
+        for doc in executions:
+            note: AuditExecutionNoteProjection = doc.get("note") or {}
+            # The stamp names the run; only an execution without one is found by its flow run.
+            stamp = note.get("calibration_run_id")
+            run = (
+                by_id.get(str(stamp))
+                if stamp is not None and stamp != ""
+                else by_flow.get(str(note.get("flow_run_id") or ""))
+            )
+            if run is not None:
+                self.flows[run.run_id].append(doc)
         for docs in self.flows.values():
             docs.sort(key=lambda doc: (utc(doc.get("start_at")) or EPOCH, doc["execution_id"]))
         execution_ids = sorted(
             {str(e["execution_id"]) for docs in self.flows.values() for e in docs}
         )
         cited = sorted({task_id for d in self.decisions for task_id in d.evidence_task_ids})
-        clauses: list[dict[str, Any]] = []
-        if execution_ids:
-            clauses.append({"execution_id": {"$in": execution_ids}})
-        if cited:
-            clauses.append({"task_id": {"$in": cited}})
-        self.tasks_by_execution: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        self.tasks: dict[str, dict[str, Any]] = {}
-        if clauses:
-            for task in TaskResultHistoryDocument.get_motor_collection().find(
-                {"project_id": project_id, "chip_id": chip_id, "$or": clauses},
-                TASK_FIELDS,
-                sort=[("start_at", 1), ("task_id", 1)],
-            ):
-                self.tasks[str(task["task_id"])] = task
-                self.tasks_by_execution[str(task.get("execution_id"))].append(task)
+        self.tasks_by_execution: dict[str, list[AuditTaskProjection]] = defaultdict(list)
+        self.tasks: dict[str, AuditTaskProjection] = {}
+        tasks = calibration_audit.list_session_tasks(
+            project_id, chip_id, execution_ids=execution_ids, task_ids=cited
+        )
+        for task in tasks:
+            self.tasks[str(task["task_id"])] = task
+            self.tasks_by_execution[str(task.get("execution_id"))].append(task)
 
-    def executions_of(self, run: CalibrationPipelineRunDocument) -> list[dict[str, Any]]:
+    def executions_of(self, run: RunRecord) -> list[AuditExecutionProjection]:
         """The run's step executions, by start time."""
         return list(self.flows.get(run.run_id, []))
 
-    def run_tasks(self, run: CalibrationPipelineRunDocument) -> list[dict[str, Any]]:
+    def run_tasks(self, run: RunRecord) -> list[AuditTaskProjection]:
         """The task results of the run's executions, execution by execution."""
         return [
             task

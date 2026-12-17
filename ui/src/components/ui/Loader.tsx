@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * Small loading indicators for chat surfaces.
  *

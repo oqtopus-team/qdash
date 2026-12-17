@@ -34,6 +34,7 @@ from qdash.dbmodel.evaluation_run import EvaluationRunDocument
 from qdash.dbmodel.execution_counter import ExecutionCounterDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
+from qdash.dbmodel.execution_triage import ExecutionTriageDocument
 from qdash.dbmodel.flow import FlowDocument
 from qdash.dbmodel.forum import (
     ForumCategoryDocument,
@@ -57,7 +58,6 @@ from qdash.dbmodel.provenance import (
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
 from qdash.dbmodel.run import RunDocument
-from qdash.dbmodel.slack_forum_thread import SlackForumThreadDocument
 from qdash.dbmodel.tag import TagDocument
 from qdash.dbmodel.target_note import TargetNoteDocument
 from qdash.dbmodel.task import TaskDocument
@@ -90,7 +90,6 @@ def document_models() -> list[Any]:
         CouplingDocument,
         ProjectDocument,
         ProjectMembershipDocument,
-        SlackForumThreadDocument,
         UserDocument,
         UserAvatarDocument,
         ExecutionCounterDocument,
@@ -110,6 +109,7 @@ def document_models() -> list[Any]:
         MetricNoteDocument,
         TargetNoteDocument,
         EvaluationRunDocument,
+        ExecutionTriageDocument,
         EvaluationDocument,
         EvaluationAssetDocument,
         NoteEventDocument,

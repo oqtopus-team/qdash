@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { toFigureToolResult, toTextToolResult } from "../.test-dist/lib/results.js";
+import { toFigureToolResult, toTextToolResult } from "../.test-dist/lib/query/results.js";
 
 test("an image figure is returned to the model as image content after the text", () => {
   const result = toFigureToolResult(

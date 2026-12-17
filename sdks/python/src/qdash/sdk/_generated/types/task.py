@@ -8,6 +8,7 @@ from ..core.pydantic_utilities import UniversalBaseModel
 from .task_input_parameters_value import TaskInputParametersValue
 from .task_invocation import TaskInvocation
 from .task_output_parameters_value import TaskOutputParametersValue
+from .task_warning import TaskWarning
 
 
 class Task(UniversalBaseModel):
@@ -38,6 +39,11 @@ class Task(UniversalBaseModel):
     invocation: typing.Optional[TaskInvocation] = pydantic.Field(default=None)
     """
     Planned step and call this result executed; null for older results.
+    """
+
+    warnings: typing.Optional[typing.List[TaskWarning]] = pydantic.Field(default=None)
+    """
+    Borderline quality warnings the task reported; empty for clean or older results.
     """
 
     default_view: typing.Optional[bool] = None

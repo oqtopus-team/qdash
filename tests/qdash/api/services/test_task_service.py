@@ -1,7 +1,13 @@
 """Tests for TaskService."""
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, patch
+
+import pytest
+from fastapi import HTTPException
 
 from qdash.api.services.task_service import TaskService
 from qdash.datamodel.task_knowledge import (
@@ -9,6 +15,7 @@ from qdash.datamodel.task_knowledge import (
     KnowledgeFigure,
     TaskKnowledge,
 )
+from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 
 def _service() -> TaskService:
@@ -138,3 +145,112 @@ def test_figure_paths_cannot_escape_the_task_directory(tmp_path: Path) -> None:
         knowledge = _qubit_knowledge()
         assert knowledge.load_figure("../../secret.png") is None
         assert knowledge.load_figure("figures/overview.png") == (PNG, "image/png")
+
+
+def _save_task_result(task_id: str, warnings: list[dict[str, str]] | None) -> None:
+    """Store a task result row; ``None`` writes it without the warnings field, as before."""
+    from qdash.datamodel.system_info import SystemInfoModel
+    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+
+    doc = TaskResultHistoryDocument(
+        project_id="proj-1",
+        username="alice",
+        task_id=task_id,
+        name="CheckRabi",
+        upstream_id="",
+        status="completed",
+        message="",
+        input_parameters={},
+        output_parameters={},
+        output_parameter_names=[],
+        note={},
+        figure_path=[],
+        start_at=None,
+        end_at=None,
+        elapsed_time=None,
+        task_type="qubit",
+        system_info=SystemInfoModel(),
+        qid="0",
+        execution_id="exec-1",
+        tags=[],
+        chip_id="chip-1",
+        warnings=warnings or [],
+    )
+    doc.save()
+    if warnings is None:
+        TaskResultHistoryDocument.get_collection().update_one(
+            {"project_id": "proj-1", "task_id": task_id}, {"$unset": {"warnings": ""}}
+        )
+
+
+def test_get_task_result_returns_warnings(init_db: object) -> None:
+    _save_task_result("flagged", [{"code": "amplitude_saturated", "message": "Hit the bound"}])
+
+    response = _service().get_task_result("proj-1", "flagged")
+
+    assert response.model_dump(mode="json")["warnings"] == [
+        {"code": "amplitude_saturated", "message": "Hit the bound"}
+    ]
+
+
+def test_get_task_result_reads_legacy_rows_without_warnings_as_empty(init_db: object) -> None:
+    _save_task_result("legacy", None)
+
+    assert _service().get_task_result("proj-1", "legacy").warnings == []
+
+
+def _insert_task_result(task_id: str, **fields: Any) -> None:
+    start_at = datetime(2026, 5, 5, 9, tzinfo=UTC)
+    row: dict[str, Any] = {
+        "project_id": "proj-1",
+        "username": "alice",
+        "task_id": task_id,
+        "name": "CheckRabi",
+        "upstream_id": "",
+        "status": "completed",
+        "message": "",
+        "stack_trace": "",
+        "input_parameters": {},
+        "output_parameters": {},
+        "output_parameter_names": [],
+        "note": {},
+        "figure_path": [],
+        "start_at": start_at,
+        "end_at": start_at + timedelta(minutes=1),
+        "elapsed_time": 60.0,
+        "task_type": "qubit",
+        "system_info": {},
+        "qid": "0",
+        "execution_id": "exec-1",
+        "tags": [],
+        "chip_id": "chip-1",
+        **fields,
+    }
+    TaskResultHistoryDocument.get_collection().insert_one(row)
+
+
+def test_get_task_result_reads_the_flow_name_and_re_executions(init_db: Any) -> None:
+    _insert_task_result("source")
+    _insert_task_result("child", source_task_id="source", status="failed")
+    _insert_task_result("foreign-child", project_id="proj-2", source_task_id="source")
+    executions = MagicMock()
+    executions.find_by_id.return_value = SimpleNamespace(name="my_flow")
+    service = TaskService(
+        task_definition_repository=MagicMock(), execution_history_repository=executions
+    )
+
+    result = service.get_task_result("proj-1", "source")
+
+    executions.find_by_id.assert_called_once_with("proj-1", "exec-1")
+    assert result.flow_name == "my_flow"
+    assert result.elapsed_time == timedelta(seconds=60)
+    assert [(e.task_id, e.status) for e in result.re_executions] == [("child", "failed")]
+
+
+def test_get_task_result_is_scoped_to_the_project(init_db: Any) -> None:
+    _insert_task_result("source", project_id="proj-2")
+
+    with pytest.raises(HTTPException) as exc_info:
+        _service().get_task_result("proj-1", "source")
+
+    assert exc_info.value.status_code == 404

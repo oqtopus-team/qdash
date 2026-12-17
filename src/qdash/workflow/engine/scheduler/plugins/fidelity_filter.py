@@ -25,7 +25,7 @@ class FidelityFilter(CRPairFilter):
         ```
     """
 
-    def __init__(self, min_fidelity: float, fidelity_key: str = "x90_fidelity"):
+    def __init__(self, min_fidelity: float, fidelity_key: str = "x90_fidelity") -> None:
         """Initialize fidelity filter.
 
         Args:
@@ -62,7 +62,10 @@ class FidelityFilter(CRPairFilter):
 
         self._filtered_count = len(filtered)
         logger.info(
-            f"FidelityFilter (≥{self.min_fidelity}): {self._total_count} → {self._filtered_count} pairs"
+            "FidelityFilter (≥%s): %s → %s pairs",
+            self.min_fidelity,
+            self._total_count,
+            self._filtered_count,
         )
         return filtered
 
