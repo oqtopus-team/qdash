@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 from qdash_qubex.analysis.spectroscopy.resonator_qubit_mapping import (
     ResonatorCandidate,
@@ -28,6 +28,9 @@ if TYPE_CHECKING:
 
 DEFAULT_READOUT_POWER_RETRY_STEP_DB = -5.0
 """Readout power change in dB of the single retry of a noisy candidate column."""
+
+
+_Trace = TypeVar("_Trace", bound="np.ndarray | None")
 
 
 def readout_retry_columns(
@@ -101,14 +104,15 @@ def lower_readout_power_candidate(
 
 
 def replace_candidate_columns(
-    traces_by_power: Sequence[Sequence[Sequence[np.ndarray]]],
-    retry_traces_by_power: Sequence[Sequence[Sequence[np.ndarray]]],
+    traces_by_power: Sequence[Sequence[Sequence[_Trace]]],
+    retry_traces_by_power: Sequence[Sequence[Sequence[_Trace]]],
     columns: Sequence[int],
-) -> list[list[list[np.ndarray]]]:
+) -> list[list[list[_Trace]]]:
     """Return a copy of ``traces_by_power`` with ``columns`` taken from the retry.
 
     Args:
-        traces_by_power: Original traces indexed ``[power][row][column]``.
+        traces_by_power: Original traces indexed ``[power][row][column]``;
+            ``None`` marks an unmeasured pair.
         retry_traces_by_power: Retried traces indexed ``[power][row][k]``, where
             ``k`` is the position of the column in ``columns``.
         columns: Candidate columns that were re-measured.
@@ -119,11 +123,11 @@ def replace_candidate_columns(
     """
     if len(retry_traces_by_power) != len(traces_by_power):
         raise ValueError("retry traces must cover the same drive powers")
-    replaced: list[list[list[np.ndarray]]] = []
+    replaced: list[list[list[_Trace]]] = []
     for grid, retry_grid in zip(traces_by_power, retry_traces_by_power, strict=True):
         if len(retry_grid) != len(grid):
             raise ValueError("retry traces must cover the same qubit rows")
-        rows: list[list[np.ndarray]] = []
+        rows: list[list[_Trace]] = []
         for row, retry_row in zip(grid, retry_grid, strict=True):
             if len(retry_row) != len(columns):
                 raise ValueError("each retry row needs one trace per retried column")
