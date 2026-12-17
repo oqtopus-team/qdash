@@ -8,7 +8,42 @@ dummy Qblox cluster, replaces the acquisitions with the node's model data, fits 
 own analysis, and the task writes the fitted values to QDash. Nothing touches hardware.
 
 The plugin imports only `qdash.plugin_sdk` from QDash and registers through the
-`qdash.plugins` entry point with no manifest, so the API treats the backend as database-only.
+`qdash.plugins` entry point. Its manifest (`qdash_tergite_emulator.manifest:MANIFEST`) declares no
+capabilities, so the API treats the backend as database-only: no configuration tree, parameter
+YAML write-back, or wiring file. The manifest labels the backend `Tergite emulator`, names the
+package as a source the Agent may read, and contributes the Workflow Editor template in
+`qdash_tergite_emulator/templates/`.
+
+## Try it with Docker Compose
+
+`deploy/compose.tergite-emulator.yaml` adds this backend to the prebuilt QDash stack as the
+default, with an API image that lists its template (`qdash-tergite-emulator-api`) and a
+`tergite-worker` service on the published `qdash-tergite-emulator-worker` image. It is `linux/amd64` only and runs under emulation on an arm64 host. It is a
+single file that needs no checkout and builds nothing. Download it next to the stack's
+`compose.yaml` and `.env`, prepared as
+[the deploy guide](../../deploy/README.md#try-an-emulator-plugin-backend) describes
+(`QDASH_VERSION=beta`), and start the stack with it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/develop/deploy/compose.tergite-emulator.yaml
+docker compose -f compose.yaml -f compose.tergite-emulator.yaml up -d
+```
+
+To run local changes to the plugin, build both images under the names the overlay pulls, from
+the repository root, and start the stack again; `docker compose up -d` uses an image that is
+already present:
+
+```bash
+docker build --build-arg QDASH_API_IMAGE=ghcr.io/oqtopus-team/qdash-api:beta \
+  -f plugins/qdash-tergite-emulator/Dockerfile.api \
+  -t ghcr.io/oqtopus-team/qdash-tergite-emulator-api:beta plugins/qdash-tergite-emulator
+docker build --build-arg QDASH_WORKER_BASE=ghcr.io/oqtopus-team/qdash-worker-base-py313:beta \
+  -t ghcr.io/oqtopus-team/qdash-tergite-emulator-worker:beta plugins/qdash-tergite-emulator
+```
+
+`Dockerfile.api` adds the package without its `backend` extra to `qdash-api` (set
+`QDASH_API_IMAGE` to build on another API image); [Build the worker image](#build-the-worker-image)
+describes the worker.
 
 ## Python versions and environments
 
@@ -64,6 +99,33 @@ Add `--all-extras` (or `--extra qubex`) to the sync for a worker that also runs 
 backends. Connecting the backend without tergite-tuner, as on a Python 3.11 or 3.12 worker,
 raises an `ImportError` that names the extra.
 
+## Build the worker image
+
+The `Dockerfile` in this directory builds a Python 3.13 QDash worker for the backend from this
+directory alone. It starts from `ghcr.io/oqtopus-team/qdash-worker-base-py313:latest` (QDash's
+worker base on Python 3.13), installs the package with its `backend` extra into the image's
+virtual environment, and sets `QDASH_WORKER_ROLE=backend` and `QDASH_WORK_POOL=tergite-pool`.
+
+The image is `linux/amd64` only, and the `Dockerfile` selects that platform on any host, so it
+runs under emulation on an arm64 machine. quantify-core requires PyQt5, which has no Linux arm64
+wheels, and the Qblox dummy cluster assembles each program with qblox-instruments'
+`q1asm_linux`, an x86-64 binary. To build on a local base from a QDash checkout, build that base
+for `linux/amd64` too:
+
+```bash
+docker build --platform linux/amd64 --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" \
+  --build-arg PYTHON_VERSION=3.13 -f src/qdash/workflow/Dockerfile -t qdash-worker-base:local-py313 .
+docker build --build-arg QDASH_WORKER_BASE=qdash-worker-base:local-py313 \
+  -t qdash-tergite-emulator:local plugins/qdash-tergite-emulator
+docker run --rm qdash-tergite-emulator:local \
+  python -c "import qdash_tergite_emulator, tergite_tuner; print('ok')"
+```
+
+Set `work_pool: tergite-pool` on the backend in `config/app/plugins.yaml`, and run the image
+next to the main worker as the
+[deployment guide](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/deployment-and-diagnostics/)
+describes.
+
 ## Configure
 
 The entry point registers the backend. To set options or group its tasks, add it to
@@ -115,8 +177,20 @@ wire them.
 
 ## Run a dummy calibration
 
-On a Python 3.13 worker with the extra installed, a flow that selects the backend runs the
-tasks in order on a chip of the `tergite_emulator` backend:
+With a chip of the `tergite_emulator` backend in the database, the Workflow Editor offers the
+**Tergite Emulator Calibration** template (`tergite_emulator_calibration`, category `testing`).
+The plugin ships it in `qdash_tergite_emulator/templates/` with its `templates.json` index, and
+the API lists it from `GET /api/flows/templates` for deployments on the `tergite_emulator`
+backend. It runs `CheckResonatorSpectroscopy`, `CheckQubitSpectroscopy`, `CheckRabi`,
+`CheckRamsey`, and `CheckT1` in order on each qubit, scheduled by MUX like a hardware run. With neither `mux_ids` nor `qids`, it
+calibrates `MUX_IDS = [0, 1, 2, 3]`, all 16 qubits of a 16-qubit, 4-MUX chip, which the
+execution dialog shows as the default targets. The default `execution_mode` is
+`parallel_by_mux`: the MUXes run in parallel and the qubits of one MUX run one after another.
+`mux_ids` (with `exclude_qids`) selects MUXes and takes precedence over `qids`, which selects
+qubits. Pass `tasks` to rerun a subset.
+
+Running the tasks needs a Python 3.13 worker with the extra installed. Any flow that selects the
+backend runs the same tasks on a chip of the `tergite_emulator` backend, for example:
 
 ```python
 from qdash.calibration import OneQubit, QubitTargets, TaskCall
@@ -261,5 +335,8 @@ uv run --no-project --python 3.13 --with pytest \
 ```
 
 `backend/runtime.py` is the only module that imports `tergite_tuner`, `xarray`, or
-`matplotlib`, and `tests/test_backend.py` checks that the plugin imports only
-`qdash.plugin_sdk` from QDash.
+`matplotlib`, and `tests/test_backend.py` checks that every plugin module outside `templates/`
+imports only `qdash.plugin_sdk` from QDash. The flow template is user flow source the worker
+runs, so it imports the public flow authoring API (`qdash.calibration` and `qdash.workflow`)
+instead, and no plugin module imports it. `tests/test_flow_template.py` checks the template's
+tasks, backend, and default targets.

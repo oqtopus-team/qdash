@@ -47,6 +47,9 @@ from qdash.plugin_sdk import (
     BaseBackend,
     BaseTask,
     BeforeTaskEvent,
+    BeforeTaskRunHook,
+    CalibrationNoteCapability,
+    ConfigPersistenceCapability,
     ConfigTreeSpec,
     ExecutionStartedEvent,
     FigureArtifact,
@@ -57,22 +60,29 @@ from qdash.plugin_sdk import (
     PluginSpec,
     PostProcessResult,
     RunParameterModel,
+    SessionModeCapability,
     TaskCompletedEvent,
     TaskWarning,
     Unit,
+    WiringCapability,
     build_plugin_task_catalog,
-    is_sdk_api_compatible,
 )
+from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash.plugin_sdk.testing import (
     ConformanceReport,
     assert_plugin_entry_point_isolation,
     run_plugin_conformance,
 )
 from qdash.repository import FilesystemCalibDataSaver
-from qdash.workflow.backends.adapters import resolve_backend_capability
+from qdash.workflow.backends.adapters import (
+    backend_params_updater,
+    backend_synced_config_layout,
+    resolve_backend_capability,
+    resolve_backend_class_capability,
+)
 from qdash.workflow.backends.factory import create_backend_for_execution
 from qdash.workflow.backends.registry import build_backend
-from qdash.workflow.calibtasks.active_protocols import generate_task_instances
+from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 from qdash.workflow.engine.config import CalibConfig
 from qdash.workflow.engine.task.executor import TaskExecutor
@@ -214,15 +224,22 @@ def test_backend_builds_without_optional_capabilities(frozen_env: FrozenEnv) -> 
     assert type(backend).__name__ == "FrozenLabBackend"
     assert backend.sdk_api_version == "1.0.0"
     assert vars(backend)["options"] == {"a": 1}
-    assert backend.config_repository_layout() is None
-    assert not backend.supports_config_sync()
-    assert backend.default_wiring_config_path("frozen-chip") is None
-    assert backend.create_params_updater() is None
-    # Runtime capabilities arrived after SDK 1.0.0; a 1.0 backend reports none.
+    # The frozen backend declares no capability, so it keeps no notes, files, or wiring.
     assert backend.get_capabilities() == ()
-    assert backend.get_capability(ConfigTreeSpec) is None
-    assert not backend.has_capability(ConfigTreeSpec)
-    assert resolve_backend_capability(backend, ConfigTreeSpec) is None
+    for capability_type in (
+        ConfigTreeSpec,
+        CalibrationNoteCapability,
+        ConfigPersistenceCapability,
+        SessionModeCapability,
+        BeforeTaskRunHook,
+        WiringCapability,
+    ):
+        assert backend.get_capability(capability_type) is None
+        assert not backend.has_capability(capability_type)
+        assert resolve_backend_capability(backend, capability_type) is None
+        assert resolve_backend_class_capability(type(backend), capability_type) is None
+    assert backend_params_updater(backend, "frozen-chip") is None
+    assert backend_synced_config_layout(type(backend)) is None
 
 
 @pytest.mark.usefixtures("init_db")
@@ -377,7 +394,7 @@ def test_conformance_kit_runs_the_frozen_plugins(frozen_env: FrozenEnv) -> None:
         check_references=True,
     )
     task_report = run_plugin_conformance(
-        fixture_attr("calibration_task.plugin", "PLUGIN"), backend_factories={BACKEND: factory}
+        fixture_attr("task_pack.plugin", "PLUGIN"), backend_factories={BACKEND: factory}
     )
 
     assert backend_report == ConformanceReport(
@@ -430,7 +447,7 @@ def test_frozen_task_catalog_payload_is_reproduced(frozen_env: FrozenEnv) -> Non
     frozen = _contracts()["task_catalog"]
     ensure_backend_tasks_loaded(BACKEND)
     catalog = fixture_attr("minimal_backend.tasks", "TASK_CATALOG") + fixture_attr(
-        "calibration_task.tasks", "TASK_CATALOG"
+        "task_pack.tasks", "TASK_CATALOG"
     )
 
     current = json.loads(json.dumps(build_plugin_task_catalog(BACKEND, list(catalog)), default=str))
@@ -677,7 +694,8 @@ class Blocker(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, Blocker())
 
 import qdash
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, is_sdk_api_compatible
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION
+from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash.plugin_sdk.testing import isolated_task_registry, run_plugin_conformance
 from qdash_minimal_backend.backend import MinimalLabBackend
 from qdash_minimal_backend.plugin import PLUGIN, REQUIRED_SDK_API_VERSION

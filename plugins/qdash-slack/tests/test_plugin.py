@@ -6,12 +6,8 @@ import sys
 import tomllib
 from pathlib import Path
 
-from qdash.plugin_sdk import (
-    PLUGIN_SDK_API_VERSION,
-    PluginSpec,
-    check_sdk_api_compatibility,
-    is_sdk_api_compatible,
-)
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, PluginSpec
+from qdash.plugin_sdk.compatibility import check_sdk_api_compatibility, is_sdk_api_compatible
 from qdash_slack.plugin import PLUGIN, REQUIRED_SDK_API_VERSION, SUBSCRIBED_EVENTS
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]

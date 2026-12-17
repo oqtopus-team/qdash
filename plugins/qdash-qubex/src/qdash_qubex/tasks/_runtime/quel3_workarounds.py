@@ -14,6 +14,14 @@ from qdash.plugin_sdk import run_logger
 logger = logging.getLogger(__name__)
 
 
+class Quel3PortRestoreError(RuntimeError):
+    """Restoring a QuEL-3 port's cached instruments after a sweep failed.
+
+    The port is left in an unknown deployment, so later measurements on it cannot be
+    trusted: callers must abort instead of treating this as a per-qubit failure.
+    """
+
+
 @contextmanager
 def quel3_sweep_port_workaround(exp: Any, target_label: str) -> Generator[None, None, None]:
     """Deploy only ``target_label`` on its QuEL-3 port during a frequency sweep.
@@ -51,32 +59,43 @@ def quel3_sweep_port_workaround(exp: Any, target_label: str) -> Generator[None, 
     from qubex.backend.quel3.models import InstrumentConfiguration
 
     run_logger(logger).info(
-        f"[quel3] isolating {target_label} on {target_spec.port_id} "
-        f"(co-resident: {[s.alias for s in port_specs if s is not target_spec]})"
+        "[quel3] isolating %s on %s (co-resident: %s)",
+        target_label,
+        target_spec.port_id,
+        [s.alias for s in port_specs if s is not target_spec],
     )
-    body_failed = False
+
+    def restore(body_error: BaseException | None) -> None:
+        try:
+            controller.deploy_instruments(
+                configuration=InstrumentConfiguration(instruments=port_specs), append=False
+            )
+        except Exception as restore_error:
+            logger.exception(
+                "Failed to restore QuEL-3 port %s instruments after isolating %s",
+                target_spec.port_id,
+                target_label,
+            )
+            # An interrupt (KeyboardInterrupt, cancellation) stays the error raised. Any
+            # other failure is replaced: an unrestored port must abort the caller, not
+            # read as an ordinary sweep error a batch would skip past.
+            if isinstance(body_error, Exception) or body_error is None:
+                detail = "" if body_error is None else f" (sweep error: {body_error})"
+                raise Quel3PortRestoreError(
+                    f"Failed to restore QuEL-3 port {target_spec.port_id} instruments "
+                    f"after isolating {target_label}: {restore_error}{detail}"
+                ) from restore_error
+
     try:
         # A failed isolation can leave the port partially deployed, so it also restores.
         controller.deploy_instruments(
             configuration=InstrumentConfiguration(instruments=(target_spec,)), append=False
         )
         yield
-    except BaseException:
-        body_failed = True
+    except BaseException as error:
+        restore(error)
         raise
-    finally:
-        try:
-            controller.deploy_instruments(
-                configuration=InstrumentConfiguration(instruments=port_specs), append=False
-            )
-        except Exception:
-            if not body_failed:
-                raise
-            logger.exception(
-                "Failed to restore QuEL-3 port %s instruments after isolating %s",
-                target_spec.port_id,
-                target_label,
-            )
+    restore(None)
 
 
 @contextmanager

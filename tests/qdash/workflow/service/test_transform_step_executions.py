@@ -34,7 +34,6 @@ from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fi
     TerminationSignal,
     _session,
     chips_without_topology,
-    clear_session_state,
     mock_flow_session_deps,
     pipeline_execution_env,
 )

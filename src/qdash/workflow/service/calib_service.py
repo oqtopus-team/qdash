@@ -33,11 +33,8 @@ from qdash.repository.execution_id import generate_execution_id
 from qdash.workflow.engine.task_parameters import normalize_default_run_parameters
 from qdash.workflow.service._internal.lifecycle import (
     on_flow_cancellation,
-    on_flow_cancellation_keep_lock,
     on_flow_crashed,
-    on_flow_crashed_keep_lock,
     on_flow_failure,
-    on_flow_failure_keep_lock,
 )
 from qdash.workflow.service.context import CalibContext, resolve_calib_context
 
@@ -53,11 +50,8 @@ __all__ = [
     "CalibService",
     "generate_execution_id",
     "on_flow_cancellation",
-    "on_flow_cancellation_keep_lock",
     "on_flow_crashed",
-    "on_flow_crashed_keep_lock",
     "on_flow_failure",
-    "on_flow_failure_keep_lock",
 ]
 
 _TASKCALL_HINT = (
@@ -69,7 +63,7 @@ _MANAGED_HINT = "QDash manages it for every run; remove the argument"
 
 _GITHUB_HINT = (
     "GitHub pull and push follow github.enabled and github.branch in "
-    "config/app/workflow.yaml (qubex backend only); "
+    "config/app/workflow.yaml (backends with synced config persistence); "
     "TaskCall(..., update_calibration_parameters=False) controls calibration writes, "
     "not synchronization"
 )
@@ -94,7 +88,7 @@ LEGACY_OPTION_MIGRATIONS: dict[str, str] = {
     "project_id=project_id, backend=backend_name))",
     "configuration_mode": "put a ConfigureAll step with "
     'TaskCall(name="ConfigureAll", run={"configuration_mode": ...}) first; the layout applies '
-    "from that step on, so earlier steps keep QUBEX_CONFIGURATION_MODE",
+    "from that step on, so earlier steps keep the backend's default configuration mode",
     "source_execution_id": "snapshot re-execution is the single-task executor's job "
     "(Re-execute in the task detail page); a flow that declares a source_execution_id "
     "parameter still restores from it",
@@ -307,8 +301,8 @@ class CalibService:
         Returns:
             Results dictionary with typed results of each step.
         """
+        from qdash.workflow.service._internal.definitions import runtime_steps, runtime_target
         from qdash.workflow.service._internal.runs import run_calibration, workflow_settings
-        from qdash.workflow.service.definitions import runtime_steps, runtime_target
 
         settings = workflow_settings(
             self._context,

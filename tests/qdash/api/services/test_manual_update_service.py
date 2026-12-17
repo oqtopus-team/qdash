@@ -27,7 +27,7 @@ from qdash.dbmodel.provenance import ActivityDocument, ParameterVersionDocument
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-from qdash.plugin_sdk import ConfigTreeSpec, ParameterYamlSyncSpec
+from qdash.plugin_sdk import ConfigTreeSpec, ParameterYamlSyncSpec, SeedImportSpec
 
 
 @pytest.fixture(autouse=True)
@@ -360,8 +360,12 @@ def test_disabled_github_never_pushes_even_with_credentials(manual_backend, monk
 
 
 @pytest.fixture
-def lab_backend(tmp_path, init_db, monkeypatch):
-    """A non-Qubex backend that syncs its own params files through manifest hooks."""
+def lab_backend(request, tmp_path, init_db, monkeypatch):
+    """A non-Qubex backend that syncs its own params files through manifest hooks.
+
+    Parametrize indirectly with ``"seed_import"`` to place the chip's parameter files
+    through a ``SeedImportSpec.params_dir_resolver`` instead of ``<chip>/params``.
+    """
     calls: list[tuple[Any, ...]] = []
 
     def names(parameters: dict[str, Any]) -> set[str]:
@@ -395,15 +399,24 @@ def lab_backend(tmp_path, init_db, monkeypatch):
         "qdash.api.services.manual_update_service.get_default_backend", lambda: "my_lab"
     )
     tree = tmp_path / "lab-tree"
-    register_backend_manifest(
-        BackendManifest(
-            name="my_lab",
-            capabilities=(
-                ConfigTreeSpec(root_resolver=lambda: tree),
-                ParameterYamlSyncSpec(file_names_resolver=names, applier=apply),
+    capabilities: tuple[Any, ...] = (
+        ConfigTreeSpec(root_resolver=lambda: tree),
+        ParameterYamlSyncSpec(file_names_resolver=names, applier=apply),
+    )
+    if getattr(request, "param", None) == "seed_import":
+        params_dir = tree / "chips" / "16Q" / "calibration"
+        capabilities = (
+            *capabilities,
+            SeedImportSpec(
+                params_dir_resolver=lambda base, chip_id: base / "chips" / chip_id / "calibration",
+                parameter_lister=lambda _params_dir: [],
+                parameter_reader=lambda _params_dir, _name: None,
+                qid_parser=lambda _label: None,
             ),
         )
-    )
+    else:
+        params_dir = tree / "16Q" / "params"
+    register_backend_manifest(BackendManifest(name="my_lab", capabilities=capabilities))
     ChipDocument(
         project_id="project",
         chip_id="16Q",
@@ -419,7 +432,6 @@ def lab_backend(tmp_path, init_db, monkeypatch):
         data={"readout_frequency": {"value": 9.0, "unit": "GHz"}},
         system_info=SystemInfoModel(),
     ).insert()
-    params_dir = tree / "16Q" / "params"
     params_dir.mkdir(parents=True)
     path = params_dir / "readout_frequency.txt"
     path.write_text("Q04=9.0\n")
@@ -445,6 +457,28 @@ def test_custom_backend_syncs_its_params_through_manifest_hooks(lab_backend, mon
     assert _qubit_data()["readout_frequency"]["value"] == 10.123
     assert result.github_sync.status == "synced"
     assert push.call_args.args[0] == {"16Q/params/readout_frequency.txt": b"Q04=10.123\n"}
+
+
+@pytest.mark.parametrize("lab_backend", ["seed_import"], indirect=True)
+def test_custom_backend_writes_and_publishes_its_resolved_params_directory(
+    lab_backend, monkeypatch
+):
+    service, path, calls = lab_backend
+    monkeypatch.setattr(
+        "qdash.api.services.calibration_github_service.config_github_credentials_available",
+        lambda: True,
+    )
+    push = Mock(return_value="abc123")
+    monkeypatch.setattr("qdash.api.services.calibration_github_service.push_config_files", push)
+
+    result = service.update_parameters(_request(), "project", "tester")
+
+    assert calls == [(path.parent, "4", "Q04", ["readout_frequency"])]
+    assert path.read_text() == "Q04=10.123\n"
+    assert result.github_sync.status == "synced"
+    assert push.call_args.args[0] == {
+        "chips/16Q/calibration/readout_frequency.txt": b"Q04=10.123\n"
+    }
 
 
 def test_custom_backend_restores_its_params_when_the_database_write_fails(lab_backend, monkeypatch):
@@ -495,7 +529,11 @@ def test_delete_parameter_removes_only_current_value_and_records_history(manual_
     assert result.deleted is True
     assert result.parameter_name == "readout_frequency"
     invalidate_current.assert_called_once_with(
-        project_id="project", parameter_name="readout_frequency", qid="4"
+        project_id="project",
+        parameter_name="readout_frequency",
+        qid="4",
+        invalidated_at=None,
+        chip_id="16Q",
     )
     assert _qubit_data() == {"untouched": {"value": 7}}
     history = QubitHistoryDocument.find_one(
@@ -503,6 +541,56 @@ def test_delete_parameter_removes_only_current_value_and_records_history(manual_
     ).run()
     assert history is not None
     assert history.data == {"untouched": {"value": 7}}
+
+
+def test_delete_parameter_keeps_the_other_chip_current(manual_backend):
+    service, _ = manual_backend
+    for chip_id in ("16Q", "64Q"):
+        ParameterVersionDocument(
+            entity_id=f"readout_frequency:4:{chip_id}:task",
+            parameter_name="readout_frequency",
+            qid="4",
+            value=9.0,
+            version=1,
+            execution_id=chip_id,
+            task_id="task",
+            project_id="project",
+            chip_id=chip_id,
+        ).insert()
+
+    service.delete_parameter(
+        chip_id="16Q",
+        qid="4",
+        parameter_name="readout_frequency",
+        project_id="project",
+        username="tester",
+    )
+
+    current = ParameterVersionDocument.find({"project_id": "project", "valid_until": None}).run()
+    assert [version.chip_id for version in current] == ["64Q"]
+
+
+def test_get_manual_edits_filters_by_chip(manual_backend):
+    service, _ = manual_backend
+    for chip_id, value in (("16Q", 1.0), ("64Q", 2.0)):
+        ParameterVersionDocument(
+            entity_id=f"readout_frequency:4:manual-{chip_id}:task",
+            parameter_name="readout_frequency",
+            qid="4",
+            value=value,
+            version=1,
+            execution_id=f"manual-{chip_id}",
+            task_id="task",
+            task_name="ManualParameterEdit",
+            project_id="project",
+            chip_id=chip_id,
+        ).insert()
+
+    edits = service.get_manual_edits("project", "4", chip_id="64Q")
+
+    assert [(edit.parameter_name, edit.value) for edit in edits.edits] == [
+        ("readout_frequency", 2.0)
+    ]
 
 
 def test_delete_parameter_returns_not_found_without_changing_data(manual_backend):

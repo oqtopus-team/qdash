@@ -3,7 +3,8 @@
 import logging
 from functools import lru_cache
 
-from qdash.plugin_sdk import DEFAULT_NUM_QUBITS, get_services, qid_to_label
+from qdash.plugin_sdk import get_services
+from qdash.plugin_sdk.qubit import DEFAULT_NUM_QUBITS, qid_to_label
 
 logger = logging.getLogger(__name__)
 

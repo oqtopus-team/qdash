@@ -17,7 +17,8 @@ from typing import TYPE_CHECKING, Any
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.mux_mapping import MuxMapping, resolve_topology_mux_mapping
 from qdash.datamodel.calibration_note import CalibrationNoteModel
-from qdash.plugin_sdk import ServicesUnavailableError, get_services, install_services
+from qdash.plugin_sdk import ServicesUnavailableError, get_services
+from qdash.plugin_sdk.runtime import install_services
 from qdash.repository.calibration_note import MongoCalibrationNoteRepository
 from qdash.repository.chip import MongoChipRepository
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping

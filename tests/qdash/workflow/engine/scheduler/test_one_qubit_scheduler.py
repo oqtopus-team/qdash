@@ -10,6 +10,7 @@ These tests verify the OneQubitScheduler functionality including:
 import pytest
 import yaml
 
+from qdash.workflow.engine.scheduler.one_qubit_grouping import build_mux_module_map
 from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
 from qdash.workflow.engine.scheduler.one_qubit_types import (
     BOX_A,
@@ -358,35 +359,6 @@ class TestSerialization:
         assert "OneQubitScheduleResult" in repr_str
         assert "qubits=3" in repr_str
         assert "stages=2" in repr_str
-
-
-# ============================================================================
-# MUX Info Tests
-# ============================================================================
-
-
-class TestMuxInfo:
-    """Test MUX information retrieval."""
-
-    def test_get_mux_info(self, scheduler_simple):
-        """Test get_mux_info returns correct information."""
-        mux_info = scheduler_simple.get_mux_info()
-
-        assert 0 in mux_info
-        assert 1 in mux_info
-        assert 2 in mux_info
-
-        # MUX 0: Box A
-        assert mux_info[0]["box_label"] == "A"
-        assert mux_info[0]["qids"] == ["0", "1", "2", "3"]
-
-        # MUX 1: Box B
-        assert mux_info[1]["box_label"] == "B"
-        assert mux_info[1]["qids"] == ["4", "5", "6", "7"]
-
-        # MUX 2: Mixed
-        assert mux_info[2]["box_label"] == "A+B"
-        assert mux_info[2]["qids"] == ["8", "9", "10", "11"]
 
 
 # ============================================================================
@@ -854,44 +826,6 @@ class TestRoundScheduling:
 class TestBoxBModuleSharing:
     """Tests for Box B module sharing in round scheduling."""
 
-    def test_box_b_module_map_construction(self, scheduler_64qv3):
-        """Test Box B module map is built correctly."""
-        wiring_config = scheduler_64qv3._load_wiring_config()
-        box_b_map = scheduler_64qv3._build_box_b_module_map(wiring_config)
-
-        # Mock 64Qv3 config has 2 Box B modules: R21B, U10B (8 MUXes only)
-        assert "R21B" in box_b_map
-        assert "U10B" in box_b_map
-
-        # Each Box B module controls 2 MUXes
-        assert len(box_b_map["R21B"]) == 2
-        assert len(box_b_map["U10B"]) == 2
-
-        # Verify specific MUX assignments
-        assert box_b_map["R21B"] == [0, 4]
-        assert box_b_map["U10B"] == [3, 7]
-
-    def test_mixed_mux_grouping(self, scheduler_64qv3):
-        """Test MIXED MUXes are grouped correctly by Box B sharing."""
-        wiring_config = scheduler_64qv3._load_wiring_config()
-        box_b_map = scheduler_64qv3._build_box_b_module_map(wiring_config)
-
-        # MIXED MUXes in mock config: 0, 3, 4, 7
-        mixed_mux_ids = [0, 3, 4, 7]
-
-        groups = scheduler_64qv3._group_mixed_muxes_by_box_b(mixed_mux_ids, box_b_map)
-
-        # Should have 2 groups (since each Box B module has 2 MUXes)
-        assert len(groups) == 2
-
-        # Group 0: first MUX from each Box B module (0, 3)
-        # Group 1: second MUX from each Box B module (4, 7)
-        assert 0 in groups[0]
-        assert 3 in groups[0]
-
-        assert 4 in groups[1]
-        assert 7 in groups[1]
-
     def test_mixed_8_rounds(self, scheduler_64qv3):
         """Test that MIXED scheduling generates 8 rounds (4 rounds × 2 groups)."""
         # Use all MIXED MUXes from mock config (0, 3, 4, 7)
@@ -919,31 +853,28 @@ class TestBoxBModuleSharing:
         assert schedule.get_rounds_by_box(BOX_MIXED) == schedule.rounds
 
     def test_mixed_rounds_no_box_b_sharing_conflict(self, scheduler_64qv3):
-        """Test that MUXes sharing Box B module are in different round groups."""
+        """MUXes that share a Box B module never run in the same round."""
         schedule = scheduler_64qv3.generate_rounds(
             qids=[str(i) for i in range(32)],  # 8 MUXes
             use_checkerboard=True,
         )
 
         wiring_config = scheduler_64qv3._load_wiring_config()
-        box_b_map = scheduler_64qv3._build_box_b_module_map(wiring_config)
         qid_to_mux = scheduler_64qv3._build_qubit_to_mux_map(wiring_config)
+        box_b_modules = {
+            mux_id: {module for module in modules if module.endswith("B")}
+            for mux_id, modules in build_mux_module_map(wiring_config).items()
+        }
+        # Mock 64Qv3 config: R21B drives MUXes 0 and 4, U10B drives MUXes 3 and 7.
+        assert box_b_modules[0] == box_b_modules[4] == {"R21B"}
+        assert box_b_modules[3] == box_b_modules[7] == {"U10B"}
 
-        # Check that within each round, no two qubits share a Box B module
-        mixed_rounds = schedule.get_rounds_by_box(BOX_MIXED)
-
-        for round_ in mixed_rounds:
-            # Get MUX IDs in this round
-            mux_ids_in_round = {qid_to_mux[qid] for qid in round_.parallel_qids}
-
-            # Check no Box B module conflict
-            for module_id, mux_list in box_b_map.items():
-                # Count how many MUXes from this Box B module are in the round
-                count = sum(1 for m in mux_list if m in mux_ids_in_round)
-                assert count <= 1, (
-                    f"Round {round_.round_index} has {count} MUXes sharing {module_id}: "
-                    f"{[m for m in mux_list if m in mux_ids_in_round]}"
-                )
+        for round_ in schedule.get_rounds_by_box(BOX_MIXED):
+            seen: set[str] = set()
+            for mux_id in {qid_to_mux[qid] for qid in round_.parallel_qids}:
+                shared = seen & box_b_modules[mux_id]
+                assert not shared, f"Round {round_.round_index} shares Box B modules {shared}"
+                seen |= box_b_modules[mux_id]
 
 
 # ============================================================================

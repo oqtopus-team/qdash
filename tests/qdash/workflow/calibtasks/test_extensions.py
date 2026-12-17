@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import logging
 import os
 import subprocess
@@ -20,6 +21,7 @@ from qdash.workflow.calibtasks.extensions import (
     EXTENSION_PACKAGE_PREFIX,
     extension_package_name,
     load_custom_tasks,
+    register_module_tasks,
 )
 
 if TYPE_CHECKING:
@@ -379,3 +381,53 @@ def test_ensuring_a_backend_loads_its_extra_paths(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == f"{extension_package_name(tmp_path.resolve())}.qubex.auto"
+
+
+def test_reregistering_keeps_the_last_created_task_when_a_class_name_is_rebound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Rebinding ``First`` keeps its original key position in the module namespace, so
+    # namespace order alone would let ``Second`` win on re-registration.
+    module_name = "qdash_test_rebound_tasks"
+    source = textwrap.dedent(
+        """
+        from qdash.plugin_sdk import BaseTask
+
+
+        class _Task(BaseTask):
+            backend = "rebound_backend"
+            task_type = "qubit"
+
+            def preprocess(self, backend, qid):
+                return None
+
+            def run(self, backend, qid):
+                return None
+
+            def postprocess(self, backend, execution_id, run_result, qid):
+                return None
+
+
+        class First(_Task):
+            name = "Shared"
+
+
+        class Second(_Task):
+            name = "Shared"
+
+
+        class First(_Task):
+            name = "Shared"
+        """
+    )
+    write(tmp_path / f"{module_name}.py", source)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.delitem(sys.modules, module_name, raising=False)
+    module = importlib.import_module(module_name)
+    winner = module.First
+    assert BaseTask.registry["rebound_backend"]["Shared"] is winner
+
+    BaseTask.registry["rebound_backend"].clear()
+    register_module_tasks(module)
+
+    assert BaseTask.registry["rebound_backend"]["Shared"] is winner

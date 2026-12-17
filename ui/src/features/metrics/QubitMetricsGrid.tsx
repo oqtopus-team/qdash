@@ -684,6 +684,7 @@ export function QubitMetricsGrid({
                   target={{
                     parameterName: metricKey,
                     qid: selectedQubitInfo.qid,
+                    chipId,
                   }}
                   className="btn btn-ghost btn-sm sm:btn-md"
                 >

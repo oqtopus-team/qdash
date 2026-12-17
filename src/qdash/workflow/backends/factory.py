@@ -1,15 +1,8 @@
-import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from qdash.common.config.plugins import get_backend_options
-from qdash.plugin_sdk import (
-    DEFAULT_READOUT_DURATION,
-    BackendSessionConfig,
-    BaseBackend,
-    RunParameterModel,
-    TaskTypes,
-)
+from qdash.plugin_sdk import BackendSessionConfig, BaseBackend, TaskTypes
 from qdash.workflow.backends.adapters import to_execution_config_view
 from qdash.workflow.backends.calibration_data import MongoCalibrationDataProvider
 from qdash.workflow.backends.registry import build_backend
@@ -31,9 +24,10 @@ def create_backend_for_execution(config: "CalibConfig", task_manager_id: str) ->
     ``get_coupling_calibration_data`` from ``prepare_for_execution`` on.
     """
     # create_backend merges the plugins.yaml options under the run's own, once.
-    session_config = _base_session_config(config, task_manager_id)
-    if config.backend_options:
-        session_config["backend_options"] = dict(config.backend_options)
+    session_config = _base_session_config(config)
+    backend_options = _execution_backend_options(config)
+    if backend_options:
+        session_config["backend_options"] = backend_options
     backend = create_backend(
         backend=config.backend_name,
         config=session_config,
@@ -45,45 +39,39 @@ def create_backend_for_execution(config: "CalibConfig", task_manager_id: str) ->
         backend.bind_calibration_data_provider(
             MongoCalibrationDataProvider(project_id=config.project_id, chip_id=config.chip_id)
         )
-    # The backend sees the five ExecutionConfigProtocol fields, never the mutable CalibConfig.
+    # The backend sees the ExecutionConfigProtocol fields, never the mutable CalibConfig.
     backend.prepare_for_execution(to_execution_config_view(config), task_manager_id)
     return backend
 
 
-def build_session_config(config: "CalibConfig", task_manager_id: str) -> BackendSessionConfig:
-    """Build the backend session config for a calibration execution.
+def _base_session_config(config: "CalibConfig") -> BackendSessionConfig:
+    """The session config of an execution, without ``backend_options``.
 
-    ``backend_options`` starts from the backend's deployment-level ``options``
-    in ``config/app/plugins.yaml``; keys in ``config.backend_options`` override
-    them. The key is omitted when the merged options are empty.
+    Per-execution files such as a calibration note are the backend's to derive in
+    ``prepare_for_execution``.
     """
-    session_config = _base_session_config(config, task_manager_id)
-    backend_options = merge_backend_options(config.backend_name, config.backend_options)
-    if backend_options:
-        session_config["backend_options"] = backend_options
-    return session_config
-
-
-def _base_session_config(config: "CalibConfig", task_manager_id: str) -> BackendSessionConfig:
-    """The session config of an execution, without ``backend_options``."""
-    note_path = f"{config.calib_data_path}/calib_note/{task_manager_id}.json"
     task_type = TaskTypes.COUPLING if any("-" in qid for qid in config.qids) else TaskTypes.QUBIT
 
     session_config: BackendSessionConfig = {
         "task_type": task_type,
         "username": config.username,
         "qids": config.qids,
-        "note_path": note_path,
         "chip_id": config.chip_id,
-        "classifier_dir": config.classifier_dir,
         "project_id": config.project_id,
-        "readout_duration": _session_readout_duration(config),
     }
-    if config.muxes is not None:
-        session_config["muxes"] = config.muxes
-    if config.configuration_mode is not None:
-        session_config["configuration_mode"] = config.configuration_mode
+    if config.default_run_parameters:
+        session_config["default_run_parameters"] = dict(config.default_run_parameters)
     return session_config
+
+
+def _execution_backend_options(config: "CalibConfig") -> dict[str, Any]:
+    """The run's ``backend_options`` with its own ``muxes`` and ``configuration_mode`` on top."""
+    options = dict(config.backend_options)
+    if config.muxes is not None:
+        options["muxes"] = config.muxes
+    if config.configuration_mode is not None:
+        options["configuration_mode"] = config.configuration_mode
+    return options
 
 
 def merge_backend_options(backend: str, options: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -95,26 +83,6 @@ def merge_backend_options(backend: str, options: Mapping[str, Any] | None) -> di
     return {**get_backend_options(backend), **(options or {})}
 
 
-def _session_readout_duration(config: "CalibConfig") -> float:
-    # readout_duration is session-scoped in Qubex. Every task that declares it
-    # defaults to DEFAULT_READOUT_DURATION, so the session must start from the
-    # same value when no shared default is given; otherwise Qubex falls back to
-    # its own default (or the chip's measurement_defaults.yaml) and every such
-    # task fails its session check before acquiring data.
-    readout_duration = config.default_run_parameters.get("readout_duration")
-    if not isinstance(readout_duration, dict) or (
-        "value" not in readout_duration and "value_type" not in readout_duration
-    ):
-        return float(DEFAULT_READOUT_DURATION)
-    value = RunParameterModel.model_validate(readout_duration).get_value()
-    if value is None:
-        return float(DEFAULT_READOUT_DURATION)
-    numeric_value = float(value)
-    if not math.isfinite(numeric_value) or numeric_value <= 0:
-        raise ValueError("readout_duration must be finite and positive")
-    return numeric_value
-
-
 def create_backend(
     backend: str, config: Mapping[str, Any], *, mux_mapping: "MuxMapping | None" = None
 ) -> BaseBackend:
@@ -122,8 +90,8 @@ def create_backend(
 
     ``backend`` names a backend from :mod:`qdash.workflow.backends.registry`.
     ``mux_mapping`` is the chip's MUX membership, passed to backends that
-    declare a ``mux_mapping`` parameter. The Qubex backend rejects a mapping it
-    cannot drive (see ``QubexBackend.ensure_mux_mapping_compatible``).
+    declare a ``mux_mapping`` parameter. A backend may reject a mapping it cannot
+    drive before it touches hardware, as the Qubex plugin's backend does.
 
     The backend's ``options`` from ``config/app/plugins.yaml`` become defaults
     for ``config["backend_options"]``; the key is omitted when both are empty.

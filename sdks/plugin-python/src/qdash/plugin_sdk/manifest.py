@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, TypeVar
 
 from qdash.plugin_sdk.compatibility import parse_semver
@@ -23,6 +23,27 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from qdash.plugin_sdk.protocols import MuxMappingProtocol
+
+__all__ = [
+    "BackendCapability",
+    "BackendManifest",
+    "ChipSetupError",
+    "ChipSetupRequest",
+    "ChipSetupSource",
+    "ChipSetupSpec",
+    "ConfigPreset",
+    "ConfigTreeSpec",
+    "MuxLayoutSpec",
+    "ParameterYamlSyncSpec",
+    "PreflightCalibrationCallInfo",
+    "PreflightCallInfo",
+    "PreflightContext",
+    "PreflightProblem",
+    "PreflightTaskInfo",
+    "SeedImportSpec",
+    "SeedParameterFile",
+    "SessionRunPolicySpec",
+]
 
 
 @dataclass(frozen=True)
@@ -61,11 +82,18 @@ class ConfigPreset:
 
 @dataclass(frozen=True)
 class BackendCapability:
-    """Base of the opt-in behaviors a :class:`BackendManifest` lists in ``capabilities``.
+    """Shared base of every opt-in backend capability, looked up by type.
 
-    A manifest holds at most one capability of each type. A backend that lists none is
-    database-only: its chips live only in MongoDB and no configuration tree, YAML sync,
-    session-wide ``readout_duration`` or MUX layout rule applies.
+    Two families subclass it. The declarative ``*Spec`` capabilities in this module, such
+    as :class:`ConfigTreeSpec`, describe a backend to the API without importing it and go
+    in :attr:`BackendManifest.capabilities`. The runtime capabilities in
+    :mod:`qdash.plugin_sdk.capabilities`, such as ``ConfigPersistenceCapability`` and
+    ``BeforeTaskRunHook``, add behavior to a running backend in the workflow and go in
+    ``BaseBackend.capabilities`` or ``BaseBackend.get_capabilities()``.
+
+    A manifest holds at most one capability of each type. On the API side, a backend whose
+    manifest lists none is database-only: its chips live only in MongoDB and no
+    configuration tree, YAML sync, session run policy or MUX layout rule applies.
     """
 
 
@@ -254,14 +282,142 @@ class MuxLayoutSpec(BackendCapability):
 
 
 @dataclass(frozen=True)
-class SessionReadoutSpec(BackendCapability):
-    """The backend session takes one ``readout_duration`` shared by every task in the run.
+class PreflightProblem:
+    """A problem a backend's preflight validator finds in a calibration pipeline spec.
 
     Attributes:
-        session_readout_duration: Whether the API carries the task's duration to the session.
+        path: Dotted path into the spec, such as ``"default_run_parameters.x"`` or
+            ``"steps[0].tasks[1].run.x"``.
+        message: Sentence explaining the problem to the user.
     """
 
-    session_readout_duration: bool = True
+    path: str
+    message: str
+
+
+@dataclass(frozen=True)
+class PreflightTaskInfo:
+    """The catalog metadata of one task, as a preflight validator reads it.
+
+    Attributes:
+        name: Task name.
+        input_parameters: Declared calibration inputs by name, each a mapping of the task
+            catalog's input metadata (``value_type``, ``resolution``, ``parameter_name``...).
+        run_parameters: Declared run parameters by name, each a mapping with at least
+            ``value_type`` and the default ``value``.
+        output_parameters: Names of the parameters the task publishes.
+    """
+
+    name: str
+    input_parameters: Mapping[str, Mapping[str, Any]]
+    run_parameters: Mapping[str, Mapping[str, Any]]
+    output_parameters: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PreflightCallInfo:
+    """A task call the spec spells out with its own run values.
+
+    Attributes:
+        path: Spec path of the call, such as ``"steps[0].tasks[1]"``.
+        task_name: Task the call runs.
+        run: Run overrides the call sets, by parameter name, as the spec writes them.
+    """
+
+    path: str
+    task_name: str
+    run: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class PreflightCalibrationCallInfo:
+    """A qubit calibration call of the pipeline, in run order, with its data prerequisites.
+
+    Attributes:
+        path: Spec path of the call.
+        task_name: Task the call runs.
+        persists_outputs: Whether the call publishes its outputs to the calibration data.
+        missing_inputs: ``database_required`` inputs that neither an earlier call writes nor
+            the calibration data holds, keyed by parameter name, with the target qubits that
+            lack each.
+        produced_before: Parameters that earlier persisting calls of the pipeline write.
+    """
+
+    path: str
+    task_name: str
+    persists_outputs: bool
+    missing_inputs: Mapping[str, tuple[str, ...]]
+    produced_before: frozenset[str]
+
+
+@dataclass(frozen=True)
+class PreflightContext:
+    """What QDash knows about a calibration pipeline before it runs.
+
+    QDash builds it from the spec, the task catalog, and the database for a
+    :class:`SessionRunPolicySpec` ``preflight_validator``. Run values appear as the spec
+    writes them: a bare value or ``{"value": ..., "value_type": ...}``.
+
+    Attributes:
+        default_run_parameters: The spec's shared run values, by parameter name.
+        task_run_overrides: Per-task run values from the spec's ``task_parameters``.
+        explicit_calls: Calls the spec spells out, in spec order.
+        calibration_calls: Qubit calibration calls in run order; empty without target
+            qubits or calibration data.
+        target_qids: Qubits the pipeline targets.
+        tasks: Catalog metadata of the backend's tasks, by name.
+        qubit_data: Returns a qubit's calibration data
+            (``{"name": {"value": ..., "task_id": ...}}``), or ``None`` when unavailable.
+        source_run_parameters: Returns the run parameters recorded on a task result by
+            task ID (``None`` for an unknown result), or is ``None`` when unavailable.
+        pipeline_tasks: Names of the tasks the pipeline runs, in first-run order, including
+            the default task lists of steps that spell out none.
+    """
+
+    default_run_parameters: Mapping[str, Any]
+    task_run_overrides: Mapping[str, Mapping[str, Any]]
+    explicit_calls: tuple[PreflightCallInfo, ...]
+    calibration_calls: tuple[PreflightCalibrationCallInfo, ...]
+    target_qids: tuple[str, ...]
+    tasks: Mapping[str, PreflightTaskInfo]
+    qubit_data: Callable[[str], Mapping[str, Any]] | None = None
+    source_run_parameters: Callable[[str], Mapping[str, Any] | None] | None = None
+    pipeline_tasks: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class SessionRunPolicySpec(BackendCapability):
+    """Backend rules for the run values of a session and the pipelines it runs.
+
+    Run values here are as a caller writes them: a bare value or
+    ``{"value": ..., "value_type": ...}``. Every builder returns shared
+    ``default_run_parameters`` in canonical form; an empty result sets none.
+
+    Attributes:
+        session_run_parameters_builder: Returns the shared run values a single catalog task
+            run opens its session with, from the task's declared run parameters and the
+            caller's run overrides.
+        preflight_validator: Returns the backend-specific problems of a calibration
+            pipeline, which QDash reports with its own checks from the ``/validate`` dry run.
+        session_run_parameters: Declarations, such as ``{"value_type": "float"}``, of run
+            parameters that configure the whole session. QDash accepts them as run
+            overrides of a re-executed task that does not declare them, checks them against
+            these declarations, and keeps them as task overrides only for a task that does.
+        reexecution_run_parameters_builder: Returns the shared run values a re-execution of
+            a recorded task result opens its session with, from the caller's run overrides
+            and the result's recorded run and input parameters. Raises ``ValueError``, whose
+            message QDash shows the user, when the record cannot be reproduced.
+    """
+
+    session_run_parameters_builder: (
+        Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any]] | None
+    ) = None
+    preflight_validator: Callable[[PreflightContext], list[PreflightProblem]] | None = None
+    session_run_parameters: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    reexecution_run_parameters_builder: (
+        Callable[[Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any]]
+        | None
+    ) = None
 
 
 _CapabilityT = TypeVar("_CapabilityT", bound=BackendCapability)
@@ -410,7 +566,11 @@ class BackendManifest:
         return None
 
     def has_capability(self, cap_type: type[BackendCapability]) -> bool:
-        """Whether the backend lists a capability of type ``cap_type``."""
+        """Whether the manifest lists a capability of type ``cap_type``.
+
+        This checks only that a capability of that type is registered, not any feature
+        flag on it; read the flags from :meth:`get_capability`.
+        """
         return self.get_capability(cap_type) is not None
 
     def capability_names(self) -> tuple[str, ...]:
@@ -443,10 +603,9 @@ class BackendManifest:
         return self.get_capability(MuxLayoutSpec)
 
     @property
-    def session_readout_duration(self) -> bool:
-        """Whether the session takes one ``readout_duration`` shared by the run's tasks."""
-        spec = self.get_capability(SessionReadoutSpec)
-        return spec is not None and spec.session_readout_duration
+    def session_run_policy(self) -> SessionRunPolicySpec | None:
+        """The backend's session run policy, or ``None`` when it has none."""
+        return self.get_capability(SessionRunPolicySpec)
 
     @property
     def config_presets(self) -> tuple[ConfigPreset, ...]:
@@ -482,7 +641,7 @@ class BackendManifest:
     def wiring_path(self, chip_id: str) -> Path | None:
         """The chip's ``wiring.yaml`` that execution locks read, or ``None`` without a tree.
 
-        Mirrors ``BaseBackend.resource_wiring_path`` on the workflow side, so the API
+        Mirrors ``WiringCapability.resource_wiring_path`` on the workflow side, so the API
         reserves the same hardware scope the run later claims.
         """
         tree = self.config_tree

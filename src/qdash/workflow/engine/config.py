@@ -37,7 +37,7 @@ class CalibConfig:
         connect_backend: Whether to connect hardware during session initialization
         configuration_mode: Control layout for the session. ``None`` leaves the
             choice to the backend; ``ExecutionRuntime`` fills in the backend's
-            ``default_configuration_mode()`` so its workers inherit one value.
+            ``SessionModeCapability.default_mode`` so its workers inherit one value.
         backend_options: Backend-specific session settings. They reach the
             backend as ``backend_options`` in its session config, merged over
             the backend's deployment-level ``options`` in
@@ -82,7 +82,7 @@ class CalibConfig:
 
     # Derived paths (computed after initialization)
     calib_data_path: str = field(default="", init=False)
-    classifier_dir: str = field(default="", init=False)
+    shared_data_dir: str = field(default="", init=False)
 
     def __post_init__(self) -> None:
         """Compute derived paths from execution_id."""
@@ -90,7 +90,7 @@ class CalibConfig:
         if self.project_id is None or self.project_id == "":
             raise ValueError("project_id is required for calibration paths")
         resolver = get_path_resolver()
-        self.classifier_dir = str(resolver.classifier_dir(self.project_id, self.chip_id))
+        self.shared_data_dir = str(resolver.shared_data_dir(self.project_id, self.chip_id))
         self.calib_data_path = str(
             resolver.execution_data_dir(self.project_id, self.chip_id, self.execution_id)
         )

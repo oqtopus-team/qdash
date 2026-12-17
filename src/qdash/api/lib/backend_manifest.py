@@ -25,41 +25,30 @@ MongoDB and no Qubex assumption applies.
 
 from __future__ import annotations
 
-import re
 import threading
-from typing import Final
+from typing import TYPE_CHECKING
 
 from qdash.common.config.plugins import get_default_backend
-from qdash.common.plugins import iter_backend_specs, plugin_origin
-from qdash.plugin_sdk import BackendManifest, check_sdk_api_compatibility
+from qdash.common.plugins import iter_backend_specs, plugin_origin, validate_backend_name
+from qdash.plugin_sdk import BackendManifest
+from qdash.plugin_sdk.compatibility import check_sdk_api_compatibility
 from qdash.repository.plugin_services import ensure_server_services
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 __all__ = [
     "BackendManifest",
+    "chip_params_directory",
     "clear_backend_manifest_cache",
     "get_backend_manifest",
     "list_registered_backend_manifests",
     "register_backend_manifest",
 ]
 
-# The rule of ``validate_backend_name`` in ``qdash.workflow.backends.registry``, which the
-# API cannot import.
-_BACKEND_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]*$")
-
 _registered: dict[str, BackendManifest] = {}
 # Guards _registered so registration and lookups may run on different threads.
 _registry_lock = threading.Lock()
-
-
-def _check_backend_name(name: object) -> str:
-    """Return ``name`` if it is a valid backend name, else raise ``ValueError``."""
-    if not isinstance(name, str) or _BACKEND_NAME_PATTERN.fullmatch(name) is None:
-        msg = (
-            f"Invalid backend name {name!r}: a backend name must be a lowercase "
-            "identifier such as 'my_backend'"
-        )
-        raise ValueError(msg)
-    return name
 
 
 def _plugin_manifests(only: str | None = None) -> dict[str, BackendManifest]:
@@ -95,6 +84,18 @@ def _plugin_manifests(only: str | None = None) -> dict[str, BackendManifest]:
     return found
 
 
+def chip_params_directory(manifest: BackendManifest, config_base: Path, chip_id: str) -> Path:
+    """Return ``chip_id``'s parameter directory under ``manifest``'s configuration tree.
+
+    A backend with a ``seed_import`` capability places it through its
+    ``params_dir_resolver``; any other backend uses ``<config_base>/<chip_id>/params``.
+    ``chip_id`` must already be validated against path traversal.
+    """
+    if manifest.seed_import is not None:
+        return manifest.seed_import.params_dir_resolver(config_base, chip_id)
+    return config_base / chip_id / "params"
+
+
 def register_backend_manifest(manifest: BackendManifest) -> None:
     """Register ``manifest`` for this process, replacing any other source of its name.
 
@@ -110,7 +111,7 @@ def register_backend_manifest(manifest: BackendManifest) -> None:
     if not isinstance(manifest, BackendManifest):
         msg = f"Expected BackendManifest, got {type(manifest).__name__}"
         raise TypeError(msg)
-    _check_backend_name(manifest.name)
+    validate_backend_name(manifest.name)
     check_sdk_api_compatibility(manifest.sdk_api_version, plugin_name=manifest.name)
     with _registry_lock:
         _registered[manifest.name] = manifest

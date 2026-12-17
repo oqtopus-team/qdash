@@ -14,8 +14,9 @@ from qdash.common.execution_resources import (
     resolve_execution_resource_scope,
 )
 from qdash.common.mux_mapping import MuxMappingError
+from qdash.plugin_sdk import WiringCapability
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
-from qdash.workflow.backends.registry import resource_wiring_path
+from qdash.workflow.backends.adapters import resolve_backend_class_capability, resource_wiring_path
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -25,10 +26,22 @@ if TYPE_CHECKING:
 class RuntimeTopology:
     """MUX membership of one chip, and the admission checks that use it."""
 
-    def __init__(self, *, project_id: str, chip_id: str, mux_mapping: MuxMapping | None) -> None:
-        """Create the topology; ``mux_mapping`` pins it, as a worker receives it."""
+    def __init__(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        mux_mapping: MuxMapping | None,
+        backend_name: str | None = None,
+    ) -> None:
+        """Create the topology; ``mux_mapping`` pins it, as a worker receives it.
+
+        ``backend_name`` selects the wiring file MUX targets resolve through; the
+        default backend if None.
+        """
         self._project_id = project_id
         self._chip_id = chip_id
+        self._backend_name = backend_name
         self.resolved: MuxMapping | None = mux_mapping
         # A failed resolution is final, so a later caller (such as worker_spec)
         # cannot pick up a topology edited since.
@@ -54,18 +67,19 @@ class RuntimeTopology:
     def backend_mux_mapping(self, backend: type[BaseBackend]) -> MuxMapping | None:
         """The mapping an execution on ``backend`` schedules with.
 
-        A backend that ``requires_mux_mapping`` gets :attr:`mux_mapping` checked
-        by its ``validate_mux_mapping``; any other backend gets
-        :meth:`usable_mux_mapping`.
+        A backend whose ``WiringCapability`` ``requires_mux_mapping`` gets
+        :attr:`mux_mapping` checked by its ``validate_mux_mapping``; any other
+        backend gets :meth:`usable_mux_mapping`.
 
         Raises:
             MuxMappingError: If ``backend`` requires a mapping and it cannot be
                 resolved, or the backend cannot drive it.
         """
-        if not backend.requires_mux_mapping:
+        wiring = resolve_backend_class_capability(backend, WiringCapability)
+        if wiring is None or not wiring.requires_mux_mapping:
             return self.usable_mux_mapping()
         mapping = self.mux_mapping
-        backend.validate_mux_mapping(mapping)
+        wiring.validate_mux_mapping(mapping)
         return mapping
 
     def usable_mux_mapping(self) -> MuxMapping | None:
@@ -84,7 +98,7 @@ class RuntimeTopology:
         return resolve_execution_resource_scope(
             self._chip_id,
             parameters,
-            wiring_path=resource_wiring_path(self._chip_id),
+            wiring_path=resource_wiring_path(self._chip_id, self._backend_name),
             mux_mapping=mapping,
         )
 
@@ -119,6 +133,22 @@ class RuntimeTopology:
                 f"{task_name} targets {unknown} are not defined in the chip topology"
             )
 
+    @staticmethod
+    def selects_muxes(task_name: str, backend_name: str) -> bool:
+        """Whether ``task_name`` is a system task whose ``mux_ids`` run parameter selects MUXes.
+
+        Such a task addresses MUXes rather than its placeholder qubit target, so its
+        reservation scope and admission check come from ``mux_ids``.
+        """
+        from qdash.plugin_sdk import BaseTask
+        from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+
+        ensure_backend_tasks_loaded(backend_name)
+        task_class = BaseTask.registry.get(backend_name, {}).get(task_name)
+        if task_class is None or task_class.task_type != "system":
+            return False
+        return "mux_ids" in task_class.run_spec
+
     def reject_unknown_mux_ids(self, task_name: str, mux_ids: Any) -> None:
         """Refuse a MUX selection outside the chip topology before it reaches hardware.
 
@@ -147,7 +177,7 @@ class RuntimeTopology:
         Raises:
             MuxMappingError: A MUX-level task targets a standalone qubit.
         """
-        from qdash.workflow.calibtasks.active_protocols import is_mux_task
+        from qdash.workflow.calibtasks.instances import is_mux_task
 
         if not is_mux_task(task_name, backend_name):
             return

@@ -11,17 +11,21 @@ BaseBackend (``qdash.plugin_sdk``)
     All backends must implement connect() and get_instance(). Optional hooks
     with defaults:
     - disconnect() / is_connected / version(): Connection lifecycle and version
-    - validate_mux_mapping() / requires_mux_mapping: Reject a MUX layout
-      the backend cannot drive before anything is reserved
-    - default_wiring_config_path(): The chip's wiring.yaml for the schedulers
-    - resource_wiring_path(): The chip's wiring.yaml for execution locks
-    - config_repository_layout() / supports_config_sync() / synced_config_layout():
-      Files synced with the GitHub config repo, and whether sync runs
-    - default_configuration_mode() / task_configuration_mode(): Control layouts
+    - load_wiring_ir() and the default scheduler plugins: Hardware-neutral scheduling
     - prepare_for_execution(): Prepare state before the execution connects
     - accepts_task(): Decide whether to persist a task's outputs
-    - create_params_updater(): Return the writer for backend params files
-    - save_note() / update_note(): Save or update the calibration note
+    - get_capabilities(): Opt-in behavior, looked up by type with
+      ``adapters.resolve_backend_capability`` (instance) or
+      ``adapters.resolve_backend_class_capability`` (class)
+
+Opt-in capabilities (``qdash.plugin_sdk.capabilities``)
+    - WiringCapability: MUX layout checks and the chip's wiring.yaml for the
+      schedulers and execution locks
+    - ConfigPersistenceCapability: Files synced with the GitHub config repo, whether sync
+      runs, and the writer for backend params files
+    - SessionModeCapability: Control layouts
+    - BeforeTaskRunHook: A check just before each task measures
+    - CalibrationNoteCapability: Save or update the calibration note
 
 QubexBackend (``qdash_qubex.backend``)
     Real hardware backend using the qubex library, shipped by the default workspace
@@ -47,6 +51,10 @@ register_backend / available_backends / backend_class (``backends/registry.py``)
     ``backend_class()`` returns the class whose class-level hooks describe a
     backend name without building it.
 
+resource_wiring_path (``backends/adapters.py``)
+    The chip's ``wiring.yaml`` that execution locks read for a backend, resolved
+    from its ``WiringCapability`` without building the backend.
+
 This package never imports ``qdash.workflow.calibtasks``; calibration tasks
 depend on it, not the other way round.
 
@@ -69,13 +77,9 @@ Backend Interface
             # Return experiment session
             return self._session
 
-        def save_note(...) -> None:
-            # Save calibration note
-            pass
-
-        def update_note(...) -> None:
-            # Update calibration note
-            pass
+        def get_capabilities(self) -> tuple[BackendCapability, ...]:
+            # Opt-in behavior that needs the instance, such as calibration notes
+            return (*self.capabilities, MyCalibrationNotes(self))
 
 Usage Example
 -------------
@@ -86,7 +90,6 @@ Usage Example
 ...         "username": "alice",
 ...         "chip_id": "64Qv3",
 ...         "qids": ["0", "1"],
-...         "note_path": "/path/to/note.json",
 ...     },
 ... )
 >>> backend.connect()
@@ -120,6 +123,7 @@ Adding a New Backend
    parameter also receives the chip's MUX mapping.
 """
 
+from qdash.workflow.backends.adapters import resource_wiring_path
 from qdash.workflow.backends.factory import create_backend
 from qdash.workflow.backends.registry import (
     BackendFactory,
@@ -136,6 +140,7 @@ __all__ = [
     "backend_class",
     "create_backend",
     "register_backend",
+    "resource_wiring_path",
 ]
 
 # Plugin backends are not exported here; import QubexBackend from qdash_qubex.backend and

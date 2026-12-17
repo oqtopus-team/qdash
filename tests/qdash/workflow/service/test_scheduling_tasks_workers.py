@@ -6,12 +6,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from qdash.workflow.service._internal import scheduling_tasks
+from qdash.workflow.service._internal import dask_runner, scheduling_tasks
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-ENV = scheduling_tasks.MAX_PARALLEL_WORKERS_ENV
+ENV = dask_runner.MAX_PARALLEL_WORKERS_ENV
 
 
 class _RecordingRunner:
@@ -33,9 +33,9 @@ def runners(monkeypatch: pytest.MonkeyPatch) -> list[_RecordingRunner]:
         assert task_runner is created[-1]
         return lambda fn: lambda *args: {"ran": len(args)}
 
-    monkeypatch.setattr(scheduling_tasks, "_DASK_AVAILABLE", True)
-    monkeypatch.setattr(scheduling_tasks, "DaskTaskRunner", make_runner)
-    monkeypatch.setattr(scheduling_tasks, "flow", fake_flow)
+    monkeypatch.setattr(dask_runner, "_DASK_AVAILABLE", True)
+    monkeypatch.setattr(dask_runner, "DaskTaskRunner", make_runner)
+    monkeypatch.setattr(dask_runner, "flow", fake_flow)
     monkeypatch.delenv(ENV, raising=False)
     return created
 
@@ -46,20 +46,20 @@ def test_unset_or_empty_uses_default(monkeypatch: pytest.MonkeyPatch, value: str
         monkeypatch.delenv(ENV, raising=False)
     else:
         monkeypatch.setenv(ENV, value)
-    assert scheduling_tasks._resolve_max_parallel_workers() == 16
+    assert dask_runner.resolve_max_parallel_workers() == 16
 
 
 @pytest.mark.parametrize(("value", "expected"), [("1", 1), ("4", 4), ("32", 32)])
 def test_valid_override(monkeypatch: pytest.MonkeyPatch, value: str, expected: int) -> None:
     monkeypatch.setenv(ENV, value)
-    assert scheduling_tasks._resolve_max_parallel_workers() == expected
+    assert dask_runner.resolve_max_parallel_workers() == expected
 
 
 @pytest.mark.parametrize("value", ["0", "-2", "abc", "3.5", "   ", "true", "1e3", "٣"])
 def test_invalid_value_raises(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     monkeypatch.setenv(ENV, value)
     with pytest.raises(ValueError, match=ENV) as excinfo:
-        scheduling_tasks._resolve_max_parallel_workers()
+        dask_runner.resolve_max_parallel_workers()
     assert repr(value) in str(excinfo.value)
 
 
@@ -109,21 +109,6 @@ def test_parallel_runner_without_targets_starts_no_cluster(
     assert runners == []
 
 
-def test_qubit_batch_uses_one_worker(
-    monkeypatch: pytest.MonkeyPatch, runners: list[_RecordingRunner]
-) -> None:
-    monkeypatch.setenv(ENV, "32")
-
-    _call("run_qubit_batch_calibration_isolated", [f"{i}" for i in range(20)])
-
-    assert [r.cluster_kwargs["n_workers"] for r in runners] == [1]
-
-
-def test_qubit_batch_without_qids_starts_no_cluster(runners: list[_RecordingRunner]) -> None:
-    assert _call("run_qubit_batch_calibration_isolated", []) == {}
-    assert runners == []
-
-
 def test_invalid_env_fails_before_cluster_starts(
     monkeypatch: pytest.MonkeyPatch, runners: list[_RecordingRunner]
 ) -> None:
@@ -134,7 +119,7 @@ def test_invalid_env_fails_before_cluster_starts(
 
 
 def test_explicit_n_workers_is_passed_through(runners: list[_RecordingRunner]) -> None:
-    scheduling_tasks._get_dask_task_runner(5)
-    scheduling_tasks._get_dask_task_runner()
+    dask_runner.get_dask_task_runner(5)
+    dask_runner.get_dask_task_runner()
 
     assert [r.cluster_kwargs["n_workers"] for r in runners] == [5, 16]

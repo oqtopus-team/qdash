@@ -34,7 +34,7 @@ from collections.abc import Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from qdash.plugin_sdk._testing_isolation import forbidden_imports
 from qdash.plugin_sdk._testing_resources import check as _check
@@ -47,10 +47,11 @@ from qdash.plugin_sdk._testing_resources import (
     topology_ids,
 )
 from qdash.plugin_sdk._testing_resources import fail as _fail
+from qdash.plugin_sdk._testing_threads import assert_backend_thread_safe
 from qdash.plugin_sdk.backend import BaseBackend
+from qdash.plugin_sdk.capabilities import BeforeTaskRunHook, CalibrationNoteCapability
 from qdash.plugin_sdk.compatibility import PLUGIN_SDK_API_VERSION, is_sdk_api_compatible
 from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact
-from qdash.plugin_sdk.functional import MODULE_TASKS_ATTRIBUTE, module_task_classes
 from qdash.plugin_sdk.manifest import BackendCapability, BackendManifest
 from qdash.plugin_sdk.parameters import OutputParameterModel, TaskTypes
 from qdash.plugin_sdk.plugin import KnowledgeSpec, PluginSpec
@@ -65,6 +66,7 @@ __all__ = [
     "DEFAULT_FORBIDDEN_IMPORTS",
     "ConformanceReport",
     "assert_backend_conforms",
+    "assert_backend_thread_safe",
     "assert_knowledge_conforms",
     "assert_manifest_conforms",
     "assert_plugin_entry_point_isolation",
@@ -396,8 +398,9 @@ def assert_backend_conforms(
     Args:
         backend: A backend built the way the plugin's adapter builds it.
         expected_name: The backend name the plugin's ``BackendSpec`` declares.
-        check_notes: Also call ``update_note()`` and ``save_note()`` with a temporary
-            calibration directory, as QDash does after each task and execution.
+        check_notes: Also call ``update_note()`` and ``save_note()`` of the backend's
+            ``CalibrationNoteCapability``, when it offers one, with a temporary calibration
+            directory, as QDash does after each task and execution.
 
     Raises:
         AssertionError: The backend breaks the contract.
@@ -472,11 +475,12 @@ def _check_connected_backend(backend: BaseBackend, owner: str, *, check_notes: b
         f"{owner} version() must return a non-empty string",
     )
     backend.get_instance()
-    if check_notes:
+    notes = backend.get_capability(CalibrationNoteCapability) if check_notes else None
+    if notes is not None:
         with tempfile.TemporaryDirectory(prefix="qdash-conformance-") as calib_dir:
             note_args = ("conformance", "conformance-chip", calib_dir, "execution", "manager")
-            backend.update_note(*note_args, project_id=None, qid="0")
-            backend.save_note(*note_args, project_id=None)
+            notes.update_note(*note_args, project_id=None, qid="0")
+            notes.save_note(*note_args, project_id=None)
 
 
 def _check_task_class(task_cls: type[BaseTask]) -> None:
@@ -561,7 +565,7 @@ def assert_task_conforms(
 
     With a connected ``backend`` and ``run_execution``, the task runs through the steps the
     QDash executor calls for one qid: ``preprocess``, ``resolve_run_parameters``,
-    ``prepare_run``, the backend's ``before_task_run``, ``run``, ``extract_raw_data``, and
+    ``prepare_run``, the ``before_task_run`` of the backend's ``BeforeTaskRunHook``, ``run``, ``extract_raw_data``, and
     ``postprocess``. Each must return its result type, the result must carry no
     ``validation_error``, and every figure must be one QDash can save: a Plotly figure, a
     ``FigureArtifact``, a Plotly JSON mapping, PNG ``bytes``, or an object with ``savefig()``.
@@ -590,7 +594,9 @@ def assert_task_conforms(
     )
     task.resolve_run_parameters(backend, qid)
     task.prepare_run(backend, qid)
-    backend.before_task_run(task_cls.name, qid)
+    run_hook = backend.get_capability(BeforeTaskRunHook)
+    if run_hook is not None:
+        run_hook.before_task_run(task_cls.name, qid)
     run_result = task.run(backend, qid)
     _check(
         isinstance(run_result, RunResult),
@@ -650,21 +656,12 @@ def _task_modules_by_backend(plugin: PluginSpec) -> dict[str, tuple[str, ...]]:
 
 
 def _plugin_tasks(backend_name: str, modules: Sequence[str]) -> list[type[BaseTask]]:
-    """Return the tasks for ``backend_name`` that ``modules`` define, sorted by name.
-
-    These are the tasks registered by classes in ``modules`` and the tasks that
-    ``calibration_task`` or ``make_task`` recorded on a loaded module in ``modules``, so a
-    function-built task that another registration replaced is still checked, and fails.
-    """
+    """Return the tasks for ``backend_name`` that classes in ``modules`` register, by name."""
     found = {
         task_cls
         for task_cls in BaseTask.registry.get(backend_name, {}).values()
         if any(_is_within(task_cls.__module__, module) for module in modules)
     }
-    for name in [name for name in sys.modules if any(_is_within(name, m) for m in modules)]:
-        loaded = sys.modules.get(name)
-        if loaded is not None:
-            found.update(t for t in module_task_classes(loaded) if t.backend == backend_name)
     return sorted(found, key=lambda task_cls: (task_cls.name, task_cls.__qualname__))
 
 
@@ -677,6 +674,7 @@ def run_plugin_conformance(
     extra_forbidden_prefixes: Sequence[str] = (),
     check_references: bool = False,
     check_notes: bool = True,
+    check_worker_threads: bool = True,
 ) -> ConformanceReport:
     """Run every conformance check that applies to ``plugin``.
 
@@ -687,11 +685,13 @@ def run_plugin_conformance(
     4. :func:`assert_knowledge_conforms` for each knowledge set, and
        :func:`assert_task_catalog_conforms` for each declared task catalog.
     5. For each backend in ``backend_factories``: :func:`assert_backend_conforms` on a
-       freshly built backend, then its task modules are imported and each task they define,
-       hand-written or built by ``calibration_task`` or ``make_task``, is checked and run once
-       on ``sample_qid`` with :func:`assert_task_conforms`, on the connected backend. When a
-       declared catalog describes the backend's tasks, it must list exactly those tasks. A
-       factory may also name a backend the plugin adds tasks to through a ``TaskSpec``.
+       freshly built backend, and with ``check_worker_threads``
+       :func:`assert_backend_thread_safe` on backends built and connected concurrently on
+       worker threads, as ``parallel_by_mux`` drives them. Then its task modules are
+       imported and each task they define is checked and run once on ``sample_qid`` with
+       :func:`assert_task_conforms`, on the connected backend. When a declared catalog
+       describes the backend's tasks, it must list exactly those tasks. A factory may also
+       name a backend the plugin adds tasks to through a ``TaskSpec``.
 
     Importing task modules registers their tasks in ``BaseTask.registry`` as QDash does;
     wrap the call in :func:`isolated_task_registry` to undo that afterwards.
@@ -734,6 +734,8 @@ def run_plugin_conformance(
         )
         backend = factory()
         assert_backend_conforms(backend, expected_name=name, check_notes=check_notes)
+        if check_worker_threads:
+            assert_backend_thread_safe(factory, expected_name=name)
         checked_backends.append(name)
         modules = task_modules[name]
         for module in modules:
@@ -794,23 +796,17 @@ def isolated_task_registry(*packages: str) -> Generator[None]:
     imported, so ``from my_lab import tasks`` in a later block imports it again instead of
     returning the forgotten module.
 
-    Every module that stays imported gets back the ``__qdash_tasks__`` record it had on
-    entry, so a task that ``make_task`` built inside the block for an already imported
-    module, such as the test module itself, is forgotten too.
-
     Args:
         packages: Packages, such as ``"my_lab"`` or ``"my_lab.tasks"``, whose modules first
             imported inside the block are removed from ``sys.modules`` on exit.
     """
     saved = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
     before = set(sys.modules)
-    recorded = _module_task_records()
     try:
         yield
     finally:
         BaseTask.registry.clear()
         BaseTask.registry.update(saved)
-        _restore_module_task_records(recorded)
         added = [
             name
             for name in sys.modules
@@ -822,45 +818,3 @@ def isolated_task_registry(*packages: str) -> Generator[None]:
             parent = sys.modules.get(parent_name) if parent_name else None
             if parent is not None and getattr(parent, child, None) is module:
                 delattr(parent, child)
-
-
-def _module_namespace(module: object) -> dict[str, Any] | None:
-    """Return ``module``'s namespace; ``None`` for a ``sys.modules`` entry without one."""
-    try:
-        return vars(module)
-    except TypeError:
-        return None
-
-
-def _module_task_records() -> dict[int, tuple[object, dict[object, object] | None]]:
-    """Return a copy of each loaded module's ``__qdash_tasks__``, ``None`` where it has none.
-
-    Keyed by module identity, so a module that was forgotten and imported again is new.
-    """
-    records: dict[int, tuple[object, dict[object, object] | None]] = {}
-    for module in list(sys.modules.values()):
-        namespace = _module_namespace(module)
-        if namespace is None:
-            continue
-        tasks = namespace.get(MODULE_TASKS_ATTRIBUTE)
-        records[id(module)] = (module, dict(tasks) if isinstance(tasks, dict) else None)
-    return records
-
-
-def _restore_module_task_records(
-    records: dict[int, tuple[object, dict[object, object] | None]],
-) -> None:
-    for module, tasks in records.values():
-        namespace = _module_namespace(module)
-        if namespace is None:
-            continue
-        current = namespace.get(MODULE_TASKS_ATTRIBUTE)
-        if tasks is None:
-            if isinstance(current, dict):
-                del namespace[MODULE_TASKS_ATTRIBUTE]
-        elif isinstance(current, dict):
-            # In place, so code holding the module's record sees the restored tasks.
-            current.clear()
-            current.update(tasks)
-        else:
-            namespace[MODULE_TASKS_ATTRIBUTE] = tasks

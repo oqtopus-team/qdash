@@ -29,11 +29,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from qdash.api.lib.backend_manifest import (
-    _check_backend_name,
     get_backend_manifest,
     list_registered_backend_manifests,
 )
 from qdash.common.config.plugins import get_default_backend
+from qdash.common.plugins import validate_backend_name
 from qdash.common.utils.chip_id import CHIP_ID_PATTERN, RESERVED_CHIP_IDS, validate_chip_id
 from qdash.plugin_sdk import ChipSetupError, ChipSetupRequest
 
@@ -94,7 +94,7 @@ class ChipConfigSetup:
         if stripped == "":
             return self
         try:
-            name = _check_backend_name(stripped)
+            name = validate_backend_name(stripped)
         except ValueError as exc:
             raise ChipConfigError(str(exc)) from exc
         return ChipConfigSetup(config_base=self._config_base, deployment_backend=lambda: name)

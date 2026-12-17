@@ -47,10 +47,13 @@ class ScheduleContext:
     Attributes:
         qid_to_mux: Mapping from qubit ID to MUX ID
         mux_conflict_map: MUX conflict relationships
+        qubit_conflict_map: Qubit ID -> other qubits it shares a hardware
+            resource with; empty when the wiring declares no per-qubit resources
     """
 
     qid_to_mux: dict[str, int]
     mux_conflict_map: dict[int, set[int]]
+    qubit_conflict_map: dict[str, set[str]] = field(default_factory=dict)
 
 
 class CRPairFilter(ABC):

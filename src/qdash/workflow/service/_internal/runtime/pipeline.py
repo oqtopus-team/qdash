@@ -20,15 +20,17 @@ from qdash.datamodel.step_record import (
     NOTE_STEP_TYPE,
     NOTE_TRANSFORM_RESULT,
 )
+from qdash.plugin_sdk import WiringCapability
+from qdash.workflow.backends.adapters import resolve_backend_class_capability
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine.task_parameters import RUN
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from qdash.workflow.service._internal.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service._internal.runtime.runtime import ExecutionRuntime
     from qdash.workflow.service._internal.types import CalibrationPlanDict, PipelineResultsDict
-    from qdash.workflow.service.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service.steps import Step, StepContext
     from qdash.workflow.service.steps.base import TransformStep
     from qdash.workflow.service.targets import Target
@@ -163,11 +165,7 @@ def run_pipeline(
 
     See :meth:`ExecutionRuntime.run_pipeline`.
     """
-    from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
-    from qdash.workflow.service.session_context import (
-        clear_current_session,
-        set_current_session,
-    )
+    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
     from qdash.workflow.service.steps import StepContext, StepSequence
     from qdash.workflow.service.steps.base import TransformStep
     from qdash.workflow.service.steps.pipeline import plan_step_keys
@@ -176,7 +174,6 @@ def run_pipeline(
     if runtime.is_worker:
         raise RuntimeError("A worker session cannot run a pipeline")
 
-    set_current_session(runtime)
     runtime._reservation.pipeline_active = True
     original_settings = base_settings = runtime.settings
     pipeline_flow_name = base_settings.flow_name
@@ -185,7 +182,11 @@ def run_pipeline(
         # An unusable configured topology stops here: no hardware from a guess.
         # A layout the backend cannot drive is rejected before reserving hardware.
         mux_mapping = runtime.mux_mapping
-        backend_class(runtime.backend_name).validate_mux_mapping(mux_mapping)
+        wiring = resolve_backend_class_capability(
+            backend_class(runtime.backend_name), WiringCapability
+        )
+        if wiring is not None:
+            wiring.validate_mux_mapping(mux_mapping)
         qids = targets.to_qids(
             runtime.chip_id, mux_mapping=mux_mapping, backend_name=runtime.backend_name
         )
@@ -288,9 +289,6 @@ def run_pipeline(
         runtime.plan_digest = None
         runtime._reservation.pipeline_active = False
         runtime._transform_record = None
-        try:
-            runtime._release_lock_if_acquired()
-        finally:
-            clear_current_session()
+        runtime._release_lock_if_acquired()
 
     return _pipeline_results(ctx, transform_results)

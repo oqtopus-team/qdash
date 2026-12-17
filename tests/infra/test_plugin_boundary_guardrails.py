@@ -21,7 +21,9 @@ seen; those are the intended way for core to load a plugin.
 """
 
 import ast
+import importlib
 import json
+import sys
 import tomllib
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -30,6 +32,7 @@ from pathlib import Path
 from qdash.api.lib.backend_manifest import list_registered_backend_manifests
 from qdash.api.schemas.flow import FlowTemplate
 from qdash.api.services.flow.templates import TEMPLATES_INDEX_FILENAME
+from qdash.plugin_sdk import PluginSpec
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PLUGINS_DIR = REPO_ROOT / "plugins"
@@ -42,12 +45,20 @@ CORE_ROOT = REPO_ROOT / "src/qdash"
 FLOW_TEMPLATE_DIRS = (
     PLUGINS_DIR / "qdash-qubex/src/qdash_qubex/templates",
     PLUGINS_DIR / "qdash-qubex-emulator/src/qdash_qubex_emulator/templates",
+    PLUGINS_DIR / "qdash-qibocal-emulator/src/qdash_qibocal_emulator/templates",
+    PLUGINS_DIR / "qdash-tergite-emulator/src/qdash_tergite_emulator/templates",
 )
 
 # Packages known today. Discovery must find each of them, so a pyproject layout change cannot
 # silently empty the plugin set and turn the ratchet into a no-op.
 _KNOWN_PLUGIN_PACKAGES = frozenset(
-    {"qdash_qubex", "qdash_qubex_emulator", "qdash_qibocal_emulator", "qdash_slack"}
+    {
+        "qdash_qubex",
+        "qdash_qubex_emulator",
+        "qdash_qibocal_emulator",
+        "qdash_tergite_emulator",
+        "qdash_slack",
+    }
 )
 
 # Current plugin imports per core file, counted as one per `import` alias or `from` statement.
@@ -197,6 +208,7 @@ def test_plugin_source_roots_cover_known_plugins() -> None:
         "qdash-qubex",
         "qdash-qubex-emulator",
         "qdash-qibocal-emulator",
+        "qdash-tergite-emulator",
         "qdash-slack",
         "minimal-backend-plugin",
     } <= roots, (
@@ -272,20 +284,57 @@ def test_core_does_not_depend_on_plugin_only_packages() -> None:
     )
 
 
+def _uninstalled_plugin_template_dirs(plugin_root: Path) -> set[Path]:
+    """Return the flow template directories the plugin at ``plugin_root`` publishes.
+
+    For a plugin outside the uv workspace, which ``uv sync`` does not install, so its entry
+    point is not registered. Each ``qdash.plugins`` entry point its ``pyproject.toml`` declares
+    is imported from its ``src/``, and ``sys.path`` and ``sys.modules`` are restored after.
+    """
+    config = tomllib.loads((plugin_root / "pyproject.toml").read_text(encoding="utf-8"))
+    entry_points = config["project"].get("entry-points", {}).get("qdash.plugins", {})
+    assert entry_points, f"{_relative(plugin_root)} declares no qdash.plugins entry point"
+    src = str(plugin_root / "src")
+    saved_path = list(sys.path)
+    saved_modules = set(sys.modules)
+    directories: set[Path] = set()
+    try:
+        sys.path.insert(0, src)
+        for value in entry_points.values():
+            module_name, _, attribute = value.partition(":")
+            spec = getattr(importlib.import_module(module_name), attribute)
+            assert isinstance(spec, PluginSpec), f"{value} is not a PluginSpec"
+            directories.update(
+                directory.resolve()
+                for backend in spec.backends
+                if backend.manifest is not None
+                and (directory := backend.manifest.resolve_flow_templates_dir()) is not None
+            )
+    finally:
+        sys.path[:] = saved_path
+        for name in set(sys.modules) - saved_modules:
+            del sys.modules[name]
+    return directories
+
+
 def test_flow_template_dirs_are_registered_template_indexes() -> None:
-    """Each excluded directory must be a template index a registered backend publishes.
+    """Each excluded directory must be a template index a backend plugin publishes.
 
     A moved or renamed template directory, or an entry that is not a backend's
-    `flow_templates_dir_resolver` result, must not silently widen the exclusion.
+    `flow_templates_dir_resolver` result, must not silently widen the exclusion. A plugin
+    outside the uv workspace is not installed, so its own `qdash.plugins` spec is checked.
     """
     published = {
-        directory.resolve(): name
-        for name, manifest in list_registered_backend_manifests().items()
+        directory.resolve()
+        for manifest in list_registered_backend_manifests().values()
         if (directory := manifest.resolve_flow_templates_dir()) is not None
     }
     for directory in FLOW_TEMPLATE_DIRS:
         relative = _relative(directory)
         assert directory.is_dir(), f"Update FLOW_TEMPLATE_DIRS; missing: {relative}"
+        if directory.resolve() not in published:
+            plugin_root = PLUGINS_DIR / directory.relative_to(PLUGINS_DIR).parts[0]
+            published |= _uninstalled_plugin_template_dirs(plugin_root)
         assert directory.resolve() in published, (
             f"{relative} is no registered backend's flow_templates_dir_resolver result; "
             "remove it from FLOW_TEMPLATE_DIRS"

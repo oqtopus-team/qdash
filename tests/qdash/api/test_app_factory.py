@@ -11,12 +11,8 @@ from qdash.api.app import create_app, factory
 from qdash.api.app.factory import _add_component_models
 from qdash.config import Settings
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
-from qdash.plugin_sdk import (
-    ServicesUnavailableError,
-    clear_services,
-    get_services,
-    install_services,
-)
+from qdash.plugin_sdk import ServicesUnavailableError, get_services
+from qdash.plugin_sdk.runtime import clear_services, install_services
 from qdash.repository.plugin_services import ServerServices
 
 # Module-scoped fixtures are built once per worker, so pytest-xdist's loadgroup keeps

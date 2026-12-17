@@ -382,6 +382,7 @@ export function TaskResultDetailPage({ taskId }: { taskId: string }) {
           taskId={taskId}
           executionId={taskResult.execution_id}
           qid={taskResult.qid ?? ""}
+          chipId={taskResult.chip_id}
           outputParameters={taskResult.output_parameters as Record<string, unknown> | undefined}
           className="mb-4 rounded-lg bg-base-200/50 p-4"
         />

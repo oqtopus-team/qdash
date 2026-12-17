@@ -43,16 +43,18 @@ class TestMongoParameterVersionRepository:
                 project_id="project-001",
                 parameter_name="qubit_frequency",
                 qid="Q0",
+                chip_id=None,
             )
             assert result == mock_result
 
-    def test_create_version_calls_invalidate_current(self, repo):
-        """Test create_version calls invalidate_current before creating new version."""
+    def test_create_version_supersedes_older_versions_after_inserting(self, repo):
+        """create_version inserts first, then invalidates the chip's older current versions."""
         # Mock the entire ParameterVersionDocument class
         with patch(
             "qdash.repository.provenance.parameter_version.ParameterVersionDocument"
         ) as MockDocument:
             MockDocument.get_next_version.return_value = 2
+            MockDocument.latest_current_valid_from.return_value = None
             MockDocument.generate_entity_id.return_value = "qubit_frequency:Q0:exec-001:task-001"
 
             mock_instance = MagicMock()
@@ -74,11 +76,20 @@ class TestMongoParameterVersionRepository:
                 value_type="float",
             )
 
+            MockDocument.get_next_version.assert_called_once_with(
+                project_id="project-001",
+                parameter_name="qubit_frequency",
+                qid="Q0",
+                chip_id="chip-001",
+            )
             MockDocument.invalidate_current.assert_called_once_with(
                 project_id="project-001",
                 parameter_name="qubit_frequency",
                 qid="Q0",
                 invalidated_at=ANY,
+                chip_id="chip-001",
+                exclude_entity_id="qubit_frequency:Q0:exec-001:task-001",
+                below_version=2,
             )
             mock_instance.insert.assert_called_once()
             assert entity.entity_id == "qubit_frequency:Q0:exec-001:task-001"
@@ -405,7 +416,8 @@ class TestRecentChangeQueries:
             ParameterVersionDocument, "find", wraps=ParameterVersionDocument.find
         ) as find:
             found = repo.get_versions_many(
-                "project-001", keys=[("t1", "Q0", 1), ("t1", "Q1", 4), ("t1", "Q9", 1)]
+                "project-001",
+                keys=[("", "t1", "Q0", 1), ("", "t1", "Q1", 4), ("", "t1", "Q9", 1)],
             )
 
         assert find.call_count == 1
@@ -628,5 +640,9 @@ class TestManualEditVersionQueries:
             )
 
         invalidate.assert_called_once_with(
-            project_id="project-001", parameter_name="qubit_frequency", qid="Q0"
+            project_id="project-001",
+            parameter_name="qubit_frequency",
+            qid="Q0",
+            invalidated_at=None,
+            chip_id=None,
         )

@@ -10,6 +10,13 @@ import math
 
 from qdash.plugin_sdk.parameters import TaskWarning
 
+__all__ = [
+    "FLOAT_TOLERANCE",
+    "FREQUENCY_EDGE_MARGIN_GHZ",
+    "FREQUENCY_NEAR_WINDOW_EDGE",
+    "frequency_edge_warning",
+]
+
 FREQUENCY_NEAR_WINDOW_EDGE = "frequency_near_window_edge"
 # How close to a search bound a frequency is flagged (GHz): one 5 MHz grid step.
 FREQUENCY_EDGE_MARGIN_GHZ = 0.005

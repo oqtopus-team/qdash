@@ -80,7 +80,9 @@ def coarse_readout(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     )
     backend = cast(
         "Any",
-        SimpleNamespace(name="qubex", accepts_task=lambda _task: True, update_note=MagicMock()),
+        SimpleNamespace(
+            name="qubex", accepts_task=lambda _task: True, get_capability=lambda _type: None
+        ),
     )
     save_calibration = MagicMock()
     characterize = MagicMock(return_value=result)

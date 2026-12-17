@@ -23,6 +23,7 @@ on:
       - "plugins/qdash-qubex/**"
       - "plugins/qdash-qubex-emulator/**"
       - "plugins/qdash-qibocal-emulator/**"
+      - "plugins/qdash-tergite-emulator/**"
       - "plugins/qdash-slack/**"
       - "examples/minimal-backend-plugin/**"
       - "tests/**"
@@ -56,6 +57,7 @@ on:
       - "plugins/qdash-qubex/**"
       - "plugins/qdash-qubex-emulator/**"
       - "plugins/qdash-qibocal-emulator/**"
+      - "plugins/qdash-tergite-emulator/**"
       - "plugins/qdash-slack/**"
       - "examples/minimal-backend-plugin/**"
       - "tests/**"
@@ -228,14 +230,28 @@ jobs:
             --cov=plugins/qdash-slack/src/qdash_slack \
             --cov-report=xml --cov-report=term
 
-      # The Qibocal emulator plugin has its own pytest config and is not a workspace
-      # member, so it runs on its own against the plugin SDK and QDash installed above. Qibo,
-      # Qibolab, and Qibocal are not installed; the real-Qibocal test skips itself.
+      # The Qibocal and Tergite emulator plugins and the starter example have their own pytest
+      # config and are not workspace members, so each runs on its own against the plugin SDK and
+      # QDash installed above. Qibocal and tergite-tuner are not installed, so these are the
+      # mocked suites; the real_backend tests skip themselves and run in
+      # plugin-emulators-real.yml.
       - name: Run qdash-qibocal-emulator plugin tests
         if: matrix.shard == 1
         env:
           PYTHONPATH: plugins/qdash-qibocal-emulator/src
         run: uv run --no-sync pytest plugins/qdash-qibocal-emulator/tests -q
+
+      - name: Run qdash-tergite-emulator plugin tests
+        if: matrix.shard == 1
+        env:
+          PYTHONPATH: plugins/qdash-tergite-emulator/src
+        run: uv run --no-sync pytest plugins/qdash-tergite-emulator/tests -q
+
+      - name: Run minimal backend plugin example tests
+        if: matrix.shard == 1
+        env:
+          PYTHONPATH: examples/minimal-backend-plugin/src
+        run: uv run --no-sync pytest examples/minimal-backend-plugin/tests -q
 
       # Codecov merges the uploads of both shards for the commit.
       - name: Upload coverage to Codecov
@@ -246,9 +262,10 @@ jobs:
           fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
 
-  # QDash core must run with neither Qubex plugin installed: a deployment on another backend
-  # does not install them. Uninstalling both after the workspace sync catches a core module
-  # that starts importing, or assuming, a Qubex plugin.
+  # QDash core must run with neither Qubex plugin nor the qubex library installed: a deployment
+  # on another backend installs none of them. Syncing without extras keeps qubex and qxcore
+  # out, and uninstalling both workspace plugins afterwards catches a core module that starts
+  # importing, or assuming, a Qubex plugin or library.
   core-without-qubex:
     name: Core Without Qubex
     runs-on: ubuntu-latest
@@ -269,20 +286,24 @@ jobs:
       - name: Set up Python
         run: uv python install 3.11
 
+      # No --all-extras: the qubex extras are what install the qubex and qxcore libraries.
       - name: Install dependencies
-        run: uv sync --all-packages --all-groups --all-extras
+        run: uv sync --all-packages --all-groups
 
       - name: Uninstall the Qubex plugins
         run: uv pip uninstall qdash-qubex qdash-qubex-emulator
 
-      # --no-sync keeps uv run from reinstalling the workspace plugins removed above.
-      # The task listing check deploys the in-repository qdash-qibocal-emulator plugin.
+      # --no-sync keeps uv run from reinstalling the workspace plugins removed above. The
+      # task listing checks add the in-repository emulator plugins' src to sys.path themselves.
       - name: Verify core without Qubex
-        env:
-          PYTHONPATH: plugins/qdash-qibocal-emulator/src
         run: uv run --no-sync python scripts/verify_core_without_qubex.py
 
       - name: Run qdash-qibocal-emulator plugin tests without Qubex
         env:
           PYTHONPATH: plugins/qdash-qibocal-emulator/src
         run: uv run --no-sync pytest plugins/qdash-qibocal-emulator/tests -q
+
+      - name: Run qdash-tergite-emulator plugin tests without Qubex
+        env:
+          PYTHONPATH: plugins/qdash-tergite-emulator/src
+        run: uv run --no-sync pytest plugins/qdash-tergite-emulator/tests -q

@@ -2,7 +2,7 @@
 
 import pytest
 
-from qdash.plugin_sdk import qid_to_label
+from qdash.plugin_sdk.qubit import qid_to_label
 
 
 class TestQidToLabel:

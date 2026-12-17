@@ -5167,6 +5167,24 @@
             }
           },
           {
+            "name": "chip_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only edits recorded on this chip; omit to include every chip",
+              "title": "Chip Id"
+            },
+            "description": "Only edits recorded on this chip; omit to include every chip"
+          },
+          {
             "name": "X-Project-Id",
             "in": "header",
             "required": false,
@@ -33332,6 +33350,12 @@
             "title": "Qid",
             "default": ""
           },
+          "chip_id": {
+            "type": "string",
+            "title": "Chip Id",
+            "description": "Chip whose consecutive versions worsened",
+            "default": ""
+          },
           "evaluation_mode": {
             "type": "string",
             "title": "Evaluation Mode",
@@ -44619,6 +44643,11 @@
             "title": "Qid",
             "default": ""
           },
+          "chip_id": {
+            "type": "string",
+            "title": "Chip Id",
+            "default": ""
+          },
           "value": {
             "anyOf": [
               {
@@ -44728,7 +44757,7 @@
           "version"
         ],
         "title": "ParameterChangeResponse",
-        "description": "Response model for a parameter change (with delta from previous version).\n\nAttributes\n----------\nentity_id : str\n    Unique identifier for this parameter version\nparameter_name : str\n    Name of the parameter\nqid : str\n    Qubit or coupling identifier\nvalue : float | int | str\n    Current value\nprevious_value : float | int | str | None\n    Previous value (None if first version)\nunit : str\n    Physical unit\ndelta : float | None\n    Numeric difference (value - previous_value)\ndelta_percent : float | None\n    Percentage change ((value - previous) / previous * 100)\nversion : int\n    Version number\nvalid_from : datetime | None\n    When this version became valid\ntask_name : str\n    Name of the task that produced this value\nexecution_id : str\n    Execution that produced this value\nerror : float\n    Measurement error/uncertainty for current value\nprevious_error : float | None\n    Measurement error/uncertainty for previous value (if available)"
+        "description": "Response model for a parameter change (with delta from previous version).\n\nAttributes\n----------\nentity_id : str\n    Unique identifier for this parameter version\nparameter_name : str\n    Name of the parameter\nqid : str\n    Qubit or coupling identifier\nchip_id : str\n    Chip the version was recorded on; the previous version is on the same chip\nvalue : float | int | str\n    Current value\nprevious_value : float | int | str | None\n    Previous value (None if first version)\nunit : str\n    Physical unit\ndelta : float | None\n    Numeric difference (value - previous_value)\ndelta_percent : float | None\n    Percentage change ((value - previous) / previous * 100)\nversion : int\n    Version number\nvalid_from : datetime | None\n    When this version became valid\ntask_name : str\n    Name of the task that produced this value\nexecution_id : str\n    Execution that produced this value\nerror : float\n    Measurement error/uncertainty for current value\nprevious_error : float | None\n    Measurement error/uncertainty for previous value (if available)"
       },
       "ParameterDiffResponse": {
         "properties": {
@@ -52669,8 +52698,6 @@
           "dB",
           "rad",
           "MHz/a.u.",
-          "ndelay",
-          "word",
           "samples",
           ""
         ],
@@ -52690,8 +52717,6 @@
           "dB",
           "rad",
           "MHz_per_au",
-          "ndelay",
-          "word",
           "samples",
           "none"
         ],
@@ -52726,9 +52751,6 @@
           "ms": {
             "name": "ms"
           },
-          "ndelay": {
-            "name": "ndelay"
-          },
           "ns": {
             "name": "ns"
           },
@@ -52740,9 +52762,6 @@
           },
           "samples": {
             "name": "samples"
-          },
-          "word": {
-            "name": "word"
           },
           "μs": {
             "name": "us"

@@ -1,11 +1,32 @@
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
+import { useController, useForm, useWatch } from "react-hook-form";
+import { z } from "zod";
 
 import type { ProjectListItem, ProjectRole, UserListItem } from "@/schemas";
 
 import { useListProjectMembersAdmin } from "@/client/admin/admin";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 
-/** Dialog that adds the selected users to one project with a shared role. */
+/** Props for the bulk project assignment modal. */
+type AssignUsersToProjectModalProps = {
+  users: UserListItem[];
+  projects: ProjectListItem[];
+  onClose: () => void;
+  onAssign: (projectId: string, role: ProjectRole, usernames: string[]) => Promise<void>;
+  isLoading: boolean;
+  error: Error | unknown | null;
+};
+
+const assignUsersSchema = z.object({
+  projectId: z.string().min(1, "Select a project"),
+  role: z.enum(["viewer", "editor"]),
+});
+
+type AssignUsersFormInput = z.input<typeof assignUsersSchema>;
+type AssignUsersFormData = z.output<typeof assignUsersSchema>;
+
+/** Modal for assigning the selected users to one project with a single role. */
 export function AssignUsersToProjectModal({
   users,
   projects,
@@ -13,20 +34,25 @@ export function AssignUsersToProjectModal({
   onAssign,
   isLoading,
   error,
-}: {
-  users: UserListItem[];
-  projects: ProjectListItem[];
-  onClose: () => void;
-  onAssign: (projectId: string, role: ProjectRole, usernames: string[]) => Promise<void>;
-  isLoading: boolean;
-  error: Error | unknown | null;
-}) {
+}: AssignUsersToProjectModalProps) {
   const [projectSearch, setProjectSearch] = useState("");
-  const [selectedProjectId, setSelectedProjectId] = useState("");
-  const [selectedRole, setSelectedRole] = useState<ProjectRole>("viewer");
-  const [localError, setLocalError] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    control,
+    setError,
+    setValue,
+    formState: { errors, isSubmitting },
+  } = useForm<AssignUsersFormInput, unknown, AssignUsersFormData>({
+    resolver: zodResolver(assignUsersSchema),
+    defaultValues: { projectId: "", role: "viewer" },
+  });
+  const selectedProjectId = useWatch({ control, name: "projectId" });
+  const { field: projectField } = useController({ control, name: "projectId" });
   const { data: selectedProjectMembersData, isLoading: selectedProjectMembersLoading } =
-    useListProjectMembersAdmin(selectedProjectId);
+    useListProjectMembersAdmin(selectedProjectId, {
+      query: { enabled: Boolean(selectedProjectId) },
+    });
 
   const filteredProjects = projects.filter((project) => {
     const normalizedSearch = projectSearch.trim().toLowerCase();
@@ -47,27 +73,21 @@ export function AssignUsersToProjectModal({
     selectedProjectMemberUsernames.has(user.username),
   );
 
-  const handleAssign = async () => {
-    setLocalError(null);
-
+  /** Assigns the non-member users, using the loaded members of the chosen project. */
+  const assignUsers = async ({ projectId, role }: AssignUsersFormData) => {
     if (users.length === 0) {
-      setLocalError("No users selected");
-      return;
-    }
-
-    if (!selectedProjectId) {
-      setLocalError("Select a project");
+      setError("root", { message: "No users selected" });
       return;
     }
 
     if (assignableUsers.length === 0) {
-      setLocalError("All selected users are already members of this project");
+      setError("projectId", { message: "All selected users are already members of this project" });
       return;
     }
 
     await onAssign(
-      selectedProjectId,
-      selectedRole,
+      projectId,
+      role,
       assignableUsers.map((user) => user.username),
     );
     onClose();
@@ -81,9 +101,17 @@ export function AssignUsersToProjectModal({
           Add the selected users to one project with the same role in a single action.
         </DialogDescription>
 
-        {(localError || !!error) && (
+        {errors.root && (
           <div className="alert alert-error mb-4">
-            <span>{localError || (error as Error)?.message || "Failed to assign users"}</span>
+            <span>{errors.root.message}</span>
+          </div>
+        )}
+
+        {!!error && (
+          <div className="alert alert-error mb-4">
+            <span>
+              {error instanceof Error && error.message ? error.message : "Failed to assign users"}
+            </span>
           </div>
         )}
 
@@ -141,8 +169,7 @@ export function AssignUsersToProjectModal({
                 <select
                   id="assign-role"
                   className="select select-bordered w-full"
-                  value={selectedRole}
-                  onChange={(event) => setSelectedRole(event.target.value as ProjectRole)}
+                  {...register("role")}
                 >
                   <option value="viewer">Viewer</option>
                   <option value="editor">Editor</option>
@@ -171,32 +198,50 @@ export function AssignUsersToProjectModal({
                     No projects match the current search.
                   </div>
                 ) : (
-                  <ul className="divide-y divide-base-300">
-                    {filteredProjects.map((project) => (
-                      <li key={project.project_id}>
-                        <label className="choice-field gap-3 p-3 hover:bg-base-200">
-                          <input
-                            type="radio"
-                            name="assign-project"
-                            className="radio radio-sm"
-                            checked={selectedProjectId === project.project_id}
-                            onChange={() => setSelectedProjectId(project.project_id)}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="font-medium">{project.name}</div>
-                            <div className="text-sm text-base-content/70">
-                              Owner: <span className="font-mono">{project.owner_username}</span>
+                  <div
+                    role="radiogroup"
+                    aria-label="Projects"
+                    aria-invalid={Boolean(errors.projectId)}
+                    aria-describedby={errors.projectId ? "assign-project-error" : undefined}
+                  >
+                    <ul className="divide-y divide-base-300">
+                      {filteredProjects.map((project, index) => (
+                        <li key={project.project_id}>
+                          <label className="choice-field gap-3 p-3 hover:bg-base-200">
+                            <input
+                              type="radio"
+                              ref={index === 0 ? projectField.ref : undefined}
+                              className="radio radio-sm"
+                              name="assign-project"
+                              value={project.project_id}
+                              checked={selectedProjectId === project.project_id}
+                              onChange={() =>
+                                setValue("projectId", project.project_id, {
+                                  shouldValidate: errors.projectId !== undefined,
+                                })
+                              }
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="font-medium">{project.name}</div>
+                              <div className="text-sm text-base-content/70">
+                                Owner: <span className="font-mono">{project.owner_username}</span>
+                              </div>
+                              <div className="text-xs text-base-content/50">
+                                {project.member_count} members · {project.project_id}
+                              </div>
                             </div>
-                            <div className="text-xs text-base-content/50">
-                              {project.member_count} members · {project.project_id}
-                            </div>
-                          </div>
-                        </label>
-                      </li>
-                    ))}
-                  </ul>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
               </div>
+              {errors.projectId && (
+                <p id="assign-project-error" className="text-sm text-error">
+                  {errors.projectId.message}
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -208,8 +253,8 @@ export function AssignUsersToProjectModal({
           <button
             type="button"
             className="btn btn-primary"
-            onClick={handleAssign}
-            disabled={isLoading || selectedProjectMembersLoading || !selectedProjectId}
+            onClick={handleSubmit(assignUsers)}
+            disabled={isLoading || isSubmitting || selectedProjectMembersLoading}
           >
             {isLoading || selectedProjectMembersLoading ? (
               <span className="loading loading-spinner loading-sm" />

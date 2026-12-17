@@ -21,6 +21,9 @@ curl -fsSL -o .env https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/d
 mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config
 ```
 
+No release ships these files until v1.12.0. Until then, download them from `develop` instead of
+`vX.Y.Z` and set `QDASH_VERSION=beta`, the images built from `develop`.
+
 Edit `.env`: set `QDASH_VERSION` to the release, replace every `change-me` value, and set
 `CLIENT_URL` to the address browsers use. The example's `DEFAULT_BACKEND="qubex_emulator"` runs
 without hardware; set `qubex` for real hardware. Then start the stack:
@@ -53,6 +56,61 @@ docker compose --profile agent --profile tunnel up -d
 ```
 
 Without the `agent` profile, QDash runs normally; only the Agent features are unavailable.
+
+## Try an Emulator Plugin Backend
+
+Two Compose overlays add an experimental emulator backend to this stack, so you can run a
+calibration flow without hardware or a Qubex configuration:
+
+| Overlay | Backend | Worker service | What it runs |
+| --- | --- | --- | --- |
+| `compose.qibocal-emulator.yaml` | `qibocal_emulator` | `qibocal-worker` (Python 3.12) | [Qibocal](https://github.com/qiboteam/qibocal) protocols on a built-in Qibolab emulator |
+| `compose.tergite-emulator.yaml` | `tergite_emulator` | `tergite-worker` (Python 3.13, `linux/amd64`) | [Tergite Tuner](https://github.com/tergite/tergite-tuner) nodes in dummy measurement mode |
+
+Each overlay is a single file that pulls two images published with QDash under the same
+`QDASH_VERSION` tag: an `api` image that adds the plugin's base package to `qdash-api`, so the
+Workflow Editor offers the backend's template, and the backend's worker. It needs no repository
+checkout and builds nothing. It makes the backend the default (`DEFAULT_BACKEND`) and carries
+its `app/plugins.yaml` inline (Compose `configs:`), which puts the backend on the worker's own
+Prefect work pool. That file is mounted at `/app/emulator-config` and replaces `./config` as the
+[configuration override](#mount-your-configuration) directory (`QDASH_CONFIG_OVERRIDE_DIR`).
+
+No QDash release ships the emulator plugins yet, so use the `beta` images and the files from
+`develop`. In the directory with `compose.yaml` and `.env` from [Start QDash](#start-qdash),
+download one overlay:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/develop/deploy/compose.qibocal-emulator.yaml
+# or
+curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/develop/deploy/compose.tergite-emulator.yaml
+```
+
+Edit `.env`: set `QDASH_VERSION=beta` and replace every `change-me` value. Then start the stack
+with the overlay:
+
+```bash
+docker compose -f compose.yaml -f compose.qibocal-emulator.yaml up -d
+# or
+docker compose -f compose.yaml -f compose.tergite-emulator.yaml up -d
+```
+
+The Tergite worker image is `linux/amd64` only, so on an arm64 host, such as Apple silicon, it
+runs under emulation and is slower. Open <http://localhost:5714>, sign in, and select
+**Create a chip** on **Home**. After the chip is created, the guide opens **New Flow**: choose
+**Qibocal Emulator Calibration** or **Tergite Emulator Calibration** under **Template**, save
+the flow, and select **Execute**. The backend's worker runs it on MUX 0 to 3 (qubits 0 to 15) of
+the chip by default.
+
+Pass the same `-f` options to every `docker compose` command of the stack, such as `logs` and
+`down`, or set them once in `.env` with `COMPOSE_FILE=compose.yaml:compose.qibocal-emulator.yaml`.
+To pick up newer `beta` images, run `docker compose -f compose.yaml -f compose.<name>-emulator.yaml pull`
+and then `up -d` with the same options.
+
+To test changes to a plugin, build its images from a checkout under the names the overlay pulls,
+such as `ghcr.io/oqtopus-team/qdash-qibocal-emulator-worker:beta`, as the plugin's README
+describes (`plugins/qdash-qibocal-emulator/README.md`). `docker compose up -d` runs an image that
+is already present and pulls only a missing one; `docker compose pull` replaces the local build
+with the published image.
 
 ## Mount Your Configuration
 
@@ -98,6 +156,9 @@ with the repository root as the project directory:
 task deploy-image    # prebuilt images, same .env and data
 task deploy-local    # back to the source stack
 ```
+
+`task deploy-image` pulls the `latest` images unless `.env` sets `QDASH_VERSION`; set it to the
+release your checkout is on, or to `beta` for a `develop` checkout.
 
 Keep `ENV`, `CONFIG_PATH`, and `QDASH_CONFIG_OVERRIDE_PATH` set in `.env`, as the repository's
 `.env.example` does: the two files default the paths differently, and the same `ENV` makes

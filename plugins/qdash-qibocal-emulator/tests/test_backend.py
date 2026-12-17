@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 from isolation import imported_modules, loaded_modules
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, is_sdk_api_compatible
-from qdash.workflow.backends.registry import validate_backend_name, validate_backend_target
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, ConfigPersistenceCapability, WiringCapability
+from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash_qibocal_emulator import units
 from qdash_qibocal_emulator.backend import (
     MISSING_QIBOCAL_MESSAGE,
@@ -22,6 +22,10 @@ from qdash_qibocal_emulator.plugin import PLUGIN, REQUIRED_SDK_API_VERSION
 
 
 def test_backend_passes_the_registry_contract():
+    # An SDK-only environment (no QDash server) skips this check.
+    registry = pytest.importorskip("qdash.workflow.backends.registry")
+    validate_backend_name = registry.validate_backend_name
+    validate_backend_target = registry.validate_backend_target
     assert validate_backend_name(QibocalEmulatorBackend.name) == "qibocal_emulator"
     assert (
         validate_backend_target("qibocal_emulator", QibocalEmulatorBackend)
@@ -34,11 +38,11 @@ def test_backend_passes_the_registry_contract():
 
 
 def test_backend_is_database_only():
-    assert QibocalEmulatorBackend.config_repository_layout() is None
-    assert not QibocalEmulatorBackend.supports_config_sync()
-    assert QibocalEmulatorBackend.default_wiring_config_path("emu") is None
-    assert QibocalEmulatorBackend.resource_wiring_path("emu") is None
-    assert not QibocalEmulatorBackend.requires_mux_mapping
+    # No wiring file, MUX layout, or configuration repository: no capability declares one.
+    assert not any(
+        isinstance(capability, (ConfigPersistenceCapability, WiringCapability))
+        for capability in QibocalEmulatorBackend.capabilities
+    )
 
 
 def test_importing_the_plugin_does_not_import_qibocal():
@@ -130,7 +134,7 @@ def test_get_instance_connects_on_demand(make_backend, sessions):
 @pytest.mark.skipif(importlib.util.find_spec("qibocal") is not None, reason="qibocal is installed")
 def test_connect_without_qibocal_asks_to_install_the_plugin():
     backend = QibocalEmulatorBackend({"chip_id": "emu"})
-    with pytest.raises(ImportError, match="uv pip install -e plugins/qdash-qibocal-emulator"):
+    with pytest.raises(ImportError, match=r"plugins/qdash-qibocal-emulator\[backend\]"):
         backend.connect()
     assert not backend.is_connected
     assert "qdash-qibocal-emulator" in MISSING_QIBOCAL_MESSAGE
@@ -212,7 +216,7 @@ def test_calibration_data_reads_the_bound_reader(store):
     assert backend.calibration_data("1") == {}
 
 
-def _qdash_imports(path: Path) -> list[str]:
+def _all_imports(path: Path) -> list[str]:
     modules = []
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
@@ -220,7 +224,27 @@ def _qdash_imports(path: Path) -> list[str]:
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module is not None:
             modules.append(node.module)
             modules.extend(f"{node.module}.{alias.name}" for alias in node.names)
-    return [module for module in modules if module == "qdash" or module.startswith("qdash.")]
+    return modules
+
+
+def _qdash_imports(path: Path) -> list[str]:
+    return [
+        module for module in _all_imports(path) if module == "qdash" or module.startswith("qdash.")
+    ]
+
+
+TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "src" / "qdash_qibocal_emulator" / "templates"
+# Flow templates are user flow source the worker runs as a QDash flow, so they import the
+# public flow authoring API; nothing in the plugin package imports them.
+TEMPLATE_QDASH_PACKAGES = ("qdash.calibration", "qdash.workflow")
+
+
+def _is_template(path: Path) -> bool:
+    return path.is_relative_to(TEMPLATES_DIR)
+
+
+def _within(module: str, packages: tuple[str, ...]) -> bool:
+    return any(module == package or module.startswith(f"{package}.") for package in packages)
 
 
 def test_the_plugin_imports_only_the_plugin_sdk_from_qdash():
@@ -228,13 +252,16 @@ def test_the_plugin_imports_only_the_plugin_sdk_from_qdash():
     violations = [
         f"{path.relative_to(src)}: {module}"
         for path in sorted(src.rglob("*.py"))
+        if not _is_template(path)
         for module in _qdash_imports(path)
-        if module != "qdash.plugin_sdk" and not module.startswith("qdash.plugin_sdk.")
+        if not _within(module, ("qdash.plugin_sdk",))
     ]
     assert not violations
 
     loaded = loaded_modules(
         """
+        import qdash_qibocal_emulator.plugin
+        import qdash_qibocal_emulator.manifest
         import qdash_qibocal_emulator.backend
         import qdash_qibocal_emulator.tasks.params
         import qdash_qibocal_emulator.tasks
@@ -243,6 +270,33 @@ def test_the_plugin_imports_only_the_plugin_sdk_from_qdash():
     qdash_modules = {name for name in loaded if name.startswith("qdash.")}
     assert "qdash.plugin_sdk" in qdash_modules
     assert {name.split(".")[1] for name in qdash_modules} == {"plugin_sdk"}
+
+
+def test_flow_templates_import_only_the_flow_authoring_api():
+    templates = sorted(TEMPLATES_DIR.glob("*.py"))
+    assert templates
+    violations = [
+        f"{path.name}: {module}"
+        for path in templates
+        for module in _qdash_imports(path)
+        if module != "qdash" and not _within(module, TEMPLATE_QDASH_PACKAGES)
+    ]
+    assert not violations
+
+
+def test_no_plugin_module_imports_the_flow_templates():
+    src = Path(__file__).resolve().parents[1] / "src"
+    importers = [
+        str(path.relative_to(src))
+        for path in sorted(src.rglob("*.py"))
+        if not _is_template(path)
+        and any(
+            module == "qdash_qibocal_emulator.templates"
+            or module.startswith("qdash_qibocal_emulator.templates.")
+            for module in _all_imports(path)
+        )
+    ]
+    assert not importers
 
 
 def test_unit_helpers_round_trip():

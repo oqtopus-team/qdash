@@ -30,7 +30,6 @@ source cannot be found is logged and skipped, so one broken plugin does not hide
 from __future__ import annotations
 
 import importlib.util
-import keyword
 import logging
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,7 +39,7 @@ from qdash.api.lib.backend_manifest import list_registered_backend_manifests
 from qdash.api.lib.task_catalog.declared import declared_catalog_tasks
 from qdash.api.lib.task_catalog.discovery import is_task_entry
 from qdash.common.config.plugins import BackendDefinition, load_plugins_config
-from qdash.common.plugins import iter_backend_specs, iter_task_specs
+from qdash.common.plugins import is_dotted_identifier, iter_backend_specs, iter_task_specs
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -102,13 +101,6 @@ class PluginTaskCatalog:
 
 PluginTaskLayer = PluginTaskSource | PluginTaskCatalog
 """One plugin layer of a backend's tasks: parsed module sources or a declared catalog."""
-
-
-def is_dotted_module_name(name: object) -> bool:
-    """Return whether ``name`` is a dotted Python module path such as ``my_lab.tasks``."""
-    return isinstance(name, str) and all(
-        part.isidentifier() and not keyword.iskeyword(part) for part in name.split(".")
-    )
 
 
 def plugin_task_layers(backend: str) -> list[PluginTaskLayer]:
@@ -217,7 +209,7 @@ def bundled_task_modules() -> dict[str, str]:
         module = manifest.bundled_task_module
         if module is None:
             continue
-        if not is_dotted_module_name(module):
+        if not is_dotted_identifier(module):
             logger.warning(
                 "Skipping backend %r bundled task module %r: it must name a Python module",
                 name,
@@ -296,7 +288,7 @@ def _declared_layers(backend: str) -> Iterator[tuple[str, str, str]]:
                 yield "module", module, PLUGIN_TASK_MODULE_SOURCE
     definition = _backend_definitions().get(backend)
     for module in definition.task_modules if definition is not None else []:
-        if is_dotted_module_name(module):
+        if is_dotted_identifier(module):
             yield "module", module, TASK_MODULE_SOURCE
         else:
             logger.warning("Skipping malformed backend %r task module %r", backend, module)

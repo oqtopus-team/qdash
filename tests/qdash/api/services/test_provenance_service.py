@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 from typing import ClassVar
-from unittest.mock import MagicMock
+from unittest.mock import ANY, MagicMock
 
 import pytest
 
@@ -94,6 +94,7 @@ class TestProvenanceService:
         source_entity = MagicMock()
         source_entity.parameter_name = "qubit_frequency"
         source_entity.qid = "Q0"
+        source_entity.project_id = "proj"
         mock_repos["parameter_version"].get_by_entity_id.return_value = source_entity
         mock_repos["provenance_relation"].get_impact.return_value = {
             "nodes": [
@@ -459,8 +460,10 @@ class TestProvenanceService:
         current.valid_from = datetime(2025, 1, 2, 10, 0, 0, tzinfo=UTC)
         current.task_name = "CheckT1"
         current.execution_id = "exec-002"
+        current.chip_id = "chip-A"
 
         previous = MagicMock()
+        previous.chip_id = "chip-A"
         previous.parameter_name = "t1"
         previous.qid = "Q0"
         previous.version = 1
@@ -498,9 +501,11 @@ class TestProvenanceService:
             doc.valid_from = datetime(2025, 1, 3, 10, 0, 0, tzinfo=UTC)
             doc.task_name = "CheckT1"
             doc.execution_id = "exec-003"
+            doc.chip_id = "chip-A"
             docs.append(doc)
 
         previous = MagicMock()
+        previous.chip_id = "chip-A"
         previous.parameter_name = "t1"
         previous.qid = "Q0"
         previous.version = 2
@@ -513,10 +518,10 @@ class TestProvenanceService:
         result = service.get_recent_changes("test_project", limit=5, parameter_names=["t1"])
 
         mock_repos["parameter_version"].get_recent_changes.assert_called_once_with(
-            "test_project", limit=5, parameter_names=["t1"]
+            "test_project", limit=5, parameter_names=["t1"], since=ANY
         )
         mock_repos["parameter_version"].get_versions_many.assert_called_once_with(
-            "test_project", keys=[("t1", "Q0", 2), ("t1", "Q1", 4)]
+            "test_project", keys=[("chip-A", "t1", "Q0", 2), ("chip-A", "t1", "Q1", 4)]
         )
         mock_repos["parameter_version"].get_version.assert_not_called()
         assert [change.entity_id for change in result.changes] == ["t1:Q0:v3", "t1:Q1:v5"]

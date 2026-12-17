@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from importlib import metadata
-from typing import Any, ClassVar, Final, Protocol
+from typing import Any, Final, Protocol
 
 from typing_extensions import override
 
@@ -26,8 +26,9 @@ from qdash_qibocal_emulator.units import to_qibolab_parameters
 DEFAULT_PLATFORM: Final = "emulator"
 DEFAULT_NSHOTS: Final = 1024
 MISSING_QIBOCAL_MESSAGE: Final = (
-    "The qibocal_emulator backend needs qibocal and qibolab. Install the plugin with "
-    "`uv pip install -e plugins/qdash-qibocal-emulator` into the worker environment."
+    "The qibocal_emulator backend needs qibocal and qibolab. Install the plugin with its "
+    "backend extra into the worker environment: "
+    "`uv pip install -e 'plugins/qdash-qibocal-emulator[backend]'`."
 )
 
 QubitTarget = int | str
@@ -162,8 +163,6 @@ class QibocalEmulatorBackend(BaseBackend):
     """Run Qibocal protocols for QDash tasks of the ``qibocal_emulator`` backend."""
 
     name: str = "qibocal_emulator"
-    # Each qubit is calibrated on its own; there is no MUX layout to enforce.
-    requires_mux_mapping: ClassVar[bool] = False
     # A standalone plugin pins the contract it was built against as a literal.
 
     def __init__(

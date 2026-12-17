@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   entityIdFor,
   firstPublishedParameter,
+  inExecution,
+  onChip,
   publishedParameters,
   resolveParameterQid,
 } from "@/lib/provenanceTarget";
@@ -60,5 +62,25 @@ describe("entityIdFor", () => {
     expect(entityIdFor({ parameterName: "t1", qid: "4" }, "20260101-001", "task-9")).toBe(
       "t1:4:20260101-001:task-9",
     );
+  });
+});
+
+describe("onChip", () => {
+  it("scopes a target to a chip and composes with inExecution", () => {
+    const target = { parameterName: "t1", qid: "4" };
+    expect(onChip(target, "64Q")).toEqual({ parameterName: "t1", qid: "4", chipId: "64Q" });
+    expect(onChip(inExecution(target, "20260101-001"), "64Q")).toEqual({
+      parameterName: "t1",
+      qid: "4",
+      executionId: "20260101-001",
+      chipId: "64Q",
+    });
+  });
+
+  it("leaves the target unscoped without a chip, and keeps null as null", () => {
+    const target = { parameterName: "t1", qid: "4" };
+    expect(onChip(target, undefined)).toBe(target);
+    expect(onChip(target, "")).toBe(target);
+    expect(onChip(null, "64Q")).toBeNull();
   });
 });

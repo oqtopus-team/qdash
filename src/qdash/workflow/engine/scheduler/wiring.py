@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from qdash.plugin_sdk import wiring_rows_to_ir
+from qdash.plugin_sdk.wiring import wiring_rows_to_ir
 
 if TYPE_CHECKING:
     from qdash.plugin_sdk import WiringIR
@@ -20,30 +20,12 @@ def declared_wiring_path(chip_id: str, backend_name: str | None = None) -> Path 
     the backend keeps no wiring file (for example a database-only backend);
     the returned path is not checked for existence.
     """
+    from qdash.plugin_sdk import WiringCapability
+    from qdash.workflow.backends.adapters import resolve_backend_class_capability
     from qdash.workflow.backends.registry import backend_class
 
-    return backend_class(backend_name).default_wiring_config_path(chip_id)
-
-
-def default_wiring_path(chip_id: str, backend_name: str | None = None) -> Path:
-    """The ``wiring.yaml`` that backend ``backend_name`` declares for ``chip_id``.
-
-    ``backend_name`` defaults to the deployment's default backend.
-
-    Raises:
-        FileNotFoundError: The backend declares no wiring file.
-    """
-    path = declared_wiring_path(chip_id, backend_name)
-    if path is None:
-        from qdash.workflow.backends.registry import backend_class
-
-        label = backend_name if backend_name is not None else backend_class(None).name
-        msg = (
-            f"Backend {label!r} declares no wiring configuration for chip {chip_id!r}; "
-            "pass wiring_config_path or override BaseBackend.default_wiring_config_path"
-        )
-        raise FileNotFoundError(msg)
-    return path
+    wiring = resolve_backend_class_capability(backend_class(backend_name), WiringCapability)
+    return None if wiring is None else wiring.wiring_config_path(chip_id)
 
 
 def _read_wiring_file(chip_id: str, wiring_path: Path) -> list[dict[str, Any]]:
@@ -58,37 +40,18 @@ def _read_wiring_file(chip_id: str, wiring_path: Path) -> list[dict[str, Any]]:
     return [entry for group in yaml_data.values() for entry in group]
 
 
-def load_wiring_config(
-    chip_id: str,
-    wiring_config_path: str | Path | None,
-    *,
-    backend_name: str | None = None,
-) -> list[dict[str, Any]]:
-    """MUX entries of the chip's ``wiring.yaml``.
-
-    ``wiring_config_path`` defaults to :func:`default_wiring_path` of
-    ``chip_id`` on ``backend_name``. A top-level ``chip_id`` key selects that
-    chip's list; otherwise the top-level keys are group names (e.g. ``"A2"``)
-    whose lists are flattened in file order.
-
-    Raises:
-        FileNotFoundError: The wiring file does not exist, or the backend
-            declares none.
-    """
-    if wiring_config_path is not None:
-        wiring_path = Path(wiring_config_path)
-    else:
-        wiring_path = default_wiring_path(chip_id, backend_name)
-    return _read_wiring_file(chip_id, wiring_path)
-
-
 def load_optional_wiring_config(
     chip_id: str,
     wiring_config_path: str | Path | None,
     *,
     backend_name: str | None = None,
 ) -> list[dict[str, Any]] | None:
-    """Like :func:`load_wiring_config`, but None when there is no wiring to load.
+    """MUX entries of the chip's ``wiring.yaml``, or None when there is no wiring to load.
+
+    ``wiring_config_path`` defaults to the file that backend ``backend_name``
+    declares for ``chip_id`` (see :func:`declared_wiring_path`). A top-level
+    ``chip_id`` key selects that chip's list; otherwise the top-level keys are
+    group names (e.g. ``"A2"``) whose lists are flattened in file order.
 
     None is returned only when ``wiring_config_path`` is None and the backend
     declares no wiring file, so the schedulers can tell a database-only
@@ -127,3 +90,53 @@ def load_backend_wiring_ir(
     from qdash.workflow.backends.registry import backend_class
 
     return backend_class(backend_name).load_wiring_ir(chip_id)
+
+
+class WiringResourceCache:
+    """The chip's wiring rows and backend ``WiringIR``, each loaded once per scheduler.
+
+    The rows come from ``wiring_config_path``, else from the file that backend
+    ``backend_name`` declares. A backend that declares none is database-only: its rows
+    are empty, :attr:`declared` turns False, and the schedulers fall back to the
+    backend's ``WiringIR``.
+    """
+
+    def __init__(
+        self,
+        chip_id: str,
+        wiring_config_path: str | Path | None = None,
+        backend_name: str | None = None,
+    ) -> None:
+        self.chip_id = chip_id
+        self.wiring_config_path = wiring_config_path
+        self.backend_name = backend_name
+        self._rows: list[dict[str, Any]] | None = None
+        self._declared = True
+        self._wiring_ir: WiringIR | None = None
+        self._wiring_ir_loaded = False
+
+    @property
+    def declared(self) -> bool:
+        """False once loading found that the backend declares no wiring file."""
+        return self._declared
+
+    def rows(self) -> list[dict[str, Any]]:
+        """Wiring rows; empty when the backend declares no wiring.
+
+        Raises:
+            FileNotFoundError: If an explicit or backend-declared wiring file is missing.
+        """
+        if self._rows is None:
+            rows = load_optional_wiring_config(
+                self.chip_id, self.wiring_config_path, backend_name=self.backend_name
+            )
+            self._declared = rows is not None
+            self._rows = rows if rows is not None else []
+        return self._rows
+
+    def wiring_ir(self) -> WiringIR | None:
+        """The backend's ``WiringIR`` of the chip, or None when it describes none."""
+        if not self._wiring_ir_loaded:
+            self._wiring_ir = load_backend_wiring_ir(self.chip_id, backend_name=self.backend_name)
+            self._wiring_ir_loaded = True
+        return self._wiring_ir

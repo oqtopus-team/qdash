@@ -7,17 +7,18 @@ import dataclasses
 import importlib
 import sys
 import textwrap
-import types
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
+    BackendCapability,
     BackendManifest,
     BackendSpec,
     BaseBackend,
     BaseTask,
+    CalibrationNoteCapability,
     ConfigTreeSpec,
     FigureArtifact,
     KnowledgeSpec,
@@ -27,9 +28,7 @@ from qdash.plugin_sdk import (
     PreProcessResult,
     RunResult,
     TaskSpec,
-    make_task,
 )
-from qdash.plugin_sdk.functional import MODULE_TASKS_ATTRIBUTE, module_task_classes
 from qdash.plugin_sdk.testing import (
     ConformanceReport,
     assert_backend_conforms,
@@ -118,67 +117,92 @@ KIT_LAB_FILES = {
 }
 
 
-FN_LAB_FILES = {
+CATALOG_LAB_FILES = {
     "__init__.py": "",
     "plugin.py": """
         from qdash.plugin_sdk import BackendSpec, KnowledgeSpec, PluginSpec
 
         PLUGIN = PluginSpec(
-            id="fn-lab",
-            name="Function lab",
+            id="catalog-lab",
+            name="Catalog lab",
             version="0.1.0",
             sdk_api_version="1.0.0",
             backends=(
                 BackendSpec(
-                    name="fn_lab",
-                    adapter="fn_lab.backend:FnBackend",
-                    task_modules=("fn_lab.tasks",),
-                    task_catalog="fn_lab.catalog:catalog",
+                    name="catalog_lab",
+                    adapter="catalog_lab.backend:CatalogBackend",
+                    task_modules=("catalog_lab.tasks",),
+                    task_catalog="catalog_lab.catalog:catalog",
                 ),
             ),
-            knowledge=(KnowledgeSpec(name="fn-lab-tasks", root="fn_lab.knowledge"),),
+            knowledge=(KnowledgeSpec(name="catalog-lab-tasks", root="catalog_lab.knowledge"),),
         )
     """,
-    "backend.py": KIT_LAB_FILES["backend.py"].replace("kit_lab", "fn_lab").replace("Kit", "Fn"),
+    "backend.py": KIT_LAB_FILES["backend.py"]
+    .replace("kit_lab", "catalog_lab")
+    .replace("Kit", "Catalog"),
     "tasks.py": """
         from qdash.plugin_sdk import (
-            FigureArtifact, OutputParameterSpec, PostProcessResult, calibration_task, make_task,
+            BaseTask, FigureArtifact, OutputParameterSpec, PostProcessResult, PreProcessResult,
+            RunResult,
         )
 
 
-        @calibration_task(
-            name="CheckFn", backend="fn_lab", output_spec={"t1": OutputParameterSpec(unit="μs")}
-        )
-        def check_fn(backend, qid, *, task):
-            task.output_parameters["t1"].value = 1.0
-            figure = FigureArtifact(plotly_json={"data": [], "layout": {}})
-            return PostProcessResult(output_parameters=task.output_parameters, figures=[figure])
+        class CheckCatalog(BaseTask):
+            name = "CheckCatalog"
+            backend = "catalog_lab"
+            task_type = "qubit"
+            output_spec = {"t1": OutputParameterSpec(unit="μs")}
+
+            def preprocess(self, backend, qid):
+                return PreProcessResult()
+
+            def run(self, backend, qid):
+                return RunResult(raw_result=None)
+
+            def postprocess(self, backend, execution_id, run_result, qid):
+                self.output_parameters["t1"].value = 1.0
+                figure = FigureArtifact(plotly_json={"data": [], "layout": {}})
+                return PostProcessResult(output_parameters=self.output_parameters, figures=[figure])
+
+            def batch_run(self, backend, qids):
+                raise NotImplementedError
 
 
-        def measure(backend, qid):
-            return {"t2": 2.0}
+        def generate(name):
+            # Built at run time, as a plugin that generates one task per protocol does.
+            def postprocess(self, backend, execution_id, run_result, qid):
+                self.output_parameters["t2"].value = 2.0
+                return PostProcessResult(output_parameters=self.output_parameters)
+
+            # ABCMeta would otherwise record its own module as the class's module.
+            attributes = {
+                "__module__": __name__,
+                "name": name,
+                "output_spec": {"t2": OutputParameterSpec()},
+                "postprocess": postprocess,
+            }
+            return type(name, (CheckCatalog,), attributes)
 
 
-        # Built at run time and bound to no module attribute; only __qdash_tasks__ records it.
-        make_task(measure, name="Generated", backend="fn_lab", output_spec={"t2": OutputParameterSpec()})
+        Generated = generate("Generated")
     """,
     "catalog.py": """
         from qdash.plugin_sdk import TaskCatalogEntry
-        from qdash.plugin_sdk.functional import module_task_classes
 
 
         def catalog():
-            from fn_lab import tasks
+            from catalog_lab import tasks
 
-            return list(module_task_classes(tasks))
+            return [tasks.CheckCatalog, tasks.Generated]
 
 
-        PARTIAL = [TaskCatalogEntry(name="CheckFn", class_name="CheckFn")]
+        PARTIAL = [TaskCatalogEntry(name="CheckCatalog", class_name="CheckCatalog")]
         EXTRA = [*PARTIAL, {"name": "Ghost", "class_name": "Ghost", "file_path": ""}]
         EXTRA.append({"name": "Generated", "class_name": "Generated", "file_path": ""})
     """,
-    "knowledge/CheckFn/task.md": """
-        # CheckFn
+    "knowledge/CheckCatalog/task.md": """
+        # CheckCatalog
 
         Measures T1.
 
@@ -210,15 +234,15 @@ def kit_lab_attr(module: str, attribute: str) -> Any:
 
 
 @pytest.fixture
-def fn_lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    write_package(tmp_path, "fn_lab", FN_LAB_FILES)
+def catalog_lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    write_package(tmp_path, "catalog_lab", CATALOG_LAB_FILES)
     monkeypatch.syspath_prepend(str(tmp_path))
-    with isolated_task_registry("fn_lab"):
+    with isolated_task_registry("catalog_lab"):
         yield tmp_path
 
 
-def fn_lab_attr(module: str, attribute: str) -> Any:
-    return getattr(importlib.import_module(f"fn_lab.{module}"), attribute)
+def catalog_lab_attr(module: str, attribute: str) -> Any:
+    return getattr(importlib.import_module(f"catalog_lab.{module}"), attribute)
 
 
 def _spec(**overrides: Any) -> PluginSpec:
@@ -230,6 +254,19 @@ def _spec(**overrides: Any) -> PluginSpec:
     }
     fields.update(overrides)
     return PluginSpec(**fields)
+
+
+@dataclasses.dataclass(frozen=True)
+class _RecordingNotes(CalibrationNoteCapability):
+    notes: list[str]
+
+    @override
+    def update_note(self, *args: Any, **kwargs: Any) -> None:
+        self.notes.append("update")
+
+    @override
+    def save_note(self, *args: Any, **kwargs: Any) -> None:
+        self.notes.append("save")
 
 
 class GoodBackend(BaseBackend):
@@ -261,12 +298,8 @@ class GoodBackend(BaseBackend):
         return self.instance
 
     @override
-    def update_note(self, *args: Any, **kwargs: Any) -> None:
-        self.notes.append("update")
-
-    @override
-    def save_note(self, *args: Any, **kwargs: Any) -> None:
-        self.notes.append("save")
+    def get_capabilities(self) -> tuple[BackendCapability, ...]:
+        return (_RecordingNotes(self.notes),)
 
 
 class _GoodTaskBase(BaseTask):
@@ -716,24 +749,24 @@ def test_conformance_report_defaults_the_fields_added_later() -> None:
     assert (report.knowledge, report.catalog_tasks) == ((), ())
 
 
-def test_run_plugin_conformance_checks_function_built_tasks_catalogs_and_knowledge(
-    fn_lab: Path,
+def test_run_plugin_conformance_checks_generated_tasks_catalogs_and_knowledge(
+    catalog_lab: Path,
 ) -> None:
     report = run_plugin_conformance(
-        fn_lab_attr("plugin", "PLUGIN"),
-        entry_point="fn_lab.plugin:PLUGIN",
-        backend_factories={"fn_lab": fn_lab_attr("backend", "FnBackend")},
+        catalog_lab_attr("plugin", "PLUGIN"),
+        entry_point="catalog_lab.plugin:PLUGIN",
+        backend_factories={"catalog_lab": catalog_lab_attr("backend", "CatalogBackend")},
         check_references=True,
     )
 
     assert report == ConformanceReport(
-        plugin_id="fn-lab",
+        plugin_id="catalog-lab",
         entry_point_checked=True,
         manifests=(),
-        backends=("fn_lab",),
-        tasks=(("fn_lab", "CheckFn"), ("fn_lab", "Generated")),
-        knowledge=("fn-lab-tasks",),
-        catalog_tasks=(("fn_lab", "CheckFn"), ("fn_lab", "Generated")),
+        backends=("catalog_lab",),
+        tasks=(("catalog_lab", "CheckCatalog"), ("catalog_lab", "Generated")),
+        knowledge=("catalog-lab-tasks",),
+        catalog_tasks=(("catalog_lab", "CheckCatalog"), ("catalog_lab", "Generated")),
     )
 
 
@@ -745,34 +778,18 @@ def test_run_plugin_conformance_checks_function_built_tasks_catalogs_and_knowled
     ],
 )
 def test_run_plugin_conformance_requires_the_catalog_to_list_the_defined_tasks(
-    fn_lab: Path, catalog: str, message: str
+    catalog_lab: Path, catalog: str, message: str
 ) -> None:
-    plugin = fn_lab_attr("plugin", "PLUGIN")
+    plugin = catalog_lab_attr("plugin", "PLUGIN")
     [backend] = plugin.backends
     spec = dataclasses.replace(
-        plugin, backends=(dataclasses.replace(backend, task_catalog=f"fn_lab.catalog:{catalog}"),)
+        plugin,
+        backends=(dataclasses.replace(backend, task_catalog=f"catalog_lab.catalog:{catalog}"),),
     )
 
     with pytest.raises(AssertionError, match=message):
         run_plugin_conformance(
-            spec, backend_factories={"fn_lab": fn_lab_attr("backend", "FnBackend")}
-        )
-
-
-def test_run_plugin_conformance_checks_a_function_built_task_another_class_replaced(
-    fn_lab: Path,
-) -> None:
-    importlib.import_module("fn_lab.tasks")
-
-    class Impostor(_GoodTaskBase):
-        name = "Generated"
-        backend = "fn_lab"
-
-    assert BaseTask.registry["fn_lab"]["Generated"] is Impostor
-    with pytest.raises(AssertionError, match=r"Task Generated is not .*; .*Impostor replaced it"):
-        run_plugin_conformance(
-            fn_lab_attr("plugin", "PLUGIN"),
-            backend_factories={"fn_lab": fn_lab_attr("backend", "FnBackend")},
+            spec, backend_factories={"catalog_lab": catalog_lab_attr("backend", "CatalogBackend")}
         )
 
 
@@ -843,44 +860,3 @@ def test_isolated_task_registry_reimports_a_submodule_of_a_kept_package(kit_lab:
         assert BaseTask.registry["kit_lab"]["KitTask"] is tasks.KitTask
         assert tasks is not modules[0]
     assert modules[0] is not modules[1]
-
-
-def measure_nothing(backend: BaseBackend, qid: str) -> None:
-    return None
-
-
-def test_isolated_task_registry_forgets_tasks_built_for_a_preloaded_module() -> None:
-    module = sys.modules[__name__]
-    had_record = MODULE_TASKS_ATTRIBUTE in vars(module)
-    before = module_task_classes(module)
-
-    with isolated_task_registry(__name__):
-        built = make_task(
-            measure_nothing, name="BuiltInside", backend="kit_inside", module=__name__
-        )
-        assert module_task_classes(module)[-1] is built
-        assert BaseTask.registry["kit_inside"]["BuiltInside"] is built
-
-    assert "kit_inside" not in BaseTask.registry
-    assert module_task_classes(module) == before
-    assert (MODULE_TASKS_ATTRIBUTE in vars(module)) == had_record
-
-
-def test_isolated_task_registry_restores_a_preloaded_module_record_in_place(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    module = types.ModuleType("kit_preloaded")
-    monkeypatch.setitem(sys.modules, "kit_preloaded", module)
-    # The outer block only cleans up after the test; the inner one is under test.
-    with isolated_task_registry():
-        kept = make_task(measure_nothing, name="Kept", backend="kit_kept", module="kit_preloaded")
-        record = vars(module)[MODULE_TASKS_ATTRIBUTE]
-
-        with isolated_task_registry("kit_preloaded"):
-            make_task(measure_nothing, name="Inside", backend="kit_kept", module="kit_preloaded")
-            assert [task.name for task in module_task_classes(module)] == ["Kept", "Inside"]
-
-        assert vars(module)[MODULE_TASKS_ATTRIBUTE] is record
-        assert module_task_classes(module) == (kept,)
-        assert BaseTask.registry["kit_kept"] == {"Kept": kept}
-    assert MODULE_TASKS_ATTRIBUTE not in vars(module)

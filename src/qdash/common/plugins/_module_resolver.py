@@ -63,8 +63,14 @@ class _ModuleProblem:
     module: str = ""
 
 
-def is_dotted_identifier(path: str) -> bool:
-    """Whether ``path`` is a dotted module path, such as ``"my_lab.tasks"``."""
+def is_dotted_identifier(path: object) -> bool:
+    """Whether ``path`` is a dotted module path, such as ``"my_lab.tasks"``.
+
+    Takes any object so plugin-supplied values that are not strings are rejected
+    instead of raising.
+    """
+    if not isinstance(path, str):
+        return False
     return bool(path) and all(
         part.isidentifier() and not keyword.iskeyword(part) for part in path.split(".")
     )

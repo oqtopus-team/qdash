@@ -22,8 +22,19 @@ from typing import Any, TypeAlias
 
 from qdash.plugin_sdk._freeze import freeze
 
+__all__ = [
+    "ALLOWED_FIGURE_ROLES",
+    "FIGURE_ROLE_META_KEY",
+    "PNG_SIGNATURE",
+    "FigureArtifact",
+    "FigureLike",
+    "figure_role_suffix",
+    "normalize_figure_role",
+    "set_figure_role",
+]
+
 FIGURE_ROLE_META_KEY = "qdash_figure_role"
-ALLOWED_FIGURE_ROLES = {"raw", "marked"}
+ALLOWED_FIGURE_ROLES: frozenset[str] = frozenset({"raw", "marked"})
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 FigureLike: TypeAlias = Any

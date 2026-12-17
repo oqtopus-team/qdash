@@ -45,9 +45,63 @@ RUN uv pip install "my-lab-plugin[backend]==1.2.0"
 ENV QDASH_WORKER_ROLE=backend QDASH_WORK_POOL=my-lab-pool
 ```
 
-`uv pip install` writes into `/app/.venv`, which `VIRTUAL_ENV` selects. Built with the default
+`uv pip install` writes into `/app/.venv`, which `VIRTUAL_ENV` selects. The virtual environment
+registers the bundled plugin SDK as `qdash-plugin-sdk`, so a plugin's unpinned `qdash-plugin-sdk`
+requirement resolves to it instead of a PyPI release. The image builds without Git metadata, so
+the registered version is `0.0.0`; a requirement with a lower bound makes uv install a PyPI
+release beside it, which `PYTHONPATH` still shadows with the bundled SDK. Built with the default
 extras, `worker-base` installs the workspace plugins without their source, so use the final
 stage of the Dockerfile in that case.
+
+Every stage uses the Python that the `PYTHON_VERSION` build argument names, `3.11` by default.
+For a backend that requires a newer Python, build the base on `3.12` or `3.13`; `uv.lock`
+resolves for all three, and uv installs into the image's own interpreter:
+
+```bash
+docker build --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" \
+  --build-arg PYTHON_VERSION=3.13 \
+  -f src/qdash/workflow/Dockerfile -t qdash-worker-base:py313 .
+```
+
+`.github/workflows/publish-images.yml` publishes these bases to GHCR, with the same tags as the
+other QDash images:
+
+| Image | Python |
+| --- | --- |
+| `ghcr.io/oqtopus-team/qdash-worker-base` | 3.11 |
+| `ghcr.io/oqtopus-team/qdash-worker-base-py312` | 3.12 |
+| `ghcr.io/oqtopus-team/qdash-worker-base-py313` | 3.13 |
+
+### Build the emulator plugin images
+
+`plugins/qdash-qibocal-emulator/` and `plugins/qdash-tergite-emulator/` each carry a
+`Dockerfile` that uses only its own directory as the build context, so it keeps working when the
+plugin lives in a repository of its own. Each image starts from the published base that its
+backend's dependencies need, installs the plugin into `/app/.venv`, and starts the worker in the
+`backend` role on its own pool:
+
+| Plugin | Base image | Installs | `QDASH_WORK_POOL` |
+| --- | --- | --- | --- |
+| `qdash-qibocal-emulator` | `qdash-worker-base-py312:latest` | the package with its `backend` extra (Qibocal and Qibolab) | `qibocal-pool` |
+| `qdash-tergite-emulator` | `qdash-worker-base-py313:latest` | the package with its `backend` extra (tergite-tuner needs Python 3.13) | `tergite-pool` |
+
+The Tergite image is `linux/amd64` only, and its `Dockerfile` selects that platform on any
+host: quantify-core requires PyQt5, which has no Linux arm64 wheels, and the Qblox dummy cluster
+runs an x86-64 assembler. A local base for it must be built with `--platform linux/amd64`.
+
+Set the `QDASH_WORKER_BASE` build argument to pin a version tag or to use a local base:
+
+```bash
+docker build --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" \
+  --build-arg PYTHON_VERSION=3.12 \
+  -f src/qdash/workflow/Dockerfile -t qdash-worker-base:local-py312 .
+docker build --build-arg QDASH_WORKER_BASE=qdash-worker-base:local-py312 \
+  -t qdash-qibocal-emulator:local plugins/qdash-qibocal-emulator
+```
+
+Set `work_pool` on the backend in `config/app/plugins.yaml` to the image's pool, and run the
+image as a Compose service, as [Add the worker to Docker
+Compose](#add-the-worker-to-docker-compose) describes, with `image:` in place of `build:`.
 
 ## Run a backend on its own work pool
 

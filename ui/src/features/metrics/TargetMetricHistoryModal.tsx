@@ -100,7 +100,7 @@ export function TargetMetricHistoryModal({
     setSelectedTaskIndex(0);
   }
   const { openMiniChat } = useChatDock();
-  const manualOverrides = useManualOverrides(qid);
+  const manualOverrides = useManualOverrides(chipId, qid);
   // The coupling modal predates result notes; only the qubit modal shows them.
   const showsMemo = targetKind === "qubit";
 
@@ -451,7 +451,7 @@ export function TargetMetricHistoryModal({
           {/* Lineage */}
           <div className="pt-2 mt-2 border-t border-base-300 flex items-center gap-2 flex-wrap">
             <LineageButton
-              target={{ parameterName: metricName, qid: qid }}
+              target={{ parameterName: metricName, qid, chipId }}
               className="btn btn-xs btn-outline"
             >
               <GitBranch data-icon="inline-start" />

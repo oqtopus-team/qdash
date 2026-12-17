@@ -2238,6 +2238,10 @@ class DegradationTrendResponse(BaseModel):
 
     parameter_name: Annotated[str, Field(title="Parameter Name")]
     qid: Annotated[str, Field(title="Qid")] = ""
+    chip_id: Annotated[str, Field(title="Chip Id")] = ""
+    """
+    Chip whose consecutive versions worsened
+    """
     evaluation_mode: Annotated[str, Field(title="Evaluation Mode")]
     """
     maximize or minimize
@@ -5065,6 +5069,8 @@ class ParameterChangeResponse(BaseModel):
         Name of the parameter
     qid : str
         Qubit or coupling identifier
+    chip_id : str
+        Chip the version was recorded on; the previous version is on the same chip
     value : float | int | str
         Current value
     previous_value : float | int | str | None
@@ -5092,6 +5098,7 @@ class ParameterChangeResponse(BaseModel):
     entity_id: Annotated[str, Field(title="Entity Id")]
     parameter_name: Annotated[str, Field(title="Parameter Name")]
     qid: Annotated[str, Field(title="Qid")] = ""
+    chip_id: Annotated[str, Field(title="Chip Id")] = ""
     value: Annotated[float | int | str, Field(title="Value")]
     previous_value: Annotated[float | int | str | None, Field(title="Previous Value")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
@@ -7569,8 +7576,6 @@ class Unit(StrEnum):
     dB = "dB"
     rad = "rad"
     MHz_per_au = "MHz/a.u."
-    ndelay = "ndelay"
-    word = "word"
     samples = "samples"
     none = ""
 

@@ -14,7 +14,7 @@ from qdash.api.services.flow.flow_metadata import declared_session_name
 from qdash.api.services.flow.validation import validate_flow_code
 from qdash.common.config.plugins import get_tasks
 from qdash.plugin_sdk import BaseTask
-from qdash.workflow.calibtasks.active_protocols import generate_task_instances, is_mux_task
+from qdash.workflow.calibtasks.instances import generate_task_instances, is_mux_task
 from qdash.workflow.engine.task_parameters import normalize_task_settings, validate_task_settings
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -132,13 +132,15 @@ def test_bringupv2_task_settings_match_task_specs(monkeypatch) -> None:
     assert mapping.run_parameters["shots"].get_value() == 512
     assert mapping.run_parameters["interval"].get_value() == 1024.0
     assert mapping.run_parameters["multiplex_readout"].get_value() is True
-    assert mapping.run_parameters["max_readout_span_ghz"].get_value() == pytest.approx(0.375)
+    # Left unset so the task resolves it from the backend (0.375 GHz QuEL-1, 0.95 GHz QuEL-3).
+    assert mapping.run_parameters["max_readout_span_ghz"].value is None
+    assert mapping.run_parameters["continue_on_ambiguous"].get_value() is True
 
     for name in ("CheckQubitSpectroscopy", "CheckControlAmplitude"):
         assert instances[name].run_parameters["multiplex_qubits"].get_value() is True, name
     chevron = instances["CheckAdaptiveChevron"]
     assert chevron.run_parameters["multiplex_qubits"].get_value() is True
-    assert chevron.run_parameters["max_readout_span_ghz"].get_value() == pytest.approx(0.375)
+    assert chevron.run_parameters["max_readout_span_ghz"].value is None
     assert chevron.run_parameters["allow_adjacent_multiplex"].get_value() is False
 
 
@@ -171,7 +173,7 @@ def test_bringupv2_is_listed_as_an_experimental_template() -> None:
 
 
 def test_bringupv2_documents_experimental_shim_and_batch_limits() -> None:
-    from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
+    from qdash.workflow.service._internal.one_qubit_stage_runner import batch_capable_tasks
 
     capable = batch_capable_tasks("qubex")
     unsupported = [name for name in names(bringupv2_module.BRINGUPV2_TASKS) if not capable[name]]

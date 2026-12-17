@@ -28,7 +28,6 @@ from qdash.workflow.service._internal.call_runner import (
     latest_call_output,
 )
 from qdash.workflow.service.results import (
-    OneQubitResult,
     build_one_qubit_result,
     normalize_metric_value,
 )
@@ -154,7 +153,7 @@ class BringUp(CalibrationStep):
             len(plan.calls),
         )
 
-        from qdash.workflow.service.strategy import OneQubitConfig, get_one_qubit_strategy
+        from qdash.workflow.service._internal.strategy import OneQubitConfig, get_one_qubit_strategy
         from qdash.workflow.service.targets import MuxTargets
 
         if isinstance(targets, MuxTargets):
@@ -181,18 +180,19 @@ class BringUp(CalibrationStep):
                 raise ValueError(msg)
             raw_results = self._execute_direct(session, qids, plan)
 
-        # Build typed result
-        result = self._build_result(raw_results)
-
-        # Store in context metadata
+        result = build_one_qubit_result(raw_results, self.resolved_step_id, self._extract_metrics)
         ctx.metadata["bringup"] = result
         ctx.record_step_result(self.resolved_step_id, result)
 
-        # Count actual executions (exclude skipped)
+        # A qubit that skipped a MUX task (not the MUX representative) is not a
+        # processed MUX.
         executed_count = sum(
             1
-            for qid, data in result.qubits.items()
-            if data.status == "success" and not data.raw.get("_skipped", False)
+            for data in result.qubits.values()
+            if data.status == "success"
+            and not any(
+                call.get("reason") == NOT_MUX_REPRESENTATIVE for call in call_results(data.raw)
+            )
         )
         total_muxes = len(targets.mux_ids) if isinstance(targets, MuxTargets) else 0
 
@@ -221,20 +221,6 @@ class BringUp(CalibrationStep):
             worker=session.worker_spec(),
         )
         return {"direct": results}
-
-    def _build_result(self, raw_results: dict[str, Any]) -> OneQubitResult:
-        """Build typed result from raw backend data."""
-        for stage_data in raw_results.values():
-            if not isinstance(stage_data, dict):
-                continue
-            for raw in stage_data.values():
-                # A qubit that skipped a MUX task (not the MUX representative) is
-                # marked so the summary does not count it as a processed MUX.
-                if isinstance(raw, dict) and any(
-                    call.get("reason") == NOT_MUX_REPRESENTATIVE for call in call_results(raw)
-                ):
-                    raw["_skipped"] = True
-        return build_one_qubit_result(raw_results, self.resolved_step_id, self._extract_metrics)
 
     def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
         """Extract metrics from the latest call of each task in the step."""

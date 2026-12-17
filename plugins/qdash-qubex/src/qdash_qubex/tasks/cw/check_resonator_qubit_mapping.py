@@ -19,12 +19,13 @@ from qdash.plugin_sdk import (
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskWarning,
     Unit,
-    canonical_qid,
     inputs,
     outputs,
     run_logger,
 )
+from qdash.plugin_sdk.qubit import canonical_qid
 from qdash_qubex.analysis.spectroscopy import (
     DEFAULT_MIN_WINDOW_GHZ,
     DEFAULT_READOUT_POWER_RETRY_STEP_DB,
@@ -34,7 +35,7 @@ from qdash_qubex.analysis.spectroscopy import (
 )
 from qdash_qubex.config.mux_mapping import legacy_mux_qids
 from qdash_qubex.tasks import params
-from qdash_qubex.tasks._multiplexed.sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
+from qdash_qubex.tasks._multiplexed.sweep import default_max_readout_span_ghz
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.cw._mapping.candidates import (
     StoredReadout,
@@ -55,6 +56,8 @@ from qdash_qubex.tasks.cw._mapping.results import (
     log_outcomes,
     mapping_figure,
     publication_error,
+    reassigned_to,
+    retained_frequencies,
     withholding_policy,
 )
 from qdash_qubex.tasks.cw._mapping.settings import (
@@ -130,7 +133,10 @@ class CheckResonatorQubitMapping(QubexTask):
             "is kept only when more qubits publish and none is lost. When a qubit still wins "
             "a candidate but stays ambiguous, typically from drive crosstalk, the MUX is then "
             "remeasured at lower drive powers (retry_lower_power_offsets_db) until it is "
-            "not. Each qubit "
+            "not. Ranking counts only qubits that can publish, so a power whose extra "
+            "assignment is withheld does not win. Qubits the selected power leaves unmapped "
+            "are then solved again on the unused candidates at each higher power, so a weakly "
+            "coupled qubit that responds only at a higher power is still mapped. Each qubit "
             "whose mapping is unambiguous gets its candidate's resonator_frequency (also "
             "published as "
             "readout_frequency), readout_amplitude and optimal_power, plus "
@@ -139,14 +145,25 @@ class CheckResonatorQubitMapping(QubexTask):
             "multiplex_readout (Beta), the candidates within one readout band "
             "(max_readout_span_ghz) are read out together while each qubit is driven, "
             "instead of one pair at a time; if crosstalk stays ambiguous after the lower "
-            "drive powers, the candidates that shared a band are remeasured one pair at a "
-            "time."
+            "drive powers, only the still-ambiguous qubits are remeasured one pair at a time "
+            "on the candidates that shared a band, starting at the lowest drive power and "
+            "stepping down while crosstalk stays ambiguous. A higher drive power is remeasured "
+            "only while a remeasured qubit shows no response, and a qubit that maps only at "
+            "another already measured drive power reuses its multiplexed traces there without "
+            "another sweep. The single-pair result is used only when it keeps every qubit "
+            "that published before. The band defaults to 0.375 GHz on QuEL-1 and 0.95 GHz "
+            "on QuEL-3."
         ),
         when_to_use=(
             "Run it after CheckResonatorSpectroscopy and before CheckQubitSpectroscopy when "
             "the MUX's resonator frequency order is unknown or suspected to be wrong. It "
-            "replaces CheckQubitFrequencyWindow for mapped qubits. A qubit with no response "
-            "or an ambiguous response fails and keeps its stored values."
+            "replaces CheckQubitFrequencyWindow for mapped qubits. A qubit with no response, "
+            "or whose mapping is withheld, fails and keeps its stored values. A qubit whose "
+            "mapping stays ambiguous keeps its stored values too; with continue_on_ambiguous "
+            "(default true) it completes with a warning so downstream tasks run on the "
+            "provisional readout settings from CheckResonatorSpectroscopy, unless another "
+            "published qubit takes its provisional resonator; with continue_on_ambiguous "
+            "false it fails."
         ),
         prerequisites=(
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored on "
@@ -305,11 +322,26 @@ class CheckResonatorQubitMapping(QubexTask):
         "max_readout_span_ghz": RunParameterSpec(
             unit=Unit.GHz,
             value_type="float",
-            default=DEFAULT_MAX_READOUT_SPAN_GHZ,
+            default=None,
             description=(
                 "Largest readout frequency span in GHz of one simultaneous readout group when "
-                "multiplex_readout is true. The default 0.375 GHz fits QuEL-1's +/-200 MHz AWG "
-                "range around a centered, NCO-quantized carrier."
+                "multiplex_readout is true. Leave blank to use the backend default, recorded "
+                "before the run: 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a "
+                "centered, NCO-quantized carrier, and 0.95 GHz fits QuEL-3's 1.0 GHz readout "
+                "bandwidth with a 50 MHz margin."
+            ),
+        ),
+        "continue_on_ambiguous": RunParameterSpec(
+            unit=Unit.none,
+            value_type="bool",
+            default=True,
+            description=(
+                "What to do with a measured qubit whose mapping stays ambiguous. True completes "
+                "it with a warning and keeps its stored readout settings, normally the "
+                "provisional ones from CheckResonatorSpectroscopy, so downstream bring-up tasks "
+                "still run. False fails it with a validation error. Qubits with no response or "
+                "a withheld mapping fail either way, and so does an ambiguous qubit whose "
+                "provisional resonator another published qubit takes."
             ),
         ),
     }
@@ -352,10 +384,19 @@ class CheckResonatorQubitMapping(QubexTask):
 
     @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
-        """Record the effective drive sweep and stored candidates before the run."""
+        """Record the effective drive sweep, stored candidates and readout span before the run."""
         super().resolve_run_parameters(backend, qid)
         self._resolve_frequency_range(backend, qid)
         self._resolve_stored_readouts(backend, qid)
+        self._resolve_max_readout_span(backend)
+
+    def _resolve_max_readout_span(self, backend: QubexBackend) -> None:
+        """Record the backend's default readout span when multiplexing leaves it blank."""
+        parameter = self.run_parameters.get("max_readout_span_ghz")
+        if parameter is None or parameter.value is not None:
+            return
+        if self._run_value("multiplex_readout"):
+            parameter.value = default_max_readout_span_ghz(self.get_experiment(backend))
 
     def _resolve_frequency_range(self, backend: QubexBackend, qid: str) -> None:
         parameter = self.run_parameters["frequency_range"]
@@ -399,6 +440,21 @@ class CheckResonatorQubitMapping(QubexTask):
         )
         parameter.value = json.dumps([readout.to_json() for readout in readouts])
         return readouts
+
+    def _current_retained_frequencies(
+        self, backend: QubexBackend, mux_qids: list[str]
+    ) -> dict[str, float | None]:
+        """Resonator frequency each MUX qubit holds in the current calibration, keyed by qid.
+
+        ``resonator_candidates`` may be an explicit or replayed snapshot that no
+        longer matches the calibration. A qubit that does not publish keeps what
+        the calibration holds, so withholding and the ambiguous-qubit conflict
+        check both read that.
+        """
+        current = read_stored_readouts(
+            mux_qids, functools.partial(self._stored_calibration, backend)
+        )
+        return retained_frequencies(current)
 
     def _effective_readouts(self, qid: str, stored: list[StoredReadout]) -> list[StoredReadout]:
         """Apply the representative's explicit input overrides to the stored settings."""
@@ -446,7 +502,17 @@ class CheckResonatorQubitMapping(QubexTask):
                 simultaneous_drive=self._run_value("simultaneous_drive"),
             )
 
-    def _sweep(self, exp: Any, labels: Mapping[str, str]) -> MappingSweep:
+    def _max_readout_span(self, exp: Any) -> float:
+        """The explicit readout span override, or the backend default when it is blank."""
+        span = self._run_value("max_readout_span_ghz")
+        return default_max_readout_span_ghz(exp) if span is None else float(span)
+
+    def _sweep(
+        self,
+        exp: Any,
+        labels: Mapping[str, str],
+        withhold: Callable[[ResonatorQubitMappingResult], dict[str, str]],
+    ) -> MappingSweep:
         return MappingSweep(
             exp=exp,
             labels=labels,
@@ -455,9 +521,10 @@ class CheckResonatorQubitMapping(QubexTask):
             interval=self._run_value("interval"),
             simultaneous_drive=self._run_value("simultaneous_drive"),
             multiplex_readout=bool(self._run_value("multiplex_readout")),
-            max_readout_span_ghz=float(self._run_value("max_readout_span_ghz")),
+            max_readout_span_ghz=self._max_readout_span(exp),
             measure_pair=self._measure_pair,
             task_name=self.name,
+            withhold=withhold,
         )
 
     def _measure_mapping(
@@ -531,14 +598,17 @@ class CheckResonatorQubitMapping(QubexTask):
             )
         )
 
-        sweep = self._sweep(exp, labels)
+        # Candidates come from the recorded snapshot; what an unpublished qubit keeps
+        # is what the calibration holds now, for withholding and postprocess alike.
+        retained = self._current_retained_frequencies(backend, mux_qids)
+        withhold = withholding_policy(retained, mux_qids, WITHHELD_OVERRIDE_RATIO)
+        sweep = self._sweep(exp, labels, withhold)
         readout_groups = sweep.readout_groups(candidates)
         if readout_groups is not None:
             run_logger(logger).info(
                 f"[{self.name}] multiplexed readout groups: "
                 + describe_readout_groups(readout_groups)
             )
-        withhold = withholding_policy(stored, mux_qids, WITHHELD_OVERRIDE_RATIO)
         candidates, measurement = self._measure_mapping(
             sweep, candidates, settings, readout_groups, withhold
         )
@@ -550,6 +620,11 @@ class CheckResonatorQubitMapping(QubexTask):
                 f"[{self.name}] using the {selection.selected_power:g} dB mapping "
                 f"({len(mapping.mapped_qids)} mapped) instead of the power-averaged mapping "
                 f"({len(selection.mean_mapping.mapped_qids)} mapped)"
+            )
+        for member, index in selection.promoted_power_indices.items():
+            run_logger(logger).info(
+                f"[{self.name}] qid={member} is unmapped at the selected power and maps on an "
+                f"unused candidate at the higher {powers[index]:g} dB drive power"
             )
         windows = estimate_mapped_windows(
             frequencies,
@@ -578,6 +653,7 @@ class CheckResonatorQubitMapping(QubexTask):
                 "mapping": mapping,
                 "summary": mapping.summary(),
                 "withheld": withheld,
+                "retained_frequencies": retained,
                 "windows": windows,
                 "fig": figure,
                 "frequency_range": frequencies,
@@ -596,8 +672,12 @@ class CheckResonatorQubitMapping(QubexTask):
 
         This is called for every qubit of the MUX. Only a ``"mapped"`` qubit gets
         output parameters; a qubit with no response, an ambiguous response or no
-        measurement returns the grid figure and a validation error, so stored
-        values that the mapping did not verify are never overwritten. A mapped
+        measurement returns the grid figure without outputs, so stored values that
+        the mapping did not verify are never overwritten. Each fails with a
+        validation error, except an ambiguous qubit under ``continue_on_ambiguous``,
+        which completes with a warning so downstream tasks run on its provisional
+        readout settings, unless a published qubit took its provisional resonator.
+        A mapped
         qubit is also withheld when its resonator is still held by a qubit that
         does not publish, so two qubits never end up on one resonator. A published
         qubit also gets its frequency window when one was located.
@@ -607,9 +687,34 @@ class CheckResonatorQubitMapping(QubexTask):
         figures = [cast("go.Figure", raw["fig"])]
         member = canonical_qid(qid)
         candidate = mapping.mapped_candidate(member)
-        error = publication_error(qid, member, mapping, raw.get("withheld", {}).get(member))
+        withheld = cast("dict[str, str]", raw.get("withheld", {}))
+        error = publication_error(qid, member, mapping, withheld.get(member))
         if error is not None or candidate is None:
             message = error or f"Resonator mapping failed for qid={qid}"
+            outcome = mapping.outcome(member)
+            # Read the calibration again: it may have changed while the MUX was swept.
+            retained = self._current_retained_frequencies(backend, self._mux_qids(backend, qid))
+            claimant = reassigned_to(member, mapping, withheld, retained)
+            if claimant is not None:
+                message += (
+                    f"; its provisional resonator is published by qid={claimant}, so it "
+                    "cannot keep the provisional readout settings"
+                )
+            elif (
+                outcome is not None
+                and outcome.status == "ambiguous"
+                and bool(self._run_value("continue_on_ambiguous"))
+            ):
+                message += (
+                    "; keeping the provisional readout settings from "
+                    "CheckResonatorSpectroscopy for downstream tasks"
+                )
+                run_logger(logger).warning(message)
+                return PostProcessResult(
+                    output_parameters={},
+                    figures=figures,
+                    warnings=[TaskWarning(code="ambiguous_resonator_mapping", message=message)],
+                )
             run_logger(logger).error(message)
             return PostProcessResult(
                 output_parameters={}, figures=figures, validation_error=message

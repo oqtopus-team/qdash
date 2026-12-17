@@ -178,9 +178,9 @@
             "value_type": "float"
           },
           "max_readout_span_ghz": {
-            "description": "Largest readout frequency span in GHz of qubits measured together when multiplex_qubits is true; a wider pair is measured one qubit at a time. The default 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered carrier.",
+            "description": "Largest readout frequency span in GHz of qubits measured together when multiplex_qubits is true; a wider pair is measured one qubit at a time. Leave blank to use the backend default, recorded before the run: 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered carrier, and 0.95 GHz fits QuEL-3's 1.0 GHz readout bandwidth with a 50 MHz margin.",
             "unit": "GHz",
-            "value": 0.375,
+            "value": null,
             "value_type": "float"
           },
           "minimum_peak_background_rms_ratio": {
@@ -1830,9 +1830,9 @@
             "value_type": "int"
           },
           "max_readout_span_ghz": {
-            "description": "Largest readout frequency span in GHz of qubits measured together when multiplex_qubits is true; a wider pair is measured one qubit at a time. The default 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered carrier.",
+            "description": "Largest readout frequency span in GHz of qubits measured together when multiplex_qubits is true; a wider pair is measured one qubit at a time. Leave blank to use the backend default, recorded before the run: 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered carrier, and 0.95 GHz fits QuEL-3's 1.0 GHz readout bandwidth with a 50 MHz margin.",
             "unit": "GHz",
-            "value": 0.375,
+            "value": null,
             "value_type": "float"
           },
           "min_r2": {
@@ -4841,9 +4841,9 @@
       },
       {
         "class_name": "CheckQubitSpectroscopy",
-        "description": "2D drive frequency and power spectroscopy read out dispersively. It estimates f01 on a 5 MHz grid, published as coarse_qubit_frequency and control_frequency, and a coarse_control_amplitude seed from the power at which the f01 line appears. An f12 estimate is reported only in logs and figures. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
+        "description": "2D drive frequency and power spectroscopy read out dispersively. It estimates f01 on a 5 MHz grid, published as coarse_qubit_frequency and control_frequency, and a coarse_control_amplitude seed from the power at which the f01 line appears. An f12 estimate is reported only in logs and figures. A qubit with no f01 is measured again, once with the readout amplitude raised by retry_readout_power_offset_db, then, when its sweep was narrowed to a qubit frequency window, once over the full control-box band. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
         "documentation": {
-          "description": "2D drive frequency and power spectroscopy read out dispersively. It estimates f01 on a 5 MHz grid, published as coarse_qubit_frequency and control_frequency, and a coarse_control_amplitude seed from the power at which the f01 line appears. An f12 estimate is reported only in logs and figures. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
+          "description": "2D drive frequency and power spectroscopy read out dispersively. It estimates f01 on a 5 MHz grid, published as coarse_qubit_frequency and control_frequency, and a coarse_control_amplitude seed from the power at which the f01 line appears. An f12 estimate is reported only in logs and figures. A qubit with no f01 is measured again, once with the readout amplitude raised by retry_readout_power_offset_db, then, when its sweep was narrowed to a qubit frequency window, once over the full control-box band. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
           "evaluation_guidance": "The marked plot's overlays can hide the f01 line. When the result lists two figures (index 0 marked, index 1 raw), fetch both (qdash_build_qcal_evidence with maxFigures: 2, or qdash_get_task_figures with index 0 and 1) and call qcal_evaluate with its task_id and figure_indices: [1, 0], so the raw plot is read first, unobstructed, and the marker placement on the marked plot second. When it lists only one figure (the analysis failed before marking, so index 0 is the raw plot), evaluate that figure with figure_index: 0; do not ask for figure_indices: [1, 0]. Judge the marker alignment on the f01 transition, not on f12 or a spur.",
           "prerequisites": [
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored."
@@ -4911,9 +4911,9 @@
             "value_type": "float"
           },
           "max_readout_span_ghz": {
-            "description": "Largest readout frequency span in GHz of qubits measured together when multiplex_qubits is true; a wider pair is measured one qubit at a time. The default 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered carrier.",
+            "description": "Largest readout frequency span in GHz of qubits measured together when multiplex_qubits is true; a wider pair is measured one qubit at a time. Leave blank to use the backend default, recorded before the run: 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered carrier, and 0.95 GHz fits QuEL-3's 1.0 GHz readout bandwidth with a 50 MHz margin.",
             "unit": "GHz",
-            "value": 0.375,
+            "value": null,
             "value_type": "float"
           },
           "multiplex_qubits": {
@@ -4931,6 +4931,18 @@
               5
             ],
             "value_type": "np.arange"
+          },
+          "retry_full_band_on_window_miss": {
+            "description": "Re-measure a qubit once over the full control-box band when its sweep was narrowed to a qubit frequency window and still finds no f01. An explicit frequency_range is never widened.",
+            "unit": "",
+            "value": true,
+            "value_type": "bool"
+          },
+          "retry_readout_power_offset_db": {
+            "description": "Readout amplitude uplift in dB for one re-measurement of a qubit whose sweep finds no f01, capped at amplitude 1.0. Set 0 to skip it.",
+            "unit": "dB",
+            "value": 5.0,
+            "value_type": "float"
           },
           "shots": {
             "description": "Number of shots for qubit spectroscopy",
@@ -5378,14 +5390,14 @@
       },
       {
         "class_name": "CheckResonatorQubitMapping",
-        "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. Candidate columns that are ambiguous or show telegraph noise are first remeasured once at a lower readout power (readout_power_retry_step) at those drive powers, and that result is kept only when more qubits publish and none is lost. When a qubit still wins a candidate but stays ambiguous, typically from drive crosstalk, the MUX is then remeasured at lower drive powers (retry_lower_power_offsets_db) until it is not. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies. With multiplex_readout (Beta), the candidates within one readout band (max_readout_span_ghz) are read out together while each qubit is driven, instead of one pair at a time; if crosstalk stays ambiguous after the lower drive powers, the candidates that shared a band are remeasured one pair at a time.",
+        "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. Candidate columns that are ambiguous or show telegraph noise are first remeasured once at a lower readout power (readout_power_retry_step) at those drive powers, and that result is kept only when more qubits publish and none is lost. When a qubit still wins a candidate but stays ambiguous, typically from drive crosstalk, the MUX is then remeasured at lower drive powers (retry_lower_power_offsets_db) until it is not. Ranking counts only qubits that can publish, so a power whose extra assignment is withheld does not win. Qubits the selected power leaves unmapped are then solved again on the unused candidates at each higher power, so a weakly coupled qubit that responds only at a higher power is still mapped. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies. With multiplex_readout (Beta), the candidates within one readout band (max_readout_span_ghz) are read out together while each qubit is driven, instead of one pair at a time; if crosstalk stays ambiguous after the lower drive powers, only the still-ambiguous qubits are remeasured one pair at a time on the candidates that shared a band, starting at the lowest drive power and stepping down while crosstalk stays ambiguous. A higher drive power is remeasured only while a remeasured qubit shows no response, and a qubit that maps only at another already measured drive power reuses its multiplexed traces there without another sweep. The single-pair result is used only when it keeps every qubit that published before. The band defaults to 0.375 GHz on QuEL-1 and 0.95 GHz on QuEL-3.",
         "documentation": {
-          "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. Candidate columns that are ambiguous or show telegraph noise are first remeasured once at a lower readout power (readout_power_retry_step) at those drive powers, and that result is kept only when more qubits publish and none is lost. When a qubit still wins a candidate but stays ambiguous, typically from drive crosstalk, the MUX is then remeasured at lower drive powers (retry_lower_power_offsets_db) until it is not. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies. With multiplex_readout (Beta), the candidates within one readout band (max_readout_span_ghz) are read out together while each qubit is driven, instead of one pair at a time; if crosstalk stays ambiguous after the lower drive powers, the candidates that shared a band are remeasured one pair at a time.",
+          "description": "MUX-level check of which resonator reads which qubit. It takes the readout settings stored on the MUX's qubits as resonator candidates, runs a coarse 1D qubit spectroscopy at a few drive powers (default -15 and 0 dB) for every qubit and candidate pair one at a time, and solves the one-to-one assignment with the strongest responses averaged over powers. When a single power, tried from the lowest, maps more qubits than the average (for example because crosstalk saturates the highest power), that power's assignment is used. Candidate columns that are ambiguous or show telegraph noise are first remeasured once at a lower readout power (readout_power_retry_step) at those drive powers, and that result is kept only when more qubits publish and none is lost. When a qubit still wins a candidate but stays ambiguous, typically from drive crosstalk, the MUX is then remeasured at lower drive powers (retry_lower_power_offsets_db) until it is not. Ranking counts only qubits that can publish, so a power whose extra assignment is withheld does not win. Qubits the selected power leaves unmapped are then solved again on the unused candidates at each higher power, so a weakly coupled qubit that responds only at a higher power is still mapped. Each qubit whose mapping is unambiguous gets its candidate's resonator_frequency (also published as readout_frequency), readout_amplitude and optimal_power, plus qubit_frequency_window_min and qubit_frequency_window_max when its response locates a frequency window. It does not estimate qubit frequencies. With multiplex_readout (Beta), the candidates within one readout band (max_readout_span_ghz) are read out together while each qubit is driven, instead of one pair at a time; if crosstalk stays ambiguous after the lower drive powers, only the still-ambiguous qubits are remeasured one pair at a time on the candidates that shared a band, starting at the lowest drive power and stepping down while crosstalk stays ambiguous. A higher drive power is remeasured only while a remeasured qubit shows no response, and a qubit that maps only at another already measured drive power reuses its multiplexed traces there without another sweep. The single-pair result is used only when it keeps every qubit that published before. The band defaults to 0.375 GHz on QuEL-1 and 0.95 GHz on QuEL-3.",
           "evaluation_guidance": "Broadband noise across every qubit row on one candidate column, which leaves the mapping ambiguous or its margin_ratio low, is often caused by a readout_amplitude (optimal_power) set too high by the upstream CheckResonatorSpectroscopy. When provenance is enabled and available, compare that candidate's readout_amplitude and optimal_power in the provenance with prior runs of this chip. Consider lowering the readout power by 5 dB before calling the qubit dead. When you evaluate the upstream CheckResonatorSpectroscopy figures and it lists two, call qcal_evaluate with figure_indices: [1, 0] (raw first); with only one, use figure_index: 0.",
           "prerequisites": [
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored on at least two qubits of the MUX, normally by CheckResonatorSpectroscopy. The representative qubit may have none."
           ],
-          "when_to_use": "Run it after CheckResonatorSpectroscopy and before CheckQubitSpectroscopy when the MUX's resonator frequency order is unknown or suspected to be wrong. It replaces CheckQubitFrequencyWindow for mapped qubits. A qubit with no response or an ambiguous response fails and keeps its stored values."
+          "when_to_use": "Run it after CheckResonatorSpectroscopy and before CheckQubitSpectroscopy when the MUX's resonator frequency order is unknown or suspected to be wrong. It replaces CheckQubitFrequencyWindow for mapped qubits. A qubit with no response, or whose mapping is withheld, fails and keeps its stored values. A qubit whose mapping stays ambiguous keeps its stored values too; with continue_on_ambiguous (default true) it completes with a warning so downstream tasks run on the provisional readout settings from CheckResonatorSpectroscopy, unless another published qubit takes its provisional resonator; with continue_on_ambiguous false it fails."
         },
         "file_path": "cw/check_resonator_qubit_mapping.py",
         "input_parameters": {
@@ -5416,6 +5428,12 @@
           "qubit_frequency_window_max"
         ],
         "run_parameters": {
+          "continue_on_ambiguous": {
+            "description": "What to do with a measured qubit whose mapping stays ambiguous. True completes it with a warning and keeps its stored readout settings, normally the provisional ones from CheckResonatorSpectroscopy, so downstream bring-up tasks still run. False fails it with a validation error. Qubits with no response or a withheld mapping fail either way, and so does an ambiguous qubit whose provisional resonator another published qubit takes.",
+            "unit": "",
+            "value": true,
+            "value_type": "bool"
+          },
           "drive_power": {
             "description": "Single drive power in dB, at most 0 dB. When set, only this power is measured instead of power_range. Leave blank to use power_range.",
             "unit": "dB",
@@ -5441,9 +5459,9 @@
             "value_type": "float"
           },
           "max_readout_span_ghz": {
-            "description": "Largest readout frequency span in GHz of one simultaneous readout group when multiplex_readout is true. The default 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered, NCO-quantized carrier.",
+            "description": "Largest readout frequency span in GHz of one simultaneous readout group when multiplex_readout is true. Leave blank to use the backend default, recorded before the run: 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered, NCO-quantized carrier, and 0.95 GHz fits QuEL-3's 1.0 GHz readout bandwidth with a 50 MHz margin.",
             "unit": "GHz",
-            "value": 0.375,
+            "value": null,
             "value_type": "float"
           },
           "min_margin_ratio": {
@@ -5518,9 +5536,9 @@
       },
       {
         "class_name": "CheckResonatorSpectroscopy",
-        "description": "MUX-level 2D readout frequency and power sweep that locates each resonator of the MUX and the power at which it shifts to its bare (punched-out) frequency. It writes resonator_frequency (also published as readout_frequency) and a readout_amplitude derived from an optimal power set a margin below that power boundary.",
+        "description": "MUX-level 2D readout frequency and power sweep that locates each resonator of the MUX and the power at which it shifts to its bare (punched-out) frequency. It writes resonator_frequency (also published as readout_frequency) and a readout_amplitude derived from an optimal power set a margin below that power boundary. Each power row's signed phase difference is centered on its median before its absolute value is plotted, so a residual electrical-delay offset does not fold a resonance into an inverted dip or a double peak.",
         "documentation": {
-          "description": "MUX-level 2D readout frequency and power sweep that locates each resonator of the MUX and the power at which it shifts to its bare (punched-out) frequency. It writes resonator_frequency (also published as readout_frequency) and a readout_amplitude derived from an optimal power set a margin below that power boundary.",
+          "description": "MUX-level 2D readout frequency and power sweep that locates each resonator of the MUX and the power at which it shifts to its bare (punched-out) frequency. It writes resonator_frequency (also published as readout_frequency) and a readout_amplitude derived from an optimal power set a margin below that power boundary. Each power row's signed phase difference is centered on its median before its absolute value is plotted, so a residual electrical-delay offset does not fold a resonance into an inverted dip or a double peak.",
           "evaluation_guidance": "The marked plot's overlays can hide a punch-out. When the result lists two figures (index 0 marked, index 1 raw), fetch both (qdash_build_qcal_evidence with maxFigures: 2, or qdash_get_task_figures with index 0 and 1) and call qcal_evaluate with its task_id and figure_indices: [1, 0], so the raw plot is read first, unobstructed, and the marker placement on the marked plot second. When it lists only one figure (the analysis failed before marking, so index 0 is the raw plot), evaluate that figure with figure_index: 0; do not ask for figure_indices: [1, 0].",
           "prerequisites": [
             "None from calibration storage; the frequency range defaults by readout band."

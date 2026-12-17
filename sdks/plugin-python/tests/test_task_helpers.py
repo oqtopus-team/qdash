@@ -12,17 +12,15 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.plugin_sdk import (
-    FIGURE_ROLE_META_KEY,
-    FREQUENCY_NEAR_WINDOW_EDGE,
     BackendManifest,
     ConfigTreeSpec,
     MuxLayoutSpec,
     TaskWarning,
-    figure_role_suffix,
-    frequency_edge_warning,
     run_logger,
     set_figure_role,
 )
+from qdash.plugin_sdk.figures import FIGURE_ROLE_META_KEY, figure_role_suffix
+from qdash.plugin_sdk.quality_warnings import FREQUENCY_NEAR_WINDOW_EDGE, frequency_edge_warning
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -64,7 +62,7 @@ def test_manifest_default_to_a_database_only_backend() -> None:
     assert manifest.display_name == "my_lab"
     assert manifest.config_tree is None
     assert manifest.parameter_yaml_sync is None
-    assert not manifest.session_readout_duration
+    assert manifest.session_run_policy is None
     assert manifest.source_dependencies == ()
     assert manifest.mux_layout_requirement == ""
     assert manifest.validate_mux_mapping(_EmptyMuxMapping()) == []

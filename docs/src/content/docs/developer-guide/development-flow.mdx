@@ -123,12 +123,22 @@ That guide also covers registry setup and retrying a partial publication.
 `.github/workflows/publish-images.yml` publishes the six container images that
 `deploy/compose.yaml` runs, and the
 [`qdash-worker-base`](/developer-guide/workflow/plugins/deployment-and-diagnostics/) image that a
-custom backend's worker starts from, to `ghcr.io/oqtopus-team/qdash-*` for `linux/amd64` and
+custom backend's worker starts from, with its Python 3.12 and 3.13 variants
+`qdash-worker-base-py312` and `qdash-worker-base-py313`, to `ghcr.io/oqtopus-team/qdash-*` for `linux/amd64` and
 `linux/arm64`. The `vX.Y.Z` tag publishes them as `X.Y.Z`, `vX.Y.Z`, and `latest`; each push to
 `develop` publishes them as `beta` and as a beta version that the workflow computes with the
 same `.github/scripts/client-release.mjs` rule as the packages. A run that
 finishes after a newer tag or `develop` push still publishes its version tags but leaves
-`latest` and `beta` on the newer images. GHCR creates each
+`latest` and `beta` on the newer images. It also publishes the API and worker images of the
+emulator overlays (`qdash-qibocal-emulator-*` and `qdash-tergite-emulator-*`; the Tergite worker
+for `linux/amd64` only), built from the run's `qdash-api` and worker bases, under the same tags.
+A `develop` push builds only the images whose sources, as `.github/scripts/image-catalog.json`
+lists them, changed since the commit their published `beta` was built from (recorded as the
+`org.opencontainers.image.revision` annotation), plus the emulator images whose base changed;
+the release tag, a manual run, or a change to the publishing workflow or its scripts builds every
+image. Because a push can leave an image unbuilt, `beta` moves per image: a run whose build of
+an image is older than `develop` still moves that image's `beta` when the newer commits rebuild
+none of it. Pull requests build no images. GHCR creates each
 image package as private on its first push, so make every `qdash-*` package public once in the
 organization's package settings.
 

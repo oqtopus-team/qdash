@@ -16,6 +16,12 @@ Box Labels:
     is labeled ``A`` or ``B`` when all its MUXes use only that box, else
     ``MIXED``. The label is informational; it does not constrain parallelism.
 
+Backends Without Wiring:
+    A backend that declares no ``wiring.yaml`` may describe its hardware as a
+    ``WiringIR`` instead. MUXes then follow the chip topology, and two MUXes
+    conflict when qubits of both claim a common IR resource (their own or
+    their MUX's); box labels come from the MUXes' ``A``/``B`` tags.
+
 Standalone Qubits:
     Qubits that the chip topology lists in no MUX are standalone. The wiring
     maps only MUXes to hardware, so the resources a standalone qubit shares
@@ -53,27 +59,17 @@ Example:
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from qdash.common.mux_mapping import (
-    MuxMapping,
-    MuxMappingError,
-    canonical_qid,
-    normalize_qid,
-)
-from qdash.plugin_sdk import channel_box_type
-from qdash.workflow.engine.scheduler.cr_utils import build_qubit_to_mux_map
+from qdash.common.mux_mapping import MuxMapping
+from qdash.plugin_sdk.wiring import channel_box_type
 from qdash.workflow.engine.scheduler.one_qubit_grouping import (
-    build_box_b_module_map,
-    build_mux_box_map,
-    build_mux_module_map,
-    classify_qubits,
     group_by_local_slot,
-    group_mixed_muxes_by_box_b,
     mux_ids_of,
+    partition_muxes_by_conflict_map,
     partition_muxes_by_module_conflict,
 )
+from qdash.workflow.engine.scheduler.one_qubit_targets import OneQubitTargetResolver, Targets
 from qdash.workflow.engine.scheduler.one_qubit_types import (
     BOX_A,
     BOX_B,
@@ -86,7 +82,7 @@ from qdash.workflow.engine.scheduler.one_qubit_types import (
     OneQubitScheduleResult,
     OneQubitStageInfo,
 )
-from qdash.workflow.engine.scheduler.wiring import load_optional_wiring_config
+from qdash.workflow.engine.scheduler.wiring import WiringResourceCache
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -100,37 +96,6 @@ logger = logging.getLogger(__name__)
 
 # (box type, sorted MUX IDs, qubit IDs) of one box-conflict-free partition.
 BoxPartition = tuple[str, list[int], list[str]]
-
-
-@dataclass(frozen=True)
-class _Targets:
-    """Target qubits split by box type, with the wiring maps they were classified by.
-
-    ``wired`` is True when wiring rows placed the MUX qubits. It is False when
-    no wiring was read: the backend declares no wiring (MUX membership then
-    comes from the chip topology alone and no hardware module is known), or
-    the targets are all standalone, which never read the wiring.
-    """
-
-    wiring_config: list[dict[str, Any]]
-    wired: bool
-    mux_box_map: dict[int, set[str]]
-    qid_to_mux: dict[str, int]
-    muxed: list[str]  # box_a + box_b + mixed, in input order
-    box_a: list[str]
-    box_b: list[str]
-    mixed: list[str]
-    standalone: list[str]
-
-    def count_metadata(self, total_qubits: int) -> dict[str, Any]:
-        return {
-            "total_qubits": total_qubits,
-            "box_a_count": len(self.box_a),
-            "box_b_count": len(self.box_b),
-            "mixed_count": len(self.mixed),
-            "standalone_count": len(self.standalone),
-            "wired": self.wired,
-        }
 
 
 class OneQubitScheduler:
@@ -178,35 +143,27 @@ class OneQubitScheduler:
                 ``wiring_config_path`` is None; the default backend if None.
         """
         self.chip_id = chip_id
-        self.wiring_config_path = wiring_config_path
-        self.backend_name = backend_name
         self.mux_mapping = mux_mapping if mux_mapping is not None else MuxMapping.legacy()
-        self._wiring_config: list[dict[str, Any]] | None = None
-        # False once the backend is found to declare no wiring file.
-        self._wiring_declared = True
-        self._mux_box_map: dict[int, set[str]] | None = None
-        self._qid_to_mux: dict[str, int] | None = None
-        self._box_b_module_to_muxes: dict[str, list[int]] | None = None
-        self._mux_module_map: dict[int, set[str]] | None = None
+        self._wiring = WiringResourceCache(chip_id, wiring_config_path, backend_name)
+        self._targets = OneQubitTargetResolver(chip_id, self.mux_mapping, self._wiring)
+
+    @property
+    def wiring_config_path(self) -> str | Path | None:
+        """Explicit ``wiring.yaml``; None uses the file ``backend_name`` declares."""
+        return self._wiring.wiring_config_path
+
+    @wiring_config_path.setter
+    def wiring_config_path(self, value: str | Path | None) -> None:
+        self._wiring.wiring_config_path = value
+
+    @property
+    def backend_name(self) -> str | None:
+        """Backend whose wiring applies; the deployment's default backend if None."""
+        return self._wiring.backend_name
 
     def _load_wiring_config(self) -> list[dict[str, Any]]:
-        """Wiring rows; empty when the backend declares no wiring (cached per instance).
-
-        Raises:
-            FileNotFoundError: If an explicit or backend-declared wiring file is missing
-        """
-        if self._wiring_config is None:
-            wiring_config = load_optional_wiring_config(
-                self.chip_id, self.wiring_config_path, backend_name=self.backend_name
-            )
-            self._wiring_declared = wiring_config is not None
-            self._wiring_config = wiring_config if wiring_config is not None else []
-        return self._wiring_config
-
-    def _load_optional_wiring_config(self) -> list[dict[str, Any]] | None:
-        """Wiring rows, or None when the backend declares no wiring file."""
-        wiring_config = self._load_wiring_config()
-        return wiring_config if self._wiring_declared else None
+        """Wiring rows; empty when the backend declares no wiring (cached per instance)."""
+        return self._wiring.rows()
 
     @staticmethod
     def _extract_box_type(module_name: str) -> str | None:
@@ -215,48 +172,33 @@ class OneQubitScheduler:
 
     def _build_mux_box_map(self, wiring_config: list[dict[str, Any]]) -> dict[int, set[str]]:
         """MUX ID -> box types it uses (cached per instance)."""
-        if self._mux_box_map is None:
-            self._mux_box_map = build_mux_box_map(wiring_config)
-        return self._mux_box_map
+        return self._targets.mux_box_map(wiring_config)
 
     def _build_qubit_to_mux_map(self, wiring_config: list[dict[str, Any]]) -> dict[str, int]:
-        """Qubit ID -> MUX ID for the wired MUXes (cached per instance).
+        """Qubit ID -> MUX ID for the wired MUXes (cached per instance)."""
+        return self._targets.qubit_to_mux_map(wiring_config)
 
-        Membership comes from ``mux_mapping`` (the chip topology); wiring rows
-        are joined by MUX ID. Wired MUXes the topology does not define have no
-        qubits.
+    def _grid_size(self) -> int:
+        """Side length of the chip's qubit grid, from its topology when it has one.
 
-        Raises:
-            MuxMappingError: If a member slot has no control port in the wiring
+        The chip-ID heuristic only serves legacy chips without a topology.
         """
-        if self._qid_to_mux is None:
-            self._qid_to_mux = build_qubit_to_mux_map(wiring_config, self.mux_mapping)
-        return self._qid_to_mux
+        topology_id = self.mux_mapping.topology_id
+        if topology_id is not None and topology_id != "":
+            from qdash.common.config.topology import load_topology
 
-    def _build_box_b_module_map(self, wiring_config: list[dict[str, Any]]) -> dict[str, list[int]]:
-        """Box B module -> MUX IDs using it (cached per instance)."""
-        if self._box_b_module_to_muxes is None:
-            self._box_b_module_to_muxes = build_box_b_module_map(wiring_config)
-        return self._box_b_module_to_muxes
-
-    def _build_mux_module_map(self, wiring_config: list[dict[str, Any]]) -> dict[int, set[str]]:
-        """MUX ID -> physical modules it uses (cached per instance)."""
-        if self._mux_module_map is None:
-            self._mux_module_map = build_mux_module_map(wiring_config)
-        return self._mux_module_map
-
-    def _group_mixed_muxes_by_box_b(
-        self,
-        mixed_mux_ids: list[int],
-        box_b_module_map: dict[str, list[int]],
-    ) -> list[list[int]]:
-        """Sequential groups of MIXED MUXes; see :func:`group_mixed_muxes_by_box_b`."""
-        return group_mixed_muxes_by_box_b(mixed_mux_ids, box_b_module_map)
+            try:
+                return load_topology(topology_id).grid_size
+            except FileNotFoundError:
+                logger.warning(
+                    "Topology %s not found, falling back to chip-ID grid size", topology_id
+                )
+        return 12 if "144" in self.chip_id else 8
 
     def _ordering_context(self, qid_to_mux: dict[str, int]) -> OrderingContext:
         from qdash.workflow.engine.scheduler.one_qubit_plugins import OrderingContext
 
-        grid_size = 12 if "144" in self.chip_id else 8
+        grid_size = self._grid_size()
         return OrderingContext(
             chip_id=self.chip_id,
             grid_size=grid_size,
@@ -293,101 +235,7 @@ class OneQubitScheduler:
 
         return [mux_groups[mux_id] for mux_id in sorted(mux_groups)]
 
-    def _split_standalone(self, qids: list[str]) -> tuple[list[str], list[str]]:
-        """Split ``qids`` into multiplexed and standalone qubits.
-
-        Accepted aliases are normalized first (``"Q07"`` becomes ``"7"``, the
-        form the MUX mapping and the wiring use), and duplicates are dropped.
-        Order is kept for multiplexed qubits; standalone qubits come back in
-        ascending ID order.
-
-        Raises:
-            MuxMappingError: If a qubit is not defined by the chip topology
-        """
-        unknown = [qid for qid in qids if not self.mux_mapping.is_known(qid)]
-        if unknown:
-            topology_id = self.mux_mapping.topology_id
-            suffix = f" {topology_id}" if topology_id is not None and topology_id != "" else ""
-            raise MuxMappingError(f"Qubits {unknown} are not defined by the chip topology{suffix}")
-        qids = list(dict.fromkeys(normalize_qid(qid) for qid in qids))
-        muxed = [qid for qid in qids if self.mux_mapping.find_mux(qid) is not None]
-        standalone = sorted(
-            {qid for qid in qids if self.mux_mapping.find_mux(qid) is None}, key=int
-        )
-        return muxed, standalone
-
-    def _load_mux_resources(
-        self, muxed_qids: list[str]
-    ) -> tuple[list[dict[str, Any]] | None, dict[int, set[str]], dict[str, int]]:
-        """Wiring, MUX box map and qubit -> MUX map; the wiring is None when unread.
-
-        A run of only standalone qubits does not read the wiring: it maps no
-        hardware for them. When the backend declares no wiring, every MUX qubit
-        maps to its topology MUX with no known box.
-        """
-        if not muxed_qids:
-            return None, {}, {}
-        wiring_config = self._load_optional_wiring_config()
-        if wiring_config is None:
-            logger.info(
-                "Backend declares no wiring for chip %s; MUXes follow %s without "
-                "hardware module constraints",
-                self.chip_id,
-                self.mux_mapping.label(),
-            )
-            return None, {}, {qid: self.mux_mapping.mux_of(qid) for qid in muxed_qids}
-        qid_to_mux = self._build_qubit_to_mux_map(wiring_config)
-        if not self.mux_mapping.unbounded:
-            # A targeted MUX of the topology without a wiring row has no hardware:
-            # fail instead of silently scheduling none of its qubits. Legacy chips
-            # keep their historical behavior of skipping MUXes outside the wiring.
-            unwired = sorted(
-                {self.mux_mapping.mux_of(qid) for qid in muxed_qids if qid not in qid_to_mux}
-            )
-            if unwired:
-                raise MuxMappingError(
-                    f"MUXes {unwired} of {self.mux_mapping.label()} have no row in the "
-                    f"wiring of chip {self.chip_id}; add them to wiring.yaml or leave them "
-                    "out of the targets"
-                )
-        return (
-            wiring_config,
-            self._build_mux_box_map(wiring_config),
-            qid_to_mux,
-        )
-
-    def _prepare_targets(self, qids: list[str]) -> _Targets:
-        """Validate ``qids``, load the wiring they need and classify them by box.
-
-        Raises:
-            ValueError: If ``qids`` is empty
-            MuxMappingError: If a qubit or its MUX is unknown or unwired
-        """
-        if len(qids) == 0:
-            msg = "No qubits provided"
-            raise ValueError(msg)
-        muxed_qids, standalone_qids = self._split_standalone(qids)
-        wiring_config, mux_box_map, qid_to_mux = self._load_mux_resources(muxed_qids)
-        if wiring_config is None:
-            # No wiring was read (no wiring declared, or no MUX qubit): no box is
-            # known, so every MUX qubit is MIXED; skip the per-qubit "no detected
-            # box types" warnings of classify_qubits.
-            box_a, box_b, mixed = [], [], list(muxed_qids)
-        else:
-            box_a, box_b, mixed = classify_qubits(muxed_qids, qid_to_mux, mux_box_map)
-        return _Targets(
-            wiring_config=wiring_config if wiring_config is not None else [],
-            wired=wiring_config is not None,
-            mux_box_map=mux_box_map,
-            qid_to_mux=qid_to_mux,
-            muxed=muxed_qids,
-            box_a=box_a,
-            box_b=box_b,
-            mixed=mixed,
-            standalone=standalone_qids,
-        )
-
-    def _box_partitions(self, targets: _Targets) -> list[BoxPartition]:
+    def _box_partitions(self, targets: Targets) -> list[BoxPartition]:
         """MUX-qubit partitions (waves) in execution order.
 
         MUXes of one wave share no physical controller module (``ctrl``,
@@ -395,8 +243,10 @@ class OneQubitScheduler:
         and MIXED MUXes; see :func:`partition_muxes_by_module_conflict`. A wave
         is labeled ``A`` or ``B`` when all its MUXes use only that box, else
         ``MIXED``. Qubits keep their input order; qubits without a wired MUX
-        are in no partition. Without declared wiring no module is shared, so
-        all MUXes form one ``MIXED`` wave.
+        are in no partition. Without a wiring file, a backend ``WiringIR``
+        splits MUXes whose qubits claim a common resource (see
+        :func:`partition_muxes_by_conflict_map`); without either no module is
+        shared, so all MUXes form one ``MIXED`` wave.
         """
         qid_to_mux = targets.qid_to_mux
         wired_qids = [qid for qid in targets.muxed if qid in qid_to_mux]
@@ -405,8 +255,10 @@ class OneQubitScheduler:
         mux_ids = mux_ids_of(wired_qids, qid_to_mux)
         if targets.wired:
             waves = partition_muxes_by_module_conflict(
-                mux_ids, self._build_mux_module_map(targets.wiring_config)
+                mux_ids, self._targets.mux_module_map(targets.wiring_config)
             )
+        elif targets.ir_mux_conflicts is not None:
+            waves = partition_muxes_by_conflict_map(mux_ids, targets.ir_mux_conflicts)
         else:
             waves = [mux_ids]
         partitions: list[BoxPartition] = []
@@ -432,47 +284,6 @@ class OneQubitScheduler:
             if all(mux_box_map.get(mux_id) == {box_type} for mux_id in wave):
                 return box_type
         return BOX_MIXED
-
-    def _mux_ids_to_qids(
-        self,
-        mux_ids: list[int],
-        exclude_qids: list[str] | None = None,
-        standalone_qids: list[str] | None = None,
-    ) -> list[str]:
-        """Convert MUX IDs to qubit IDs, optionally excluding specified qubits.
-
-        Members come from ``mux_mapping`` in local slot order. A MUX the
-        mapping does not define is an error, never an arithmetic guess.
-        ``standalone_qids`` are appended after the MUX members.
-
-        Raises:
-            ValueError: If no MUX IDs or standalone qubits are provided, a MUX is
-                undefined, a ``standalone_qids`` entry is not standalone, or all
-                qubits are excluded
-        """
-        standalone = [str(qid) for qid in standalone_qids or []]
-        if len(mux_ids) == 0 and not standalone:
-            msg = "No MUX IDs provided"
-            raise ValueError(msg)
-        not_standalone = [qid for qid in standalone if not self.mux_mapping.is_standalone(qid)]
-        if not_standalone:
-            raise MuxMappingError(
-                f"Qubits {not_standalone} are not standalone qubits of the chip topology"
-            )
-        qids = self.mux_mapping.qids_for_muxes(mux_ids)
-        qids += [qid for qid in dict.fromkeys(standalone) if qid not in qids]
-        if exclude_qids is not None and len(exclude_qids) > 0:
-            exclude_set = {canonical_qid(qid) for qid in exclude_qids}
-            original_count = len(qids)
-            qids = [qid for qid in qids if qid not in exclude_set]
-            excluded_count = original_count - len(qids)
-            if excluded_count > 0:
-                logger.info("Excluded %s qubits from %s MUXes", excluded_count, len(mux_ids))
-            if len(qids) == 0:
-                msg = "All qubits were excluded"
-                raise ValueError(msg)
-        logger.info("Converting %s MUX IDs to %s qubit IDs", len(mux_ids), len(qids))
-        return qids
 
     def generate(
         self,
@@ -503,7 +314,7 @@ class OneQubitScheduler:
         logger.info("Generating 1-qubit schedule for chip_id=%s", self.chip_id)
         logger.info("  Input qubits: %s", qids)
 
-        targets = self._prepare_targets(qids)
+        targets = self._targets.prepare(qids)
         logger.info("  Box A qubits: %s", targets.box_a)
         logger.info("  Box B qubits: %s", targets.box_b)
         logger.info("  Mixed qubits: %s", targets.mixed)
@@ -580,36 +391,8 @@ class OneQubitScheduler:
             # Results in qids: ["0", "1", "3", "4", "6", "7"]
             ```
         """
-        qids = self._mux_ids_to_qids(mux_ids, exclude_qids, standalone_qids)
+        qids = self._targets.mux_ids_to_qids(mux_ids, exclude_qids, standalone_qids)
         return self.generate(qids=qids, ordering_strategy=ordering_strategy)
-
-    def get_mux_info(self) -> dict[int, dict[str, Any]]:
-        """MUX ID -> ``box_types``, ``qids`` (slot order) and ``box_label`` ("A", "B", "A+B").
-
-        Useful for debugging and visualization.
-        """
-        wiring_config = self._load_wiring_config()
-        mux_box_map = self._build_mux_box_map(wiring_config)
-        qid_to_mux = self._build_qubit_to_mux_map(wiring_config)
-
-        mux_to_qids: dict[int, list[str]] = {}
-        for qid, mux_id in qid_to_mux.items():
-            mux_to_qids.setdefault(mux_id, []).append(qid)
-
-        result = {}
-        for mux_id, box_types in mux_box_map.items():
-            if len(box_types) == 1:
-                label = next(iter(box_types))
-            elif len(box_types) == 2:
-                label = "A+B"
-            else:
-                label = "?"
-            result[mux_id] = {
-                "box_types": box_types,
-                "qids": sorted(mux_to_qids.get(mux_id, []), key=self.mux_mapping.slot_of),
-                "box_label": label,
-            }
-        return result
 
     def generate_rounds(
         self,
@@ -669,7 +452,7 @@ class OneQubitScheduler:
         logger.info("  Input qubits: %s qubits", len(qids))
         logger.info("  Checkerboard: %s", use_checkerboard)
 
-        targets = self._prepare_targets(qids)
+        targets = self._targets.prepare(qids)
         context = self._ordering_context(targets.qid_to_mux)
         strategy: MuxOrderingStrategy = (
             CheckerboardOrderingStrategy() if use_checkerboard else DefaultOrderingStrategy()
@@ -727,7 +510,7 @@ class OneQubitScheduler:
             FileNotFoundError: If wiring configuration not found
             ValueError: If no valid MUX IDs provided or all qubits excluded
         """
-        qids = self._mux_ids_to_qids(mux_ids, exclude_qids, standalone_qids)
+        qids = self._targets.mux_ids_to_qids(mux_ids, exclude_qids, standalone_qids)
         return self.generate_rounds(qids=qids, use_checkerboard=use_checkerboard)
 
     def generate_simultaneous_spectroscopy_batches(
@@ -761,7 +544,7 @@ class OneQubitScheduler:
             msg = f"Unsupported simultaneous spectroscopy schedule mode: {mode}"
             raise ValueError(msg)
 
-        targets = self._prepare_targets(qids)
+        targets = self._targets.prepare(qids)
         sorted_qids = sorted([*targets.box_a, *targets.box_b, *targets.mixed], key=int)
         steps: list[MuxBatchStepInfo] = []
         if not sorted_qids:
@@ -812,5 +595,5 @@ class OneQubitScheduler:
         standalone_qids: list[str] | None = None,
     ) -> MuxBatchScheduleResult:
         """Generate simultaneous spectroscopy MUX-batch schedule from MUX IDs."""
-        qids = self._mux_ids_to_qids(mux_ids, exclude_qids, standalone_qids)
+        qids = self._targets.mux_ids_to_qids(mux_ids, exclude_qids, standalone_qids)
         return self.generate_simultaneous_spectroscopy_batches(qids=qids, mode=mode)

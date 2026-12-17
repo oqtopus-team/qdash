@@ -73,6 +73,31 @@ def _prepare_flow_indexes(database: Database[Any]) -> None:
             raise
 
 
+# Versions were numbered per (project, parameter, qid) before they were numbered per chip.
+_LEGACY_PARAMETER_VERSION_UNIQUE_INDEX = "project_id_1_parameter_name_1_qid_1_version_1"
+
+
+def _prepare_parameter_version_indexes(database: Database[Any]) -> None:
+    """Drop the chip-unaware unique version index before the ODM creates the chip-scoped one.
+
+    The legacy index rejects a version number that another chip already uses for the same
+    qid, so it must go before versions are numbered per chip. Every row that satisfied it
+    also satisfies the new index, so creating the new one cannot fail on existing data.
+    """
+    collection = database["parameter_versions"]
+    legacy_index = collection.index_information().get(_LEGACY_PARAMETER_VERSION_UNIQUE_INDEX)
+    if not legacy_index or legacy_index.get("unique") is not True:
+        return
+    try:
+        collection.drop_index(_LEGACY_PARAMETER_VERSION_UNIQUE_INDEX)
+        logger.info(
+            "Dropped legacy parameter version index %s", _LEGACY_PARAMETER_VERSION_UNIQUE_INDEX
+        )
+    except OperationFailure as exc:
+        if exc.code != 27:  # IndexNotFound; another worker may have already dropped it.
+            raise
+
+
 def initialize() -> None:
     """Initialize the repository and create initial data if needed.
 
@@ -95,6 +120,7 @@ def initialize() -> None:
     db_name = os.getenv("MONGO_DB_NAME", "qdash")
     database = _get_client()[db_name]
     _prepare_flow_indexes(database)
+    _prepare_parameter_version_indexes(database)
     init_odm(
         database=database,
         document_models=document_models(),

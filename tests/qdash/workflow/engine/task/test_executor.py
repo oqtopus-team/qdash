@@ -422,6 +422,90 @@ class TestTaskExecutorExecuteTask:
         assert mock_state_manager.start_task.call_count == 2
         assert mock_state_manager.end_task.call_count == 2
 
+    def test_execute_batch_re_records_run_parameters_a_batch_run_changed(
+        self, executor: TaskExecutor, mock_state_manager: MagicMock
+    ) -> None:
+        """Only the qid whose sweep batch_run widened is recorded again, after the run."""
+        narrow = RunParameterModel(value=(4.0, 4.4, 0.005), value_type="tuple")
+        widened = RunParameterModel(value=(3.0, 5.75, 0.005), value_type="tuple")
+        events: list[str] = []
+
+        class WideningTask(MockTask):
+            @override
+            def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
+                events.append("batch_run")
+                return RunResult(raw_result={qid: {} for qid in qids})
+
+            def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
+                return {"frequency_range": widened} if qid == "4" else None
+
+        task = WideningTask()
+        task.run_parameters = {"frequency_range": narrow}
+        mock_state_manager.put_run_parameters.side_effect = lambda _name, params, _type, qid: (
+            events.append(f"put:{qid}:{params['frequency_range']['value']}")
+        )
+
+        executor.execute_batch(task, MockSession(), ["0", "4"])  # ty: ignore[invalid-argument-type]
+
+        assert events == [
+            "put:0:(4.0, 4.4, 0.005)",
+            "put:4:(4.0, 4.4, 0.005)",
+            "batch_run",
+            "put:4:(3.0, 5.75, 0.005)",
+        ]
+
+    def test_execute_batch_records_a_widened_sweep_when_batch_run_fails_later(
+        self, executor: TaskExecutor, mock_state_manager: MagicMock
+    ) -> None:
+        """A qid widened before batch_run failed still records the sweep it measured."""
+        narrow = RunParameterModel(value=(4.0, 4.4, 0.005), value_type="tuple")
+        widened = RunParameterModel(value=(3.0, 5.75, 0.005), value_type="tuple")
+        widened_qids: set[str] = set()
+        events: list[str] = []
+
+        class FailingAfterWideningTask(MockTask):
+            @override
+            def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
+                widened_qids.add("0")
+                raise RuntimeError("instrument timeout on qid 4")
+
+            def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
+                return {"frequency_range": widened} if qid in widened_qids else None
+
+        task = FailingAfterWideningTask()
+        task.run_parameters = {"frequency_range": narrow}
+        mock_state_manager.put_run_parameters.side_effect = lambda _name, params, _type, qid: (
+            events.append(f"put:{qid}:{params['frequency_range']['value']}")
+        )
+
+        with pytest.raises(TaskExecutionError) as raised:
+            executor.execute_batch(task, MockSession(), ["0", "4"])  # ty: ignore[invalid-argument-type]
+
+        assert isinstance(raised.value.__cause__, RuntimeError)
+        assert str(raised.value.__cause__) == "instrument timeout on qid 4"
+        assert events[-1] == "put:0:(3.0, 5.75, 0.005)"
+        assert "put:4:(3.0, 5.75, 0.005)" not in events
+
+    def test_execute_batch_keeps_the_batch_run_error_when_recording_also_fails(
+        self,
+        executor: TaskExecutor,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A recording failure after a failed batch_run is logged, not raised over it."""
+        task: Any = MockTask()
+        task.batch_run = MagicMock(side_effect=RuntimeError("instrument timeout"))
+        record = MagicMock(side_effect=OSError("database unavailable"))
+        executor._input_resolver.record_post_batch_run_parameters = record
+
+        with caplog.at_level("ERROR"), pytest.raises(TaskExecutionError) as raised:
+            executor.execute_batch(task, MockSession(), ["0", "4"])  # ty: ignore[invalid-argument-type]
+
+        record.assert_called_once_with(task, ["0", "4"])
+        assert isinstance(raised.value.__cause__, RuntimeError)
+        assert str(raised.value.__cause__) == "instrument timeout"
+        assert "Failed to record post-batch run parameters" in caplog.text
+        assert "database unavailable" in caplog.text
+
     def test_execute_batch_records_chip_history_in_execution_project(
         self, executor: TaskExecutor
     ) -> None:
@@ -1198,13 +1282,15 @@ class TestSnapshotOverrides:
         mock_snapshot_loader: MagicMock,
         mock_state_manager: MagicMock,
     ) -> None:
-        """Test _apply_snapshot_overrides applies input and run parameters."""
+        """Test apply_snapshot_overrides applies input and run parameters."""
         snap_input = {"freq": {"value": 5.0, "unit": "GHz"}}
         snap_run = {"shots": {"value": 1024, "value_type": "int"}}
         mock_snapshot_loader.get_snapshot.return_value = (snap_input, snap_run)
 
         task = MockTask()
-        executor_with_snapshot._apply_snapshot_overrides(task, "CheckRabi", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, "CheckRabi", "qubit", "0"
+        )
 
         # Verify input_parameters were set on the task
         assert "freq" in task.input_parameters
@@ -1239,7 +1325,9 @@ class TestSnapshotOverrides:
         )
 
         task = AliasedTask()
-        executor_with_snapshot._apply_snapshot_overrides(task, "Task", "coupling", "0-1")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, "Task", "coupling", "0-1"
+        )
 
         assert set(task.input_parameters) == {"control_drag_pi_duration"}
         assert task.input_parameters["control_drag_pi_duration"].value == 32
@@ -1252,7 +1340,9 @@ class TestSnapshotOverrides:
             {},
         )
         canonical_task = AliasedTask()
-        executor_with_snapshot._apply_snapshot_overrides(canonical_task, "Task", "coupling", "0-1")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            canonical_task, "Task", "coupling", "0-1"
+        )
 
         assert set(canonical_task.input_parameters) == {"control_drag_pi_duration"}
         assert canonical_task.input_parameters["control_drag_pi_duration"].value == 48
@@ -1276,7 +1366,7 @@ class TestSnapshotOverrides:
         )
 
         task = FrequencyTask()
-        executor_with_snapshot._apply_snapshot_overrides(task, "Task", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(task, "Task", "qubit", "0")
 
         assert set(task.input_parameters) == {"control_frequency"}
         assert task.input_parameters["control_frequency"].value == 5.2
@@ -1305,7 +1395,7 @@ class TestSnapshotOverrides:
         )
 
         task = FrequencyTask()
-        executor_with_snapshot._apply_snapshot_overrides(task, "Task", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(task, "Task", "qubit", "0")
 
         assert set(task.input_parameters) == {"control_frequency", "qubit_frequency"}
         assert task.input_parameters["control_frequency"].value == 5.1
@@ -1329,7 +1419,7 @@ class TestSnapshotOverrides:
         )
 
         with pytest.raises(ValueError, match="run a fresh calibration instead"):
-            executor_with_snapshot._apply_snapshot_overrides(
+            executor_with_snapshot._input_resolver.apply_snapshot_overrides(
                 ExpandedTask(), "ExpandedTask", "qubit", "0"
             )
 
@@ -1339,13 +1429,15 @@ class TestSnapshotOverrides:
         mock_snapshot_loader: MagicMock,
         mock_state_manager: MagicMock,
     ) -> None:
-        """Test _apply_snapshot_overrides gracefully handles missing snapshot."""
+        """Test apply_snapshot_overrides gracefully handles missing snapshot."""
         mock_snapshot_loader.get_snapshot.return_value = None
 
         task = MockTask()
         original_run_params = task.run_parameters
 
-        executor_with_snapshot._apply_snapshot_overrides(task, "CheckRabi", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, "CheckRabi", "qubit", "0"
+        )
 
         # Task parameters should be unchanged
         assert task.run_parameters == original_run_params
@@ -1361,7 +1453,9 @@ class TestSnapshotOverrides:
         mock_snapshot_loader.get_snapshot.return_value = None
 
         with pytest.raises(ValueError, match=r"Snapshot inputs.*were not found"):
-            executor_with_snapshot._apply_snapshot_overrides(MockTask(), "CheckRabi", "qubit", "0")
+            executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+                MockTask(), "CheckRabi", "qubit", "0"
+            )
 
     def test_snapshot_exempt_task_allows_fresh_resolution(
         self,
@@ -1375,7 +1469,9 @@ class TestSnapshotOverrides:
         )
         mock_snapshot_loader.get_snapshot.return_value = None
 
-        executor_with_snapshot._apply_snapshot_overrides(MockTask(), "Configure", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            MockTask(), "Configure", "qubit", "0"
+        )
 
         mock_state_manager.put_input_parameters.assert_not_called()
         mock_state_manager.put_run_parameters.assert_not_called()
@@ -1425,7 +1521,7 @@ class TestSnapshotOverrides:
         task.input_overrides = {"control_amplitude": 0.05}
         task.run_overrides = {"resonator_assignment_order": [0, 3, 1, 2]}
 
-        executor_with_snapshot._apply_snapshot_overrides(task, "Task", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(task, "Task", "qubit", "0")
 
         assert task.input_parameters["control_amplitude"].value == 0.05
         assert task.input_parameters["control_amplitude"].unit == "a.u."
@@ -1451,7 +1547,7 @@ class TestSnapshotOverrides:
         }
         task.run_overrides = {"time_range": (0, 201, 8)}
 
-        executor_with_snapshot._apply_snapshot_overrides(task, "Task", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(task, "Task", "qubit", "0")
 
         assert task.run_parameters["shots"].value == 512
         assert task.run_parameters["time_range"].value_type == "range"
@@ -1464,11 +1560,13 @@ class TestSnapshotOverrides:
         mock_snapshot_loader: MagicMock,
         mock_state_manager: MagicMock,
     ) -> None:
-        """Test _apply_snapshot_overrides handles empty snapshot parameters."""
+        """Test apply_snapshot_overrides handles empty snapshot parameters."""
         mock_snapshot_loader.get_snapshot.return_value = ({}, {})
 
         task = MockTask()
-        executor_with_snapshot._apply_snapshot_overrides(task, "CheckRabi", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, "CheckRabi", "qubit", "0"
+        )
 
         # With empty dicts, no state updates should occur
         mock_state_manager.put_input_parameters.assert_not_called()
@@ -1491,7 +1589,7 @@ class TestSnapshotOverrides:
             "interval": RunParameterModel(value=8, value_type="int"),
         }
 
-        executor_with_snapshot._apply_snapshot_overrides(task, "Task", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(task, "Task", "qubit", "0")
 
         assert set(task.run_parameters) == {"shots"}
         assert task.run_parameters["shots"].value == 512
@@ -1523,7 +1621,9 @@ class TestSnapshotOverrides:
         task = AliasedTask()
         task.input_overrides = {"control_drag_pi_duration": 40}
 
-        executor_with_snapshot._apply_snapshot_overrides(task, "Task", "coupling", "0-1")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, "Task", "coupling", "0-1"
+        )
 
         assert set(task.input_parameters) == {"control_drag_pi_duration"}
         assert task.input_parameters["control_drag_pi_duration"].value == 40
@@ -1545,7 +1645,9 @@ class TestSnapshotOverrides:
         mock_snapshot_loader.get_snapshot.return_value = ({"existing": {"value": 1.0}}, {})
         task = ExpandedTask()
 
-        executor_with_snapshot._apply_snapshot_overrides(task, "ExpandedTask", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, "ExpandedTask", "qubit", "0"
+        )
 
         assert set(task.input_parameters) == {"existing"}
         assert task.input_parameters_from_snapshot is False
@@ -1569,7 +1671,9 @@ class TestSnapshotOverrides:
         task.input_parameters = initial_inputs
         mock_snapshot_loader.get_snapshot.return_value = ({}, {"shots": {"value": 512}})
 
-        executor_with_snapshot._apply_snapshot_overrides(task, task.name, "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, task.name, "qubit", "0"
+        )
 
         assert task.input_parameters is initial_inputs
         assert task.run_parameters["shots"].value == 512
@@ -1598,7 +1702,9 @@ class TestSnapshotOverrides:
         with pytest.raises(
             ValueError, match="incompatible with the current task definition"
         ) as exc_info:
-            executor_with_snapshot._apply_snapshot_overrides(task, "ExpandedTask", "qubit", "0")
+            executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+                task, "ExpandedTask", "qubit", "0"
+            )
 
         assert str(exc_info.value) == (
             "Snapshot inputs for task 'ExpandedTask' and qid '0' are incompatible "
@@ -1624,7 +1730,9 @@ class TestSnapshotOverrides:
         mock_snapshot_loader.get_snapshot.return_value = (snap_input, {})
 
         task = MockTask()
-        executor_with_snapshot._apply_snapshot_overrides(task, "CheckRabi", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, "CheckRabi", "qubit", "0"
+        )
 
         # Only good_param should survive
         assert "good_param" in task.input_parameters
@@ -1633,7 +1741,7 @@ class TestSnapshotOverrides:
     def test_execute_with_snapshot_loader_applies_overrides(
         self, mock_state_manager: MagicMock
     ) -> None:
-        """Test that execute() calls _apply_snapshot_overrides when loader is present."""
+        """Test that execute() applies snapshot overrides when loader is present."""
         mock_snapshot_loader = MagicMock()
         mock_snapshot_loader.get_snapshot.return_value = (
             {"freq": {"value": 5.0}},

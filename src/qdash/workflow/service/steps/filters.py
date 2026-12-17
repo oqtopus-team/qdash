@@ -22,6 +22,7 @@ not the latest value stored in the calibration database.
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -186,6 +187,53 @@ class StepReferenceFilter(TransformStep):
             raise TypeError(f"{self.name}: step {self.step!r} has no per-qubit result")
         return result
 
+    @abstractmethod
+    def _select_qids(self, result: OneQubitResult) -> list[str]:
+        """The qubits of ``result`` that pass the filter."""
+
+    @abstractmethod
+    def _criteria_expression(self) -> str:
+        """The filter condition, e.g. ``t1 >= 10.0``, without its source."""
+
+    @override
+    def execute(
+        self,
+        session: ExecutionRuntime,
+        targets: Target,
+        ctx: StepContext,
+    ) -> StepContext:
+        """Keep the candidate qubits that pass the filter on the selected result."""
+        logger = get_run_logger()
+
+        result = self._source(ctx)
+        if result is None:
+            logger.warning("[%s] No 1-qubit results found, keeping all candidates", self.name)
+            return ctx
+
+        input_qids = ctx.candidate_qids.copy()
+        output_qids = sorted(set(self._select_qids(result)) & set(input_qids))
+
+        expression = self._criteria_expression()
+        criteria = f"{self._source_label()}: {expression}"
+        logger.info(
+            "[%s] Filtered %s -> %s qubits (%s)",
+            self.name,
+            len(input_qids),
+            len(output_qids),
+            criteria,
+        )
+
+        ctx.candidate_qids = output_qids
+        ctx.filters.append(
+            FilterResult(
+                input_qids=input_qids,
+                output_qids=output_qids,
+                filter_criteria=criteria if self.references_step else expression,
+                excluded_reasons=self._excluded_reasons(result, input_qids, output_qids),
+            )
+        )
+        return ctx
+
 
 @dataclass
 class FilterByMetric(StepReferenceFilter):
@@ -245,46 +293,14 @@ class FilterByMetric(StepReferenceFilter):
             )
 
     @override
-    def execute(
-        self,
-        session: ExecutionRuntime,
-        targets: Target,
-        ctx: StepContext,
-    ) -> StepContext:
-        """Filter candidate qubits by metric threshold."""
-        logger = get_run_logger()
-
-        result = self._source(ctx)
-        if result is None:
-            logger.warning("[%s] No 1-qubit results found, keeping all candidates", self.name)
-            return ctx
-
-        input_qids = ctx.candidate_qids.copy()
+    def _select_qids(self, result: OneQubitResult) -> list[str]:
         if self.call_id is not None:
-            output_qids = result.filter_by_call_metric(self.call_id, self.metric, self.threshold)
-        else:
-            output_qids = result.filter_by_metric(self.metric, self.threshold)
+            return result.filter_by_call_metric(self.call_id, self.metric, self.threshold)
+        return result.filter_by_metric(self.metric, self.threshold)
 
-        # Intersect with current candidates
-        output_qids = sorted(set(output_qids) & set(input_qids))
-
-        criteria = f"{self._source_label()}: {self.metric} >= {self.threshold}"
-        logger.info(
-            "[%s] Filtered %s -> %s (%s)", self.name, len(input_qids), len(output_qids), criteria
-        )
-
-        ctx.candidate_qids = output_qids
-        ctx.filters.append(
-            FilterResult(
-                input_qids=input_qids,
-                output_qids=output_qids,
-                filter_criteria=(
-                    criteria if self.references_step else f"{self.metric} >= {self.threshold}"
-                ),
-                excluded_reasons=self._excluded_reasons(result, input_qids, output_qids),
-            )
-        )
-        return ctx
+    @override
+    def _criteria_expression(self) -> str:
+        return f"{self.metric} >= {self.threshold}"
 
 
 @dataclass
@@ -309,48 +325,11 @@ class FilterByStatus(StepReferenceFilter):
         return super()._value_reason(data)
 
     @override
-    def execute(
-        self,
-        session: ExecutionRuntime,
-        targets: Target,
-        ctx: StepContext,
-    ) -> StepContext:
-        """Filter candidate qubits by success status."""
-        logger = get_run_logger()
-
-        result = self._source(ctx)
-        if result is None:
-            logger.warning("[%s] No 1-qubit results found", self.name)
-            return ctx
-
-        input_qids = ctx.candidate_qids.copy()
+    def _select_qids(self, result: OneQubitResult) -> list[str]:
         if self.call_id is not None:
-            output_qids = result.call_succeeded_qids(self.call_id)
-        else:
-            output_qids = result.successful_qids()
+            return result.call_succeeded_qids(self.call_id)
+        return result.successful_qids()
 
-        # Intersect with current candidates
-        output_qids = sorted(set(output_qids) & set(input_qids))
-
-        logger.info(
-            "[%s] Filtered %s -> %s qubits (%s)",
-            self.name,
-            len(input_qids),
-            len(output_qids),
-            self._source_label(),
-        )
-
-        ctx.candidate_qids = output_qids
-        ctx.filters.append(
-            FilterResult(
-                input_qids=input_qids,
-                output_qids=output_qids,
-                filter_criteria=(
-                    f"{self._source_label()}: status == success"
-                    if self.references_step
-                    else "status == success"
-                ),
-                excluded_reasons=self._excluded_reasons(result, input_qids, output_qids),
-            )
-        )
-        return ctx
+    @override
+    def _criteria_expression(self) -> str:
+        return "status == success"

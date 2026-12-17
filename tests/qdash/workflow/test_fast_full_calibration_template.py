@@ -11,8 +11,8 @@ from qdash.workflow.service.steps import (
     FilterByStatus,
     GenerateCRSchedule,
     OneQubit,
-    Pipeline,
     StepContext,
+    StepSequence,
     TwoQubit,
 )
 from qdash.workflow.service.targets import MuxTargets
@@ -91,7 +91,7 @@ def test_fast_full_calibration_reconfigures_before_fine_tune(monkeypatch) -> Non
     ]
 
     # The repeated ConfigureAll needs its own step_id for the plan to validate.
-    Pipeline(steps)
+    StepSequence(steps)
     configure_steps = [step for step in steps if isinstance(step, ConfigureAll)]
     assert [step.resolved_step_id for step in configure_steps] == [
         "configure_all",

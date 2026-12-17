@@ -5,12 +5,12 @@ from __future__ import annotations
 import ast
 import re
 
-from qdash.api.lib.backend_manifest import _check_backend_name
 from qdash.api.lib.errors import ValidationError
 from qdash.api.services.flow.flow_metadata import (
     is_flow_decorator,
     validate_session_name_declaration,
 )
+from qdash.common.plugins import validate_backend_name
 
 # Use full-string matching (fullmatch) so trailing newlines are rejected
 _NAME_PATTERN = re.compile(r"^[a-zA-Z0-9_]+$")
@@ -49,7 +49,7 @@ def normalize_flow_backend(backend: str) -> str | None:
     if normalized == "":
         return None
     try:
-        return _check_backend_name(normalized)
+        return validate_backend_name(normalized)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
 

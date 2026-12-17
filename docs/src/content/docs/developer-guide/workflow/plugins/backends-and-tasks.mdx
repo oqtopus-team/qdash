@@ -1,11 +1,10 @@
 ---
 title: "Backends and Tasks"
-description: "How a plugin implements BaseBackend, declares parameters and units, writes BaseTask classes, returns figures, and builds tasks from functions."
+description: "How a plugin implements BaseBackend, declares parameters and units, writes BaseTask classes, returns figures, and shares task steps in a backend base class."
 ---
 
 A plugin backend is a `BaseBackend` subclass that opens a session to the hardware or simulator,
-and a plugin task is a `BaseTask` subclass, or a function turned into one, that drives that
-session for one qubit or coupling. Both come from `qdash.plugin_sdk`. The examples follow
+and a plugin task is a `BaseTask` subclass that drives that session for one qubit or coupling. Both come from `qdash.plugin_sdk`. The examples follow
 `plugins/qdash-qibocal-emulator/` and `examples/minimal-backend-plugin/`; how the plugin
 registers them is in [Manifest and Resources](/developer-guide/workflow/plugins/manifest-and-resources/).
 
@@ -55,12 +54,14 @@ class MyBackend(BaseBackend):
 QDash calls the backend class or factory with the session config, a mapping with the keys of
 `BackendSessionConfig`. Only `chip_id` is required, so a unit test can build a backend from
 `{"chip_id": "my-chip"}`. A calibration execution always adds `task_type`, `username`, `qids`,
-`note_path`, `classifier_dir`, `project_id`, and `readout_duration`, and adds `muxes`,
-`configuration_mode`, and `backend_options` only when set. A target that declares a `mux_mapping`
+and `project_id`, and adds `default_run_parameters` (the run's shared run values in canonical
+form) and `backend_options` only when they are not empty. A target that declares a `mux_mapping`
 parameter also receives the chip's MUX mapping as `mux_mapping=`. Read backend settings only
-from `backend_options`: QDash merges the backend's `options` from `plugins.yaml` with the run's
-top-level `CalibConfig.backend_options` (run keys override deployment keys) and omits
-`backend_options` when both are empty. Validate options in the constructor and reject unknown keys
+from `backend_options`: QDash merges the backend's `options` from `plugins.yaml`, the run's
+top-level `CalibConfig.backend_options`, and the run's own `muxes` and `configuration_mode`, in
+increasing priority, and omits `backend_options` when all are empty. Derive per-execution files,
+such as a calibration note under `calib_data_path` or artifacts kept across runs under
+`shared_data_dir`, in `prepare_for_execution`. Validate options in the constructor and reject unknown keys
 so typos fail before hardware work.
 
 Import the hardware library inside `connect()`, not at module level. Task modules import the
@@ -86,28 +87,65 @@ implement `TaskResultProvider`.
 
 ### Backend hooks and protocols
 
-Express backend-specific behavior through `BaseBackend` hooks instead of backend-name branches in
-the engine. Instance hooks run on a constructed backend:
+Express backend-specific behavior through `BaseBackend` hooks and opt-in capabilities instead of
+backend-name branches in the engine. `BaseBackend` holds only the hardware-neutral hooks; instance
+hooks run on a constructed backend:
 
 | Hook | Called by | Default |
 | --- | --- | --- |
 | `prepare_for_execution(config, task_manager_id)` | `create_backend_for_execution`, before the caller connects | No-op |
 | `bind_calibration_data_provider(provider)` | `create_backend_for_execution`, before `prepare_for_execution`, when the execution names a project and chip | Unbound; calibration reads return empty mappings and task-result reads return `None` |
 | `accepts_task(task)` | `BackendSaver`, to decide whether to persist a task's outputs | `task.backend` is in `supported_task_backends`, or equals `name` when that tuple is empty |
-| `create_params_updater(chip_id)` | `BackendSaver`, parameter sync, publication, and agent candidate apply (reads target files from `target_files(parameters)`) | `None`, so no params files are written |
-| `save_note(...)`, `update_note(...)` | Execution preparation and `BackendSaver` | No-op |
 
-Class-level hooks describe a backend before any instance exists (`backend_class(name)` returns the
-registered class, or `BaseBackend` for a factory or unknown name):
+Behavior only some backends have is a capability from `qdash.plugin_sdk`. Subclass the
+capability, override its methods, and list an instance in the backend's `capabilities` class
+attribute. A capability that needs the backend instance, such as one that reads its session or
+connection, goes in an override of `get_capabilities()` instead, which returns the class-level
+capabilities too. QDash reads class-level capabilities before any backend exists
+(`backend_class(name)` returns the registered class, or `BaseBackend` for a factory or unknown
+name), so list the wiring, configuration sync, and session mode capabilities on the class. A
+backend without a capability gets the behavior in the Default column.
 
-| Class hook | Called by | Default |
+| Capability and member | Called by | Default |
 | --- | --- | --- |
-| `requires_mux_mapping`, `validate_mux_mapping(mapping)` | `ExecutionRuntime` and the pipeline, before reserving hardware | `False`; any valid mapping is accepted |
-| `default_wiring_config_path(chip_id)` | Schedulers and manual rounds when no wiring path is given | `None` (schedulers group by chip MUXes alone; manual rounds raise `FileNotFoundError`; a missing declared path raises `FileNotFoundError` when loaded) |
-| `resource_wiring_path(chip_id)` | Execution locks for the default backend (must match `BackendManifest.wiring_path()`) | `None`; a run with MUX targets reserves the whole chip |
-| `config_repository_layout()`, `supports_config_sync()` | `GitHubPolicy.from_deployment` and GitHub pull/push tasks | `None` and `False`; GitHub sync is skipped |
-| `default_configuration_mode()` | `build_calib_config` when the run sets no layout | `None` |
-| `task_configuration_mode(task_name)` | Single-task runs | `None` |
+| `WiringCapability.requires_mux_mapping`, `validate_mux_mapping(mapping)` | `ExecutionRuntime` and the pipeline, before reserving hardware | `False`; any valid mapping is accepted |
+| `WiringCapability.wiring_config_path(chip_id)` | Schedulers and manual rounds when no wiring path is given | `None` (schedulers group by chip MUXes alone; manual rounds raise `FileNotFoundError`; a missing declared path raises `FileNotFoundError` when loaded) |
+| `WiringCapability.resource_wiring_path(chip_id)` | Execution locks for runs on this backend (must match `BackendManifest.wiring_path()`) | `None`; a run with MUX targets reserves the whole chip |
+| `ConfigPersistenceCapability.layout`, `supports_sync`, `synced_layout()` | `GitHubPolicy.from_deployment` and GitHub pull/push tasks | No layout; GitHub sync is skipped |
+| `ConfigPersistenceCapability.create_params_updater(chip_id)` | `BackendSaver`, parameter sync, publication, and agent candidate apply (reads target files from `target_files(parameters)`) | `None`, so no params files are written |
+| `SessionModeCapability.default_mode` | `build_calib_config` when the run sets no layout | `None` |
+| `SessionModeCapability.task_mode(task_name)` | Single-task runs | `None` |
+| `BeforeTaskRunHook.before_task_run(task_name, qid)` | `TaskExecutor`, just before a task measures; raising refuses the run | No check |
+| `CalibrationNoteCapability.save_note(...)`, `update_note(...)` | `BackendSaver` (`update_note`); backend-owned setup/persistence (`save_note`) | No calibration note |
+
+The base fields `requires_mux_mapping` and `supports_sync` are keyword-only, so a capability
+subclass may add its own dataclass fields, such as a reference to the backend:
+
+```python
+from dataclasses import dataclass
+from typing import ClassVar
+
+from qdash.plugin_sdk import BackendCapability, BaseBackend, WiringCapability
+
+
+@dataclass(frozen=True)
+class MyLabWiring(WiringCapability):
+    requires_mux_mapping: bool = True
+
+    def validate_mux_mapping(self, mapping):
+        ...
+
+
+class MyLabBackend(BaseBackend):
+    name = "my_lab"
+    capabilities: ClassVar[tuple[BackendCapability, ...]] = (MyLabWiring(),)
+```
+
+Core looks a capability up with `resolve_backend_capability(backend, type)` or, before an instance
+exists, `resolve_backend_class_capability(backend_cls, type)` from
+`qdash.workflow.backends.adapters`; both fall back to the capabilities of the backend's
+`BackendManifest`. A backend built against an earlier SDK that overrides `before_task_run` on the
+backend itself still has that hook run.
 
 Hooks that receive QDash server objects type them with structural protocols from
 `qdash.plugin_sdk`; annotate overrides with those protocols rather than server classes such as
@@ -115,16 +153,16 @@ Hooks that receive QDash server objects type them with structural protocols from
 
 | Hook | Argument or result type |
 | --- | --- |
-| `validate_mux_mapping(mapping)`, `MuxLayoutSpec.validator` | `MuxMappingProtocol` |
+| `WiringCapability.validate_mux_mapping(mapping)`, `MuxLayoutSpec.validator` | `MuxMappingProtocol` |
 | `prepare_for_execution(config, task_manager_id)` | `ExecutionConfigProtocol` |
 | `accepts_task(task)` | `TaskDescriptorProtocol` |
-| `create_params_updater(chip_id)` | `ParamsUpdater \| None` |
+| `ConfigPersistenceCapability.create_params_updater(chip_id)` | `ParamsUpdater \| None` |
 
 The worker passes `prepare_for_execution` an `ExecutionConfigView`, a frozen view carrying only
 the protocol's fields.
 
-For features only some backends support, declare a `BackendCapability` on the backend class,
-`get_capabilities()`, or the manifest rather than adding a new method; see
+For other features only some backends support, declare a `BackendCapability` on the backend
+class, `get_capabilities()`, or the manifest rather than adding a new method; see
 [Add an optional backend feature](/developer-guide/workflow/plugins/compatibility/#add-an-optional-backend-feature).
 
 ### Describe wiring and scheduling
@@ -171,9 +209,10 @@ worker installs them before importing a plugin's adapter or task modules:
 | `workflow_settings()` | The deployment's `config/app/workflow.yaml` settings |
 
 Outside QDash, `get_services()` raises `ServicesUnavailableError` until a test installs its own
-with `install_services()`. A backend whose wiring file uses QDash's MUX row format reads it with
-`wiring_rows()` and converts it with `wiring_rows_to_ir()`, so its resource claims match the
-ones QDash's schedulers and execution locks derive from the same file.
+with `install_services()` from `qdash.plugin_sdk.runtime`. A backend whose wiring file uses
+QDash's MUX row format reads it with `wiring_rows()` and converts it with `wiring_rows_to_ir()`
+from `qdash.plugin_sdk.wiring`, so its resource claims match the ones QDash's schedulers and
+execution locks derive from the same file.
 
 ## Declare parameters
 
@@ -197,7 +236,7 @@ A `unit` is a `Unit` member or a custom unit label (`UnitLabel`), such as `"mV"`
 `"MHz/V"`. `normalize_unit_label()` turns every spelling of a canonical unit, such as `"us"`,
 into its `Unit` member and keeps any other label as a string. It rejects a frequency or time unit
 in the wrong case, such as `"KHz"`, a label with a non-printable character, and a label longer
-than `MAX_UNIT_LABEL_LENGTH` (32 characters). QDash stores and displays a custom label but never
+than 32 characters. QDash stores and displays a custom label but never
 converts it; see [Units](/developer-guide/conventions/units/).
 
 Keep `ParameterDef`, `inputs(...)`, `outputs(...)`, `run_spec`, and `TaskDocumentation(...)`
@@ -216,7 +255,7 @@ from typing import ClassVar
 
 from qdash.plugin_sdk import (
     BaseBackend, BaseTask, PostProcessResult, PreProcessResult, RunParameterSpec, RunResult,
-    TaskDocumentation, Unit, batch_run_stub, convert_unit, inputs, outputs, parse_unit,
+    TaskDocumentation, Unit, inputs, outputs, resolve_database_inputs,
 )
 from my_lab import params
 from my_lab.experiments import fit_t1, measure_t1  # the plugin's own measurement code
@@ -237,10 +276,13 @@ class CheckT1(BaseTask):
 
     def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
         if not self.input_parameters_from_snapshot:
-            stored = backend.get_qubit_calibration_data(qid)["qubit_frequency"]
-            self.input_parameters["qubit_frequency"].value = convert_unit(
-                float(stored["value"]), parse_unit(stored["unit"]), Unit.GHz
+            resolved = resolve_database_inputs(
+                type(self).input_spec,
+                backend.get_qubit_calibration_data(qid),
+                self.input_parameters,
             )
+            self.input_parameters = resolved.inputs
+            resolved.raise_for_missing()
         return PreProcessResult(
             input_parameters=self.input_parameters, run_parameters=self.run_parameters
         )
@@ -257,10 +299,6 @@ class CheckT1(BaseTask):
             return PostProcessResult(output_parameters={}, validation_error="T1 fit failed")
         self.output_parameters["t1"].value = t1_us
         return PostProcessResult(output_parameters=self.attach_execution_id(execution_id))
-
-    @batch_run_stub
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-        raise NotImplementedError
 ```
 
 `TaskExecutor` calls the task's methods in this order for each qid:
@@ -275,9 +313,13 @@ class CheckT1(BaseTask):
 
 `PostProcessResult.validation_error` rejects a result: the executor saves its figures and raw
 data, then marks the task failed. `warnings` record borderline quality and leave the task
-completed. Convert stored inputs with `parse_unit` and `convert_unit` (which handle frequency and
-time units). Decorate `batch_run` with `batch_run_stub` until the task supports batch execution
-(`BaseTask.supports_batch_run()` returns `False` for stubbed methods). The `documentation` fields
+completed. `resolve_database_inputs` reads each declared input under its name, aliases, and
+fallback names, converts a stored frequency or time into the declared unit, and lists the
+`database_required` inputs it did not find; `raise_for_missing()` then fails preprocess after
+keeping the inputs it did find, so an input override can still supply the rest. A task that
+measures several qubits in one experiment also overrides `batch_run(backend, qids)`; the default
+raises `NotImplementedError`, and `BaseTask.supports_batch_run()` returns `False` until a task
+overrides it. The `documentation` fields
 are described in
 [Document a calibration task](/developer-guide/workflow/engine-architecture/#document-a-calibration-task).
 
@@ -296,48 +338,44 @@ QDash saves each entry of `figures` in the `fig` directory of the calibration ru
 `FigureArtifact` and Plotly JSON mappings let a plugin produce figures without Plotly or an image
 renderer installed. Any other object fails the task with `TypeError`. `set_figure_role(fig, role)`
 tags a figure as `"raw"` or `"marked"`, `run_logger(fallback)` returns the Prefect run logger
-inside a run, and `frequency_edge_warning(...)` returns a `TaskWarning` when a fitted frequency
-lies within 5 MHz of the searched range.
+inside a run.
 
-## Build tasks from functions
+## Share steps in a backend task base class
 
-`calibration_task` turns a function into a registered `BaseTask` subclass, and `make_task` builds
-one at run time (for example, one task per protocol of a third-party calibration library). The
-function runs as the task's `run` phase, taking `(backend, qid)` plus optional `inputs`,
-`run_params` (sweeps expanded), or `task`; requiring any other parameter raises `TypeError` when
-the task is built.
+Put the steps that every task of a backend repeats in one base class with `name = ""`, so each
+task declares only its parameters, `run`, and `postprocess`. `QubexTask` in
+`plugins/qdash-qubex/src/qdash_qubex/tasks/base.py` resolves stored inputs in `preprocess` and
+applies them to the hardware in `prepare_run`; `QibocalEmulatorTask` in
+`plugins/qdash-qibocal-emulator/src/qdash_qibocal_emulator/tasks/base.py` does the same for
+Qibocal. Moving `CheckT1`'s `preprocess` into such a class looks like this:
 
-```python title="my_lab/tasks/functional.py"
-from qdash.plugin_sdk import OutputParameterSpec, RunParameterSpec, Unit, calibration_task, make_task
+```python title="my_lab/tasks/base.py"
+class MyLabTask(BaseTask):
+    name = ""  # registers no task itself
+    backend = "my_backend"
 
-from my_lab.experiments import PROTOCOLS, measure_rabi
-from my_lab.tasks.base import MyLabTask  # the plugin's task base class with its preprocess
-
-
-@calibration_task(
-    name="CheckLabRabi",
-    backend="my_backend",
-    base=MyLabTask,
-    run_spec={"shots": RunParameterSpec(value_type="int", default=1024)},
-    output_spec={"rabi_amplitude": OutputParameterSpec(unit=Unit.none)},
-)
-def check_lab_rabi(backend, qid, *, run_params):
-    """Measure Rabi oscillations and fit the amplitude."""
-    amplitude, error = measure_rabi(backend.get_instance(), qid, shots=run_params["shots"])
-    return {"rabi_amplitude": {"value": amplitude, "error": error}}
+    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+        ...  # the CheckT1 preprocess above, shared by every my_backend task
 
 
-for protocol in PROTOCOLS:
-    make_task(protocol.run, name=f"Lab{protocol.name}", backend="my_backend", module=__name__)
+class CheckT1(MyLabTask):
+    name = "CheckT1"
+    task_type = "qubit"
+    input_spec = inputs(params.qubit_frequency)
+    output_spec = outputs(params.t1)
+
+    def run(self, backend: BaseBackend, qid: str) -> RunResult: ...
+
+    def postprocess(
+        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult: ...
 ```
 
-The function returns a `PostProcessResult`, `None` for no outputs, or a mapping from output name
-to a bare value, field mapping, or `OutputParameterModel`; each value keeps the unit its
-`output_spec` declares. Pass a `postprocess` hook to return a `RunResult` with `r2`. Without a
-`preprocess` hook, the task uses `base`'s preprocess (`BaseTask` records declared defaults only).
-Function-built tasks do not support batch execution.
-
-Pass `module=__name__` to `make_task` when the function comes from another package so the worker
-re-registers function-built tasks in declaration order and rolls them back if the module fails to
-import. Because the source parser cannot see dynamic tasks, list them in a
+To publish one task per protocol of a third-party calibration library, create the subclasses at
+run time with `type(name, (MyLabTask,), namespace)` and bind each to a module attribute. The
+worker registers the `BaseTask` subclasses that a task module's attributes name again after
+import, in definition order, and rolls them back when the module fails to import. Put
+`"__module__": __name__` in the namespace: `BaseTask` uses `ABCMeta`, which otherwise records
+`abc` as the class's module, so the worker would not register the class again. The source parser cannot see
+generated classes, so list them in a
 [declared task catalog](/developer-guide/workflow/plugins/manifest-and-resources/#list-tasks-the-source-parser-cannot-see).

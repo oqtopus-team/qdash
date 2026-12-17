@@ -1,25 +1,23 @@
 """Tests for the run shared by the two-qubit steps."""
 
-from types import SimpleNamespace
-from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.workflow.service.results import TwoQubitResult
+from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service.steps import two_qubit
 from qdash.workflow.service.steps.pipeline import StepContext
+from qdash.workflow.service.steps.two_qubit import TwoQubit
 
 
-def _step(rounds: Any) -> Any:
-    built = TwoQubitResult(step_id="two_qubit")
-    built.successful_couplings = lambda: ["0-1"]
-    return SimpleNamespace(
-        _rounds=rounds,
-        name="two_qubit",
-        resolved_step_id="two_qubit",
-        _build_result=MagicMock(return_value=built),
-    )
+def _step(*, manual: bool) -> TwoQubit:
+    if manual:
+        return TwoQubit(
+            execution_mode="manual",
+            rounds=[[("0", "1")]],
+            tasks=[TaskCall(name="CheckBellState")],
+        )
+    return TwoQubit(tasks=[TaskCall(name="CheckBellState")])
 
 
 @pytest.fixture(autouse=True)
@@ -30,28 +28,27 @@ def _logger(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize("manual", [True, False])
 def test_records_stage_and_builds_result(monkeypatch: pytest.MonkeyPatch, manual: bool) -> None:
     raw = {"0-1": {"status": "success"}}
-    monkeypatch.setattr(two_qubit, "_execute_manual_two_qubit", lambda *a: raw)
-    monkeypatch.setattr(two_qubit, "_run_automatic", lambda *a: raw)
-    step = _step([[("0", "1")]] if manual else None)
+    step = _step(manual=manual)
+    monkeypatch.setattr(step, "_run_manual", lambda *a: raw)
+    monkeypatch.setattr(step, "_run_automatic", lambda *a: raw)
     session = MagicMock()
 
-    result = two_qubit._run_two_qubit_step(step, session, MagicMock(), StepContext(), MagicMock())
+    result = step._run(session, MagicMock(), StepContext(), MagicMock())
 
-    assert result is step._build_result.return_value
-    step._build_result.assert_called_once_with(raw)
+    assert result.step_id == "two_qubit"
+    assert result.successful_couplings() == ["0-1"]
     session.record_stage_result.assert_called_once_with("two_qubit", raw)
 
 
 def test_no_automatic_pair_returns_empty_result_without_stage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(two_qubit, "_run_automatic", lambda *a: None)
-    step = _step(None)
+    step = _step(manual=False)
+    monkeypatch.setattr(step, "_run_automatic", lambda *a: None)
     session = MagicMock()
 
-    result = two_qubit._run_two_qubit_step(step, session, MagicMock(), StepContext(), MagicMock())
+    result = step._run(session, MagicMock(), StepContext(), MagicMock())
 
     assert result.step_id == "two_qubit"
     assert result.couplings == {}
     session.record_stage_result.assert_not_called()
-    step._build_result.assert_not_called()

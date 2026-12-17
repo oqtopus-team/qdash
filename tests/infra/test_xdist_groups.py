@@ -35,6 +35,8 @@ TEST_ROOTS = (
     ROOT / "plugins/qdash-qubex/tests",
     ROOT / "plugins/qdash-qubex-emulator/tests",
     ROOT / "plugins/qdash-slack/tests",
+    ROOT / "plugins/qdash-qibocal-emulator/tests",
+    ROOT / "plugins/qdash-tergite-emulator/tests",
 )
 # A session fixture is built once per worker under any distribution mode.
 SHARED_SCOPES = {"module", "class", "package"}

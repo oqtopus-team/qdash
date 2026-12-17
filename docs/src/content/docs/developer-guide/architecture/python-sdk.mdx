@@ -93,7 +93,7 @@ See [Export Device Gateway Files](/user-guide/device-gateway-export/) for user i
 
 `qdash.calibration` lives in `sdks/python/src/qdash/calibration/` and ships inside `qdash-sdk`.
 The server depends on that workspace package and imports the same definitions without requiring
-Prefect or a database. Worker adapters in `src/qdash/workflow/service/definitions.py` convert
+Prefect or a database. Worker adapters in `src/qdash/workflow/service/_internal/definitions.py` convert
 shared targets and steps into runtime executors; custom runtime steps remain worker-only. Docker
 Compose mounts these shared sources for API, deployment, and workflow services.
 

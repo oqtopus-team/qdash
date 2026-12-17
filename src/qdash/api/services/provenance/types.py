@@ -44,8 +44,9 @@ class ParameterHistoryVersion(TypedDict, total=False):
 
 
 class BulkParameterHistoryEntry(TypedDict, total=False):
-    """The recent versions of one ``(parameter_name, qid)`` pair."""
+    """The recent versions of one ``(chip_id, parameter_name, qid)`` key."""
 
+    chip_id: str
     parameter_name: str
     qid: str
     versions: list[ParameterHistoryVersion]

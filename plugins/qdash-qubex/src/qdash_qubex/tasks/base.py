@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any, Literal
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
-    DEFAULT_READOUT_DURATION,
     BaseTask,
     InputParameterModel,
     InputParameterSpec,
@@ -15,9 +14,9 @@ from qdash.plugin_sdk import (
     RunParameterSpec,
     RunResult,
     Unit,
-    batch_run_stub,
     resolve_qid,
 )
+from qdash_qubex.config.constants import DEFAULT_READOUT_DURATION
 from qdash_qubex.tasks._runtime import context_restore
 from qdash_qubex.tasks._runtime.context_restore import (
     CR_CONTEXT_INPUTS,
@@ -375,28 +374,6 @@ class QubexTask(BaseTask):
             else:
                 artifacts[qid] = []
         return artifacts
-
-    @override
-    @batch_run_stub
-    def batch_run(self, backend: "QubexBackend", qids: list[str]) -> RunResult:
-        """Default implementation for batch run.
-
-        Most Qubex tasks do not support batch execution and should use the run method instead.
-        Override this method in subclasses that support batch processing.
-
-        Args:
-        ----
-            backend: Qubex backend object
-            qids: list of qubit IDs
-
-        Raises:
-        ------
-            NotImplementedError: Always raised for tasks that don't support batch execution
-
-        """
-        raise NotImplementedError(
-            f"Batch run is not implemented for {self.name} task. Use run method instead."
-        )
 
     def get_experiment(self, backend: "QubexBackend") -> Any:
         """Get the experiment session from QubexBackend.

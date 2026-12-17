@@ -12,11 +12,14 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from qdash.plugin_sdk import SessionModeCapability
+from qdash.workflow.backends.adapters import resolve_backend_class_capability
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine.task_parameters import (
     UPDATE_CALIBRATION_PARAMETERS,
     normalize_default_run_parameters,
 )
+from qdash.workflow.service._internal.prefect_context import flow_run_context
 from qdash.workflow.service._internal.runtime import ExecutionRuntime, RuntimeRepositories
 from qdash.workflow.service._internal.settings import (
     GitHubPolicy,
@@ -28,9 +31,9 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from types import EllipsisType
 
+    from qdash.workflow.service._internal.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service._internal.types import PipelineResultsDict
     from qdash.workflow.service.context import CalibContext
-    from qdash.workflow.service.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service.steps import Step
     from qdash.workflow.service.targets import Target
 
@@ -52,20 +55,6 @@ def read_source_execution_id_from_context() -> str | None:
     return None
 
 
-def _flow_run_context() -> tuple[Any, Any] | None:
-    """The current Prefect flow run and its flow, or None outside a flow run."""
-    try:
-        from prefect.context import FlowRunContext
-
-        context = FlowRunContext.get()
-    except Exception:
-        logger.debug("No Prefect flow run context available")
-        return None
-    if context is None or context.flow_run is None:
-        return None
-    return context.flow_run, getattr(context, "flow", None)
-
-
 def _text(value: object) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
@@ -77,7 +66,7 @@ def read_saved_flow_name_from_context() -> str | None:
     (execute, schedule and preview). A flow run started in Prefect directly, or a call
     outside a flow run, has no saved flow.
     """
-    found = _flow_run_context()
+    found = flow_run_context()
     if found is None:
         return None
     parameters = getattr(found[0], "parameters", None) or {}
@@ -99,7 +88,7 @@ def resolve_launch_names(name: str | None) -> tuple[str | None, str | None]:
     if display is None:
         display = saved
     if display is None:
-        found = _flow_run_context()
+        found = flow_run_context()
         display = _text(getattr(found[1], "name", None)) if found is not None else None
     return display, saved if saved is not None else name
 
@@ -180,7 +169,7 @@ def run_calibration(
     Selected pairs replace the initial ``CouplingTargets``; the automatic
     two-qubit steps group them with the session's pinned MUX mapping, the one
     its reservation and workers use. ``approved_plan`` holds a run started from a stored
-    plan to that plan (see :mod:`qdash.workflow.service.plan_approval`); an override that
+    plan to that plan (see :mod:`qdash.workflow.service._internal.plan_approval`); an override that
     changes its targets then stops the run before anything is reserved.
     """
     if approved_plan is None:
@@ -207,7 +196,10 @@ def run_calibration_with_runtime(
     The runtime's ``run_identity`` and ``run_execution_ids`` name the persisted run and
     the step Executions; ``CalibrationSession.run`` reports them.
     """
-    from qdash.workflow.service.flow_targets import override_pipeline, read_target_override
+    from qdash.workflow.service._internal.flow_targets import (
+        override_pipeline,
+        read_target_override,
+    )
 
     targets, pipeline_steps = override_pipeline(targets, steps, read_target_override())
     runtime = ExecutionRuntime(settings, repositories=repositories)
@@ -230,7 +222,10 @@ def run_single_task(
     The session reserves ``qid``, and on success, failure or cancellation closes
     the Execution and releases the reservation, exactly as a pipeline step does.
     """
-    mode = backend_class(settings.backend_name).task_configuration_mode(task_name)
+    session_mode = resolve_backend_class_capability(
+        backend_class(settings.backend_name), SessionModeCapability
+    )
+    mode = None if session_mode is None else session_mode.task_mode(task_name)
     if mode is not None:
         settings = settings.with_configuration_mode(mode)
 

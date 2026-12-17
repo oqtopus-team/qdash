@@ -59,12 +59,12 @@ class SystemFlow:
 
 SYSTEM_FLOWS = [
     SystemFlow(
-        module="qdash.workflow.service.single_task_flow",
+        module="qdash.workflow.service._internal.flows.single_task_flow",
         flow_function_name="single_task_executor",
         deployment_name="system-single-task",
     ),
     SystemFlow(
-        module="qdash.workflow.service.pipeline_flow",
+        module="qdash.workflow.service._internal.flows.pipeline_flow",
         flow_function_name="calibration_pipeline",
         deployment_name="system-calibration-pipeline",
     ),
@@ -73,7 +73,7 @@ SYSTEM_FLOWS = [
 
 AGENT_SYSTEM_FLOWS = [
     SystemFlow(
-        module="qdash.workflow.service.agent_candidate_apply_flow",
+        module="qdash.workflow.service._internal.flows.agent_candidate_apply_flow",
         flow_function_name="agent_candidate_apply",
         deployment_name="system-candidate-apply",
     ),

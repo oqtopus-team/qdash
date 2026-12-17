@@ -19,7 +19,7 @@ from qubex.experiment.models.calibration_note import CalibrationNote
 from qubex.experiment.models.result import Result
 
 from qdash.plugin_sdk import RunResult
-from qdash.workflow.calibtasks.active_protocols import generate_task_instances
+from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash_qubex.tasks.one_qubit_fine import check_ef_chevron, check_fh_chevron
@@ -249,6 +249,8 @@ def test_accepted_results_support_optional_calibration_writeback(
     writeback: bool,
 ) -> None:
     backend = MagicMock()
+    # The mock serves as each of its own capabilities, so it records notes and params writes.
+    backend.get_capability.side_effect = lambda _capability_type: backend
     backend.name = "qubex"
     backend.get_instance.return_value = experiment
     task.input_parameters["control_frequency"].value = 5.034015383307447

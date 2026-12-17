@@ -19,6 +19,12 @@ from qdash.plugin_sdk.parameters import (
     _measurement_problem,
 )
 
+__all__ = [
+    "PostProcessResult",
+    "PreProcessResult",
+    "RunResult",
+]
+
 _MEASURED_FIELDS = ("value", "error")
 
 

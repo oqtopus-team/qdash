@@ -299,6 +299,7 @@ export function TaskResultPreviewSidebar({
                 taskId={taskId}
                 executionId={taskResult.execution_id}
                 qid={taskResult.qid ?? ""}
+                chipId={taskResult.chip_id}
                 outputParameters={
                   taskResult.output_parameters as Record<string, unknown> | undefined
                 }

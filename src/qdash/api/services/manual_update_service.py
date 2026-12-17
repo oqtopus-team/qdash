@@ -18,7 +18,7 @@ import plotly.graph_objects as go
 import plotly.io as pio
 from fastapi import HTTPException
 
-from qdash.api.lib.backend_manifest import get_backend_manifest
+from qdash.api.lib.backend_manifest import chip_params_directory, get_backend_manifest
 from qdash.api.schemas.calibration import (
     CalibrationGitHubSync,
     CalibrationParameterDeleteResponse,
@@ -34,7 +34,8 @@ from qdash.common.errors import AppError
 from qdash.common.plugins import emit_event
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.plugin_sdk import ParametersUpdatedEvent, qid_to_label
+from qdash.plugin_sdk import ParametersUpdatedEvent
+from qdash.plugin_sdk.qubit import qid_to_label
 from qdash.repository.calibration_rollback import update_calib_data_restoring_on_failure
 from qdash.repository.chip import MongoChipRepository
 from qdash.repository.coupling import MongoCouplingCalibrationRepository
@@ -339,6 +340,7 @@ class ManualUpdateService:
             project_id=project_id,
             parameter_name=parameter_name,
             qid=qid,
+            chip_id=chip_id,
         )
 
         logger.info(
@@ -389,7 +391,7 @@ class ManualUpdateService:
         if chip is None:
             raise HTTPException(status_code=404, detail="Chip not found in this project")
         label = "-".join(qid_to_label(qid, chip.size) for qid in request.qid.split("-"))
-        params_dir = config_base / request.chip_id / "params"
+        params_dir = chip_params_directory(manifest, config_base, request.chip_id)
         return manifest.apply_parameter_yaml_update(params_dir, request.qid, label, parameters)
 
     def _persist_calibration_values(
@@ -531,10 +533,19 @@ class ManualUpdateService:
         except OSError:
             logger.exception("Failed to remove correction artifact %s", artifact_path)
 
-    def get_manual_edits(self, project_id: str, qid: str) -> ManualEditsResponse:
-        """Get all manual edits for a qid (most recent per parameter)."""
+    def get_manual_edits(
+        self, project_id: str, qid: str, chip_id: str | None = None
+    ) -> ManualEditsResponse:
+        """Get all manual edits for a qid (most recent per parameter).
+
+        ``chip_id`` limits the edits to one chip; ``None`` keeps every chip.
+        """
         docs = self._param_version_repo.get_recent_by_task_name(
-            project_id=project_id, qid=qid, task_name="ManualParameterEdit", limit=100
+            project_id=project_id,
+            qid=qid,
+            task_name="ManualParameterEdit",
+            limit=100,
+            chip_id=chip_id,
         )
 
         # Keep only the most recent edit per parameter

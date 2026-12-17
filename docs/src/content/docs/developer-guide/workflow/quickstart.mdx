@@ -108,9 +108,7 @@ Set `run`, `input`, and `update_calibration_parameters` on each `TaskCall`. Pass
 ## Preserve Terminal Handling
 
 `@calibration_flow` registers cancellation, failure, and crash hooks to finalize interrupted
-records and release owned reservations. Explicit hook options replace those defaults. Nested
-flows borrowing another run's reservation must use the `*_keep_lock` hooks from
-`qdash.workflow.service.calib_service`.
+records and release owned reservations. Explicit hook options replace those defaults.
 
 ## Test the Template
 

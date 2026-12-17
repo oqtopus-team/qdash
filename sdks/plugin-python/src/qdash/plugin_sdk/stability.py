@@ -15,6 +15,17 @@ Every name in ``qdash.plugin_sdk.__all__`` has exactly one :data:`StabilityLevel
     Not part of the contract: private modules and ``_``-prefixed names, which may change in
     any release.
 
+A type that a stable signature requires or returns is stable too. A stable class may still
+offer an optional experimental extension point: ``PluginSpec`` fields such as
+``agent_tools`` or ``schedulers`` and the ``BaseBackend`` scheduler hooks default to empty
+or ``None``, so a plugin that leaves them unset depends only on the stable contract.
+
+Helpers QDash core and the in-repo backends share but plugin authors rarely need (runtime
+service installation, version parsing, unit and qubit-identifier tables, QuEL-1 wiring
+helpers) are not exported from ``qdash.plugin_sdk``. They are ``internal``, like every name
+imported from a submodule directly: the backends that ship with QDash import them from their
+submodule, and an external plugin should not rely on them.
+
 The classification is data, not documentation, so tooling and tests can read it.
 """
 
@@ -44,6 +55,7 @@ _STABLE: Final = frozenset(
         "BackendSpec",
         "TaskSpec",
         "HookSpec",
+        "KnowledgeSpec",
         # Backend, manifest, and capability contracts.
         "BackendManifest",
         "BackendCapability",
@@ -53,6 +65,11 @@ _STABLE: Final = frozenset(
         "TaskResultProvider",
         "TaskResultParameters",
         "ConfigRepositoryLayout",
+        "CalibrationNoteCapability",
+        "ConfigPersistenceCapability",
+        "SessionModeCapability",
+        "BeforeTaskRunHook",
+        "WiringCapability",
         "ConfigTreeSpec",
         "ChipSetupSpec",
         "ChipSetupRequest",
@@ -63,7 +80,16 @@ _STABLE: Final = frozenset(
         "SeedParameterFile",
         "ParameterYamlSyncSpec",
         "MuxLayoutSpec",
-        "SessionReadoutSpec",
+        "SessionRunPolicySpec",
+        "PreflightContext",
+        "PreflightProblem",
+        "PreflightTaskInfo",
+        "PreflightCallInfo",
+        "PreflightCalibrationCallInfo",
+        "WiringIR",
+        "ProgressPlan",
+        "TaskProgress",
+        "ProgressReporter",
         "ExecutionConfigProtocol",
         "MuxMappingProtocol",
         "TaskDescriptorProtocol",
@@ -94,10 +120,6 @@ _STABLE: Final = frozenset(
         "InputOverrides",
         "inputs",
         "outputs",
-        "SWEEP_VALUE_TYPES",
-        "SWEEP_OVERRIDE_VALUE_TYPES",
-        "is_sweep_value_type",
-        "compatible_value_type",
         # Results, figures, units, qubit identifiers, and logging.
         "PreProcessResult",
         "RunResult",
@@ -105,32 +127,18 @@ _STABLE: Final = frozenset(
         "FigureArtifact",
         "FigureLike",
         "ALLOWED_FIGURE_ROLES",
-        "FIGURE_ROLE_META_KEY",
         "PNG_SIGNATURE",
         "set_figure_role",
-        "figure_role_suffix",
-        "normalize_figure_role",
         "Unit",
         "UnitFamily",
         "UnitLabel",
-        "FREQUENCY_UNITS",
-        "TIME_UNITS",
-        "MAX_UNIT_LABEL_LENGTH",
         "parse_unit",
         "normalize_unit_label",
         "convert_unit",
         "is_frequency_unit",
         "is_time_unit",
         "unit_family",
-        "scaled_unit",
-        "require_finite_number",
-        "DEFAULT_NUM_QUBITS",
-        "DEFAULT_READOUT_DURATION",
         "MuxMappingError",
-        "canonical_qid",
-        "normalize_qid",
-        "qid_number",
-        "qid_to_label",
         "resolve_qid",
         "run_logger",
         # Core lifecycle events.
@@ -143,16 +151,9 @@ _STABLE: Final = frozenset(
         "EventListener",
         "EventHookHandler",
         "ClosableHook",
-        # Contract version handshake and this classification.
+        # Contract version handshake.
         "PLUGIN_SDK_API_VERSION",
         "PluginCompatibilityError",
-        "parse_semver",
-        "is_sdk_api_compatible",
-        "check_sdk_api_compatibility",
-        "StabilityLevel",
-        "PUBLIC_API_STABILITY",
-        "get_api_stability",
-        "symbols_by_stability",
     }
 )
 
@@ -166,7 +167,7 @@ _EXPERIMENTAL: Final = frozenset(
         "InterceptDecision",
         "BeforeHookListener",
         "BeforeHookHandler",
-        # Agent tools, API routes, exporters, knowledge, and schedulers.
+        # Agent tools, API routes, exporters, and schedulers.
         "AgentToolSpec",
         "AgentToolContext",
         "AgentToolProtocol",
@@ -174,11 +175,8 @@ _EXPERIMENTAL: Final = frozenset(
         "AgentToolHandler",
         "ApiRouteSpec",
         "ExporterSpec",
-        "KnowledgeSpec",
         "SchedulerSpec",
-        # Function tasks and the task catalog.
-        "calibration_task",
-        "make_task",
+        # The task catalog.
         "TASK_CATALOG_VERSION",
         "TaskCatalogEntry",
         "build_plugin_task_catalog",
@@ -192,6 +190,9 @@ _EXPERIMENTAL: Final = frozenset(
         "ReanalysisInputError",
         "ReanalysisParameterError",
         "ReanalysisQubitError",
+        # Resolving declared inputs from stored calibration records.
+        "ResolvedInputs",
+        "resolve_database_inputs",
         # Forum and agent events.
         "ForumPostCreatedEvent",
         "ForumReplyCreatedEvent",
@@ -206,21 +207,7 @@ _EXPERIMENTAL: Final = frozenset(
         "TwoQubitSchedulerPlugin",
         "ResourceConflictOneQubitScheduler",
         "ResourceConflictTwoQubitScheduler",
-        # Wiring.
-        "WiringIR",
-        "BOX_A",
-        "BOX_B",
-        "WIRING_ROWS_SOURCE_FORMAT",
-        "channel_box_type",
-        "channel_module_id",
-        "mux_box_types",
-        "mux_module_resources",
-        "wiring_rows",
-        "wiring_rows_to_ir",
-        # Progress reporting and raw data.
-        "ProgressPlan",
-        "TaskProgress",
-        "ProgressReporter",
+        # Raw data.
         "ArrayRawData",
         "PreFitRawData",
         "NetCDFDataModel",
@@ -230,15 +217,7 @@ _EXPERIMENTAL: Final = frozenset(
         "QDashServices",
         "CalibrationNoteStore",
         "ServicesUnavailableError",
-        "install_services",
         "get_services",
-        "clear_services",
-        "CONTAINER_CONFIG_DIR",
-        "resolve_runtime_base_path",
-        # Quality warnings.
-        "FREQUENCY_EDGE_MARGIN_GHZ",
-        "FREQUENCY_NEAR_WINDOW_EDGE",
-        "frequency_edge_warning",
     }
 )
 
@@ -270,6 +249,7 @@ TESTING_API_STABILITY: Final[Mapping[str, StabilityLevel]] = _classify(
                 "DEFAULT_FORBIDDEN_IMPORTS",
                 "ConformanceReport",
                 "assert_backend_conforms",
+                "assert_backend_thread_safe",
                 "assert_knowledge_conforms",
                 "assert_manifest_conforms",
                 "assert_plugin_entry_point_isolation",

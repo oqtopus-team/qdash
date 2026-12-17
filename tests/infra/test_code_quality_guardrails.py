@@ -34,10 +34,6 @@ _LIGHT_ONLY_BG_50 = re.compile(
 )
 # Current `as unknown as` counts. Lower an entry when you remove casts; never raise one.
 _AS_UNKNOWN_AS_BASELINE: dict[str, int] = {
-    "sdks/typescript/src/calibration.ts": 4,
-    "sdks/typescript/src/evidence.ts": 1,
-    "sdks/typescript/src/results.ts": 1,
-    "sdks/typescript/src/summary.ts": 2,
     "ui/src/components/charts/Plot.tsx": 1,
     "ui/src/contexts/agentChat/wire.ts": 1,
     "ui/src/features/chat/ChatUiBlock.tsx": 1,

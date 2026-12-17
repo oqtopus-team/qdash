@@ -283,6 +283,7 @@ export function ExecutionParameterChanges({
                 setTarget({
                   ...selected,
                   executionId: kind === "removed" ? previousId : executionId,
+                  chipId,
                 })
               }
             />

@@ -23,7 +23,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
-from qdash_qubex.tasks._multiplexed.sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
+from qdash_qubex.tasks._multiplexed.sweep import default_max_readout_span_ghz
 from qdash_qubex.tasks._runtime.batch_inputs import mux_units, resolve_batch_inputs
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.cw._control_amplitude.batch import (
@@ -192,11 +192,13 @@ class CheckControlAmplitude(QubexTask):
         "max_readout_span_ghz": RunParameterSpec(
             unit=Unit.GHz,
             value_type="float",
-            default=DEFAULT_MAX_READOUT_SPAN_GHZ,
+            default=None,
             description=(
                 "Largest readout frequency span in GHz of qubits measured together when "
-                "multiplex_qubits is true; a wider pair is measured one qubit at a time. The "
-                "default 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a centered carrier."
+                "multiplex_qubits is true; a wider pair is measured one qubit at a time. Leave "
+                "blank to use the backend default, recorded before the run: 0.375 GHz fits "
+                "QuEL-1's +/-200 MHz AWG range around a centered carrier, and 0.95 GHz fits "
+                "QuEL-3's 1.0 GHz readout bandwidth with a 50 MHz margin."
             ),
         ),
         "allow_adjacent_multiplex": RunParameterSpec(
@@ -359,13 +361,27 @@ class CheckControlAmplitude(QubexTask):
             parameter = self.run_spec[name].create_model()
         return None if parameter.value is None else parameter.get_value()
 
+    def _max_readout_span(self, exp: Any) -> float:
+        """The explicit readout span override, or the backend default when it is blank."""
+        span = self._run_value("max_readout_span_ghz")
+        return default_max_readout_span_ghz(exp) if span is None else float(span)
+
+    def _resolve_max_readout_span(self, backend: QubexBackend) -> None:
+        """Record the backend's default readout span when multiplexing leaves it blank."""
+        parameter = self.run_parameters.get("max_readout_span_ghz")
+        if parameter is None or parameter.value is not None:
+            return
+        if self._run_value("multiplex_qubits"):
+            parameter.value = default_max_readout_span_ghz(self.get_experiment(backend))
+
     @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
-        """Restore run parameters that snapshots recorded before they existed lack."""
+        """Restore missing run parameters and record the backend's default readout span."""
         super().resolve_run_parameters(backend, qid)
         for name in SNAPSHOT_DEFAULTED_RUN_PARAMETERS:
             if name not in self.run_parameters:
                 self.run_parameters[name] = self.run_spec[name].create_model()
+        self._resolve_max_readout_span(backend)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
@@ -508,8 +524,9 @@ class CheckControlAmplitude(QubexTask):
         target_rabi_rate = float(self._run_value("target_rabi_rate"))
         min_r2 = float(self._run_value("min_r2"))
         offsets = self._run_value("retry_power_offsets_db")
+        exp = self.get_experiment(backend)
         measure = MultiplexedResonance(
-            exp=self.get_experiment(backend),
+            exp=exp,
             units=[[labels[qid] for qid in unit] for unit in units],
             slots={labels[qid]: slot for qid, slot in slots.items()},
             inputs=inputs,
@@ -518,7 +535,7 @@ class CheckControlAmplitude(QubexTask):
             simultaneous_drive=bool(self.run_parameters["simultaneous_drive"].get_value()),
             shots=int(self.run_parameters["shots"].get_value()),
             interval=float(self.run_parameters["interval"].get_value()),
-            max_readout_span_ghz=float(self._run_value("max_readout_span_ghz")),
+            max_readout_span_ghz=self._max_readout_span(exp),
             allow_adjacent=bool(self._run_value("allow_adjacent_multiplex")),
         )
 

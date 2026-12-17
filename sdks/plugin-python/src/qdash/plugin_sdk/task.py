@@ -36,8 +36,11 @@ _DEFINITION_ORDER = itertools.count(1)
 def batch_run_stub(method: _BatchRun) -> _BatchRun:
     """Mark a ``batch_run`` that declares the interface but cannot run a batch.
 
-    A backend's task base class decorates its placeholder ``batch_run`` so that
-    :meth:`BaseTask.supports_batch_run` is false until a task overrides it.
+    :meth:`BaseTask.supports_batch_run` is false for a ``batch_run`` this decorates.
+    ``BaseTask`` already provides such a default, so a task that runs one qubit at a time
+    needs neither an override nor this decorator. A backend's task base class that still
+    overrides ``batch_run`` with its own placeholder decorates it so that subclasses keep
+    reporting no batch support.
     """
     setattr(method, _BATCH_RUN_STUB_MARKER, True)
     return method
@@ -79,7 +82,7 @@ class BaseTask(ABC):
     backend: str = ""
     registry: ClassVar[dict[str, dict[str, type["BaseTask"]]]] = {}
     # Increases with each subclass created, so a loader that registers a module's tasks
-    # again can follow the order they were defined in, however they were built.
+    # again follows creation order even when a later class rebinds an earlier name.
     __qdash_definition_order__: ClassVar[int] = 0
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -378,17 +381,24 @@ class BaseTask(ABC):
         """Whether this task overrides ``batch_run`` with a working implementation."""
         return not getattr(cls.batch_run, _BATCH_RUN_STUB_MARKER, False)
 
-    @abstractmethod
     @batch_run_stub
     def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits.
+
+        Optional: a task that measures several qubits in one experiment overrides this,
+        which makes :meth:`supports_batch_run` true. The default runs nothing.
 
         Args:
         ----
             backend: Backend object for device communication
             qids: list of qubit ids
 
+        Raises:
+        ------
+            NotImplementedError: The task does not override ``batch_run``.
+
         """
+        raise NotImplementedError(f"{type(self).__name__} does not implement batch_run")
 
     def is_valid(self, r2: float) -> None:
         """Diagnose the task. This method is called to check the task status."""

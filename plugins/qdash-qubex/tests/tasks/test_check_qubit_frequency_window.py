@@ -10,7 +10,7 @@ import pytest
 
 from qdash.common.config.plugins import get_tasks
 from qdash.plugin_sdk import InputParameterModel
-from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
+from qdash.workflow.service._internal.one_qubit_stage_runner import batch_capable_tasks
 from qdash_qubex.analysis.spectroscopy import DEFAULT_MIN_WINDOW_GHZ
 from qdash_qubex.tasks.cw.check_qubit_frequency_window import (
     CheckQubitFrequencyWindow,
@@ -203,6 +203,7 @@ def test_check_qubit_spectroscopy_batch_run_uses_per_qid_windows(monkeypatch) ->
     task = CheckQubitSpectroscopy()
     task.input_parameters["readout_amplitude"] = InputParameterModel(value=0.015)
     monkeypatch.setattr(task, "save_calibration", lambda _b: None)
+    monkeypatch.setattr(task, "_recover_f01", lambda _exp, _qid, _label, result, **_kw: result)
 
     # First qid has a narrow window [7.20, 7.80].
     task.input_parameters["qubit_frequency_window_min"] = InputParameterModel(value=7.20)

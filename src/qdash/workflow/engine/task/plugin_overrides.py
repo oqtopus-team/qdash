@@ -27,13 +27,8 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final
 
 from qdash.common.plugins import thaw_override
-from qdash.plugin_sdk import (
-    SWEEP_OVERRIDE_VALUE_TYPES,
-    BaseTask,
-    InputParameterSpec,
-    ParameterModel,
-    RunParameterModel,
-)
+from qdash.plugin_sdk import BaseTask, InputParameterSpec, ParameterModel, RunParameterModel
+from qdash.plugin_sdk.parameters import SWEEP_OVERRIDE_VALUE_TYPES
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.task.types import TaskProtocol

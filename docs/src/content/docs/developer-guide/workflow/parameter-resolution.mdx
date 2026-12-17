@@ -157,6 +157,6 @@ For destinations and failure ordering, see [Calibration Data Lifecycle](/develop
 Parameter specs live in `sdks/plugin-python/src/qdash/plugin_sdk/parameter_spec.py` (with static
 API parsing in `src/qdash/api/lib/task_catalog/parameters.py`). Runtime resolution, snapshot
 loading, and publication live in `src/qdash/workflow/engine/task/` and
-`src/qdash/workflow/service/single_task_flow.py`.
+`src/qdash/workflow/service/_internal/flows/single_task_flow.py`.
 
 Run `task test-workflow` when changing resolution, snapshots, or publication.

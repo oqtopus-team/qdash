@@ -10,7 +10,7 @@ import pytest
 from netCDF4 import Dataset
 
 from qdash.api.services.artifact_preview_service import preview_netcdf
-from qdash.workflow.calibtasks.raw_data import ArrayRawData, NetCDFDataModel, PreFitRawData
+from qdash.plugin_sdk.raw_data import ArrayRawData, NetCDFDataModel, PreFitRawData
 
 if TYPE_CHECKING:
     from pathlib import Path

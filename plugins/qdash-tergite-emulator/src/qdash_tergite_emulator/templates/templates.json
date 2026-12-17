@@ -1,0 +1,11 @@
+[
+  {
+    "id": "tergite_emulator_calibration",
+    "name": "Tergite Emulator Calibration",
+    "description": "One-qubit bring-up on the Tergite emulator backend: CheckResonatorSpectroscopy, CheckQubitSpectroscopy, CheckRabi, CheckRamsey and CheckT1 run Tergite Tuner nodes in dummy measurement mode, each reading the parameters the task before it stored. Targets MUX 0 to 3 of a 16-qubit chip by default and runs the MUXes in parallel (parallel_by_mux); pass mux_ids or qids to narrow the run, and customize the tasks list to rerun a subset.",
+    "category": "testing",
+    "backend": "tergite_emulator",
+    "filename": "tergite_emulator.py",
+    "function_name": "tergite_emulator_calibration"
+  }
+]

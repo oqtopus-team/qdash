@@ -27,6 +27,19 @@ from typing import TYPE_CHECKING, Any, Final, TypeVar, cast
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
+__all__ = [
+    "BOX_A",
+    "BOX_B",
+    "WIRING_ROWS_SOURCE_FORMAT",
+    "WiringIR",
+    "channel_box_type",
+    "channel_module_id",
+    "mux_box_types",
+    "mux_module_resources",
+    "wiring_rows",
+    "wiring_rows_to_ir",
+]
+
 _K = TypeVar("_K")
 
 

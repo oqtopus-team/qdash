@@ -25,6 +25,23 @@ if TYPE_CHECKING:
     from pydantic import GetJsonSchemaHandler
     from pydantic_core import CoreSchema
 
+__all__ = [
+    "FREQUENCY_UNITS",
+    "MAX_UNIT_LABEL_LENGTH",
+    "TIME_UNITS",
+    "Unit",
+    "UnitFamily",
+    "UnitLabel",
+    "convert_unit",
+    "is_frequency_unit",
+    "is_time_unit",
+    "normalize_unit_label",
+    "parse_unit",
+    "require_finite_number",
+    "scaled_unit",
+    "unit_family",
+]
+
 UnitFamily = Literal["frequency", "time"]
 
 
@@ -46,9 +63,6 @@ class Unit(StrEnum):
     dB = "dB"  # noqa: N815 - canonical unit spelling
     rad = "rad"
     MHz_per_au = "MHz/a.u."
-    # QuEL-1 capture delay counts: ``ndelay`` steps of 128 ns and ``word`` steps of 8 ns.
-    ndelay = "ndelay"
-    word = "word"
     samples = "samples"
     none = ""
 

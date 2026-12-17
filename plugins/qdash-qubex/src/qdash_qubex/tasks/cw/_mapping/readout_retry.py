@@ -36,7 +36,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-TracesByPower = list[list[list[np.ndarray]]]
+TracesByPower = list[list[list[np.ndarray | None]]]
+"""Phase traces indexed ``[power][row][column]``; ``None`` marks an unmeasured pair."""
 
 
 class RetryMeasurement(Protocol):
@@ -135,6 +136,7 @@ def retry_noisy_columns_at_lower_readout_power(
         powers=powers.tolist(),
         min_response_score=min_response_score,
         min_margin_ratio=min_margin_ratio,
+        withhold=withhold,
     )
     withheld = withhold(selection.mapping)
     before = publishable_qids(initial, state.withheld)

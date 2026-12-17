@@ -9,28 +9,31 @@ import yaml
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
+    BackendCapability,
     BaseBackend,
     CalibrationNoteStore,
-    ConfigRepositoryLayout,
     ExecutionConfigProtocol,
     MuxMappingProtocol,
     TaskTypes,
+    WiringCapability,
     get_services,
-    wiring_rows,
-    wiring_rows_to_ir,
 )
-from qdash_qubex.backend.configuration_mode import (
-    TASK_CONFIGURATION_MODES,
-    env_configuration_mode,
-    session_configuration_mode,
+from qdash.plugin_sdk.wiring import wiring_rows, wiring_rows_to_ir
+from qdash_qubex.backend.capabilities import (
+    QubexCalibrationNotes,
+    QubexConfigPersistence,
+    QubexSessionMode,
+    QubexWiring,
 )
+from qdash_qubex.backend.configuration_mode import session_configuration_mode
 from qdash_qubex.backend.params_overlay import (
     QubexParamsOverlay,
     prepare_qubex_params_overlay,
 )
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
+from qdash_qubex.backend.session_options import resolve_readout_duration, session_option
 from qdash_qubex.config.mux_mapping import check_qubex_mux_mapping
-from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
+from qdash_qubex.config.paths import get_qubex_paths
 
 logger = logging.getLogger(__name__)
 
@@ -71,19 +74,12 @@ class QubexBackend(BaseBackend):
     name: str = "qubex"
     # Qubex emulator tasks run on Qubex-compatible sessions and persist their outputs the same way.
     supported_task_backends: ClassVar[tuple[str, ...]] = ("qubex", "qubex_emulator")
-    requires_mux_mapping: ClassVar[bool] = True
-
-    @override
-    @classmethod
-    def validate_mux_mapping(cls, mapping: MuxMappingProtocol) -> None:
-        """Reject a MUX layout that Qubex would drive differently than QDash schedules."""
-        check_qubex_mux_mapping(mapping)
-
-    @override
-    @classmethod
-    def default_wiring_config_path(cls, chip_id: str) -> Path:
-        """The chip's ``wiring.yaml`` in the Qubex configuration directory."""
-        return get_qubex_paths().wiring_yaml(chip_id)
+    # Capabilities that need no instance; ``get_capabilities`` adds the instance-bound ones.
+    capabilities: ClassVar[tuple[BackendCapability, ...]] = (
+        QubexWiring(),
+        QubexSessionMode(),
+        QubexConfigPersistence(),
+    )
 
     @override
     @classmethod
@@ -93,8 +89,9 @@ class QubexBackend(BaseBackend):
         Raises:
             FileNotFoundError: The chip has no ``wiring.yaml``.
         """
-        path = cls.default_wiring_config_path(chip_id)
-        if not path.exists():
+        wiring = next(c for c in cls.capabilities if isinstance(c, WiringCapability))
+        path = wiring.wiring_config_path(chip_id)
+        if path is None or not path.exists():
             raise FileNotFoundError(f"Wiring config not found: {path}")
         rows = wiring_rows(
             yaml.safe_load(path.read_text(encoding="utf-8")), chip_id, source=str(path)
@@ -106,28 +103,14 @@ class QubexBackend(BaseBackend):
         )
 
     @override
-    @classmethod
-    def resource_wiring_path(cls, chip_id: str) -> Path:
-        """The chip's ``wiring.yaml`` in the resolved Qubex configuration tree."""
-        return qubex_wiring_path(chip_id)
-
-    @override
-    @classmethod
-    def config_repository_layout(cls) -> ConfigRepositoryLayout:
-        """The Qubex configuration directory, a checkout of the configuration repository."""
-        return get_qubex_paths()
-
-    @override
-    @classmethod
-    def default_configuration_mode(cls) -> str | None:
-        """The layout ``QUBEX_CONFIGURATION_MODE`` sets for the deployment."""
-        return env_configuration_mode()
-
-    @override
-    @classmethod
-    def task_configuration_mode(cls, task_name: str) -> str | None:
-        """The chevron checks need the layout that drives their transition."""
-        return TASK_CONFIGURATION_MODES.get(task_name)
+    def get_capabilities(self) -> tuple[BackendCapability, ...]:
+        """The class-level capabilities plus parameter files and notes bound to this backend."""
+        return (
+            QubexWiring(),
+            QubexSessionMode(),
+            QubexConfigPersistence(backend=self),
+            QubexCalibrationNotes(backend=self),
+        )
 
     @override
     def capture_progress(
@@ -181,6 +164,9 @@ class QubexBackend(BaseBackend):
         self._params_dir: Path | None = None
         self._calibration_note_store = calibration_note_store
         self._mux_mapping = mux_mapping
+        # Per-execution paths ``prepare_for_execution`` derives; explicit config keys win.
+        self._note_path: str | None = None
+        self._classifier_dir: str | None = None
         if mux_mapping is not None:
             check_qubex_mux_mapping(mux_mapping)
 
@@ -214,12 +200,21 @@ class QubexBackend(BaseBackend):
 
     @override
     def prepare_for_execution(self, config: ExecutionConfigProtocol, task_manager_id: str) -> None:
-        """Validate the MUX layout, then save the calibration note ``connect()`` reads."""
+        """Validate the MUX layout, then create the calibration note and classifier directory.
+
+        The note goes to ``<calib_data_path>/calib_note/<task_manager_id>.json`` and the
+        readout classifiers to ``<shared_data_dir>/classifier`` unless the session config
+        or its ``backend_options`` name a ``classifier_dir``. Core creates only the
+        backend-neutral execution directories, so both directories are created here.
+        """
         # QDash's CalibConfig rejects a missing project_id; narrow it for save_note.
         if config.project_id is None:
             raise ValueError("project_id is required for calibration paths")
         # Fail on an unsupported MUX layout before touching params files.
         self.ensure_mux_mapping_compatible()
+        self._note_path = str(
+            Path(config.calib_data_path) / "calib_note" / f"{task_manager_id}.json"
+        )
         self.save_note(
             username=config.username,
             chip_id=config.chip_id,
@@ -228,8 +223,12 @@ class QubexBackend(BaseBackend):
             task_manager_id=task_manager_id,
             project_id=config.project_id,
         )
+        classifier_dir = session_option(self._config, "classifier_dir")
+        if classifier_dir is None:
+            classifier_dir = str(Path(config.shared_data_dir) / "classifier")
+            self._classifier_dir = classifier_dir
+        Path(classifier_dir).mkdir(parents=True, exist_ok=True)
 
-    @override
     def create_params_updater(self, chip_id: str | None = None) -> QubexParamsUpdater:
         """Write calibrated values to the real params directory, not the session overlay."""
         return QubexParamsUpdater(self, chip_id)
@@ -286,11 +285,17 @@ class QubexBackend(BaseBackend):
 
             chip_id = self._config.get("chip_id", "64Q")
             qubex_paths = get_qubex_paths()
-            classifier_dir = self._config.get("classifier_dir")
+            classifier_dir = session_option(self._config, "classifier_dir") or self._classifier_dir
             if classifier_dir is None:
                 msg = "classifier_dir must be provided in config"
                 raise ValueError(msg)
-            muxes = self._config.get("muxes", None)
+            readout_duration = resolve_readout_duration(self._config)
+            note_path = (
+                session_option(self._config, "note_path")
+                or self._note_path
+                or str(qubex_paths.default_calib_note_path)
+            )
+            muxes = session_option(self._config, "muxes")
             config_dir = self._config.get("config_dir", str(qubex_paths.config_dir(chip_id)))
             params_dir = self._config.get("params_dir", str(qubex_paths.params_dir(chip_id)))
             # Qubex reads the overlay, which only adds frequencies for wired qubits the
@@ -312,10 +317,8 @@ class QubexBackend(BaseBackend):
                     config_dir=config_dir,
                     params_dir=str(overlay.path),
                     classifier_dir=classifier_dir,
-                    readout_duration=self._config.get("readout_duration"),
-                    calib_note_path=self._config.get(
-                        "note_path", str(qubex_paths.default_calib_note_path)
-                    ),
+                    readout_duration=readout_duration,
+                    calib_note_path=note_path,
                     **layout_kwargs,
                 )
                 self._exp.connect()
@@ -362,10 +365,7 @@ class QubexBackend(BaseBackend):
             raise RuntimeError(msg)
         return str(exp.calib_note)
 
-    # Qubex notes are project-scoped, so this backend requires the project_id the base
-    # signature leaves optional.
-    @override
-    def save_note(  # ty: ignore[incompatible-method-override]
+    def save_note(
         self,
         username: str,
         chip_id: str,
@@ -415,8 +415,7 @@ class QubexBackend(BaseBackend):
             if calib_data:
                 updater.update(qid, dict(calib_data))
 
-    @override
-    def update_note(  # ty: ignore[incompatible-method-override]
+    def update_note(
         self,
         username: str,
         chip_id: str,

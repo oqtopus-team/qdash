@@ -34,9 +34,8 @@ for another backend.
 
 Each plugin task module, with its loaded submodules, registers again the tasks it defines
 after its import, so the declared order holds even when an earlier module imports a later one.
-A module's tasks are the named ``BaseTask`` subclasses among its attributes and the tasks
-``qdash.plugin_sdk.make_task`` and ``calibration_task`` built for it, which a module attribute
-need not name, registered in the order they were defined.
+A module's tasks are the named ``BaseTask`` subclasses among its attributes, registered in the
+order they were defined.
 
 A malformed ``plugins.yaml`` ``task_modules`` entry raises ``ValueError`` before any module is
 imported. A plugin module that fails to import rolls back
@@ -54,20 +53,17 @@ from typing import Final
 
 from qdash.common.config.plugins import load_plugins_config, resolve_inherited_tasks
 from qdash.common.plugins import (
+    is_dotted_identifier,
     iter_backend_specs,
     iter_task_specs,
     plugin_origin,
 )
 from qdash.plugin_sdk import BaseTask
 from qdash.repository.plugin_services import ensure_server_services
-from qdash.workflow.backends.registry import is_dotted_identifier
 from qdash.workflow.calibtasks.extensions import (
     TASK_LOAD_LOCK,
-    ModuleTasksSnapshot,
     load_custom_tasks,
     register_module_tasks,
-    restore_module_tasks,
-    snapshot_module_tasks,
 )
 
 logger = logging.getLogger(__name__)
@@ -174,13 +170,9 @@ def _reregister_module_tasks(module_name: str) -> None:
 def _roll_back(
     before: dict[str, dict[str, type[BaseTask]]],
     modules_before: set[str],
-    module_tasks_before: ModuleTasksSnapshot,
     modules: list[_TaskModule],
 ) -> None:
     """Restore ``before`` and forget the modules the plugin modules newly imported.
-
-    The function-built task records of the modules that stay loaded are restored too, so
-    registering such a module again does not bring back a task the failed import built.
 
     Forgotten modules are imported again on the next attempt, so each package runs its
     ``__init__`` again and every module registers its tasks again. A module counts when it
@@ -209,14 +201,12 @@ def _roll_back(
             sys.modules.pop(name, None)
     BaseTask.registry.clear()
     BaseTask.registry.update(before)
-    restore_module_tasks(module_tasks_before)
 
 
 def _import_plugin_modules(modules: list[_TaskModule]) -> None:
     """Import ``modules`` in order; on any failure, undo every registration they made."""
     before = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
     modules_before = set(sys.modules)
-    module_tasks_before = snapshot_module_tasks()
     try:
         for item in modules:
             try:
@@ -228,7 +218,7 @@ def _import_plugin_modules(modules: list[_TaskModule]) -> None:
                 raise ImportError(msg) from e
             _reregister_module_tasks(item.module)
     except BaseException:
-        _roll_back(before, modules_before, module_tasks_before, modules)
+        _roll_back(before, modules_before, modules)
         raise
 
 

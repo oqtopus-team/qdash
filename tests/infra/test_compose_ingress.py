@@ -1092,10 +1092,10 @@ def env_example_names(example: str) -> set[str]:
     return names
 
 
-# Settings only the prebuilt-image deployment exposes: image selection, the UI theme, and
-# extra task paths. Host data paths are in both, so one .env serves both stacks.
+# Settings only the prebuilt-image deployment exposes: the image registry, the UI theme, and
+# extra task paths. Host data paths and QDASH_VERSION (for `task deploy-image`) are in both, so
+# one .env serves both stacks.
 DEPLOY_ONLY_ENV = {
-    "QDASH_VERSION",
     "QDASH_IMAGE_REGISTRY",
     "DEFAULT_THEME",
     "CALIB_TASKS_EXTRA_PATHS",

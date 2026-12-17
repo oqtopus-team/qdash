@@ -7,15 +7,18 @@ from typing import Any
 from qdash.api.lib.task_catalog import load_bundled_task_catalog
 from qdash.api.schemas.task_file import TaskInfo
 from qdash.api.services.calibration_pipeline_preflight import (
-    PreflightTask,
     batch_input_problems,
-    effective_readout_duration,
+    build_preflight_context,
+    calibration_call_infos,
     input_parameter_problems,
+    preflight_task_from_info,
     prerequisite_problems,
     run_parameter_problems,
 )
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
-from qdash.plugin_sdk import DEFAULT_READOUT_DURATION
+from qdash.plugin_sdk import PreflightCallInfo, PreflightTaskInfo
+
+DEFAULT_READOUT_DURATION = 1024
 
 RABI_INPUTS = {
     name: {"resolution": "database_required", "parameter_name": name, "qid_role": "self"}
@@ -40,7 +43,7 @@ COMMON_RUN = {
 }
 
 TASKS = {
-    "CheckRabi": PreflightTask(
+    "CheckRabi": PreflightTaskInfo(
         name="CheckRabi",
         input_parameters={
             "control_frequency": {
@@ -56,19 +59,19 @@ TASKS = {
         run_parameters={**COMMON_RUN, "time_range": {"value_type": "range", "value": [0, 201, 4]}},
         output_parameters=RABI_OUTPUTS,
     ),
-    "CreateHPIPulse": PreflightTask(
+    "CreateHPIPulse": PreflightTaskInfo(
         name="CreateHPIPulse",
         input_parameters=RABI_INPUTS,
         run_parameters=COMMON_RUN,
         output_parameters=("hpi_amplitude", "hpi_duration"),
     ),
-    "CreatePIPulse": PreflightTask(
+    "CreatePIPulse": PreflightTaskInfo(
         name="CreatePIPulse",
         input_parameters=RABI_INPUTS,
         run_parameters=COMMON_RUN,
         output_parameters=("pi_amplitude", "pi_duration"),
     ),
-    "CheckT1": PreflightTask(
+    "CheckT1": PreflightTaskInfo(
         name="CheckT1",
         input_parameters={
             **RABI_INPUTS,
@@ -81,7 +84,7 @@ TASKS = {
         },
         output_parameters=("t1",),
     ),
-    "CheckCrossResonance": PreflightTask(
+    "CheckCrossResonance": PreflightTaskInfo(
         name="CheckCrossResonance",
         input_parameters={
             "control_rabi_amplitude": {
@@ -135,14 +138,6 @@ def paths(problems: list[Any]) -> dict[str, str]:
 
 
 # --------------------------------------------------------------------- run parameters
-
-
-def test_effective_readout_duration_defaults_to_the_task_default() -> None:
-    assert effective_readout_duration(spec([custom("CheckT1")])) == float(DEFAULT_READOUT_DURATION)
-    shared = spec([custom("CheckT1")], default_run_parameters={"readout_duration": 384})
-    assert effective_readout_duration(shared) == 384.0
-    bad = spec([custom("CheckT1")], default_run_parameters={"readout_duration": 0})
-    assert effective_readout_duration(bad) is None
 
 
 def test_valid_run_parameters_have_no_problems() -> None:
@@ -259,7 +254,6 @@ def test_shared_run_parameters_are_checked_against_every_declaring_task() -> Non
         default_run_parameters={
             "shots": {"value": [1, 2, 3], "value_type": "np.linspace"},
             "n_shots": 100,
-            "readout_duration": -1,
         },
     )
     problems = run_parameter_problems(bad, TASKS)
@@ -270,7 +264,6 @@ def test_shared_run_parameters_are_checked_against_every_declaring_task() -> Non
     assert len(by_path["default_run_parameters.shots"]) == 4
     assert all("cannot take np.linspace" in m for m in by_path["default_run_parameters.shots"])
     assert "would be ignored" in by_path["default_run_parameters.n_shots"][0]
-    assert "finite positive" in by_path["default_run_parameters.readout_duration"][0]
 
 
 def test_shared_parameter_unknown_to_some_task_is_fine() -> None:
@@ -283,23 +276,14 @@ def test_shared_parameter_unknown_to_some_task_is_fine() -> None:
     assert problems == {}
 
 
-def test_per_task_readout_duration_must_match_the_session() -> None:
-    mismatched = spec(
+def test_per_task_run_values_are_free_of_backend_session_rules() -> None:
+    # Session-scoped values are the backend's preflight_validator to judge.
+    per_task = spec(
         [custom("CheckT1")],
         task_parameters={"CheckT1": {"run": {"readout_duration": 2048}}},
+        default_run_parameters={"readout_duration": 384},
     )
-    problems = paths(run_parameter_problems(mismatched, TASKS))
-    message = problems["task_parameters.CheckT1.run.readout_duration"]
-    assert "session-scoped" in message
-    assert "2048 ns" in message
-    assert f"{DEFAULT_READOUT_DURATION} ns" in message
-
-    aligned = spec(
-        [custom("CheckT1")],
-        task_parameters={"CheckT1": {"run": {"readout_duration": 2048}}},
-        default_run_parameters={"readout_duration": 2048},
-    )
-    assert run_parameter_problems(aligned, TASKS) == []
+    assert run_parameter_problems(per_task, TASKS) == []
 
 
 def test_tasks_without_metadata_are_skipped() -> None:
@@ -321,26 +305,9 @@ def calibrated_lookup(**per_qid: dict[str, Any]) -> Any:
     return lookup
 
 
-def source_lookup(**by_task: dict[str, Any] | None) -> Any:
-    def lookup(task_id: str) -> dict[str, Any] | None:
-        return by_task.get(task_id)
-
-    return lookup
-
-
-RABI_SOURCE = {"readout_duration": {"value": DEFAULT_READOUT_DURATION, "value_type": "float"}}
-
-
 def test_calibrated_chip_has_no_prerequisite_problems() -> None:
     pipeline = spec([one_qubit_check(), custom("CheckT1")])
-    problems = prerequisite_problems(
-        pipeline,
-        ["0", "1"],
-        TASKS,
-        calibrated_lookup(),
-        source_lookup(**{"rabi-task": RABI_SOURCE}),
-    )
-    assert problems == []
+    assert prerequisite_problems(pipeline, ["0", "1"], TASKS, calibrated_lookup()) == []
 
 
 def test_missing_required_inputs_name_the_parameter_and_qubits() -> None:
@@ -350,7 +317,6 @@ def test_missing_required_inputs_name_the_parameter_and_qubits() -> None:
         ["0", "1", "2"],
         TASKS,
         calibrated_lookup(**{"1": {}, "2": {"readout_amplitude": {"value": 0.01}}}),
-        None,
     )
     messages = [p.message for p in problems]
     assert all(p.path == "steps[0].tasks[0]" for p in problems)
@@ -366,7 +332,7 @@ def test_inputs_written_earlier_in_the_pipeline_are_satisfied() -> None:
     # uncalibrated qubit only lacks what no task in the pipeline produces.
     pipeline = spec([one_qubit_check(), custom("CheckT1")])
     bare = {"qubit_frequency": {"value": 7.5}, "resonator_frequency": {"value": 10.1}}
-    problems = prerequisite_problems(pipeline, ["0"], TASKS, calibrated_lookup(**{"0": bare}), None)
+    problems = prerequisite_problems(pipeline, ["0"], TASKS, calibrated_lookup(**{"0": bare}))
     assert [p.path for p in problems] == ["steps[1].tasks[0]"]
     assert "'readout_amplitude'" in problems[0].message
 
@@ -374,56 +340,16 @@ def test_inputs_written_earlier_in_the_pipeline_are_satisfied() -> None:
 def test_fallback_names_satisfy_a_required_input() -> None:
     pipeline = spec([custom("CheckRabi")])
     data = {"control_frequency": {"value": 7.5}, "readout_frequency": {"value": 10.1}}
-    assert (
-        prerequisite_problems(pipeline, ["0"], TASKS, calibrated_lookup(**{"0": data}), None) == []
-    )
+    assert prerequisite_problems(pipeline, ["0"], TASKS, calibrated_lookup(**{"0": data})) == []
     entry_without_value = {
         "qubit_frequency": {"unit": "GHz"},
         "resonator_frequency": {"value": 10.1},
     }
     problems = prerequisite_problems(
-        pipeline, ["0"], TASKS, calibrated_lookup(**{"0": entry_without_value}), None
+        pipeline, ["0"], TASKS, calibrated_lookup(**{"0": entry_without_value})
     )
     assert len(problems) == 1
     assert "'control_frequency'" in problems[0].message
-
-
-def test_restored_rabi_parameters_must_match_the_session_readout_duration() -> None:
-    pipeline = spec([custom("CheckT1")])
-    sources = source_lookup(
-        **{"rabi-task": {"readout_duration": {"value": 384.0, "value_type": "float"}}}
-    )
-    problems = prerequisite_problems(pipeline, ["0", "1"], TASKS, calibrated_lookup(), sources)
-    assert len(problems) == 1
-    message = problems[0].message
-    assert "384 ns" in message
-    assert f"{DEFAULT_READOUT_DURATION} ns" in message
-    assert "qubit(s) 0, 1" in message
-    assert "default_run_parameters.readout_duration to 384" in message
-
-    aligned = spec([custom("CheckT1")], default_run_parameters={"readout_duration": 384})
-    assert prerequisite_problems(aligned, ["0", "1"], TASKS, calibrated_lookup(), sources) == []
-
-
-def test_rabi_parameters_without_a_recorded_source_are_a_problem() -> None:
-    pipeline = spec([custom("CheckT1")])
-    no_task_id = {**CALIBRATED, "rabi_amplitude": {"value": 1.0}}
-    problems = prerequisite_problems(
-        pipeline,
-        ["0", "1"],
-        TASKS,
-        calibrated_lookup(**{"0": no_task_id}),
-        source_lookup(),  # qubit 1 points at a task the history does not have
-    )
-    assert len(problems) == 1
-    assert "source readout_duration is not recorded" in problems[0].message
-    assert "qubit(s) 0, 1" in problems[0].message
-
-
-def test_rabi_check_is_skipped_when_check_rabi_runs_earlier() -> None:
-    pipeline = spec([one_qubit_check(), custom("CheckT1")])
-    stale = source_lookup(**{"rabi-task": {"readout_duration": {"value": 384.0}}})
-    assert prerequisite_problems(pipeline, ["0"], TASKS, calibrated_lookup(), stale) == []
 
 
 def test_coupling_steps_and_unknown_tasks_are_not_checked() -> None:
@@ -437,24 +363,20 @@ def test_coupling_steps_and_unknown_tasks_are_not_checked() -> None:
             },
         ]
     )
-    assert prerequisite_problems(pipeline, ["0"], TASKS, calibrated_lookup(**{"0": {}}), None) == []
+    assert prerequisite_problems(pipeline, ["0"], TASKS, calibrated_lookup(**{"0": {}})) == []
 
 
 def test_no_target_qubits_means_no_prerequisite_problems() -> None:
-    assert (
-        prerequisite_problems(spec([custom("CheckT1")]), [], TASKS, calibrated_lookup(), None) == []
-    )
+    assert prerequisite_problems(spec([custom("CheckT1")]), [], TASKS, calibrated_lookup()) == []
 
 
 # ------------------------------------------------- persistence policy of earlier calls
 
 
-def catalog_tasks(*names: str) -> dict[str, PreflightTask]:
+def catalog_tasks(*names: str) -> dict[str, PreflightTaskInfo]:
     """Task metadata as the API serves it, from the built-in qubex catalog."""
     infos = {task["name"]: task for task in load_bundled_task_catalog()["backends"]["qubex"]}
-    return {
-        name: PreflightTask.from_task_info(TaskInfo.model_validate(infos[name])) for name in names
-    }
+    return {name: preflight_task_from_info(TaskInfo.model_validate(infos[name])) for name in names}
 
 
 # A qubit that has spectroscopy results but has never had CheckRabi persisted.
@@ -471,7 +393,6 @@ def rabi_problems(steps: list[dict[str, Any]], **extra: Any) -> list[Any]:
         ["0"],
         catalog_tasks("CheckRabi", "CreateHPIPulse"),
         calibrated_lookup(**{"0": NO_RABI}),
-        None,
     )
 
 
@@ -527,26 +448,16 @@ def test_input_overrides_do_not_satisfy_database_required_inputs() -> None:
     assert "rabi_amplitude" in missing_parameters(problems)
 
 
-def test_history_only_check_rabi_keeps_the_persisted_rabi_provenance_check() -> None:
-    pipeline = spec(
-        [custom({"name": "CheckRabi", "update_calibration_parameters": False}, "CheckT1")]
-    )
-    stale = source_lookup(**{"rabi-task": {"readout_duration": {"value": 384.0}}})
-    problems = prerequisite_problems(pipeline, ["0"], TASKS, calibrated_lookup(), stale)
-    assert [problem.path for problem in problems] == ["steps[0].tasks[1]"]
-    assert "384 ns" in problems[0].message
-
-
 def test_problem_paths_count_an_explicit_configure_call() -> None:
     pipeline = spec([custom("Configure", "CheckT1")])
-    problems = prerequisite_problems(pipeline, ["0"], TASKS, calibrated_lookup(**{"0": {}}), None)
+    problems = prerequisite_problems(pipeline, ["0"], TASKS, calibrated_lookup(**{"0": {}}))
     assert problems
     assert {problem.path for problem in problems} == {"steps[0].tasks[1]"}
 
 
 CONFIGURE_ALL_TASKS = {
     **TASKS,
-    "ConfigureAll": PreflightTask(
+    "ConfigureAll": PreflightTaskInfo(
         name="ConfigureAll",
         input_parameters={},
         run_parameters={
@@ -597,3 +508,59 @@ def test_valid_configure_all_call_has_no_problems() -> None:
     assert input_parameter_problems(pipeline, CONFIGURE_ALL_TASKS) == []
     assert batch_input_problems(pipeline) == []
     assert prerequisite_problems(pipeline, ["0"], CONFIGURE_ALL_TASKS, lambda _qid: {}) == []
+
+
+def test_calibration_calls_record_what_earlier_calls_persist() -> None:
+    pipeline = spec(
+        [custom({"name": "CheckRabi", "update_calibration_parameters": False}, "CheckT1")]
+    )
+    no_rabi = {name: entry for name, entry in CALIBRATED.items() if name != "rabi_amplitude"}
+    calls = calibration_call_infos(pipeline, ["0", "1"], TASKS, calibrated_lookup(**{"1": no_rabi}))
+
+    assert [(call.path, call.task_name, call.persists_outputs) for call in calls] == [
+        ("steps[0].tasks[0]", "CheckRabi", False),
+        ("steps[0].tasks[1]", "CheckT1", True),
+    ]
+    assert calls[1].produced_before == frozenset()
+    assert calls[1].missing_inputs == {"rabi_amplitude": ("1",)}
+    persisted = calibration_call_infos(
+        spec([one_qubit_check(), custom("CheckT1")]), ["0"], TASKS, calibrated_lookup()
+    )
+    assert set(RABI_OUTPUTS) <= persisted[-1].produced_before
+
+
+def test_preflight_context_carries_the_spec_run_values_and_lookups() -> None:
+    pipeline = spec(
+        [custom({"name": "CheckT1", "run": {"shots": 512}})],
+        task_parameters={"CheckT1": {"run": {"readout_duration": 2048}}},
+        default_run_parameters={"readout_duration": 384},
+    )
+    reads: list[str] = []
+
+    def lookup(qid: str) -> dict[str, Any]:
+        reads.append(qid)
+        return CALIBRATED
+
+    context = build_preflight_context(pipeline, TASKS, ["0", "0", "1"], lookup, lambda _id: None)
+
+    assert context.default_run_parameters == {"readout_duration": 384}
+    assert context.task_run_overrides == {"CheckT1": {"readout_duration": {"value": 2048}}}
+    assert context.explicit_calls == (
+        PreflightCallInfo(
+            path="steps[0].tasks[0]", task_name="CheckT1", run={"shots": {"value": 512}}
+        ),
+    )
+    assert context.target_qids == ("0", "1")
+    assert [call.task_name for call in context.calibration_calls] == ["CheckT1"]
+    assert context.qubit_data is not None
+    context.qubit_data("0")
+    assert reads == ["0", "1"]
+    assert context.source_run_parameters is not None
+
+
+def test_preflight_context_without_qubit_data_has_no_calibration_calls() -> None:
+    context = build_preflight_context(spec([custom("CheckT1")]), TASKS, ["0"])
+
+    assert context.calibration_calls == ()
+    assert context.qubit_data is None
+    assert context.source_run_parameters is None

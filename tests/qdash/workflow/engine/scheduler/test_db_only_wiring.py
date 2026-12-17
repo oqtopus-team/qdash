@@ -1,7 +1,6 @@
 """Schedulers run on a backend that declares no wiring file (database-only backends).
 
-When ``wiring_config_path`` is None and the backend's
-``default_wiring_config_path`` returns None, MUX membership comes from the chip
+When ``wiring_config_path`` is None and the backend has no ``WiringCapability``, MUX membership comes from the chip
 topology alone: every requested qubit and coupling is still scheduled, with no
 hardware-derived module or cross-MUX conflicts. A wiring file that is named
 (explicitly or by the backend) but missing still raises ``FileNotFoundError``.
@@ -9,19 +8,20 @@ hardware-derived module or cross-MUX conflicts. A wiring file that is named
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, ClassVar
 from unittest.mock import MagicMock
 
 import pytest
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.plugin_sdk import BaseBackend
+from qdash.plugin_sdk import BackendCapability, BaseBackend, WiringCapability
 from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler
 from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
 from qdash.workflow.engine.scheduler.one_qubit_types import BOX_MIXED, BOX_STANDALONE
 from qdash.workflow.engine.scheduler.wiring import (
-    default_wiring_path,
+    declared_wiring_path,
     load_optional_wiring_config,
 )
 
@@ -40,11 +40,6 @@ class DbOnlyBackend(BaseBackend):
 
     name = "db-only"
 
-    @override
-    @classmethod
-    def default_wiring_config_path(cls, chip_id: str) -> Path | None:
-        return None
-
 
 def _topology() -> MuxMapping:
     return MuxMapping.from_groups(GROUPS, known_qids=KNOWN)
@@ -61,11 +56,14 @@ def db_only(monkeypatch: pytest.MonkeyPatch) -> None:
 def declares_missing_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     missing = tmp_path / "absent" / "wiring.yaml"
 
-    class MissingFileBackend(BaseBackend):
+    @dataclass(frozen=True)
+    class MissingFileWiring(WiringCapability):
         @override
-        @classmethod
-        def default_wiring_config_path(cls, chip_id: str) -> Path:
+        def wiring_config_path(self, chip_id: str) -> Path:
             return missing
+
+    class MissingFileBackend(BaseBackend):
+        capabilities: ClassVar[tuple[BackendCapability, ...]] = (MissingFileWiring(),)
 
     monkeypatch.setattr(
         "qdash.workflow.backends.registry.backend_class", lambda name=None: MissingFileBackend
@@ -83,9 +81,7 @@ def _scheduled(groups: list[list[str]]) -> list[str]:
 @pytest.mark.usefixtures("db_only")
 def test_optional_loader_returns_none_when_the_backend_declares_no_wiring() -> None:
     assert load_optional_wiring_config("chip-x", None) is None
-    # The strict helper keeps its contract for callers that require a file.
-    with pytest.raises(FileNotFoundError, match="'db-only' declares no wiring"):
-        default_wiring_path("chip-x")
+    assert declared_wiring_path("chip-x") is None
 
 
 @pytest.mark.usefixtures("db_only")
@@ -254,8 +250,15 @@ def test_mux_targets_on_a_wired_backend_report_wired(tmp_path: Path) -> None:
 # ------------------------------------------------------------------- CR pairs
 
 
-def _cr_scheduler(mapping: MuxMapping, couplings: list[str]) -> CRScheduler:
-    scheduler = CRScheduler(username="alice", chip_id="chip-x", mux_mapping=mapping)
+def _cr_scheduler(
+    mapping: MuxMapping, couplings: list[str], wiring_config_path: Path | None = None
+) -> CRScheduler:
+    scheduler = CRScheduler(
+        username="alice",
+        chip_id="chip-x",
+        wiring_config_path=wiring_config_path,
+        mux_mapping=mapping,
+    )
     chip = MagicMock()
     chip.topology_id = None
     scheduler._chip = chip
@@ -336,9 +339,7 @@ def _one_qubit(path: Path | None) -> Callable[[], object]:
 
 
 def _cr(path: Path | None) -> Callable[[], object]:
-    scheduler = _cr_scheduler(MuxMapping.legacy(), ["0-1"])
-    scheduler.wiring_config_path = path
-    return scheduler.generate
+    return _cr_scheduler(MuxMapping.legacy(), ["0-1"], wiring_config_path=path).generate
 
 
 @pytest.mark.usefixtures("db_only")

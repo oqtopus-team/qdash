@@ -18,7 +18,7 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from importlib import metadata
-from typing import TYPE_CHECKING, Any, ClassVar, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from typing_extensions import override
 
@@ -222,8 +222,6 @@ class TergiteEmulatorBackend(BaseBackend):
     """Run Tergite Tuner nodes for QDash tasks of the ``tergite_emulator`` backend."""
 
     name: str = "tergite_emulator"
-    # Each qubit is calibrated on its own; there is no MUX layout to enforce.
-    requires_mux_mapping: ClassVar[bool] = False
 
     def __init__(
         self,

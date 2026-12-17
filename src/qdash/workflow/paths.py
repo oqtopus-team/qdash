@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from qdash.common.config.paths import WORKFLOW_DIR, resolve_calib_data_base
+from qdash.common.config.paths import resolve_calib_data_base
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -23,53 +23,31 @@ class PathResolver:
     """Resolve project-scoped paths for workflow infrastructure.
 
     This class provides methods to generate shared project-chip calibration
-    paths and immutable execution artifact directories. ``user_data_dir`` is
-    retained only for legacy migration support.
+    paths and immutable execution artifact directories.
 
     Examples
     --------
     >>> resolver = PathResolver(calib_data_base=Path("/app/calib_data"))
-    >>> resolver.user_data_dir("alice")
-    PosixPath('/app/calib_data/alice')
-
     >>> resolver.execution_data_dir("proj-1", "chip-1", "20240101-001")
     PosixPath('/app/calib_data/projects/proj-1/chips/chip-1/executions/20240101/001')
 
     """
 
-    def __init__(
-        self,
-        calib_data_base: Path | None = None,
-        workflow_dir: Path | None = None,
-    ) -> None:
+    def __init__(self, calib_data_base: Path | None = None) -> None:
         self._calib_data_base = calib_data_base
-        self._workflow_dir = workflow_dir or WORKFLOW_DIR
 
     @property
     def calib_data_base(self) -> Path:
         """Base directory for calibration data: the explicit one, else ``CALIB_DATA_PATH``."""
         return self._calib_data_base or resolve_calib_data_base()
 
-    @property
-    def workflow_dir(self) -> Path:
-        """Working directory for Prefect deployments."""
-        return self._workflow_dir
-
-    # -------------------------------------------------------------------------
-    # Legacy user-specific paths
-    # -------------------------------------------------------------------------
-
-    def user_data_dir(self, username: str) -> Path:
-        """Get the base directory for a user's calibration data."""
-        return self.calib_data_base / username
-
     def project_chip_dir(self, project_id: str, chip_id: str) -> Path:
         """Get the shared calibration directory for a project chip."""
         return self.calib_data_base / "projects" / project_id / "chips" / chip_id
 
-    def classifier_dir(self, project_id: str, chip_id: str) -> Path:
-        """Get the shared classifier directory for a project chip."""
-        return self.project_chip_dir(project_id, chip_id) / "shared" / "classifier"
+    def shared_data_dir(self, project_id: str, chip_id: str) -> Path:
+        """Get the directory a project chip's executions share, such as backend artifacts."""
+        return self.project_chip_dir(project_id, chip_id) / "shared"
 
     def execution_data_dir(self, project_id: str, chip_id: str, execution_id: str) -> Path:
         """Get the immutable artifact directory for an execution."""

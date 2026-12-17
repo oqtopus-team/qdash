@@ -123,6 +123,7 @@ def build_degradation_trend(
     return DegradationTrendResponse(
         parameter_name=param_name,
         qid=item.get("qid", ""),
+        chip_id=item.get("chip_id", ""),
         evaluation_mode=mode,
         streak_count=streak,
         total_delta=total_delta,
@@ -175,6 +176,7 @@ def build_recent_change(
         entity_id=doc.entity_id,
         parameter_name=doc.parameter_name,
         qid=doc.qid,
+        chip_id=doc.chip_id,
         value=sanitize_value(doc.value),
         previous_value=sanitize_value(previous_value) if previous_value is not None else None,
         unit=doc.unit,

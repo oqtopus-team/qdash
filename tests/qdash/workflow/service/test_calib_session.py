@@ -31,9 +31,10 @@ from qdash.workflow.service._internal.settings import (
     WorkerLease,
     WorkerSpec,
 )
-from qdash.workflow.service.session_context import clear_current_session, get_session
 from qdash.workflow.service.steps import Step
 from qdash.workflow.service.targets import QubitTargets
+
+LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
 
 
 class MockExecutionRecord:
@@ -366,14 +367,6 @@ def chips_without_topology(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, .
     return lookups
 
 
-@pytest.fixture(autouse=True)
-def clear_session_state():
-    """Clear session state before and after each test."""
-    clear_current_session()
-    yield
-    clear_current_session()
-
-
 @pytest.fixture
 def mock_lock_repo():
     """Create a mock lock repository."""
@@ -390,11 +383,11 @@ def mock_user_repo():
 def mock_flow_session_deps(monkeypatch):
     """Fixture to mock ExecutionRuntime dependencies."""
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runtime.runtime.ExecutionRunner",
+        f"{LIFECYCLE}.ExecutionRunner",
         MockExecutionRunner,
     )
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runtime.runtime.GitHubIntegration",
+        f"{LIFECYCLE}.GitHubIntegration",
         MockGitHubIntegration,
     )
     monkeypatch.setattr(
@@ -586,11 +579,12 @@ class TestExecutionRuntimeInitialization:
         execution_record = MagicMock()
         session.execution_record = execution_record
         monkeypatch.setattr(
-            "qdash.workflow.service._internal.runtime.runtime.finalize_stale_running_tasks",
+            f"{LIFECYCLE}.finalize_stale_running_tasks",
             MagicMock(),
         )
         monkeypatch.setattr(
-            "qdash.workflow.service._internal.runtime.runtime.finalize_tasks_on_cancel", MagicMock()
+            f"{LIFECYCLE}.finalize_tasks_on_cancel",
+            MagicMock(),
         )
 
         if terminal == "complete":
@@ -667,7 +661,7 @@ class TestExecutionRuntimeInitialization:
         integration.push_files.return_value = {"calib_note": "abc"}
 
         monkeypatch.setattr(
-            "qdash.workflow.service._internal.runtime.runtime.finalize_stale_running_tasks",
+            f"{LIFECYCLE}.finalize_stale_running_tasks",
             MagicMock(),
         )
 
@@ -685,10 +679,11 @@ class TestExecutionRuntimeInitialization:
         """The runner's pull callback reports skipped pulls in the Prefect run log."""
         run_logger = MagicMock()
         monkeypatch.setattr(
-            "qdash.workflow.service._internal.runtime.runtime.get_run_logger", lambda: run_logger
+            f"{LIFECYCLE}.get_run_logger",
+            lambda: run_logger,
         )
         monkeypatch.setattr(
-            "qdash.workflow.service._internal.runtime.runtime.GitHubIntegration.check_credentials",
+            f"{LIFECYCLE}.GitHubIntegration.check_credentials",
             staticmethod(lambda: has_credentials),
         )
         session = _session(execution_id="20240101-001", qids=["0"], lock_repo=mock_lock_repo)
@@ -782,10 +777,6 @@ class TestExecutionRuntimeParameterManagement:
 class TestOwnedExecution:
     """The one lifecycle every owned Execution goes through."""
 
-    def test_get_session_without_a_running_pipeline(self):
-        with pytest.raises(RuntimeError, match="No active calibration session"):
-            get_session()
-
     def test_success_completes_and_releases_without_a_finish_call(
         self, mock_flow_session_deps, mock_lock_repo
     ):
@@ -864,7 +855,7 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
     # Only the first claim adopts the API reservation; later steps mint their own IDs.
     claims = MagicMock(side_effect=["exec-reserved", *[None] * 9])
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runtime.runtime.read_flow_run_id_from_context",
+        "qdash.workflow.service._internal.prefect_context.read_flow_run_id_from_context",
         lambda: "flow-1",
     )
     monkeypatch.setattr(
@@ -892,7 +883,8 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
                 setattr(self._execution_record, method, close)
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runtime.runtime.ExecutionRunner", RecordingRunner
+        f"{LIFECYCLE}.ExecutionRunner",
+        RecordingRunner,
     )
 
     class RecordingTransformExecution:
@@ -956,7 +948,7 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
     monkeypatch.setattr(
         ExecutionRuntime, "record_stage_result", runtime_mocks["record_stage_result"]
     )
-    # Publication and task finalization are module-level collaborators of the runtime.
+    # Publication and task finalization are module-level collaborators of the lifecycle.
     for collaborator in (
         "finalize_stale_running_tasks",
         "finalize_tasks_on_cancel",
@@ -965,7 +957,7 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
     ):
         runtime_mocks[collaborator] = MagicMock()
         monkeypatch.setattr(
-            f"qdash.workflow.service._internal.runtime.runtime.{collaborator}",
+            f"{LIFECYCLE}.{collaborator}",
             runtime_mocks[collaborator],
         )
     schedule = SimpleNamespace(
@@ -980,7 +972,9 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
     scheduler.generate_from_mux.return_value = schedule
     scheduler.generate_rounds_from_mux.return_value = schedule
     scheduler.generate_simultaneous_spectroscopy_batches_from_mux.return_value = schedule
-    monkeypatch.setattr("qdash.workflow.service.strategy.OneQubitScheduler", lambda **kw: scheduler)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.strategy.OneQubitScheduler", lambda **kw: scheduler
+    )
     return SimpleNamespace(records=records, lock=lock, claims=claims, runtime=runtime_mocks)
 
 
@@ -995,24 +989,28 @@ def test_pipeline_owns_one_execution_per_calibration_step(
     env = pipeline_execution_env
     worker_ids = []
 
-    def run_workers(*, plan, qids=None, mux_groups=None, worker=None):
-        session = get_session()
+    def run_workers(*, plan, qids=None, mux_groups=None, worker=None, session=None):
         assert env.lock.owner == "exec-reserved"
         assert all(record.status == "completed" for record in env.records[:-1])
         assert plan.step_id in {"one_qubit_check", "one_qubit_fine_tune"}
-        worker_ids.append(worker.lease.execution_id if worker else session.execution_id)
+        # In-session paths run in the step's own session; workers borrow its Execution.
+        if worker is None:
+            assert session is not None
+            worker_ids.append(session.execution_id)
+        else:
+            worker_ids.append(worker.lease.execution_id)
         return {"0": {"status": "success"}, "1": {"status": "success"}}
 
-    for method in (
-        "run_qubit_calibrations_parallel",
-        "run_mux_calibrations_parallel",
-        "_calibrate_mux_qubits",
-    ):
-        monkeypatch.setattr(f"qdash.workflow.service.strategy.{method}", run_workers)
+    for method in ("run_qubit_calibrations_parallel", "calibrate_mux_qubits_in_session"):
+        monkeypatch.setattr(f"qdash.workflow.service._internal.strategy.{method}", run_workers)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        run_workers,
+    )
 
     def run_batch(self, name, qids, **kwargs):
         invocation = kwargs["invocation"]
-        run_workers(plan=SimpleNamespace(step_id=invocation.step_id))
+        run_workers(plan=SimpleNamespace(step_id=invocation.step_id), session=self)
         return {qid: {"status": "success", "task_id": f"{name}-{qid}"} for qid in qids}
 
     monkeypatch.setattr(ExecutionRuntime, "execute_task_batch", run_batch)
@@ -1073,8 +1071,6 @@ def test_pipeline_owns_one_execution_per_calibration_step(
     assert env.lock.unlock_calls == ["exec-reserved"]
     assert env.lock.locked is False
     assert session.flow_name == "one"
-    with pytest.raises(RuntimeError, match="No active"):
-        get_session()
 
 
 @pytest.mark.parametrize("cancel", [False, True])
@@ -1135,7 +1131,7 @@ def test_single_step_without_api_reservation_creates_one_execution(
     env.claims.side_effect = [None]
     worker = MagicMock(return_value={"0": {"status": "success"}})
     monkeypatch.setattr(
-        "qdash.workflow.service.strategy.run_qubit_calibrations_parallel",
+        "qdash.workflow.service._internal.strategy.run_qubit_calibrations_parallel",
         worker,
     )
     session = _session(
@@ -1218,7 +1214,7 @@ def pipeline_wiring(tmp_path, monkeypatch):
 
 
 def test_pipeline_plan_includes_later_configuration_and_target_pairs(pipeline_wiring):
-    from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
     from qdash.workflow.service.steps import ConfigureAll, OneQubit, TwoQubit
     from qdash.workflow.service.targets import CouplingTargets
     from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_2Q_TASKS
@@ -1244,8 +1240,8 @@ def test_pipeline_plan_includes_later_configuration_and_target_pairs(pipeline_wi
 def test_coupling_override_plans_only_the_selected_pairs(pipeline_wiring):
     """Source pairs replaced by a pair override no longer reserve their qubits."""
     from qdash.datamodel.flow_targets import FlowTargetOverride
-    from qdash.workflow.service.flow_targets import override_pipeline
-    from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service._internal.flow_targets import override_pipeline
+    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
     from qdash.workflow.service.steps import TwoQubit
     from qdash.workflow.service.targets import CouplingTargets
     from qdash.workflow.service.tasks import FULL_2Q_TASKS
@@ -1261,7 +1257,7 @@ def test_coupling_override_plans_only_the_selected_pairs(pipeline_wiring):
 
 
 def test_unknown_step_plan_is_chip_exclusive(pipeline_wiring):
-    from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
 
     scope = plan_pipeline_resources("chip-1", QubitTargets(["0"]), [BoomStep()])
     assert scope.exclusive
@@ -1690,7 +1686,7 @@ def test_worker_spec_inherits_every_measurement_setting(mock_flow_session_deps, 
     import pickle
 
     from qdash.common.execution_resources import resolve_execution_resource_scope
-    from qdash.workflow.backends.registry import resource_wiring_path
+    from qdash.workflow.backends.adapters import resource_wiring_path
 
     owner = ExecutionRuntime(
         _rerun_settings(), repositories=RuntimeRepositories(lock_repo=mock_lock_repo)
@@ -1898,8 +1894,6 @@ def test_public_run_closes_every_execution_without_a_finish_call(public_run_env,
     assert [record.status for record in public_run_env.records] == ["completed", outcome]
     assert public_run_env.lock.locked is False
     assert public_run_env.lock.unlock_calls == ["exec-reserved"]
-    with pytest.raises(RuntimeError, match="No active"):
-        get_session()
 
 
 def test_public_run_leaves_a_terminated_execution_to_the_flow_hooks(public_run_env, monkeypatch):

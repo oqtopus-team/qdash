@@ -165,6 +165,7 @@ import type {
   GetHistoricalQubitTaskResultsParams,
   GetLatestCouplingTaskResultsParams,
   GetLatestQubitTaskResultsParams,
+  GetManualEditsParams,
   GetParameterHistoryParams,
   GetProvenanceActivityLineageParams,
   GetProvenanceImpactParams,
@@ -1863,9 +1864,11 @@ const deleteCalibrationParameter = (
  */
 const getManualEdits = (
     qid: string,
+    params?: GetManualEditsParams,
  options?: SecondParameter<typeof qdashRequest<ManualEditsResponse>>,) => {
       return qdashRequest<ManualEditsResponse>(
-      {url: `/calibrations/manual-edits/${qid}`, method: 'GET'
+      {url: `/calibrations/manual-edits/${qid}`, method: 'GET',
+        params
     },
       options);
     }

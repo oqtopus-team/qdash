@@ -11,6 +11,7 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    ProgressPlan,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -108,6 +109,11 @@ class CheckT2EchoAverage(QubexTask):
         params.t2_echo_average,
         params.t2_echo_std,
     )
+
+    def get_progress_plan(self) -> ProgressPlan:
+        """Return one progress phase per repeated T2 echo measurement."""
+        n_runs = int(self.run_parameters["n_runs"].get_value())
+        return ProgressPlan(n_runs, n_runs)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

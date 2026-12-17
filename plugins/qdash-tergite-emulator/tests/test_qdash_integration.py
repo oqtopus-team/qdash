@@ -1,4 +1,5 @@
-"""QDash finds the plugin through its entry points and ``plugins.yaml``."""
+"""QDash finds the plugin, its manifest, and its flow template through its entry points and
+``plugins.yaml``."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import pytest
 
 from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.lib.task_catalog import plugins
+from qdash.api.services.flow.templates import TemplateCatalog
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import clear_cache
 from qdash.common.plugins import clear_plugin_registry_cache, register_plugin
@@ -20,6 +22,7 @@ from qdash.workflow.backends.factory import create_backend
 from qdash.workflow.backends.registry import available_backends, backend_class
 from qdash.workflow.calibtasks import loader
 from qdash_tergite_emulator.backend import TergiteEmulatorBackend
+from qdash_tergite_emulator.manifest import FLOW_TEMPLATES_DIR, MANIFEST
 from qdash_tergite_emulator.plugin import PLUGIN
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
@@ -119,11 +122,58 @@ def test_the_catalog_finds_the_task_module_without_importing_it():
     assert "tergite_emulator" in plugins.plugin_backends()
 
 
-def test_the_api_treats_the_backend_as_database_only():
+@pytest.fixture
+def registered_plugin(tmp_path, monkeypatch):
+    """Register only this plugin's spec, as an installed entry point would."""
+    app = tmp_path / "config" / "app"
+    app.mkdir(parents=True)
+    (app / "plugins.yaml").write_text(
+        "default_backend: tergite_emulator\nbackends:\n  tergite_emulator: {}\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "config")
+    monkeypatch.setattr(plugin_registry, "entry_points", lambda *, group: EntryPoints(()))
+    clear_plugin_registry_cache()
+    register_plugin(PLUGIN)
+    clear_cache()
+    yield
+    clear_plugin_registry_cache()
+    clear_cache()
+
+
+@pytest.mark.usefixtures("registered_plugin")
+def test_the_api_reads_the_manifest_and_treats_the_backend_as_database_only():
     manifest = get_backend_manifest("tergite_emulator")
+    assert manifest is MANIFEST
     assert manifest.config_tree is None
     assert manifest.parameter_yaml_sync is None
     assert manifest.wiring_path("emu") is None
+
+
+@pytest.mark.usefixtures("registered_plugin")
+def test_the_workflow_editor_lists_and_reads_the_flow_template(tmp_path):
+    # An empty core index isolates the listing from QDash's own templates.
+    core = tmp_path / "core-templates"
+    core.mkdir()
+    (core / "templates.json").write_text("[]", encoding="utf-8")
+    catalog = TemplateCatalog(core, include_plugin_templates=True)
+
+    [template] = catalog.list_templates(backend="tergite_emulator")
+    assert template.model_dump() == {
+        "id": "tergite_emulator_calibration",
+        "name": "Tergite Emulator Calibration",
+        "description": template.description,
+        "category": "testing",
+        "backend": "tergite_emulator",
+        "filename": "tergite_emulator.py",
+        "function_name": "tergite_emulator_calibration",
+    }
+    assert template.description
+
+    with_code = catalog.get_template("tergite_emulator_calibration")
+    assert with_code.code == (FLOW_TEMPLATES_DIR / "tergite_emulator.py").read_text(
+        encoding="utf-8"
+    )
+    assert "def tergite_emulator_calibration(" in with_code.code
 
 
 def test_the_package_declares_only_the_plugin_entry_point():
@@ -148,7 +198,7 @@ def test_the_plugin_spec_contributes_the_backend_and_its_tasks():
     assert TergiteEmulatorBackend.sdk_api_version is None
     assert backend.name == "tergite_emulator"
     assert backend.adapter == "qdash_tergite_emulator.backend:TergiteEmulatorBackend"
-    assert backend.manifest is None
+    assert backend.manifest is MANIFEST
     assert backend.task_modules == ("qdash_tergite_emulator.tasks",)
 
 

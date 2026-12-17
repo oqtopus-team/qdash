@@ -9,6 +9,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from qdash.workflow.engine.task import snapshot_parameters
+from qdash.workflow.engine.task.types import PostBatchRunParametersTask
 
 if TYPE_CHECKING:
     from qdash.datamodel.task_invocation import TaskInvocation
@@ -221,6 +222,25 @@ class TaskInputResolver:
         if callable(prepare_batch_inputs):
             prepare_batch_inputs(backend, qid)
         return self.resolve_and_record_run_parameters(task, backend, qid)
+
+    def record_post_batch_run_parameters(self, task: "TaskProtocol", qids: list[str]) -> None:
+        """Re-record the qids whose run parameters ``batch_run`` changed.
+
+        Only a task implementing ``post_batch_run_parameters`` changes a record, and only
+        for the qids it returns parameters for, so sibling qids keep their own records.
+        """
+        if not isinstance(task, PostBatchRunParametersTask):
+            return
+        for qid in qids:
+            parameters = task.post_batch_run_parameters(qid)
+            if parameters is None:
+                continue
+            self.state_manager.put_run_parameters(
+                task.get_name(),
+                {name: parameter.model_dump() for name, parameter in parameters.items()},
+                task.get_task_type(),
+                qid,
+            )
 
     def record_changed_run_parameters(
         self,

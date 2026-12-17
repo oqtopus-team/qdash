@@ -8,14 +8,15 @@ built-in and custom tasks of one backend, so only the backends a process runs ar
 
 from typing import TYPE_CHECKING, Any
 
-from qdash.workflow.calibtasks.active_protocols import generate_task_instances
 from qdash.workflow.calibtasks.extensions import load_custom_tasks
+from qdash.workflow.calibtasks.instances import generate_task_instances, is_mux_task
 from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded, inherit_backend_tasks
 
 __all__ = [
     "ensure_backend_tasks_loaded",
     "generate_task_instances",
     "inherit_backend_tasks",
+    "is_mux_task",
     "load_custom_tasks",
 ]
 

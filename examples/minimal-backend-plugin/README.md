@@ -18,8 +18,8 @@ without the QDash server, NumPy, or Plotly.
 
 | Task | Written as | Reads | Writes |
 | --- | --- | --- | --- |
-| `CheckResonator` | A function, `check_resonator`, decorated with `@calibration_task` | nothing | `readout_frequency` (GHz) |
-| `CheckRabi` | A `BaseTask` subclass | `readout_frequency`, 10.0 GHz when none is stored | `pi_amplitude` (a.u.) |
+| `CheckResonator` | A `BaseTask` subclass with no `preprocess` input | nothing | `readout_frequency` (GHz) |
+| `CheckRabi` | A `BaseTask` subclass whose `preprocess` reads a stored input | `readout_frequency`, 10.0 GHz when none is stored | `pi_amplitude` (a.u.) |
 
 Both tasks return their plot as a `FigureArtifact` built from Plotly JSON, which QDash saves
 without Plotly installed. A `FigureArtifact` can instead carry PNG bytes your own renderer made.
@@ -33,12 +33,12 @@ without Plotly installed. A `FigureArtifact` can instead carry PNG bytes your ow
 3. Replace `MockController` with the client of your control software. Keep its import inside
    `backend.py` or the task modules, never in `plugin.py`: QDash imports every plugin's spec in
    the API and the worker.
-4. Replace the tasks with your own, in either style. A function suits a measurement that needs
-   no task state; a subclass suits shared steps, such as `CheckRabi`'s `preprocess`, which reads
-   the stored readout frequency. The QDash API cannot parse a function-built task from source,
-   so the backend names `TASK_CATALOG` as its `task_catalog`, and the API imports `tasks.py` to
-   list the tasks. Keep `TASK_CATALOG` listing every task the module defines; the conformance
-   test fails when it does not.
+4. Replace the tasks with your own `BaseTask` subclasses. When several tasks share steps, such
+   as `CheckRabi`'s `preprocess`, which reads the stored readout frequency, move those steps into
+   a task base class for your backend so each task declares only its parameters and measurement.
+   The backend names `TASK_CATALOG` as its `task_catalog`, so the API imports `tasks.py` to list
+   the tasks. Keep `TASK_CATALOG` listing every task the module defines; the conformance test
+   fails when it does not.
 5. Replace `topologies/minimal-2q.yaml` with your chip layouts. Each file's `id` must equal its
    file name without the suffix. Delete the directory and `topologies_dir_resolver` if you add
    no topology.

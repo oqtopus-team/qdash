@@ -745,7 +745,7 @@ import qdash.workflow  # never executed by the catalog
 drag_hpi_duration = ParameterDef(name="drag_hpi_duration", unit=Unit.ns, description="Duration")
 qubit_frequency = ParameterDef("qubit_frequency", Unit.GHz, "Frequency")
 capture_word = ParameterDef(
-    name="capture_word", unit=Unit.word, description="Word", value_type="int"
+    name="capture_word", unit="word", description="Word", value_type="int"
 )
 dynamic = ParameterDef(name=NAME, unit=Unit.ns, description="Skipped")
 literal_unit = ParameterDef(name="literal_unit", unit="us", description="Alias")

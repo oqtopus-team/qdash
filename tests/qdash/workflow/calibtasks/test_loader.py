@@ -27,10 +27,9 @@ from qdash.plugin_sdk import (
     PluginSpec,
     ServicesUnavailableError,
     TaskSpec,
-    clear_services,
     get_services,
-    install_services,
 )
+from qdash.plugin_sdk.runtime import clear_services, install_services
 from qdash.repository.plugin_services import ServerServices
 from qdash.workflow.calibtasks import ensure_backend_tasks_loaded, extensions, loader
 from qdash.workflow.calibtasks.extensions import EXTENSION_PACKAGE_PREFIX
@@ -77,7 +76,7 @@ _SCRIPT = textwrap.dedent(
 
     import qdash.workflow.calibtasks.raw_data
     from qdash.workflow.calibtasks import ensure_backend_tasks_loaded, generate_task_instances
-    from qdash.workflow.calibtasks.active_protocols import is_mux_task
+    from qdash.workflow.calibtasks.instances import is_mux_task
 
     ensure_backend_tasks_loaded("custom_backend")
     instances = generate_task_instances(["LabProbe"], {"LabProbe": {}}, "custom_backend")

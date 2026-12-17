@@ -2,7 +2,7 @@
 
 The parallel runners normally fan out to Dask processes. Here they run the same
 worker functions (``calibrate_mux_qubits``, ``calibrate_single_qubit``,
-``execute_coupling_pair``, ``calibrate_qubit_batch`` paths) in-process, with
+``execute_coupling_pair``) in-process, with
 the isolated session replaced by a recording fake, so the test sees exactly
 which call each target executed, in which order, and with which identity.
 """
@@ -143,28 +143,31 @@ def _worker_spec() -> Any:
     )
 
 
-def _session() -> ExecutionRuntime:
-    return cast(
-        "ExecutionRuntime",
-        SimpleNamespace(
-            username="alice",
-            chip_id="64Q",
-            backend_name="qubex",
-            execution_id="exec-1",
-            project_id="project-1",
-            task_parameters={},
-            plan_digest="digest-1",
-            mux_mapping=MuxMapping.legacy(),
-            worker_spec=_worker_spec,
-            record_stage_result=lambda *args: None,
-        ),
+def _session(parent: RecordingSession | None = None) -> ExecutionRuntime:
+    """The step's session; with ``parent``, its in-session task calls go to ``parent``."""
+    session = SimpleNamespace(
+        username="alice",
+        chip_id="64Q",
+        backend_name="qubex",
+        execution_id="exec-1",
+        project_id="project-1",
+        task_parameters={},
+        plan_digest="digest-1",
+        mux_mapping=MuxMapping.legacy(),
+        worker_spec=_worker_spec,
+        record_stage_result=lambda *args: None,
     )
+    if parent is not None:
+        session.execute_task = parent.execute_task
+        session.execute_task_batch = parent.execute_task_batch
+        session.distributed_task_run = parent.distributed_task_run
+    return cast("ExecutionRuntime", session)
 
 
 @pytest.fixture
 def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """Run the Dask fan-out in-process with recording isolated sessions."""
-    from qdash.workflow.service import strategy
+    from qdash.workflow.service._internal import strategy
 
     log: list[tuple[str, str, str, str]] = []
     fail: set[tuple[str, str]] = set()
@@ -201,13 +204,12 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             scheduling_tasks.execute_coupling_pair(cqid, plan, worker) for cqid in coupling_qids
         )
 
-    monkeypatch.setattr(strategy, "run_mux_calibrations_parallel", mux_parallel)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        mux_parallel,
+    )
     monkeypatch.setattr(strategy, "run_qubit_calibrations_parallel", qubit_parallel)
     monkeypatch.setattr(scheduling_tasks, "run_coupling_calibrations_parallel", coupling_parallel)
-    monkeypatch.setattr(
-        "qdash.workflow.service.strategy.OneQubitStrategy._get_wiring_config_path",
-        lambda self, chip_id: "wiring.yaml",
-    )
     return SimpleNamespace(
         log=log,
         fail=fail,
@@ -220,7 +222,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 
 def _schedule(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.service import strategy
+    from qdash.workflow.service._internal import strategy
 
     schedule = SimpleNamespace(
         # MUX groups (parallel_by_mux), rounds (parallel_by_round) and batch steps
@@ -295,16 +297,10 @@ def test_parallel_modes_run_every_call_per_target_in_order(
 def test_serial_mode_runs_calls_in_the_parent_session(
     recorder: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from qdash.workflow.service.session_context import clear_current_session, set_current_session
-
     _schedule(monkeypatch)
     parent = RecordingSession(recorder.log, recorder.fail)
-    set_current_session(cast("ExecutionRuntime", parent))
-    try:
-        step = OneQubit(step_id="ramsey", execution_mode="sequential", tasks=list(REPEATED))
-        ctx = step.execute(_session(), QubitTargets(["0", "1"]), StepContext())
-    finally:
-        clear_current_session()
+    step = OneQubit(step_id="ramsey", execution_mode="sequential", tasks=list(REPEATED))
+    ctx = step.execute(_session(parent), QubitTargets(["0", "1"]), StepContext())
 
     assert recorder.sessions == []
     assert [(call_id, qid) for _, call_id, _, qid in recorder.log] == [
@@ -487,7 +483,6 @@ def test_batch_mode_runs_each_call_once_per_batch(
     _schedule(monkeypatch)
     parent = RecordingSession(recorder.log, recorder.fail)
     recorder.fail.add(("spec_coarse", "4"))
-    monkeypatch.setattr("qdash.workflow.service.one_qubit_stage_runner.get_session", lambda: parent)
     step = OneQubit(
         step_id="spectroscopy",
         execution_mode="simultaneous_spectroscopy",
@@ -496,7 +491,7 @@ def test_batch_mode_runs_each_call_once_per_batch(
             TaskCall(name="CheckQubitSpectroscopy", call_id="spec_fine", run={"shots": 2048}),
         ],
     )
-    ctx = step.execute(_session(), QubitTargets(["0", "1", "4", "5"]), StepContext())
+    ctx = step.execute(_session(parent), QubitTargets(["0", "1", "4", "5"]), StepContext())
 
     # One batch per schedule round and call; qubit 4 leaves after its failed coarse call.
     assert [(call_id, qid) for _, call_id, _, qid in recorder.log] == [
@@ -530,7 +525,6 @@ def test_batch_missing_target_is_failed_and_obeys_call_policy(
         return results
 
     monkeypatch.setattr(parent, "execute_task_batch", incomplete_batch)
-    monkeypatch.setattr("qdash.workflow.service.one_qubit_stage_runner.get_session", lambda: parent)
     step = OneQubit(
         step_id="spectroscopy",
         execution_mode="simultaneous_spectroscopy",
@@ -543,7 +537,7 @@ def test_batch_missing_target_is_failed_and_obeys_call_policy(
             TaskCall(name="CheckQubitSpectroscopy", call_id="spec_fine"),
         ],
     )
-    ctx = step.execute(_session(), QubitTargets(["0", "4"]), StepContext())
+    ctx = step.execute(_session(parent), QubitTargets(["0", "4"]), StepContext())
     result = ctx.get_step_result("spectroscopy")
     assert isinstance(result, OneQubitResult)
     missing = result.get_qubit("4")
@@ -611,7 +605,6 @@ def test_stage_runner_batch_carries_measurement_only_calls(
 ) -> None:
     _schedule(monkeypatch)
     parent = RecordingSession(recorder.log, recorder.fail)
-    monkeypatch.setattr("qdash.workflow.service.one_qubit_stage_runner.get_session", lambda: parent)
     step = OneQubit(
         step_id="spectroscopy",
         execution_mode="simultaneous_spectroscopy",
@@ -624,7 +617,7 @@ def test_stage_runner_batch_carries_measurement_only_calls(
         ],
     )
 
-    step.execute(_session(), QubitTargets(["0", "1"]), StepContext())
+    step.execute(_session(parent), QubitTargets(["0", "1"]), StepContext())
 
     assert parent.parameters["spec_measure"]["update_calibration_parameters"] is False
 

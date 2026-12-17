@@ -209,21 +209,31 @@ class TestListHelperFiles:
 
         assert catalog.list_helper_files() == []
 
-    def test_lists_python_modules_with_init_first(self, tmp_path: Path):
+    def test_lists_public_modules_with_init_first(self, tmp_path: Path):
         catalog, _, helpers_dir = _catalog(tmp_path)
-        for name in ("util.py", "_internal.py", "constants.py", "notes.txt", "__init__.py"):
+        for name in ("tasks.py", "context.py", "notes.txt", "__init__.py"):
             (helpers_dir / name).write_text("# helper\n", encoding="utf-8")
 
         files = catalog.list_helper_files()
 
-        assert files == ["__init__.py", "constants.py", "util.py"]
+        assert files == ["__init__.py", "context.py", "tasks.py"]
 
-    def test_sorts_files_alphabetically(self, tmp_path: Path):
+    def test_excludes_internal_modules_and_system_flows(self, tmp_path: Path):
+        """Only allowlisted public modules are listed; worker plumbing never is."""
         catalog, _, helpers_dir = _catalog(tmp_path)
-        for name in ("z.py", "a.py"):
+        for name in (
+            "targets.py",
+            "_private.py",
+            "strategy.py",
+            "pipeline_flow.py",
+            "single_task_flow.py",
+            "agent_candidate_apply_flow.py",
+            "brand_new_module.py",
+        ):
             (helpers_dir / name).write_text("# helper\n", encoding="utf-8")
+        (helpers_dir / "_internal").mkdir()
 
-        assert catalog.list_helper_files() == ["a.py", "z.py"]
+        assert catalog.list_helper_files() == ["targets.py"]
 
     def test_unlistable_helpers_dir_raises_500(self, tmp_path: Path):
         helpers_file = tmp_path / "helpers.py"
@@ -240,12 +250,19 @@ class TestListHelperFiles:
     def test_logs_the_listing(self, tmp_path: Path, caplog):
         """Listing helper files logs how many were found."""
         catalog, _, helpers_dir = _catalog(tmp_path)
-        (helpers_dir / "util.py").write_text("# helper\n", encoding="utf-8")
+        (helpers_dir / "tasks.py").write_text("# helper\n", encoding="utf-8")
 
         with caplog.at_level(logging.INFO, logger="uvicorn.app"):
             catalog.list_helper_files()
 
         assert "Listed 1 flow helper files" in caplog.text
+
+    def test_shipped_service_lists_every_public_module(self):
+        """Each allowlisted module exists in the shipped workflow service, and nothing else shows."""
+        files = TemplateCatalog().list_helper_files()
+
+        assert set(files) == templates_module.PUBLIC_HELPER_FILES
+        assert files[0] == "__init__.py"
 
 
 class TestGetHelperFile:
@@ -279,23 +296,35 @@ class TestGetHelperFile:
         assert exc_info.value.status_code == 404
         assert "File not found" in str(exc_info.value.detail)
 
+    @pytest.mark.parametrize("filename", ["strategy.py", "pipeline_flow.py", "util.py"])
+    def test_non_public_module_raises_404(self, tmp_path: Path, filename: str):
+        """A module outside the allowlist is reported missing even when the file exists."""
+        catalog, _, helpers_dir = _catalog(tmp_path)
+        (helpers_dir / filename).write_text("# internal\n", encoding="utf-8")
+
+        with pytest.raises(AppError) as exc_info:
+            catalog.get_helper_file(filename)
+
+        assert exc_info.value.status_code == 404
+        assert "File not found" in str(exc_info.value.detail)
+
     def test_returns_the_source(self, tmp_path: Path, caplog):
         """Reading a helper file returns its source."""
         catalog, _, helpers_dir = _catalog(tmp_path)
-        (helpers_dir / "util.py").write_text("def helper():\n    return 1\n", encoding="utf-8")
+        (helpers_dir / "tasks.py").write_text("def helper():\n    return 1\n", encoding="utf-8")
 
         with caplog.at_level(logging.INFO, logger="uvicorn.app"):
-            content = catalog.get_helper_file("util.py")
+            content = catalog.get_helper_file("tasks.py")
 
         assert content == "def helper():\n    return 1\n"
         assert "Read flow helper file" in caplog.text
 
     def test_unreadable_file_raises_500(self, tmp_path: Path):
         catalog, _, helpers_dir = _catalog(tmp_path)
-        (helpers_dir / "bad.py").mkdir()
+        (helpers_dir / "tasks.py").mkdir()
 
         with pytest.raises(OperationFailedError) as exc_info:
-            catalog.get_helper_file("bad.py")
+            catalog.get_helper_file("tasks.py")
 
         assert exc_info.value.status_code == 500
         assert exc_info.value.code == "flow_helper_read_failed"
@@ -394,6 +423,21 @@ class TestPluginTemplates:
         with pytest.raises(AppError) as exc_info:
             catalog.get_template("daily")
         assert "Templates metadata file not found" in str(exc_info.value.detail)
+
+    def test_entry_without_backend_takes_the_plugin_backend(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        entry = {key: value for key, value in PLUGIN_TEMPLATE.items() if key != "backend"}
+        plugin_dir = _plugin_dir(tmp_path / "lab", [entry], {"lab_daily.py": "# lab\n"})
+        _install_plugins(monkeypatch, _manifest("my_lab", plugin_dir))
+        catalog = _plugin_catalog(tmp_path, [TEMPLATE])
+
+        assert [(template.id, template.backend) for template in catalog.list_templates()] == [
+            ("daily", "qubex"),
+            ("lab_daily", "my_lab"),
+        ]
+        assert [template.id for template in catalog.list_templates("my_lab")] == ["lab_daily"]
+        assert catalog.get_template("lab_daily").backend == "my_lab"
 
     def test_entry_for_another_backend_is_skipped(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog

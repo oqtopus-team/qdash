@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 import yaml
@@ -10,14 +11,16 @@ from typing_extensions import override
 
 from qdash.common.manual_rounds import mux_conflicts
 from qdash.plugin_sdk import (
+    BackendCapability,
     BaseBackend,
     OneQubitScheduleInput,
     ResourceConflictOneQubitScheduler,
     ResourceConflictTwoQubitScheduler,
     TwoQubitScheduleInput,
+    WiringCapability,
     WiringIR,
-    wiring_rows_to_ir,
 )
+from qdash.plugin_sdk.wiring import wiring_rows_to_ir
 from qdash.workflow.engine.scheduler.wiring import load_backend_wiring_ir
 from qdash_qubex.backend import QubexBackend
 
@@ -108,14 +111,20 @@ def test_backend_converts_its_own_wiring(monkeypatch: pytest.MonkeyPatch) -> Non
     assert load_backend_wiring_ir("chip-x", backend_name="other") is None
 
 
+@dataclass(frozen=True)
+class _FixedWiring(WiringCapability):
+    path: Path
+
+    @override
+    def wiring_config_path(self, chip_id: str) -> Path:
+        return self.path
+
+
 def test_qubex_backend_loads_its_wiring_file_as_ir(tmp_path: Path) -> None:
     path = _write(tmp_path / "wiring.yaml", {"chip-x": ROWS})
 
     class LocalQubex(QubexBackend):
-        @override
-        @classmethod
-        def default_wiring_config_path(cls, chip_id: str) -> Path:
-            return path
+        capabilities: ClassVar[tuple[BackendCapability, ...]] = (_FixedWiring(path),)
 
     assert LocalQubex.load_wiring_ir("chip-x") == wiring_rows_to_ir(
         ROWS, source_format="qubex-wiring-yaml", controller_family="quel1"
@@ -124,10 +133,9 @@ def test_qubex_backend_loads_its_wiring_file_as_ir(tmp_path: Path) -> None:
 
 def test_qubex_backend_without_a_wiring_file_raises(tmp_path: Path) -> None:
     class LocalQubex(QubexBackend):
-        @override
-        @classmethod
-        def default_wiring_config_path(cls, chip_id: str) -> Path:
-            return tmp_path / "missing.yaml"
+        capabilities: ClassVar[tuple[BackendCapability, ...]] = (
+            _FixedWiring(tmp_path / "missing.yaml"),
+        )
 
     with pytest.raises(FileNotFoundError, match="Wiring config not found"):
         LocalQubex.load_wiring_ir("chip-x")

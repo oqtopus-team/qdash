@@ -20,20 +20,19 @@ from qdash.datamodel.calibration_plan import (
     review_steps,
 )
 from qdash.datamodel.task_call import TaskCall, calls_json
-from qdash.workflow.service import pipeline_flow
-from qdash.workflow.service.pipeline_flow import build_steps, build_targets
-from qdash.workflow.service.plan_approval import (
+from qdash.workflow.service._internal.flows import pipeline_flow
+from qdash.workflow.service._internal.plan_approval import (
     ApprovedPlanCheck,
     PlanApprovalMismatch,
     check_dispatched_plan,
     observed_review_steps,
 )
+from qdash.workflow.service._internal.spec_builder import build_steps, build_targets
 from qdash.workflow.service.steps import BringUp, GenerateCRSchedule
 from qdash.workflow.service.targets import QubitTargets
 from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_1Q_TASKS, FULL_2Q_TASKS
 from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fixtures
     chips_without_topology,
-    clear_session_state,
     mock_flow_session_deps,
     pipeline_execution_env,
 )

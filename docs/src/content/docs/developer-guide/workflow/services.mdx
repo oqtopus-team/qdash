@@ -44,10 +44,10 @@ scheduled/direct runs. An explicitly selected session keeps its name.
 ### Configuration mode and GitHub policy
 
 A first `ConfigureAll` step can set the layout for the pipeline and its workers. Otherwise initial
-layout follows runtime settings and the backend's `default_configuration_mode()`, which reads
+layout follows runtime settings and the `default_mode` of the backend's `SessionModeCapability`, which reads
 `QUBEX_CONFIGURATION_MODE` on the `qubex` and `qubex_emulator` backends.
 GitHub synchronization follows `config/app/workflow.yaml` and only applies to a backend whose
-`config_repository_layout()` is set, which is `qubex` alone among the workspace plugin backends. Credentials
+`ConfigPersistenceCapability` has a synced layout, which is `qubex` alone among the workspace plugin backends. Credentials
 alone do not enable it. Measurement-only calls do not disable step-level pull/push.
 Internal callers needing different policy use checked context and `RuntimeSettings` through
 `service/_internal/runs.py`; workers never pull or push.
@@ -130,9 +130,9 @@ running unchanged. Filters still narrow candidates, and separate nested flows ke
 Preview reads saved source and chip configuration without imports, writes, reservations, or
 hardware access. Bounded static inspection returns no partial plan when source is unresolved.
 Manual rounds expose validation issues; automatic groups form at runtime. Runtime revalidates.
-Each parallel step starts `min(tasks, QDASH_MAX_PARALLEL_WORKERS)` Dask workers (default 16) in
-`_internal/scheduling_tasks.py`. It submits one task per MUX group, qubit, or coupling pair; an
-isolated batch is one task on one worker. External Prefect limits can reduce actual concurrency.
+Each parallel step starts `min(tasks, QDASH_MAX_PARALLEL_WORKERS)` Dask workers (default 16),
+sized in `_internal/dask_runner.py`. The runners in `_internal/scheduling_tasks.py` submit one task
+per MUX group, qubit, or coupling pair; an isolated batch is one task on one worker. External Prefect limits can reduce actual concurrency.
 
 ## Manage Schedules
 

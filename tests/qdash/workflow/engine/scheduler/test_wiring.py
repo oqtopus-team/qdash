@@ -7,7 +7,8 @@ instance.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, ClassVar
 from unittest.mock import MagicMock
 
 import pytest
@@ -15,11 +16,14 @@ import yaml
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.plugin_sdk import BaseBackend
+from qdash.plugin_sdk import BackendCapability, BaseBackend, WiringCapability
 from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler
 from qdash.workflow.engine.scheduler.cr_utils import build_qubit_to_mux_map
 from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
-from qdash.workflow.engine.scheduler.wiring import load_wiring_config
+from qdash.workflow.engine.scheduler.wiring import (
+    declared_wiring_path,
+    load_optional_wiring_config,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -37,14 +41,14 @@ def _write(path: Path, data: dict[str, Any]) -> Path:
 def test_chip_keyed_format_selects_only_that_chip(tmp_path: Path) -> None:
     path = _write(tmp_path / "wiring.yaml", {"other": [MUX_2], "chip-x": [MUX_0, MUX_1]})
 
-    assert load_wiring_config("chip-x", path) == [MUX_0, MUX_1]
-    assert load_wiring_config("chip-x", str(path)) == [MUX_0, MUX_1]
+    assert load_optional_wiring_config("chip-x", path) == [MUX_0, MUX_1]
+    assert load_optional_wiring_config("chip-x", str(path)) == [MUX_0, MUX_1]
 
 
 def test_group_keyed_format_flattens_groups_in_file_order(tmp_path: Path) -> None:
     path = _write(tmp_path / "wiring.yaml", {"B1": [MUX_2], "A2": [MUX_0, MUX_1]})
 
-    assert load_wiring_config("chip-x", path) == [MUX_2, MUX_0, MUX_1]
+    assert load_optional_wiring_config("chip-x", path) == [MUX_2, MUX_0, MUX_1]
 
 
 def test_default_path_comes_from_the_backend(
@@ -53,46 +57,53 @@ def test_default_path_comes_from_the_backend(
     path = _write(tmp_path / "wiring.yaml", {"chip-x": [MUX_0]})
     requested: list[str] = []
 
-    class WiredBackend(BaseBackend):
+    @dataclass(frozen=True)
+    class RecordingWiring(WiringCapability):
         @override
-        @classmethod
-        def default_wiring_config_path(cls, chip_id: str) -> Path:
+        def wiring_config_path(self, chip_id: str) -> Path:
             requested.append(chip_id)
             return path
+
+    class WiredBackend(BaseBackend):
+        capabilities: ClassVar[tuple[BackendCapability, ...]] = (RecordingWiring(),)
 
     monkeypatch.setattr(
         "qdash.workflow.backends.registry.backend_class",
         lambda name=None: WiredBackend if name == "wired" else BaseBackend,
     )
 
-    assert load_wiring_config("chip-x", None, backend_name="wired") == [MUX_0]
-    assert requested == ["chip-x"]
+    assert declared_wiring_path("chip-x", backend_name="wired") == path
+    assert load_optional_wiring_config("chip-x", None, backend_name="wired") == [MUX_0]
+    assert requested == ["chip-x", "chip-x"]
 
 
-def test_backend_without_wiring_raises_file_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_backend_without_wiring_declares_no_file(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "qdash.workflow.backends.registry.backend_class", lambda name=None: BaseBackend
     )
 
-    with pytest.raises(FileNotFoundError, match="'custom' declares no wiring configuration"):
-        load_wiring_config("chip-x", None, backend_name="custom")
+    assert declared_wiring_path("chip-x", backend_name="custom") is None
+    assert load_optional_wiring_config("chip-x", None, backend_name="custom") is None
 
 
 def test_qubex_and_fake_default_to_the_qubex_wiring_file() -> None:
+    from qdash.workflow.backends.adapters import resolve_backend_class_capability
     from qdash_qubex.backend import QubexBackend
     from qdash_qubex.config.paths import get_qubex_paths
     from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
     expected = get_qubex_paths().wiring_yaml("chip-x")
-    assert QubexBackend.default_wiring_config_path("chip-x") == expected
-    assert QubexEmulatorBackend.default_wiring_config_path("chip-x") == expected
+    for backend in (QubexBackend, QubexEmulatorBackend):
+        wiring = resolve_backend_class_capability(backend, WiringCapability)
+        assert wiring is not None
+        assert wiring.wiring_config_path("chip-x") == expected
 
 
 def test_missing_file_raises_file_not_found(tmp_path: Path) -> None:
     missing = tmp_path / "absent.yaml"
 
     with pytest.raises(FileNotFoundError, match="Wiring config not found"):
-        load_wiring_config("chip-x", missing)
+        load_optional_wiring_config("chip-x", missing)
 
 
 def _cr_scheduler(path: Path) -> CRScheduler:

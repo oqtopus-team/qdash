@@ -97,8 +97,11 @@ def test_plugin_conforms() -> None:
 
 `run_plugin_conformance` checks the spec, then the entry point's imports when `entry_point` is
 given, each backend manifest, each knowledge set, and each declared task catalog. For each
-backend in `backend_factories`, it checks the backend's lifecycle, imports its task modules, and
-runs every task they define once on `sample_qid`. When a declared catalog describes the backend,
+backend in `backend_factories`, it checks the backend's lifecycle, builds and connects two more
+backends concurrently on worker threads, imports its task modules, and runs every task they
+define once on `sample_qid`. QDash drives backends on worker threads under `parallel_by_mux`, so
+a backend that calls a main-thread-only API such as `signal.signal()` while it is built or
+connected fails the worker-thread check; `check_worker_threads=False` skips it. When a declared catalog describes the backend,
 it must list exactly the tasks the modules define. `check_references=True` also imports every
 target the spec names. Add the plugin's control software packages to `extra_forbidden_prefixes`
 so the test fails if the spec module ever imports them.
@@ -108,8 +111,9 @@ so the test fails if the spec module ever imports them.
 | `assert_valid_plugin_spec` | The constructor checks of the spec and every spec it nests, and a spec `sdk_api_version`, and any manifest override, that the installed SDK honors. `check_references=True` also imports every target and task module and checks the knowledge and catalogs |
 | `assert_plugin_entry_point_isolation` | Importing the entry point module in a fresh interpreter loads none of `DEFAULT_FORBIDDEN_IMPORTS` (QDash server packages, `prefect`, `fastapi`, `pymongo`, `plotly`, `matplotlib`) or `extra_forbidden_prefixes`; a failure names the line that imported each one |
 | `assert_manifest_conforms` | The manifest's name, an `sdk_api_version` override the SDK honors when one is set, and four resolvers: `bundled_task_catalog_resolver` returns an existing file, `flow_templates_dir_resolver` a directory with `templates.json`, the `ConfigTreeSpec` `root_resolver` a path or `None`, and `topologies_dir_resolver` a directory with at least one readable `*.yaml` or `*.yml` file inside it. `metrics_path_resolver`, when set, returns `None` or a readable, non-empty file; its YAML is not parsed. It does not call capability callbacks |
-| `assert_backend_conforms` | `get_capabilities()` returns a tuple of `BackendCapability` that `has_capability()` confirms with a `bool`, then `connect()`, the `is_connected` property, `version()`, `get_instance()`, `update_note()`, `save_note()`, and `disconnect()` |
-| `assert_task_conforms` | The task's `name`, `backend`, `task_type`, and registration, including function-built tasks; with a connected backend, one run through the executor's steps without a `validation_error` and with only figures QDash can save |
+| `assert_backend_conforms` | `get_capabilities()` returns a tuple of `BackendCapability` that `has_capability()` confirms with a `bool`, then `connect()`, the `is_connected` property, `version()`, `get_instance()`, the `update_note()` and `save_note()` of a `CalibrationNoteCapability` when the backend offers one, and `disconnect()` |
+| `assert_backend_thread_safe` | `workers` backends (two by default), each built by the factory, connected, queried with `version()` and `get_instance()`, passed to the optional `exercise` callable, and disconnected on its own worker thread at the same time; a failure names the step and the worker thread |
+| `assert_task_conforms` | The task's `name`, `backend`, `task_type`, and registration; with a connected backend, one run through the executor's steps without a `validation_error` and with only figures QDash can save |
 | `assert_knowledge_conforms` | A `KnowledgeSpec` root resolves as QDash resolves it, to a `task-knowledge.json` or a directory of `task.md` task directories; returns the path |
 | `assert_task_catalog_conforms` | A `BackendSpec.task_catalog` or `TaskSpec.catalog` reference resolves to valid catalog entries for the backend; returns the task names |
 

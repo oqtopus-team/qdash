@@ -12,12 +12,12 @@ from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
 from qdash.datamodel.flow_targets import FlowTargetOverride
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service import manual_rounds as manual_module
-from qdash.workflow.service import strategy as strategy_module
+from qdash.workflow.service._internal import manual_rounds as manual_module
 from qdash.workflow.service._internal import scheduling_tasks
-from qdash.workflow.service.flow_targets import override_pipeline
-from qdash.workflow.service.pipeline_flow import build_steps
-from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
+from qdash.workflow.service._internal import strategy as strategy_module
+from qdash.workflow.service._internal.flow_targets import override_pipeline
+from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
+from qdash.workflow.service._internal.spec_builder import build_steps
 from qdash.workflow.service.steps import FilterByStatus, OneQubit, TwoQubit
 from qdash.workflow.service.steps.pipeline import StepContext
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
@@ -64,7 +64,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> Recorder:
     monkeypatch.setattr(manual_module, "chip_wiring", lambda chip_id, mux_mapping=None, **_: WIRING)
     monkeypatch.setattr(manual_module, "chip_coupling_ids", lambda project, chip: COUPLINGS)
     logger = SimpleNamespace(info=lambda *_: None, warning=lambda *_: None)
-    for module in ("manual_rounds", "steps.one_qubit", "steps.two_qubit"):
+    for module in ("_internal.manual_rounds", "steps.one_qubit", "steps.two_qubit"):
         monkeypatch.setattr(f"qdash.workflow.service.{module}.get_run_logger", lambda: logger)
     # Neither scheduler nor any automatic strategy may touch manual rounds.
     # strategy copies OneQubitScheduler at import, so patch that copy too. Importing
@@ -362,7 +362,8 @@ def test_manual_rounds_are_part_of_the_hardware_reservation(
         return ExecutionResourceScope(chip_id, tuple(f"q{q}" for q in parameters["qids"]))
 
     monkeypatch.setattr(
-        "qdash.workflow.service.pipeline_resources.resolve_execution_resource_scope", scope
+        "qdash.workflow.service._internal.pipeline_resources.resolve_execution_resource_scope",
+        scope,
     )
     steps = [
         FilterByStatus(),
@@ -374,3 +375,18 @@ def test_manual_rounds_are_part_of_the_hardware_reservation(
     # The rounds reserve hardware with the run's pinned MUX mapping, as the targets do.
     assert mappings == [mapping, mapping]
     assert not result.exclusive
+
+
+def test_manual_rounds_on_a_backend_without_wiring_keep_the_topology_checks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A database-only backend has no wiring.yaml; its rounds skip only the wiring checks."""
+    monkeypatch.setattr(manual_module, "declared_wiring_path", lambda chip_id, backend=None: None)
+    monkeypatch.setattr(manual_module, "chip_coupling_ids", lambda project, chip: COUPLINGS)
+    session = _session()
+
+    assert manual_module.chip_wiring("chip", session.mux_mapping, backend_name="db-only") is None
+    manual_module.check_qubit_rounds(session, (("0", "8"), ("1", "9")), step="rabi")
+    manual_module.check_pair_rounds(session, ((("0", "1"), ("4", "5")), (("8", "9"),)), step="cr")
+    with pytest.raises(ManualRoundsError, match=r"2-3"):
+        manual_module.check_pair_rounds(session, ((("2", "3"),),), step="cr")

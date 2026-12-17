@@ -22,9 +22,9 @@ from qdash.plugin_sdk import (
     ConfigTreeSpec,
     PluginCompatibilityError,
     PluginSpec,
-    SessionReadoutSpec,
-    parse_semver,
+    SessionRunPolicySpec,
 )
+from qdash.plugin_sdk.compatibility import parse_semver
 from qdash_qubex import plugin as qubex_plugin
 from qdash_qubex.manifest import MANIFEST as QUBEX
 from qdash_qubex_emulator import plugin as emulator_plugin
@@ -46,7 +46,7 @@ def test_qubex_keeps_its_file_tree_session_and_mux_rules() -> None:
     assert manifest is QUBEX
     assert manifest.config_tree is not None
     assert manifest.parameter_yaml_sync is not None
-    assert manifest.session_readout_duration
+    assert manifest.session_run_policy is not None
     assert manifest.source_dependencies == ("qdash_qubex", "qubex", "qubecalib")
     assert manifest.display_name == "Qubex"
     assert manifest.bundled_task_module == "qdash_qubex.tasks"
@@ -81,7 +81,7 @@ def test_emulator_reads_the_tree_but_never_writes_back_or_rejects_layouts() -> N
     assert manifest.bundled_task_module == "qdash_qubex_emulator.tasks"
     assert manifest.config_tree is not None
     assert manifest.parameter_yaml_sync is None
-    assert manifest.session_readout_duration
+    assert manifest.session_run_policy is not None
     assert manifest.validate_mux_mapping(_REORDERED) == []
 
 
@@ -108,25 +108,25 @@ def test_unknown_backend_is_database_only(monkeypatch: pytest.MonkeyPatch) -> No
     assert manifest.config_tree_base() is None
     assert manifest.wiring_path("chip-1") is None
     assert manifest.parameter_yaml_sync is None
-    assert not manifest.session_readout_duration
+    assert manifest.session_run_policy is None
     assert manifest.source_dependencies == ()
     assert manifest.validate_mux_mapping(_REORDERED) == []
 
 
 @pytest.mark.parametrize("backend", ["qubex", "qubex_emulator"])
 def test_tree_backends_lock_against_the_same_wiring_as_the_workflow(backend: str) -> None:
-    from qdash.workflow.backends.registry import backend_class
+    from qdash.workflow.backends.adapters import resource_wiring_path
     from qdash_qubex.config.paths import resolve_qubex_config_dir
 
     manifest = get_backend_manifest(backend)
 
-    assert manifest.wiring_path("chip-1") == backend_class(backend).resource_wiring_path("chip-1")
+    assert manifest.wiring_path("chip-1") == resource_wiring_path("chip-1", backend)
     assert (
         manifest.wiring_path("chip-1") == resolve_qubex_config_dir() / "chip-1/config/wiring.yaml"
     )
 
 
-_LAB = BackendManifest(name="my_lab", label="My Lab", capabilities=(SessionReadoutSpec(),))
+_LAB = BackendManifest(name="my_lab", label="My Lab", capabilities=(SessionRunPolicySpec(),))
 
 
 @pytest.fixture(autouse=True)

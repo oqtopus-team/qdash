@@ -142,13 +142,6 @@ def test_simultaneous_spectroscopy_groups_by_local_slot(tmp_path: Path) -> None:
     ]
 
 
-def test_mux_info_lists_members_in_slot_order(tmp_path: Path) -> None:
-    info = _scheduler(tmp_path).get_mux_info()
-
-    assert info[9]["qids"] == ["0", "17", "5", "2"]
-    assert info[4]["qids"] == ["12", "3", "30", "7"]
-
-
 def test_ordering_strategies_use_the_mapping_slots() -> None:
     context = OrderingContext(
         chip_id="chip-x",

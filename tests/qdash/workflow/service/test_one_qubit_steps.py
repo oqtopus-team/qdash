@@ -12,33 +12,6 @@ if TYPE_CHECKING:
     from qdash.workflow.service.results import OneQubitResult
 
 
-def test_one_qubit_direct_targets_reuse_step_execution(monkeypatch) -> None:
-    from unittest.mock import MagicMock
-
-    run = MagicMock(return_value={"1": {"status": "success"}})
-    spec = object()
-    monkeypatch.setattr(
-        "qdash.workflow.service._internal.scheduling_tasks.run_qubit_calibrations_parallel",
-        run,
-    )
-    session = SimpleNamespace(
-        mux_mapping=MuxMapping.legacy(),
-        chip_id="64Qv3",
-        worker_spec=MagicMock(return_value=spec),
-        record_stage_result=MagicMock(),
-        finish_calibration=MagicMock(side_effect=AssertionError("pipeline owns completion")),
-    )
-    step = OneQubit(step_id="simple_tasks", tasks=[TaskCall(name="CheckRabi")])
-    result = step._execute_direct(cast("ExecutionRuntime", session), ["1"])
-
-    assert result == {"direct": {"1": {"status": "success"}}}
-    # Workers receive the step session's spec and borrow its Execution.
-    assert run.call_args.kwargs["worker"] is spec
-    assert run.call_args.kwargs["plan"].step_id == "simple_tasks"
-    session.record_stage_result.assert_called_once_with("simple_tasks", result)
-    session.finish_calibration.assert_not_called()
-
-
 def test_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import QubitTargets
@@ -51,7 +24,7 @@ def test_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
             return {"scheduled": {"1": {"status": "success"}, "4": {"status": "success"}}}
 
     monkeypatch.setattr(
-        "qdash.workflow.service.strategy.get_one_qubit_strategy",
+        "qdash.workflow.service._internal.strategy.get_one_qubit_strategy",
         lambda mode: FakeStrategy(),
     )
 
@@ -96,7 +69,7 @@ def test_default_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> 
             return {"scheduled": {"2": {"status": "success"}, "5": {"status": "success"}}}
 
     monkeypatch.setattr(
-        "qdash.workflow.service.strategy.get_one_qubit_strategy",
+        "qdash.workflow.service._internal.strategy.get_one_qubit_strategy",
         lambda mode: FakeStrategy(),
     )
 
@@ -162,19 +135,14 @@ def test_second_one_qubit_step_runs_on_the_filtered_candidates(
 
 
 @pytest.mark.parametrize(
-    ("step_factory", "stage_name"),
+    "step_factory",
     [
-        (lambda: OneQubit(step_id="custom", tasks=[TaskCall(name="CheckRabi")]), "custom"),
-        (lambda: OneQubit(tasks=[TaskCall(name="CheckRabi")]), "one_qubit"),
-        (
-            lambda: OneQubit(execution_mode="sequential", tasks=[TaskCall(name="CheckRabi")]),
-            "one_qubit",
-        ),
+        lambda: OneQubit(step_id="custom", tasks=[TaskCall(name="CheckRabi")]),
+        lambda: OneQubit(tasks=[TaskCall(name="CheckRabi")]),
+        lambda: OneQubit(execution_mode="sequential", tasks=[TaskCall(name="CheckRabi")]),
     ],
 )
-def test_one_qubit_steps_schedule_explicit_qids_with_their_mode(
-    monkeypatch, step_factory, stage_name
-) -> None:
+def test_one_qubit_steps_schedule_explicit_qids_with_their_mode(monkeypatch, step_factory) -> None:
     calls = []
 
     def scheduled(session, **kwargs):
@@ -194,7 +162,6 @@ def test_one_qubit_steps_schedule_explicit_qids_with_their_mode(
         {
             "qids": ["1", "4"],
             "plan": plan,
-            "stage_name": stage_name,
             "execution_mode": step.execution_mode,
         }
     ]

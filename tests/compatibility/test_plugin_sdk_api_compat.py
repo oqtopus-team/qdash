@@ -19,13 +19,13 @@ import pytest
 
 import qdash.plugin_sdk as sdk
 import qdash.plugin_sdk.testing as sdk_testing
-from qdash.plugin_sdk import (
+from qdash.plugin_sdk.compatibility import parse_semver
+from qdash.plugin_sdk.stability import (
     PUBLIC_API_STABILITY,
+    TESTING_API_STABILITY,
     get_api_stability,
-    parse_semver,
     symbols_by_stability,
 )
-from qdash.plugin_sdk.stability import TESTING_API_STABILITY
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -190,44 +190,42 @@ BREAKING: list[tuple[str, Mutation, str, str]] = [
     ),
     (
         "added required method parameter",
-        lambda s: _params(s, "BaseBackend", "before_task_run").append(
+        lambda s: _params(s, "BaseBackend", "prepare_for_execution").append(
             {"name": "attempt", "kind": "positional_or_keyword", "required": True}
         ),
-        "BaseBackend.before_task_run",
+        "BaseBackend.prepare_for_execution",
         "added-required-parameter",
     ),
     (
         "removed parameter",
-        lambda s: _remove_param(_params(s, "is_sdk_api_compatible"), "current"),
-        "is_sdk_api_compatible",
+        lambda s: _remove_param(_params(s, "convert_unit"), "to_unit"),
+        "convert_unit",
         "removed-parameter",
     ),
     (
         "renamed parameter",
-        lambda s: _param(_params(s, "is_sdk_api_compatible"), "required").update(name="needed"),
-        "is_sdk_api_compatible",
+        lambda s: _param(_params(s, "convert_unit"), "value").update(name="amount"),
+        "convert_unit",
         "removed-parameter",
     ),
     (
         "positional parameter became keyword-only",
-        lambda s: _param(_params(s, "is_sdk_api_compatible"), "required").update(
-            kind="keyword_only"
-        ),
-        "is_sdk_api_compatible",
+        lambda s: _param(_params(s, "convert_unit"), "value").update(kind="keyword_only"),
+        "convert_unit",
         "parameter-kind-changed",
     ),
     (
         "positional parameter became positional-only",
-        lambda s: _param(_params(s, "parse_semver"), "version").update(kind="positional_only"),
-        "parse_semver",
+        lambda s: _param(_params(s, "parse_unit"), "raw").update(kind="positional_only"),
+        "parse_unit",
         "parameter-kind-changed",
     ),
     (
         "optional parameter became required",
-        lambda s: _param(_params(s, "check_sdk_api_compatibility"), "current").update(
+        lambda s: _param(_params(s, "CalibrationNoteCapability", "save_note"), "project_id").update(
             required=True
         ),
-        "check_sdk_api_compatibility",
+        "CalibrationNoteCapability.save_note",
         "parameter-became-required",
     ),
     (
@@ -332,14 +330,14 @@ BREAKING: list[tuple[str, Mutation, str, str]] = [
     ),
     (
         "changed constant type",
-        lambda s: _symbol(s, "DEFAULT_NUM_QUBITS").update(type="str", value="64"),
-        "DEFAULT_NUM_QUBITS",
+        lambda s: _symbol(s, "PNG_SIGNATURE").update(type="str", value="png"),
+        "PNG_SIGNATURE",
         "changed-constant-type",
     ),
     (
         "removed constant member",
-        lambda s: _symbol(s, "SWEEP_VALUE_TYPES")["members"].remove("range"),
-        "SWEEP_VALUE_TYPES",
+        lambda s: _symbol(s, "ALLOWED_FIGURE_ROLES")["members"].remove("marked"),
+        "ALLOWED_FIGURE_ROLES",
         "removed-constant-member",
     ),
     (
@@ -421,7 +419,7 @@ COMPATIBLE: list[tuple[str, Mutation]] = [
     ),
     (
         "new *args and **kwargs",
-        lambda s: _params(s, "qid_to_label").extend(
+        lambda s: _params(s, "resolve_qid").extend(
             [
                 {"name": "args", "kind": "var_positional", "required": False},
                 {"name": "kwargs", "kind": "var_keyword", "required": False},
@@ -430,13 +428,13 @@ COMPATIBLE: list[tuple[str, Mutation]] = [
     ),
     (
         "required parameter became optional",
-        lambda s: _param(_params(s, "parse_semver"), "version").update(required=False),
+        lambda s: _param(_params(s, "parse_unit"), "raw").update(required=False),
     ),
     (
         "keyword-only parameter became positional-or-keyword",
-        lambda s: _param(_params(s, "check_sdk_api_compatibility"), "plugin_name").update(
-            kind="positional_or_keyword"
-        ),
+        lambda s: _param(
+            _params(s, "InputParameterSpec", "required_database"), "user_override"
+        ).update(kind="positional_or_keyword"),
     ),
     (
         "new optional dataclass field",
@@ -458,7 +456,10 @@ COMPATIBLE: list[tuple[str, Mutation]] = [
     ),
     ("new property", lambda s: _symbol(s, "BaseBackend")["properties"].update(uptime={})),
     ("new enum member", lambda s: _symbol(s, "Unit")["members"].update(mV="mV")),
-    ("new constant member", lambda s: _symbol(s, "SWEEP_VALUE_TYPES")["members"].append("list")),
+    (
+        "new constant member",
+        lambda s: _symbol(s, "ALLOWED_FIGURE_ROLES")["members"].append("annotated"),
+    ),
     ("new literal value", lambda s: _symbol(s, "TaskType")["values"].append("readout")),
     (
         "abstract method became concrete",

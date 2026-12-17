@@ -26,13 +26,13 @@ from qdash.plugin_sdk import (
     ExecutionConfigProtocol,
     PluginSpec,
     ServicesUnavailableError,
-    clear_services,
     get_services,
-    install_services,
 )
+from qdash.plugin_sdk.runtime import clear_services, install_services
 from qdash.repository.plugin_services import ServerServices
 from qdash.workflow import backends as backend_pkg
 from qdash.workflow.backends import registry
+from qdash.workflow.backends.adapters import resource_wiring_path
 from qdash.workflow.backends.factory import create_backend, create_backend_for_execution
 from qdash.workflow.backends.registry import (
     BackendRegistrationError,
@@ -42,6 +42,7 @@ from qdash.workflow.backends.registry import (
 )
 from qdash.workflow.engine.config import CalibConfig
 from qdash_qubex.backend import QubexBackend
+from qdash_qubex.config.paths import qubex_wiring_path
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
 ADAPTERS = "qdash_test_backend_adapters"
@@ -447,6 +448,47 @@ def test_unimportable_adapter_affects_only_its_backend(
         create_backend("broken", {})
 
 
+def test_other_pools_unimportable_default_adapter_does_not_block_this_backend(
+    tmp_path: Path,
+) -> None:
+    """A shared ``plugins.yaml`` names adapters for backends on other work pools.
+
+    The worker for ``qubex_emulator`` lacks the default backend's adapter in its
+    environment; it must still build, describe and reserve its own backend.
+    """
+    path = tmp_path / "config" / "app" / "plugins.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {
+        "default_backend": "other_pool",
+        "backends": {
+            "other_pool": {
+                "adapter": "qdash_missing_other_pool_adapter:Backend",
+                "work_pool": "other-pool",
+            },
+            "qubex_emulator": {"work_pool": "emulator-pool"},
+        },
+    }
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    ConfigLoader.clear_cache()
+    clear_plugins_config_cache()
+
+    assert "other_pool" in available_backends()
+    assert isinstance(create_backend("qubex_emulator", {}), QubexEmulatorBackend)
+    assert registry.backend_class("qubex_emulator") is QubexEmulatorBackend
+    assert resource_wiring_path("chip-1", "qubex_emulator") == qubex_wiring_path("chip-1")
+    assert "qdash_missing_other_pool_adapter" not in sys.modules
+
+    # Requesting the other pool's backend, explicitly or as the default, still fails clearly.
+    for request in (
+        lambda: create_backend("other_pool", {}),
+        lambda: registry.backend_class("other_pool"),
+        lambda: resource_wiring_path("chip-1"),
+    ):
+        with pytest.raises(ImportError, match="'other_pool' could not be imported") as exc_info:
+            request()
+        assert "qdash_missing_other_pool_adapter" in str(exc_info.value.__cause__)
+
+
 def test_missing_adapter_attribute_is_rejected(write_backend_yaml: WriteBackendYaml) -> None:
     write_backend_yaml({"custom": {"adapter": f"{ADAPTERS}:Missing"}})
 
@@ -621,7 +663,7 @@ def test_create_backend_for_execution_uses_adapter_backend(
     assert backend.prepared == ["manager-1"]
     assert backend.config["chip_id"] == "chip-1"
     assert backend.config["qids"] == ["0", "1"]
-    assert backend.config["note_path"] == f"{config.calib_data_path}/calib_note/manager-1.json"
+    assert "note_path" not in backend.config
 
 
 @pytest.fixture

@@ -319,4 +319,19 @@ describe("qdash.taskResults.compareLatest", () => {
     await expect(call()).rejects.toThrow(message);
     expect(requests).toEqual([]);
   });
+
+  it("does not read symbol-keyed properties of the options", async () => {
+    const { qdash } = qdashWith([]);
+    let read = false;
+    const options = { chipId: "C", qid: "6" };
+    Object.defineProperty(options, Symbol("extra"), {
+      enumerable: true,
+      get() {
+        read = true;
+        throw new Error("symbol getter read");
+      },
+    });
+    await expect(qdash.taskResults.compareLatest(options)).resolves.toBeDefined();
+    expect(read).toBe(false);
+  });
 });

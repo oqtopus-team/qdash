@@ -1,7 +1,7 @@
 """File routers: raw downloads plus the config git workspace.
 
 The workspace operations live under ``/config/files``, served by a
-:class:`FileService` over the Qubex config directory and its GitHub
+:class:`FileService` over the backend configuration directory and its GitHub
 repository.
 """
 
@@ -230,8 +230,8 @@ def _workspace_router(
     return workspace
 
 
-# Qubex config: operation ids unchanged from when it was the only workspace. The optional
-# ``backend`` query parameter selects another backend's configuration tree.
+# Backend configuration directory: operation ids unchanged from when it was the only
+# workspace. The optional ``backend`` query parameter selects another backend's tree.
 router.include_router(
     _workspace_router(
         prefix="/config/files",

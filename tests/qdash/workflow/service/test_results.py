@@ -10,11 +10,11 @@ from qdash.workflow.service.results import (
     OneQubitResult,
     QubitCalibData,
     build_one_qubit_result,
+    build_two_qubit_result,
     normalize_metric_value,
 )
 from qdash.workflow.service.steps.bringup import BringUp
 from qdash.workflow.service.steps.one_qubit import OneQubit
-from qdash.workflow.service.steps.two_qubit import TwoQubit
 
 
 @pytest.mark.parametrize(
@@ -90,12 +90,7 @@ def test_one_qubit_filters_serialized_call_metric() -> None:
             ),
         }
     }
-    step = OneQubit(
-        step_id="one_qubit_fine_tune",
-        tasks=[TaskCall(name="X90InterleavedRandomizedBenchmarking")],
-    )
-
-    result = step._build_result(raw_results)
+    result = build_one_qubit_result(raw_results, "one_qubit_fine_tune")
 
     assert result.step_id == "one_qubit_fine_tune"
     assert result.filter_by_call_metric(
@@ -113,13 +108,14 @@ def test_one_and_two_qubit_steps_derive_no_step_metrics() -> None:
         ok("CheckBellState", bell_fidelity=0.91),
     )
 
-    assert OneQubit(tasks=[TaskCall(name="CheckT1Average")])._extract_metrics(qubit) == {}
-    two_qubit = TwoQubit(tasks=[TaskCall(name="CheckBellState")])
+    assert OneQubit(tasks=[TaskCall(name="CheckT1Average")]).step_metrics == ()
+    one_qubit = build_one_qubit_result({"direct": {"0": qubit}}, "one_qubit").get_qubit("0")
+    assert one_qubit is not None
+    assert one_qubit.metrics == {}
     raw_results: dict[str, Any] = {"0-1": coupling}
-    built = two_qubit._build_result(raw_results)
-    data = built.get_coupling("0-1")
-    assert data is not None
-    assert data.metrics == {}
+    coupling_data = build_two_qubit_result(raw_results, "two_qubit").get_coupling("0-1")
+    assert coupling_data is not None
+    assert coupling_data.metrics == {}
 
 
 def test_calls_are_ordered_and_addressable_by_call_id() -> None:

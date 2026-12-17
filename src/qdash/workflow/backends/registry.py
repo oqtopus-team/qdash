@@ -29,8 +29,6 @@ with ``BackendRegistrationError``.
 
 import importlib
 import inspect
-import keyword
-import re
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -39,14 +37,19 @@ from typing import TYPE_CHECKING, Any, Final
 from typing_extensions import override
 
 from qdash.common.config.plugins import get_default_backend, load_plugins_config
-from qdash.common.plugins import iter_backend_specs, plugin_origin
+from qdash.common.plugins import (
+    is_dotted_identifier,
+    is_valid_backend_name,
+    iter_backend_specs,
+    plugin_origin,
+)
+from qdash.common.plugins.backend_names import invalid_backend_name_message
 from qdash.common.plugins.targets import load_plugin_config
-from qdash.plugin_sdk import BaseBackend, PluginCompatibilityError, check_sdk_api_compatibility
+from qdash.plugin_sdk import BaseBackend, PluginCompatibilityError
+from qdash.plugin_sdk.compatibility import check_sdk_api_compatibility
 from qdash.repository.plugin_services import ensure_server_services
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from qdash.common.mux_mapping import MuxMapping
     from qdash.plugin_sdk import PluginSpec
 
@@ -55,8 +58,6 @@ BackendFactory = Callable[[Mapping[str, Any]], BaseBackend]
 
 # A validated target whose result is checked when the backend is created.
 _CheckedTarget = Callable[..., object]
-
-_BACKEND_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]*$")
 
 _MUX_MAPPING_PARAMETER: Final = "mux_mapping"
 _PLUGIN_CONFIG_PARAMETER: Final = "plugin_config"
@@ -114,21 +115,9 @@ def validate_backend_name(name: str) -> str:
     A backend name is a lowercase identifier: a lowercase letter followed by
     lowercase letters, digits, or underscores.
     """
-    if not isinstance(name, str) or _BACKEND_NAME_PATTERN.fullmatch(name) is None:
-        msg = (
-            f"Invalid backend name {name!r}: a backend name must be a lowercase "
-            "identifier such as 'my_backend'"
-        )
-        raise BackendRegistrationError(msg)
+    if not is_valid_backend_name(name):
+        raise BackendRegistrationError(invalid_backend_name_message(name))
     return name
-
-
-def is_dotted_identifier(path: str) -> bool:
-    """Return whether ``path`` is a dotted Python identifier such as ``my_lab.tasks``.
-
-    Empty segments, keywords, and whitespace are rejected.
-    """
-    return all(part.isidentifier() and not keyword.iskeyword(part) for part in path.split("."))
 
 
 def parse_adapter(backend: str, adapter: str) -> AdapterSpec:
@@ -320,16 +309,6 @@ def backend_class(name: str | None = None) -> type[BaseBackend]:
     if isinstance(target, type) and issubclass(target, BaseBackend):
         return target
     return BaseBackend
-
-
-def resource_wiring_path(chip_id: str) -> "Path | None":
-    """The chip's ``wiring.yaml`` that execution locks read, for the default backend.
-
-    The API reserves a run's hardware scope from the deployment's default backend
-    before the run picks its own backend, so the workflow resolves the same file to
-    check that its claim fits the reservation.
-    """
-    return backend_class().resource_wiring_path(chip_id.strip())
 
 
 def build_backend(

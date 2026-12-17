@@ -20,43 +20,118 @@ Values are stored in the QDash canonical units of the Qubex tasks. The backend c
 Qibolab units (Hz, ns) only when it applies them to the platform, in
 `qdash_qibocal_emulator/units.py`.
 
+## Try it with Docker Compose
+
+`deploy/compose.qibocal-emulator.yaml` adds this backend to the prebuilt QDash stack as the
+default, with an API image that lists its template (`qdash-qibocal-emulator-api`) and a
+`qibocal-worker` service on the published `qdash-qibocal-emulator-worker` image. It is a
+single file that needs no checkout and builds nothing. Download it next to the stack's
+`compose.yaml` and `.env`, prepared as
+[the deploy guide](../../deploy/README.md#try-an-emulator-plugin-backend) describes
+(`QDASH_VERSION=beta`), and start the stack with it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/develop/deploy/compose.qibocal-emulator.yaml
+docker compose -f compose.yaml -f compose.qibocal-emulator.yaml up -d
+```
+
+To run local changes to the plugin, build both images under the names the overlay pulls, from
+the repository root, and start the stack again; `docker compose up -d` uses an image that is
+already present:
+
+```bash
+docker build --build-arg QDASH_API_IMAGE=ghcr.io/oqtopus-team/qdash-api:beta \
+  -f plugins/qdash-qibocal-emulator/Dockerfile.api \
+  -t ghcr.io/oqtopus-team/qdash-qibocal-emulator-api:beta plugins/qdash-qibocal-emulator
+docker build --build-arg QDASH_WORKER_BASE=ghcr.io/oqtopus-team/qdash-worker-base-py312:beta \
+  -t ghcr.io/oqtopus-team/qdash-qibocal-emulator-worker:beta plugins/qdash-qibocal-emulator
+```
+
+`Dockerfile.api` adds the package without its `backend` extra to `qdash-api` (set
+`QDASH_API_IMAGE` to build on another API image); [Build the worker image](#build-the-worker-image)
+describes the worker.
+
 ## Install
 
-Install the package into the environment of the QDash workflow worker, together with
-`qdash-plugin-sdk` from the same checkout. It was tested with qibocal 0.2.7, qibolab 0.2.18, and
-qibo 0.3.7.
+The package has two parts with different dependencies:
+
+| Environment | Installs | What works |
+| --- | --- | --- |
+| QDash API, or a worker that does not run these tasks (Python 3.11 to 3.13) | `qdash-qibocal-emulator` (no extra) | Plugin discovery, the task catalog, the flow template, and `plugins.yaml` wiring |
+| QDash workflow worker for this backend | `qdash-qibocal-emulator[backend]` | Everything above, plus the tasks on Qibocal |
+
+The base package needs only `numpy` and `qdash-plugin-sdk`. In the API environment:
 
 ```bash
 uv pip install -e sdks/plugin-python -e plugins/qdash-qibocal-emulator
 ```
 
-In the QDash development environment, `uv sync` already installs `qdash-plugin-sdk` as a workspace
-member.
+In the environment of the QDash workflow worker that runs the tasks, add the `backend` extra,
+which brings qibo, qibolab, qibocal, and kaleido. It was tested with qibocal 0.2.7,
+qibolab 0.2.18, and qibo 0.3.7.
 
-The package also depends on `kaleido>=1.0.0`: qibocal 0.2.7 brings `plotly` 7, whose static image
+```bash
+uv pip install -e sdks/plugin-python -e 'plugins/qdash-qibocal-emulator[backend]'
+```
+
+In the QDash development environment, `uv sync` already installs `qdash-plugin-sdk` as a workspace
+member. Connecting the backend without the extra raises an `ImportError` that names it.
+
+The extra includes `kaleido>=1.0.0`: qibocal 0.2.7 brings `plotly` 7, whose static image
 export (`fig.write_image`, used when QDash saves a task's figure as PNG) needs kaleido 1, which in
 turn drives a local Chrome or Chromium. Without a browser, PNG export fails and QDash saves only
 the figure's JSON; install one with `kaleido_get_chrome` or your system package manager to get
 PNG files.
 
-qibocal 0.2.7 requires `plotly>=7`, and the QDash lock pins `plotly` 5, so this command upgrades
-`plotly` in that environment, and the next `uv sync` removes the plugin again. qibocal 0.2.6,
-the last release that accepts `plotly` 5, fails to import with qibo 0.3.7. To keep the QDash
-development environment untouched, run the worker for this backend from a separate virtual
+qibocal 0.2.7 requires `plotly>=7`, and the QDash lock pins `plotly` 5, so installing the extra
+upgrades `plotly` in that environment, and the next `uv sync` removes the plugin again. qibocal
+0.2.6, the last release that accepts `plotly` 5, fails to import with qibo 0.3.7. To keep the
+QDash development environment untouched, run the worker for this backend from a separate virtual
 environment.
 
 Installing the package registers both halves of the plugin through the `qdash.plugins` entry
 point `qibocal_emulator = "qdash_qibocal_emulator.plugin:PLUGIN"`, so no `adapter` or
-`task_modules` entry is needed. `qdash_qibocal_emulator.plugin` imports only the plugin SDK, and
-its `PluginSpec` contributes one backend without a manifest:
+`task_modules` entry is needed. `qdash_qibocal_emulator.plugin` imports only the plugin SDK and
+`qdash_qibocal_emulator.manifest`, and its `PluginSpec` contributes one backend:
 
 | `BackendSpec` field | Value | Registers |
 | --- | --- | --- |
 | `adapter` | `qdash_qibocal_emulator.backend:QibocalEmulatorBackend` | The `qibocal_emulator` backend |
+| `manifest` | `qdash_qibocal_emulator.manifest:MANIFEST` | The backend's API-side behavior and its flow template |
 | `task_modules` | `qdash_qibocal_emulator.tasks` | The four tasks |
 
-The worker imports neither module until a run selects the `qibocal_emulator` backend. The API lists the
-tasks by parsing their source; it needs the package on its import path but not Qibocal.
+The worker imports neither the adapter nor the tasks until a run selects the `qibocal_emulator`
+backend. The API lists the tasks by parsing their source; it needs the package on its import
+path but not Qibocal.
+
+The manifest declares no capabilities, so the backend stays database-only: chips and their
+calibration live in the QDash database, with no configuration tree, parameter YAML write-back,
+or wiring file. It only labels the backend `Qibocal emulator`, names the package as a source the
+Agent may read, and points `flow_templates_dir_resolver` at `qdash_qibocal_emulator/templates/`.
+
+## Build the worker image
+
+The `Dockerfile` in this directory builds a QDash worker for the backend from this directory
+alone. It starts from `ghcr.io/oqtopus-team/qdash-worker-base-py312:latest` (QDash's worker
+base on Python 3.12), installs the package with its `backend` extra into the image's virtual
+environment, and sets `QDASH_WORKER_ROLE=backend` and `QDASH_WORK_POOL=qibocal-pool`. The base
+installs no `plotly`, so qibocal's `plotly` 7 conflicts with nothing there. The image has no
+browser for kaleido, so it saves figures as JSON only. To build on a local base from a QDash
+checkout:
+
+```bash
+docker build --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" --build-arg PYTHON_VERSION=3.12 \
+  -f src/qdash/workflow/Dockerfile -t qdash-worker-base:local-py312 .
+docker build --build-arg QDASH_WORKER_BASE=qdash-worker-base:local-py312 \
+  -t qdash-qibocal-emulator:local plugins/qdash-qibocal-emulator
+docker run --rm qdash-qibocal-emulator:local \
+  python -c "import qdash_qibocal_emulator, qibocal, qibolab; print('ok')"
+```
+
+Set `work_pool: qibocal-pool` on the backend in `config/app/plugins.yaml`, and run the image
+next to the main worker as the
+[deployment guide](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/deployment-and-diagnostics/)
+describes.
 
 ## Configure the backend
 
@@ -147,8 +222,19 @@ for each execution.
 
 ## Run a calibration
 
-With a chip of the `qibocal_emulator` backend in the database, run the tasks in order with any flow that
-selects the backend, for example:
+With a chip of the `qibocal_emulator` backend in the database, the Workflow Editor offers the
+**Qibocal Emulator Calibration** template (`qibocal_emulator_calibration`, category `testing`).
+The plugin ships it in `qdash_qibocal_emulator/templates/` with its `templates.json` index, and
+the API lists it from `GET /api/flows/templates` for deployments on the `qibocal_emulator`
+backend. It runs `CheckResonatorSpectroscopy`, `CheckQubitSpectroscopy`, `CheckRabi`, and
+`CheckT1` in order on each qubit, scheduled by MUX like a hardware run. With neither `mux_ids` nor `qids`, it
+calibrates `MUX_IDS = [0, 1, 2, 3]`, all 16 qubits of a 16-qubit, 4-MUX chip, which the
+execution dialog shows as the default targets. The default `execution_mode` is
+`parallel_by_mux`: the MUXes run in parallel and the qubits of one MUX run one after another.
+`mux_ids` (with `exclude_qids`) selects MUXes and takes precedence over `qids`, which selects
+qubits. Pass `tasks` to rerun a subset.
+
+Any flow that selects the backend runs the same tasks, for example:
 
 ```python
 from qdash.calibration import OneQubit, QubitTargets, TaskCall
@@ -195,7 +281,9 @@ nix develop -c sh -c 'cd plugins/qdash-qibocal-emulator && uv run --project ../.
 ```
 
 The package has two subpackages. `qdash_qibocal_emulator/backend/` holds the QDash adapter
-(`adapter.py`), the Qibocal session (`runtime.py`), the conversion of a Qibolab platform into
+(`adapter.py`), the Qibocal session (`runtime.py`), the lock and signal guard that let
+`runtime.py` build Qibolab platforms on the worker threads of a `parallel_by_mux` run
+(`platform_guard.py`), the conversion of a Qibolab platform into
 `WiringIR` (`wiring.py`), and the built-in emulator (`emulator.py` and `emulator_model.py`).
 `qdash_qibocal_emulator/tasks/` holds the tasks, grouped in category packages named after the
 Qubex task categories; the four tasks here are in `tasks/one_qubit_coarse/`. `tasks/registry.py`
@@ -204,11 +292,16 @@ and `tasks/__init__.py`, the plugin's task module, imports the registry so that
 loading the package registers every task. The tasks share their base class (`base.py`) and the
 fit and parameter helpers only the tasks use (`fits.py` and `params.py`). Unit conversion both
 sides share lives in `qdash_qibocal_emulator/units.py`. To add a task category, create its
-package under `tasks/` and add it to `tasks/registry.py`.
+package under `tasks/` and add it to `tasks/registry.py`. `qdash_qibocal_emulator/manifest.py`
+holds the database-only manifest, and `qdash_qibocal_emulator/templates/` holds the Workflow
+Editor template and its `templates.json` index.
 
 `backend/runtime.py` and `backend/emulator.py` are the only modules that import `qibocal` or
-`qibolab`, and `tests/test_backend.py` checks that the plugin imports only `qdash.plugin_sdk`
-from QDash. `tests/test_real_qibocal.py` runs the four tasks against real Qibocal on
+`qibolab`, and `tests/test_backend.py` checks that every plugin module outside `templates/`
+imports only `qdash.plugin_sdk` from QDash. The flow template is user flow source the worker
+runs, so it imports the public flow authoring API (`qdash.calibration` and `qdash.workflow`)
+instead, and no plugin module imports it. `tests/test_flow_template.py` checks the template's
+tasks, backend, and default targets. `tests/test_real_qibocal.py` runs the four tasks against real Qibocal on
 the built-in emulator and checks the fitted values against its hidden parameters; it is skipped
 without Qibocal. Run it in a throwaway environment that adds Qibocal to QDash's dependencies,
 with QDash's `plotly` pin dropped:

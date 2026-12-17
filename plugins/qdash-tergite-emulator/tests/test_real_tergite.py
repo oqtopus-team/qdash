@@ -31,6 +31,8 @@ pytest.importorskip("tergite_tuner")
 # Imported normally, so a broken runtime fails the suite instead of skipping it.
 from qdash_tergite_emulator.backend import runtime
 
+pytestmark = pytest.mark.real_backend
+
 CHAIN = (CheckResonatorSpectroscopy, CheckQubitSpectroscopy, CheckRabi, CheckRamsey, CheckT1)
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 

@@ -1,55 +1,33 @@
 name: Publish container images
 
 # Builds the six QDash images deploy/compose.yaml runs, and qdash-worker-base that a custom
-# backend's worker image starts FROM, for linux/amd64 and linux/arm64, each on a native
-# runner, and publishes them to GHCR as multi-arch images. A push to develop
-# publishes the QDash beta and a QDash tag vX.Y.Z the release, under the version the npm and
-# PyPI packages of the same commit get (.github/scripts/image-release.mjs). Pull requests and
-# manual runs build every image without pushing.
+# backend's worker image starts FROM (on Python 3.11, and as qdash-worker-base-py312 and
+# qdash-worker-base-py313 on newer Pythons), for linux/amd64 and linux/arm64, each on a native
+# runner, and publishes them to GHCR as multi-arch images. A second stage builds the API and
+# worker images of the emulator overlays (deploy/compose.*-emulator.yaml) FROM the images just
+# published, or the published beta when this run rebuilds none of their bases, and publishes them
+# under the same tags. A push to develop publishes the QDash beta and a QDash tag vX.Y.Z the
+# release, under the version the npm and PyPI packages of the same commit get
+# (.github/scripts/image-release.mjs). Manual runs build every image without pushing.
+# A develop push builds only the images whose sources changed since the commit their published
+# beta was built from, which the merge jobs record as an OCI revision annotation
+# (.github/scripts/image-selection.mjs and image-catalog.json); a release tag, a manual run, or a
+# change to this publishing machinery builds them all. Pull requests build nothing.
 on:
   push:
     branches:
       - develop
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
-  pull_request:
-    branches:
-      - develop
-    paths:
-      - ".dockerignore"
-      - "ui/Dockerfile"
-      - "src/qdash/api/Dockerfile"
-      - "src/qdash/workflow/Dockerfile"
-      - "agent-runtime/Dockerfile"
-      - "agent-runtime/sandbox/Dockerfile"
-      - "agent-runtime/metric-runner/Dockerfile"
-      - "compose.yaml"
-      - "deploy/compose.yaml"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "package.json"
-      - "bun.lock"
-      - "ui/**"
-      - "src/**"
-      - "plugins/**"
-      - "sdks/**"
-      - "clients/**"
-      - "packages/**"
-      - "agent-runtime/**"
-      - "config/**"
-      - ".github/workflows/publish-images.yml"
-      - ".github/scripts/client-release*"
-      - ".github/scripts/image-release*"
   workflow_dispatch:
 
 permissions: {}
 
-# A new commit of a pull request cancels the previous build of that pull request. Every other
-# run gets a group of its own, so a push waiting here is never replaced by a newer one before it
-# reaches the merge job, whose queue keeps every publication in order.
+# Every run gets a group of its own, so a push waiting here is never replaced by a newer one
+# before it reaches the merge jobs, whose channel queue keeps every publication in order.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   plan:
@@ -58,17 +36,26 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      # Reads the revision of each image's published beta.
+      packages: read
     outputs:
       should_push: ${{ steps.release.outputs.should_push }}
       channel: ${{ steps.release.outputs.channel }}
       version: ${{ steps.release.outputs.version }}
       owner: ${{ steps.release.outputs.owner }}
+      has_core: ${{ steps.select.outputs.has_core }}
+      core_builds: ${{ steps.select.outputs.core_builds }}
+      core_images: ${{ steps.select.outputs.core_images }}
+      has_emulators: ${{ steps.select.outputs.has_emulators }}
+      emulator_builds: ${{ steps.select.outputs.emulator_builds }}
+      emulator_images: ${{ steps.select.outputs.emulator_images }}
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          # Tags and first-parent history derive the shared QDash version.
+          # Tags and first-parent history derive the shared QDash version, and the commits
+          # since each image's published revision its changes.
           fetch-depth: 0
 
       - name: Set up Node.js
@@ -76,16 +63,61 @@ jobs:
         with:
           node-version: 24
 
-      - name: Test release versioning
-        run: node --test .github/scripts/client-release.test.mjs .github/scripts/image-release.test.mjs
+      - name: Test release versioning and image selection
+        run: >-
+          node --test .github/scripts/client-release.test.mjs
+          .github/scripts/image-release.test.mjs .github/scripts/image-selection.test.mjs
 
       - name: Compute image release
         id: release
         run: node .github/scripts/image-release.mjs
 
+      - name: Log in to GHCR
+        if: steps.release.outputs.channel == 'beta'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The commit each image's beta was built from, as the merge jobs annotate it. An image
+      # missing here, never published or published before the annotation, is rebuilt.
+      - name: Read published revisions
+        id: published
+        if: steps.release.outputs.channel == 'beta'
+        env:
+          OWNER: ${{ steps.release.outputs.owner }}
+        run: |
+          set -euo pipefail
+          revisions='{}'
+          mapfile -t images < <(jq -r '.core[].name, .emulators[].name' .github/scripts/image-catalog.json)
+          for image in "${images[@]}"; do
+            if ! raw="$(docker buildx imagetools inspect --raw "ghcr.io/$OWNER/$image:beta" 2>/dev/null)"; then
+              echo "$image: no published beta"
+              continue
+            fi
+            revision="$(jq -r '.annotations["org.opencontainers.image.revision"] // empty' <<< "$raw")"
+            if ! [[ "$revision" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "$image: no revision annotation"
+              continue
+            fi
+            echo "$image: $revision"
+            revisions="$(jq -c --arg image "$image" --arg revision "$revision" '. + {($image): $revision}' <<< "$revisions")"
+          done
+          echo "revisions=$revisions" >> "$GITHUB_OUTPUT"
+
+      - name: Select images
+        id: select
+        env:
+          SHOULD_PUSH: ${{ steps.release.outputs.should_push }}
+          VERSION: ${{ steps.release.outputs.version }}
+          PUBLISHED_REVISIONS: ${{ steps.published.outputs.revisions || '{}' }}
+        run: node .github/scripts/image-selection.mjs
+
   build:
     name: Build ${{ matrix.image.name }} (${{ matrix.platform.arch }})
     needs: plan
+    if: needs.plan.outputs.has_core == 'true'
     runs-on: ${{ matrix.platform.runner }}
     timeout-minutes: 120
     permissions:
@@ -93,33 +125,9 @@ jobs:
       packages: write
     strategy:
       fail-fast: false
+      # Each selected image of .github/scripts/image-catalog.json on each platform.
       matrix:
-        image:
-          - name: qdash-ui
-            dockerfile: ui/Dockerfile
-          - name: qdash-api
-            dockerfile: src/qdash/api/Dockerfile
-          - name: qdash-workflow
-            dockerfile: src/qdash/workflow/Dockerfile
-          # QDash core, the SDKs, and uv without Qubex or Slack: the base of a custom backend's
-          # worker image (developer-guide/workflow/plugins/deployment-and-diagnostics).
-          - name: qdash-worker-base
-            dockerfile: src/qdash/workflow/Dockerfile
-            target: worker-base
-            build-args: WORKFLOW_UV_EXTRAS=
-          - name: qdash-agent-runtime
-            dockerfile: agent-runtime/Dockerfile
-          - name: qdash-agent-sandbox
-            dockerfile: agent-runtime/sandbox/Dockerfile
-          - name: qdash-metric-runner
-            dockerfile: agent-runtime/metric-runner/Dockerfile
-        platform:
-          - platform: linux/amd64
-            arch: amd64
-            runner: ubuntu-latest
-          - platform: linux/arm64
-            arch: arm64
-            runner: ubuntu-24.04-arm
+        include: ${{ fromJSON(needs.plan.outputs.core_builds) }}
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -192,15 +200,16 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # One job tags all seven images, one run per channel at a time, in the order the runs
+  # One job tags all the run's images, one run per channel at a time, in the order the runs
   # reach it. A run that finishes after a newer one still publishes its own version tags, and
-  # moves "latest" or "beta" only if image-release.mjs --promote finds it still the newest.
+  # moves "latest" or an image's "beta" only if image-selection.mjs --promote finds this run's
+  # build of that image still the newest.
   merge:
     name: Publish multi-arch images
     needs:
       - plan
       - build
-    if: needs.plan.outputs.should_push == 'true'
+    if: needs.plan.outputs.should_push == 'true' && needs.plan.outputs.has_core == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -216,6 +225,8 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          # The promotion compares this commit with develop's newer commits.
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -244,29 +255,23 @@ jobs:
         env:
           CHANNEL: ${{ needs.plan.outputs.channel }}
           VERSION: ${{ needs.plan.outputs.version }}
-        run: node .github/scripts/image-release.mjs --promote
+          IMAGES: ${{ needs.plan.outputs.core_images }}
+        run: node .github/scripts/image-selection.mjs --promote
 
       - name: Publish multi-arch images
         env:
           OWNER: ${{ needs.plan.outputs.owner }}
+          IMAGES: ${{ needs.plan.outputs.core_images }}
           TAGS: ${{ steps.promote.outputs.tags }}
         run: |
           set -euo pipefail
-          images=(
-            qdash-ui
-            qdash-api
-            qdash-workflow
-            qdash-worker-base
-            qdash-agent-runtime
-            qdash-agent-sandbox
-            qdash-metric-runner
-          )
-          mapfile -t tags < <(jq -r '.[]' <<< "$TAGS")
-          if [ "${#tags[@]}" -eq 0 ]; then
-            echo "Promotion produced no tags" >&2
-            exit 1
-          fi
+          mapfile -t images < <(jq -r '.[]' <<< "$IMAGES")
           for image in "${images[@]}"; do
+            mapfile -t tags < <(jq -r --arg image "$image" '.[$image][]' <<< "$TAGS")
+            if [ "${#tags[@]}" -eq 0 ]; then
+              echo "Promotion produced no tags for $image" >&2
+              exit 1
+            fi
             name="ghcr.io/$OWNER/$image"
             sources=()
             for arch in amd64 arm64; do
@@ -277,7 +282,197 @@ jobs:
               fi
               sources+=("$name@$digest")
             done
-            args=()
+            # The next plan diffs from this commit to decide whether the image changed.
+            args=(--annotation "index:org.opencontainers.image.revision=$GITHUB_SHA")
+            for tag in "${tags[@]}"; do
+              args+=(--tag "$name:$tag")
+            done
+            docker buildx imagetools create "${args[@]}" "${sources[@]}"
+            docker buildx imagetools inspect "$name:${tags[0]}"
+          done
+
+  # The emulator plugins' API and worker images. Each builds FROM the exact qdash-api or
+  # worker-base version the merge job just published when this run rebuilt that base, and FROM the
+  # published beta otherwise, such as when only a plugin changed or a manual run publishes nothing.
+  build-emulators:
+    name: Build ${{ matrix.image.name }} (${{ matrix.platform.arch }})
+    needs:
+      - plan
+      - merge
+    # A run that publishes rebuilt bases waits for them; otherwise a skipped merge is expected.
+    if: >-
+      !cancelled() && needs.plan.result == 'success'
+      && needs.plan.outputs.has_emulators == 'true'
+      && (needs.merge.result == 'success'
+      || (needs.merge.result == 'skipped'
+      && (needs.plan.outputs.has_core != 'true' || needs.plan.outputs.should_push != 'true')))
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      # The Tergite worker is linux/amd64 only: tergite-tuner's quantify-core needs PyQt5, which
+      # has no Linux arm64 wheels, and the Qblox dummy cluster an x86-64 assembler.
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.emulator_builds) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        if: needs.plan.outputs.should_push == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.image.context }}
+          file: ${{ matrix.image.dockerfile }}
+          build-args: >-
+            ${{ matrix.image.base-arg }}=ghcr.io/${{ needs.plan.outputs.owner }}/${{
+            matrix.image.base-image }}:${{ matrix.image.base-tag }}
+          platforms: ${{ matrix.platform.platform }}
+          push: false
+          outputs: >-
+            ${{ needs.plan.outputs.should_push == 'true'
+            && format('type=image,name=ghcr.io/{0}/{1},push-by-digest=true,name-canonical=true,push=true',
+            needs.plan.outputs.owner, matrix.image.name)
+            || 'type=cacheonly' }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.plan.outputs.version }}
+            org.opencontainers.image.licenses=Apache-2.0
+          cache-from: >-
+            ${{ !startsWith(github.ref, 'refs/tags/')
+            && format('type=gha,scope={0}-{1}', matrix.image.name, matrix.platform.arch)
+            || '' }}
+          cache-to: >-
+            ${{ !startsWith(github.ref, 'refs/tags/')
+            && format('type=gha,mode=max,ignore-error=true,scope={0}-{1}', matrix.image.name, matrix.platform.arch)
+            || '' }}
+
+      - name: Export digest
+        if: needs.plan.outputs.should_push == 'true'
+        env:
+          ARCH: ${{ matrix.platform.arch }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "The build reported no image digest" >&2
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/digests"
+          printf '%s\n' "$DIGEST" > "$RUNNER_TEMP/digests/$ARCH"
+
+      - name: Upload digest
+        if: needs.plan.outputs.should_push == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: emulator-digests-${{ matrix.image.name }}-${{ matrix.platform.arch }}
+          path: ${{ runner.temp }}/digests/${{ matrix.platform.arch }}
+          if-no-files-found: error
+          retention-days: 1
+
+  # Tags the emulator images with the version tags the merge job uses, one run per channel at a
+  # time. Each image's "beta" moves by the same per-image rule, read again now: develop's newer
+  # commits may rebuild the image, directly or through its base.
+  merge-emulators:
+    name: Publish emulator images
+    needs:
+      - plan
+      - merge
+      - build-emulators
+    if: >-
+      !cancelled() && needs.plan.outputs.should_push == 'true'
+      && needs.build-emulators.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: publish-images-merge-emulators-${{ needs.plan.outputs.channel }}
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          # The promotion compares this commit with develop's newer commits.
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+
+      - name: Download digests
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          pattern: emulator-digests-*
+          path: ${{ runner.temp }}/digests
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Revalidate tags
+        id: promote
+        env:
+          CHANNEL: ${{ needs.plan.outputs.channel }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          IMAGES: ${{ needs.plan.outputs.emulator_images }}
+        run: node .github/scripts/image-selection.mjs --promote
+
+      - name: Publish emulator images
+        env:
+          OWNER: ${{ needs.plan.outputs.owner }}
+          IMAGES: ${{ needs.plan.outputs.emulator_images }}
+          TAGS: ${{ steps.promote.outputs.tags }}
+        run: |
+          set -euo pipefail
+          # name:architectures of each image built; the Tergite worker is linux/amd64 only.
+          mapfile -t images < <(jq -r '.[] | "\(.name):\(.arches | join(","))"' <<< "$IMAGES")
+          for entry in "${images[@]}"; do
+            image="${entry%%:*}"
+            IFS=, read -r -a arches <<< "${entry#*:}"
+            mapfile -t tags < <(jq -r --arg image "$image" '.[$image][]' <<< "$TAGS")
+            if [ "${#tags[@]}" -eq 0 ]; then
+              echo "Promotion produced no tags for $image" >&2
+              exit 1
+            fi
+            name="ghcr.io/$OWNER/$image"
+            sources=()
+            for arch in "${arches[@]}"; do
+              digest="$(cat "$RUNNER_TEMP/digests/emulator-digests-$image-$arch/$arch")"
+              if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                echo "No valid $arch digest for $name" >&2
+                exit 1
+              fi
+              sources+=("$name@$digest")
+            done
+            # The next plan diffs from this commit to decide whether the image changed.
+            args=(--annotation "index:org.opencontainers.image.revision=$GITHUB_SHA")
             for tag in "${tags[@]}"; do
               args+=(--tag "$name:$tag")
             done

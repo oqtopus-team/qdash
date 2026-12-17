@@ -419,5 +419,5 @@ def test_tasks_refuse_another_backend():
 
 
 def test_batch_execution_is_not_supported(make_backend):
-    with pytest.raises(NotImplementedError, match="does not support batch execution"):
+    with pytest.raises(NotImplementedError, match="does not implement batch_run"):
         CheckT1().batch_run(make_backend(), ["0", "1"])

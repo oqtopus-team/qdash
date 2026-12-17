@@ -15,12 +15,12 @@ Related modules:
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
-from qdash.common.utils.datetime import now
+from qdash.common.utils.datetime import ensure_timezone, now
 from qdash.dbmodel.odm import Document
 
 
@@ -114,19 +114,23 @@ class ParameterVersionDocument(Document):
                 [("entity_id", ASCENDING)],
                 unique=True,
             ),
-            # Query: Get all versions of a parameter for a qubit
+            # Query: Get all versions of a parameter for a qubit on a chip. It shares its
+            # fields with the unique version index below, which init_odm creates instead
+            # and which serves the same descending scans.
             IndexModel(
                 [
                     ("project_id", ASCENDING),
+                    ("chip_id", ASCENDING),
                     ("parameter_name", ASCENDING),
                     ("qid", ASCENDING),
                     ("version", DESCENDING),
                 ]
             ),
-            # Query: Get current (latest) version
+            # Query: Get current (latest) version on a chip
             IndexModel(
                 [
                     ("project_id", ASCENDING),
+                    ("chip_id", ASCENDING),
                     ("parameter_name", ASCENDING),
                     ("qid", ASCENDING),
                     ("valid_until", ASCENDING),  # None values first
@@ -169,10 +173,12 @@ class ParameterVersionDocument(Document):
                     ("valid_from", DESCENDING),
                 ]
             ),
-            # Unique constraint: Prevent duplicate versions (for concurrency safety)
+            # Unique constraint: Prevent duplicate versions (for concurrency safety).
+            # Qubit ids repeat across chips, so versions are numbered per chip.
             IndexModel(
                 [
                     ("project_id", ASCENDING),
+                    ("chip_id", ASCENDING),
                     ("parameter_name", ASCENDING),
                     ("qid", ASCENDING),
                     ("version", ASCENDING),
@@ -211,17 +217,36 @@ class ParameterVersionDocument(Document):
         return f"{parameter_name}:{qid}:{execution_id}:{task_id}"
 
     @classmethod
+    def _parameter_filter(
+        cls,
+        project_id: str,
+        parameter_name: str,
+        qid: str,
+        chip_id: str | None,
+    ) -> dict[str, Any]:
+        """The query for one parameter of one qid, scoped to ``chip_id`` unless it is None."""
+        query: dict[str, Any] = {
+            "project_id": project_id,
+            "parameter_name": parameter_name,
+            "qid": qid,
+        }
+        if chip_id is not None:
+            query["chip_id"] = chip_id
+        return query
+
+    @classmethod
     def get_next_version(
         cls,
         project_id: str,
         parameter_name: str,
         qid: str,
+        chip_id: str | None = None,
     ) -> int:
         """Get the next version number for a parameter.
 
         Note: Uses optimistic concurrency - the caller should handle
         DuplicateKeyError by retrying with get_next_version() again.
-        The unique index on (project_id, parameter_name, qid, version)
+        The unique index on (project_id, chip_id, parameter_name, qid, version)
         ensures no duplicate versions are created.
 
         Parameters
@@ -232,6 +257,8 @@ class ParameterVersionDocument(Document):
             Name of the parameter
         qid : str
             Qubit or coupling identifier
+        chip_id : str | None
+            Chip identifier; None numbers across every chip
 
         Returns
         -------
@@ -240,11 +267,7 @@ class ParameterVersionDocument(Document):
 
         """
         latest = cls.find_one(
-            {
-                "project_id": project_id,
-                "parameter_name": parameter_name,
-                "qid": qid,
-            },
+            cls._parameter_filter(project_id, parameter_name, qid, chip_id),
             sort=[("version", DESCENDING)],
         ).run()
         return (latest.version + 1) if latest is not None else 1
@@ -255,6 +278,7 @@ class ParameterVersionDocument(Document):
         project_id: str,
         parameter_name: str,
         qid: str,
+        chip_id: str | None = None,
     ) -> "ParameterVersionDocument | None":
         """Get the current (latest valid) version of a parameter.
 
@@ -266,6 +290,8 @@ class ParameterVersionDocument(Document):
             Name of the parameter
         qid : str
             Qubit or coupling identifier
+        chip_id : str | None
+            Chip identifier; None looks across every chip
 
         Returns
         -------
@@ -273,15 +299,34 @@ class ParameterVersionDocument(Document):
             Current version or None if not found
 
         """
+        query = cls._parameter_filter(project_id, parameter_name, qid, chip_id)
+        query["valid_until"] = None
         result: ParameterVersionDocument | None = cls.find_one(
-            {
-                "project_id": project_id,
-                "parameter_name": parameter_name,
-                "qid": qid,
-                "valid_until": None,
-            }
+            query, sort=[("version", DESCENDING)]
         ).run()
         return result
+
+    @classmethod
+    def latest_current_valid_from(
+        cls,
+        project_id: str,
+        parameter_name: str,
+        qid: str,
+        chip_id: str | None,
+        below_version: int,
+    ) -> datetime | None:
+        """The latest ``valid_from`` among current versions numbered below ``below_version``.
+
+        These are the versions a new version numbered ``below_version`` supersedes; its
+        ``valid_from`` must not precede theirs, or their validity interval would invert.
+        """
+        query = cls._parameter_filter(project_id, parameter_name, qid, chip_id)
+        query["valid_until"] = None
+        query["version"] = {"$lt": below_version}
+        latest: ParameterVersionDocument | None = cls.find_one(
+            query, sort=[("valid_from", DESCENDING)]
+        ).run()
+        return ensure_timezone(latest.valid_from) if latest is not None else None
 
     @classmethod
     def invalidate_current(
@@ -290,8 +335,11 @@ class ParameterVersionDocument(Document):
         parameter_name: str,
         qid: str,
         invalidated_at: datetime | None = None,
+        chip_id: str | None = None,
+        exclude_entity_id: str | None = None,
+        below_version: int | None = None,
     ) -> None:
-        """Invalidate the current version of a parameter.
+        """Invalidate every current version of a parameter in one update.
 
         Parameters
         ----------
@@ -303,12 +351,22 @@ class ParameterVersionDocument(Document):
             Qubit or coupling identifier
         invalidated_at : datetime | None
             Timestamp of invalidation (default: now)
+        chip_id : str | None
+            Chip identifier; None invalidates on every chip
+        exclude_entity_id : str | None
+            Entity that stays current, such as the version that supersedes the others
+        below_version : int | None
+            Only versions numbered lower than this one; a concurrent writer's newer
+            version then stays current
 
         """
-        current = cls.get_current_version(project_id, parameter_name, qid)
-        if current is not None:
-            current.valid_until = invalidated_at or now()
-            current.save()
+        query = cls._parameter_filter(project_id, parameter_name, qid, chip_id)
+        query["valid_until"] = None
+        if exclude_entity_id is not None:
+            query["entity_id"] = {"$ne": exclude_entity_id}
+        if below_version is not None:
+            query["version"] = {"$lt": below_version}
+        cls.find(query).update_many({"$set": {"valid_until": invalidated_at or now()}}).run()
 
 
 class ProvenanceRelationDocument(Document):

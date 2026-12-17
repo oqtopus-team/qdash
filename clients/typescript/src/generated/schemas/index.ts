@@ -955,6 +955,7 @@ export * from './getHistoricalCouplingTaskResultsParams';
 export * from './getHistoricalQubitTaskResultsParams';
 export * from './getLatestCouplingTaskResultsParams';
 export * from './getLatestQubitTaskResultsParams';
+export * from './getManualEditsParams';
 export * from './getParameterHistoryParams';
 export * from './getProvenanceActivityLineageParams';
 export * from './getProvenanceImpactParams';
