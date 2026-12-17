@@ -415,3 +415,19 @@ def test_list_topologies_skips_invalid_files_and_filters_by_size_from_the_cache(
     assert list_topologies(size=2) == [{"id": "two", "name": "Test Topology", "num_qubits": 2}]
     assert list_topologies(size=3) == []
     assert loads == []
+
+
+def test_list_topologies_skips_a_file_removed_while_listing_and_sees_it_return(
+    monkeypatch: pytest.MonkeyPatch, core_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _write_topology(core_dir / "a.yaml", "a")
+    gone = core_dir / "gone.yaml"
+    files_with_gone = {**topology_module._core_topology_files(), "gone": gone}
+    monkeypatch.setattr(topology_module, "_core_topology_files", lambda: files_with_gone)
+
+    with caplog.at_level(logging.WARNING, logger="qdash.common.config.topology"):
+        assert [item["id"] for item in list_topologies()] == ["a"]
+    assert "Skipping invalid topology file" in caplog.text
+
+    _write_topology(gone, "gone")
+    assert [item["id"] for item in list_topologies()] == ["a", "gone"]
