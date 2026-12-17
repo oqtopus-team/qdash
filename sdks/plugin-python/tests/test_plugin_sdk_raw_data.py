@@ -7,7 +7,14 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import Field, ValidationError
 
-from qdash.plugin_sdk import ArrayRawData, NDArray, NetCDFArtifact, NetCDFDataModel, PreFitRawData
+from qdash.plugin_sdk import (
+    ArrayRawData,
+    NDArray,
+    NetCDFArtifact,
+    NetCDFDataModel,
+    PreFitRawData,
+    RawDataArtifact,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -29,6 +36,16 @@ def test_array_fields_reject_values_that_are_not_arrays() -> None:
 
 def test_models_are_netcdf_artifacts() -> None:
     assert isinstance(ArrayRawData(data=np.zeros(2)), NetCDFArtifact)
+
+
+def test_models_write_netcdf_as_raw_data_artifacts(tmp_path: Path) -> None:
+    model = ArrayRawData(data=np.array([1.0, 2.0]))
+
+    path = model.write(tmp_path / "raw.nc")
+
+    assert isinstance(model, RawDataArtifact)
+    assert (model.extension, model.media_type) == ("nc", "application/x-netcdf")
+    np.testing.assert_array_equal(ArrayRawData.load_netcdf(path).data, [1.0, 2.0])
 
 
 def test_plugin_model_round_trips_through_netcdf(tmp_path: Path) -> None:

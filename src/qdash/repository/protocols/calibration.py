@@ -7,9 +7,9 @@ from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.qubit import QubitModel
 
-# NetCDFArtifact lives in the plugin SDK so plugins can produce raw data without the server.
+# Raw-data protocols live in the plugin SDK so plugins can produce raw data without the server.
 from qdash.plugin_sdk.figures import FigureLike
-from qdash.plugin_sdk.raw_data import NetCDFArtifact
+from qdash.plugin_sdk.raw_data import NetCDFArtifact, RawDataArtifact
 
 
 @runtime_checkable
@@ -51,18 +51,19 @@ class CalibDataSaver(Protocol):
 
     def save_raw_data(
         self,
-        raw_data: Sequence[NetCDFArtifact],
+        raw_data: Sequence[RawDataArtifact | NetCDFArtifact],
         task_name: str,
         task_type: str,
         qid: str,
         output_dir: str | None = None,
     ) -> list[str]:
-        """Save raw data as NetCDF files.
+        """Save raw-data artifacts, each as one file named with its extension.
 
         Parameters
         ----------
-        raw_data : list
-            NetCDF-savable artifacts; callers wrap plain arrays first
+        raw_data : Sequence[RawDataArtifact | NetCDFArtifact]
+            Raw-data artifacts of any format, or objects with only ``save_netcdf``;
+            callers wrap plain arrays first
         task_name : str
             The name of the task
         task_type : str

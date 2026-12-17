@@ -83,7 +83,7 @@ export function DownloadConfirmModal({
           />
           <DownloadOptionRow
             icon={<Database className="h-4 w-4" />}
-            label="Raw data (NetCDF)"
+            label="Raw data"
             count={counts.rawData}
             checked={options.rawData}
             onToggle={() => toggle("rawData")}

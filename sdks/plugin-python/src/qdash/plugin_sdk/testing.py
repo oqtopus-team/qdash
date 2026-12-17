@@ -55,6 +55,11 @@ from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact
 from qdash.plugin_sdk.manifest import BackendCapability, BackendManifest
 from qdash.plugin_sdk.parameters import OutputParameterModel, TaskTypes
 from qdash.plugin_sdk.plugin import KnowledgeSpec, PluginSpec
+from qdash.plugin_sdk.raw_data import (
+    NetCDFArtifact,
+    RawDataArtifact,
+    normalize_raw_data_extension,
+)
 from qdash.plugin_sdk.results import PostProcessResult, PreProcessResult, RunResult
 from qdash.plugin_sdk.task import BaseTask
 
@@ -543,6 +548,46 @@ def _figure_problem(figure: object) -> str | None:
     )
 
 
+def _raw_data_problem(artifact: object, directory: Path, index: int) -> str | None:
+    """Return why QDash cannot save raw-data ``artifact``, or ``None`` when it can.
+
+    Values that are neither a ``RawDataArtifact`` nor a ``NetCDFArtifact`` are wrapped by
+    QDash as NumPy arrays and are not checked. A NetCDF write that fails only because
+    ``netCDF4`` is not installed is accepted: the plugin's test environment may lack it.
+    """
+    if isinstance(artifact, RawDataArtifact):
+        try:
+            extension = normalize_raw_data_extension(artifact.extension)
+        except (TypeError, ValueError) as err:
+            return f"has an unusable extension: {err}"
+        target = directory / f"raw_{index}.{extension}"
+        write = artifact.write
+    elif isinstance(artifact, NetCDFArtifact):
+        target = directory / f"raw_{index}.nc"
+        write = artifact.save_netcdf
+    else:
+        return None
+    try:
+        write(target)
+    except ImportError as err:
+        if (err.name or "").split(".")[0] == "netCDF4":
+            return None
+        return f"failed to write: {err!r}"
+    except Exception as err:  # Any writer failure is a conformance failure.
+        return f"failed to write: {err!r}"
+    if target.is_symlink() or not target.is_file():
+        # QDash serves and zips raw data as single files, so a directory store is refused.
+        return f"wrote no regular file at {target.name} (a directory or symlink is not saved)"
+    return None
+
+
+def _check_raw_data(owner: str, raw_data: Sequence[object]) -> None:
+    with tempfile.TemporaryDirectory(prefix="qdash-raw-data-") as directory:
+        for index, artifact in enumerate(raw_data):
+            problem = _raw_data_problem(artifact, Path(directory), index)
+            _check(problem is None, f"{owner} raw data {index} {problem}")
+
+
 def _check_figures(owner: str, figures: Sequence[object]) -> None:
     for index, figure in enumerate(figures):
         problem = _figure_problem(figure)
@@ -566,9 +611,10 @@ def assert_task_conforms(
     With a connected ``backend`` and ``run_execution``, the task runs through the steps the
     QDash executor calls for one qid: ``preprocess``, ``resolve_run_parameters``,
     ``prepare_run``, the ``before_task_run`` of the backend's ``BeforeTaskRunHook``, ``run``, ``extract_raw_data``, and
-    ``postprocess``. Each must return its result type, the result must carry no
-    ``validation_error``, and every figure must be one QDash can save: a Plotly figure, a
-    ``FigureArtifact``, a Plotly JSON mapping, PNG ``bytes``, or an object with ``savefig()``.
+    ``postprocess``. Each must return its result type, every raw-data artifact must write a
+    file with a safe extension, the result must carry no ``validation_error``, and every
+    figure must be one QDash can save: a Plotly figure, a ``FigureArtifact``, a Plotly JSON
+    mapping, PNG ``bytes``, or an object with ``savefig()``.
 
     Returns:
         The ``PostProcessResult`` when the task ran, otherwise ``None``.
@@ -607,6 +653,7 @@ def assert_task_conforms(
         isinstance(raw_data, list),
         f"{owner} extract_raw_data() returned {type(raw_data).__name__}, not a list",
     )
+    _check_raw_data(owner, raw_data)
     post = task.postprocess(backend, execution_id, run_result, qid)
     _check(
         isinstance(post, PostProcessResult),

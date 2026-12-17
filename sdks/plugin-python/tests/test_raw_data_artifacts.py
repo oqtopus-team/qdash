@@ -1,0 +1,256 @@
+"""Format-agnostic raw-data artifacts: ``RawDataArtifact``, ``RawDataFile``, and the
+conformance kit's check of what ``extract_raw_data`` returns."""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from typing_extensions import override
+
+from qdash.plugin_sdk import (
+    BaseBackend,
+    BaseTask,
+    NetCDFDataModel,
+    PostProcessResult,
+    PreProcessResult,
+    RawDataArtifact,
+    RawDataFile,
+    RunResult,
+)
+from qdash.plugin_sdk.raw_data import normalize_raw_data_extension
+from qdash.plugin_sdk.stability import get_api_stability
+from qdash.plugin_sdk.testing import assert_task_conforms, isolated_task_registry
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def test_raw_data_names_are_experimental() -> None:
+    assert get_api_stability("RawDataArtifact") == "experimental"
+    assert get_api_stability("RawDataFile") == "experimental"
+
+
+def test_bytes_file_writes_its_content(tmp_path: Path) -> None:
+    artifact = RawDataFile(content=b"\x89HDF", extension="h5", media_type="application/x-hdf5")
+
+    path = artifact.write(tmp_path / "raw.h5")
+
+    assert isinstance(artifact, RawDataArtifact)
+    assert path.read_bytes() == b"\x89HDF"
+    assert artifact.media_type == "application/x-hdf5"
+
+
+def test_json_file_holds_strict_json(tmp_path: Path) -> None:
+    artifact = RawDataFile.from_json({"label": "Q00", "shots": [0, 1, 1]})
+
+    path = artifact.write(tmp_path / "raw.json")
+
+    assert (artifact.extension, artifact.media_type) == ("json", "application/json")
+    assert json.loads(path.read_text(encoding="utf-8")) == {"label": "Q00", "shots": [0, 1, 1]}
+    with pytest.raises(ValueError, match="Out of range float"):
+        RawDataFile.from_json({"value": float("nan")})
+
+
+def test_writer_file_streams_to_the_given_path(tmp_path: Path) -> None:
+    calls: list[Path] = []
+
+    def writer(path: Path) -> None:
+        calls.append(path)
+        path.write_text("a,b\n1,2\n", encoding="utf-8")
+
+    artifact = RawDataFile.from_writer(extension="csv", writer=writer, media_type="text/csv")
+
+    path = artifact.write(tmp_path / "raw.csv")
+
+    assert calls == [tmp_path / "raw.csv"]
+    assert path.read_text(encoding="utf-8") == "a,b\n1,2\n"
+
+
+@pytest.mark.parametrize(
+    ("extension", "expected"),
+    [(".H5", "h5"), ("npz", "npz"), ("tar.gz", "tar.gz"), ("x-custom_1", "x-custom_1")],
+)
+def test_extensions_are_normalized(extension: str, expected: str) -> None:
+    assert RawDataFile(content=b"", extension=extension).extension == expected
+
+
+@pytest.mark.parametrize(
+    "extension",
+    ["", ".", "..", "../nc", "a/b", "a\\b", "h5\x00", "a..b", "a b", "ĥ5", "x" * 33],
+)
+def test_unsafe_extensions_are_rejected(extension: str) -> None:
+    with pytest.raises(ValueError, match="Unsafe or empty raw data file extension"):
+        normalize_raw_data_extension(extension)
+    with pytest.raises(ValueError, match="Unsafe or empty raw data file extension"):
+        RawDataFile(content=b"", extension=extension)
+
+
+def test_file_needs_exactly_one_source() -> None:
+    with pytest.raises(ValueError, match="exactly one of content or writer"):
+        RawDataFile(extension="bin")
+    with pytest.raises(ValueError, match="exactly one of content or writer"):
+        RawDataFile(content=b"", extension="bin", writer=lambda _path: None)
+    with pytest.raises(TypeError, match="content must be bytes"):
+        RawDataFile(content="text", extension="txt")  # ty: ignore[invalid-argument-type]
+
+
+def test_netcdf_models_are_raw_data_artifacts() -> None:
+    assert isinstance(NetCDFDataModel(), RawDataArtifact)
+    assert NetCDFDataModel.extension == "nc"
+    assert NetCDFDataModel.media_type == "application/x-netcdf"
+
+
+class _Backend(BaseBackend):
+    name = "raw_kit"
+
+    def __init__(self) -> None:
+        self.instance: object | None = None
+
+    @override
+    def connect(self) -> None:
+        self.instance = object()
+
+    @override
+    def disconnect(self) -> None:
+        self.instance = None
+
+    @property
+    @override
+    def is_connected(self) -> bool:
+        return self.instance is not None
+
+    @override
+    def version(self) -> str:
+        return "raw_kit 1"
+
+    @override
+    def get_instance(self) -> object:
+        return self.instance
+
+
+class _BadExtension:
+    extension = "../x"
+    media_type = None
+
+    def write(self, path: Path) -> Path:
+        path.write_bytes(b"x")
+        return path
+
+
+class _WritesNothing:
+    extension = "bin"
+    media_type = None
+
+    def write(self, path: Path) -> None:
+        return None
+
+
+class _WritesDirectory:
+    extension = "zarr"
+    media_type = None
+
+    def write(self, path: Path) -> None:
+        path.mkdir()
+        (path / "chunk.0").write_bytes(b"chunk")
+
+
+class _WritesDirectoryThenFails(_WritesDirectory):
+    @override
+    def write(self, path: Path) -> None:
+        super().write(path)
+        raise OSError("store write failed")
+
+
+class _FailingWriter:
+    extension = "bin"
+    media_type = None
+
+    def write(self, path: Path) -> None:
+        raise OSError("disk full")
+
+
+class _NetCDFWithoutLibrary:
+    def save_netcdf(self, path: Path) -> None:
+        raise ModuleNotFoundError("No module named 'netCDF4'", name="netCDF4")
+
+
+class _NetCDFMissingOtherModule:
+    def save_netcdf(self, path: Path) -> None:
+        raise ModuleNotFoundError("No module named 'h5py'", name="h5py")
+
+
+def _run_with_raw_data(raw_data: list[Any]) -> None:
+    with isolated_task_registry():
+
+        class RawTask(BaseTask):
+            name = "RawTask"
+            backend = "raw_kit"
+            task_type = "qubit"
+
+            @override
+            def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+                return PreProcessResult()
+
+            @override
+            def run(self, backend: BaseBackend, qid: str) -> RunResult:
+                return RunResult(raw_result=None)
+
+            @override
+            def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+                return raw_data
+
+            @override
+            def postprocess(
+                self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+            ) -> PostProcessResult:
+                return PostProcessResult(output_parameters={})
+
+            @override
+            def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
+                raise NotImplementedError
+
+        backend = _Backend()
+        backend.connect()
+        assert_task_conforms(RawTask, backend=backend)
+
+
+def test_conformance_accepts_artifacts_qdash_can_save() -> None:
+    _run_with_raw_data(
+        [
+            RawDataFile.from_json({"a": 1}),
+            RawDataFile(content=b"x", extension="h5"),
+            RawDataFile.from_writer(extension="npz", writer=lambda path: path.write_bytes(b"PK")),
+            _NetCDFWithoutLibrary(),
+            [1.0, 2.0],
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    ("artifact", "message"),
+    [
+        pytest.param(_BadExtension(), "raw data 0 has an unusable extension", id="extension"),
+        pytest.param(
+            _WritesNothing(), "raw data 0 wrote no regular file at raw_0.bin", id="no-file"
+        ),
+        pytest.param(
+            _WritesDirectory(), "raw data 0 wrote no regular file at raw_0.zarr", id="directory"
+        ),
+        pytest.param(
+            _WritesDirectoryThenFails(),
+            "raw data 0 failed to write: OSError.*store write failed",
+            id="directory-then-error",
+        ),
+        pytest.param(_FailingWriter(), "raw data 0 failed to write: OSError", id="writer-error"),
+        pytest.param(
+            _NetCDFMissingOtherModule(),
+            "raw data 0 failed to write: ModuleNotFoundError",
+            id="h5py",
+        ),
+    ],
+)
+def test_conformance_rejects_artifacts_qdash_cannot_save(artifact: object, message: str) -> None:
+    with pytest.raises(AssertionError, match=message):
+        _run_with_raw_data([artifact])

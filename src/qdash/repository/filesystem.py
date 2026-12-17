@@ -9,17 +9,20 @@ from __future__ import annotations
 import json
 import logging
 import math
+import secrets
+import shutil
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact, figure_role_suffix
+from qdash.plugin_sdk.raw_data import RawDataArtifact, normalize_raw_data_extension
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from qdash.plugin_sdk.figures import FigureLike
-    from qdash.repository.protocols import NetCDFArtifact
+    from qdash.plugin_sdk.raw_data import NetCDFArtifact
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +57,47 @@ def _json_compatible(value: Any) -> Any:
 def _write_plotly_json(figure: Mapping[str, Any], path: Path) -> str:
     path.write_text(json.dumps(_json_compatible(figure), allow_nan=False), encoding="utf-8")
     return str(path)
+
+
+def _write_atomically(path: Path, write: Callable[[Path], object]) -> None:
+    """Run ``write`` on a temporary sibling of ``path``, then move it onto ``path``.
+
+    The temporary name keeps the final suffix so format libraries that infer the format
+    from it (NumPy ``savez``, h5py, netCDF4) behave as they would on ``path``.
+    """
+    # A fresh name rather than mkstemp: some writers refuse to open an existing file.
+    tmp_path = path.with_name(f".{path.stem}.{secrets.token_hex(8)}.tmp{path.suffix}")
+    try:
+        write(tmp_path)
+        _require_regular_file(tmp_path, path.name)
+        tmp_path.replace(path)
+    except BaseException:
+        _remove_quietly(tmp_path)
+        raise
+
+
+def _require_regular_file(path: Path, name: str) -> None:
+    """Raise ``ValueError`` unless a writer left one regular file at ``path``.
+
+    A directory store (such as Zarr) or a symlink cannot be served or zipped as one file.
+    """
+    if path.is_symlink() or not path.is_file():
+        msg = (
+            f"Raw data artifact for {name} must write a single regular file, "
+            "not a directory, a symlink, or nothing"
+        )
+        raise ValueError(msg)
+
+
+def _remove_quietly(path: Path) -> None:
+    """Remove a file, symlink, or directory tree at ``path``, never raising."""
+    try:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not remove temporary raw data path %s", path, exc_info=True)
 
 
 def _write_png_bytes(data: bytes, path: Path) -> str:
@@ -315,18 +359,22 @@ class FilesystemCalibDataSaver:
 
     def save_raw_data(
         self,
-        raw_data: Sequence[NetCDFArtifact],
+        raw_data: Sequence[RawDataArtifact | NetCDFArtifact],
         task_name: str,
         task_type: str,
         qid: str,
         output_dir: str | None = None,
     ) -> list[str]:
-        """Save raw data as NetCDF files.
+        """Save raw-data artifacts, each as one file named with its extension.
+
+        Every file is written to a temporary sibling first and moved into place with
+        ``os.replace``, so a failing writer leaves no partial file behind.
 
         Parameters
         ----------
-        raw_data : list
-            NetCDF-savable artifacts; callers wrap plain arrays first
+        raw_data : Sequence[RawDataArtifact | NetCDFArtifact]
+            ``RawDataArtifact`` objects of any format, or objects with only
+            ``save_netcdf`` (written as NetCDF); callers wrap plain arrays first
         task_name : str
             The name of the task
         task_type : str
@@ -340,6 +388,11 @@ class FilesystemCalibDataSaver:
         -------
         list[str]
             List of saved file paths
+
+        Raises
+        ------
+        ValueError
+            An artifact's extension is empty or could add a path component.
 
         """
         if not raw_data:
@@ -355,10 +408,15 @@ class FilesystemCalibDataSaver:
         paths: list[str] = []
 
         for i, data in enumerate(raw_data):
-            nc_filename = self._build_filename(task_name, task_type, qid, "raw", "nc", i)
-            nc_path = self._resolve_conflict(raw_data_dir / nc_filename)
-            data.save_netcdf(nc_path)
-            paths.append(str(nc_path))
+            is_artifact = isinstance(data, RawDataArtifact)
+            extension = normalize_raw_data_extension(data.extension if is_artifact else "nc")
+            filename = self._build_filename(task_name, task_type, qid, "raw", extension, i)
+            path = self._resolve_conflict(raw_data_dir / filename)
+            if path.parent.resolve() != raw_data_dir.resolve():
+                msg = f"Raw data file {filename!r} escapes {raw_data_dir}"
+                raise ValueError(msg)
+            _write_atomically(path, data.write if is_artifact else data.save_netcdf)
+            paths.append(str(path))
 
         return paths
 

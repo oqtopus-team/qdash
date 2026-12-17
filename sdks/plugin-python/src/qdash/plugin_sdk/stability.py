@@ -213,6 +213,8 @@ _EXPERIMENTAL: Final = frozenset(
         "NetCDFDataModel",
         "NetCDFArtifact",
         "NDArray",
+        "RawDataArtifact",
+        "RawDataFile",
         # Runtime services.
         "QDashServices",
         "CalibrationNoteStore",

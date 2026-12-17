@@ -7,6 +7,7 @@ Business logic is delegated to ExecutionService for better testability.
 from __future__ import annotations
 
 import logging
+import mimetypes
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Annotated
@@ -125,10 +126,17 @@ def get_figure_by_path(path: str) -> FileResponse:
 def download_artifact_by_path(path: str) -> FileResponse:
     """Download a calibration artifact such as figure JSON or raw NetCDF data."""
     resolved_path = _served_file(path)
+    # Raw data may be in any format a plugin chose; Starlette would label an unknown
+    # extension (.h5, .npz, .parquet) as text/plain, so fall back to a binary type.
+    media_type = mimetypes.guess_type(resolved_path.name)[0] or "application/octet-stream"
     return FileResponse(
         resolved_path,
+        media_type=media_type,
         filename=resolved_path.name,
-        headers={"Cache-Control": IMMUTABLE_ARTIFACT_CACHE_CONTROL},
+        headers={
+            "Cache-Control": IMMUTABLE_ARTIFACT_CACHE_CONTROL,
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

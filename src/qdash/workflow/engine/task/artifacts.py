@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from qdash.workflow.calibtasks.raw_data import to_netcdf_artifacts
+from qdash.workflow.calibtasks.raw_data import to_raw_data_artifacts
 
 if TYPE_CHECKING:
     from qdash.plugin_sdk import PostProcessResult, RunResult
@@ -49,7 +49,7 @@ class TaskArtifactSaver:
         if not raw_data:
             return
         new_paths = self._data_saver.save_raw_data(
-            to_netcdf_artifacts(raw_data), task_name, task_type, qid
+            to_raw_data_artifacts(raw_data), task_name, task_type, qid
         )
         task_model = self._state_manager.get_task(task_name, task_type, qid)
         self._state_manager.set_raw_data_paths(
