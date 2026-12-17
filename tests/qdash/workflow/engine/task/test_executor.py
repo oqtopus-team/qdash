@@ -422,6 +422,90 @@ class TestTaskExecutorExecuteTask:
         assert mock_state_manager.start_task.call_count == 2
         assert mock_state_manager.end_task.call_count == 2
 
+    def test_execute_batch_re_records_run_parameters_a_batch_run_changed(
+        self, executor: TaskExecutor, mock_state_manager: MagicMock
+    ) -> None:
+        """Only the qid whose sweep batch_run widened is recorded again, after the run."""
+        narrow = RunParameterModel(value=(4.0, 4.4, 0.005), value_type="tuple")
+        widened = RunParameterModel(value=(3.0, 5.75, 0.005), value_type="tuple")
+        events: list[str] = []
+
+        class WideningTask(MockTask):
+            @override
+            def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
+                events.append("batch_run")
+                return RunResult(raw_result={qid: {} for qid in qids})
+
+            def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
+                return {"frequency_range": widened} if qid == "4" else None
+
+        task = WideningTask()
+        task.run_parameters = {"frequency_range": narrow}
+        mock_state_manager.put_run_parameters.side_effect = lambda _name, params, _type, qid: (
+            events.append(f"put:{qid}:{params['frequency_range']['value']}")
+        )
+
+        executor.execute_batch(task, MockSession(), ["0", "4"])  # ty: ignore[invalid-argument-type]
+
+        assert events == [
+            "put:0:(4.0, 4.4, 0.005)",
+            "put:4:(4.0, 4.4, 0.005)",
+            "batch_run",
+            "put:4:(3.0, 5.75, 0.005)",
+        ]
+
+    def test_execute_batch_records_a_widened_sweep_when_batch_run_fails_later(
+        self, executor: TaskExecutor, mock_state_manager: MagicMock
+    ) -> None:
+        """A qid widened before batch_run failed still records the sweep it measured."""
+        narrow = RunParameterModel(value=(4.0, 4.4, 0.005), value_type="tuple")
+        widened = RunParameterModel(value=(3.0, 5.75, 0.005), value_type="tuple")
+        widened_qids: set[str] = set()
+        events: list[str] = []
+
+        class FailingAfterWideningTask(MockTask):
+            @override
+            def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
+                widened_qids.add("0")
+                raise RuntimeError("instrument timeout on qid 4")
+
+            def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
+                return {"frequency_range": widened} if qid in widened_qids else None
+
+        task = FailingAfterWideningTask()
+        task.run_parameters = {"frequency_range": narrow}
+        mock_state_manager.put_run_parameters.side_effect = lambda _name, params, _type, qid: (
+            events.append(f"put:{qid}:{params['frequency_range']['value']}")
+        )
+
+        with pytest.raises(TaskExecutionError) as raised:
+            executor.execute_batch(task, MockSession(), ["0", "4"])  # ty: ignore[invalid-argument-type]
+
+        assert isinstance(raised.value.__cause__, RuntimeError)
+        assert str(raised.value.__cause__) == "instrument timeout on qid 4"
+        assert events[-1] == "put:0:(3.0, 5.75, 0.005)"
+        assert "put:4:(3.0, 5.75, 0.005)" not in events
+
+    def test_execute_batch_keeps_the_batch_run_error_when_recording_also_fails(
+        self,
+        executor: TaskExecutor,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A recording failure after a failed batch_run is logged, not raised over it."""
+        task: Any = MockTask()
+        task.batch_run = MagicMock(side_effect=RuntimeError("instrument timeout"))
+        record = MagicMock(side_effect=OSError("database unavailable"))
+        executor._input_resolver.record_post_batch_run_parameters = record
+
+        with caplog.at_level("ERROR"), pytest.raises(TaskExecutionError) as raised:
+            executor.execute_batch(task, MockSession(), ["0", "4"])  # ty: ignore[invalid-argument-type]
+
+        record.assert_called_once_with(task, ["0", "4"])
+        assert isinstance(raised.value.__cause__, RuntimeError)
+        assert str(raised.value.__cause__) == "instrument timeout"
+        assert "Failed to record post-batch run parameters" in caplog.text
+        assert "database unavailable" in caplog.text
+
     def test_execute_batch_records_chip_history_in_execution_project(
         self, executor: TaskExecutor
     ) -> None:

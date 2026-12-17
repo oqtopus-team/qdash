@@ -4841,9 +4841,9 @@
       },
       {
         "class_name": "CheckQubitSpectroscopy",
-        "description": "2D drive frequency and power spectroscopy read out dispersively. It estimates f01 on a 5 MHz grid, published as coarse_qubit_frequency and control_frequency, and a coarse_control_amplitude seed from the power at which the f01 line appears. An f12 estimate is reported only in logs and figures. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
+        "description": "2D drive frequency and power spectroscopy read out dispersively. It estimates f01 on a 5 MHz grid, published as coarse_qubit_frequency and control_frequency, and a coarse_control_amplitude seed from the power at which the f01 line appears. An f12 estimate is reported only in logs and figures. A qubit with no f01 is measured again, once with the readout amplitude raised by retry_readout_power_offset_db, then, when its sweep was narrowed to a qubit frequency window, once over the full control-box band. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
         "documentation": {
-          "description": "2D drive frequency and power spectroscopy read out dispersively. It estimates f01 on a 5 MHz grid, published as coarse_qubit_frequency and control_frequency, and a coarse_control_amplitude seed from the power at which the f01 line appears. An f12 estimate is reported only in logs and figures. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
+          "description": "2D drive frequency and power spectroscopy read out dispersively. It estimates f01 on a 5 MHz grid, published as coarse_qubit_frequency and control_frequency, and a coarse_control_amplitude seed from the power at which the f01 line appears. An f12 estimate is reported only in logs and figures. A qubit with no f01 is measured again, once with the readout amplitude raised by retry_readout_power_offset_db, then, when its sweep was narrowed to a qubit frequency window, once over the full control-box band. With multiplex_qubits (Beta), the qubits of one MUX are measured together, a readout-band pair at a time.",
           "evaluation_guidance": "The marked plot's overlays can hide the f01 line. When the result lists two figures (index 0 marked, index 1 raw), fetch both (qdash_build_qcal_evidence with maxFigures: 2, or qdash_get_task_figures with index 0 and 1) and call qcal_evaluate with its task_id and figure_indices: [1, 0], so the raw plot is read first, unobstructed, and the marker placement on the marked plot second. When it lists only one figure (the analysis failed before marking, so index 0 is the raw plot), evaluate that figure with figure_index: 0; do not ask for figure_indices: [1, 0]. Judge the marker alignment on the f01 transition, not on f12 or a spur.",
           "prerequisites": [
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored."
@@ -4931,6 +4931,18 @@
               5
             ],
             "value_type": "np.arange"
+          },
+          "retry_full_band_on_window_miss": {
+            "description": "Re-measure a qubit once over the full control-box band when its sweep was narrowed to a qubit frequency window and still finds no f01. An explicit frequency_range is never widened.",
+            "unit": "",
+            "value": true,
+            "value_type": "bool"
+          },
+          "retry_readout_power_offset_db": {
+            "description": "Readout amplitude uplift in dB for one re-measurement of a qubit whose sweep finds no f01, capped at amplitude 1.0. Set 0 to skip it.",
+            "unit": "dB",
+            "value": 5.0,
+            "value_type": "float"
           },
           "shots": {
             "description": "Number of shots for qubit spectroscopy",

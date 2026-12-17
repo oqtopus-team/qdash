@@ -65,3 +65,33 @@ def test_changed_run_parameters_are_re_recorded_after_run() -> None:
     task.run_parameters["shots"].value = 20
     resolver.record_changed_run_parameters(task, "0", initial)
     state_manager.put_run_parameters.assert_called_once()
+
+
+class _WidenedSweepTask(MockTask):
+    """A batch task whose run widened qid 4's sweep only."""
+
+    def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
+        if qid != "4":
+            return None
+        return {"frequency_range": RunParameterModel(value=(3.0, 5.75, 0.005), value_type="tuple")}
+
+
+def test_post_batch_run_parameters_re_record_only_the_returned_qids() -> None:
+    state_manager = MagicMock()
+
+    TaskInputResolver(state_manager).record_post_batch_run_parameters(
+        _WidenedSweepTask(), ["0", "4"]
+    )
+
+    state_manager.put_run_parameters.assert_called_once()
+    name, recorded, task_type, qid = state_manager.put_run_parameters.call_args.args
+    assert (name, task_type, qid) == ("CheckRabi", "qubit", "4")
+    assert recorded["frequency_range"]["value"] == (3.0, 5.75, 0.005)
+
+
+def test_post_batch_run_parameters_skip_tasks_without_the_hook() -> None:
+    state_manager = MagicMock()
+
+    TaskInputResolver(state_manager).record_post_batch_run_parameters(MockTask(), ["0", "4"])
+
+    state_manager.put_run_parameters.assert_not_called()

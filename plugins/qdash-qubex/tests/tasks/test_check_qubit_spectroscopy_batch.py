@@ -110,6 +110,7 @@ def test_batch_run_scans_each_mux_with_its_own_inputs(monkeypatch) -> None:
     calibrations["2"]["resonator_frequency"] = calibrations["2"].pop("readout_frequency")
     calls = _fake_shim(monkeypatch)
     exp = FakeExperiment()
+    monkeypatch.setattr(task, "_recover_f01", lambda _exp, _qid, _label, result, **_kw: result)
 
     result = _run(task, FakeBackend(exp), ["0", "1", "2", "3", "4"])
 
@@ -243,6 +244,7 @@ def test_batch_without_multiplexing_keeps_the_sequential_qubex_path(monkeypatch)
     task.input_parameters["readout_amplitude"].value = 0.07
     calls = _fake_shim(monkeypatch)
     exp = FakeExperiment()
+    monkeypatch.setattr(task, "_recover_f01", lambda _exp, _qid, _label, result, **_kw: result)
 
     result = _run(task, FakeBackend(exp), ["0", "1"])
 
