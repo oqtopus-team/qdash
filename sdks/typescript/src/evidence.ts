@@ -233,6 +233,14 @@ function cooldownContext(cooldown: CooldownResponse, result: TaskResultResponse)
   };
 }
 
+/** True when the response names `id`; the evidence reads every other field of the result defensively. */
+function isTaskResultFor(
+  body: Record<string, unknown>,
+  id: string,
+): body is Record<string, unknown> & TaskResultResponse {
+  return body.task_id === id;
+}
+
 /**
  * Read one task result and join its execution, the current state of its
  * qubit or coupling, and a named cooldown. See `TaskResults.evidence`.
@@ -252,13 +260,13 @@ export async function readTaskResultEvidence(
     throw new QDashApiError(`Unexpected GET /tasks/${id}/result response: not an object`, {
       body: body,
     });
-  if (body.task_id !== id) {
+  if (!isTaskResultFor(body, id)) {
     throw new QDashApiError(
       `The result read for ${id} has task_id ${JSON.stringify(body.task_id)}`,
       { body: body },
     );
   }
-  const result = body as unknown as TaskResultResponse;
+  const result = body;
 
   const executionId = text(result.execution_id);
   const execution: TaskResultContext<ExecutionContext> = executionId

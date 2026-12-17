@@ -36,7 +36,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-TracesByPower = list[list[list[np.ndarray]]]
+TracesByPower = list[list[list[np.ndarray | None]]]
+"""Phase traces indexed ``[power][row][column]``; ``None`` marks an unmeasured pair."""
 
 
 class RetryMeasurement(Protocol):

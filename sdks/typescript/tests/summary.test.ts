@@ -535,4 +535,19 @@ describe("qdash.taskResults.summarize", () => {
     expect((error as Error).message).toMatch(message);
     expect(requests).toEqual([]);
   });
+
+  it("does not read symbol-keyed properties of the options", async () => {
+    const { qdash } = qdashWith(rows250);
+    let read = false;
+    const options = { chipId: "16Qv1" };
+    Object.defineProperty(options, Symbol("extra"), {
+      enumerable: true,
+      get() {
+        read = true;
+        throw new Error("symbol getter read");
+      },
+    });
+    await expect(qdash.taskResults.summarize(options)).resolves.toBeDefined();
+    expect(read).toBe(false);
+  });
 });
