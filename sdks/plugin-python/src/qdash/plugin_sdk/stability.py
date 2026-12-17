@@ -100,6 +100,7 @@ _STABLE: Final = frozenset(
         "ParamsRollbackResult",
         # Calibration task and parameter contracts.
         "BaseTask",
+        "RawDataPolicy",
         "batch_run_stub",
         "ParameterSpec",
         "InputParameterSpec",
@@ -141,6 +142,12 @@ _STABLE: Final = frozenset(
         "MuxMappingError",
         "resolve_qid",
         "run_logger",
+        # Raw data artifacts a task saves before postprocessing (stable since 1.1.0).
+        "NetCDFArtifact",
+        "NetCDFDataModel",
+        "PreFitRawData",
+        "ArrayRawData",
+        "NDArray",
         # Core lifecycle events.
         "PluginEvent",
         "ExecutionStartedEvent",
@@ -207,12 +214,6 @@ _EXPERIMENTAL: Final = frozenset(
         "TwoQubitSchedulerPlugin",
         "ResourceConflictOneQubitScheduler",
         "ResourceConflictTwoQubitScheduler",
-        # Raw data.
-        "ArrayRawData",
-        "PreFitRawData",
-        "NetCDFDataModel",
-        "NetCDFArtifact",
-        "NDArray",
         # Runtime services.
         "QDashServices",
         "CalibrationNoteStore",

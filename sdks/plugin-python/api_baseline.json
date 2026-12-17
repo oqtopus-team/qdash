@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "sdk_api_version": "1.0.0",
+  "sdk_api_version": "1.1.0",
   "symbols": {
     "ALLOWED_FIGURE_ROLES": {
       "kind": "constant",
@@ -10,6 +10,58 @@
       ],
       "stability": "stable",
       "type": "frozenset"
+    },
+    "ArrayRawData": {
+      "abstract_methods": [],
+      "bases": [
+        "NetCDFDataModel"
+      ],
+      "class_attributes": {
+        "format_name": {
+          "value": "qxdata",
+          "value_present": true
+        },
+        "format_version": {
+          "value": 1,
+          "value_present": true
+        }
+      },
+      "extra": null,
+      "fields": {
+        "data": {
+          "alias": null,
+          "required": true
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "pydantic_model",
+      "methods": {
+        "load_netcdf": {
+          "abstract": false,
+          "kind": "classmethod",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "path",
+              "required": true
+            }
+          ]
+        },
+        "save_netcdf": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "path",
+              "required": true
+            }
+          ]
+        }
+      },
+      "properties": {},
+      "stability": "stable"
     },
     "BackendCapability": {
       "abstract_methods": [],
@@ -564,6 +616,10 @@
         },
         "r2_threshold": {
           "value": 0.7,
+          "value_present": true
+        },
+        "raw_data_policy": {
+          "value": "optional",
           "value_present": true
         },
         "registry": {
@@ -2190,6 +2246,80 @@
       },
       "stability": "stable"
     },
+    "NDArray": {
+      "alias_of": "annotated",
+      "kind": "type_alias",
+      "stability": "stable"
+    },
+    "NetCDFArtifact": {
+      "abstract_methods": [
+        "save_netcdf"
+      ],
+      "bases": [],
+      "class_attributes": {},
+      "is_protocol": true,
+      "kind": "protocol",
+      "methods": {
+        "save_netcdf": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "path",
+              "required": true
+            }
+          ]
+        }
+      },
+      "properties": {},
+      "stability": "stable"
+    },
+    "NetCDFDataModel": {
+      "abstract_methods": [],
+      "bases": [],
+      "class_attributes": {
+        "format_name": {
+          "value": "qxdata",
+          "value_present": true
+        },
+        "format_version": {
+          "value": 1,
+          "value_present": true
+        }
+      },
+      "extra": null,
+      "fields": {},
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "pydantic_model",
+      "methods": {
+        "load_netcdf": {
+          "abstract": false,
+          "kind": "classmethod",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "path",
+              "required": true
+            }
+          ]
+        },
+        "save_netcdf": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "path",
+              "required": true
+            }
+          ]
+        }
+      },
+      "properties": {},
+      "stability": "stable"
+    },
     "OutputParameterModel": {
       "abstract_methods": [],
       "bases": [
@@ -2312,7 +2442,7 @@
       "kind": "constant",
       "stability": "stable",
       "type": "str",
-      "value": "1.0.0"
+      "value": "1.1.0"
     },
     "PNG_SIGNATURE": {
       "kind": "constant",
@@ -3271,6 +3401,70 @@
       "properties": {},
       "stability": "stable"
     },
+    "PreFitRawData": {
+      "abstract_methods": [],
+      "bases": [
+        "NetCDFDataModel"
+      ],
+      "class_attributes": {
+        "format_name": {
+          "value": "qxdata",
+          "value_present": true
+        },
+        "format_version": {
+          "value": 1,
+          "value_present": true
+        }
+      },
+      "extra": null,
+      "fields": {
+        "axes": {
+          "alias": null,
+          "required": false
+        },
+        "data": {
+          "alias": null,
+          "required": true
+        },
+        "source_type": {
+          "alias": null,
+          "required": true
+        },
+        "target": {
+          "alias": null,
+          "required": true
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "pydantic_model",
+      "methods": {
+        "load_netcdf": {
+          "abstract": false,
+          "kind": "classmethod",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "path",
+              "required": true
+            }
+          ]
+        },
+        "save_netcdf": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "path",
+              "required": true
+            }
+          ]
+        }
+      },
+      "properties": {},
+      "stability": "stable"
+    },
     "PreProcessResult": {
       "abstract_methods": [],
       "bases": [],
@@ -3556,6 +3750,16 @@
       "alias_of": "generic",
       "kind": "type_alias",
       "stability": "stable"
+    },
+    "RawDataPolicy": {
+      "alias_of": "literal",
+      "kind": "type_alias",
+      "stability": "stable",
+      "values": [
+        "none",
+        "optional",
+        "required"
+      ]
     },
     "RunParameterModel": {
       "abstract_methods": [],

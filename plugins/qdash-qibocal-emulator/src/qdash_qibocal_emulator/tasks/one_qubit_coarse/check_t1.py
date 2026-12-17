@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 from typing_extensions import override
@@ -11,6 +11,8 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    PreFitRawData,
+    RawDataPolicy,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -23,6 +25,7 @@ from qdash_qibocal_emulator.tasks.base import (
     QibocalEmulatorTask,
     finite_or_none,
     fitted_entry,
+    polar_complex,
     qubit_entry,
     signal_figure,
 )
@@ -39,11 +42,16 @@ def _value_and_error(entry: Any) -> tuple[float | None, float | None]:
     return finite_or_none(entry), None
 
 
+if TYPE_CHECKING:
+    from qdash_qibocal_emulator.backend import ProtocolOutput, QubitTarget
+
+
 class CheckT1(QibocalEmulatorTask):
     """Measure the energy relaxation time with Qibocal ``t1_signal``."""
 
     name: str = "CheckT1"
     task_type: str = "qubit"
+    raw_data_policy: ClassVar[RawDataPolicy] = "required"
     protocol: ClassVar[str] = "t1_signal"
     documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
         description=(
@@ -92,6 +100,14 @@ class CheckT1(QibocalEmulatorTask):
                 "delay_before_readout_step": step,
                 "nshots": self.run_value("shots"),
             },
+        )
+
+    @override
+    def pre_fit_raw_data(self, output: ProtocolOutput, target: QubitTarget) -> PreFitRawData:
+        """Return the complex readout response against the delay before readout in ns."""
+        trace = qubit_entry(output.data.data, target)
+        return self.raw_data(
+            target, polar_complex(trace.signal, trace.phase), {"delay_ns": trace.wait}
         )
 
     @override

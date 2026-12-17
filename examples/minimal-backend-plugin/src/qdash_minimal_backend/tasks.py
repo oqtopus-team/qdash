@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, ClassVar
 
+import numpy as np
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
@@ -23,7 +24,9 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    PreFitRawData,
     PreProcessResult,
+    RawDataPolicy,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -43,6 +46,18 @@ def controller_of(backend: BaseBackend, task_name: str) -> MockController:
 def sweep(start: float, stop: float, points: int) -> list[float]:
     """Return ``points`` evenly spaced values from ``start`` to ``stop``, both included."""
     return [start + (stop - start) * i / (points - 1) for i in range(points)]
+
+
+def sweep_raw_data(
+    qid: str, source: str, axis: str, x: list[float], y: list[float]
+) -> PreFitRawData:
+    """Return one measured sweep as raw data QDash saves before postprocessing."""
+    return PreFitRawData(
+        target=f"Q{qid}",
+        data=np.asarray(y, dtype=float),
+        axes={axis: np.asarray(x, dtype=float)},
+        source_type=f"minimal_lab.{source}",
+    )
 
 
 def line_figure(
@@ -67,6 +82,7 @@ class CheckResonator(BaseTask):
     name: str = "CheckResonator"
     backend: str = "minimal_lab"
     task_type: str = "qubit"
+    raw_data_policy: ClassVar[RawDataPolicy] = "required"
     documentation: ClassVar[TaskDocumentation | None] = TaskDocumentation(
         description="Sweeps the readout frequency and stores the reflection dip.",
         when_to_use="Run it first on a new qubit.",
@@ -96,7 +112,14 @@ class CheckResonator(BaseTask):
             self.run_parameters["points"].get_value(),
         )
         signal = [controller.measure_reflection(qid, f) for f in frequencies]
-        return RunResult(raw_result={"frequency": frequencies, "signal": signal})
+        return RunResult(raw_result={"qid": qid, "frequency": frequencies, "signal": signal})
+
+    @override
+    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+        raw = run_result.raw_result
+        return [
+            sweep_raw_data(raw["qid"], self.name, "frequency_ghz", raw["frequency"], raw["signal"])
+        ]
 
     @override
     def postprocess(
@@ -118,6 +141,7 @@ class CheckRabi(BaseTask):
     name: str = "CheckRabi"
     backend: str = "minimal_lab"
     task_type: str = "qubit"
+    raw_data_policy: ClassVar[RawDataPolicy] = "required"
     documentation: ClassVar[TaskDocumentation | None] = TaskDocumentation(
         description="Sweeps the drive amplitude and stores the amplitude of the first maximum.",
         when_to_use="Run it after CheckResonator.",
@@ -159,7 +183,16 @@ class CheckRabi(BaseTask):
             self.run_value("points"),
         )
         population = [controller.measure_excited_population(qid, a, readout) for a in amplitudes]
-        return RunResult(raw_result={"amplitude": amplitudes, "population": population})
+        return RunResult(raw_result={"qid": qid, "amplitude": amplitudes, "population": population})
+
+    @override
+    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+        raw = run_result.raw_result
+        return [
+            sweep_raw_data(
+                raw["qid"], self.name, "amplitude_au", raw["amplitude"], raw["population"]
+            )
+        ]
 
     @override
     def postprocess(

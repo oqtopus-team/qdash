@@ -6,6 +6,7 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    RawDataPolicy,
     RunParameterSpec,
     RunResult,
 )
@@ -18,6 +19,8 @@ class DumpBox(QubexTask):
 
     name: str = "DumpBox"
     task_type: str = "global"
+    # Configures or inspects the setup; the run measures nothing to save as raw data.
+    raw_data_policy: ClassVar[RawDataPolicy] = "none"
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {}
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}

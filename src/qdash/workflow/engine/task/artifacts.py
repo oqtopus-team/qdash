@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 
 from qdash.workflow.calibtasks.raw_data import to_netcdf_artifacts
@@ -11,6 +12,8 @@ if TYPE_CHECKING:
     from qdash.repository import FilesystemCalibDataSaver
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import BackendProtocol, TaskProtocol
+
+logger = logging.getLogger(__name__)
 
 
 def extract_raw_data(task: TaskProtocol, run_result: RunResult) -> list[Any]:
@@ -33,6 +36,33 @@ def extract_batch_raw_data(
         return {qid: [] for qid in qids}
     extracted = extractor(backend, run_result, qids)
     return {qid: list(extracted.get(qid, [])) for qid in qids}
+
+
+def warn_if_required_raw_data_missing(
+    task: TaskProtocol, raw_data: list[Any], task_name: str, task_type: str, qid: str
+) -> None:
+    """Log a warning when a task that declares ``raw_data_policy = "required"`` returned none.
+
+    The run still continues: postprocess may succeed, and the warning points the plugin
+    author at an ``extract_raw_data()`` that dropped the measurement.
+    """
+    # Test doubles and pre-1.1.0 task objects may not define the policy; "optional" is the
+    # SDK default.
+    policy = getattr(task, "raw_data_policy", "optional")
+    if policy != "required" or raw_data:
+        return
+    logger.warning(
+        "Task %s declares raw_data_policy 'required' but returned no raw data for qid=%s",
+        task_name,
+        qid,
+        extra={
+            "event": "raw_data_missing",
+            "task_name": task_name,
+            "task_type": task_type,
+            "qid": qid,
+            "raw_data_policy": policy,
+        },
+    )
 
 
 class TaskArtifactSaver:

@@ -8,6 +8,7 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    RawDataPolicy,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -24,6 +25,8 @@ class Configure(QubexTask):
 
     name: str = "Configure"
     task_type: str = "qubit"
+    # Configures or inspects the setup; the run measures nothing to save as raw data.
+    raw_data_policy: ClassVar[RawDataPolicy] = "none"
     documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
         description=(
             "Reloads the Qubex system model from the chip's config and params files and pushes "

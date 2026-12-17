@@ -309,6 +309,7 @@ class CheckT1(BaseTask):
 | `resolve_run_parameters(backend, qid)` | Optional; derive run parameters from the final validated inputs |
 | `prepare_run(backend, qid)` | Optional; apply validated inputs to hardware just before running |
 | `run(backend, qid)` | Drive hardware through `backend.get_instance()` and return `RunResult(raw_result=...)`, with `r2` for fitted curves |
+| `extract_raw_data(run_result)` | Optional; return the measured data to save before postprocessing; see [Save raw data](#save-raw-data) |
 | `postprocess(backend, execution_id, run_result, qid)` | Fill `output_parameters` in canonical units and return `PostProcessResult` with figures |
 
 `PostProcessResult.validation_error` rejects a result: the executor saves its figures and raw
@@ -339,6 +340,61 @@ QDash saves each entry of `figures` in the `fig` directory of the calibration ru
 renderer installed. Any other object fails the task with `TypeError`. `set_figure_role(fig, role)`
 tags a figure as `"raw"` or `"marked"`, `run_logger(fallback)` returns the Prefect run logger
 inside a run.
+
+### Save raw data
+
+QDash saves the measured data of a run before `postprocess` runs, so it is kept when the fit
+fails, `postprocess` raises, or the result carries a `validation_error`. Override
+`extract_raw_data(run_result)` to return a list of items. QDash writes each item as one NetCDF
+file in the run's raw data directory and records its path on the task result:
+
+| Item | Saved as |
+| --- | --- |
+| `PreFitRawData(target=..., data=..., axes=..., source_type=...)` | The measured array and its sweep axes, readable with `PreFitRawData.load_netcdf(path)` |
+| A subclass of `NetCDFDataModel` | Its NumPy array fields as NetCDF variables and its other fields as JSON |
+| Any other object with a `save_netcdf(path)` method (a `NetCDFArtifact`), such as a Qubex `DataModel` | Whatever the method writes |
+| A numeric array or list | `ArrayRawData(data=numpy.asarray(item))` |
+
+Building `PreFitRawData` or another `NetCDFDataModel` needs NumPy in the plugin. The QDash worker
+writes the files, so the plugin does not need netCDF4.
+
+```python title="my_lab/tasks/check_t1.py"
+from typing import Any, ClassVar
+
+import numpy as np
+
+from qdash.plugin_sdk import BaseTask, PreFitRawData, RawDataPolicy, RunResult
+
+
+class CheckT1(BaseTask):  # the CheckT1 above; only the additions are shown
+    raw_data_policy: ClassVar[RawDataPolicy] = "required"
+
+    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+        trace = run_result.raw_result  # what run() measured
+        return [
+            PreFitRawData(
+                target=trace.qubit,
+                data=np.asarray(trace.signal),
+                axes={"delay_us": np.asarray(trace.delays_us)},
+                source_type="my_lab.t1",
+            )
+        ]
+```
+
+Name each axis with its unit, as in `delay_us`. A task that overrides `batch_run` returns the same
+items per qid from `extract_batch_raw_data(backend, run_result, qids)`.
+
+`raw_data_policy` states what a run must produce:
+
+| Value | Use for | Effect |
+| --- | --- | --- |
+| `"optional"` (default) | Tasks that may or may not have data to save | None |
+| `"required"` | Measurement tasks | The worker logs a `raw_data_missing` warning with the task name and qid when `extract_raw_data` or `extract_batch_raw_data` returns nothing; the conformance kit fails |
+| `"none"` | Tasks that configure or inspect hardware and measure nothing | The conformance kit fails when the task returns raw data |
+
+`raw_data_policy` and `RawDataPolicy` require plugin contract `1.1.0`; set
+`REQUIRED_SDK_API_VERSION` accordingly. Items in `PostProcessResult.raw_data` are saved only when
+`extract_raw_data` saved nothing for that qid.
 
 ## Share steps in a backend task base class
 

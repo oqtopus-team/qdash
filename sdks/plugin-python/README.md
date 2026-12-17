@@ -18,7 +18,8 @@ dependencies = ["qdash-plugin-sdk"]
 
 Import everything from `qdash.plugin_sdk`. Do not import `qdash.common`, `qdash.datamodel`,
 `qdash.workflow`, or other server modules. NumPy is optional and imported only when
-`RunParameterModel.get_value()` expands `np.linspace`, `np.logspace`, or `np.arange` sweeps.
+`RunParameterModel.get_value()` expands `np.linspace`, `np.logspace`, or `np.arange` sweeps, or
+when a raw-data model such as `PreFitRawData` validates its arrays.
 
 ## Minimal contract
 
@@ -28,13 +29,45 @@ A working plugin needs only a few names; everything else in `qdash.plugin_sdk` i
 | --- | --- | --- |
 | Registration | A `PluginSpec` with `id`, `name`, `version`, a literal `sdk_api_version`, and one `BackendSpec` or `TaskSpec` | `HookSpec`, `KnowledgeSpec`, and the experimental `BeforeHookSpec`, `ExporterSpec`, `ApiRouteSpec`, `AgentToolSpec`, `SchedulerSpec` |
 | Backend (`BaseBackend`) | `name`, `connect()`, `get_instance()` | `disconnect()`, `is_connected`, a `BackendManifest`, `load_wiring_ir()`, the scheduler hooks, and `capabilities` such as `WiringCapability`, `ConfigPersistenceCapability`, `SessionModeCapability`, `BeforeTaskRunHook`, and `CalibrationNoteCapability` |
-| Task (`BaseTask`) | `name`, `backend`, `task_type`, `preprocess()`, `run()`, `postprocess()` | `input_spec`, `run_spec`, `output_spec`, `documentation`, and `batch_run()`, which by default raises `NotImplementedError` |
+| Task (`BaseTask`) | `name`, `backend`, `task_type`, `preprocess()`, `run()`, `postprocess()` | `input_spec`, `run_spec`, `output_spec`, `documentation`, `extract_raw_data()` with `raw_data_policy`, and `batch_run()`, which by default raises `NotImplementedError` |
 
 Declare parameters with `ParameterDef`, `inputs(...)`, and `outputs(...)`, resolve stored inputs
 in `preprocess()` with `resolve_database_inputs(...)`, and return `PreProcessResult`,
 `RunResult`, and `PostProcessResult`. A backend can ship its own `BaseTask` subclass that
 implements the shared lifecycle steps, so each task only declares its parameters and its
 measurement.
+
+## Raw data
+
+QDash saves the data a task measured before `postprocess()` runs, so it survives a failed fit.
+Return it from `extract_raw_data()` as `PreFitRawData` (or another `NetCDFDataModel`), and
+declare `raw_data_policy = "required"` on measurement tasks so the worker warns and the
+conformance kit fails when the data is missing. Tasks that only configure hardware declare
+`"none"`; the default `"optional"` keeps older tasks unchanged. Both names need contract `1.1.0`.
+
+```python
+import numpy as np
+
+from qdash.plugin_sdk import PreFitRawData
+
+
+class CheckResonator(MyLabTask):
+    raw_data_policy = "required"
+
+    def extract_raw_data(self, run_result):
+        sweep = run_result.raw_result
+        return [
+            PreFitRawData(
+                target=sweep["qubit"],
+                data=np.asarray(sweep["signal"]),
+                axes={"frequency_ghz": np.asarray(sweep["frequency"])},
+                source_type="my_lab.resonator",
+            )
+        ]
+```
+
+See [Save raw data](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/backends-and-tasks/#save-raw-data)
+for every item type QDash saves and the batch variant.
 
 ## Minimal plugin
 

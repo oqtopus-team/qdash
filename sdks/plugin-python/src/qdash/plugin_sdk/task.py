@@ -5,7 +5,7 @@ import logging
 import math
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
-from typing import Any, ClassVar, TypeVar
+from typing import Any, ClassVar, Literal, TypeVar
 
 from qdash.plugin_sdk.backend import BaseBackend
 from qdash.plugin_sdk.parameters import (
@@ -23,7 +23,22 @@ from qdash.plugin_sdk.parameters import (
 )
 from qdash.plugin_sdk.results import PostProcessResult, PreProcessResult, RunResult
 
-__all__ = ["BaseTask", "batch_run_stub"]
+__all__ = ["BaseTask", "RawDataPolicy", "batch_run_stub"]
+
+RawDataPolicy = Literal["required", "optional", "none"]
+"""Whether a task's run produces raw data that QDash saves before postprocessing.
+
+``"required"``
+    Every successful run yields at least one raw-data artifact for each qid. The worker logs
+    a warning when ``extract_raw_data()`` or ``extract_batch_raw_data()`` returns none, and
+    the conformance kit fails.
+``"optional"``
+    The task may return raw data. This is the default, so tasks written before the policy
+    existed keep their behavior.
+``"none"``
+    The task does not measure (it configures hardware or dumps state) and returns no raw
+    data; the conformance kit fails when it does.
+"""
 
 
 logger = logging.getLogger(__name__)
@@ -76,6 +91,8 @@ class BaseTask(ABC):
     # Tasks that only restore temporary pulse inputs set this to False so their
     # values are not published to the calibration note.
     persist_calibration_note: ClassVar[bool] = True
+    # Whether a run yields raw data saved before postprocessing; see RawDataPolicy.
+    raw_data_policy: ClassVar[RawDataPolicy] = "optional"
     timeout = 60 * 120  # Default timeout of 2 hours
     # Name of the backend that executes this task. Concrete tasks must set it,
     # usually by inheriting from their backend's task base class.
@@ -141,7 +158,12 @@ class BaseTask(ABC):
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Return raw artifacts to persist before postprocessing.
 
-        Backends that expose persistable raw results can override this hook.
+        The executor calls this right after ``run()`` and saves each item as one NetCDF
+        file before ``postprocess()`` runs, so the data is kept even when the fit fails or
+        ``postprocess()`` raises. Return :class:`~qdash.plugin_sdk.NetCDFArtifact` objects,
+        such as :class:`~qdash.plugin_sdk.PreFitRawData`, or plain numeric arrays, which
+        QDash wraps in :class:`~qdash.plugin_sdk.ArrayRawData`. A task whose
+        ``raw_data_policy`` is ``"required"`` must return at least one item.
         """
         return []
 
@@ -188,7 +210,11 @@ class BaseTask(ABC):
     def extract_batch_raw_data(
         self, backend: BaseBackend, run_result: RunResult, qids: list[str]
     ) -> dict[str, list[Any]]:
-        """Return raw artifacts grouped by qid for a batch result."""
+        """Return raw artifacts grouped by qid for a batch result.
+
+        Each list follows the rules of :meth:`extract_raw_data`; a qid left out saves
+        nothing.
+        """
         return {qid: [] for qid in qids}
 
     def _convert_value_to_type(self, value: Any, value_type: str) -> Any:

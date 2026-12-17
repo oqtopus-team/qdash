@@ -15,7 +15,7 @@ from qdash.plugin_sdk import BackendManifest, BackendSpec, KnowledgeSpec, Plugin
 
 __all__ = ["MANIFEST", "PLUGIN", "REQUIRED_SDK_API_VERSION"]
 
-REQUIRED_SDK_API_VERSION: Final[str] = "1.0.0"
+REQUIRED_SDK_API_VERSION: Final[str] = "1.1.0"
 """The ``qdash-plugin-sdk`` contract this plugin was built against, as a literal.
 
 Raise it only when the plugin adopts a newer contract. Its backends and manifests inherit it.

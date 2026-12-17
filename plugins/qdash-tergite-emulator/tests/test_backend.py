@@ -38,7 +38,7 @@ def test_backend_passes_the_registry_contract():
     )
     # The backend inherits its plugin's contract version instead of repeating it.
     assert TergiteEmulatorBackend.sdk_api_version is None
-    assert PLUGIN.sdk_api_version == REQUIRED_SDK_API_VERSION == "1.0.0"
+    assert PLUGIN.sdk_api_version == REQUIRED_SDK_API_VERSION == "1.1.0"
     assert is_sdk_api_compatible(REQUIRED_SDK_API_VERSION, current=PLUGIN_SDK_API_VERSION)
 
 

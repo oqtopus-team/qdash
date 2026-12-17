@@ -10,6 +10,7 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     PreProcessResult,
+    RawDataPolicy,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -32,6 +33,8 @@ class QubexEmulatorBringUp(QubexEmulatorTask):
 
     name: str = "QubexEmulatorBringUp"
     task_type: str = "qubit"
+    # Configures or inspects the setup; the run measures nothing to save as raw data.
+    raw_data_policy: ClassVar[RawDataPolicy] = "none"
     documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
         description=(
             "Qubex emulator utility that copies the simulator's qubit frequency, resonator "

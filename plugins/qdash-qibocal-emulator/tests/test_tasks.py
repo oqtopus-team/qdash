@@ -235,3 +235,44 @@ def test_tasks_reject_another_backend():
 
 def test_batch_run_is_not_supported():
     assert not CheckT1.supports_batch_run()
+
+
+@pytest.mark.parametrize(
+    ("task_class", "axis"),
+    [
+        (CheckResonatorSpectroscopy, "frequency_hz"),
+        (CheckQubitSpectroscopy, "frequency_hz"),
+        (CheckRabi, "amplitude_au"),
+        (CheckT1, "delay_ns"),
+    ],
+)
+def test_each_task_exports_its_acquired_data_before_the_fit(make_backend, store, task_class, axis):
+    backend = make_backend()
+    store.data[QID] = {
+        "readout_frequency": {"value": 7.25, "error": None, "unit": "GHz"},
+        "qubit_frequency": {"value": 5.1, "error": None, "unit": "GHz"},
+        "pi_amplitude": {"value": 0.2, "error": None, "unit": "a.u."},
+        "pi_duration": {"value": 40.0, "error": None, "unit": "ns"},
+    }
+    task = task_class()
+    task.preprocess(backend, QID)
+    task.prepare_run(backend, QID)
+
+    (raw,) = task.extract_raw_data(task.run(backend, QID))
+
+    assert task_class.raw_data_policy == "required"
+    assert raw.target == "0"
+    assert raw.source_type == f"qibocal.{task_class.protocol}"
+    assert raw.data.dtype.kind == "c"
+    assert set(raw.axes) == {axis}
+    assert raw.data.shape == raw.axes[axis].shape
+    assert raw.data.size > 1
+
+
+def test_a_run_without_one_recorded_target_exports_no_raw_data():
+    from qdash.plugin_sdk import RunResult
+    from qdash_qibocal_emulator.backend import ProtocolOutput
+
+    output = ProtocolOutput(results=None, data=None)
+
+    assert CheckRabi().extract_raw_data(RunResult(raw_result=output)) == []

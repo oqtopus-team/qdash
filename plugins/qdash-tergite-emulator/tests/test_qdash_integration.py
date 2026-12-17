@@ -194,7 +194,7 @@ def test_the_plugin_spec_contributes_the_backend_and_its_tasks():
     [backend] = PLUGIN.backends
     assert PLUGIN.id == "tergite_emulator"
     # The spec pins the literal contract version once; the backend inherits it.
-    assert PLUGIN.sdk_api_version == "1.0.0"
+    assert PLUGIN.sdk_api_version == "1.1.0"
     assert TergiteEmulatorBackend.sdk_api_version is None
     assert backend.name == "tergite_emulator"
     assert backend.adapter == "qdash_tergite_emulator.backend:TergiteEmulatorBackend"

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 from typing_extensions import override
@@ -10,6 +10,8 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    PreFitRawData,
+    RawDataPolicy,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -23,6 +25,7 @@ from qdash_qibocal_emulator.tasks.base import (
     finite_or_none,
     fitted_entry,
     frequency_sweep,
+    iq_complex,
     iq_magnitude,
     qubit_entry,
     signal_figure,
@@ -30,12 +33,16 @@ from qdash_qibocal_emulator.tasks.base import (
 from qdash_qibocal_emulator.tasks.fits import qubit_spectroscopy_curve
 from qdash_qibocal_emulator.units import hz_array_to_ghz, hz_to_ghz
 
+if TYPE_CHECKING:
+    from qdash_qibocal_emulator.backend import ProtocolOutput, QubitTarget
+
 
 class CheckQubitSpectroscopy(QibocalEmulatorTask):
     """Find the qubit transition with Qibocal ``qubit_spectroscopy``."""
 
     name: str = "CheckQubitSpectroscopy"
     task_type: str = "qubit"
+    raw_data_policy: ClassVar[RawDataPolicy] = "required"
     protocol: ClassVar[str] = "qubit_spectroscopy"
     documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
         description=(
@@ -115,6 +122,13 @@ class CheckQubitSpectroscopy(QibocalEmulatorTask):
                 "nshots": self.run_value("shots"),
             },
         )
+
+    @override
+    def pre_fit_raw_data(self, output: ProtocolOutput, target: QubitTarget) -> PreFitRawData:
+        """Return the IQ samples against the drive frequency in Hz."""
+        iq = np.asarray(qubit_entry(output.data.data, target), dtype=float)
+        frequencies = qubit_entry(output.data.drive_frequencies, target)
+        return self.raw_data(target, iq_complex(iq[:, 0], iq[:, 1]), {"frequency_hz": frequencies})
 
     @override
     def postprocess(
