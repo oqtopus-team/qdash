@@ -9,10 +9,11 @@ QDash owns the calibration state. Each run starts a fresh Tergite session whose
 through :meth:`TergiteRuntimeSession.apply_parameters`, so a node never sees state that an
 earlier run left behind. The session never calls ``tune_device``: one task runs one node.
 
-In dummy mode Tergite still compiles every schedule with quantify-scheduler for a dummy Qblox
-cluster, then replaces the acquisitions with each node's model data. The models place the
-resonator and the qubit at the ``VNA_frequency`` and ``VNA_f01_frequency`` priors of the device
-config, so the generated device config gives every qubit its own deterministic priors.
+In dummy mode Tergite still compiles every schedule for a dummy Qblox cluster, with
+quantify-scheduler in 2026.10 and qblox-scheduler in 2026.12, then replaces the acquisitions
+with each node's model data. The models place the resonator and the qubit at the
+``VNA_frequency`` and ``VNA_f01_frequency`` priors of the device config, so the generated
+device config gives every qubit its own deterministic priors.
 """
 
 from __future__ import annotations
