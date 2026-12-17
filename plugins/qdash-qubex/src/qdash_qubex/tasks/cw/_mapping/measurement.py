@@ -312,15 +312,17 @@ class MappingSweep:
             if candidate.candidate_index in singletons
         ]
         run_logger(logger).info(
-            f"[{self.task_name}] multiplexed readout left crosstalk ambiguity; "
-            f"falling back to single-pair readout for {', '.join(self.labels[q] for q in remeasured)}"
-            + (
+            "[%s] multiplexed readout left crosstalk ambiguity; "
+            "falling back to single-pair readout for %s%s",
+            self.task_name,
+            ", ".join(self.labels[q] for q in remeasured),
+            (
                 " (reusing single-pair column(s) "
                 + ", ".join(f"C{candidates[position].candidate_index}" for position in reused)
                 + ")"
                 if reused
                 else ""
-            )
+            ),
         )
         measure = self._pair_measurement_reusing(measurement, candidates, rows, reused)
         fallback = self._retry_lower_drive_powers(
@@ -344,8 +346,10 @@ class MappingSweep:
         )
         if dropped:
             run_logger(logger).info(
-                f"[{self.task_name}] keeping the multiplexed mapping: single-pair readout "
-                "would stop publishing " + ", ".join(self.labels[qid] for qid in sorted(dropped))
+                "[%s] keeping the multiplexed mapping: single-pair readout "
+                "would stop publishing %s",
+                self.task_name,
+                ", ".join(self.labels[qid] for qid in sorted(dropped)),
             )
             return measurement
         fallback_rank = self.publication_rank(fallback.selection.mapping)
@@ -540,8 +544,10 @@ class MappingSweep:
             ):
                 break
             run_logger(logger).info(
-                f"[{self.task_name}] a remeasured qubit shows no response; "
-                f"retrying at the higher drive power {power:g} dB"
+                "[%s] a remeasured qubit shows no response; "
+                "retrying at the higher drive power %g dB",
+                self.task_name,
+                power,
             )
             added = self._add_power(fallback, power, candidates, settings, measure)
             if self._worsens(mapping, added.selection.mapping):
@@ -565,7 +571,10 @@ class MappingSweep:
         ``unmeasured`` blanks the remeasured rows' multiplexed cells, whose
         crosstalk the fallback exists to avoid. A power is kept only when it
         recovers a lost qubit, introduces no crosstalk ambiguity and does not
-        lower the publication rank.
+        lower the publication rank. A kept power also brings along the raw
+        spectroscopy of the cells it did not blank, in a new dictionary, so the
+        published raw data covers every trace the solve used; a rejected power
+        leaves both measurements' spectroscopy untouched.
         """
         before = self.publishable(measurement.selection.mapping)
         for index in np.argsort(measurement.powers, kind="stable"):
@@ -582,13 +591,44 @@ class MappingSweep:
             if not recovered or self._worsens(mapping, added.selection.mapping):
                 continue
             run_logger(logger).info(
-                f"[{self.task_name}] "
-                + ", ".join(self.labels[qid] for qid in sorted(recovered))
-                + f" map(s) only with the {power:g} dB drive power; reusing that measured "
-                "power without the remeasured qubits' multiplexed traces"
+                "[%s] %s map(s) only with the %g dB drive power; reusing that measured "
+                "power without the remeasured qubits' multiplexed traces",
+                self.task_name,
+                ", ".join(self.labels[qid] for qid in sorted(recovered)),
+                power,
             )
-            fallback = added
+            fallback = added._replace(
+                spectroscopy=self._reused_spectroscopy(
+                    added.spectroscopy, measurement.spectroscopy, grid, candidates, power
+                )
+            )
         return fallback
+
+    def _reused_spectroscopy(
+        self,
+        current: Mapping[str, Any],
+        source: Mapping[str, Any],
+        grid: list[list[np.ndarray | None]],
+        candidates: list[ResonatorCandidate],
+        power: float,
+    ) -> dict[str, Any]:
+        """``current`` plus ``source``'s raw spectroscopy of every cell ``grid`` kept at ``power``.
+
+        A retry power's sweep is stored under its own ``@<power>dB`` key; an initial
+        power shares the unsuffixed key of its multi-power sweep. An entry already in
+        ``current`` is never replaced.
+        """
+        spectroscopy = dict(current)
+        for row, label in enumerate(self.labels.values()):
+            for column, candidate in enumerate(candidates):
+                if grid[row][column] is None:
+                    continue
+                key = f"{label}@C{candidate.candidate_index}"
+                for source_key in (f"{key}@{power:.12g}dB", key):
+                    if source_key in source:
+                        spectroscopy.setdefault(source_key, source[source_key])
+                        break
+        return spectroscopy
 
     def _worsens(
         self, mapping: ResonatorQubitMappingResult, added: ResonatorQubitMappingResult

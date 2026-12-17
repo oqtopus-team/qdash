@@ -13,7 +13,10 @@ from test_check_resonator_qubit_mapping import FakeExperiment as MappingFakeExpe
 from test_check_resonator_qubit_mapping import _make_task as make_mapping_task
 from typing_extensions import override
 
-from qdash_qubex.tasks._runtime.quel3_workarounds import quel3_sweep_port_workaround
+from qdash_qubex.tasks._runtime.quel3_workarounds import (
+    Quel3PortRestoreError,
+    quel3_sweep_port_workaround,
+)
 from qdash_qubex.tasks.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy
 from qdash_qubex.tasks.cw.check_resonator_spectroscopy import (
     CheckResonatorSpectroscopy,
@@ -99,25 +102,42 @@ def test_body_exception_restores_port_and_propagates() -> None:
     assert controller.deployments[-1] == (("RQ00", "RQ01"), False)
 
 
-def test_restore_failure_after_body_exception_is_logged_not_raised(caplog) -> None:
+def test_restore_failure_after_body_exception_raises_port_restore_error(caplog) -> None:
     controller = FakeController(fail_on_call=2)
 
     def fail_inside_context() -> None:
         with quel3_sweep_port_workaround(_quel3_exp(controller), "Q00"):
             raise ValueError("sweep failed")
 
-    with caplog.at_level(logging.ERROR), pytest.raises(ValueError, match="sweep failed"):
+    # The sweep error must not hide an unrestored port from a batch that skips sweep errors.
+    with (
+        caplog.at_level(logging.ERROR),
+        pytest.raises(Quel3PortRestoreError, match="restore failed") as raised,
+    ):
         fail_inside_context()
 
+    assert "sweep failed" in str(raised.value)
     assert "Failed to restore QuEL-3 port unit0:tx_p01" in caplog.text
-    assert "restore failed" in caplog.text
+
+
+def test_restore_failure_keeps_an_interrupt_as_the_raised_error(caplog) -> None:
+    controller = FakeController(fail_on_call=2)
+
+    def interrupt_inside_context() -> None:
+        with quel3_sweep_port_workaround(_quel3_exp(controller), "Q00"):
+            raise KeyboardInterrupt
+
+    with caplog.at_level(logging.ERROR), pytest.raises(KeyboardInterrupt):
+        interrupt_inside_context()
+
+    assert "Failed to restore QuEL-3 port unit0:tx_p01" in caplog.text
 
 
 def test_restore_failure_after_successful_body_is_raised() -> None:
     controller = FakeController(fail_on_call=2)
 
     with (
-        pytest.raises(RuntimeError, match="restore failed"),
+        pytest.raises(Quel3PortRestoreError, match="restore failed"),
         quel3_sweep_port_workaround(_quel3_exp(controller), "Q00"),
     ):
         pass

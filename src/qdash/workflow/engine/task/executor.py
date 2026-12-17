@@ -273,7 +273,20 @@ class TaskExecutor:
 
             execution_record = self._prepare_batch_inputs(task, backend, qids, execution_record)
             with self._progress_context(backend, task, qids, execution_record):
-                run_result = task.batch_run(backend, qids)
+                try:
+                    run_result = task.batch_run(backend, qids)
+                except BaseException:
+                    # Qids measured before the failure still record the sweep they ran;
+                    # a recording error must not replace the batch_run error.
+                    try:
+                        self._input_resolver.record_post_batch_run_parameters(task, qids)
+                    except Exception:
+                        logger.exception(
+                            "Failed to record post-batch run parameters for task=%s "
+                            "after batch_run failed",
+                            task_name,
+                        )
+                    raise
             self._input_resolver.record_post_batch_run_parameters(task, qids)
             self._record_batch_r2(results, run_result)
 

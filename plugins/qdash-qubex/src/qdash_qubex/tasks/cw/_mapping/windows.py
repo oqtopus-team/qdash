@@ -55,8 +55,11 @@ def estimate_mapped_windows(
         ]
         if not clean:
             run_logger(logger).warning(
-                f"[{task_name}] qid={member} has no frequency window: candidate "
-                f"C{column} is telegraph noise or unmeasured at every power"
+                "[%s] qid=%s has no frequency window: candidate "
+                "C%s is telegraph noise or unmeasured at every power",
+                task_name,
+                member,
+                column,
             )
             continue
         window = estimate_qubit_frequency_window(

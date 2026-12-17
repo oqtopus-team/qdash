@@ -125,6 +125,12 @@ class ResonatorQubitMappingResult:
             qubit and another row (such as overriding an unmapped holder) read
             both rows from this matrix so they compare one power; empty when
             every row shares ``score_matrix``.
+        measured_mask: Which ``score_matrix`` cells were measured, same shape, or
+            ``None`` when every cell was. An unmeasured cell scores ``0.0`` like a
+            measured silent one, so comparisons that must tell them apart read this.
+        override_measured_masks: Measured mask of each matrix in
+            ``override_score_matrices``, keyed by the same qid; a qid without one
+            had every cell of its matrix measured.
     """
 
     qids: tuple[str, ...]
@@ -137,6 +143,8 @@ class ResonatorQubitMappingResult:
     min_response_score: float
     min_margin_ratio: float
     override_score_matrices: Mapping[str, np.ndarray] = field(default_factory=dict)
+    measured_mask: np.ndarray | None = None
+    override_measured_masks: Mapping[str, np.ndarray] = field(default_factory=dict)
 
     def outcome(self, qid: str) -> QubitMappingOutcome | None:
         """Return the outcome for ``qid``, or ``None`` when it was not measured."""
@@ -405,6 +413,22 @@ def _column_noise_scales(
     return shared_scales, telegraph
 
 
+def measured_cells(traces_grid: Sequence[Sequence[ArrayLike | None]]) -> np.ndarray:
+    """Return which (qubit, candidate) cells of ``traces_grid`` hold a trace.
+
+    :func:`score_mapping_grid` scores an unmeasured (``None``) cell ``0.0``, the
+    same as a measured cell without a response; this mask keeps them apart.
+    """
+    n_rows, n_cols = _grid_shape(traces_grid)
+    return np.array(
+        [
+            [traces_grid[row][column] is not None for column in range(n_cols)]
+            for row in range(n_rows)
+        ],
+        dtype=bool,
+    ).reshape(n_rows, n_cols)
+
+
 def score_mapping_grid_multi_power(
     frequencies: ArrayLike,
     traces_by_power: Sequence[Sequence[Sequence[ArrayLike | None]]],
@@ -555,6 +579,7 @@ def solve_resonator_qubit_mapping(
     *,
     min_response_score: float = DEFAULT_MIN_RESPONSE_SCORE,
     min_margin_ratio: float = DEFAULT_MIN_MARGIN_RATIO,
+    measured_mask: ArrayLike | None = None,
 ) -> ResonatorQubitMappingResult:
     """Assign each qubit at most one candidate and each candidate at most one qubit.
 
@@ -579,6 +604,10 @@ def solve_resonator_qubit_mapping(
         min_response_score: Minimum score of a significant response.
         min_margin_ratio: Minimum winning ratio for a mapped qubit, at least 1;
             ties are rejected regardless.
+        measured_mask: Which cells were measured (as from :func:`measured_cells`),
+            or ``None`` when every cell was. It does not change the assignment; it
+            is kept on the result so a holder override never reads an unmeasured
+            cell's ``0.0`` as a measured silent response.
 
     Returns:
         The solved mapping.
@@ -601,6 +630,9 @@ def solve_resonator_qubit_mapping(
             f"score_matrix must have shape ({len(qid_tuple)}, {len(candidate_tuple)}), "
             f"got {raw.shape}"
         )
+    mask = None if measured_mask is None else np.asarray(measured_mask, dtype=bool)
+    if mask is not None and mask.shape != raw.shape:
+        raise ValueError(f"measured_mask must have shape {raw.shape}, got {mask.shape}")
     if len(qid_tuple) > MAX_MAPPING_SIZE or len(candidate_tuple) > MAX_MAPPING_SIZE:
         raise ValueError(
             f"Exact mapping supports at most {MAX_MAPPING_SIZE} qubits and candidates, "
@@ -703,6 +735,7 @@ def solve_resonator_qubit_mapping(
         margin_ratio=global_margin,
         min_response_score=float(min_response_score),
         min_margin_ratio=float(min_margin_ratio),
+        measured_mask=mask,
     )
 
 
@@ -816,8 +849,10 @@ def withheld_mapped_qids(
     does not block the mapped qubit when the mapped qubit's score on the shared
     candidate is at least ``min_override_ratio`` times the holder's score on it:
     the measurement shows the resonator belongs to the mapped qubit, and the
-    holder's stored value is the stale one. Unmeasured holders and withheld
-    mapped qubits always block, because there is no score to compare.
+    holder's stored value is the stale one. Unmeasured holders, holders whose
+    cell on the shared candidate was not measured at the compared power, and
+    withheld mapped qubits always block, because there is no score to compare.
+    A measured holder cell scoring ``0.0`` stays overridable.
 
     Args:
         result: Solved mapping.
@@ -875,9 +910,19 @@ def _overrides_unmapped_holder(
         return False
     # Both scores come from one power: a qubit promoted at a higher power is
     # compared with the holder's score at that power, not the base power.
-    matrix = result.override_score_matrices.get(qid, result.score_matrix)
-    winner_score = float(matrix[result.qids.index(qid), position])
-    holder_score = float(matrix[result.qids.index(holder), position])
+    if qid in result.override_score_matrices:
+        matrix = result.override_score_matrices[qid]
+        mask = result.override_measured_masks.get(qid)
+    else:
+        matrix = result.score_matrix
+        mask = result.measured_mask
+    row = result.qids.index(qid)
+    holder_row = result.qids.index(holder)
+    # An unmeasured cell scores 0.0 but carries no evidence, so it cannot be outscored.
+    if mask is not None and not (mask[row, position] and mask[holder_row, position]):
+        return False
+    winner_score = float(matrix[row, position])
+    holder_score = float(matrix[holder_row, position])
     if not math.isfinite(winner_score):
         return False
     return winner_score / max(holder_score, 1e-9) >= min_override_ratio

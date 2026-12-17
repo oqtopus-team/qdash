@@ -17,6 +17,7 @@ import pytest
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import InputParameterModel, PostProcessResult, RunParameterModel
 from qdash_qubex.tasks._runtime import batch_inputs
+from qdash_qubex.tasks._runtime.quel3_workarounds import Quel3PortRestoreError
 from qdash_qubex.tasks.cw import check_qubit_spectroscopy
 from qdash_qubex.tasks.cw._qubit_spectroscopy.analysis import F01Estimate
 from qdash_qubex.tasks.cw._qubit_spectroscopy.recovery import uplifted_readout_amplitude
@@ -138,6 +139,37 @@ def _run_and_postprocess(task: CheckQubitSpectroscopy) -> Any:
     return run_result, task.postprocess(backend, "exec-1", run_result, "0")
 
 
+def _fails_on_retry(error: Exception) -> Callable[[int], Any]:
+    """A measurement whose first sweep is a figure without f01 and whose retries raise."""
+
+    def measure(attempt: int) -> Any:
+        if attempt > 0:
+            raise error
+        return {"fig": go.Figure()}
+
+    return measure
+
+
+def _estimate_unknown_figures_as_missed(monkeypatch: pytest.MonkeyPatch, sweeps: Sweeps) -> None:
+    """Estimate no f01 on a figure a replacement made, which ``sweeps`` never saw."""
+    original_estimate = sweeps.estimate
+
+    def estimate(raw_fig: go.Figure, *args: Any, **kwargs: Any) -> F01Estimate:
+        if id(raw_fig) not in sweeps._by_figure:
+            return F01Estimate(None, 0.0, None, None)
+        return original_estimate(raw_fig, *args, **kwargs)
+
+    monkeypatch.setattr(check_qubit_spectroscopy, "estimate_f01", estimate)
+
+
+def _assert_keeps_only_the_first_sweep(result: PostProcessResult, first_fig: go.Figure) -> None:
+    assert result.validation_error is not None
+    assert "instrument timeout" in result.validation_error
+    assert result.output_parameters == {}
+    assert result.figures == [first_fig]
+    assert first_fig.layout.meta["qdash_figure_role"] == "raw"
+
+
 def _recovers_above(amplitude: float) -> Rule:
     return lambda sweep: 4.124 if sweep.readout_amplitude > amplitude else 0.0
 
@@ -161,6 +193,13 @@ class TestUpliftedReadoutAmplitude:
 
     def test_a_huge_offset_caps_without_overflow(self) -> None:
         assert uplifted_readout_amplitude(0.03, 10000) == 1.0
+
+    def test_a_subnormal_amplitude_is_raised_without_overflow(self) -> None:
+        # 1 / 1e-312 overflows to inf; the log-domain comparison does not.
+        assert uplifted_readout_amplitude(1e-312, 6200) == pytest.approx(0.01)
+
+    def test_a_subnormal_amplitude_with_a_huge_offset_caps(self) -> None:
+        assert uplifted_readout_amplitude(1e-310, 10000) == 1.0
 
     @pytest.mark.parametrize("amplitude", [0.0, -0.1, float("nan"), float("inf")])
     def test_skips_an_unusable_amplitude(self, amplitude) -> None:
@@ -313,6 +352,63 @@ class TestSingleQubitRun:
 
         assert [call.full_band for call in sweeps.calls] == [True, True]
 
+    def test_a_failed_retry_keeps_the_first_sweep_for_diagnosis(self, monkeypatch) -> None:
+        sweeps = _install(monkeypatch, lambda _sweep: 0.0)
+        sweeps.replacements["Q00"] = _fails_on_retry(RuntimeError("instrument timeout"))
+        _estimate_unknown_figures_as_missed(monkeypatch, sweeps)
+        task = _single_task(monkeypatch, sweeps)
+
+        run_result, result = _run_and_postprocess(task)
+
+        assert len(sweeps.calls) == 2
+        _assert_keeps_only_the_first_sweep(result, run_result.raw_result["Q00"]["fig"])
+
+    @pytest.mark.parametrize("value", ["false", "False", "0", "no", ""])
+    def test_a_string_false_disables_the_full_band_retry(self, monkeypatch, value) -> None:
+        sweeps = _install(monkeypatch, lambda _sweep: 0.0)
+        task = _single_task(monkeypatch, sweeps)
+        task.run_parameters["retry_full_band_on_window_miss"] = RunParameterModel(
+            value=value, value_type="bool"
+        )
+
+        _run_and_postprocess(task)
+
+        assert [call.full_band for call in sweeps.calls] == [False, False]
+
+    @pytest.mark.parametrize("value", ["true", "1", "yes"])
+    def test_a_string_true_enables_the_full_band_retry(self, monkeypatch, value) -> None:
+        sweeps = _install(monkeypatch, lambda _sweep: 0.0)
+        task = _single_task(monkeypatch, sweeps)
+        task.run_parameters["retry_full_band_on_window_miss"] = RunParameterModel(
+            value=value, value_type="bool"
+        )
+
+        _run_and_postprocess(task)
+
+        assert [call.full_band for call in sweeps.calls] == [False, False, True]
+
+    def test_an_invalid_full_band_flag_is_rejected(self, monkeypatch) -> None:
+        sweeps = _install(monkeypatch, lambda _sweep: 0.0)
+        task = _single_task(monkeypatch, sweeps)
+        task.run_parameters["retry_full_band_on_window_miss"] = RunParameterModel(
+            value="sometimes", value_type="bool"
+        )
+
+        with pytest.raises(ValueError, match="retry_full_band_on_window_miss"):
+            task.run(cast("QubexBackend", object()), "0")
+
+    def test_a_snapshot_without_retry_options_replays_a_single_sweep(self, monkeypatch) -> None:
+        sweeps = _install(monkeypatch, lambda _sweep: 0.0)
+        task = _single_task(monkeypatch, sweeps)
+        # A snapshot recorded before the retry options replaces run_parameters without them.
+        del task.run_parameters["retry_readout_power_offset_db"]
+        del task.run_parameters["retry_full_band_on_window_miss"]
+
+        _, result = _run_and_postprocess(task)
+
+        assert len(sweeps.calls) == 1
+        assert result.validation_error is not None
+
     def test_disabled_retries_measure_once(self, monkeypatch) -> None:
         sweeps = _install(monkeypatch, lambda _sweep: 0.0)
         task = _single_task(monkeypatch, sweeps, run={"retry_full_band_on_window_miss": False})
@@ -394,6 +490,17 @@ class TestSequentialBatch:
         # The shared run parameters still hold the narrowed sweep the batch recorded.
         assert task.run_parameters["frequency_range"].value == (4.0, 4.4, 0.005)
 
+    def test_a_port_restore_failure_aborts_the_batch(self, monkeypatch) -> None:
+        sweeps = _install(monkeypatch, lambda sweep: 0.0 if sweep.label == "Q01" else 4.2)
+        sweeps.replacements["Q01"] = _fails_on_retry(Quel3PortRestoreError("port unit0:tx_p02"))
+        _estimate_unknown_figures_as_missed(monkeypatch, sweeps)
+        task, backend = _three_qubit_batch(monkeypatch, sweeps)
+
+        with pytest.raises(Quel3PortRestoreError, match="unit0:tx_p02"):
+            task.batch_run(backend, ["0", "1", "2"])
+
+        assert [call.label for call in sweeps.calls] == ["Q00", "Q01", "Q01"]
+
 
 def _three_qubit_batch(monkeypatch: pytest.MonkeyPatch, sweeps: Sweeps) -> tuple[Any, Any]:
     task = _single_task(monkeypatch, sweeps)
@@ -403,8 +510,15 @@ def _three_qubit_batch(monkeypatch: pytest.MonkeyPatch, sweeps: Sweeps) -> tuple
     return task, backend
 
 
-def _assert_only_q01_fails(task: CheckQubitSpectroscopy, backend: Any, run_result: Any) -> None:
-    assert set(run_result.raw_result) == {"Q00", "Q02"}
+def _assert_only_q01_fails(
+    task: CheckQubitSpectroscopy,
+    backend: Any,
+    run_result: Any,
+    *,
+    keeps_first_sweep: bool = False,
+) -> None:
+    expected_labels = {"Q00", "Q01", "Q02"} if keeps_first_sweep else {"Q00", "Q02"}
+    assert set(run_result.raw_result) == expected_labels
     for qid in ("0", "2"):
         passed = task.postprocess(backend, "exec-1", run_result, qid)
         assert passed.validation_error is None
@@ -413,7 +527,10 @@ def _assert_only_q01_fails(task: CheckQubitSpectroscopy, backend: Any, run_resul
     assert failed.validation_error is not None
     assert failed.validation_error.startswith("CheckQubitSpectroscopy for Q01")
     assert failed.output_parameters == {}
-    assert failed.figures == []
+    if keeps_first_sweep:
+        assert failed.figures == [run_result.raw_result["Q01"]["fig"]]
+    else:
+        assert failed.figures == []
 
 
 class TestFailureIsolation:
@@ -438,35 +555,27 @@ class TestFailureIsolation:
 
         run_result = task.batch_run(backend, ["0", "1", "2"])
 
-        _assert_only_q01_fails(task, backend, run_result)
+        _assert_only_q01_fails(task, backend, run_result, keeps_first_sweep=True)
         assert "estimator exploded" in task._qubit_errors["1"]
 
     def test_a_retry_measurement_error_fails_only_its_qubit(self, monkeypatch) -> None:
         def rule(sweep: Sweep) -> float:
             return 0.0 if sweep.label == "Q01" else 4.2
 
-        def q01(attempt: int) -> Any:
-            if attempt > 0:
-                raise RuntimeError("instrument timeout")
-            return {"fig": go.Figure()}
-
         sweeps = _install(monkeypatch, rule)
         task, backend = _three_qubit_batch(monkeypatch, sweeps)
-        original_estimate = sweeps.estimate
-
-        def estimate(raw_fig: go.Figure, *args: Any, **kwargs: Any) -> F01Estimate:
-            if id(raw_fig) not in sweeps._by_figure:
-                return F01Estimate(None, 0.0, None, None)
-            return original_estimate(raw_fig, *args, **kwargs)
-
-        monkeypatch.setattr(check_qubit_spectroscopy, "estimate_f01", estimate)
-        sweeps.replacements["Q01"] = q01
+        _estimate_unknown_figures_as_missed(monkeypatch, sweeps)
+        sweeps.replacements["Q01"] = _fails_on_retry(RuntimeError("instrument timeout"))
 
         run_result = task.batch_run(backend, ["0", "1", "2"])
 
         assert [call.label for call in sweeps.calls] == ["Q00", "Q01", "Q01", "Q02"]
-        _assert_only_q01_fails(task, backend, run_result)
+        _assert_only_q01_fails(task, backend, run_result, keeps_first_sweep=True)
         assert "instrument timeout" in task._qubit_errors["1"]
+        _assert_keeps_only_the_first_sweep(
+            task.postprocess(backend, "exec-1", run_result, "1"),
+            run_result.raw_result["Q01"]["fig"],
+        )
 
     def test_a_later_success_clears_an_earlier_failure(self, monkeypatch) -> None:
         sweeps = _install(monkeypatch, lambda _sweep: 4.2)
@@ -669,3 +778,40 @@ class TestMultiplexedBatch:
         task.batch_run(cast("QubexBackend", backend), qids)
 
         assert targets_per_call == [["Q00", "Q01", "Q02", "Q03"]]
+
+    def test_a_failed_retry_keeps_the_first_multiplexed_sweep(self, monkeypatch) -> None:
+        sweeps = _install(monkeypatch, lambda sweep: 0.0 if sweep.label == "Q01" else 4.3)
+        sweeps.replacements["Q01"] = _fails_on_retry(RuntimeError("instrument timeout"))
+        _estimate_unknown_figures_as_missed(monkeypatch, sweeps)
+        (task, backend), targets_per_call = _multiplexed(monkeypatch, sweeps)
+        qids = ["0", "1", "2", "3"]
+        for qid in qids:
+            task.prepare_batch_inputs(cast("QubexBackend", backend), qid)
+            task.resolve_run_parameters(cast("QubexBackend", backend), qid)
+
+        run_result = task.batch_run(cast("QubexBackend", backend), qids)
+
+        assert targets_per_call == [["Q00", "Q01", "Q02", "Q03"], ["Q01"]]
+        assert set(run_result.raw_result) == {"Q00", "Q01", "Q02", "Q03"}
+        _assert_keeps_only_the_first_sweep(
+            task.postprocess(cast("QubexBackend", backend), "exec-1", run_result, "1"),
+            run_result.raw_result["Q01"]["fig"],
+        )
+        for qid in ("0", "2", "3"):
+            passed = task.postprocess(cast("QubexBackend", backend), "exec-1", run_result, qid)
+            assert passed.validation_error is None
+
+    def test_a_port_restore_failure_aborts_the_multiplexed_batch(self, monkeypatch) -> None:
+        sweeps = _install(monkeypatch, lambda sweep: 0.0 if sweep.label == "Q01" else 4.3)
+        sweeps.replacements["Q01"] = _fails_on_retry(Quel3PortRestoreError("port unit0:tx_p02"))
+        _estimate_unknown_figures_as_missed(monkeypatch, sweeps)
+        (task, backend), targets_per_call = _multiplexed(monkeypatch, sweeps)
+        qids = ["0", "1", "2", "3"]
+        for qid in qids:
+            task.prepare_batch_inputs(cast("QubexBackend", backend), qid)
+            task.resolve_run_parameters(cast("QubexBackend", backend), qid)
+
+        with pytest.raises(Quel3PortRestoreError, match="unit0:tx_p02"):
+            task.batch_run(cast("QubexBackend", backend), qids)
+
+        assert targets_per_call == [["Q00", "Q01", "Q02", "Q03"], ["Q01"]]

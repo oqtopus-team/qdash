@@ -39,6 +39,7 @@ from qdash_qubex.tasks._runtime.batch_inputs import (
     resolve_batch_inputs,
 )
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
+    Quel3PortRestoreError,
     quel3_sweep_port_workaround,
     quel3_sweep_ports_workaround,
 )
@@ -260,11 +261,21 @@ class CheckQubitSpectroscopy(QubexTask):
         1. Raw figure (original spectroscopy data)
         2. Marked figure (with detected frequencies annotated)
         """
-        input_error = self._batch_input_errors.get(qid) or self._qubit_errors.get(qid)
+        input_error = self._batch_input_errors.get(qid)
         if input_error is not None:
             return PostProcessResult(output_parameters={}, figures=[], validation_error=input_error)
         label = self.get_qubit_label(backend, qid)
         raw_fig = _spectroscopy_figure(run_result.raw_result.get(label))
+        qubit_error = self._qubit_errors.get(qid)
+        if qubit_error is not None:
+            # A failed retry publishes nothing but keeps the first sweep for diagnosis.
+            figures: list[go.Figure] = []
+            if raw_fig is not None:
+                set_figure_role(raw_fig, "raw")
+                figures.append(raw_fig)
+            return PostProcessResult(
+                output_parameters={}, figures=figures, validation_error=qubit_error
+            )
         if raw_fig is None:
             error_msg = f"CheckQubitSpectroscopy for {label}: no spectroscopy figure in the result"
             run_logger(logger).error(error_msg)
@@ -279,7 +290,7 @@ class CheckQubitSpectroscopy(QubexTask):
         # Return the marked figure first (annotated frequencies are the most
         # useful for review), then the raw figure.
         set_figure_role(raw_fig, "raw")
-        figures: list[go.Figure] = []
+        figures = []
         if marked_fig is not None:
             set_figure_role(marked_fig, "marked")
             figures.append(marked_fig)
@@ -395,6 +406,18 @@ class CheckQubitSpectroscopy(QubexTask):
         if parameter is None:
             parameter = self.run_spec[name].create_model()
         return None if parameter.value is None else parameter.get_value()
+
+    def _retry_option(self, name: str) -> Any:
+        """A recovery retry option, or None (disabled) when a replayed snapshot lacks it.
+
+        A fresh run carries every declared run parameter, so a missing key means the
+        run parameters were replaced by a snapshot recorded before the retry options
+        existed; that execution ran a single sweep, and its replay does too.
+        """
+        parameter = self.run_parameters.get(name)
+        if parameter is None or parameter.value is None:
+            return None
+        return parameter.get_value()
 
     def _max_readout_span(self, exp: Any) -> float:
         """The explicit readout span override, or the backend default when it is blank."""
@@ -638,8 +661,10 @@ class CheckQubitSpectroscopy(QubexTask):
         """``qid``'s spectroscopy result after any recovery retries its missing f01 needs.
 
         A result without a figure, or an error while estimating or re-measuring, fails
-        ``qid`` alone: it is recorded for ``postprocess`` and None is returned, so a batch
-        keeps the other qubits' results and goes on measuring.
+        ``qid`` alone: it is recorded for ``postprocess``, so a batch keeps the other
+        qubits' results and goes on measuring. The first sweep is still returned when it
+        has a figure, for diagnosis; otherwise None is. A QuEL-3 port left unrestored
+        is not qubit-local, so ``Quel3PortRestoreError`` propagates and aborts the batch.
         """
         self._full_band_qids.discard(qid)
         self._f01_estimates.pop(qid, None)
@@ -653,7 +678,11 @@ class CheckQubitSpectroscopy(QubexTask):
                 raw_fig, self._analysis_config, retry_with_trim=self._retry_with_trim, qid=qid
             )
 
-        offset_db = self._run_value("retry_readout_power_offset_db")
+        offset_db = self._retry_option("retry_readout_power_offset_db")
+        retry_full_band = _strict_bool(
+            "retry_full_band_on_window_miss",
+            self._retry_option("retry_full_band_on_window_miss"),
+        )
         try:
             recovery = recover_f01(
                 qid=qid,
@@ -662,18 +691,18 @@ class CheckQubitSpectroscopy(QubexTask):
                 frequency_range=frequency_range,
                 readout_offset_db=None if offset_db is None else float(offset_db),
                 full_band_range=(
-                    self._full_band_retry_range(exp, qid, label)
-                    if self._run_value("retry_full_band_on_window_miss")
-                    else None
+                    self._full_band_retry_range(exp, qid, label) if retry_full_band else None
                 ),
                 measure=measure,
                 estimate=estimate,
             )
+        except Quel3PortRestoreError:
+            raise
         except Exception as error:
             self._qubit_errors[qid] = f"CheckQubitSpectroscopy for {label}: {error}"
             logger.warning("f01 recovery failed for qid=%s", qid, exc_info=True)
             run_logger(logger).error(self._qubit_errors[qid])
-            return None
+            return result if _spectroscopy_figure(result) is not None else None
         if recovery.estimate is not None:
             self._f01_estimates[qid] = (_spectroscopy_figure(recovery.result), recovery.estimate)
         if recovery.full_band_range is not None:
@@ -747,6 +776,28 @@ class CheckQubitSpectroscopy(QubexTask):
         resolved = auto_frequency_range(exp, label, inputs.window_min, inputs.window_max)
         self._resolved_frequency_ranges[qid] = resolved
         return np.arange(*resolved)
+
+
+_TRUE_STRINGS = frozenset({"true", "1", "yes", "on"})
+_FALSE_STRINGS = frozenset({"false", "0", "no", "off", ""})
+
+
+def _strict_bool(name: str, value: Any) -> bool:
+    """``value`` as a bool, parsing string booleans instead of trusting ``bool("false")``."""
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in _TRUE_STRINGS:
+            return True
+        if normalized in _FALSE_STRINGS:
+            return False
+        raise ValueError(f"{name} must be a boolean, got {value!r}")
+    if isinstance(value, (int, np.integer)) and value in (0, 1):
+        return bool(value)
+    raise ValueError(f"{name} must be a boolean, got {value!r}")
 
 
 def _spectroscopy_figure(result: Any) -> "go.Figure | None":

@@ -31,10 +31,12 @@ def uplifted_readout_amplitude(amplitude: float, offset_db: float | None) -> flo
         return None
     if not math.isfinite(amplitude) or amplitude <= 0 or amplitude >= MAX_READOUT_AMPLITUDE:
         return None
-    # Compare in dB first: a large finite offset would overflow math.pow before the cap.
-    if offset_db >= 20.0 * math.log10(MAX_READOUT_AMPLITUDE / amplitude):
+    # Work in the log domain: 1 / amplitude overflows for a subnormal amplitude, and a
+    # large finite offset would overflow math.pow before the cap.
+    log10_target = math.log10(amplitude) + offset_db / 20.0
+    if log10_target >= math.log10(MAX_READOUT_AMPLITUDE):
         return MAX_READOUT_AMPLITUDE
-    return min(amplitude * math.pow(10.0, offset_db / 20.0), MAX_READOUT_AMPLITUDE)
+    return min(math.pow(10.0, log10_target), MAX_READOUT_AMPLITUDE)
 
 
 @dataclass(frozen=True)
@@ -84,32 +86,39 @@ def recover_f01(
     amplitude = readout_amplitude
     if uplifted is not None:
         run_logger(logger).warning(
-            f"No f01 for qid={qid}; retrying with readout_amplitude raised by "
-            f"{readout_offset_db:g} dB: {readout_amplitude:.4f} -> {uplifted:.4f}"
+            "No f01 for qid=%s; retrying with readout_amplitude raised by %g dB: %.4f -> %.4f",
+            qid,
+            readout_offset_db,
+            readout_amplitude,
+            uplifted,
         )
         amplitude = uplifted
         result = measure(amplitude, frequency_range)
         retried = estimate(result)
         if retried.frequency >= MIN_F01_GHZ:
             run_logger(logger).info(
-                f"Readout power retry recovered f01={retried.frequency:.6f} GHz for qid={qid}"
+                "Readout power retry recovered f01=%.6f GHz for qid=%s", retried.frequency, qid
             )
             return F01Recovery(result, retried)
-        run_logger(logger).warning(f"Readout power retry found no f01 for qid={qid}")
+        run_logger(logger).warning("Readout power retry found no f01 for qid=%s", qid)
 
     if full_band_range is not None:
         start, stop, step = full_band_range
         run_logger(logger).warning(
-            f"No f01 for qid={qid} in its narrowed window; retrying on the full band "
-            f"[{start:g}, {stop:g}] GHz at readout_amplitude={amplitude:.4f}"
+            "No f01 for qid=%s in its narrowed window; retrying on the full band "
+            "[%g, %g] GHz at readout_amplitude=%.4f",
+            qid,
+            start,
+            stop,
+            amplitude,
         )
         result = measure(amplitude, np.arange(start, stop, step))
         retried = estimate(result)
         if retried.frequency >= MIN_F01_GHZ:
             run_logger(logger).info(
-                f"Full-band retry recovered f01={retried.frequency:.6f} GHz for qid={qid}"
+                "Full-band retry recovered f01=%.6f GHz for qid=%s", retried.frequency, qid
             )
             return F01Recovery(result, retried, full_band_range)
-        run_logger(logger).warning(f"Full-band retry found no f01 for qid={qid}")
+        run_logger(logger).warning("Full-band retry found no f01 for qid=%s", qid)
 
     return F01Recovery(initial_result, initial)

@@ -1529,6 +1529,12 @@ def test_pair_fallback_reuses_a_lower_retry_power_a_kept_qubit_needs(monkeypatch
     np.testing.assert_array_equal(raw["power_range"], [-25.0, -15.0])
     low = raw["traces_by_power"][0]
     assert all(low[row][column] is None for row in (1, 2) for column in range(4))
+    # The reused -25 dB cells keep their raw spectroscopy; the blanked ones are left out.
+    for column in range(4):
+        assert f"Q00@C{column}@-25dB" in raw["spectroscopy"]
+        assert f"Q03@C{column}@-25dB" in raw["spectroscopy"]
+        assert f"Q01@C{column}@-25dB" not in raw["spectroscopy"]
+        assert f"Q02@C{column}@-25dB" not in raw["spectroscopy"]
     assert "3" in raw["windows"]
     for qid in ("0", "1", "2", "3"):
         assert task.postprocess(backend, "exec-1", run_result, qid).validation_error is None
