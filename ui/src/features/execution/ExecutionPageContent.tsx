@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback, useTransition } from "react";
 
+import { useHotkey } from "@tanstack/react-hotkeys";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import {
@@ -27,6 +28,7 @@ import {
   executionDetailHref,
 } from "@/lib/executionArea";
 import { formatDateTime } from "@/lib/utils/datetime";
+import { hasOpenModal } from "@/lib/utils/keyboard";
 
 import { AgentSessionGroupRow } from "./AgentSessionGroupRow";
 import {
@@ -324,24 +326,13 @@ export function ExecutionPageContent() {
     if (sidebarRef.current) sidebarRef.current.scrollTop = 0;
   }, [selectedExecutionId]);
 
-  useEffect(() => {
-    if (!isSidebarOpen) return;
-
-    const handleEscape = (event: KeyboardEvent) => {
-      if (
-        event.key === "Escape" &&
-        !event.defaultPrevented &&
-        !event.isComposing &&
-        !showCancelConfirm &&
-        !document.querySelector('[role="dialog"], [role="alertdialog"]')
-      ) {
-        handleCloseSidebar();
-      }
-    };
-
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [isSidebarOpen, showCancelConfirm, handleCloseSidebar]);
+  // Escape closes the detail sidebar unless a dialog is open; the cancel confirmation and any
+  // other dialog close first.
+  useHotkey("Escape", handleCloseSidebar, {
+    enabled: () => isSidebarOpen && !showCancelConfirm && !hasOpenModal(),
+    ignoreDefaultPrevented: true,
+    conflictBehavior: "allow",
+  });
 
   // A project switch shows another project's records: drop what this one had open.
   const shownProject = useRef(projectId);

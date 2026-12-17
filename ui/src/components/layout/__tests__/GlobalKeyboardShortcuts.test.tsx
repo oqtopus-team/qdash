@@ -1,8 +1,11 @@
+import { DEFAULT_SEQUENCE_TIMEOUT, HotkeysProvider } from "@tanstack/react-hotkeys";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { GlobalKeyboardShortcuts } from "@/components/layout/GlobalKeyboardShortcuts";
 import { openKeyboardShortcutsHelp } from "@/components/layout/keyboardShortcuts";
+import { appHotkeys } from "@/lib/appHotkeys";
 import { expectNoA11yViolations } from "@/test/a11y";
 import { renderWithRouter } from "@/test/router";
 
@@ -12,8 +15,15 @@ const mockCanEdit = vi.hoisted(() => vi.fn(() => true));
 /** The router's navigate spy from the latest render. */
 let navigate: ReturnType<typeof renderWithRouter>["navigate"];
 
+function AppHotkeys({ children }: { children: ReactNode }) {
+  return <HotkeysProvider appHotkeys={appHotkeys}>{children}</HotkeysProvider>;
+}
+
 function renderShortcuts() {
-  const result = renderWithRouter(<GlobalKeyboardShortcuts />, { url: "/home" });
+  const result = renderWithRouter(<GlobalKeyboardShortcuts />, {
+    url: "/home",
+    wrapper: AppHotkeys,
+  });
   navigate = result.navigate;
   return result;
 }
@@ -128,7 +138,7 @@ describe("GlobalKeyboardShortcuts", () => {
     renderShortcuts();
 
     press("g");
-    expect(screen.getByRole("status").textContent).toContain("then key");
+    expect(screen.getByRole("status").textContent).toBe("Gthen key…");
     press("c");
     expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({ href: "/chip" }));
     expect(screen.queryByRole("status")).toBeNull();
@@ -166,9 +176,10 @@ describe("GlobalKeyboardShortcuts", () => {
     expect(navigate).not.toHaveBeenCalled();
 
     press("g");
-    act(() => vi.advanceTimersByTime(999));
+    act(() => vi.advanceTimersByTime(DEFAULT_SEQUENCE_TIMEOUT - 1));
     expect(screen.getByRole("status")).toBeTruthy();
-    act(() => vi.advanceTimersByTime(1));
+    // The manager clears progress on the first tick past the timeout.
+    act(() => vi.advanceTimersByTime(2));
     expect(screen.queryByRole("status")).toBeNull();
     press("c");
     expect(navigate).not.toHaveBeenCalled();
@@ -191,6 +202,109 @@ describe("GlobalKeyboardShortcuts", () => {
     const field = create();
     document.body.appendChild(field);
     field.focus();
+
+    press("?", { shiftKey: true });
+    press("[");
+    press("g");
+    press("c");
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(toggleSidebar).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a menu", '<div role="menu" tabindex="0"><span tabindex="0" data-focus></span></div>'],
+    ["a combobox", '<div role="combobox" tabindex="0" data-focus></div>'],
+    ["the Monaco editor", '<div class="monaco-editor"><div tabindex="0" data-focus></div></div>'],
+    ["a BlockNote editor", '<div class="bn-editor"><div tabindex="0" data-focus></div></div>'],
+  ])("ignores single-key shortcuts while focus is in %s", (_name, markup) => {
+    renderShortcuts();
+    const host = document.createElement("div");
+    host.innerHTML = markup;
+    document.body.appendChild(host);
+    host.querySelector<HTMLElement>("[data-focus]")?.focus();
+
+    press("?", { shiftKey: true });
+    press("[");
+    press("g");
+    press("c");
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(toggleSidebar).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("lists page shortcuts from the app hotkey catalog with platform labels", () => {
+    renderShortcuts();
+
+    press("?", { shiftKey: true });
+
+    const keysOf = (label: string) =>
+      Array.from(
+        screen.getByText(label).parentElement?.querySelectorAll("kbd") ?? [],
+        (key) => key.textContent,
+      );
+    expect(screen.getByRole("heading", { name: "Workflow editor" })).toBeTruthy();
+    expect(keysOf("Save script")).toEqual(["Ctrl", "S"]);
+    expect(keysOf("Go to Chip")).toEqual(["G", "C"]);
+    expect(keysOf("Close dialog / clear search")).toEqual(["Esc"]);
+  });
+
+  it("cancels a pending chord when focus moves into a field and back out", () => {
+    renderShortcuts();
+    const field = document.createElement("input");
+    document.body.appendChild(field);
+
+    press("g");
+    expect(screen.getByRole("status")).toBeTruthy();
+    act(() => field.focus());
+    press("x");
+    act(() => field.blur());
+    press("c");
+
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("cancels a pending chord when a key is pressed while a modal is open", () => {
+    renderShortcuts();
+    const otherDialog = document.createElement("div");
+    otherDialog.setAttribute("role", "dialog");
+
+    press("g");
+    document.body.appendChild(otherDialog);
+    press("x");
+    otherDialog.remove();
+    press("c");
+
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "a read-only input",
+      () => {
+        const input = document.createElement("input");
+        input.readOnly = true;
+        return input;
+      },
+    ],
+    [
+      "a checkbox",
+      () => {
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        return input;
+      },
+    ],
+    ["a select", () => document.createElement("select")],
+  ])("ignores single-key shortcuts while focus is in %s", (_name, create) => {
+    renderShortcuts();
+    const control = create();
+    document.body.appendChild(control);
+    control.focus();
 
     press("?", { shiftKey: true });
     press("[");

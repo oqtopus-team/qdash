@@ -10,6 +10,7 @@ import {
   mockCanEdit,
   openGeneralChat,
   openPalette,
+  pressModK,
   resetCommandPaletteDoubles,
   success,
   type,
@@ -118,10 +119,10 @@ describe("GlobalCommandPalette", () => {
 
     it("ignores shortcut repeats and IME composition", () => {
       renderPalette();
-      fireEvent.keyDown(window, { key: "k", metaKey: true, isComposing: true });
+      pressModK({ isComposing: true });
       expect(screen.queryByRole("dialog")).toBeNull();
-      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
-      fireEvent.keyDown(window, { key: "k", ctrlKey: true, repeat: true });
+      pressModK();
+      pressModK({ repeat: true });
       expect(screen.getByRole("dialog")).toBeTruthy();
     });
 
@@ -236,9 +237,9 @@ describe("GlobalCommandPalette", () => {
       field.focus();
       renderPalette();
 
-      openPalette({ ctrlKey: true });
+      openPalette();
       expect(document.activeElement).toBe(screen.getByRole("combobox"));
-      fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      pressModK();
 
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       await waitFor(() => expect(document.activeElement).toBe(field));
@@ -249,7 +250,7 @@ describe("GlobalCommandPalette", () => {
       renderPalette();
       type(openPalette(), ">");
       expect(chip("> Commands")).toBeTruthy();
-      fireEvent.keyDown(window, { key: "k", metaKey: true });
+      pressModK();
       expect(screen.queryByRole("dialog")).toBeNull();
 
       const input = openPalette();

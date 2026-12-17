@@ -1,6 +1,8 @@
+import { useFormatForDisplay } from "@tanstack/react-hotkeys";
 import type { ExecutionResponseDetail } from "@/schemas";
 import { Command as CommandIcon, Lock, Pencil, Terminal, WrapText, X } from "lucide-react";
 
+import { appHotkeys } from "@/lib/appHotkeys";
 import type { LastRun } from "@/features/workflow/editor/useWorkflowExecution";
 import type { WorkflowEditorMonaco } from "@/features/workflow/editor/WorkflowEditorPanes";
 
@@ -111,6 +113,7 @@ export function WorkflowEditorStatusBar({
   onOpenCommandPalette,
 }: WorkflowEditorStatusBarProps) {
   const { cursorPosition, selection, wordWrap } = editor;
+  const formatForDisplay = useFormatForDisplay();
   return (
     <div className="flex items-center justify-between px-2 py-1 bg-primary text-primary-content text-xs select-none">
       <div className="flex items-center gap-1">
@@ -118,7 +121,7 @@ export function WorkflowEditorStatusBar({
           type="button"
           onClick={() => editor.runActiveEditorAction("editor.action.gotoLine")}
           className="hover:bg-primary-content/20 px-1.5 py-0.5 rounded transition-colors cursor-pointer"
-          title="Go to Line (⌘G)"
+          title={`Go to Line (${formatForDisplay("Control+G")})`}
         >
           Ln {cursorPosition.line}, Col {cursorPosition.column}
         </button>
@@ -141,7 +144,7 @@ export function WorkflowEditorStatusBar({
           type="button"
           onClick={editor.toggleWordWrap}
           className={`hover:bg-primary-content/20 px-1.5 py-0.5 rounded transition-colors cursor-pointer hidden sm:flex items-center gap-1 ${wordWrap === "off" ? "opacity-50" : ""}`}
-          title="Toggle Word Wrap (⌥Z)"
+          title={`Toggle Word Wrap (${formatForDisplay("Alt+Z")})`}
         >
           <WrapText size={10} />
         </button>
@@ -149,7 +152,7 @@ export function WorkflowEditorStatusBar({
           type="button"
           onClick={onToggleBottomPanel}
           className={`hover:bg-primary-content/20 px-1.5 py-0.5 rounded transition-colors cursor-pointer hidden sm:flex items-center gap-1 ${isBottomPanelOpen ? "" : "opacity-60"}`}
-          title="Toggle Panel (⌘`)"
+          title={`Toggle Panel (${formatForDisplay(appHotkeys["workflow.togglePanel"].defaultHotkey)})`}
         >
           <Terminal size={10} />
         </button>
@@ -158,7 +161,7 @@ export function WorkflowEditorStatusBar({
             type="button"
             onClick={editor.resetZoom}
             className="hover:bg-primary-content/20 px-1.5 py-0.5 rounded transition-colors cursor-pointer hidden sm:block"
-            title="Reset Zoom (⌘0)"
+            title={`Reset Zoom (${formatForDisplay(appHotkeys["workflow.zoomReset"].defaultHotkey)})`}
           >
             {editor.zoomPercent}%
           </button>
@@ -189,7 +192,7 @@ export function WorkflowEditorStatusBar({
           title="Command Palette"
         >
           <CommandIcon size={10} />
-          <span>⌘⇧P</span>
+          <span>{formatForDisplay(appHotkeys["workflow.commandPalette"].defaultHotkey)}</span>
         </button>
       </div>
     </div>

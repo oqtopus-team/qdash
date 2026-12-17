@@ -1,6 +1,5 @@
+import { useFormatForDisplay } from "@tanstack/react-hotkeys";
 import { X } from "lucide-react";
-
-import { isMacPlatform } from "@/lib/utils/keyboard";
 
 import { PAGE_SCOPE_LABELS, VIEW_LABELS, type PageScope, type PaletteView } from "./paletteState";
 
@@ -60,13 +59,12 @@ function Hint({ keys, label }: { keys: string[]; label: string }) {
 
 /** Keyboard hints; touch layouts have no keyboard to hint at. */
 export function PaletteFooter({ scoped, inMode }: { scoped: boolean; inMode: boolean }) {
-  // The footer renders only inside the open dialog, on the client, so the platform is known.
-  const mod = isMacPlatform() ? "⌘" : "Ctrl";
+  const formatForDisplay = useFormatForDisplay();
   return (
     <div className="hidden flex-wrap items-center gap-x-4 gap-y-1 border-t border-base-content/10 px-4 py-2 text-xs text-base-content/50 sm:flex">
       <Hint keys={["↑", "↓"]} label="Navigate" />
       <Hint keys={["Enter"]} label="Run" />
-      <Hint keys={[`${mod}↵`]} label="New tab" />
+      <Hint keys={[formatForDisplay("Mod+Enter")]} label="New tab" />
       {scoped && <Hint keys={["⌫"]} label="Clear scope" />}
       {!inMode && <Hint keys={["?"]} label="Modes" />}
       <Hint keys={["Esc"]} label="Close" />
