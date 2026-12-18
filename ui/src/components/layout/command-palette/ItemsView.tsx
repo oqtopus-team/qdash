@@ -1,6 +1,6 @@
 import { MessagesSquare, Play, Target } from "lucide-react";
 import { useSearchParams } from "@/hooks/url-state/useSearchParams";
-import { useEffect, useState } from "react";
+import { useDebouncedValue } from "@tanstack/react-pacer";
 
 import { useListCalibrationSessions } from "@/client/calibration-session/calibration-session";
 import { useListChips } from "@/client/chip/chip";
@@ -15,22 +15,13 @@ const RESULT_LIMIT = 20;
 /** Thread search runs on the server, so wait for a pause in typing before asking it. */
 const FORUM_SEARCH_DEBOUNCE_MS = 200;
 
-function useDebouncedValue<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(value), delayMs);
-    return () => window.clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
-}
-
 /**
  * Loads what the `#` mode searches. It mounts only while that mode is open. Executions come from
  * the chip in the URL, or the first chip when the page has none.
  */
 function useItemSearch(search: string) {
   const searchParams = useSearchParams();
-  const forumQuery = useDebouncedValue(search.trim(), FORUM_SEARCH_DEBOUNCE_MS);
+  const [forumQuery] = useDebouncedValue(search.trim(), { wait: FORUM_SEARCH_DEBOUNCE_MS });
   const forum = useListForumPosts(
     { status: "all", limit: RESULT_LIMIT, q: forumQuery || undefined },
     { query: { staleTime: STALE_TIME_MS } },

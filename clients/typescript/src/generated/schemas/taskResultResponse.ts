@@ -68,6 +68,8 @@ export interface TaskResultResponse {
   warnings?: TaskWarning[];
   source_task_id?: TaskResultResponseSourceTaskId;
   re_executions?: ReExecutionEntry[];
+  /** Whether the backend this result was measured on can re-analyze it (previews under /reanalysis) */
+  reanalyzable?: boolean;
   start_at?: TaskResultResponseStartAt;
   end_at?: TaskResultResponseEndAt;
   elapsed_time?: TaskResultResponseElapsedTime;

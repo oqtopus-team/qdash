@@ -53,5 +53,7 @@ export interface Task {
   invocation?: TaskInvocationProperty;
   /** Borderline quality warnings the task reported; empty for clean or older results. */
   warnings?: TaskWarning[];
+  /** Whether the backend this result was measured on can re-analyze it (previews under /reanalysis) */
+  reanalyzable?: boolean;
   default_view?: boolean;
 }

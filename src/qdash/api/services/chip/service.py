@@ -25,6 +25,7 @@ from qdash.api.schemas.chip import (
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.chip.initializer import ChipInitializer
 from qdash.api.services.note.scope import resolve_metric_note_scope, scope_fields
+from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup
 from qdash.common.config.metrics import (
     load_metrics_config,
     metric_expected_units,
@@ -267,6 +268,7 @@ class ChipService:
     ) -> MuxDetailResponse:
         """Build MuxDetailResponse from task results; ``qids`` are in slot order."""
         detail: dict[str, dict[str, MuxTask]] = {}
+        reanalyzable = ReanalyzabilityLookup()
 
         for qid in qids:
             detail[qid] = {}
@@ -294,6 +296,7 @@ class ChipService:
                         elapsed_time=result.elapsed_time,
                         task_type=result.task_type,
                         warnings=list(result.warnings),
+                        reanalyzable=reanalyzable(result.name, result.backend),
                     )
                 detail[qid][task_name] = task_result
 

@@ -97,6 +97,7 @@ def _doc(paths: list[str], *, name: str, run_parameters: dict[str, Any] | None =
         qid="1",
         run_parameters=run_parameters or {},
         json_figure_path=paths,
+        backend=None,
     )
 
 
@@ -1432,7 +1433,9 @@ def test_installed_qubex_plugin_analyzes_both_spectroscopy_tasks() -> None:
 def _service_with_analyzer(monkeypatch: pytest.MonkeyPatch, analyzer: Any) -> ReanalysisService:
     service = ReanalysisService()
     monkeypatch.setattr(service, "_load_source_doc", _no_stored_lookup)
-    monkeypatch.setattr(ReanalysisService, "_find_analyzer", staticmethod(lambda _name: analyzer))
+    monkeypatch.setattr(
+        ReanalysisService, "_find_analyzer", staticmethod(lambda _name, _backend: analyzer)
+    )
     return service
 
 

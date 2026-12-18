@@ -130,8 +130,11 @@ class ExecutionRecord:
     ) -> None:
         self.state_manager = state_manager
         self.repository = repository or MongoExecutionRepository()
-        # Reported to plugin hooks only; neither is persisted.
-        self.backend = backend
+        # The backend is reported to plugin hooks and stored on the execution and its task
+        # results; the qids are reported to plugin hooks only.
+        self.backend = backend or state_manager.backend or ""
+        if backend and state_manager.backend is None:
+            state_manager.backend = backend
         self.qids = tuple(qids)
 
     @classmethod
@@ -172,7 +175,8 @@ class ExecutionRecord:
         repository : ExecutionRepository | None
             Custom repository (defaults to MongoDB)
         backend : str
-            Backend the execution runs on, reported to plugin hooks
+            Backend the execution runs on, reported to plugin hooks and stored with the
+            execution and its task results
         qids : Sequence[str]
             Qubits and couplings the execution calibrates, reported to plugin hooks
 

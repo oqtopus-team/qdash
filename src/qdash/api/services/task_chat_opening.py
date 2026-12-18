@@ -7,6 +7,8 @@ system-prompt channel for it. Kept free of I/O.
 
 from __future__ import annotations
 
+import base64
+import binascii
 from typing import TYPE_CHECKING
 
 from qdash.agent.prompts.models import TaskChatPromptOptions
@@ -31,6 +33,31 @@ other qubits or other executions, and keep it to a few targeted calls. Do not \
 re-fetch this result, its figures or its task knowledge."""
 
 
+# Leading bytes of the raster formats a figure can be, checked in order.
+_IMAGE_SIGNATURES: tuple[tuple[bytes, str], ...] = (
+    (b"\x89PNG\r\n\x1a\n", "image/png"),
+    (b"\xff\xd8\xff", "image/jpeg"),
+)
+
+
+def _image_media_type(data: str) -> str:
+    """The media type of base64 image bytes, read from their signature; PNG when unknown.
+
+    Measured figures and task-knowledge figures may be PNG, JPEG, or WebP, and the
+    model must be told the real format.
+    """
+    try:
+        head = base64.b64decode(data[:24], validate=True)
+    except (ValueError, binascii.Error):
+        return "image/png"
+    for signature, media_type in _IMAGE_SIGNATURES:
+        if head.startswith(signature):
+            return media_type
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/png"
+
+
 def collect_task_figures(bundle: TaskContextBundle) -> list[ImageAttachmentDict]:
     """Flatten a task context's figures into Pi image attachments.
 
@@ -42,7 +69,7 @@ def collect_task_figures(bundle: TaskContextBundle) -> list[ImageAttachmentDict]
         [(bundle.image_base64, "result figure")] if bundle.image_base64 not in (None, "") else []
     )
     return [
-        {"data": data, "mimeType": "image/png"}
+        {"data": data, "mimeType": _image_media_type(data)}
         for data, _alt in [*bundle.expected_images, *experiment]
         if data
     ]

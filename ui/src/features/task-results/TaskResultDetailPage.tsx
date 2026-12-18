@@ -29,8 +29,6 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { formatDateTime, formatRelativeTime } from "@/lib/utils/datetime";
 import { QubitTile } from "@/components/ui/QubitTile";
 
-const REANALYZABLE_TASKS = new Set(["CheckResonatorSpectroscopy", "CheckQubitSpectroscopy"]);
-
 type ActorFields = {
   user_id?: string | null;
   username?: string;
@@ -360,7 +358,7 @@ export function TaskResultDetailPage({ taskId }: { taskId: string }) {
           </div>
         )}
 
-        {taskResult.chip_id && REANALYZABLE_TASKS.has(taskResult.task_name) && (
+        {taskResult.chip_id && taskResult.reanalyzable && (
           <SpectroscopyManualCorrection
             chipId={taskResult.chip_id}
             qid={taskResult.qid}

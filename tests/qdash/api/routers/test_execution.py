@@ -661,6 +661,50 @@ def test_get_figure_by_path_maps_container_calib_data_path(
     assert response.headers["cache-control"] == "private, max-age=86400, immutable"
 
 
+@pytest.mark.parametrize(
+    ("name", "media_type"),
+    [
+        ("figure.png", "image/png"),
+        ("figure.svg", "image/svg+xml"),
+        ("figure.webp", "image/webp"),
+        ("figure.jpg", "image/jpeg"),
+        ("figure.JPEG", "image/jpeg"),
+    ],
+)
+def test_get_figure_by_path_serves_each_image_format(
+    test_client: TestClient, calib_data: Path, name: str, media_type: str
+) -> None:
+    figure = calib_data / name
+    figure.write_bytes(b"image")
+
+    response = test_client.get("/executions/figure", params={"path": str(figure)})
+
+    assert response.status_code == 200
+    assert response.content == b"image"
+    assert response.headers["content-type"].split(";")[0] == media_type
+    assert response.headers["cache-control"] == "private, max-age=86400, immutable"
+    is_svg = media_type == "image/svg+xml"
+    assert ("content-security-policy" in response.headers) is is_svg
+    assert ("x-content-type-options" in response.headers) is is_svg
+
+
+@pytest.mark.parametrize("endpoint", ["/executions/figure", "/executions/artifact"])
+def test_svg_figures_are_sandboxed(
+    test_client: TestClient, calib_data: Path, endpoint: str
+) -> None:
+    figure = calib_data / "figure.svg"
+    figure.write_bytes(b"<svg><script>alert(1)</script></svg>")
+
+    response = test_client.get(endpoint, params={"path": str(figure)})
+
+    assert response.status_code == 200
+    csp = response.headers["content-security-policy"]
+    assert "default-src 'none'" in csp
+    assert "sandbox" in csp
+    assert "script-src" not in csp
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+
 def test_download_artifact_by_path(
     test_client: TestClient,
     calib_data: Path,

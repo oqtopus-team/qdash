@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.note import NoteModel
 from qdash.datamodel.system_info import SystemInfoModel
@@ -111,6 +112,8 @@ def _doc(task_id: str, qid: str, end_at: datetime) -> _TaskResultDoc:
         invocation=None,
         warnings=[],
         user_note=NoteModel(),
+        # Results recorded before backends were stored name none.
+        backend=None,
     )
 
 
@@ -547,7 +550,7 @@ def test_task_result_schemas_expose_warnings(init_db: Any) -> None:
         ]
     )
 
-    result = _document_to_task_result(doc).model_dump(mode="json")
+    result = _document_to_task_result(doc, ReanalyzabilityLookup()).model_dump(mode="json")
     item = TaskResultService._row_to_list_item(_list_row(doc)).model_dump(mode="json")
 
     expected = [
@@ -563,7 +566,7 @@ def test_task_result_schemas_read_legacy_rows_without_warnings_as_empty(init_db:
 
     doc = _stored_task_result()
 
-    assert _document_to_task_result(doc).warnings == []
+    assert _document_to_task_result(doc, ReanalyzabilityLookup()).warnings == []
     assert TaskResultService._row_to_list_item(_list_row(doc)).warnings == []
 
 
@@ -689,3 +692,39 @@ def test_set_excluded_returns_none_for_a_missing_task_result(init_db: Any) -> No
         )
         is None
     )
+
+
+def test_task_history_reports_reanalyzability_from_each_results_backend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qdash.api.lib.backend_manifest import (
+        BackendManifest,
+        clear_backend_manifest_cache,
+        register_backend_manifest,
+    )
+
+    monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
+    clear_backend_manifest_cache()
+    register_backend_manifest(BackendManifest(name="tergite_emulator"))
+    now = datetime(2026, 5, 5, tzinfo=UTC)
+    docs = []
+    for task_id, backend in [("qubex", "qubex"), ("tergite", "tergite_emulator"), ("old", None)]:
+        doc = _doc(task_id, "0", now)
+        doc.name = "CheckResonatorSpectroscopy"
+        doc.backend = backend
+        docs.append(doc)
+    service = _service(_TaskResultRepo(docs))
+    monkeypatch.setattr(
+        service._chip_repo, "find_by_id", lambda *_: SimpleNamespace(), raising=False
+    )
+
+    try:
+        history = service.get_history("proj-1", "chip-1", "CheckResonatorSpectroscopy", "0")
+    finally:
+        clear_backend_manifest_cache()
+
+    assert {task_id: result.reanalyzable for task_id, result in history.data.items()} == {
+        "qubex": True,
+        "tergite": False,
+        "old": True,
+    }

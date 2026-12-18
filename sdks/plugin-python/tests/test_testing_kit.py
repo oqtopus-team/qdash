@@ -623,6 +623,19 @@ def run_with_figures(figures: list[object]) -> PostProcessResult | None:
             FigureArtifact(plotly_json={"data": [], "layout": {}}, role="raw"),
             id="figure-artifact-plotly-json",
         ),
+        pytest.param(
+            FigureArtifact.from_svg('<svg xmlns="http://www.w3.org/2000/svg"/>', role="raw"),
+            id="figure-artifact-svg",
+        ),
+        pytest.param(
+            FigureArtifact.from_image(b"RIFF\x00\x00\x00\x00WEBPVP8 ", "webp"),
+            id="figure-artifact-webp",
+        ),
+        pytest.param(
+            FigureArtifact.from_image(b"\xff\xd8\xff\xe0jfif", "jpeg"),
+            id="figure-artifact-jpeg",
+        ),
+        pytest.param(FigureArtifact.from_image(PNG, "png"), id="figure-artifact-png-image"),
         pytest.param({"data": [], "layout": {}}, id="plotly-json-mapping"),
         pytest.param(PNG, id="png-bytes"),
         pytest.param(bytearray(PNG), id="png-bytearray"),
@@ -650,6 +663,29 @@ def test_task_check_accepts_every_figure_qdash_saves(figure: object) -> None:
 def test_task_check_rejects_figures_qdash_cannot_save(figure: object, message: str) -> None:
     with pytest.raises(AssertionError, match=message):
         run_with_figures([figure])
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        pytest.param(
+            "image_bytes",
+            b"GIF89a",
+            "figure 0 is a FigureArtifact that has image data that is not SVG",
+            id="bytes",
+        ),
+        pytest.param("image_format", "gif", "unsupported image format 'gif'", id="format"),
+        pytest.param("png_bytes", PNG, "both png_bytes and image_bytes", id="both"),
+    ],
+)
+def test_task_check_rejects_a_figure_artifact_changed_after_construction(
+    field: str, value: object, message: str
+) -> None:
+    artifact = FigureArtifact.from_svg("<svg/>")
+    object.__setattr__(artifact, field, value)
+
+    with pytest.raises(AssertionError, match=message):
+        run_with_figures([artifact])
 
 
 @dataclasses.dataclass(frozen=True)

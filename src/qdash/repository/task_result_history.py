@@ -116,6 +116,7 @@ class MuxTaskRow(BaseModel):
     elapsed_time: ElapsedSeconds = None
     task_type: str | None = None
     warnings: list[TaskWarning] = Field(default_factory=list)
+    backend: str | None = None
 
     class Settings:
         """Read only the MUX cell fields."""
@@ -139,6 +140,7 @@ class MuxTaskRow(BaseModel):
             "elapsed_time": 1,
             "task_type": 1,
             "warnings": 1,
+            "backend": 1,
         }
 
 

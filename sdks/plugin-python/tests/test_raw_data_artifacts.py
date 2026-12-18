@@ -4,6 +4,7 @@ conformance kit's check of what ``extract_raw_data`` returns."""
 from __future__ import annotations
 
 import json
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -225,9 +226,20 @@ def test_conformance_accepts_artifacts_qdash_can_save() -> None:
             RawDataFile.from_json({"a": 1}),
             RawDataFile(content=b"x", extension="h5"),
             RawDataFile.from_writer(extension="npz", writer=lambda path: path.write_bytes(b"PK")),
-            [1.0, 2.0],
         ]
     )
+
+
+def test_conformance_accepts_a_numeric_list_when_numpy_is_installed() -> None:
+    pytest.importorskip("numpy")
+    _run_with_raw_data([[1.0, 2.0]])
+
+
+def test_conformance_rejects_a_plain_list_without_numpy(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A None entry in sys.modules makes ``import numpy`` raise ImportError.
+    monkeypatch.setitem(sys.modules, "numpy", None)
+    with pytest.raises(AssertionError, match="NumPy is not installed to wrap it as an array"):
+        _run_with_raw_data([[1.0, 2.0]])
 
 
 _ITEM = r"extract_raw_data\(\) item 0"

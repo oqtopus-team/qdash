@@ -377,6 +377,17 @@ a.card:hover {
   box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.06);
 }
 
+/* ViewSwitch draws the selected surface as a separate element that slides between tabs. */
+.tabs-boxed[data-sliding-indicator] .tab-active {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.tabs-boxed[data-sliding-indicator] .tab-indicator {
+  background-color: var(--color-base-100);
+  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.06);
+}
+
 /* ----------------------------------------
    Modal Styles - Rich Interactive
    ---------------------------------------- */
