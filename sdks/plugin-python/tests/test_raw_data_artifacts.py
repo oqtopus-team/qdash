@@ -147,6 +147,14 @@ class _WritesNothing:
         return None
 
 
+class _WritesEmpty:
+    extension = "bin"
+    media_type = None
+
+    def write(self, path: Path) -> None:
+        path.touch()
+
+
 class _WritesDirectory:
     extension = "zarr"
     media_type = None
@@ -169,11 +177,6 @@ class _FailingWriter:
 
     def write(self, path: Path) -> None:
         raise OSError("disk full")
-
-
-class _NetCDFWithoutLibrary:
-    def save_netcdf(self, path: Path) -> None:
-        raise ModuleNotFoundError("No module named 'netCDF4'", name="netCDF4")
 
 
 class _NetCDFMissingOtherModule:
@@ -222,35 +225,86 @@ def test_conformance_accepts_artifacts_qdash_can_save() -> None:
             RawDataFile.from_json({"a": 1}),
             RawDataFile(content=b"x", extension="h5"),
             RawDataFile.from_writer(extension="npz", writer=lambda path: path.write_bytes(b"PK")),
-            _NetCDFWithoutLibrary(),
             [1.0, 2.0],
         ]
     )
 
 
+_ITEM = r"extract_raw_data\(\) item 0"
+
+
 @pytest.mark.parametrize(
     ("artifact", "message"),
     [
-        pytest.param(_BadExtension(), "raw data 0 has an unusable extension", id="extension"),
+        pytest.param(_BadExtension(), f"{_ITEM} has an unusable extension", id="extension"),
         pytest.param(
-            _WritesNothing(), "raw data 0 wrote no regular file at raw_0.bin", id="no-file"
+            _WritesNothing(),
+            f"{_ITEM} write\\('raw_data_0.bin'\\) returned without writing a regular file",
+            id="no-file",
         ),
         pytest.param(
-            _WritesDirectory(), "raw data 0 wrote no regular file at raw_0.zarr", id="directory"
+            _WritesDirectory(),
+            f"{_ITEM} write\\('raw_data_0.zarr'\\) returned without writing a regular file",
+            id="directory",
+        ),
+        pytest.param(
+            _WritesEmpty(),
+            f"{_ITEM} write\\('raw_data_0.bin'\\) wrote an empty file",
+            id="empty",
         ),
         pytest.param(
             _WritesDirectoryThenFails(),
-            "raw data 0 failed to write: OSError.*store write failed",
+            f"{_ITEM} failed to write: OSError: store write failed",
             id="directory-then-error",
         ),
-        pytest.param(_FailingWriter(), "raw data 0 failed to write: OSError", id="writer-error"),
+        pytest.param(_FailingWriter(), f"{_ITEM} failed to write: OSError", id="writer-error"),
         pytest.param(
             _NetCDFMissingOtherModule(),
-            "raw data 0 failed to write: ModuleNotFoundError",
+            f"{_ITEM} failed to save as NetCDF: ModuleNotFoundError",
             id="h5py",
         ),
     ],
 )
 def test_conformance_rejects_artifacts_qdash_cannot_save(artifact: object, message: str) -> None:
     with pytest.raises(AssertionError, match=message):
+        _run_with_raw_data([artifact])
+
+
+def _raise_missing_netcdf4(path: Path) -> None:
+    raise ModuleNotFoundError("No module named 'netCDF4'", name="netCDF4")
+
+
+class _NetCDFModelWithoutLibrary(NetCDFDataModel):
+    @override
+    def save_netcdf(self, path: str | Path) -> Path:
+        raise ModuleNotFoundError("No module named 'netCDF4'", name="netCDF4")
+
+
+@pytest.mark.parametrize(
+    "artifact",
+    [
+        pytest.param(_NetCDFModelWithoutLibrary(), id="netcdf-model"),
+        pytest.param(
+            RawDataFile.from_writer(extension="nc", writer=_raise_missing_netcdf4),
+            id="nc-file",
+        ),
+    ],
+)
+def test_missing_netcdf4_skips_only_netcdf_artifacts(
+    monkeypatch: pytest.MonkeyPatch, artifact: object
+) -> None:
+    import qdash.plugin_sdk._testing_raw_data as raw_data_checks
+
+    monkeypatch.setattr(raw_data_checks, "_netcdf4_installed", lambda: False)
+    _run_with_raw_data([artifact])
+
+
+def test_missing_netcdf4_fails_a_non_netcdf_artifact(monkeypatch: pytest.MonkeyPatch) -> None:
+    import qdash.plugin_sdk._testing_raw_data as raw_data_checks
+
+    monkeypatch.setattr(raw_data_checks, "_netcdf4_installed", lambda: False)
+    artifact = RawDataFile.from_writer(extension="json", writer=_raise_missing_netcdf4)
+    with pytest.raises(
+        AssertionError, match=f"{_ITEM} failed to write: ModuleNotFoundError.*netCDF4"
+    ):
         _run_with_raw_data([artifact])

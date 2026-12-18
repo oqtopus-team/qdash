@@ -1,7 +1,8 @@
 import { CircleHelp, Search } from "lucide-react";
+import { useFormatForDisplay, useHotkey } from "@tanstack/react-hotkeys";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useReducer, useRef } from "react";
 
 import { HelpView, ProjectsView, ThemeView } from "@/components/layout/command-palette/ChoiceViews";
 import { CommandGroups } from "@/components/layout/command-palette/CommandGroups";
@@ -32,7 +33,7 @@ import {
 } from "@/components/ui/Command";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { isMacPlatform } from "@/lib/utils/keyboard";
+import { appHotkeys } from "@/lib/appHotkeys";
 
 const VIEW_PLACEHOLDERS: Record<PaletteView, string> = {
   commands: "Search commands",
@@ -61,7 +62,7 @@ export function GlobalCommandPalette() {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { user } = useAuth();
   const { canEdit, projectId, projects } = useProject();
-  const [shortcut, setShortcut] = useState("Ctrl K");
+  const formatForDisplay = useFormatForDisplay();
   const [state, dispatch] = useReducer(paletteReducer, initialPaletteState);
   // Focus is inside the palette when it hands off to the shortcuts dialog, so remember what had
   // focus before the palette opened and pass that on as the dialog's return target.
@@ -80,31 +81,17 @@ export function GlobalCommandPalette() {
   const qubitId = parseQubitQuery(state.search);
   useRecordRecentPage(pathname, projectId);
 
-  useEffect(() => {
-    setShortcut(isMacPlatform() ? "⌘K" : "Ctrl K");
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (
-        !(event.metaKey || event.ctrlKey) ||
-        event.key.toLowerCase() !== "k" ||
-        event.isComposing ||
-        event.repeat ||
-        event.altKey ||
-        event.defaultPrevented
-      ) {
-        return;
-      }
-      event.preventDefault();
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && !active.closest('[role="dialog"]')) {
-        openerRef.current = active;
-      }
-      newTabRef.current = false;
-      dispatch(event.shiftKey ? { type: "openCommands" } : { type: "toggle" });
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  // Both shortcuts work from text fields too: TanStack Hotkeys lets Mod chords through inputs.
+  const openFromKeyboard = (action: "toggle" | "openCommands") => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !active.closest('[role="dialog"]')) {
+      openerRef.current = active;
+    }
+    newTabRef.current = false;
+    dispatch({ type: action });
+  };
+  useHotkey(appHotkeys["palette.toggle"], () => openFromKeyboard("toggle"));
+  useHotkey(appHotkeys["palette.commands"], () => openFromKeyboard("openCommands"));
 
   // A modifier recorded for a selection that was not a link must not carry over to the next one.
   const closePalette = () => {
@@ -243,7 +230,7 @@ export function GlobalCommandPalette() {
         <Search data-icon="inline-start" aria-hidden="true" />
         <span className="hidden sm:inline">Commands</span>
         <kbd className="hidden rounded border border-base-300 bg-base-200 px-1.5 py-0.5 text-xs font-normal md:inline">
-          {shortcut}
+          {formatForDisplay(appHotkeys["palette.toggle"].defaultHotkey)}
         </kbd>
       </button>
 

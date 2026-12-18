@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import OutputParameterSpec, ParameterModel
 from qdash.workflow.engine.task.backend_saver import BackendSaver, resolve_publish_targets
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
@@ -30,7 +31,9 @@ def test_save_mux_qid_syncs_backend_params_for_distributed_outputs() -> None:
         "readout_amplitude": ParameterModel(value=0.017, unit="a.u."),
     }
     state_manager = MagicMock()
-    task_model = SimpleNamespace(output_parameters=output_parameters)
+    task_model = SimpleNamespace(
+        output_parameters=output_parameters, status=TaskStatusModel.RUNNING
+    )
     state_manager.get_task.return_value = task_model
     execution_record = cast(
         "ExecutionRecord",
@@ -80,7 +83,9 @@ def test_save_calibration_stages_outputs_when_persistence_is_disabled() -> None:
         "drive_amplitude": ParameterModel(value=0.12, unit="a.u."),
     }
     state_manager = MagicMock()
-    task_model = SimpleNamespace(output_parameters=output_parameters)
+    task_model = SimpleNamespace(
+        output_parameters=output_parameters, status=TaskStatusModel.RUNNING
+    )
     state_manager.get_task.return_value = task_model
     execution_record = cast(
         "ExecutionRecord",
@@ -131,7 +136,9 @@ def test_save_mux_qid_marks_outputs_when_persistence_is_disabled() -> None:
     output_parameters = {
         "readout_frequency": ParameterModel(value=6.123, unit="GHz"),
     }
-    task_model = SimpleNamespace(output_parameters=output_parameters)
+    task_model = SimpleNamespace(
+        output_parameters=output_parameters, status=TaskStatusModel.RUNNING
+    )
     state_manager = MagicMock()
     state_manager.get_task.return_value = task_model
     execution_record = cast(
@@ -164,7 +171,9 @@ def test_save_calibration_records_previous_database_value_for_persisted_output()
     output_parameters = {
         "drive_amplitude": ParameterModel(value=0.12, unit="a.u."),
     }
-    task_model = SimpleNamespace(output_parameters=output_parameters)
+    task_model = SimpleNamespace(
+        output_parameters=output_parameters, status=TaskStatusModel.RUNNING
+    )
     state_manager = MagicMock()
     state_manager.get_task.return_value = task_model
     execution_record = cast(
@@ -215,7 +224,9 @@ def test_save_calibration_records_previous_database_value_for_persisted_output()
 
 def test_save_calibration_records_previous_database_value_for_coupling() -> None:
     output_parameters = {"coupling_strength": ParameterModel(value=0.03, unit="GHz")}
-    task_model = SimpleNamespace(output_parameters=output_parameters)
+    task_model = SimpleNamespace(
+        output_parameters=output_parameters, status=TaskStatusModel.RUNNING
+    )
     state_manager = MagicMock()
     state_manager.get_task.return_value = task_model
     execution_record = cast(
@@ -300,7 +311,9 @@ def test_save_calibration_publishes_measurement_and_operational_frequency() -> N
     output_parameters = {
         "qubit_frequency": ParameterModel(value=5.2, unit="GHz"),
     }
-    task_model = SimpleNamespace(output_parameters=output_parameters)
+    task_model = SimpleNamespace(
+        output_parameters=output_parameters, status=TaskStatusModel.RUNNING
+    )
     state_manager = MagicMock()
     state_manager.get_task.return_value = task_model
     execution_record = cast(
@@ -363,7 +376,9 @@ def test_save_persists_fake_task_outputs_like_qubex() -> None:
         "qubit_frequency": ParameterModel(value=7.15, unit="GHz"),
     }
     state_manager = MagicMock()
-    task_model = SimpleNamespace(output_parameters=output_parameters)
+    task_model = SimpleNamespace(
+        output_parameters=output_parameters, status=TaskStatusModel.RUNNING
+    )
     state_manager.get_task.return_value = task_model
     execution_record = cast(
         "ExecutionRecord",
@@ -462,15 +477,17 @@ def test_build_persistence_plan_rejects_two_outputs_publishing_one_name() -> Non
         BackendSaver._build_persistence_plan(task, outputs)
 
 
-@pytest.mark.parametrize(
-    ("force_update_params", "expect_backend_update"),
-    [(False, False), (True, True)],
-)
-def test_save_calibration_after_failed_r2_writes_database_and_gates_backend_params(
-    force_update_params: bool, expect_backend_update: bool
+@pytest.mark.parametrize("force_update_params", [False, True])
+def test_unsuccessful_save_never_writes_database_or_backend_params(
+    force_update_params: bool,
 ) -> None:
     output_parameters = {"drive_amplitude": ParameterModel(value=0.12, unit="a.u.")}
-    task_model = SimpleNamespace(output_parameters=output_parameters)
+    task_model = SimpleNamespace(
+        name="CheckRabi",
+        task_id="task-1",
+        output_parameters=output_parameters,
+        status=TaskStatusModel.RUNNING,
+    )
     state_manager = MagicMock()
     state_manager.get_task.return_value = task_model
     execution_record = cast(
@@ -490,7 +507,43 @@ def test_save_calibration_after_failed_r2_writes_database_and_gates_backend_para
         qubit_repo_cls.return_value.get_calibration_data_for_update.return_value = {}
         saver.save(_qubit_task_with_outputs({}), execution_record, "1", backend, success=False)
 
-    qubit_repo_cls.return_value.update_calib_data.assert_called_once()
+    qubit_repo_cls.return_value.update_calib_data.assert_not_called()
+    qubit_repo_cls.return_value.get_calibration_data_for_update.assert_not_called()
     backend.update_note.assert_not_called()
-    assert updater.update.called is expect_backend_update
-    assert task_model.output_parameters["drive_amplitude"]["database_updated"] is True
+    updater.update.assert_not_called()
+    assert task_model.output_parameters is output_parameters
+    assert "database_updated" not in output_parameters["drive_amplitude"].model_dump()
+
+
+@pytest.mark.parametrize("mux", [False, True])
+def test_failed_task_outputs_never_reach_the_database_or_backend_params(mux: bool) -> None:
+    output_parameters = {"qubit_frequency": ParameterModel(value=6.5, unit="GHz")}
+    task_model = SimpleNamespace(
+        name="CheckQubitFrequency",
+        task_id="task-1",
+        output_parameters=output_parameters,
+        status=TaskStatusModel.FAILED,
+    )
+    state_manager = MagicMock()
+    state_manager.get_task.return_value = task_model
+    execution_record = cast(
+        "ExecutionRecord",
+        SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1"),
+    )
+    backend = _mock_backend()
+    updater = MagicMock()
+    saver = BackendSaver(state_manager, "alice", "/tmp/calib", "tm-1", force_update_params=True)
+    task = _qubit_task_with_outputs({})
+
+    with (
+        patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls,
+        patch.object(backend, "create_params_updater", return_value=updater),
+    ):
+        if mux:
+            saver.save_mux_qid(task, execution_record, "1", backend)
+        else:
+            saver.save(task, execution_record, "1", backend, success=True)
+
+    qubit_repo_cls.return_value.update_calib_data.assert_not_called()
+    updater.update.assert_not_called()
+    assert task_model.output_parameters is output_parameters
