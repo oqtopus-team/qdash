@@ -1,3 +1,4 @@
+import logging
 from typing import Any, ClassVar
 
 import plotly.graph_objects as go
@@ -15,17 +16,22 @@ from qdash.plugin_sdk import (
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskWarning,
     Unit,
     inputs,
     outputs,
+    run_logger,
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._runtime.figures import build_figures, figure_generation_warning
 from qdash_qubex.tasks.base import (
     QubexTask,
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
+
+module_logger = logging.getLogger(__name__)
 
 
 class CheckRamsey(QubexTask):
@@ -213,8 +219,9 @@ class CheckRamsey(QubexTask):
         # Determine which fit was successful based on R2
         # R2 is used to determine if fit was successful (not exceptions)
         # Handle cases where one or both experiments failed
-        x_fit = result_x.fit() if result_x is not None else None
-        y_fit = result_y.fit() if result_y is not None else None
+        refit_warnings: list[TaskWarning] = []
+        x_fit = self._refit(result_x, qid, refit_warnings)
+        y_fit = self._refit(result_y, qid, refit_warnings)
 
         x_r2 = result_x.r2 if result_x is not None and hasattr(result_x, "r2") else None
         y_r2 = result_y.r2 if result_y is not None and hasattr(result_y, "r2") else None
@@ -283,37 +290,64 @@ class CheckRamsey(QubexTask):
                 f"No valid Ramsey result available for Q{qid}. "
                 "Both X and Y axis experiments returned no data."
             )
-        if selected_fit is None:
-            raise ValueError(
-                f"No valid Ramsey fit available for Q{qid}. Fit failed for the selected axis."
-            )
 
         logger.info("  Bare frequency: %.6f GHz", selected_result.bare_freq)
 
-        self.output_parameters["ramsey_frequency"].value = (
-            selected_fit["f"] * 1000
-        )  # convert to MHz
-        self.output_parameters["ramsey_frequency"].error = selected_fit["f_err"] * 1000
+        if selected_fit is not None:
+            ramsey_frequency = selected_fit["f"]
+            ramsey_frequency_error = selected_fit["f_err"] * 1000  # convert to MHz
+            t2_star_error = selected_fit["tau_err"] * 0.001  # convert to μs
+        else:
+            # The re-fit only adds uncertainties and figures; the run already fitted
+            # the fringe, so its values are published without uncertainties.
+            ramsey_frequency = selected_result.ramsey_freq
+            ramsey_frequency_error = None
+            t2_star_error = None
+        self.output_parameters["ramsey_frequency"].value = ramsey_frequency * 1000  # MHz
+        self.output_parameters["ramsey_frequency"].error = ramsey_frequency_error
         self.output_parameters["qubit_frequency"].value = selected_result.bare_freq
         self.output_parameters["t2_star"].value = selected_result.t2 * 0.001  # convert to μs
-        self.output_parameters["t2_star"].error = selected_fit["tau_err"] * 0.001  # convert to μs
+        self.output_parameters["t2_star"].error = t2_star_error
         output_parameters = self.attach_execution_id(execution_id)
 
         # Always include all available figures (regardless of fit success)
         # Even if fits failed (low R2), the figures are still useful for debugging
-        figures = []
-        if x_fit is not None:
-            figures.append(x_fit["fig"])
-        if y_fit is not None:
-            figures.append(y_fit["fig"])
-        # Only create XY plane figure if both X and Y data are available
-        if result_x is not None and result_y is not None:
-            figures.append(self.make_figure(result_x, result_y, label))
+        def make_figures() -> list[Any]:
+            figures: list[Any] = []
+            if x_fit is not None:
+                figures.append(x_fit["fig"])
+            if y_fit is not None:
+                figures.append(y_fit["fig"])
+            # Only create XY plane figure if both X and Y data are available
+            if result_x is not None and result_y is not None:
+                figures.append(self.make_figure(result_x, result_y, label))
+            return figures
 
+        figures, warnings = build_figures(make_figures, task_name=self.name, qid=qid)
         raw_data = [selected_result.data]
         return PostProcessResult(
-            output_parameters=output_parameters, figures=figures, raw_data=raw_data
+            output_parameters=output_parameters,
+            figures=figures,
+            raw_data=raw_data,
+            warnings=[*refit_warnings, *warnings],
         )
+
+    def _refit(self, result: Any, qid: str, warnings: list[TaskWarning]) -> Any:
+        """Re-fit one axis for its uncertainties and figure; None when it cannot be redone.
+
+        Qubex builds the fit figure inside ``fit()`` and has no figure-free fit, so a
+        plotting error there would otherwise fail a Ramsey the run already fitted.
+        ``plot=False`` keeps Qubex from also showing the figure.
+        """
+        if result is None:
+            return None
+        try:
+            return result.fit(plot=False)
+        except Exception as error:
+            warning = figure_generation_warning(self.name, qid, error)
+            run_logger(module_logger).warning(warning.message)
+            warnings.append(warning)
+            return None
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

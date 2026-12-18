@@ -424,7 +424,7 @@ def test_single_drive_power_figure_has_no_power_legend(monkeypatch) -> None:
     task, backend = _make_task(monkeypatch, exp)
     task.run_parameters["drive_power"].value = 0.0
 
-    figure = task.run(backend, "0").raw_result["fig"]
+    figure = task.postprocess(backend, "exec-1", task.run(backend, "0"), "0").figures[0]
 
     assert len(figure.data) == 16
     assert not any(trace.showlegend for trace in figure.data)
@@ -629,6 +629,7 @@ def test_crosstalk_ambiguity_retries_at_lower_power_until_resolved(monkeypatch) 
     raw = run_result.raw_result
     assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
     np.testing.assert_array_equal(raw["power_range"], [-25.0, -15.0, 0.0])
+    task.postprocess(backend, "exec-1", run_result, "0")
     assert figure_powers == [[-25.0, -15.0, 0.0]]
     assert len(raw["traces_by_power"]) == 3
     assert "Q01@C0@-25dB" in raw["spectroscopy"]

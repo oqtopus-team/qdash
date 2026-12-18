@@ -21,6 +21,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.output_units import to_ghz
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
@@ -262,13 +263,6 @@ class CheckCrossResonance(QubexTask):
         output_parameters = dict(self.attach_execution_id(execution_id))
         if output_parameters["classical_xt_leakage_db"].value is None:
             del output_parameters["classical_xt_leakage_db"]
-        coeffs_history = result["coeffs_history"]
-        figures: list[Any] = []
-        if coeffs_history:
-            figures.append(self._plot_coeffs_history(coeffs_history, label=label))
-        for figs in result["figs_history"]:
-            figures.append(figs["fig_c"])
-            figures.append(figs["fig_t"])
         raw_data: list[Any] = []
         validation_error = first_validation_error(
             finite_value_error(
@@ -318,11 +312,25 @@ class CheckCrossResonance(QubexTask):
         else:
             # Keep the rejected fit out of the Qubex note before the executor records it.
             put_back_cr_entry(exp.calib_note, label, self._previous_cr_entry)
+
+        # Built after the note decision so a plotting error cannot skip it.
+        def make_figures() -> list[Any]:
+            coeffs_history = result["coeffs_history"]
+            figures: list[Any] = []
+            if coeffs_history:
+                figures.append(self._plot_coeffs_history(coeffs_history, label=label))
+            for figs in result["figs_history"]:
+                figures.append(figs["fig_c"])
+                figures.append(figs["fig_t"])
+            return figures
+
+        figures, warnings = build_figures(make_figures, task_name=self.name, qid=qid)
         return PostProcessResult(
             output_parameters=output_parameters,
             figures=figures,
             raw_data=raw_data,
             validation_error=validation_error,
+            warnings=warnings,
         )
 
     @override

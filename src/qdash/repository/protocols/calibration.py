@@ -8,6 +8,7 @@ from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.qubit import QubitModel
 
 # Raw-data protocols live in the plugin SDK so plugins can produce raw data without the server.
+from qdash.plugin_sdk import TaskWarning
 from qdash.plugin_sdk.figures import FigureLike
 from qdash.plugin_sdk.raw_data import NetCDFArtifact, RawDataArtifact
 
@@ -23,12 +24,15 @@ class CalibDataSaver(Protocol):
         task_type: str,
         qid: str,
         output_dir: str | None = None,
+        warnings: list[TaskWarning] | None = None,
     ) -> tuple[list[str], list[str]]:
         """Save figures as image files and Plotly JSON.
 
         Images are PNG, or the SVG, WebP, or JPEG a ``FigureArtifact`` carries.
         A figure that cannot be rendered as PNG (for example a Plotly figure without an
-        image renderer) is saved as JSON only, so the two lists can differ in length.
+        image renderer) is saved as JSON only, so the two lists can differ in length. A
+        figure that cannot be saved at all is skipped so the others are still saved;
+        each such degradation is reported to ``warnings`` when given.
 
         Parameters
         ----------
@@ -41,6 +45,10 @@ class CalibDataSaver(Protocol):
             The type of task (qubit, coupling, global, system)
         qid : str
             The qubit identifier (empty for global/system tasks)
+        output_dir : str | None
+            Optional output directory override
+        warnings : list[TaskWarning] | None
+            Optional sink for a ``TaskWarning`` per skipped or degraded figure
 
         Returns
         -------

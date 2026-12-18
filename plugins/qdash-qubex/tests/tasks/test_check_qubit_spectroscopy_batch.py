@@ -184,8 +184,13 @@ def test_postprocess_uses_each_qubits_window(monkeypatch) -> None:
     _fake_shim(monkeypatch)
     monkeypatch.setattr(
         qubit_spectroscopy_analysis,
-        "estimate_and_mark_qubit_figure",
-        lambda *_args, **_kwargs: (go.Figure(), _f01(4.401)),
+        "estimate_qubit_frequency_from_figure",
+        lambda *_args, **_kwargs: _f01(4.401),
+    )
+    monkeypatch.setattr(
+        qubit_spectroscopy_analysis,
+        "create_qubit_marked_figure",
+        lambda *_args, **_kwargs: go.Figure(),
     )
     backend = FakeBackend(FakeExperiment())
     run_result = _run(task, backend, ["0", "1"])
@@ -207,8 +212,13 @@ def test_qubit_without_inputs_fails_alone(monkeypatch) -> None:
     calls = _fake_shim(monkeypatch)
     monkeypatch.setattr(
         qubit_spectroscopy_analysis,
-        "estimate_and_mark_qubit_figure",
-        lambda *_args, **_kwargs: (go.Figure(), _f01(4.2)),
+        "estimate_qubit_frequency_from_figure",
+        lambda *_args, **_kwargs: _f01(4.2),
+    )
+    monkeypatch.setattr(
+        qubit_spectroscopy_analysis,
+        "create_qubit_marked_figure",
+        lambda *_args, **_kwargs: go.Figure(),
     )
     backend = FakeBackend(FakeExperiment())
 
@@ -261,8 +271,13 @@ def test_executor_records_each_qubits_own_window_sweep(monkeypatch) -> None:
     calls = _fake_shim(monkeypatch)
     monkeypatch.setattr(
         qubit_spectroscopy_analysis,
-        "estimate_and_mark_qubit_figure",
-        lambda *_args, **_kwargs: (go.Figure(), _f01(4.2)),
+        "estimate_qubit_frequency_from_figure",
+        lambda *_args, **_kwargs: _f01(4.2),
+    )
+    monkeypatch.setattr(
+        qubit_spectroscopy_analysis,
+        "create_qubit_marked_figure",
+        lambda *_args, **_kwargs: go.Figure(),
     )
     state_manager = MagicMock()
     state_manager.get_task.return_value = QubitTaskModel(

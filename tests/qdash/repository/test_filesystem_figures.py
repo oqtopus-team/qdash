@@ -15,9 +15,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 import plotly.graph_objs as go
 import pytest
+from typing_extensions import override
 
-from qdash.plugin_sdk import PNG_SIGNATURE, FigureArtifact, set_figure_role
-from qdash.repository.filesystem import FilesystemCalibDataSaver
+from qdash.plugin_sdk import PNG_SIGNATURE, FigureArtifact, TaskWarning, set_figure_role
+from qdash.repository.filesystem import (
+    FIGURE_PNG_EXPORT_FAILED,
+    FIGURE_SAVE_FAILED,
+    FilesystemCalibDataSaver,
+)
 
 PNG = PNG_SIGNATURE + b"fake-png-body"
 
@@ -57,9 +62,15 @@ def test_plotly_png_failure_keeps_json(
     monkeypatch.setattr(go.Figure, "write_image", broken_write_image)
     fig = set_figure_role(go.Figure(data=[go.Scatter(x=[1], y=[2])]), "raw")
 
+    warnings: list[TaskWarning] = []
     with caplog.at_level(logging.WARNING, logger="qdash.repository.filesystem"):
-        png_paths, json_paths = saver.save_figures([fig], "CheckRabi", "qubit", "0")
+        png_paths, json_paths = saver.save_figures(
+            [fig], "CheckRabi", "qubit", "0", warnings=warnings
+        )
 
+    assert [w.code for w in warnings] == [FIGURE_PNG_EXPORT_FAILED]
+    assert "saved as Plotly JSON only" in warnings[0].message
+    assert type(error).__name__ in warnings[0].message
     assert png_paths == []
     assert _names(json_paths) == ["CheckRabi_0_raw_0.json"]
     assert json.loads(Path(json_paths[0]).read_text())["data"][0]["y"] == [2]
@@ -192,10 +203,16 @@ def test_failed_image_write_leaves_no_file(
 
     monkeypatch.setattr(Path, "replace", failing_replace)
 
-    with pytest.raises(OSError, match="disk full"):
-        saver.save_figures([FigureArtifact.from_image(WEBP, "webp")], "Task", "global", "")
+    warnings: list[TaskWarning] = []
+    image_paths, json_paths = saver.save_figures(
+        [FigureArtifact.from_image(WEBP, "webp"), PNG], "Task", "global", "", warnings=warnings
+    )
 
-    assert list((tmp_path / "fig").iterdir()) == []
+    assert [w.code for w in warnings] == [FIGURE_SAVE_FAILED]
+    assert "disk full" in warnings[0].message
+    assert _names(image_paths) == ["Task_1.png"]
+    assert json_paths == []
+    assert sorted(p.name for p in (tmp_path / "fig").iterdir()) == ["Task_1.png"]
 
 
 def test_raw_png_bytes(saver: FilesystemCalibDataSaver) -> None:
@@ -206,9 +223,16 @@ def test_raw_png_bytes(saver: FilesystemCalibDataSaver) -> None:
     assert all(Path(p).read_bytes() == PNG for p in png_paths)
 
 
-def test_non_png_bytes_are_rejected(saver: FilesystemCalibDataSaver) -> None:
-    with pytest.raises(ValueError, match="not PNG data"):
-        saver.save_figures([b"<svg/>"], "Task", "qubit", "0")
+def test_non_png_bytes_are_skipped_with_warning(
+    saver: FilesystemCalibDataSaver, tmp_path: Path
+) -> None:
+    warnings: list[TaskWarning] = []
+
+    assert saver.save_figures([b"<svg/>"], "Task", "qubit", "0", warnings=warnings) == ([], [])
+
+    assert [w.code for w in warnings] == [FIGURE_SAVE_FAILED]
+    assert "not PNG data" in warnings[0].message
+    assert list((tmp_path / "fig").iterdir()) == []
 
 
 def test_plotly_json_mapping_is_strict_json(saver: FilesystemCalibDataSaver) -> None:
@@ -264,29 +288,113 @@ class _WritingFigure:
 
 
 @pytest.mark.parametrize("data", [None, b"", b"GIF89a"], ids=["missing", "empty", "not-png"])
-def test_savefig_without_png_data_is_rejected(
+def test_savefig_without_png_data_is_skipped(
     saver: FilesystemCalibDataSaver, tmp_path: Path, data: bytes | None
 ) -> None:
-    with pytest.raises(ValueError, match=r"wrote no PNG data to Task_0\.png"):
-        saver.save_figures([_WritingFigure(data)], "Task", "global", "")
+    warnings: list[TaskWarning] = []
 
+    result = saver.save_figures([_WritingFigure(data)], "Task", "global", "", warnings=warnings)
+
+    assert result == ([], [])
+    assert [w.code for w in warnings] == [FIGURE_SAVE_FAILED]
+    assert "wrote no PNG data to Task_0.png" in warnings[0].message
     assert list((tmp_path / "fig").iterdir()) == []
 
 
 def test_savefig_error_removes_partial_file(
     saver: FilesystemCalibDataSaver, tmp_path: Path
 ) -> None:
-    with pytest.raises(RuntimeError, match="render failed"):
-        saver.save_figures(
-            [_WritingFigure(PNG_SIGNATURE, RuntimeError("render failed"))], "Task", "global", ""
-        )
+    warnings: list[TaskWarning] = []
 
+    result = saver.save_figures(
+        [_WritingFigure(PNG_SIGNATURE, RuntimeError("render failed"))],
+        "Task",
+        "global",
+        "",
+        warnings=warnings,
+    )
+
+    assert result == ([], [])
+    assert [w.code for w in warnings] == [FIGURE_SAVE_FAILED]
+    assert "RuntimeError: render failed" in warnings[0].message
     assert list((tmp_path / "fig").iterdir()) == []
 
 
-def test_unsupported_figure_type_is_rejected(saver: FilesystemCalibDataSaver) -> None:
-    with pytest.raises(TypeError, match="Unsupported figure type for Task: object"):
-        saver.save_figures([object()], "Task", "qubit", "0")
+def test_unsupported_figure_type_is_skipped(saver: FilesystemCalibDataSaver) -> None:
+    warnings: list[TaskWarning] = []
+
+    assert saver.save_figures([object()], "Task", "qubit", "0", warnings=warnings) == ([], [])
+
+    assert [w.code for w in warnings] == [FIGURE_SAVE_FAILED]
+    assert "Unsupported figure type for Task: object" in warnings[0].message
+
+
+def test_failures_without_a_sink_are_logged(
+    saver: FilesystemCalibDataSaver, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="qdash.repository.filesystem"):
+        png_paths, _ = saver.save_figures([object(), PNG], "Task", "qubit", "0")
+
+    assert _names(png_paths) == ["Task_0_1.png"]
+    assert "Skipped figure 0 of Task" in caplog.text
+
+
+class _BrokenJsonFigure(go.Figure):
+    """Plotly figure whose JSON serialization fails after writing a partial file."""
+
+    @override
+    def write_json(self, file: Any, *args: Any, **kwargs: Any) -> None:
+        Path(file).write_text("{")
+        msg = "Object of type Unserializable is not JSON serializable"
+        raise TypeError(msg)
+
+
+def test_one_failing_figure_keeps_the_others(
+    saver: FilesystemCalibDataSaver, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        go.Figure, "write_image", lambda self, file, *a, **k: Path(file).write_bytes(PNG)
+    )
+    plt_fig, ax = plt.subplots()
+    ax.plot([0, 1], [1, 0])
+    figures = [
+        FigureArtifact(png_bytes=PNG, plotly_json={"data": []}, role="marked"),
+        _BrokenJsonFigure(),
+        {"data": [{"y": [object()]}]},
+        _WritingFigure(None, OSError("disk full")),
+        plt_fig,
+        set_figure_role(go.Figure(), "raw"),
+    ]
+    warnings: list[TaskWarning] = [TaskWarning(code="task_emitted", message="kept")]
+    try:
+        png_paths, json_paths = saver.save_figures(figures, "Task", "qubit", "0", warnings=warnings)
+    finally:
+        plt.close(plt_fig)
+
+    assert _names(png_paths) == ["Task_0_marked_0.png", "Task_0_4.png", "Task_0_raw_5.png"]
+    assert _names(json_paths) == ["Task_0_marked_0.json", "Task_0_raw_5.json"]
+    assert sorted(p.name for p in (tmp_path / "fig").iterdir()) == sorted(
+        _names(png_paths) + _names(json_paths)
+    )
+    assert [w.code for w in warnings] == ["task_emitted", *[FIGURE_SAVE_FAILED] * 3]
+    assert "Figure 1 of Task" in warnings[1].message
+    assert "not JSON serializable" in warnings[1].message
+    assert "Figure 2 of Task" in warnings[2].message
+    assert "Figure 3 of Task" in warnings[3].message
+    assert "OSError: disk full" in warnings[3].message
+
+
+def test_unwritable_figure_directory_skips_every_figure(tmp_path: Path) -> None:
+    blocker = tmp_path / "blocker"
+    blocker.write_text("not a directory")
+    saver = FilesystemCalibDataSaver(str(blocker))
+    warnings: list[TaskWarning] = []
+
+    result = saver.save_figures([PNG, {"data": []}], "Task", "qubit", "0", warnings=warnings)
+
+    assert result == ([], [])
+    assert [w.code for w in warnings] == [FIGURE_SAVE_FAILED]
+    assert "2 figure(s) of Task were not saved" in warnings[0].message
 
 
 def test_existing_files_are_not_overwritten(
@@ -326,3 +434,34 @@ def test_mixed_figure_types_with_output_dir(
     assert _names(png_paths) == ["Task_2_raw_0.png", "Task_2_marked_1.png", "Task_2_3.png"]
     assert _names(json_paths) == ["Task_2_raw_0.json", "Task_2_2.json"]
     assert all(Path(p).parent == out for p in png_paths + json_paths)
+
+
+def test_failed_cleanup_keeps_the_warning_and_the_other_figures(
+    saver: FilesystemCalibDataSaver,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    original_unlink = Path.unlink
+
+    def guarded_unlink(self: Path, missing_ok: bool = False) -> None:
+        if self.name == "Task_0_0.png":
+            msg = f"Permission denied: {self.name}"
+            raise PermissionError(msg)
+        original_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", guarded_unlink)
+    warnings: list[TaskWarning] = []
+
+    with caplog.at_level(logging.WARNING, logger="qdash.repository.filesystem"):
+        png_paths, _ = saver.save_figures(
+            [_WritingFigure(PNG_SIGNATURE, OSError("disk full")), PNG],
+            "Task",
+            "qubit",
+            "0",
+            warnings=warnings,
+        )
+
+    assert _names(png_paths) == ["Task_0_1.png"]
+    assert [w.code for w in warnings] == [FIGURE_SAVE_FAILED]
+    assert "OSError: disk full" in warnings[0].message
+    assert "Could not remove partial figure file" in caplog.text

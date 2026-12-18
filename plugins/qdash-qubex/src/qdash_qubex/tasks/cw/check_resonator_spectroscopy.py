@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import logging
 import math
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from typing_extensions import override
@@ -35,6 +36,7 @@ from qdash_qubex.analysis.spectroscopy import (
     remove_known_false_spikes_from_figure,
 )
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.quel3_workarounds import quel3_sweep_port_workaround
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.cw._resonator_sweep import (
@@ -43,8 +45,11 @@ from qdash_qubex.tasks.cw._resonator_sweep import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     import plotly.graph_objs as go
 
+    from qdash_qubex.analysis.spectroscopy import Resonance
     from qdash_qubex.backend import QubexBackend
 
 logger = logging.getLogger(__name__)
@@ -58,6 +63,53 @@ logger = logging.getLogger(__name__)
 DEFAULT_RESONATOR_SPECTROSCOPY_INTERVAL = 256.0
 
 _guess_sorted_slots_for_partial_mux = guess_sorted_slots_for_partial_mux
+
+
+@dataclass(frozen=True)
+class _Marking:
+    """Detected resonances and powers drawn on the marked figure."""
+
+    resonances: list[Resonance]
+    local_boundaries: list[BareShiftBoundary]
+    optimal_powers: list[float]
+
+
+@dataclass(frozen=True)
+class _Assignment:
+    """MUX slot assignment annotated on the marked figure."""
+
+    sorted_slots: Sequence[int | None]
+    frequencies: Sequence[float]
+    peak_positions: dict[int, int]
+    assignment_mode: str
+
+
+def _marked_figures(
+    analysis_fig: go.Figure,
+    marking: _Marking | None,
+    assignment: _Assignment | None,
+    qid: str,
+) -> list[go.Figure]:
+    """Draw the analysis on a copy of the figure; nothing when no resonance was located."""
+    if marking is None:
+        return []
+    marked_fig = create_marked_figure(
+        analysis_fig,
+        marking.resonances,
+        local_boundaries=marking.local_boundaries,
+        optimal_powers=marking.optimal_powers,
+    )
+    if assignment is not None:
+        annotate_resonator_assignments(
+            marked_fig,
+            mux_index=int(qid) // NUM_RESONATORS,
+            sorted_slots=assignment.sorted_slots,
+            frequencies=assignment.frequencies,
+            peak_positions=assignment.peak_positions,
+            assignment_mode=assignment.assignment_mode,
+        )
+    set_figure_role(marked_fig, "marked")
+    return [marked_fig]
 
 
 class CheckResonatorSpectroscopy(QubexTask):
@@ -192,7 +244,8 @@ class CheckResonatorSpectroscopy(QubexTask):
         minimum_usable_power: float | None = None
         local_boundaries: list[BareShiftBoundary] | None = None
         optimal_powers: list[float] | None = None
-        marked_fig = None
+        marking: _Marking | None = None
+        assignment: _Assignment | None = None
         analysis_error: str | None = None
         assignment_error: str | None = None
         try:
@@ -245,12 +298,7 @@ class CheckResonatorSpectroscopy(QubexTask):
                 minimum_usable_power,
                 fallback_low_power=boundary.low_power,
             )
-            marked_fig = create_marked_figure(
-                analysis_fig,
-                resonances,
-                local_boundaries=selected_local_boundaries,
-                optimal_powers=optimal_powers,
-            )
+            marking = _Marking(resonances, selected_local_boundaries, optimal_powers)
 
             id_in_mux = int(qid) % 4
             assignment_order = self._resonator_assignment_order()
@@ -259,14 +307,7 @@ class CheckResonatorSpectroscopy(QubexTask):
                 list(trace.x),
                 frequencies,
             )
-            annotate_resonator_assignments(
-                marked_fig,
-                mux_index=int(qid) // NUM_RESONATORS,
-                sorted_slots=sorted_slots,
-                frequencies=frequencies,
-                peak_positions=peak_positions,
-                assignment_mode=assignment_mode,
-            )
+            assignment = _Assignment(sorted_slots, frequencies, peak_positions, assignment_mode)
             assigned_slot = peak_positions[id_in_mux]
             resonance_index = (
                 sorted_slots.index(assigned_slot) if assigned_slot in sorted_slots else None
@@ -304,12 +345,14 @@ class CheckResonatorSpectroscopy(QubexTask):
             )
 
         # Return the marked figure first (annotated resonances are the most
-        # useful for review), then the raw figure.
+        # useful for review), then the raw figure. Marking is built apart from
+        # the analysis so a plotting error keeps the estimated outputs.
         set_figure_role(raw_fig, "raw")
-        figures: list[go.Figure] = []
-        if marked_fig is not None:
-            set_figure_role(marked_fig, "marked")
-            figures.append(marked_fig)
+        figures, warnings = build_figures(
+            lambda: _marked_figures(analysis_fig, marking, assignment, qid),
+            task_name=self.name,
+            qid=qid,
+        )
         figures.append(raw_fig)
 
         # Create a deep copy of output_parameters to avoid sharing state
@@ -345,11 +388,13 @@ class CheckResonatorSpectroscopy(QubexTask):
                 output_parameters={},
                 figures=figures,
                 validation_error=error_msg,
+                warnings=warnings,
             )
 
         return PostProcessResult(
             output_parameters=output_params_copy,
             figures=figures,
+            warnings=warnings,
         )
 
     def _prepare_analysis_figure(self, raw_fig: go.Figure) -> go.Figure:

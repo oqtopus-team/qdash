@@ -2,15 +2,64 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 
+from qdash.plugin_sdk import TaskWarning
+from qdash.repository.filesystem import FIGURE_SAVE_FAILED
 from qdash.workflow.calibtasks.raw_data import to_raw_data_artifacts
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from qdash.plugin_sdk import PostProcessResult, RunResult
+    from qdash.plugin_sdk.figures import FigureLike
     from qdash.repository import FilesystemCalibDataSaver
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import BackendProtocol, TaskProtocol
+
+
+logger = logging.getLogger(__name__)
+
+
+def _save_figures_isolated(
+    state_manager: TaskStateManager,
+    data_saver: FilesystemCalibDataSaver,
+    figures: Sequence[FigureLike],
+    task_name: str,
+    task_type: str,
+    qid: str,
+) -> None:
+    """Save a qid's figures and record their paths; never raise.
+
+    Visualization is not part of the result: a figure that cannot be saved is
+    recorded as a ``TaskWarning`` appended after the warnings the task reported,
+    so validation and persistence of the outputs still run.
+    """
+    warnings: list[TaskWarning] = []
+    png_paths: list[str] = []
+    json_paths: list[str] = []
+    try:
+        png_paths, json_paths = data_saver.save_figures(
+            figures, task_name, task_type, qid, warnings=warnings
+        )
+    except Exception as err:
+        logger.warning(
+            "Failed to save figures for task=%s qid=%s; continuing without them",
+            task_name,
+            qid,
+            exc_info=True,
+        )
+        warnings.append(
+            TaskWarning(
+                code=FIGURE_SAVE_FAILED,
+                message=f"Figures of {task_name} were not saved ({type(err).__name__}: {err})",
+            )
+        )
+    state_manager.set_figure_paths(task_name, task_type, qid, png_paths, json_paths)
+    if warnings:
+        task_model = state_manager.get_task(task_name, task_type, qid)
+        task_model.warnings = [*task_model.warnings, *warnings]
 
 
 def extract_raw_data(task: TaskProtocol, run_result: RunResult) -> list[Any]:
@@ -63,12 +112,19 @@ class TaskArtifactSaver:
         task_type: str,
         qid: str,
     ) -> None:
-        """Save figures, and raw data unless raw data was already saved before postprocess."""
+        """Save figures, and raw data unless raw data was already saved before postprocess.
+
+        A figure-saving failure becomes a ``TaskWarning`` and never skips the raw data.
+        """
         if postprocess_result.figures:
-            png_paths, json_paths = self._data_saver.save_figures(
-                postprocess_result.figures, task_name, task_type, qid
+            _save_figures_isolated(
+                self._state_manager,
+                self._data_saver,
+                postprocess_result.figures,
+                task_name,
+                task_type,
+                qid,
             )
-            self._state_manager.set_figure_paths(task_name, task_type, qid, png_paths, json_paths)
 
         if postprocess_result.raw_data:
             task_model = self._state_manager.get_task(task_name, task_type, qid)
