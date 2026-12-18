@@ -1,0 +1,41 @@
+"""The ``qdash.plugins`` spec of ``qdash-qm``.
+
+This module imports only the plugin SDK and :mod:`qdash_qm.manifest`. The manifest declares no
+API-side capabilities, so the API treats the backend as database-only. The worker imports the
+adapter and the task package the spec names only when it builds the backend and loads its
+tasks.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+from qdash.plugin_sdk import BackendSpec, PluginSpec
+from qdash_qm.manifest import MANIFEST
+
+__all__ = ["PLUGIN", "REQUIRED_SDK_API_VERSION"]
+
+REQUIRED_SDK_API_VERSION: Final[str] = "1.0.0"
+"""The ``qdash-plugin-sdk`` contract this plugin was built against, as a literal.
+
+Raise it only when the plugin adopts a newer contract. Its backends and manifests inherit it.
+"""
+
+PLUGIN: Final = PluginSpec(
+    id="qm",
+    name="QDash Quantum Machines backend",
+    version="0.0.1",
+    sdk_api_version=REQUIRED_SDK_API_VERSION,
+    description=(
+        "Runs native QUA calibration programs on a shared Quantum Machines cluster described "
+        "by QuAM state and wiring (experimental)."
+    ),
+    backends=(
+        BackendSpec(
+            name="qm",
+            adapter="qdash_qm.backend:QMBackend",
+            manifest=MANIFEST,
+            task_modules=("qdash_qm.tasks",),
+        ),
+    ),
+)

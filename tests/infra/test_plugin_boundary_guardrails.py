@@ -57,6 +57,7 @@ _KNOWN_PLUGIN_PACKAGES = frozenset(
         "qdash_qubex_emulator",
         "qdash_qibocal_emulator",
         "qdash_tergite_emulator",
+        "qdash_qm",
         "qdash_slack",
     }
 )
@@ -209,6 +210,7 @@ def test_plugin_source_roots_cover_known_plugins() -> None:
         "qdash-qubex-emulator",
         "qdash-qibocal-emulator",
         "qdash-tergite-emulator",
+        "qdash-qm",
         "qdash-slack",
         "minimal-backend-plugin",
     } <= roots, (
