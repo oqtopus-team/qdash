@@ -1907,7 +1907,7 @@ class TestPostprocessResultParity:
         return task
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
-    def test_r2_failure_clears_outputs_and_saves_backend_as_failed(
+    def test_r2_failure_commits_no_outputs_and_saves_backend_as_failed(
         self,
         executor: TaskExecutor,
         state_manager: MagicMock,
@@ -1928,8 +1928,8 @@ class TestPostprocessResultParity:
 
         assert success is False
         assert message == "CheckRabi R² value too low: 0.2000 (threshold = 0.7)"
-        state_manager.put_output_parameters.assert_called_once()
-        state_manager.clear_output_parameters.assert_called_with("CheckRabi", "qubit", "0")
+        # R² is judged before anything is committed, so the outputs never reach calib_data.
+        state_manager.put_output_parameters.assert_not_called()
         backend_saver.save.assert_called_once_with(task, service, "0", ANY, False)
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
@@ -1955,7 +1955,7 @@ class TestPostprocessResultParity:
 
         assert (success, message) == (False, "out of range")
         saver.save_figures.assert_called_once()
-        state_manager.clear_output_parameters.assert_called_once_with("CheckRabi", "qubit", "0")
+        state_manager.put_output_parameters.assert_not_called()
         backend_saver.save.assert_called_once()
         assert backend_saver.save.call_args.args[-1] is False
 
@@ -2005,7 +2005,7 @@ class TestPostprocessResultParity:
         success, _ = self._run(executor, task, mode, service)
 
         assert success is True
-        state_manager.clear_output_parameters.assert_called_once_with("CheckRabi", "qubit", "0")
+        state_manager.put_output_parameters.assert_not_called()
         assert backend_saver.save.call_args.args[-1] is False
 
     @pytest.mark.parametrize("mode", ["single", "batch"])

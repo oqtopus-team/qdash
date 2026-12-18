@@ -571,11 +571,21 @@ class ExecutionRunner:
     def _merge_calib_data(
         self, executed_context: TaskContext, update_calibration_parameters: bool
     ) -> None:
-        """Copy the executed context's calibration data into the session context."""
+        """Copy the executed context's calibration data into the session context.
+
+        Merged per parameter, so a qid's values that the executed context did not
+        carry, such as ones another call published meanwhile, are kept.
+        """
         if not update_calibration_parameters:
             return
-        self.task_context.state.calib_data.qubit.update(executed_context.calib_data.qubit)
-        self.task_context.state.calib_data.coupling.update(executed_context.calib_data.coupling)
+        session = self.task_context.state.calib_data
+        executed = executed_context.calib_data
+        for target, source in (
+            (session.qubit, executed.qubit),
+            (session.coupling, executed.coupling),
+        ):
+            for qid, params in source.items():
+                target.setdefault(qid, {}).update(params)
 
     def _track_and_extract(
         self,
