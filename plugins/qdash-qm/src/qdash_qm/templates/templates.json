@@ -1,0 +1,11 @@
+[
+  {
+    "id": "qm_calibration",
+    "name": "Quantum Machines Calibration (Experimental)",
+    "description": "Experimental: verified only with offline tests, not yet on real Quantum Machines hardware. One-qubit check on a Quantum Machines cluster: CheckResonatorSpectroscopy finds the readout resonance and CheckT1 measures T1 at it, each as a native QUA program built from the QuAM state. Targets MUX 0 by default and runs one qubit at a time (sequential), as programs on a shared cluster run one at a time; pass mux_ids or qids to choose qubits, and customize the tasks list to rerun a subset.",
+    "category": "experimental",
+    "backend": "qm",
+    "filename": "qm_calibration.py",
+    "function_name": "qm_calibration"
+  }
+]
