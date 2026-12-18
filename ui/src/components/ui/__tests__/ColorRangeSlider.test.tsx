@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { expectNoA11yViolations } from "@/test/a11y";
+
 import { ColorRangeSlider } from "../ColorRangeSlider";
 
 const COLORS = ["#440154", "#21918c", "#fde724"];
@@ -60,6 +62,14 @@ describe("ColorRangeSlider", () => {
     expect(onChange).toHaveBeenCalledWith({ min: 20, max: 120 });
   });
 
+  it("commits a bound typed in scientific notation", () => {
+    const { onChange } = renderSlider();
+    const input = screen.getByLabelText("Color range maximum value μs");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "1.2e2" } });
+    expect(onChange).toHaveBeenLastCalledWith({ min: 20, max: 120 });
+  });
+
   it("ignores an incomplete number while typing", () => {
     const { onChange } = renderSlider();
     const input = screen.getByLabelText("Color range minimum value μs");
@@ -109,11 +119,19 @@ describe("ColorRangeSlider", () => {
   });
 
   it("gives the number fields a coarser step than the thumbs", () => {
-    renderSlider();
-    const field = screen.getByLabelText("Color range minimum value μs") as HTMLInputElement;
+    const { onChange } = renderSlider();
+    const field = screen.getByLabelText("Color range minimum value μs");
     const thumb = screen.getByLabelText("Color range minimum μs") as HTMLInputElement;
-    expect(Number(field.step)).toBeGreaterThan(Number(thumb.step));
-    expect(field.step).toBe("5");
+    expect(thumb.step).toBe("1");
+    fireEvent.keyDown(field, { key: "ArrowUp" });
+    expect(onChange).toHaveBeenLastCalledWith({ min: 25, max: 150 });
+    fireEvent.click(screen.getAllByRole("button", { name: "Decrease" })[1]);
+    expect(onChange).toHaveBeenLastCalledWith({ min: 20, max: 145 });
+  });
+
+  it("has no accessibility violations", async () => {
+    renderSlider();
+    await expectNoA11yViolations();
   });
 
   it("only enables reset once the range differs from the default", () => {

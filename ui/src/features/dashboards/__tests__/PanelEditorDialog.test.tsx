@@ -188,7 +188,7 @@ describe("PanelEditorDialog", () => {
     fireEvent.change(screen.getByLabelText("Show"), { target: { value: ZX90_CHOICE } });
     // The title follows the metric; period and view are in the main form.
     expect(screen.getByLabelText("Title")).toHaveValue("Median ZX90 gate fidelity");
-    expect(screen.getByLabelText("Days back from now")).toHaveValue(14);
+    expect(screen.getByLabelText("Days back from now")).toHaveValue("14");
     expect(screen.getByLabelText("View")).toHaveValue("map");
     // A single declared hop hides the distance choice; the pin is in the advanced section.
     expect(screen.queryByLabelText("2 hops (next-nearest)")).not.toBeInTheDocument();
@@ -256,7 +256,7 @@ describe("PanelEditorDialog", () => {
     );
     expect(screen.getByTestId("panel-revision")).toHaveTextContent("pinned to r4 · active r5");
     expect(screen.getByRole("button", { name: "Use updated definition" })).toBeInTheDocument();
-    expect(screen.getByLabelText("window (GHz)")).toHaveValue(0.8);
+    expect(screen.getByLabelText("window (GHz)")).toHaveValue("0.8");
     // A private script cannot be used on a dashboard shared with the project.
     const alerts = screen.getAllByRole("status");
     expect(alerts[0]).toHaveTextContent("This metric comes from a private script");

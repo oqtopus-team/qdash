@@ -1,4 +1,9 @@
 import "@testing-library/jest-dom/vitest";
+import { MotionGlobalConfig } from "motion/react";
+
+// Motion animations jump to their end state: tests assert final styles synchronously, and
+// happy-dom's Web Animations stub rejects the finish promise of an animation Motion cancels.
+MotionGlobalConfig.skipAnimations = true;
 
 // Browser stubs apply only to tests that run in the happy-dom environment.
 if (typeof window !== "undefined") {
@@ -49,6 +54,17 @@ if (typeof window !== "undefined") {
   }
 
   globalThis.ResizeObserver = ResizeObserverMock;
+
+  // vaul injects keyframe animations for its drawer and backdrop. Radix keeps a closing
+  // dialog mounted until its exit animation ends, and happy-dom never fires animationend,
+  // so a closed drawer would stay in the DOM. Close drawers at once, as with Motion above.
+  // happy-dom resolves this cascade by specificity alone, so the selectors outrank vaul's.
+  const noDrawerAnimation = document.createElement("style");
+  noDrawerAnimation.textContent =
+    "[data-vaul-drawer][data-vaul-snap-points][data-vaul-drawer-direction][data-state][data-vaul-animate]," +
+    "[data-vaul-overlay][data-vaul-snap-points][data-state][data-vaul-animate]" +
+    "{animation-name:none!important}";
+  document.head.append(noDrawerAnimation);
   HTMLElement.prototype.scrollIntoView = () => undefined;
 
   Object.defineProperty(window, "matchMedia", {

@@ -62,6 +62,7 @@
     "katex": "^0.18.2",
     "lucide-react": "^1.26.0",
     "mermaid": "^11.16.1",
+    "motion": "^15.0.3",
     "plotly.js-dist-min": "^3.7.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
@@ -73,6 +74,7 @@
     "tailwind-merge": "^3.6.0",
     "theme-change": "^3.0.4",
     "use-stick-to-bottom": "^1.1.6",
+    "vaul": "^1.1.2",
     "yaml": "^2.9.0",
     "zod": "^4.4.3"
   },

@@ -1,9 +1,11 @@
-import { type KeyboardEvent, useId, useState } from "react";
+import { useId } from "react";
 
 import { RotateCcw } from "lucide-react";
 
+import { NumberField } from "@/components/ui/NumberField";
 import {
   type ColorRange,
+  colorRangeFractionDigits,
   colorRangeSpinnerStep,
   colorRangeStep,
   formatRangeValue,
@@ -35,39 +37,45 @@ interface BoundInputProps {
   value: number;
   /** Resolution used to format the value; matches the thumbs. */
   step: number;
-  /** Increment for the spinner arrows and arrow keys. */
+  /** Increment for the stepper buttons and arrow keys. */
   spinnerStep: number;
+  /** Interval this end may take without crossing the other thumb. */
+  min: number;
+  max: number;
   ariaLabel: string;
-  onCommit: (raw: string) => void;
+  onCommit: (next: number) => void;
 }
 
 /**
- * Number field for one end of the range. Every edit (typing, spinner arrows,
- * arrow keys) commits at once so the slider and heatmap follow immediately.
- * While focused the field shows what the user typed, even when the committed
- * value was clamped; on blur it snaps to the committed value.
+ * Number field for one end of the range. Every edit (typing, stepper buttons, arrow keys)
+ * commits at once so the slider and heatmap follow immediately. While focused the field
+ * shows what the user typed, even when the committed value was clamped; on blur or Enter
+ * it snaps to the committed value.
  */
-function BoundInput({ value, step, spinnerStep, ariaLabel, onCommit }: BoundInputProps) {
-  const formatted = formatRangeValue(value, step);
-  const [draft, setDraft] = useState<string | null>(null);
-  const blurOnEnter = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") e.currentTarget.blur();
-  };
+function BoundInput({ value, step, spinnerStep, min, max, ariaLabel, onCommit }: BoundInputProps) {
+  const fractionDigits = colorRangeFractionDigits(step);
   return (
-    <input
-      type="number"
-      className="input input-xs w-24 shrink-0 font-mono tabular-nums"
+    <NumberField
+      size="xs"
+      className="w-32 shrink-0"
       aria-label={ariaLabel}
+      value={Number.isFinite(value) ? value : null}
+      min={min}
+      max={max}
       step={spinnerStep}
-      value={draft ?? formatted}
-      onFocus={() => setDraft(formatted)}
-      onChange={(e) => {
-        const raw = e.target.value;
-        setDraft(raw);
-        if (raw.trim() !== "" && Number.isFinite(Number(raw))) onCommit(raw);
+      smallStep={step}
+      largeStep={spinnerStep * 10}
+      format={{
+        minimumFractionDigits: fractionDigits,
+        maximumFractionDigits: fractionDigits,
+        useGrouping: false,
       }}
-      onBlur={() => setDraft(null)}
-      onKeyDown={blurOnEnter}
+      onValueChange={(next) => {
+        if (next !== null && Number.isFinite(next)) onCommit(next);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      }}
     />
   );
 }
@@ -100,13 +108,11 @@ export function ColorRangeSlider({
   const clampMin = (next: number) => Math.min(Math.max(bounds.min, next), value.max - step);
   const clampMax = (next: number) => Math.max(Math.min(bounds.max, next), value.min + step);
 
-  const handleMin = (raw: string) => {
-    const next = Number(raw);
+  const handleMin = (next: number) => {
     if (!Number.isFinite(next)) return;
     onChange({ min: clampMin(next), max: value.max });
   };
-  const handleMax = (raw: string) => {
-    const next = Number(raw);
+  const handleMax = (next: number) => {
     if (!Number.isFinite(next)) return;
     onChange({ min: value.min, max: clampMax(next) });
   };
@@ -124,6 +130,8 @@ export function ColorRangeSlider({
         value={value.min}
         step={step}
         spinnerStep={spinnerStep}
+        min={bounds.min}
+        max={value.max - step}
         ariaLabel={`Color range minimum value${unitSuffix}`}
         onCommit={handleMin}
       />
@@ -155,7 +163,7 @@ export function ColorRangeSlider({
           max={bounds.max}
           step={step}
           value={value.min}
-          onChange={(e) => handleMin(e.target.value)}
+          onChange={(e) => handleMin(Number(e.target.value))}
         />
         <input
           type="range"
@@ -166,13 +174,15 @@ export function ColorRangeSlider({
           max={bounds.max}
           step={step}
           value={value.max}
-          onChange={(e) => handleMax(e.target.value)}
+          onChange={(e) => handleMax(Number(e.target.value))}
         />
       </div>
       <BoundInput
         value={value.max}
         step={step}
         spinnerStep={spinnerStep}
+        min={value.min + step}
+        max={bounds.max}
         ariaLabel={`Color range maximum value${unitSuffix}`}
         onCommit={handleMax}
       />
