@@ -9,7 +9,10 @@ requires-python = ">=3.11"
 # same package, so the plugin's tasks register with the worker's task registry; keep the
 # requirement loose enough to accept the SDK the QDash images install. The conformance tests
 # need an SDK release that ships qdash.plugin_sdk.testing.
+# NumPy builds the PreFitRawData arrays the tasks return; the QDash worker writes them as
+# NetCDF files, so the plugin itself needs no netCDF4.
 dependencies = [
+    "numpy>=1.26.0",
     "qdash-plugin-sdk",
     "typing-extensions>=4.6.0",
 ]

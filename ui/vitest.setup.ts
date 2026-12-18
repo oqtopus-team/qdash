@@ -1,5 +1,7 @@
 import "@testing-library/jest-dom/vitest";
+import { HotkeyManager } from "@tanstack/react-hotkeys";
 import { MotionGlobalConfig } from "motion/react";
+import { afterEach } from "vite-plus/test";
 
 // Motion animations jump to their end state: tests assert final styles synchronously, and
 // happy-dom's Web Animations stub rejects the finish promise of an animation Motion cancels.
@@ -66,6 +68,18 @@ if (typeof window !== "undefined") {
     "{animation-name:none!important}";
   document.head.append(noDrawerAnimation);
   HTMLElement.prototype.scrollIntoView = () => undefined;
+
+  // happy-dom derives navigator.platform from the host ("X11; Darwin arm64" reads as Windows to
+  // TanStack Hotkeys), so pin it: `Mod` is Control and labels read "Ctrl" on every machine.
+  Object.defineProperty(window.navigator, "platform", {
+    configurable: true,
+    get: () => "Linux x86_64",
+  });
+  // Registrations unmount with each test, but a sequence in progress or an activated scope
+  // lives on the hotkey manager singleton; start every test from a fresh one.
+  afterEach(() => {
+    HotkeyManager.resetInstance();
+  });
 
   Object.defineProperty(window, "matchMedia", {
     writable: true,
