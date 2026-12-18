@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import gc
 from typing import TYPE_CHECKING
 
 from qdash.workflow.service._internal.runtime.runtime import ExecutionRuntime
@@ -32,3 +33,6 @@ def borrowed_session(spec: WorkerSpec, qids: list[str]) -> Generator[ExecutionRu
         yield session
     finally:
         session.release_borrowed()
+        # A worker process serves many MUX rounds; collect the round's cyclic
+        # garbage (figures, sweep arrays) so its RSS does not drift upward.
+        gc.collect()

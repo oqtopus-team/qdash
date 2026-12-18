@@ -4,12 +4,14 @@ These are internal implementation details and should not be imported directly.
 
 Tasks:
     calibrate_mux_qubits: Execute tasks for qubits in a single MUX sequentially
+    calibrate_mux_chunk: Execute tasks for a chunk of MUXes in one worker session
     calibrate_mux_qubits_in_session: The same, in the owner session of this process
     calibrate_single_qubit: Execute tasks for a single qubit
     execute_coupling_pair: Execute tasks for a single coupling pair
 
 Multiprocess parallel runners, each task in its own process (see :mod:`.dask_runner`):
     - run_mux_calibrations_parallel: Run multiple MUX groups in parallel processes
+    - run_mux_chunks_parallel: Run chunks of MUX groups in parallel processes
     - run_qubit_calibrations_parallel: Run multiple qubits in parallel processes
     - run_coupling_calibrations_parallel: Run multiple coupling pairs in parallel processes
 
@@ -35,6 +37,7 @@ from qdash.workflow.service._internal.dask_runner import (
 )
 from qdash.workflow.service._internal.mux_execution import (
     execute_coupling_pair_with_session,
+    execute_mux_chunk_with_session,
     execute_mux_qubits_with_session,
     execute_single_qubit_with_session,
 )
@@ -83,6 +86,16 @@ def _mux_task_run_name() -> str:
     return "mux-calibration"
 
 
+def _mux_chunk_task_run_name() -> str:
+    """Generate dynamic task name for MUX chunk calibration tasks."""
+    from prefect.runtime import task_run
+
+    groups = [group for group in task_run.parameters.get("mux_groups", []) if group]
+    if groups:
+        return f"mux-chunk-Q{groups[0][0]}-{groups[-1][-1]}-{len(groups)}mux"
+    return "mux-chunk-calibration"
+
+
 def _single_qubit_task_run_name() -> str:
     """Generate dynamic task name for single qubit calibration tasks."""
     from prefect.runtime import task_run
@@ -126,6 +139,33 @@ def calibrate_mux_qubits(
         worker,
         qids,
         lambda session, logger: execute_mux_qubits_with_session(session, qids, plan, logger),
+    )
+
+
+@task(task_run_name=_mux_chunk_task_run_name, log_prints=True)
+def calibrate_mux_chunk(
+    mux_groups: list[list[str]],
+    plan: StepCalls,
+    worker: WorkerSpec,
+) -> TargetResultsMap:
+    """Execute a step's calls for a chunk of MUX groups in one worker session (Prefect task).
+
+    One borrowed session serves every qubit of the chunk, so the chunk costs one
+    backend connection; see ``execute_mux_chunk_with_session`` for the call order.
+
+    Args:
+        mux_groups: The chunk's MUX groups, each a list of qubit IDs
+        plan: The step's calls and failure policy
+        worker: The owner's ``WorkerSpec``; the calls run in a worker session borrowed from it
+
+    Returns:
+        Dictionary mapping qid to its ordered call results
+    """
+    qids = [qid for group in mux_groups for qid in group]
+    return _run_in_task_session(
+        worker,
+        qids,
+        lambda session, logger: execute_mux_chunk_with_session(session, mux_groups, plan, logger),
     )
 
 
@@ -210,6 +250,24 @@ def _run_mux_parallel_flow(
     return gather_subprocess_results(logger, "qubit", (f.result() for f in futures))
 
 
+def _run_mux_chunk_parallel_flow(
+    mux_chunks: list[list[list[str]]],
+    plan: StepCalls,
+    worker: WorkerSpec,
+) -> TargetResultsMap:
+    logger = get_run_logger()
+    logger.info(
+        "Running %s MUX groups in %s chunks in parallel processes",
+        sum(len(chunk) for chunk in mux_chunks),
+        len(mux_chunks),
+    )
+    futures = [
+        calibrate_mux_chunk.submit(mux_groups=chunk, plan=plan, worker=worker)
+        for chunk in mux_chunks
+    ]
+    return gather_subprocess_results(logger, "qubit", (f.result() for f in futures))
+
+
 def _run_qubit_parallel_flow(
     qids: list[str],
     plan: StepCalls,
@@ -255,6 +313,30 @@ def run_mux_calibrations_parallel(
         Dictionary mapping qid to results (combined from all MUX groups)
     """
     return run_dask_flow(_run_mux_parallel_flow, len(mux_groups), mux_groups, plan, worker)
+
+
+def run_mux_chunks_parallel(
+    mux_chunks: list[list[list[str]]],
+    plan: StepCalls,
+    worker: WorkerSpec,
+) -> TargetResultsMap:
+    """Run chunks of MUX groups in parallel, one process and one session per chunk.
+
+    Each chunk borrows one worker session for all of its qubits; chunks do not
+    wait for each other. The cluster gets one worker per chunk, up to
+    ``QDASH_MAX_PARALLEL_WORKERS``.
+
+    Args:
+        mux_chunks: The chunks, each a list of MUX groups of qubit IDs
+        plan: The step's calls and failure policy
+        worker: The owner's ``WorkerSpec`` that every worker session inherits
+
+    Returns:
+        Dictionary mapping qid to results (combined from all chunks)
+    """
+    chunks = [[group for group in chunk if group] for chunk in mux_chunks]
+    chunks = [chunk for chunk in chunks if chunk]
+    return run_dask_flow(_run_mux_chunk_parallel_flow, len(chunks), chunks, plan, worker)
 
 
 def run_qubit_calibrations_parallel(

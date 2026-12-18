@@ -21,6 +21,7 @@ from qdash.plugin_sdk import PNG_SIGNATURE, FigureArtifact, TaskWarning, set_fig
 from qdash.repository.filesystem import (
     FIGURE_PNG_EXPORT_FAILED,
     FIGURE_SAVE_FAILED,
+    SKIP_FIGURE_PNG_EXPORT_ENV,
     FilesystemCalibDataSaver,
 )
 
@@ -107,6 +108,41 @@ def test_plotly_success_writes_png_and_json(
     assert _names(png_paths) == ["Task_3_0.png"]
     assert _names(json_paths) == ["Task_3_0.json"]
     assert Path(png_paths[0]).read_bytes() == PNG
+
+
+@pytest.mark.parametrize("value", ["1", "true", "YES", " On "])
+def test_skip_png_export_env_writes_json_only(
+    saver: FilesystemCalibDataSaver, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    def forbidden_write_image(self: go.Figure, file: str, *args: Any, **kwargs: Any) -> None:
+        pytest.fail("write_image must not start Kaleido when PNG export is skipped")
+
+    monkeypatch.setenv(SKIP_FIGURE_PNG_EXPORT_ENV, value)
+    monkeypatch.setattr(go.Figure, "write_image", forbidden_write_image)
+
+    warnings: list[TaskWarning] = []
+    png_paths, json_paths = saver.save_figures(
+        [go.Figure()], "Task", "qubit", "3", warnings=warnings
+    )
+
+    assert png_paths == []
+    assert _names(json_paths) == ["Task_3_0.json"]
+    assert warnings == []
+    assert not (Path(json_paths[0]).parent / "Task_3_0.png").exists()
+
+
+@pytest.mark.parametrize("value", ["", "0", "false", "no", "off", "maybe"])
+def test_png_export_runs_unless_env_is_truthy(
+    saver: FilesystemCalibDataSaver, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv(SKIP_FIGURE_PNG_EXPORT_ENV, value)
+    monkeypatch.setattr(
+        go.Figure, "write_image", lambda self, file, *a, **k: Path(file).write_bytes(PNG)
+    )
+
+    png_paths, _ = saver.save_figures([go.Figure()], "Task", "qubit", "3")
+
+    assert _names(png_paths) == ["Task_3_0.png"]
 
 
 def test_figure_artifact_writes_png_and_json(saver: FilesystemCalibDataSaver) -> None:

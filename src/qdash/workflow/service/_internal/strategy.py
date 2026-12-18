@@ -36,6 +36,18 @@ if TYPE_CHECKING:
     from qdash.workflow.service._internal.types import StageResultsMap, TargetResultsMap
 
 
+def validate_mux_chunk_size(value: object) -> int:
+    """Return ``value`` as a MUX chunk size; it must be an integer of at least 1.
+
+    Raises:
+        ValueError: If ``value`` is not an ``int`` (a ``bool`` is rejected) or is below 1.
+    """
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        msg = f"mux_chunk_size must be an integer of at least 1, got {value!r}"
+        raise ValueError(msg)
+    return value
+
+
 @dataclass
 class OneQubitConfig:
     """Configuration for 1-qubit calibration.
@@ -53,6 +65,11 @@ class OneQubitConfig:
     # Standalone (non-multiplexed) qubits to calibrate besides the MUX members.
     # They run after the MUX stages, one at a time.
     standalone_qids: list[str] = field(default_factory=list)
+    # parallel_by_mux only: MUXes of a stage that share one worker process and session.
+    mux_chunk_size: int = 1
+
+    def __post_init__(self) -> None:
+        self.mux_chunk_size = validate_mux_chunk_size(self.mux_chunk_size)
 
     @property
     def tasks(self) -> list[str]:
@@ -104,6 +121,10 @@ class OneQubitParallelByMuxStrategy(OneQubitStrategy):
             [MUX0 qubits] parallel with [MUX5 qubits] parallel with ...
         Stage 1 (e.g. Box_MIXED):
             [MUX1 qubits] parallel with [MUX4 qubits] parallel with ...
+
+    ``OneQubitConfig.mux_chunk_size`` above 1 runs up to that many MUXes of a
+    stage in one worker process, and a MUX-level task with ``batch_run`` once
+    over their representatives (see ``execute_mux_chunk_with_session``).
     """
 
     @override
@@ -131,6 +152,7 @@ class OneQubitParallelByMuxStrategy(OneQubitStrategy):
             plan=config.plan,
             worker=session.worker_spec(),
             allowed_qids=config.qids,
+            mux_chunk_size=config.mux_chunk_size,
         )
 
         # Record all box results within the current step Execution

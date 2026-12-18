@@ -725,6 +725,28 @@ class TestExecutionRuntimeInitialization:
         execution_record.reload.assert_not_called()
         assert session._initialized is False
 
+    def test_borrowed_session_collects_garbage_after_release(
+        self, mock_flow_session_deps, monkeypatch
+    ):
+        """A long-lived Dask worker collects each MUX round's garbage once its backend is gone."""
+        from qdash.workflow.service._internal.runtime import worker as worker_module
+
+        settings = _settings()
+        spec = WorkerSpec(
+            settings=settings.for_worker(),
+            lease=WorkerLease(execution_id="parent-execution"),
+            mux_mapping=LEGACY_MAPPING,
+        )
+        events: list[str] = []
+        monkeypatch.setattr(worker_module.gc, "collect", lambda: events.append("gc") or 0)
+
+        with borrowed_session(spec, ["0"]) as session:
+            backend = session.backend
+            assert isinstance(backend, MockBackend)
+            backend.disconnect.side_effect = lambda: events.append("release")
+
+        assert events == ["release", "gc"]
+
     def test_initialize_takes_a_free_lock_itself(self, mock_flow_session_deps, monkeypatch):
         """Runs that never went through the API, such as cron schedules, lock here."""
         _stub_prefect_flow_run_context(monkeypatch, flow_run_id="flow-run-9")

@@ -69,6 +69,13 @@ class BringUp(CalibrationStep):
     failed as skipped and runs its own later calls; set ``on_failure="stop"`` on
     the MUX call to keep the members fail-fast.
 
+    ``mux_chunk_size`` applies to ``parallel_by_mux`` with MUX targets. The default
+    of 1 runs each MUX of a hardware stage in its own worker process. A larger
+    value runs up to that many MUXes of a stage in one worker process with one
+    backend session, and a MUX-level task with ``batch_run`` (such as
+    ``CheckResonatorSpectroscopy``) once over their representatives, so a large
+    chip needs fewer processes and connections.
+
     Provides: bringup
 
     Metrics extracted:
@@ -92,11 +99,15 @@ class BringUp(CalibrationStep):
     tasks: list[TaskCall] = field(default_factory=lambda: list(BRINGUP_TASKS))
     resonator_assignment_order: list[int] | None = None
     continue_on_failure: bool = False
+    mux_chunk_size: int = 1
 
     step_metrics: ClassVar[tuple[str, ...]] = BRINGUP_METRICS
 
     def __post_init__(self) -> None:
+        from qdash.workflow.service._internal.strategy import validate_mux_chunk_size
+
         self.execution_mode = validate_one_qubit_execution_mode(self.execution_mode)
+        self.mux_chunk_size = validate_mux_chunk_size(self.mux_chunk_size)
         self.tasks = list(normalize_calls(self.tasks, where=f"{self.name}.tasks"))
 
     @property
@@ -161,6 +172,7 @@ class BringUp(CalibrationStep):
                 mux_ids=targets.mux_ids,
                 exclude_qids=targets.exclude_qids,
                 plan=plan,
+                mux_chunk_size=self.mux_chunk_size,
             )
             strategy = get_one_qubit_strategy(self.execution_mode)
             raw_results = strategy.execute(session, config)

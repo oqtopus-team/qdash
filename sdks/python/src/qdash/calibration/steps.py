@@ -133,6 +133,8 @@ class BringUp(ExecutionStep):
     """Initial characterization: spectroscopy and chevron per MUX and qubit.
 
     ``tasks`` defaults to the bring-up task calls; ``execution_mode`` applies to MUX targets.
+    ``mux_chunk_size`` (``parallel_by_mux`` only) runs up to that many MUXes of a hardware
+    stage in one worker process and session; 1 runs each MUX in its own.
     """
 
     type: ClassVar[str] = "BringUp"
@@ -141,6 +143,7 @@ class BringUp(ExecutionStep):
     tasks: list[TaskCall] | None = None
     execution_mode: OneQubitExecutionMode = "parallel_by_mux"
     continue_on_failure: bool = False
+    mux_chunk_size: int = Field(default=1, ge=1)
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
 

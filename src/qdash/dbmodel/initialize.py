@@ -16,6 +16,29 @@ logger = logging.getLogger(__name__)
 # Skip MongoDB connection in test mode - tests set up their own connection
 _client: MongoClient[Any] | None = None
 
+MONGO_MAX_POOL_SIZE_ENV = "QDASH_MONGO_MAX_POOL_SIZE"
+
+
+def resolve_mongo_max_pool_size() -> int | None:
+    """Return the client's connection pool cap from ``QDASH_MONGO_MAX_POOL_SIZE``.
+
+    Every Dask worker process opens its own client, so many workers with PyMongo's
+    default pool of 100 can exhaust MongoDB's connections. An unset or blank variable
+    keeps PyMongo's default.
+
+    Raises:
+        ValueError: If the variable is not a base-10 integer of at least 1.
+    """
+    raw = os.environ.get(MONGO_MAX_POOL_SIZE_ENV)
+    if raw is None or raw.strip() == "":
+        return None
+    text = raw.strip()
+    value = int(text) if text.isascii() and text.isdecimal() else 0
+    if value < 1:
+        msg = f"{MONGO_MAX_POOL_SIZE_ENV} must be an integer of at least 1, got {raw!r}"
+        raise ValueError(msg)
+    return value
+
 
 def _get_client() -> MongoClient[Any]:
     """Get or create MongoDB client (lazy initialization)."""
@@ -23,11 +46,16 @@ def _get_client() -> MongoClient[Any]:
     if _client is None:
         mongo_host = os.getenv("MONGO_HOST", "mongo")
         mongo_port = 27017 if mongo_host == "mongo" else int(os.getenv("MONGO_PORT", "27017"))
+        options: dict[str, Any] = {}
+        max_pool_size = resolve_mongo_max_pool_size()
+        if max_pool_size is not None:
+            options["maxPoolSize"] = max_pool_size
         _client = MongoClient(
             mongo_host,
             port=mongo_port,
             username=os.getenv("MONGO_INITDB_ROOT_USERNAME"),
             password=os.getenv("MONGO_INITDB_ROOT_PASSWORD"),
+            **options,
         )
     return _client
 

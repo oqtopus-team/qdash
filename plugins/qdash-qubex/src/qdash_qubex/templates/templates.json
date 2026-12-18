@@ -18,6 +18,15 @@
     "function_name": "bringupv2"
   },
   {
+    "id": "bringupv3",
+    "name": "Bring-up v3 (Experimental)",
+    "description": "Experimental: do not use in production. Bring-up v2 with MUX chunks for high-parallelism QuEL-3 setups: with parallel_by_mux, up to mux_chunk_size MUXes of a hardware stage (default 3) share one worker process and backend session, CheckResonatorSpectroscopy sweeps the chunk's MUXes together in one measurement per frequency point, and the other tasks run MUX by MUX with the Bring-up v2 multiplex_readout and multiplex_qubits settings. mux_chunk_size 1 matches Bring-up v2. Requires explicit mux_ids.",
+    "category": "experimental",
+    "backend": "qubex",
+    "filename": "bringupv3.py",
+    "function_name": "bringupv3"
+  },
+  {
     "id": "box_setup",
     "name": "Box Setup",
     "description": "Box setup with capture delay correction for QuEL-1 and QuEL-3: ConfigureAll -> CorrectCaptureDelay once per MUX. Sweeps the capture delay with a fixed readout tone, then writes capture_delay.yaml (and capture_delay_word.yaml on QuEL-1). Requires explicit mux_ids; run first, before resonator spectroscopy.",

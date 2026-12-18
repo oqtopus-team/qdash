@@ -169,7 +169,6 @@ def test_bringupv2_is_listed_as_an_experimental_template() -> None:
     assert entry["description"].startswith("Experimental: do not use in production.")
     assert "multiplex_readout" in entry["description"]
     assert "multiplex_qubits" in entry["description"]
-    assert "bringupv3" not in {template["id"] for template in templates}
 
 
 def test_bringupv2_documents_experimental_shim_and_batch_limits() -> None:

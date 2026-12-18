@@ -14,4 +14,6 @@ export interface BringUpStep {
     execution_mode?: QDashApi.BringUpStepExecutionMode | undefined;
     /** Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call. */
     continue_on_failure?: boolean | undefined;
+    /** parallel_by_mux with MUX targets only: MUXes of one hardware stage that share a worker process and backend session. 1 (default) runs each MUX in its own process. A larger value runs a MUX-level task that supports batch execution once over the chunk's MUX representatives. */
+    mux_chunk_size?: number | undefined;
 }

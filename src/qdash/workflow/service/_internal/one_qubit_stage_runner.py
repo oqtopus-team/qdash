@@ -10,7 +10,11 @@ from qdash.workflow.service._internal.call_runner import (
     batch_preflight_problems,
     run_batch_calls,
 )
-from qdash.workflow.service._internal.scheduling_tasks import run_mux_calibrations_parallel
+from qdash.workflow.service._internal.mux_execution import batch_capable_tasks
+from qdash.workflow.service._internal.scheduling_tasks import (
+    run_mux_calibrations_parallel,
+    run_mux_chunks_parallel,
+)
 
 if TYPE_CHECKING:
     from qdash.datamodel.task_call import StepCalls
@@ -23,24 +27,24 @@ if TYPE_CHECKING:
     from qdash.workflow.service._internal.types import StageResultsMap
 
 
-def batch_capable_tasks(backend_name: str) -> dict[str, bool]:
-    """Task name -> whether the task implements ``batch_run`` on this backend."""
-    from qdash.plugin_sdk import BaseTask
-    from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
-
-    ensure_backend_tasks_loaded(backend_name)
-    return {
-        name: task_class.supports_batch_run()
-        for name, task_class in BaseTask.registry.get(backend_name, {}).items()
-    }
-
-
 def filter_qids(qids: list[str], allowed_qids: list[str] | None) -> list[str]:
     """``qids`` restricted to ``allowed_qids``, in order; ``None`` allows every qid."""
     if allowed_qids is None:
         return qids
     allowed_set = set(allowed_qids)
     return [qid for qid in qids if qid in allowed_set]
+
+
+def chunk_mux_groups(mux_groups: list[list[str]], chunk_size: int) -> list[list[list[str]]]:
+    """Split MUX groups into consecutive chunks of at most ``chunk_size`` groups.
+
+    Raises:
+        ValueError: If ``chunk_size`` is less than 1.
+    """
+    if chunk_size < 1:
+        msg = f"chunk_size must be at least 1, got {chunk_size}"
+        raise ValueError(msg)
+    return [mux_groups[i : i + chunk_size] for i in range(0, len(mux_groups), chunk_size)]
 
 
 class OneQubitStageRunner:
@@ -87,12 +91,18 @@ class OneQubitStageRunner:
         plan: StepCalls,
         worker: WorkerSpec,
         allowed_qids: list[str] | None = None,
+        mux_chunk_size: int = 1,
     ) -> StageResultsMap:
         """Run a ``parallel_by_mux`` schedule under the current parent execution.
 
         The MUX groups of a stage run in parallel; stages run one after another
         in schedule order. Results of stages with one box type share the
         ``Box_<type>`` key.
+
+        With ``mux_chunk_size`` above 1, a stage's MUX groups are split into
+        chunks of at most that many MUXes in schedule order, and each chunk runs
+        in one worker process (see ``execute_mux_chunk_with_session``), so a
+        stage starts one process per chunk instead of one per MUX.
         """
         all_results: StageResultsMap = {}
         for stage_info in schedule.stages:
@@ -102,11 +112,18 @@ class OneQubitStageRunner:
             parallel_groups = [group for group in parallel_groups if group]
             if not parallel_groups:
                 continue
-            mux_results = run_mux_calibrations_parallel(
-                mux_groups=parallel_groups,
-                plan=plan,
-                worker=worker,
-            )
+            if mux_chunk_size > 1:
+                mux_results = run_mux_chunks_parallel(
+                    mux_chunks=chunk_mux_groups(parallel_groups, mux_chunk_size),
+                    plan=plan,
+                    worker=worker,
+                )
+            else:
+                mux_results = run_mux_calibrations_parallel(
+                    mux_groups=parallel_groups,
+                    plan=plan,
+                    worker=worker,
+                )
             all_results.setdefault(f"Box_{stage_info.box_type}", {}).update(mux_results)
         return all_results
 

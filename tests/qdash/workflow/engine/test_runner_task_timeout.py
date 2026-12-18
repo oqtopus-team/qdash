@@ -66,7 +66,9 @@ class TimedOutRun:
         self._run(context, [qid])
         raise AssertionError("unreachable")
 
-    def _run_batch(self, _task: Any, context: "TaskContext", qids: list[str]) -> "TaskContext":
+    def _run_batch(
+        self, _task: Any, context: "TaskContext", qids: list[str], *, mux_fanout: Any = None
+    ) -> "TaskContext":
         self._run(context, qids)
         raise AssertionError("unreachable")
 

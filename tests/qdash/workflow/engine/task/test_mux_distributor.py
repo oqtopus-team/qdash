@@ -304,10 +304,19 @@ def test_legacy_pinned_mux_task_fans_out_through_the_executor() -> None:
     resolve.assert_not_called()
 
 
-def _execute_batch(executor: TaskExecutor, task: _ProbeTask, qids: list[str]) -> Any:
+def _execute_batch(
+    executor: TaskExecutor,
+    task: _ProbeTask,
+    qids: list[str],
+    mux_fanout: dict[str, list[str]] | None = None,
+) -> Any:
     # The probe implements only what execute_batch() calls; the backend is never used.
     return executor.execute_batch(
-        cast("Any", task), cast("Any", SimpleNamespace()), qids, execution_record=MagicMock()
+        cast("Any", task),
+        cast("Any", SimpleNamespace()),
+        qids,
+        execution_record=MagicMock(),
+        mux_fanout=mux_fanout,
     )
 
 
@@ -368,6 +377,89 @@ def test_pinned_mux_batch_runs_once_and_postprocesses_each_qid() -> None:
     ]
     cast("MagicMock", executor.state_manager).update_task_status_to_failed.assert_not_called()
     resolve.assert_not_called()
+
+
+def _postprocessed(task: _ProbeTask) -> list[str]:
+    return [call.split(":", 1)[1] for call in task.calls if call.startswith("postprocess")]
+
+
+@pytest.mark.parametrize("qids", [["0"], ["0", "4"]])
+def test_mux_batch_without_fanout_publishes_only_its_own_qids(qids: list[str]) -> None:
+    """A simultaneous_spectroscopy batch never publishes members it did not select.
+
+    Regression: qubit 1 stopped after an earlier call, so the next MUX-level batch
+    runs over representative 0 alone. Qubit 1 and the unselected members 2 and 3
+    must not be postprocessed or published from it.
+    """
+    executor = _executor(MuxMapping.legacy())
+    task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
+    state_manager = cast("MagicMock", executor.state_manager)
+
+    _, results = _execute_batch(executor, task, qids)
+
+    assert all(result.success for result in results.values())
+    assert _postprocessed(task) == qids
+    started = {call.args[2] for call in state_manager.start_task.call_args_list}
+    assert started == set(qids)
+
+
+def test_mux_batch_fans_out_only_to_the_members_it_lists() -> None:
+    executor = _executor(MuxMapping.legacy())
+    task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
+
+    _, results = _execute_batch(executor, task, ["0", "4"], mux_fanout={"0": ["2", "3"], "4": []})
+
+    assert all(result.success for result in results.values())
+    # Member 1 (stopped) and MUX 1's members (none listed) receive nothing.
+    assert _postprocessed(task) == ["0", "2", "3", "4"]
+
+
+def test_mux_fanout_is_ignored_for_qids_that_cannot_represent_their_mux() -> None:
+    executor = _executor(MuxMapping.legacy())
+    task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
+
+    _execute_batch(
+        executor,
+        task,
+        ["0", "1", "5"],
+        mux_fanout={"0": ["2", "3"], "1": ["2"], "5": ["6"]},
+    )
+
+    # MUX 0 already has member 1 in the batch and 5 is no representative.
+    assert _postprocessed(task) == ["0", "1", "5"]
+
+
+def test_mux_fanout_skips_members_outside_the_representatives_mux() -> None:
+    executor = _executor(MuxMapping.legacy())
+    task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
+
+    _execute_batch(executor, task, ["0", "4"], mux_fanout={"0": ["1", "5"]})
+
+    assert _postprocessed(task) == ["0", "1", "4"]
+
+
+def test_non_mux_batch_never_fans_out() -> None:
+    executor = _executor(MuxMapping.legacy())
+    task = _ProbeTask("CheckQubitSpectroscopy", is_mux_level=False)
+
+    _execute_batch(executor, task, ["0", "4"], mux_fanout={"0": ["1"], "4": ["5"]})
+
+    assert [call for call in task.calls if call.startswith("postprocess")] == [
+        "postprocess:0",
+        "postprocess:4",
+    ]
+
+
+def test_batch_representatives_need_slot_zero_and_a_mux_of_their_own() -> None:
+    mapping = MuxMapping.from_groups(
+        {0: ["0", "1"], 1: ["4", "5"], 2: ["8", "9"]},
+        known_qids=["0", "1", "4", "5", "8", "9", "20"],
+    )
+    distributor = _distributor(mapping)
+
+    assert distributor.batch_representatives(["0", "4", "8"]) == {"0", "4", "8"}
+    assert distributor.batch_representatives(["0", "1", "4", "9", "20", "x"]) == {"4"}
+    assert _distributor(None).batch_representatives(["0", "4"]) == set()
 
 
 # ------------------------------------------------------------- per-qid validation

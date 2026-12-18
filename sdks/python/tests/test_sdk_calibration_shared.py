@@ -15,6 +15,7 @@ import pytest
 
 from qdash.calibration import (
     STEP_TYPES,
+    BringUp,
     CouplingTargets,
     MuxTargets,
     QubitTargets,
@@ -86,6 +87,12 @@ def test_the_fixture_lists_every_definition_field() -> None:
     assert {name: list(cls.model_fields) for name, cls in STEP_TYPES.items()} == CASES[
         "step_fields"
     ]
+
+
+def test_bring_up_omits_the_default_mux_chunk_size() -> None:
+    assert BringUp().to_spec() == {"type": "BringUp"}
+    assert BringUp(mux_chunk_size=1).to_spec() == {"type": "BringUp", "mux_chunk_size": 1}
+    assert BringUp(mux_chunk_size=4).to_spec() == {"type": "BringUp", "mux_chunk_size": 4}
 
 
 def test_every_step_type_has_a_valid_and_an_invalid_case() -> None:

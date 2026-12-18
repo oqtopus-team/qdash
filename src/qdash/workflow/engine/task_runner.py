@@ -74,8 +74,13 @@ def execute_dynamic_task_batch_service(
     task_context: TaskContext,
     task_instance: BaseTask,
     qids: list[str],
+    mux_fanout: dict[str, list[str]] | None = None,
 ) -> tuple[ExecutionRecord, TaskContext]:
-    """Execute dynamic task for batch using ExecutionRecord and TaskContext."""
+    """Execute dynamic task for batch using ExecutionRecord and TaskContext.
+
+    ``mux_fanout`` opts the batch into MUX-level fan-out; see
+    ``TaskExecutor.execute_batch``.
+    """
     logger = get_run_logger()
     logger.debug("Starting batch task execution: session_id=%s", task_context.id)
 
@@ -89,6 +94,7 @@ def execute_dynamic_task_batch_service(
             backend=backend,
             execution_record=execution_record,
             qids=qids,
+            mux_fanout=mux_fanout,
         )
         execution_record = _require_execution_record(returned)
 

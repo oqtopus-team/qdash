@@ -32,6 +32,11 @@ logger = logging.getLogger(__name__)
 # Errors Plotly raises when Kaleido or its browser is missing or fails to render.
 _IMAGE_EXPORT_ERRORS = (ValueError, ImportError, OSError, RuntimeError)
 
+SKIP_FIGURE_PNG_EXPORT_ENV = "QDASH_SKIP_FIGURE_PNG_EXPORT"
+"""Set to a truthy value to save Plotly figures as JSON only, without starting Kaleido."""
+
+_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
+
 FIGURE_SAVE_FAILED = "figure_save_failed"
 """``TaskWarning`` code for a figure that could not be saved at all."""
 
@@ -151,6 +156,16 @@ def _is_png_file(path: Path) -> bool:
         return file.read(len(PNG_SIGNATURE)) == PNG_SIGNATURE
 
 
+def skip_figure_png_export() -> bool:
+    """Return whether ``QDASH_SKIP_FIGURE_PNG_EXPORT`` disables Plotly PNG export.
+
+    Each Kaleido export starts a Chromium process, which many parallel Dask workers
+    cannot afford in memory. The Plotly JSON is still saved, so the UI can render it.
+    """
+    raw = os.environ.get(SKIP_FIGURE_PNG_EXPORT_ENV, "")
+    return raw.strip().lower() in _TRUTHY_ENV_VALUES
+
+
 def _write_plotly_png(fig: Any, path: Path) -> tuple[str | None, str | None]:
     """Export a Plotly figure to PNG.
 
@@ -158,8 +173,12 @@ def _write_plotly_png(fig: Any, path: Path) -> tuple[str | None, str | None]:
     -------
     tuple[str | None, str | None]
         The PNG path, or ``None`` with the reason when no image renderer works.
+        ``(None, None)`` when ``QDASH_SKIP_FIGURE_PNG_EXPORT`` disables the export:
+        a deliberate skip is not a failure and raises no warning.
 
     """
+    if skip_figure_png_export():
+        return None, None
     try:
         fig.write_image(str(path))
     except _IMAGE_EXPORT_ERRORS as err:

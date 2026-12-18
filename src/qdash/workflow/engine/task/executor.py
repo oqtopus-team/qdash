@@ -245,12 +245,19 @@ class TaskExecutor:
         backend: "BaseBackend",
         qids: list[str],
         execution_record: "ExecutionRecord | None" = None,
+        mux_fanout: "Mapping[str, Sequence[str]] | None" = None,
     ) -> tuple["ExecutionRecord | None", dict[str, TaskExecutionResult]]:
         """Execute a task once with batch_run, then postprocess each qid.
 
         This path is for hardware-aware batch experiments where splitting the qids into
         isolated task runs can cause device resource collisions. The task's ``batch_run``
         is called exactly once for the provided qids.
+
+        A batch postprocesses only its own qids unless ``mux_fanout`` opts in: it maps
+        a MUX representative of the batch to the members of its MUX that receive its
+        MUX-level result, as a single-target run fans out. The chunked multi-MUX
+        runner passes it with only the members still running in the chunk; see
+        ``_postprocess_batch``.
         """
         task_name = task.get_name()
         task_type = task.get_task_type()
@@ -311,7 +318,7 @@ class TaskExecutor:
             )
 
             self._postprocess_batch(
-                task, backend, run_result, results, execution_record, terminal_qids
+                task, backend, run_result, results, execution_record, terminal_qids, mux_fanout
             )
             if execution_record is not None:
                 execution_record = self._update_execution(execution_record)
@@ -590,18 +597,44 @@ class TaskExecutor:
         results: dict[str, TaskExecutionResult],
         execution_record: "ExecutionRecord | None",
         terminal_qids: set[str],
+        mux_fanout: "Mapping[str, Sequence[str]] | None" = None,
     ) -> None:
         """Postprocess and persist each qid, recording validation failures per qid.
 
         Each qid whose completion or failure is recorded, and its event emitted, is added to
         ``terminal_qids``, so a later qid's error does not record and emit it again.
+
+        Without ``mux_fanout`` only the batch's qids are postprocessed, so a MUX member
+        a batch did not select (or that stopped after an earlier failure) is never
+        published. With it, a MUX-level task fans each listed representative's result
+        out to the listed members only, and only when the representative is the
+        batch's sole qid of its MUX (see ``MuxDistributor.batch_representatives``).
         """
+        fanout: dict[str, Sequence[str]] = {}
+        if (
+            mux_fanout is not None
+            and execution_record is not None
+            and getattr(task, "is_mux_level", False)
+        ):
+            eligible = self._mux_distributor.batch_representatives(list(results))
+            fanout = {qid: members for qid, members in mux_fanout.items() if qid in eligible}
         for qid, result in results.items():
             try:
                 postprocess_result = self._run_postprocess(task, backend, run_result, qid)
-                result.output_parameters = self._postprocess.apply(
-                    task, backend, run_result, postprocess_result, qid, execution_record
-                )
+                if qid in fanout:
+                    result.output_parameters = self._postprocess.apply_and_distribute(
+                        task,
+                        backend,
+                        run_result,
+                        postprocess_result,
+                        qid,
+                        execution_record,
+                        members=fanout[qid],
+                    )
+                else:
+                    result.output_parameters = self._postprocess.apply(
+                        task, backend, run_result, postprocess_result, qid, execution_record
+                    )
                 self._mark_completed(result, f"{result.task_name} is completed", "Completed")
                 terminal_qids.add(qid)
             except (R2ValidationError, FidelityValidationError, ValueError) as e:

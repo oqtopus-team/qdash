@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 ENV = dask_runner.MAX_PARALLEL_WORKERS_ENV
+MEMORY_ENV = dask_runner.DASK_WORKER_MEMORY_LIMIT_ENV
 
 
 class _RecordingRunner:
@@ -37,6 +38,7 @@ def runners(monkeypatch: pytest.MonkeyPatch) -> list[_RecordingRunner]:
     monkeypatch.setattr(dask_runner, "DaskTaskRunner", make_runner)
     monkeypatch.setattr(dask_runner, "flow", fake_flow)
     monkeypatch.delenv(ENV, raising=False)
+    monkeypatch.delenv(MEMORY_ENV, raising=False)
     return created
 
 
@@ -72,6 +74,7 @@ _RUNNERS = [
     ("run_qubit_calibrations_parallel", "0"),
     ("run_coupling_calibrations_parallel", "0-1"),
     ("run_mux_calibrations_parallel", ["0", "1", "2", "3"]),
+    ("run_mux_chunks_parallel", [["0", "1"], ["4", "5"]]),
 ]
 
 
@@ -123,3 +126,27 @@ def test_explicit_n_workers_is_passed_through(runners: list[_RecordingRunner]) -
     dask_runner.get_dask_task_runner()
 
     assert [r.cluster_kwargs["n_workers"] for r in runners] == [5, 16]
+
+
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_unset_memory_limit_keeps_dask_default(
+    monkeypatch: pytest.MonkeyPatch, runners: list[_RecordingRunner], value: str | None
+) -> None:
+    if value is not None:
+        monkeypatch.setenv(MEMORY_ENV, value)
+
+    dask_runner.get_dask_task_runner(2)
+
+    assert "memory_limit" not in runners[-1].cluster_kwargs
+
+
+def test_memory_limit_env_is_passed_to_the_cluster(
+    monkeypatch: pytest.MonkeyPatch, runners: list[_RecordingRunner]
+) -> None:
+    monkeypatch.setenv(MEMORY_ENV, " 2GiB ")
+
+    _call("run_qubit_calibrations_parallel", ["0", "1"])
+
+    assert [r.cluster_kwargs for r in runners] == [
+        {"n_workers": 2, "threads_per_worker": 1, "processes": True, "memory_limit": "2GiB"}
+    ]

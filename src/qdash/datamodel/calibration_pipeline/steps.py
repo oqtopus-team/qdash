@@ -163,6 +163,18 @@ class BringUpStep(_StepBase):
     continue_on_failure: bool = Field(
         default=False, exclude_if=lambda value: not value, description=_CONTINUE_DESCRIPTION
     )
+    # Omitted from dumps at its default so existing specs keep their plan digest.
+    mux_chunk_size: int = Field(
+        default=1,
+        ge=1,
+        exclude_if=lambda value: value == 1,
+        description=(
+            "parallel_by_mux with MUX targets only: MUXes of one hardware stage that share a "
+            "worker process and backend session. 1 (default) runs each MUX in its own process. "
+            "A larger value runs a MUX-level task that supports batch execution once over the "
+            "chunk's MUX representatives."
+        ),
+    )
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls_or_none)
 

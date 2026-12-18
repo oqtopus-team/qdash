@@ -12,9 +12,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from qdash.common.mux_mapping import canonical_qid
+from qdash.datamodel.task_settings import INPUT
 from qdash.workflow.service._internal.call_runner import (
     requests_multiplexed_qubits,
     run_multiplexed_mux_calls,
+    run_mux_chunk_calls,
     run_target_calls,
 )
 
@@ -198,6 +200,89 @@ def execute_mux_qubits_with_session(
             representative=lambda qid=qid: _mux_representative_result(session, qid, results),
         )
     return {qid: results[qid] for qid in qids}
+
+
+def batch_capable_tasks(backend_name: str) -> dict[str, bool]:
+    """Task name -> whether the task implements ``batch_run`` on this backend."""
+    from qdash.plugin_sdk import BaseTask
+    from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+
+    ensure_backend_tasks_loaded(backend_name)
+    return {
+        name: task_class.supports_batch_run()
+        for name, task_class in BaseTask.registry.get(backend_name, {}).items()
+    }
+
+
+def cross_mux_batch_call_ids(
+    session: ExecutionRuntime, plan: StepCalls, logger: Any
+) -> frozenset[str]:
+    """Ids of the plan's calls that a MUX chunk runs once over its MUX representatives.
+
+    A call qualifies when its task is MUX-level and implements ``batch_run``.
+    A call with calibration input overrides, which batch execution rejects, runs
+    MUX by MUX instead.
+    """
+    from qdash.workflow.calibtasks.instances import is_mux_task
+
+    backend_name = session.backend_name
+    capable = batch_capable_tasks(backend_name)
+    call_ids: set[str] = set()
+    for call in plan.calls:
+        if capable.get(call.name) is not True or not is_mux_task(call.name, backend_name):
+            continue
+        effective = call.effective_settings(session.task_parameters)
+        if effective.get(INPUT):
+            logger.warning(
+                "Running %s (%s) MUX by MUX: batch execution does not support "
+                "calibration input overrides (%s)",
+                call.name,
+                call.resolved_call_id,
+                ", ".join(sorted(effective[INPUT])),
+            )
+            continue
+        call_ids.add(call.resolved_call_id)
+    return frozenset(call_ids)
+
+
+def execute_mux_chunk_with_session(
+    session: ExecutionRuntime,
+    mux_groups: list[list[str]],
+    plan: StepCalls,
+    logger: Any,
+) -> TargetResultsMap:
+    """Run the step's calls for a chunk of MUX groups in one session.
+
+    A MUX-level call with ``batch_run`` runs once over the representatives of
+    the chunk's MUXes that are still running (as a batch even when one is left),
+    so the backend can measure them together and each result reaches only the
+    chunk's running members of that MUX; each member
+    then records the call exactly as in :func:`execute_mux_qubits_with_session`,
+    from its representative's result and distributed run. The other calls run
+    MUX by MUX, call by call, and a call with ``multiplex_qubits`` still batches
+    the qubits of one MUX. A representative that failed or stopped leaves the
+    later batches, and its members fail or skip under the step's policy.
+
+    A chunk of one MUX, or a plan with no such call, runs each MUX with
+    :func:`execute_mux_qubits_with_session` unchanged. Results are keyed by qid.
+    """
+    groups = [list(group) for group in mux_groups if group]
+    call_ids = cross_mux_batch_call_ids(session, plan, logger) if len(groups) > 1 else frozenset()
+    if not call_ids:
+        results: TargetResultsMap = {}
+        for group in groups:
+            results.update(execute_mux_qubits_with_session(session, group, plan, logger))
+        return results
+    chunk_results = run_mux_chunk_calls(
+        session,
+        [_representatives_first(session, group, plan) for group in groups],
+        plan,
+        logger,
+        skip_call=mux_skip(session),
+        representative_of=lambda qid, so_far: _mux_representative_result(session, qid, so_far),
+        cross_mux_call_ids=call_ids,
+    )
+    return {qid: chunk_results[qid] for group in groups for qid in group}
 
 
 def execute_single_qubit_with_session(

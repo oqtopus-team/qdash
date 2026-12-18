@@ -225,7 +225,8 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
         return fail(owner, `${key} must be an integer, got ${show(value)}`, "type");
       }
       if ((min !== undefined && value < min) || (max !== undefined && value > max)) {
-        return fail(owner, `${key} must be between ${min} and ${max}, got ${value}`);
+        const range = max === undefined ? `at least ${min}` : `between ${min} and ${max}`;
+        return fail(owner, `${key} must be ${range}, got ${value}`);
       }
       return value;
     };
@@ -481,6 +482,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
         tasks: optionalCalls,
         execution_mode: { check: oneOf(ONE_QUBIT_MODES) },
         continue_on_failure: flag,
+        mux_chunk_size: { check: integer(1) },
       },
     },
     OneQubit: {

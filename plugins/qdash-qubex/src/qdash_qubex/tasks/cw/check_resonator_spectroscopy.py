@@ -37,11 +37,16 @@ from qdash_qubex.analysis.spectroscopy import (
 )
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.figures import build_figures
-from qdash_qubex.tasks._runtime.quel3_workarounds import quel3_sweep_port_workaround
+from qdash_qubex.tasks._runtime.quel3_workarounds import (
+    quel3_sweep_port_workaround,
+    quel3_sweep_ports_workaround,
+)
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.cw._resonator_sweep import (
+    centered_multi_mux_resonator_spectroscopy,
     centered_resonator_spectroscopy,
     supports_centered_sweep,
+    supports_multi_mux_sweep,
 )
 
 if TYPE_CHECKING:
@@ -63,6 +68,38 @@ logger = logging.getLogger(__name__)
 DEFAULT_RESONATOR_SPECTROSCOPY_INTERVAL = 256.0
 
 _guess_sorted_slots_for_partial_mux = guess_sorted_slots_for_partial_mux
+
+MUX_TARGETS_KEY = "qdash_mux_targets"
+"""Key of a multi-MUX batch result that maps each MUX index to the label of its sweep.
+
+A batch over the representatives of several MUXes keys each MUX's sweep by the
+qubit label it ran for, so per-qid raw data extraction finds it, and adds this
+index so ``postprocess`` finds the sweep of any qid of the MUX, including the
+members a MUX-level result is distributed to.
+"""
+
+
+def _mux_index(qid: str) -> int:
+    """MUX index of ``qid`` in the four-resonator layout the analysis assumes."""
+    return int(qid) // NUM_RESONATORS
+
+
+def _sweep_for_qid(raw_result: Any, qid: str) -> Any:
+    """The sweep of ``qid``'s MUX: a multi-MUX batch result's entry, else the result itself.
+
+    Raises:
+        ValueError: If a multi-MUX result has no sweep for ``qid``'s MUX.
+    """
+    if not isinstance(raw_result, dict) or MUX_TARGETS_KEY not in raw_result:
+        return raw_result
+    label = raw_result[MUX_TARGETS_KEY].get(str(_mux_index(qid)))
+    if label is None or label not in raw_result:
+        msg = (
+            f"The multi-MUX resonator sweep has no result for qid={qid} "
+            f"(MUX {_mux_index(qid)}); swept MUXes: {sorted(raw_result[MUX_TARGETS_KEY])}"
+        )
+        raise ValueError(msg)
+    return raw_result[label]
 
 
 @dataclass(frozen=True)
@@ -232,8 +269,9 @@ class CheckResonatorSpectroscopy(QubexTask):
 
         This method can be called for any qid in the MUX, and it will extract
         the appropriate resonator frequency based on the qid's position in the MUX.
+        A multi-MUX batch result is first narrowed to the sweep of the qid's MUX.
         """
-        result = run_result.raw_result
+        result = _sweep_for_qid(run_result.raw_result, qid)
         raw_fig = cast("go.Figure", result["fig"])
         analysis_fig = self._prepare_analysis_figure(raw_fig)
 
@@ -463,11 +501,52 @@ class CheckResonatorSpectroscopy(QubexTask):
         self.save_calibration(backend)
         return RunResult(raw_result=result)
 
+    def _measure_muxes(self, exp: Any, labels: list[str]) -> dict[str, Any]:
+        """Sweep the MUXes of ``labels`` (one qubit label per MUX); results by label.
+
+        A Qubex ``Experiment`` sweeps them together with
+        ``centered_multi_mux_resonator_spectroscopy``, isolating every swept
+        readout port on QuEL-3. An experiment without its primitives sweeps each
+        MUX in turn with :meth:`_measure`.
+        """
+        if len(labels) < 2 or not supports_multi_mux_sweep(exp):
+            return {label: self._measure(exp, label) for label in labels}
+        with quel3_sweep_ports_workaround(exp, [f"R{label}" for label in labels]):
+            return centered_multi_mux_resonator_spectroscopy(
+                exp,
+                labels,
+                frequency_range=self._frequency_range(),
+                power_range=self.run_parameters["power_range"].get_value(),
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+            )
+
     @override
     def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
-        """Run the task for a batch of qubits."""
+        """Run the task for a batch of qubits.
+
+        Qids of one MUX share one sweep of that MUX, as :meth:`run` measures it.
+        Qids of several MUXes, such as the MUX representatives of a
+        ``mux_chunk_size`` chunk, sweep each MUX once, together when the
+        experiment supports it; the result keys each sweep by the qubit label of
+        the first qid of its MUX, with ``MUX_TARGETS_KEY`` mapping MUX indices to
+        those labels.
+        """
         self._resonator_assignment_order()
         exp = self.get_experiment(backend)
-        result = self._measure(exp, self.get_qubit_label(backend, qids[0]))
+        qid_by_mux: dict[int, str] = {}
+        for qid in qids:
+            qid_by_mux.setdefault(_mux_index(qid), qid)
+        if len(qid_by_mux) < 2:
+            result: Any = self._measure(exp, self.get_qubit_label(backend, qids[0]))
+        else:
+            label_by_mux = {
+                mux: self.get_qubit_label(backend, qid) for mux, qid in qid_by_mux.items()
+            }
+            sweeps = self._measure_muxes(exp, list(label_by_mux.values()))
+            result = {
+                **{label: sweeps[label] for label in label_by_mux.values()},
+                MUX_TARGETS_KEY: {str(mux): label for mux, label in label_by_mux.items()},
+            }
         self.save_calibration(backend)
         return RunResult(raw_result=result)
