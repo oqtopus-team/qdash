@@ -128,6 +128,7 @@ def test_batch_run_measures_a_mux_with_the_multiplexed_shim(monkeypatch) -> None
     assert call["readout_frequencies"]["Q03"] == pytest.approx(10.15)
     assert call["readout_amplitudes"]["Q01"] == pytest.approx(0.02)
     assert call["mux_slots"] == {"Q00": 0, "Q01": 1, "Q02": 2, "Q03": 3}
+    assert call["mux_units"] == [["Q00", "Q01", "Q02", "Q03"]]
     assert call["max_readout_span_ghz"] == pytest.approx(0.375)
     assert call["allow_adjacent"] is False
     assert call["n_shots"] == 256
@@ -141,15 +142,34 @@ def test_batch_run_measures_a_mux_with_the_multiplexed_shim(monkeypatch) -> None
     assert raw["input_errors"] == {}
 
 
-def test_batch_run_splits_units_by_mux(monkeypatch) -> None:
+def test_batch_run_measures_every_mux_in_one_call(monkeypatch) -> None:
     task, _ = _task(monkeypatch)
     calls, fake = _fake_chevron()
     monkeypatch.setattr(check_adaptive_chevron, "multiplexed_adaptive_chevron", fake)
 
     task.batch_run(cast("QubexBackend", FakeBackend(FakeExperiment())), ["0", "3", "4"])
 
-    assert [call["targets"] for call in calls] == [["Q00", "Q03"], ["Q04"]]
-    assert calls[1]["mux_slots"] == {"Q04": 0}
+    (call,) = calls
+    assert call["targets"] == ["Q00", "Q03", "Q04"]
+    assert call["mux_units"] == [["Q00", "Q03"], ["Q04"]]
+    assert call["mux_slots"] == {"Q00": 0, "Q03": 3, "Q04": 0}
+    assert call["readout_frequencies"]["Q04"] == pytest.approx(10.2)
+
+
+def test_retry_rounds_combine_the_failing_qubits_of_every_mux(monkeypatch) -> None:
+    task, _ = _task(monkeypatch, retry_power_offsets_db=[10.0])
+    retry = 0.05 * 10 ** (10 / 20)
+    calls, fake = _fake_chevron({("Q01", 0.05): 2.0, ("Q04", 0.05): 2.0})
+    monkeypatch.setattr(check_adaptive_chevron, "multiplexed_adaptive_chevron", fake)
+
+    result = task.batch_run(cast("QubexBackend", FakeBackend(FakeExperiment())), ["0", "1", "4"])
+
+    assert [call["targets"] for call in calls] == [["Q00", "Q01", "Q04"], ["Q01", "Q04"]]
+    assert [call["mux_units"] for call in calls] == [[["Q00", "Q01"], ["Q04"]], [["Q01"], ["Q04"]]]
+    assert calls[1]["amplitudes"] == pytest.approx({"Q01": retry, "Q04": retry})
+    assert calls[1]["mux_slots"] == {"Q01": 1, "Q04": 0}
+    raw = result.raw_result
+    assert [attempt["accepted"] for attempt in raw["attempts"]["Q04"]] == [False, True]
 
 
 def test_retries_rerun_only_the_failing_qubits(monkeypatch) -> None:
@@ -278,3 +298,40 @@ def test_batch_without_multiplexing_runs_qubex_per_qubit(monkeypatch) -> None:
     assert exp.params.readout_amplitude == {"Q00": 0.9}
     assert result.raw_result["resonant_frequencies"] == {"Q00": 4.5, "Q01": 4.5}
     assert set(result.raw_result["figures"]) == {"Q00_measurement", "Q01_measurement"}
+
+
+def test_sequential_batch_across_muxes_reads_each_qubits_stored_inputs(monkeypatch) -> None:
+    task, calibrations = _task(monkeypatch, multiplex=False)
+    del calibrations["4"]["coarse_control_amplitude"]
+    calibrations["5"] = _calibration("5")
+    qubex_calls: list[dict[str, Any]] = []
+
+    def qubex_adaptive(**kwargs: Any) -> SimpleNamespace:
+        qubex_calls.append(kwargs)
+        (label,) = kwargs["targets"]
+        return SimpleNamespace(
+            data={
+                "resonant_frequencies": {label: 4.5},
+                "target_amplitudes": {label: 0.07},
+                "peak_background_rms_ratios": {label: 9.0},
+            },
+            figures={f"{label}_measurement": go.Figure()},
+        )
+
+    monkeypatch.setattr(
+        check_adaptive_chevron, "estimate_qubit_frequency_from_chevron_adaptive", qubex_adaptive
+    )
+    exp = FakeExperiment()
+    backend = cast("QubexBackend", FakeBackend(exp))
+
+    result = task.batch_run(backend, ["0", "4", "5"])
+
+    # Nothing populated the shared inputs; each qubit used its own stored calibration.
+    assert task.input_parameters["readout_frequency"].value is None
+    assert [call["targets"] for call in qubex_calls] == [["Q00"], ["Q05"]]
+    assert {"Q05": pytest.approx(4.5), "RQ05": pytest.approx(10.25)} in (
+        exp.modified_frequency_calls
+    )
+    assert result.raw_result["resonant_frequencies"] == {"Q00": 4.5, "Q05": 4.5}
+    assert task.postprocess(backend, "exec-1", result, "4").validation_error is not None
+    assert task.postprocess(backend, "exec-1", result, "5").validation_error is None

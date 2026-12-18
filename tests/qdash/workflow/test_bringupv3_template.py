@@ -26,23 +26,22 @@ bringupv2_module = importlib.import_module("qdash_qubex.templates.bringupv2")
 FakeCalibService = fake_session_class()
 
 
-def test_bringupv3_runs_the_bringupv2_tasks_split_into_two_steps() -> None:
-    assert [call.name for call in bringupv3_module.BRINGUPV3_BATCH_TASKS] == [
+def test_bringupv3_runs_the_bringupv2_tasks_in_their_order() -> None:
+    assert [call.name for call in bringupv3_module.BRINGUPV3_TASKS] == [
         "CheckResonatorSpectroscopy",
         "CheckResonatorQubitMapping",
         "CheckQubitSpectroscopy",
         "CheckControlAmplitude",
-    ]
-    assert [call.name for call in bringupv3_module.BRINGUPV3_MUX_TASKS] == [
         "CheckAdaptiveChevron",
     ]
+    assert not hasattr(bringupv3_module, "BRINGUPV3_MUX_TASKS")
     assert [call.model_dump() for call in bringupv3_module.BRINGUPV3_TASKS] == [
         call.model_dump() for call in bringupv2_module.BRINGUPV2_TASKS
     ]
 
 
 @pytest.mark.parametrize("value", [None, 1, 3, 7, 16])
-def test_bringupv3_builds_a_batch_step_and_a_per_mux_step(
+def test_bringupv3_builds_a_single_batch_step(
     monkeypatch: pytest.MonkeyPatch, value: int | None
 ) -> None:
     install_fake_session(monkeypatch, bringupv3_module, FakeCalibService)
@@ -54,12 +53,8 @@ def test_bringupv3_builds_a_batch_step_and_a_per_mux_step(
         else flow(username="alice", chip_id="144Q", mux_ids=muxes, max_parallel_workers=value)
     )
 
-    assert [step.name for step in result["steps"]] == [
-        "configure_all",
-        "bringup_batch",
-        "bringup_mux",
-    ]
-    _, batch, per_mux = result["steps"]
+    assert [step.name for step in result["steps"]] == ["configure_all", "bringup_batch"]
+    _, batch = result["steps"]
     assert isinstance(batch, RuntimeBringUp)
     assert batch.execution_mode == "parallel_batch"
     assert batch.max_parallel_workers == value
@@ -68,12 +63,7 @@ def test_bringupv3_builds_a_batch_step_and_a_per_mux_step(
         "CheckResonatorQubitMapping",
         "CheckQubitSpectroscopy",
         "CheckControlAmplitude",
-    ]
-    assert isinstance(per_mux, RuntimeBringUp)
-    assert per_mux.execution_mode == "parallel_by_mux"
-    assert per_mux.max_parallel_workers is None
-    assert [call.name for call in per_mux.tasks] == [
-        call.name for call in bringupv3_module.BRINGUPV3_MUX_TASKS
+        "CheckAdaptiveChevron",
     ]
 
 
@@ -162,14 +152,14 @@ def test_bringupv3_is_listed_as_an_experimental_template() -> None:
     assert entry["name"] == "Bring-up v3 (Experimental)"
     assert entry["category"] == "experimental"
     assert entry["description"].startswith("Experimental: do not use in production.")
-    for term in ("parallel_batch", "max_parallel_workers", "parallel_by_mux"):
+    for term in ("parallel_batch", "max_parallel_workers", "bringup_batch"):
         assert term in entry["description"]
-    assert "mux_chunk_size" not in entry["description"]
+    for stale in ("mux_chunk_size", "parallel_by_mux", "bringup_mux"):
+        assert stale not in entry["description"]
     assert (
-        "CheckResonatorSpectroscopy, CheckResonatorQubitMapping, CheckQubitSpectroscopy and "
-        "CheckControlAmplitude in parallel_batch mode"
+        "CheckResonatorSpectroscopy, CheckResonatorQubitMapping, CheckQubitSpectroscopy, "
+        "CheckControlAmplitude and CheckAdaptiveChevron in parallel_batch mode"
     ) in entry["description"]
-    assert "runs CheckAdaptiveChevron per MUX" in entry["description"]
 
 
 def test_bringupv3_batch_tasks_pass_the_parallel_batch_preflight() -> None:
@@ -180,7 +170,7 @@ def test_bringupv3_batch_tasks_pass_the_parallel_batch_preflight() -> None:
 
     plan = StepCalls(
         step_id="bringup_batch",
-        calls=normalize_calls(bringupv3_module.BRINGUPV3_BATCH_TASKS),
+        calls=normalize_calls(bringupv3_module.BRINGUPV3_TASKS),
     )
 
     assert parallel_batch_preflight_problems(plan, {}, "qubex") == []
@@ -205,11 +195,15 @@ def test_bringupv3_batch_step_runs_resonator_tasks_per_mux_and_qubit_tasks_per_q
 
     plan = StepCalls(
         step_id="bringup_batch",
-        calls=normalize_calls(bringupv3_module.BRINGUPV3_BATCH_TASKS),
+        calls=normalize_calls(bringupv3_module.BRINGUPV3_TASKS),
     )
     session: Any = SimpleNamespace(backend_name="qubex", task_parameters={})
 
     mux_level, qubit_level = cross_mux_batch_call_ids(session, plan, MagicMock())
 
     assert mux_level == {"CheckResonatorSpectroscopy", "CheckResonatorQubitMapping"}
-    assert qubit_level == {"CheckQubitSpectroscopy", "CheckControlAmplitude"}
+    assert qubit_level == {
+        "CheckQubitSpectroscopy",
+        "CheckControlAmplitude",
+        "CheckAdaptiveChevron",
+    }

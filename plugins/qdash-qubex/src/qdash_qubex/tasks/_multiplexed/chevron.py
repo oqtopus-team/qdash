@@ -23,7 +23,7 @@ chevron once one is upstreamed into Qubex. Its only call site is
 from __future__ import annotations
 
 import math
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -44,6 +44,7 @@ from qdash_qubex.tasks._multiplexed.sweep import (
     DEFAULT_MAX_READOUT_SPAN_GHZ,
     centered_readout_group,
     group_qubits_by_readout_band,
+    validated_mux_units,
 )
 
 if TYPE_CHECKING:
@@ -544,8 +545,9 @@ def multiplexed_adaptive_chevron(
     plot: bool = False,
     save_image: bool = False,
     settings: AdaptiveChevronSettings | None = None,
+    mux_units: Sequence[Sequence[str]] | None = None,
 ) -> dict[str, Any]:
-    """Run Qubex's adaptive chevron for the qubits of one MUX, a readout group at a time.
+    """Run Qubex's adaptive chevron over one or more MUXes, a readout group at a time.
 
     The qubits are grouped with ``group_qubits_by_readout_band``. For each group,
     the readout amplitudes are set and the group's readout carriers are centered
@@ -558,6 +560,13 @@ def multiplexed_adaptive_chevron(
     seed amplitude times the upper bound stays within 1.0.
     A group of one qubit measures exactly what Qubex measures for that qubit when
     Qubex is given the same capped bounds.
+
+    With ``mux_units``, the targets span several MUXes: each MUX is grouped on
+    its own, and wave ``w`` measures readout group ``w`` of every MUX together,
+    each group centering its own readout carriers. Every stage of a wave (the
+    search, the side-band extension of its weak qubits and the final chevron)
+    then runs once for all the wave's qubits. One MUX alone measures exactly as
+    without ``mux_units``.
 
     Shim: replaces a native multi-target
     ``estimate_qubit_frequency_from_chevron_adaptive`` until one exists in Qubex.
@@ -579,17 +588,21 @@ def multiplexed_adaptive_chevron(
         plot: Whether to show the figures.
         save_image: Whether to save the final figures.
         settings: Adaptive chevron settings; ``None`` uses Qubex's defaults.
+        mux_units: The targets of each MUX, covering ``targets`` exactly once, to
+            measure several MUXes in waves; ``None`` treats ``targets`` as one MUX.
 
     Returns:
         The ``data`` payload of Qubex ``estimate_qubit_frequency_from_chevron_adaptive``
         for every target (``results``, ``time_range``, ``detuning_range``,
         ``resonant_frequencies``, ``target_amplitudes``,
         ``peak_background_rms_ratios``, ``search_results``), its ``figures`` keyed
-        as Qubex keys them, and ``readout_groups``, the measured groups in order.
+        as Qubex keys them, and ``readout_groups``, the measured groups in order
+        (each MUX's groups of a wave, wave after wave).
 
     Raises:
         ValueError: If ``targets`` is empty or repeats a label, a target lacks an
-            input, an amplitude is not positive, or a setting is invalid.
+            input, an amplitude is not positive, a setting is invalid, or
+            ``mux_units`` does not cover ``targets`` exactly once.
     """
     labels = list(targets)
     if not labels:
@@ -618,12 +631,16 @@ def multiplexed_adaptive_chevron(
         plot=plot,
         save_image=save_image,
     )
-    groups = group_qubits_by_readout_band(
-        {label: readout_frequencies[label] for label in labels},
-        mux_slots=None if mux_slots is None else {label: mux_slots[label] for label in labels},
-        max_span_ghz=max_readout_span_ghz,
-        allow_adjacent=allow_adjacent,
-    )
+    units = [labels] if mux_units is None else validated_mux_units(labels, mux_units)
+    per_mux_groups = [
+        group_qubits_by_readout_band(
+            {label: readout_frequencies[label] for label in unit},
+            mux_slots=_unit_slots(unit, mux_slots, single_mux=mux_units is None),
+            max_span_ghz=max_readout_span_ghz,
+            allow_adjacent=allow_adjacent,
+        )
+        for unit in units
+    ]
 
     output: dict[str, dict[str, Any]] = {
         key: {}
@@ -636,22 +653,50 @@ def multiplexed_adaptive_chevron(
             "figures",
         )
     }
-    for group in groups:
-        group_readouts = {label: float(readout_frequencies[label]) for label in group}
-        center = (min(group_readouts.values()) + max(group_readouts.values())) / 2
-        with (
-            temporary_readout_amplitudes(
-                exp, {label: readout_amplitudes[label] for label in group}
-            ),
-            centered_readout_group(exp, [f"R{label}" for label in group], center),
-        ):
-            _GroupRun(exp, plan, group_readouts, output).run(
-                {label: float(frequencies[label]) for label in group},
-                {label: float(amplitudes[label]) for label in group},
+    readout_groups: list[list[str]] = []
+    for wave in range(max(len(groups) for groups in per_mux_groups)):
+        wave_groups = [groups[wave] for groups in per_mux_groups if wave < len(groups)]
+        wave_labels = [label for group in wave_groups for label in group]
+        with ExitStack() as stack:
+            stack.enter_context(
+                temporary_readout_amplitudes(
+                    exp, {label: readout_amplitudes[label] for label in wave_labels}
+                )
             )
+            for group in wave_groups:
+                group_readouts = [float(readout_frequencies[label]) for label in group]
+                center = (min(group_readouts) + max(group_readouts)) / 2
+                stack.enter_context(
+                    centered_readout_group(exp, [f"R{label}" for label in group], center)
+                )
+            _GroupRun(
+                exp,
+                plan,
+                {label: float(readout_frequencies[label]) for label in wave_labels},
+                output,
+            ).run(
+                {label: float(frequencies[label]) for label in wave_labels},
+                {label: float(amplitudes[label]) for label in wave_labels},
+            )
+        readout_groups.extend(wave_groups)
     return {
         **output,
         "time_range": plan.final_time_range,
         "detuning_range": plan.final_detuning_range,
-        "readout_groups": groups,
+        "readout_groups": readout_groups,
     }
+
+
+def _unit_slots(
+    unit: Sequence[str], mux_slots: Mapping[str, int] | None, *, single_mux: bool
+) -> dict[str, int] | None:
+    """The MUX slots of one unit's targets; ``None`` when they are not all known.
+
+    Without ``mux_units`` every target must have a slot, as before, so a missing
+    one still fails loudly instead of silently falling back to frequency order.
+    """
+    if mux_slots is None:
+        return None
+    if single_mux or all(label in mux_slots for label in unit):
+        return {label: mux_slots[label] for label in unit}
+    return None

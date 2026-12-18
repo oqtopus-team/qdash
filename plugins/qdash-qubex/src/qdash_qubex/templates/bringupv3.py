@@ -1,34 +1,30 @@
-"""Bring-up v3 (Experimental): two-step bring-up for high-parallelism QuEL-3 setups.
+"""Bring-up v3 (Experimental): one-step batched bring-up for high-parallelism QuEL-3 setups.
 
 Experimental: do not use in production. Use the standard Bring-up template for
 production calibrations.
 
-This template runs the Bring-up v2 tasks, with the same settings, in two steps
-after ``ConfigureAll``:
+This template runs the Bring-up v2 tasks, with the same settings and in the same
+order, in one ``bringup_batch`` step (``execution_mode="parallel_batch"``) after
+``ConfigureAll``. Every task has batch execution:
+CheckResonatorSpectroscopy and CheckResonatorQubitMapping are MUX-level, and
+CheckQubitSpectroscopy, CheckControlAmplitude and CheckAdaptiveChevron are
+qubit-level.
 
-1. ``bringup_batch`` (``execution_mode="parallel_batch"``) runs
-   CheckResonatorSpectroscopy and CheckResonatorQubitMapping (MUX-level), then
-   CheckQubitSpectroscopy and CheckControlAmplitude (qubit-level), all with
-   batch execution. The scheduler puts MUXes that share no port in one
-   stage (on QuEL-3, MUXes on different ports of one box run together), keeps
-   the MUXes of one box in one worker process, and packs those box-atomic
-   blocks into at most ``max_parallel_workers`` chunks. Each chunk sweeps its
-   MUXes' resonators together, one measurement per frequency point; the
-   mapping's initial sweep then drives one local slot of every MUX at a time
-   while reading out each MUX's readout band, and its retries run per MUX.
-   Each MUX's result is distributed to its members. The qubit-level tasks run
-   once over the qubits of every MUX in the chunk that are still active; with
-   ``multiplex_qubits`` they scan the same readout-band pair of every MUX at
-   once. A chunk whose process fails fails only its own MUXes, and a batch that
-   raises over several MUXes is retried MUX by MUX, so only a broken MUX fails.
-2. ``bringup_mux`` (``execution_mode="parallel_by_mux"``) runs
-   CheckAdaptiveChevron, one worker process per MUX as in Bring-up v2, with its
-   ``multiplex_qubits`` setting. It runs on every target MUX: a MUX that failed
-   ``bringup_batch`` does not stop the others.
-
-A task moves from ``bringup_mux`` to ``bringup_batch`` once its ``batch_run``
-measures several MUXes together; ``parallel_batch`` rejects any task without
-batch execution before any hardware work.
+The scheduler puts MUXes that share no port in one stage (on QuEL-3, MUXes on
+different ports of one box run together), keeps the MUXes of one box in one
+worker process, and packs those box-atomic blocks into at most
+``max_parallel_workers`` chunks. Each chunk sweeps its MUXes' resonators
+together, one measurement per frequency point; the mapping's initial sweep then
+drives one local slot of every MUX at a time while reading out each MUX's
+readout band, and its retries run per MUX. Each MUX's result is distributed to
+its members. Each qubit-level task runs once over the qubits of every MUX in the
+chunk that are still active; with ``multiplex_qubits`` it measures the same
+readout-band pair of every MUX at once, and a retry round rescans the remaining
+qubits of every MUX together. A qubit that fails a task skips the later tasks; a
+chunk whose process fails fails only its own MUXes, and a batch that raises over
+several MUXes is retried MUX by MUX, so only a broken MUX fails.
+``parallel_batch`` rejects any task without batch execution before any hardware
+work.
 
 Pair it with the worker settings in ``.env.example``
 (``QDASH_MAX_PARALLEL_WORKERS``, ``QDASH_SKIP_FIGURE_PNG_EXPORT``,
@@ -57,8 +53,9 @@ from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_c
 # Each call keeps its task-specific acquisition settings, so the shared defaults
 # do not replace the values selected for bring-up measurements.
 
-# Tasks whose batch_run measures several MUXes together (bringup_batch).
-BRINGUPV3_BATCH_TASKS: list[TaskCall] = [
+# Every bring-up call in run order, the Bring-up v2 task list; each task's
+# batch_run measures the MUXes of a chunk together (bringup_batch).
+BRINGUPV3_TASKS: list[TaskCall] = [
     TaskCall(
         name="CheckResonatorSpectroscopy",
         run={
@@ -156,10 +153,6 @@ BRINGUPV3_BATCH_TASKS: list[TaskCall] = [
             "multiplex_qubits": True,
         },
     ),
-]
-
-# The remaining bring-up task, one worker process per MUX (bringup_mux).
-BRINGUPV3_MUX_TASKS: list[TaskCall] = [
     # Keep this explicit so users can see and tune the adaptive Chevron
     # acquisition condition directly from the workflow template.
     TaskCall(
@@ -167,8 +160,10 @@ BRINGUPV3_MUX_TASKS: list[TaskCall] = [
         run={
             "shots": 256,
             # Experimental: measure the qubits of each MUX together, a
-            # readout-band pair at a time. Set to False (or comment out) to
-            # measure one qubit at a time.
+            # readout-band pair at a time, and the same pair of every MUX in a
+            # chunk at once; each retry round rescans the qubits not yet accepted
+            # across every MUX together. Set to False (or comment out) to measure
+            # one qubit at a time, MUX after MUX.
             "multiplex_qubits": True,
             # Widest readout band measured at once (left unset: 0.375 GHz on
             # QuEL-1, 0.95 GHz on QuEL-3), and whether adjacent MUX slots may
@@ -186,10 +181,6 @@ BRINGUPV3_MUX_TASKS: list[TaskCall] = [
 ]
 
 
-# Every bring-up call in run order: the Bring-up v2 task list.
-BRINGUPV3_TASKS: list[TaskCall] = [*BRINGUPV3_BATCH_TASKS, *BRINGUPV3_MUX_TASKS]
-
-
 @calibration_flow(session_name="Bring-up v3")
 def bringupv3(
     username: str,
@@ -202,19 +193,16 @@ def bringupv3(
     flow_name: str | None = None,
     project_id: str | None = None,
 ) -> Any:
-    """Two-step bring-up: batched bring-up tasks, then per-MUX adaptive Chevron.
+    """One-step bring-up: every Bring-up v2 task batched over box-atomic MUX chunks.
 
     Experimental: do not use in production. Use the standard Bring-up template for
     production calibrations.
 
     After ConfigureAll, ``bringup_batch`` runs CheckResonatorSpectroscopy,
-    CheckResonatorQubitMapping, CheckQubitSpectroscopy and CheckControlAmplitude
-    with ``execution_mode="parallel_batch"``: MUXes that share a box stay in one
-    worker process, and each process measures its MUXes together.
-    ``bringup_mux`` then runs CheckAdaptiveChevron with
-    ``execution_mode="parallel_by_mux"`` on every target MUX, so a MUX that failed
-    the first step does not stop the others.
-    Tasks move to ``bringup_batch`` as they gain a multi-MUX ``batch_run``.
+    CheckResonatorQubitMapping, CheckQubitSpectroscopy, CheckControlAmplitude and
+    CheckAdaptiveChevron with ``execution_mode="parallel_batch"``: MUXes that share
+    a box stay in one worker process, and each process measures its MUXes
+    together, task after task. A broken MUX or chunk fails alone.
 
     Args:
         username: User name (from UI)
@@ -252,12 +240,7 @@ def bringupv3(
             step_id="bringup_batch",
             execution_mode="parallel_batch",
             max_parallel_workers=max_parallel_workers,
-            tasks=BRINGUPV3_BATCH_TASKS,
-        ),
-        BringUp(
-            step_id="bringup_mux",
-            execution_mode="parallel_by_mux",
-            tasks=BRINGUPV3_MUX_TASKS,
+            tasks=BRINGUPV3_TASKS,
         ),
     ]
 

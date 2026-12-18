@@ -263,6 +263,22 @@ def group_qubits_by_readout_band(
     return adjacent if len(adjacent) < len(diagonal) else diagonal
 
 
+def validated_mux_units(
+    labels: Sequence[str], mux_units: Sequence[Sequence[str]]
+) -> list[list[str]]:
+    """``mux_units`` without empty MUXes, checked to cover ``labels`` exactly once."""
+    flat = [label for unit in mux_units for label in unit]
+    if len(set(flat)) != len(flat):
+        raise ValueError(f"mux_units must not repeat a label, got {[list(u) for u in mux_units]}")
+    missing = sorted(set(labels) - set(flat))
+    extra = sorted(set(flat) - set(labels))
+    if missing or extra:
+        raise ValueError(
+            f"mux_units must cover the targets exactly: missing {missing}, extra {extra}"
+        )
+    return [list(unit) for unit in mux_units if unit]
+
+
 @contextmanager
 def centered_readout_group(
     exp: Any,

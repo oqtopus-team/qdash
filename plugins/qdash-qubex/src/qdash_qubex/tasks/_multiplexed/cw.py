@@ -62,6 +62,7 @@ from qdash_qubex.tasks._multiplexed.sweep import (
     DEFAULT_QUBIT_FREQUENCY_SCAN_SUBRANGE_WIDTH_GHZ,
     centered_readout_group,
     group_qubits_by_readout_band,
+    validated_mux_units,
 )
 
 if TYPE_CHECKING:
@@ -267,22 +268,6 @@ def _scan(
     return {label: np.array(values) for label, values in signals.items()}
 
 
-def _validated_mux_units(
-    labels: Sequence[str], mux_units: Sequence[Sequence[str]]
-) -> list[list[str]]:
-    """``mux_units`` without empty MUXes, checked to cover ``labels`` exactly once."""
-    flat = [label for unit in mux_units for label in unit]
-    if len(set(flat)) != len(flat):
-        raise ValueError(f"mux_units must not repeat a label, got {[list(u) for u in mux_units]}")
-    missing = sorted(set(labels) - set(flat))
-    extra = sorted(set(flat) - set(labels))
-    if missing or extra:
-        raise ValueError(
-            f"mux_units must cover the targets exactly: missing {missing}, extra {extra}"
-        )
-    return [list(unit) for unit in mux_units if unit]
-
-
 def _for_each_scan_unit(
     exp: Any,
     labels: Sequence[str],
@@ -308,7 +293,7 @@ def _for_each_scan_unit(
     if mux_units is not None:
         return _for_each_multi_mux_wave(
             exp,
-            _validated_mux_units(labels, mux_units),
+            validated_mux_units(labels, mux_units),
             frequency_ranges=frequency_ranges,
             readout_frequencies=readout_frequencies,
             readout_amplitudes=readout_amplitudes,
