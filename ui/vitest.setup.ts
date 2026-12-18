@@ -1,4 +1,6 @@
 import "@testing-library/jest-dom/vitest";
+import { HotkeyManager } from "@tanstack/react-hotkeys";
+import { afterEach } from "vite-plus/test";
 
 // Browser stubs apply only to tests that run in the happy-dom environment.
 if (typeof window !== "undefined") {
@@ -50,6 +52,18 @@ if (typeof window !== "undefined") {
 
   globalThis.ResizeObserver = ResizeObserverMock;
   HTMLElement.prototype.scrollIntoView = () => undefined;
+
+  // happy-dom derives navigator.platform from the host ("X11; Darwin arm64" reads as Windows to
+  // TanStack Hotkeys), so pin it: `Mod` is Control and labels read "Ctrl" on every machine.
+  Object.defineProperty(window.navigator, "platform", {
+    configurable: true,
+    get: () => "Linux x86_64",
+  });
+  // Registrations unmount with each test, but a sequence in progress or an activated scope
+  // lives on the hotkey manager singleton; start every test from a fresh one.
+  afterEach(() => {
+    HotkeyManager.resetInstance();
+  });
 
   Object.defineProperty(window, "matchMedia", {
     writable: true,

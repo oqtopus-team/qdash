@@ -1,7 +1,9 @@
+import { useHotkey } from "@tanstack/react-hotkeys";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { PanelLeftOpen, Share2, SquarePen } from "lucide-react";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
+import { appHotkeys } from "@/lib/appHotkeys";
 import { withViewTransition } from "@/lib/viewTransition";
 import { ChatSidebar, RenameInput, SessionMenu } from "@/features/chat/ChatSidebar";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -97,17 +99,7 @@ export function AgentChatPage() {
     [isMobile, switchSession],
   );
 
-  // Ctrl/Cmd+Shift+O starts a new chat.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") {
-        e.preventDefault();
-        handleNewChat();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [handleNewChat]);
+  useHotkey(appHotkeys["chat.new"], handleNewChat);
 
   const hasMessages = Boolean(activeSession && activeSession.messages.length > 0);
 
