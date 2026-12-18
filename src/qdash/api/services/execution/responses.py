@@ -11,6 +11,7 @@ from qdash.api.schemas.execution import (
     Task,
 )
 from qdash.api.services.calibration_session_links import NO_RELATIONS, ExecutionRelations
+from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup
 from qdash.common.utils.datetime import parse_elapsed_time
 from qdash.repository.execution_history import LIST_NOTE_KEYS
 
@@ -87,6 +88,7 @@ def fetch_execution_tasks(
 ) -> list[Task]:
     """The task results recorded under one execution, oldest start first."""
     task_docs = task_results.list_by_execution(project_id=project_id, execution_id=execution_id)
+    reanalyzable = ReanalyzabilityLookup()
     return [
         Task(
             user_id=doc.user_id,
@@ -111,6 +113,7 @@ def fetch_execution_tasks(
             task_type=doc.task_type,
             invocation=doc.invocation,
             warnings=list(doc.warnings),
+            reanalyzable=reanalyzable(doc.name, doc.backend),
         )
         for doc in task_docs
     ]

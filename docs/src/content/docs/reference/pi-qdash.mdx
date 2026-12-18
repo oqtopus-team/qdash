@@ -163,6 +163,12 @@ calling the QDash API:
   evaluate it. If PNG rendering fails, the tool still returns outputs with a fixed warning not to
   evaluate an older stored figure (details go to the API log). Scripts receive outputs only, never
   the image.
+- **Backend**: A stored result is re-analyzed only by the analyzer of the backend that measured
+  it. If that backend registers none for the task, the call fails with HTTP 404 naming the
+  backend and task, before the stored figure is read. An inline figure, or a result recorded
+  before results stored their backend, uses the default backend's analyzer when it has one for
+  the task, and otherwise the first other installed backend's analyzer in name order; with none,
+  the call fails with HTTP 404.
 
 ### Timeseries, clock, and source limits
 

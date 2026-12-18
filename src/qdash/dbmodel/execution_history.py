@@ -50,6 +50,15 @@ class ExecutionHistoryDocument(Document):
     elapsed_time: ElapsedSeconds = Field(None, description="The elapsed time in seconds")
     message: Annotated[str, Field(description="The message")]
     system_info: Annotated[SystemInfoModel, Field(description="The system information")]
+    backend: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description=(
+                "Backend the execution ran on; None for executions recorded before it was stored"
+            ),
+        ),
+    ]
 
     class Settings:
         """Settings for the document."""
@@ -98,6 +107,7 @@ class ExecutionHistoryDocument(Document):
             elapsed_time=execution_model.elapsed_time,
             message=execution_model.message,
             system_info=execution_model.system_info.model_dump(),
+            backend=execution_model.backend,
         )
 
     @classmethod
@@ -132,6 +142,8 @@ class ExecutionHistoryDocument(Document):
         )
         doc.message = execution_model.message
         doc.system_info = execution_model.system_info
+        if execution_model.backend is not None:
+            doc.backend = execution_model.backend
         doc.save()
         return doc
 

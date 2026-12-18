@@ -37,4 +37,9 @@ class MuxTask(UniversalBaseModel):
     Borderline quality warnings the task reported; empty for clean or older results.
     """
 
+    reanalyzable: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)
+    """
+
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
