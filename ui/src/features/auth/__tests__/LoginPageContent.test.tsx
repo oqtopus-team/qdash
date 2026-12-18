@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { LoginPageContent } from "@/features/auth/LoginPageContent";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 const mocks = vi.hoisted(() => ({
   login: vi.fn(),
@@ -64,6 +65,27 @@ describe("LoginPageContent", () => {
 
     expect(screen.getByLabelText("User ID").getAttribute("aria-required")).toBe("true");
     expect(screen.getByLabelText("Password").getAttribute("aria-required")).toBe("true");
+  });
+
+  it("has no accessibility violations, including with validation errors shown", async () => {
+    render(<LoginPageContent />);
+    await expectNoA11yViolations();
+
+    submitForm();
+    expect(await screen.findByText("Password is required")).toBeTruthy();
+    await expectNoA11yViolations();
+  });
+
+  it("reveals the password from the toggle without changing its label", () => {
+    render(<LoginPageContent />);
+    const password = screen.getByLabelText("Password") as HTMLInputElement;
+    const toggle = screen.getByRole("button", { name: "Show password" });
+
+    expect(password.type).toBe("password");
+    fireEvent.click(toggle);
+
+    expect(password.type).toBe("text");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("shows required errors and does not log in when submitted empty", async () => {

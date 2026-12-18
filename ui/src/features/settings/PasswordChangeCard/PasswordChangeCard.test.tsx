@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { PasswordChangeCard } from "@/features/settings/PasswordChangeCard";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -27,6 +28,18 @@ describe("PasswordChangeCard", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+  });
+
+  it("toggles each password field on its own", async () => {
+    render(<PasswordChangeCard />);
+    const current = screen.getByLabelText("Current Password") as HTMLInputElement;
+    const next = screen.getByLabelText("New Password") as HTMLInputElement;
+
+    fireEvent.click(screen.getByRole("button", { name: "Show current password" }));
+
+    expect(current.type).toBe("text");
+    expect(next.type).toBe("password");
+    await expectNoA11yViolations();
   });
 
   it("shows field errors instead of submitting invalid passwords", async () => {

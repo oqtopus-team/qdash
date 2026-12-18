@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Eye, EyeOff, Info, Loader2, Play } from "lucide-react";
+import { Check, Copy, Info, Loader2, Play } from "lucide-react";
 
+import { PasswordField } from "@/components/ui/PasswordField";
 import { useToast } from "@/components/ui/Toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -196,31 +197,29 @@ export function ApiAccessTokenPanel() {
           </div>
 
           <div className="flex flex-col gap-3">
-            <label className="text-sm font-medium">Your Access Token</label>
-            <div className="flex flex-col gap-2">
-              <input
-                type={showToken ? "text" : "password"}
+            <label htmlFor="api-access-token" className="text-sm font-medium">
+              Your Access Token
+            </label>
+            <div className="flex gap-2">
+              <PasswordField
+                id="api-access-token"
                 value={accessToken || ""}
                 readOnly
-                className="input input-bordered w-full font-mono text-sm"
+                autoComplete="off"
+                visible={showToken}
+                onVisibleChange={setShowToken}
+                toggleLabel="Show access token"
+                className="min-w-0 flex-1"
+                inputClassName="font-mono text-sm"
               />
-              <div className="flex gap-2">
-                <button className="btn btn-sm flex-1" onClick={() => setShowToken(!showToken)}>
-                  {showToken ? (
-                    <EyeOff data-icon="inline-start" />
-                  ) : (
-                    <Eye data-icon="inline-start" />
-                  )}
-                  <span className="hidden sm:inline">{showToken ? "Hide" : "Show"}</span>
-                </button>
-                <button
-                  className={`btn btn-sm flex-1 ${copied ? "btn-success" : "btn-primary"}`}
-                  onClick={handleCopyToken}
-                >
-                  {copied ? <Check data-icon="inline-start" /> : <Copy data-icon="inline-start" />}
-                  <span className="hidden sm:inline">{copied ? "Copied!" : "Copy"}</span>
-                </button>
-              </div>
+              <button
+                className={`btn ${copied ? "btn-success" : "btn-primary"}`}
+                onClick={handleCopyToken}
+                type="button"
+              >
+                {copied ? <Check data-icon="inline-start" /> : <Copy data-icon="inline-start" />}
+                {copied ? "Copied!" : "Copy"}
+              </button>
             </div>
           </div>
 
@@ -271,28 +270,24 @@ export function ApiAccessTokenPanel() {
                     value={cfAccessClientId}
                   />
                 </label>
-                <label className="flex flex-col gap-1 text-sm font-medium">
-                  Client Secret
-                  <div className="flex gap-2">
-                    <input
-                      autoComplete="new-password"
-                      className="input input-bordered w-full font-mono text-sm"
-                      name="qdash-cloudflare-access-client-secret"
-                      onChange={(event) => setCfAccessClientSecret(event.target.value)}
-                      placeholder="cloudflare-client-secret"
-                      spellCheck={false}
-                      type={showCfSecret ? "text" : "password"}
-                      value={cfAccessClientSecret}
-                    />
-                    <button
-                      className="btn btn-square btn-ghost"
-                      onClick={() => setShowCfSecret(!showCfSecret)}
-                      type="button"
-                    >
-                      {showCfSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                </label>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="cf-access-client-secret" className="text-sm font-medium">
+                    Client Secret
+                  </label>
+                  <PasswordField
+                    id="cf-access-client-secret"
+                    autoComplete="new-password"
+                    name="qdash-cloudflare-access-client-secret"
+                    onChange={(event) => setCfAccessClientSecret(event.target.value)}
+                    placeholder="cloudflare-client-secret"
+                    spellCheck={false}
+                    value={cfAccessClientSecret}
+                    visible={showCfSecret}
+                    onVisibleChange={setShowCfSecret}
+                    toggleLabel="Show client secret"
+                    inputClassName="font-mono text-sm"
+                  />
+                </div>
               </div>
             )}
 
