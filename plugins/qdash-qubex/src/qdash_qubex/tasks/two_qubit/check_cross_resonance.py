@@ -23,6 +23,7 @@ from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.output_units import to_ghz
+from qdash_qubex.tasks._runtime.raw_data import cr_tomography_raw_data
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
     first_validation_error,
@@ -170,9 +171,6 @@ class CheckCrossResonance(QubexTask):
         params.cr_adiabatic_safe_factor.role("coupling"),
     )
 
-    # The pair's CR note entry before this run's fit, put back when the fit is rejected.
-    _previous_cr_entry: dict[str, Any] | None = None
-
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range emitted by Qubex CR calibration."""
         return ProgressPlan(4, 8)
@@ -238,12 +236,80 @@ class CheckCrossResonance(QubexTask):
         return fig
 
     @override
+    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+        """Return the CR Hamiltonian tomography history for saving before postprocess."""
+        result = run_result.raw_result
+        qubex_result = result["qubex_result"]
+        artifact = cr_tomography_raw_data(
+            result["label"],
+            qubex_result["coeffs_history"],
+            qubex_result.data.get("params_history", []),
+            source_type="qubex.obtain_cr_params",
+        )
+        return [] if artifact is None else [artifact]
+
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
+        """Check the stored fit and publish it, or put the CR entry back.
+
+        These checks run here, after the executor saved the tomography history, so a
+        failed check fails the task without losing the measurement. Any failure,
+        including one raised here, puts the pair's CR note entry back to the one the run
+        started from.
+        """
         exp = self.get_experiment(backend)
-        label = cr_pair_label(exp, qid)  # e.g., "0-1" → "Q00-Q01"
-        result = run_result.raw_result
+        raw = run_result.raw_result
+        try:
+            return self._publish(backend, exp, execution_id, raw, self._fit_values(exp, raw), qid)
+        except BaseException:
+            put_back_cr_entry(exp.calib_note, raw["label"], raw["previous_cr_entry"])
+            raise
+
+    def _fit_values(self, exp: Any, raw: dict[str, Any]) -> dict[str, Any]:
+        """Return the output values of the CR entry Qubex stored during the run."""
+        label = raw["label"]
+        # Qubex stores every tomography iteration; this checks only that the stored
+        # entry was written during this run, not that it is the last iteration.
+        fit_result = require_fresh_cr_entry(
+            raw["previous_cr_entry"], exp.calib_note.get_cr_param(label), label
+        )
+        ramptime = raw["requested_ramptime"]
+        if ramptime is not None and fit_result["ramptime"] != ramptime:
+            raise RuntimeError(
+                f"Qubex stored ramptime {fit_result['ramptime']} for {label}, not the "
+                f"requested {ramptime}"
+            )
+        return {
+            "cr_duration": fit_result["duration"],
+            "cr_amplitude": fit_result["cr_amplitude"],
+            "cr_phase": fit_result["cr_phase"],
+            "cr_beta": fit_result["cr_beta"],
+            "cancel_amplitude": fit_result["cancel_amplitude"],
+            "cancel_phase": fit_result["cancel_phase"],
+            "cancel_beta": fit_result["cancel_beta"],
+            "rotary_amplitude": fit_result["rotary_amplitude"],
+            "zx_rotation_rate": fit_result["zx_rotation_rate"],
+            # Qubex holds the CR amplitude fixed across tomography iterations.
+            "classical_xt_leakage_db": self._classical_xt_leakage_db(
+                exp, raw["qubex_result"], raw["control"], raw["target"], fit_result["cr_amplitude"]
+            ),
+            "cr_ramptime": fit_result["ramptime"],
+            "max_amplitude": raw["max_amplitude"],
+            "adiabatic_safe_factor": raw["adiabatic_safe_factor"],
+        }
+
+    def _publish(
+        self,
+        backend: QubexBackend,
+        exp: Any,
+        execution_id: str,
+        raw: dict[str, Any],
+        result: dict[str, Any],
+        qid: str,
+    ) -> PostProcessResult:
+        label = raw["label"]
         self.output_parameters["cr_duration"].value = result["cr_duration"]
         self.output_parameters["cr_amplitude"].value = result["cr_amplitude"]
         self.output_parameters["cr_phase"].value = result["cr_phase"]
@@ -311,15 +377,16 @@ class CheckCrossResonance(QubexTask):
             self.save_calibration(backend)
         else:
             # Keep the rejected fit out of the Qubex note before the executor records it.
-            put_back_cr_entry(exp.calib_note, label, self._previous_cr_entry)
+            put_back_cr_entry(exp.calib_note, label, raw["previous_cr_entry"])
 
         # Built after the note decision so a plotting error cannot skip it.
         def make_figures() -> list[Any]:
-            coeffs_history = result["coeffs_history"]
+            qubex_result = raw["qubex_result"]
+            coeffs_history = qubex_result["coeffs_history"]
             figures: list[Any] = []
             if coeffs_history:
                 figures.append(self._plot_coeffs_history(coeffs_history, label=label))
-            for figs in result["figs_history"]:
+            for figs in qubex_result.data["figs_history"]:
                 figures.append(figs["fig_c"])
                 figures.append(figs["fig_t"])
             return figures
@@ -361,7 +428,6 @@ class CheckCrossResonance(QubexTask):
             target: exp.drag_hpi_pulse[target],
         }
         previous = copy_cr_entry(exp.calib_note, label)
-        self._previous_cr_entry = previous
         try:
             raw_result = exp.obtain_cr_params(
                 control,
@@ -374,37 +440,19 @@ class CheckCrossResonance(QubexTask):
                 max_time_range=self.run_parameters["max_time_range"].get_value(),
                 **optional,
             )
-            # Qubex stores every tomography iteration; this checks only that the stored
-            # entry was written during this run, not that it is the last iteration.
-            fit_result = require_fresh_cr_entry(previous, exp.calib_note.get_cr_param(label), label)
-            if ramptime is not None and fit_result["ramptime"] != optional["ramptime"]:
-                # Raised inside the try so the handler restores the previous CR entry.
-                raise RuntimeError(  # noqa: TRY301
-                    f"Qubex stored ramptime {fit_result['ramptime']} for {label}, not the "
-                    f"requested {optional['ramptime']}"
-                )
-            # Qubex holds the CR amplitude fixed across tomography iterations.
-            classical_xt_leakage_db = self._classical_xt_leakage_db(
-                exp, raw_result, control, target, fit_result["cr_amplitude"]
-            )
         except BaseException:
             put_back_cr_entry(exp.calib_note, label, previous)
             raise
-        result = {
-            "cr_duration": fit_result["duration"],
-            "cr_amplitude": fit_result["cr_amplitude"],
-            "cr_phase": fit_result["cr_phase"],
-            "cr_beta": fit_result["cr_beta"],
-            "cancel_amplitude": fit_result["cancel_amplitude"],
-            "cancel_phase": fit_result["cancel_phase"],
-            "cancel_beta": fit_result["cancel_beta"],
-            "rotary_amplitude": fit_result["rotary_amplitude"],
-            "zx_rotation_rate": fit_result["zx_rotation_rate"],
-            "classical_xt_leakage_db": classical_xt_leakage_db,
-            "cr_ramptime": fit_result["ramptime"],
-            "coeffs_history": raw_result["coeffs_history"],
-            "figs_history": raw_result.data["figs_history"],
-            "max_amplitude": max_amplitude,
-            "adiabatic_safe_factor": adiabatic_safe_factor,
-        }
-        return RunResult(raw_result=result)
+        # The stored fit is checked in postprocess, after the tomography history is saved.
+        return RunResult(
+            raw_result={
+                "label": label,
+                "control": control,
+                "target": target,
+                "qubex_result": raw_result,
+                "previous_cr_entry": previous,
+                "requested_ramptime": optional.get("ramptime"),
+                "max_amplitude": max_amplitude,
+                "adiabatic_safe_factor": adiabatic_safe_factor,
+            }
+        )

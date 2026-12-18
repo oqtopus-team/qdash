@@ -16,6 +16,7 @@ All captures use one representative qubit with readout amplitude 1.0.
 from __future__ import annotations
 
 import copy
+import logging
 import math
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -52,9 +53,15 @@ from qdash_qubex.analysis.capture_delay import (
     total_delay_ns,
 )
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._runtime.raw_data import scan_raw_data
 from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
 
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from qdash.plugin_sdk import PreFitRawData
     from qdash_qubex.backend import QubexBackend
 
 # Place the default tone just above the resonator spectroscopy range so that
@@ -83,7 +90,7 @@ class CaptureDelayRun:
     backend: str
     mux: int
     target: str
-    center_ns: float
+    center_ns: float = math.nan
     coarse: list[EdgeResult] = field(default_factory=list)
     coarse_selection: SelectionReport | None = None
     fine: list[EdgeResult] = field(default_factory=list)
@@ -92,6 +99,39 @@ class CaptureDelayRun:
     final: FinalReport | None = None
     final_check: list[EdgeResult] = field(default_factory=list)
     error: str | None = None
+    # Every capture by stage, kept as measured even when its analysis fails.
+    captures: dict[str, list[Waveform]] = field(default_factory=dict)
+
+
+def _capture_raw_data(result: CaptureDelayRun) -> list[PreFitRawData]:
+    """Return the averaged IQ captures of each sweep stage as raw-data artifacts.
+
+    Stages are ``coarse``, ``fine``, ``verification``, and ``final_check``, plus
+    ``fallback_verification`` and ``fallback_check`` for the fallback delays tried.
+    Captures of one stage share a sample count, so they are stacked into one
+    ``(n_settings, n_samples)`` array with the total delay of each row; a stage whose
+    captures differ in length is stored one capture per artifact.
+    """
+    artifacts: list[PreFitRawData | None] = []
+    for stage, waveforms in result.captures.items():
+        if not waveforms:
+            continue
+        source_type = f"qdash_qubex.CorrectCaptureDelay.{stage}"
+        if len({waveform.iq.size for waveform in waveforms}) == 1:
+            artifacts.append(
+                scan_raw_data(
+                    result.target,
+                    np.stack([waveform.iq for waveform in waveforms]),
+                    {"total_delay_ns": [waveform.total_delay_ns for waveform in waveforms]},
+                    source_type,
+                )
+            )
+            continue
+        artifacts.extend(
+            scan_raw_data(result.target, waveform.iq, {"time_ns": waveform.time_ns}, source_type)
+            for waveform in waveforms
+        )
+    return [artifact for artifact in artifacts if artifact is not None]
 
 
 def _edges_captured(edges: list[EdgeResult]) -> bool:
@@ -285,8 +325,16 @@ class CorrectCaptureDelay(QubexTask):
         snr_threshold = float(self.run_parameters["snr_threshold"].get_value())
         smoothing = int(self.run_parameters["smoothing"].get_value())
 
-        def measure_and_analyze(settings: list[Setting]) -> list[EdgeResult]:
-            waveforms = self._measure(exp, backend_kind, mux, target, frequency, settings)
+        result = CaptureDelayRun(backend=backend_kind, mux=mux, target=target)
+        measurement_errors: list[Exception] = []
+
+        def measure_and_analyze(stage: str, settings: list[Setting]) -> list[EdgeResult]:
+            try:
+                waveforms = self._measure(exp, backend_kind, mux, target, frequency, settings)
+            except Exception as error:
+                measurement_errors.append(error)
+                raise
+            result.captures.setdefault(stage, []).extend(waveforms)
             return analyze_waveforms(waveforms, snr_threshold=snr_threshold, smoothing=smoothing)
 
         def setting(total_ns: float) -> Setting:
@@ -294,11 +342,31 @@ class CorrectCaptureDelay(QubexTask):
                 return _quel1_setting(*split_total_delay(total_ns))
             return _quel3_setting(total_ns)
 
-        coarse = measure_and_analyze(coarse_settings)
-        center = float(np.median([result.waveform.window_center_ns for result in coarse]))
-        result = CaptureDelayRun(
-            backend=backend_kind, mux=mux, target=target, center_ns=center, coarse=coarse
-        )
+        try:
+            self._calibrate(result, coarse_settings, measure_and_analyze, setting, resolution)
+        except Exception as error:
+            if not result.captures or any(error is failed for failed in measurement_errors):
+                raise
+            # The analysis that picks the next capture failed; the captures already
+            # measured are returned so the executor saves them, and postprocess fails.
+            logger.warning("%s MUX%d analysis failed", self.name, mux, exc_info=True)
+            result.error = f"analysis failed ({type(error).__name__}: {error})"
+        return RunResult(raw_result=result)
+
+    def _calibrate(
+        self,
+        result: CaptureDelayRun,
+        coarse_settings: list[Setting],
+        measure_and_analyze: Callable[[str, list[Setting]], list[EdgeResult]],
+        setting: Callable[[float], Setting],
+        resolution: float,
+    ) -> None:
+        """Select, verify, and remeasure the delay, recording each step on ``result``."""
+        mux, target, backend_kind = result.mux, result.target, result.backend
+        coarse = measure_and_analyze("coarse", coarse_settings)
+        center = float(np.median([edge.waveform.window_center_ns for edge in coarse]))
+        result.center_ns = center
+        result.coarse = coarse
 
         result.coarse_selection = select_delay(
             coarse, mux=mux, center=center, resolution_ns=resolution
@@ -307,13 +375,15 @@ class CorrectCaptureDelay(QubexTask):
         selected_total = selection.selected_total_ns
         if selected_total is None:
             result.error = f"coarse sweep: {selection.reason}"
-            return RunResult(raw_result=result)
+            return
 
         if backend_kind == "quel1":
             # Confirm the 32 ns word offset at the chosen 128 ns block.
             delay, _ = split_total_delay(selected_total)
             words = self._sweep_values("capture_delay_word_range")
-            result.fine = measure_and_analyze([_quel1_setting(delay, int(w)) for w in words])
+            result.fine = measure_and_analyze(
+                "fine", [_quel1_setting(delay, int(w)) for w in words]
+            )
             result.fine_selection = select_delay(
                 result.fine, mux=mux, center=center, resolution_ns=resolution
             )
@@ -321,16 +391,18 @@ class CorrectCaptureDelay(QubexTask):
             selected_total = selection.selected_total_ns
             if selected_total is None:
                 result.error = f"word sweep: {selection.reason}"
-                return RunResult(raw_result=result)
+                return
 
-        result.verification = measure_and_analyze([setting(selected_total)])
+        result.verification = measure_and_analyze("verification", [setting(selected_total)])
         result.final = finalize_delay(
             result.verification, selection, center=center, resolution_ns=resolution
         )
         if result.final.final_total_ns is not None:
-            result.final_check = measure_and_analyze([setting(result.final.final_total_ns)])
+            result.final_check = measure_and_analyze(
+                "final_check", [setting(result.final.final_total_ns)]
+            )
             if _edges_have_margins(result.final_check):
-                return RunResult(raw_result=result)
+                return
 
         # The rounded delay may clip a leading/trailing ringing lobe in the
         # verification, or ring-down fluctuation may push an edge out of the final
@@ -356,7 +428,9 @@ class CorrectCaptureDelay(QubexTask):
         for candidate_total in fallback_totals:
             if is_rejected(candidate_total):
                 continue
-            candidate_verif = measure_and_analyze([setting(candidate_total)])
+            candidate_verif = measure_and_analyze(
+                "fallback_verification", [setting(candidate_total)]
+            )
             candidate_final = finalize_delay(
                 candidate_verif,
                 replace(selection, selected_total_ns=candidate_total),
@@ -387,13 +461,15 @@ class CorrectCaptureDelay(QubexTask):
                     predicted_post_margin_ns=verif_edge.time_stop_ns - verif_edge.fall_ns,
                 )
                 candidate_final_total = candidate_total
-            candidate_check = measure_and_analyze([setting(candidate_final_total)])
+            candidate_check = measure_and_analyze(
+                "fallback_check", [setting(candidate_final_total)]
+            )
             if _edges_have_margins(candidate_check):
                 result.verification = candidate_verif
                 result.final = candidate_final
                 result.final_check = candidate_check
                 result.error = None
-                return RunResult(raw_result=result)
+                return
             rejected_totals.extend((candidate_total, candidate_final_total))
 
         # No fallback succeeded: keep the primary delay's captures for the figures.
@@ -403,7 +479,6 @@ class CorrectCaptureDelay(QubexTask):
             result.error = f"final check: pulse edges not captured for {target}"
         # Otherwise both edges were captured with a margin slightly below
         # MARGIN_NS and no fallback did better, so the primary delay stands.
-        return RunResult(raw_result=result)
 
     def _measure(
         self,
@@ -457,6 +532,11 @@ class CorrectCaptureDelay(QubexTask):
         if current() != original:
             raise RuntimeError(f"MUX{mux}: capture delay settings were not restored")
         return waveforms
+
+    @override
+    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+        """Return the IQ captures of every sweep stage for saving before postprocess."""
+        return list(_capture_raw_data(cast("CaptureDelayRun", run_result.raw_result)))
 
     @override
     def postprocess(

@@ -611,7 +611,9 @@ class TestTaskExecutorExecuteTask:
             events.append(f"postprocess:{args[-1]}")
             return original_postprocess(*args)
 
-        def record_save(raw_data: list[Any], _name: str, _type: str, qid: str) -> list[str]:
+        def record_save(
+            raw_data: list[Any], _name: str, _type: str, qid: str, **_kwargs: Any
+        ) -> list[str]:
             events.append(f"save:{qid}")
             return [f"/{qid}.nc"]
 
@@ -791,7 +793,7 @@ class TestTaskExecutorExecuteTask:
             events.append("postprocess")
             return original_postprocess(*args)
 
-        def record_save(*args: Any) -> list[str]:
+        def record_save(*args: Any, **_kwargs: Any) -> list[str]:
             events.append("save")
             return []
 

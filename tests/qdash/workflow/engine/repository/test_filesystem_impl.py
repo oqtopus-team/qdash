@@ -51,6 +51,14 @@ def _failing_writer(path: Path) -> None:
     raise RuntimeError("disk full")
 
 
+class _InterruptedNetCDFModel:
+    """A Qubex-style model whose NetCDF write dies after writing part of the file."""
+
+    def save_netcdf(self, path: Path) -> None:
+        ArrayRawData(data=np.arange(4.0)).save_netcdf(path)
+        raise OSError("worker interrupted while flushing")
+
+
 def test_to_raw_data_artifacts_passes_artifacts_and_adapts_legacy_netcdf() -> None:
     json_file = RawDataFile.from_json({"a": 1})
     legacy = _LegacyNetCDFModel([1.0])
@@ -187,6 +195,50 @@ class TestFilesystemCalibDataSaver:
             saver.save_raw_data([artifact], "CheckRabi", "qubit", "0")
 
         assert list((Path(saver.calib_dir) / "raw_data").iterdir()) == []
+
+    def test_save_raw_data_leaves_no_partial_netcdf_when_its_write_is_interrupted(self, saver):
+        with pytest.raises(OSError, match="interrupted"):
+            saver.save_raw_data(
+                to_raw_data_artifacts([_InterruptedNetCDFModel()]), "CheckRabi", "qubit", "0"
+            )
+
+        assert list((Path(saver.calib_dir) / "raw_data").iterdir()) == []
+
+    def test_save_raw_data_saves_the_other_artifacts_when_one_fails(self, saver):
+        artifacts = [
+            RawDataFile(content=b"first", extension="bin"),
+            RawDataFile.from_writer(extension="h5", writer=_failing_writer),
+            *to_raw_data_artifacts([[1.0, 2.0]]),
+        ]
+        saved: list[str] = []
+
+        with pytest.raises(RuntimeError, match="disk full"):
+            saver.save_raw_data(artifacts, "CheckRabi", "qubit", "0", saved=saved)
+
+        raw_dir = Path(saver.calib_dir) / "raw_data"
+        assert saved == [
+            str(raw_dir / "CheckRabi_0_raw_0.bin"),
+            str(raw_dir / "CheckRabi_0_raw_2.nc"),
+        ]
+        assert sorted(path.name for path in raw_dir.iterdir()) == [
+            "CheckRabi_0_raw_0.bin",
+            "CheckRabi_0_raw_2.nc",
+        ]
+        assert Path(saved[0]).read_bytes() == b"first"
+        np.testing.assert_array_equal(ArrayRawData.load_netcdf(saved[1]).data, [1.0, 2.0])
+
+    def test_save_raw_data_raises_the_first_error_after_trying_every_artifact(self, saver):
+        artifacts = [
+            RawDataFile.from_writer(extension="h5", writer=_failing_writer),
+            _UnsafeExtensionArtifact(),
+            RawDataFile(content=b"last", extension="bin"),
+        ]
+        saved: list[str] = []
+
+        with pytest.raises(RuntimeError, match="disk full"):
+            saver.save_raw_data(artifacts, "CheckRabi", "qubit", "0", saved=saved)
+
+        assert [Path(path).name for path in saved] == ["CheckRabi_0_raw_2.bin"]
 
     def test_save_raw_data_fails_when_a_writer_creates_no_file(self, saver):
         artifact = RawDataFile.from_writer(extension="h5", writer=lambda _path: None)

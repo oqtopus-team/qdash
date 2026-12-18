@@ -392,6 +392,13 @@ items per qid from `extract_batch_raw_data(backend, run_result, qids)`. Items in
 `PostProcessResult.raw_data` are saved only when `extract_raw_data` saved nothing for that qid,
 and they are lost when `postprocess` raises.
 
+A raw data failure does not fail the task. QDash writes each file under a temporary name in the
+raw data directory and renames it into place, so an interrupted write leaves no partial file. When
+an item cannot be extracted or written, QDash still saves the other items, adds a
+`raw_data_save_failed` warning to the task result, and runs `postprocess`; in a batch, the warning
+applies only to the affected qid. QDash records the saved paths in the task's history before
+`postprocess` runs, so the files stay referenced when `postprocess` raises or the worker stops.
+
 `NetCDFArtifact`, `NetCDFDataModel`, `PreFitRawData`, `ArrayRawData`, and `NDArray` stay
 [experimental](/developer-guide/workflow/plugins/compatibility/#stability-levels) until QDash
 settles a format-agnostic artifact contract that also covers formats such as HDF5 and Zarr, so

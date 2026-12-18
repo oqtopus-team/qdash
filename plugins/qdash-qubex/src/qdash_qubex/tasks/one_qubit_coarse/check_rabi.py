@@ -1,7 +1,9 @@
 import logging
 import math
+from collections.abc import Callable
 from typing import Any, ClassVar
 
+import numpy as np
 import plotly.graph_objects as go
 from qubex.analysis import IQPlotter
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
@@ -37,35 +39,53 @@ CONTROL_AMPLITUDE_MAX = 1.0
 logger = logging.getLogger(__name__)
 
 
+def _r2_value(read: Callable[[], Any], source: str, label: str) -> float | None:
+    """Return the R² ``read`` produces as a finite float, or None.
+
+    run() reads R² before the raw data is saved, so a missing, non-numeric, non-finite,
+    or raising value only leaves this candidate empty instead of losing the measurement.
+    """
+    try:
+        value = read()
+        if value is None or isinstance(value, (bool, np.bool_)):
+            return None
+        r2 = float(value)
+    except Exception:
+        logger.warning("CheckRabi %s R² for %s is unavailable", source, label, exc_info=True)
+        return None
+    return r2 if math.isfinite(r2) else None
+
+
+def _label_entry(container: Any, label: str) -> Any:
+    entries = container or {}
+    return entries.get(label) if hasattr(entries, "get") else None
+
+
+def _fit_r2(data: Any) -> Any:
+    fit = getattr(data, "fit", None)
+    if not callable(fit):
+        return None
+    fit_result = fit()
+    return fit_result.get("r2") if isinstance(fit_result, dict) else None
+
+
 def _extract_rabi_r2_candidates(result: Any, label: str) -> dict[str, float | None]:
-    """Extract Rabi R² candidates from data/fit and rabi_params."""
-    candidates: dict[str, float | None] = {
-        "data_r2": None,
-        "fit_r2": None,
-        "rabi_params_r2": None,
+    """Extract Rabi R² candidates from data/fit and rabi_params; never raise."""
+    data = _r2_source(lambda: _label_entry(getattr(result, "data", None), label))
+    rabi_param = _r2_source(lambda: _label_entry(getattr(result, "rabi_params", None), label))
+    return {
+        "data_r2": _r2_value(lambda: getattr(data, "r2", None), "data", label),
+        "fit_r2": _r2_value(lambda: _fit_r2(data), "fit", label),
+        "rabi_params_r2": _r2_value(lambda: getattr(rabi_param, "r2", None), "rabi_params", label),
     }
 
-    data_by_label = getattr(result, "data", None) or {}
-    data = data_by_label.get(label) if hasattr(data_by_label, "get") else None
-    if data is not None:
-        data_r2 = getattr(data, "r2", None)
-        if data_r2 is not None:
-            candidates["data_r2"] = float(data_r2)
-        fit = getattr(data, "fit", None)
-        if callable(fit):
-            fit_result = fit()
-            if isinstance(fit_result, dict):
-                fit_r2 = fit_result.get("r2")
-                if fit_r2 is not None:
-                    candidates["fit_r2"] = float(fit_r2)
 
-    rabi_params = getattr(result, "rabi_params", None) or {}
-    rabi_param = rabi_params.get(label) if hasattr(rabi_params, "get") else None
-    rabi_params_r2 = getattr(rabi_param, "r2", None)
-    if rabi_params_r2 is not None:
-        candidates["rabi_params_r2"] = float(rabi_params_r2)
-
-    return candidates
+def _r2_source(read: Callable[[], Any]) -> Any:
+    try:
+        return read()
+    except Exception:
+        logger.warning("CheckRabi result has no readable R² source", exc_info=True)
+        return None
 
 
 def _extract_rabi_r2(result: Any, label: str) -> float | None:
@@ -205,6 +225,12 @@ class CheckRabi(QubexTask):
         """Process the results of the task."""
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
+        validation_error = _rabi_validation_error(result, label)
+        if validation_error is None:
+            # Stored here, not in run(), so the raw data is saved before this can fail.
+            exp = self.get_experiment(backend)
+            exp.ctx.store_rabi_params(result.rabi_params)
+            self.save_calibration(backend)
         self.output_parameters["rabi_amplitude"].value = result.rabi_params[label].amplitude
         self.output_parameters["rabi_amplitude"].error = result.data[label].fit()["amplitude_err"]
         self.output_parameters["rabi_frequency"].value = (
@@ -239,7 +265,6 @@ class CheckRabi(QubexTask):
         self.output_parameters["control_amplitude"].value = min(0.0125 / ratio, 0.99)
         self.output_parameters["maximum_rabi_frequency"].value = maximum_rabi_frequency
         output_parameters = self.attach_execution_id(execution_id)
-        validation_error = _rabi_validation_error(result, label)
 
         def make_figures() -> list[go.Figure]:
             exp = self.get_experiment(backend)
@@ -292,9 +317,6 @@ class CheckRabi(QubexTask):
             store_params=False,
         )
 
-        if _rabi_validation_error(result, label) is None:
-            exp.ctx.store_rabi_params(result.rabi_params)
-            self.save_calibration(backend)
         r2_candidates = _extract_rabi_r2_candidates(result, label)
         r2 = _extract_rabi_r2(result, label)
         logger.warning(

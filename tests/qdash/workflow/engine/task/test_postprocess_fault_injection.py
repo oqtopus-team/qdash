@@ -73,6 +73,9 @@ class _RecordingHistoryRepo:
     def update_progress(self, *, project_id: str | None, task_id: str, progress: object) -> None:
         return None
 
+    def update_raw_data_path(self, **_kwargs: Any) -> None:
+        return None
+
     def last(self, qid: str) -> BaseTaskResultModel:
         return next(t for t in reversed(self.saved) if cast("Any", t).qid == qid)
 
@@ -200,7 +203,9 @@ class _DataSaver:
             raise self.figure_error
         return [f"fig/{qid}.png"], [f"fig/{qid}.json"]
 
-    def save_raw_data(self, raw_data: list[Any], task_name: str, task_type: str, qid: str):
+    def save_raw_data(
+        self, raw_data: list[Any], task_name: str, task_type: str, qid: str, **_kwargs: Any
+    ) -> list[str]:
         return [f"raw/{qid}.nc"]
 
 

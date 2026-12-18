@@ -287,9 +287,10 @@ class PostprocessApplier:
         """
         task_name = task.get_name()
         task_type = task.get_task_type()
-        # Quality warnings are kept even when the result is rejected.
+        # Quality warnings are kept even when the result is rejected. Warnings already
+        # on this attempt (a raw data save failure before postprocess) come first.
         task_model = self._state_manager.get_task(task_name, task_type, qid)
-        task_model.warnings = list(postprocess_result.warnings)
+        task_model.warnings = [*task_model.warnings, *postprocess_result.warnings]
 
         self._artifacts.save_postprocess_artifacts(postprocess_result, task_name, task_type, qid)
         self._reject_validation_error(task, backend, postprocess_result, qid, execution_record)

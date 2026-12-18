@@ -155,7 +155,8 @@ def test_measures_every_pair_one_at_a_time_at_default_powers(monkeypatch) -> Non
         assert kwargs["simultaneous_drive"] is True
         stored = {values[0]: values[1] for values in STORED.values()}
         assert kwargs["readout_amplitude"] == stored[kwargs["readout_frequency"]]
-    exp.calib_note.save.assert_called_once()
+    # The calibration note is saved in postprocess, after the raw data.
+    exp.calib_note.save.assert_not_called()
     np.testing.assert_array_equal(run_result.raw_result["power_range"], [-15.0, 0.0])
 
 

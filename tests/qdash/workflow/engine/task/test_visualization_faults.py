@@ -66,6 +66,9 @@ class _HistoryRepository:
     def update_progress(self, **_kwargs: Any) -> None:
         return None
 
+    def update_raw_data_path(self, **_kwargs: Any) -> None:
+        return None
+
     def last(self, qid: str) -> BaseTaskResultModel:
         return [record for record in self.records if _qid(record) == qid][-1]
 

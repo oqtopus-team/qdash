@@ -47,7 +47,7 @@ from qdash.workflow.engine.task.types import (
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.plugin_sdk import BaseBackend
@@ -202,9 +202,13 @@ class TaskExecutor:
                 self._mark_completed(result, "No run result", "Completed without run result")
                 return execution_record, result
 
-            # Save raw Qubex results before task-specific postprocessing.
-            self._artifacts.save_raw_data(
-                extract_raw_data(task, run_result), task_name, task_type, qid
+            # Save raw results before task-specific postprocessing can fail.
+            self._save_run_raw_data(
+                lambda _qids: {qid: extract_raw_data(task, run_result)},
+                task_name,
+                task_type,
+                [qid],
+                execution_record,
             )
 
             postprocess_result = self._run_postprocess(task, backend, run_result, qid)
@@ -298,9 +302,13 @@ class TaskExecutor:
                     terminal_qids.add(qid)
                 return execution_record, results
 
-            raw_data_by_qid = extract_batch_raw_data(task, backend, run_result, qids)
-            for qid in qids:
-                self._artifacts.save_raw_data(raw_data_by_qid[qid], task_name, task_type, qid)
+            self._save_run_raw_data(
+                lambda subset: extract_batch_raw_data(task, backend, run_result, subset),
+                task_name,
+                task_type,
+                qids,
+                execution_record,
+            )
 
             self._postprocess_batch(
                 task, backend, run_result, results, execution_record, terminal_qids
@@ -501,6 +509,78 @@ class TaskExecutor:
             r2_value = run_result.r2.get(qid) if run_result and run_result.r2 is not None else None
             result.r2 = {qid: r2_value} if r2_value is not None else None
             self._record_r2_metric(result.task_name, result.task_type, qid, r2_value)
+
+    def _save_run_raw_data(
+        self,
+        extract: "Callable[[list[str]], Mapping[str, list[Any]]]",
+        task_name: str,
+        task_type: str,
+        qids: list[str],
+        execution_record: "ExecutionRecord | None",
+    ) -> None:
+        """Extract and save each qid's raw data before postprocess; never raise.
+
+        ``extract`` returns the raw data of the qids it is given. A failure becomes a
+        ``raw_data_save_failed`` warning on the qid it affects and never stops
+        postprocessing of that qid or its batch siblings. The saved paths go to task
+        history at once, so the files stay referenced when postprocess raises or the
+        worker dies before the final record is written.
+        """
+        raw_data_by_qid = self._extract_raw_data_isolated(extract, task_name, task_type, qids)
+        for qid, raw_data in raw_data_by_qid.items():
+            saved = self._artifacts.save_raw_data(raw_data, task_name, task_type, qid)
+            if saved and execution_record is not None:
+                task_model = self.state_manager.get_task(task_name, task_type, qid)
+                self.history_recorder.update_raw_data_path(
+                    project_id=execution_record.project_id,
+                    task_id=task_model.task_id,
+                    raw_data_path=list(task_model.raw_data_path),
+                )
+
+    def _extract_raw_data_isolated(
+        self,
+        extract: "Callable[[list[str]], Mapping[str, list[Any]]]",
+        task_name: str,
+        task_type: str,
+        qids: list[str],
+    ) -> dict[str, list[Any]]:
+        """Return each qid's raw data, extracting qid by qid when the batch call fails.
+
+        A batch extraction that raises is retried for each qid on its own, so one qid's
+        bad result costs only that qid its raw data. A qid that still fails is left out
+        and gets a ``raw_data_save_failed`` warning.
+        """
+        try:
+            extracted = extract(qids)
+            return {qid: list(extracted.get(qid, [])) for qid in qids}
+        except Exception as err:
+            if len(qids) == 1:
+                self._warn_extraction_failed(task_name, task_type, qids[0], err)
+                return {}
+            logger.warning(
+                "Failed to extract raw data for task=%s qids=%s; retrying qid by qid",
+                task_name,
+                qids,
+                exc_info=True,
+            )
+        raw_data_by_qid: dict[str, list[Any]] = {}
+        for qid in qids:
+            try:
+                raw_data_by_qid[qid] = list(extract([qid]).get(qid, []))
+            except Exception as err:
+                self._warn_extraction_failed(task_name, task_type, qid, err)
+        return raw_data_by_qid
+
+    def _warn_extraction_failed(
+        self, task_name: str, task_type: str, qid: str, error: Exception
+    ) -> None:
+        logger.warning(
+            "Failed to extract raw data for task=%s qid=%s; continuing to postprocess",
+            task_name,
+            qid,
+            exc_info=error,
+        )
+        self._artifacts.record_raw_data_failure(task_name, task_type, qid, error, stage="extracted")
 
     def _postprocess_batch(
         self,
