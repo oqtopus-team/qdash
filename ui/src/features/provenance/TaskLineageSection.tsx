@@ -10,6 +10,8 @@ interface TaskLineageSectionProps {
   taskId: string;
   executionId: string;
   qid: string;
+  /** Chip the task ran on; scopes the version history to it. */
+  chipId?: string;
   outputParameters: Record<string, unknown> | null | undefined;
   className?: string;
 }
@@ -23,6 +25,7 @@ export function TaskLineageSection({
   taskId,
   executionId,
   qid,
+  chipId,
   outputParameters,
   className,
 }: TaskLineageSectionProps) {
@@ -71,10 +74,11 @@ export function TaskLineageSection({
       {open && (
         <div className="mt-3">
           <ParameterLineagePanel
-            key={`${target.parameterName}:${target.qid}:${taskId}`}
+            key={`${chipId ?? ""}:${target.parameterName}:${target.qid}:${taskId}`}
             parameterName={target.parameterName}
             qid={target.qid}
             entityId={entityIdFor(target, executionId, taskId)}
+            chipId={chipId}
             hideInputs
             currentTaskId={taskId}
           />

@@ -185,8 +185,21 @@ export const mockModules = {
   },
 };
 
-export function openPalette(init: KeyboardEventInit = { metaKey: true }): HTMLInputElement {
-  fireEvent.keyDown(window, { key: "k", ...init });
+/**
+ * Presses `Mod+K` (Ctrl in tests, which pin a non-Mac platform) on the focused element, so it
+ * bubbles to the document listener TanStack Hotkeys uses, as a real key press does.
+ */
+export function pressModK(init: KeyboardEventInit = {}): void {
+  fireEvent.keyDown(document.activeElement ?? document.body, {
+    key: "k",
+    ctrlKey: true,
+    bubbles: true,
+    ...init,
+  });
+}
+
+export function openPalette(init: KeyboardEventInit = {}): HTMLInputElement {
+  pressModK(init);
   const input = screen.getByRole("combobox", { name: "QDash navigation" });
   if (!(input instanceof HTMLInputElement)) throw new Error("The palette input is not an input");
   return input;

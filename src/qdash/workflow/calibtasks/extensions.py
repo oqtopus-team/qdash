@@ -55,7 +55,6 @@ from qdash.common.config.path_resolver import (
     resolve_extra_calibtasks_paths,
 )
 from qdash.plugin_sdk import BaseTask
-from qdash.plugin_sdk.functional import MODULE_TASKS_ATTRIBUTE, module_task_classes
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator, Sequence
@@ -223,7 +222,6 @@ def _import_task_module(backend: str, module_name: str, source: Path, load: Cust
     """Import one module and record what it registered; roll back if it fails."""
     before = _snapshot_registry()
     modules_before = set(sys.modules)
-    module_tasks_before = snapshot_module_tasks()
     try:
         importlib.import_module(module_name)
     except Exception as exc:
@@ -236,7 +234,6 @@ def _import_task_module(backend: str, module_name: str, source: Path, load: Cust
                 sys.modules.pop(name, None)
         BaseTask.registry.clear()
         BaseTask.registry.update(before)
-        restore_module_tasks(module_tasks_before)
         load.failed_modules[module_name] = f"{type(exc).__name__}: {exc}"
         return
     _record_registrations(backend, module_name, source, before, load)
@@ -245,65 +242,22 @@ def _import_task_module(backend: str, module_name: str, source: Path, load: Cust
 def register_module_tasks(module: ModuleType) -> None:
     """Register again the task classes ``module`` defines, in definition order.
 
-    Uses the criteria of ``BaseTask.__init_subclass__``: a class defined in the module
-    whose ``name`` is not empty. The classes are the module's attributes and the tasks
-    ``qdash.plugin_sdk.make_task`` and ``calibration_task`` built for it, which no module
-    attribute need name, ordered by when each class was created, so the later of two
-    tasks with one name wins however each was built.
+    Uses the criteria of ``BaseTask.__init_subclass__``: a ``BaseTask`` subclass defined in
+    the module whose ``name`` is not empty. Classes are ordered by when each was created,
+    not by namespace position, so the later of two tasks with one name wins even when a
+    class name is rebound after another task was defined.
     """
-    attributes = [
-        value
+    classes = {
+        id(value): value
         for value in vars(module).values()
         if isinstance(value, type)
         and issubclass(value, BaseTask)
         and value.__module__ == module.__name__
-    ]
-    classes = {id(value): value for value in [*attributes, *module_task_classes(module)]}
+    }
     for value in sorted(classes.values(), key=lambda task: task.__qdash_definition_order__):
         task_name = getattr(value, "name", value.__name__)
         if task_name:
             BaseTask.registry.setdefault(value.backend, {})[task_name] = value
-
-
-ModuleTasksSnapshot = dict[str, dict[object, object]]
-
-
-def snapshot_module_tasks() -> ModuleTasksSnapshot:
-    """Return a copy of the function-built task records of every loaded module."""
-    snapshot: ModuleTasksSnapshot = {}
-    for name, namespace in _module_namespaces():
-        tasks = namespace.get(MODULE_TASKS_ATTRIBUTE)
-        if isinstance(tasks, dict):
-            snapshot[name] = dict(tasks)
-    return snapshot
-
-
-def _module_namespaces() -> list[tuple[str, dict[str, object]]]:
-    """Return the namespace of each loaded module; ``None`` entries that block imports have none."""
-    namespaces: list[tuple[str, dict[str, object]]] = []
-    for name, module in list(sys.modules.items()):
-        namespace = getattr(module, "__dict__", None)
-        if isinstance(namespace, dict):
-            namespaces.append((name, namespace))
-    return namespaces
-
-
-def restore_module_tasks(snapshot: ModuleTasksSnapshot) -> None:
-    """Undo the function-built task records made since ``snapshot``.
-
-    A failed import may have built tasks for a module loaded before it, with
-    ``make_task(..., module=...)``; without this, registering that module again would bring
-    the rolled-back tasks back.
-    """
-    for name, namespace in _module_namespaces():
-        tasks = namespace.get(MODULE_TASKS_ATTRIBUTE)
-        if not isinstance(tasks, dict):
-            continue
-        if name in snapshot:
-            tasks.clear()
-            tasks.update(snapshot[name])
-        else:
-            del namespace[MODULE_TASKS_ATTRIBUTE]
 
 
 def _reregister_module_tasks(

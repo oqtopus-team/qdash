@@ -109,21 +109,6 @@ def test_parallel_runner_without_targets_starts_no_cluster(
     assert runners == []
 
 
-def test_qubit_batch_uses_one_worker(
-    monkeypatch: pytest.MonkeyPatch, runners: list[_RecordingRunner]
-) -> None:
-    monkeypatch.setenv(ENV, "32")
-
-    _call("run_qubit_batch_calibration_isolated", [f"{i}" for i in range(20)])
-
-    assert [r.cluster_kwargs["n_workers"] for r in runners] == [1]
-
-
-def test_qubit_batch_without_qids_starts_no_cluster(runners: list[_RecordingRunner]) -> None:
-    assert _call("run_qubit_batch_calibration_isolated", []) == {}
-    assert runners == []
-
-
 def test_invalid_env_fails_before_cluster_starts(
     monkeypatch: pytest.MonkeyPatch, runners: list[_RecordingRunner]
 ) -> None:

@@ -94,7 +94,7 @@ def test_example_tasks_calibrate_a_qubit_from_its_stored_readout_frequency() -> 
     backend.connect()
     importlib.import_module("qdash_minimal_backend.tasks")
     resonator = assert_task_conforms(
-        example_attr("tasks", "check_resonator"), backend=backend, qid="2"
+        example_attr("tasks", "CheckResonator"), backend=backend, qid="2"
     )
     assert resonator is not None
     readout = resonator.output_parameters["readout_frequency"].value
@@ -203,7 +203,7 @@ def test_example_tasks_register_again_in_each_isolated_block() -> None:
 
                 registered = BaseTask.registry["minimal_lab"]
                 assert registered["CheckRabi"] is tasks.CheckRabi
-                assert registered["CheckResonator"] is tasks.check_resonator
+                assert registered["CheckResonator"] is tasks.CheckResonator
                 seen.append(tasks)
         assert not hasattr(package, "tasks")
         assert "minimal_lab" not in BaseTask.registry

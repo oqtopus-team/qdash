@@ -62,4 +62,19 @@ describe("TaskLineageSection", () => {
       entityId: "qubit_frequency:0:e:t",
     });
   });
+
+  it("scopes the panel to the task's chip", () => {
+    render(
+      <TaskLineageSection
+        taskId="t"
+        executionId="e"
+        qid="0-1"
+        chipId="64Q"
+        outputParameters={outputs}
+      />,
+    );
+    fireEvent.click(screen.getByText("Lineage"));
+
+    expect(mocks.panelProps[0]).toMatchObject({ parameterName: "t1", chipId: "64Q" });
+  });
 });

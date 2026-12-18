@@ -394,34 +394,6 @@ class OneQubitScheduler:
         qids = self._targets.mux_ids_to_qids(mux_ids, exclude_qids, standalone_qids)
         return self.generate(qids=qids, ordering_strategy=ordering_strategy)
 
-    def get_mux_info(self) -> dict[int, dict[str, Any]]:
-        """MUX ID -> ``box_types``, ``qids`` (slot order) and ``box_label`` ("A", "B", "A+B").
-
-        Useful for debugging and visualization.
-        """
-        wiring_config = self._load_wiring_config()
-        mux_box_map = self._build_mux_box_map(wiring_config)
-        qid_to_mux = self._build_qubit_to_mux_map(wiring_config)
-
-        mux_to_qids: dict[int, list[str]] = {}
-        for qid, mux_id in qid_to_mux.items():
-            mux_to_qids.setdefault(mux_id, []).append(qid)
-
-        result = {}
-        for mux_id, box_types in mux_box_map.items():
-            if len(box_types) == 1:
-                label = next(iter(box_types))
-            elif len(box_types) == 2:
-                label = "A+B"
-            else:
-                label = "?"
-            result[mux_id] = {
-                "box_types": box_types,
-                "qids": sorted(mux_to_qids.get(mux_id, []), key=self.mux_mapping.slot_of),
-                "box_label": label,
-            }
-        return result
-
     def generate_rounds(
         self,
         qids: list[str],

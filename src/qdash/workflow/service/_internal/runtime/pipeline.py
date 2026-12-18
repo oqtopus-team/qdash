@@ -166,10 +166,6 @@ def run_pipeline(
     See :meth:`ExecutionRuntime.run_pipeline`.
     """
     from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
-    from qdash.workflow.service._internal.session_context import (
-        clear_current_session,
-        set_current_session,
-    )
     from qdash.workflow.service.steps import StepContext, StepSequence
     from qdash.workflow.service.steps.base import TransformStep
     from qdash.workflow.service.steps.pipeline import plan_step_keys
@@ -178,7 +174,6 @@ def run_pipeline(
     if runtime.is_worker:
         raise RuntimeError("A worker session cannot run a pipeline")
 
-    set_current_session(runtime)
     runtime._reservation.pipeline_active = True
     original_settings = base_settings = runtime.settings
     pipeline_flow_name = base_settings.flow_name
@@ -294,9 +289,6 @@ def run_pipeline(
         runtime.plan_digest = None
         runtime._reservation.pipeline_active = False
         runtime._transform_record = None
-        try:
-            runtime._release_lock_if_acquired()
-        finally:
-            clear_current_session()
+        runtime._release_lock_if_acquired()
 
     return _pipeline_results(ctx, transform_results)

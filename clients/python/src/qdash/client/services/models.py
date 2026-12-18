@@ -11047,6 +11047,10 @@ class MuxTask(BaseModel):
     """
     Borderline quality warnings the task reported; empty for clean or older results.
     """
+    reanalyzable: Annotated[bool, Field(title="Reanalyzable")] = False
+    """
+    Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)
+    """
 
 
 class ParameterHistoryResponse(BaseModel):
@@ -11539,6 +11543,10 @@ class Task(BaseModel):
     """
     Borderline quality warnings the task reported; empty for clean or older results.
     """
+    reanalyzable: Annotated[bool, Field(title="Reanalyzable")] = False
+    """
+    Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)
+    """
     default_view: Annotated[bool, Field(title="Default View")] = True
 
 
@@ -11614,6 +11622,10 @@ class TaskResult(BaseModel):
     warnings: Annotated[list[TaskWarning] | None, Field(title="Warnings")] = None
     """
     Borderline quality warnings the task reported; empty for clean or older results.
+    """
+    reanalyzable: Annotated[bool, Field(title="Reanalyzable")] = False
+    """
+    Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)
     """
     default_view: Annotated[bool, Field(title="Default View")] = True
 
@@ -11724,6 +11736,10 @@ class TaskResultResponse(BaseModel):
     re_executions: Annotated[
         list[ReExecutionEntry], Field(title="Re Executions", validate_default=True)
     ] = []
+    reanalyzable: Annotated[bool, Field(title="Reanalyzable")] = False
+    """
+    Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)
+    """
     start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
     end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
     elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None

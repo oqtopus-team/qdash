@@ -37,6 +37,14 @@ DEFAULT_WINDOW_MARGIN_GHZ = 0.25
 DEFAULT_MIN_WINDOW_GHZ = 1.20
 """Minimum width in GHz of the returned search window."""
 
+DEFAULT_MAX_ACTIVE_FRACTION = 0.25
+"""Largest fraction of a row's points above the noise floor that still counts as a localized line.
+
+A qubit line occupies a small part of the coarse sweep (about 0.09 to 0.16 of the
+points at a moderate drive power). A row above this fraction shows broadband phase
+drift or a saturated response, whose dominant cluster does not locate f01.
+"""
+
 _FONT_FAMILY = "Times New Roman, Times, serif"
 _TITLE_FONT_SIZE = 18
 _SUBTITLE_FONT_SIZE = 13
@@ -96,6 +104,7 @@ def estimate_qubit_frequency_window(
     noise_floor_sigma: float = DEFAULT_NOISE_FLOOR_SIGMA,
     min_response_score: float = DEFAULT_MIN_RESPONSE_SCORE,
     despike: bool = True,
+    max_active_fraction: float | None = DEFAULT_MAX_ACTIVE_FRACTION,
 ) -> QubitFrequencyWindowResult:
     """Locate a qubit's response and return a narrowed 2D spectroscopy window.
 
@@ -103,7 +112,9 @@ def estimate_qubit_frequency_window(
     power-broadened response is preferred. On the first power row whose score
     reaches ``min_response_score``, the contiguous frequency cluster with the
     largest integrated excess z-score is selected (ignoring weaker distant
-    crosstalk spikes). The window is padded by ``margin_ghz`` on each side,
+    crosstalk spikes). A row whose fraction of points above the noise floor
+    exceeds ``max_active_fraction`` is broadband drift or saturation rather than
+    a localized line, so it is never selected. The window is padded by ``margin_ghz`` on each side,
     expanded to at least ``min_window_ghz``, and clamped to the swept band.
 
     Args:
@@ -115,6 +126,8 @@ def estimate_qubit_frequency_window(
         noise_floor_sigma: Robust z-score treated as the noise floor.
         min_response_score: Minimum row score required to accept a response.
         despike: Whether to apply a 3-point median filter to ``|Δφ|``.
+        max_active_fraction: Largest fraction of finite points above the noise floor
+            a selected row may have, in ``(0, 1]``; ``None`` disables the check.
 
     Returns:
         The estimated window and per-power diagnostics.
@@ -130,6 +143,10 @@ def estimate_qubit_frequency_window(
         raise ValueError("noise_floor_sigma must be finite and non-negative")
     if not math.isfinite(min_response_score) or min_response_score <= 0:
         raise ValueError("min_response_score must be finite and positive")
+    if max_active_fraction is not None and (
+        not math.isfinite(max_active_fraction) or not 0.0 < max_active_fraction <= 1.0
+    ):
+        raise ValueError("max_active_fraction must be finite and in (0, 1]")
 
     x = np.asarray(frequencies, dtype=float).ravel()
     p = np.asarray(powers, dtype=float).ravel()
@@ -156,6 +173,7 @@ def estimate_qubit_frequency_window(
     selected_signal: np.ndarray | None = None
     selected_excess: np.ndarray | None = None
     selected_freqs: np.ndarray | None = None
+    diffuse_powers: list[float] = []
 
     for idx in order:
         power_db = float(p[idx])
@@ -176,6 +194,10 @@ def estimate_qubit_frequency_window(
             score = 0.0
         row_scores[power_db] = score
         if selected_idx is None and score >= min_response_score:
+            active_fraction = float(np.mean(excess > 0.0))
+            if max_active_fraction is not None and active_fraction > max_active_fraction:
+                diffuse_powers.append(power_db)
+                continue
             selected_idx = int(idx)
             selected_signal = signal
             selected_excess = excess
@@ -188,6 +210,18 @@ def estimate_qubit_frequency_window(
         or selected_freqs is None
     ):
         best_score = max(row_scores.values(), default=0.0)
+        if diffuse_powers:
+            powers_text = ", ".join(f"{power:g}" for power in diffuse_powers)
+            reason = (
+                f"every responding power row ({powers_text} dB) was too diffuse: active "
+                f"points exceeded max_active_fraction={max_active_fraction:g}, a broadband "
+                f"drift or saturated response (best score {best_score:.1f})"
+            )
+        else:
+            reason = (
+                f"no power row reached min_response_score={min_response_score:g} "
+                f"(best score {best_score:.1f})"
+            )
         return QubitFrequencyWindowResult(
             window_min=None,
             window_max=None,
@@ -195,10 +229,7 @@ def estimate_qubit_frequency_window(
             selected_power=None,
             selected_score=best_score,
             row_scores=row_scores,
-            reason=(
-                f"no power row reached min_response_score={min_response_score:g} "
-                f"(best score {best_score:.1f})"
-            ),
+            reason=reason,
         )
 
     selected_power = float(p[selected_idx])

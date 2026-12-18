@@ -33,11 +33,8 @@ from qdash.repository.execution_id import generate_execution_id
 from qdash.workflow.engine.task_parameters import normalize_default_run_parameters
 from qdash.workflow.service._internal.lifecycle import (
     on_flow_cancellation,
-    on_flow_cancellation_keep_lock,
     on_flow_crashed,
-    on_flow_crashed_keep_lock,
     on_flow_failure,
-    on_flow_failure_keep_lock,
 )
 from qdash.workflow.service.context import CalibContext, resolve_calib_context
 
@@ -53,11 +50,8 @@ __all__ = [
     "CalibService",
     "generate_execution_id",
     "on_flow_cancellation",
-    "on_flow_cancellation_keep_lock",
     "on_flow_crashed",
-    "on_flow_crashed_keep_lock",
     "on_flow_failure",
-    "on_flow_failure_keep_lock",
 ]
 
 _TASKCALL_HINT = (

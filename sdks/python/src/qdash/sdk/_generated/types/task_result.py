@@ -45,6 +45,11 @@ class TaskResult(UniversalBaseModel):
     Borderline quality warnings the task reported; empty for clean or older results.
     """
 
+    reanalyzable: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)
+    """
+
     default_view: typing.Optional[bool] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

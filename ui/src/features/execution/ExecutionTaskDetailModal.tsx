@@ -23,7 +23,7 @@ import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
 import { TaskWarningsBadge, TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import type { InvestigationTarget, TaskChatContext } from "@/types/agentChat";
-import { firstPublishedParameter, inExecution } from "@/lib/provenanceTarget";
+import { firstPublishedParameter, inExecution, onChip } from "@/lib/provenanceTarget";
 import { formatDateTime, formatDateTimeCompact } from "@/lib/utils/datetime";
 import {
   TaskDetailsHeader,
@@ -292,13 +292,16 @@ export function ExecutionTaskDetailModal({
           )}
           <div className="pt-2 mt-2 border-t border-base-300 flex items-center gap-2 flex-wrap">
             <LineageButton
-              target={inExecution(
-                firstPublishedParameter(
-                  qid,
-                  selectedTask.output_parameters,
-                  selectedTask.input_parameters,
+              target={onChip(
+                inExecution(
+                  firstPublishedParameter(
+                    qid,
+                    selectedTask.output_parameters,
+                    selectedTask.input_parameters,
+                  ),
+                  executionId,
                 ),
-                executionId,
+                chipId,
               )}
               className="btn btn-xs btn-outline"
             >

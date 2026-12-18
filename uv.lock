@@ -3,8 +3,8 @@ revision = 5
 requires-python = ">=3.11, <3.14"
 resolution-markers = [
     "python_full_version >= '3.13' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.13' and sys_platform != 'emscripten'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten'",
     "python_full_version < '3.12'",
 ]
@@ -635,8 +635,8 @@ version = "1.4.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.13' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.13' and sys_platform != 'emscripten'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten'",
 ]
 dependencies = [
@@ -2367,8 +2367,8 @@ version = "3.7"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.13' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.13' and sys_platform != 'emscripten'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/dc/76/3af777226b63a5e64a6b36b1ec5855c14e2b94a37096d4760e595fc43511/networkx-3.7.tar.gz", hash = "sha256:fd77a511bd90f39f3d016351345b52cf5319b813bdca01de3f755d3cca62e96a", size = 1866482, upload-time = "2026-09-21T16:45:16.974Z" }
@@ -2839,8 +2839,8 @@ version = "0.26.2"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.13' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.13' and sys_platform != 'emscripten'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten'",
 ]
 dependencies = [
@@ -4154,7 +4154,7 @@ wheels = [
 [[package]]
 name = "qubex"
 version = "1.5.0rc2"
-source = { git = "https://github.com/amachino/qubex.git?branch=develop#ba670aadf49b3dd8f644d2db0201d76c7de7c380" }
+source = { git = "https://github.com/amachino/qubex.git?branch=develop#df836abfa446668a6428565bfcb3846a62554989" }
 dependencies = [
     { name = "anywidget" },
     { name = "cma" },
@@ -4222,7 +4222,7 @@ wheels = [
 
 [[package]]
 name = "quelware-client"
-version = "0.8.0"
+version = "0.9.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "betterproto2" },
@@ -4230,9 +4230,9 @@ dependencies = [
     { name = "quelware-core" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bd/92/cf4a24aeb39b59ad495246c6037642838cd0c3e3cbccc826995cdf15f340/quelware_client-0.8.0.tar.gz", hash = "sha256:69119235cd883894f019c018d3b2d191368d25a2638cc5ccf6439fc710388d2e", size = 83576, upload-time = "2026-11-20T02:22:08.908Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/05/d8/f217d35f63f46cb5bc11bd19044f43df5eb92fad676eb0fc17686d9b7ff3/quelware_client-0.9.0.tar.gz", hash = "sha256:d41d41a8ae7a11870debd34e7cfc8f11809595f94b28597819434f43fb5cf2c1", size = 86473, upload-time = "2026-12-16T09:07:43.111Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4b/ce/50b39464358e41427b1fd37404fffe25b7656be9b1a824ba40e0c477b242/quelware_client-0.8.0-py3-none-any.whl", hash = "sha256:1a7a84ffde1c6d81806127dae9698066408b8f8239aa6119a78b8b9364a1a505", size = 53523, upload-time = "2026-11-20T02:22:04.531Z" },
+    { url = "https://files.pythonhosted.org/packages/6d/32/c310609fc4f55d72073b914d1b189980247aed55732c7e401426f78e9ae5/quelware_client-0.9.0-py3-none-any.whl", hash = "sha256:0fa764877edd5dfa096fbd548635fc117e541e38b963568a8b85bacfbd5d1590", size = 54651, upload-time = "2026-12-16T09:07:41.412Z" },
 ]
 
 [[package]]
@@ -4294,7 +4294,7 @@ runtime-compilation = [
 [[package]]
 name = "qxcore"
 version = "1.5.0rc2"
-source = { git = "https://github.com/amachino/qubex.git?subdirectory=packages%2Fqxcore&branch=develop#ba670aadf49b3dd8f644d2db0201d76c7de7c380" }
+source = { git = "https://github.com/amachino/qubex.git?subdirectory=packages%2Fqxcore&branch=develop#df836abfa446668a6428565bfcb3846a62554989" }
 dependencies = [
     { name = "netcdf4" },
     { name = "numpy" },
@@ -4308,7 +4308,7 @@ dependencies = [
 [[package]]
 name = "qxdriver-quel1"
 version = "1.5.0rc2"
-source = { git = "https://github.com/amachino/qubex.git?subdirectory=packages%2Fqxdriver-quel1&branch=develop#ba670aadf49b3dd8f644d2db0201d76c7de7c380" }
+source = { git = "https://github.com/amachino/qubex.git?subdirectory=packages%2Fqxdriver-quel1&branch=develop#df836abfa446668a6428565bfcb3846a62554989" }
 dependencies = [
     { name = "numpy" },
     { name = "plotly" },
@@ -4320,12 +4320,12 @@ dependencies = [
 [[package]]
 name = "qxfitting"
 version = "1.5.0rc2"
-source = { git = "https://github.com/amachino/qubex.git?subdirectory=packages%2Fqxfitting&branch=develop#ba670aadf49b3dd8f644d2db0201d76c7de7c380" }
+source = { git = "https://github.com/amachino/qubex.git?subdirectory=packages%2Fqxfitting&branch=develop#df836abfa446668a6428565bfcb3846a62554989" }
 
 [[package]]
 name = "qxpulse"
 version = "1.5.0rc2"
-source = { git = "https://github.com/amachino/qubex.git?subdirectory=packages%2Fqxpulse&branch=develop#ba670aadf49b3dd8f644d2db0201d76c7de7c380" }
+source = { git = "https://github.com/amachino/qubex.git?subdirectory=packages%2Fqxpulse&branch=develop#df836abfa446668a6428565bfcb3846a62554989" }
 dependencies = [
     { name = "numpy" },
     { name = "plotly" },
@@ -4338,7 +4338,7 @@ dependencies = [
 [[package]]
 name = "qxschema"
 version = "1.5.0rc2"
-source = { git = "https://github.com/amachino/qubex.git?subdirectory=packages%2Fqxschema&branch=develop#ba670aadf49b3dd8f644d2db0201d76c7de7c380" }
+source = { git = "https://github.com/amachino/qubex.git?subdirectory=packages%2Fqxschema&branch=develop#df836abfa446668a6428565bfcb3846a62554989" }
 dependencies = [
     { name = "numpy" },
     { name = "qxcore" },
@@ -4347,7 +4347,7 @@ dependencies = [
 [[package]]
 name = "qxsimulator"
 version = "1.5.0rc2"
-source = { git = "https://github.com/amachino/qubex.git?subdirectory=packages%2Fqxsimulator&branch=develop#ba670aadf49b3dd8f644d2db0201d76c7de7c380" }
+source = { git = "https://github.com/amachino/qubex.git?subdirectory=packages%2Fqxsimulator&branch=develop#df836abfa446668a6428565bfcb3846a62554989" }
 dependencies = [
     { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -4366,7 +4366,7 @@ dependencies = [
 [[package]]
 name = "qxvisualizer"
 version = "1.5.0rc2"
-source = { git = "https://github.com/amachino/qubex.git?subdirectory=packages%2Fqxvisualizer&branch=develop#ba670aadf49b3dd8f644d2db0201d76c7de7c380" }
+source = { git = "https://github.com/amachino/qubex.git?subdirectory=packages%2Fqxvisualizer&branch=develop#df836abfa446668a6428565bfcb3846a62554989" }
 dependencies = [
     { name = "numpy" },
     { name = "plotly" },
@@ -4696,8 +4696,8 @@ version = "1.10.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.13' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.13' and sys_platform != 'emscripten'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten'",
 ]
 dependencies = [
@@ -4783,8 +4783,8 @@ version = "1.18.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.13' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.13' and sys_platform != 'emscripten'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten'",
 ]
 dependencies = [

@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import traceback
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from prefect import get_run_logger
 
@@ -57,24 +57,8 @@ __all__ = [
     "BatchTaskRunResults",
     "DistributedRun",
     "ExecutionRunner",
-    "GitHubConfigSource",
     "TaskRunResult",
 ]
-
-
-class GitHubConfigSource(Protocol):
-    """The part of a GitHub integration the runner uses to pull config.
-
-    Declared here so the engine does not import the service layer.
-    """
-
-    def check_credentials(self) -> bool:
-        """Return whether GitHub credentials are configured."""
-        ...
-
-    def pull_config(self) -> str | None:
-        """Pull the configuration and return the commit id, if any."""
-        ...
 
 
 class ExecutionRunner:
@@ -88,7 +72,6 @@ class ExecutionRunner:
     def __init__(
         self,
         config: CalibConfig,
-        github_integration: GitHubConfigSource | None = None,
         snapshot_loader: SnapshotParameterLoader | None = None,
         *,
         github_pull_fn: Callable[[], str | None] | None = None,
@@ -97,15 +80,12 @@ class ExecutionRunner:
 
         Args:
             config: Session configuration
-            github_integration: Optional GitHub integration for config pull.
-                Used only when ``github_pull_fn`` is not given.
             snapshot_loader: Optional snapshot parameter loader for re-execution
             github_pull_fn: Optional callback that pulls the configuration and
                 returns its commit id, or None when nothing was pulled. It owns
                 the credential check.
         """
         self.config = config
-        self.github_integration = github_integration
         self._github_pull_fn = github_pull_fn
         self._snapshot_loader = snapshot_loader
         self._source_task_id: str | None = None
@@ -237,13 +217,10 @@ class ExecutionRunner:
 
     def _pull_github_config(self, logger: Any) -> None:
         """Pull configuration from GitHub and record its commit id on the note."""
-        if self._github_pull_fn is not None:
-            commit_id = self._github_pull_fn()
-        elif self.github_integration is not None and self.github_integration.check_credentials():
-            commit_id = self.github_integration.pull_config()
-        else:
+        if self._github_pull_fn is None:
             logger.warning("GitHub credentials not configured, skipping pull")
             return
+        commit_id = self._github_pull_fn()
         if commit_id is not None and commit_id != "" and self.config.note is not None:
             self.config.note["config_commit_id"] = commit_id
 
@@ -594,11 +571,21 @@ class ExecutionRunner:
     def _merge_calib_data(
         self, executed_context: TaskContext, update_calibration_parameters: bool
     ) -> None:
-        """Copy the executed context's calibration data into the session context."""
+        """Copy the executed context's calibration data into the session context.
+
+        Merged per parameter, so a qid's values that the executed context did not
+        carry, such as ones another call published meanwhile, are kept.
+        """
         if not update_calibration_parameters:
             return
-        self.task_context.state.calib_data.qubit.update(executed_context.calib_data.qubit)
-        self.task_context.state.calib_data.coupling.update(executed_context.calib_data.coupling)
+        session = self.task_context.state.calib_data
+        executed = executed_context.calib_data
+        for target, source in (
+            (session.qubit, executed.qubit),
+            (session.coupling, executed.coupling),
+        ):
+            for qid, params in source.items():
+                target.setdefault(qid, {}).update(params)
 
     def _track_and_extract(
         self,

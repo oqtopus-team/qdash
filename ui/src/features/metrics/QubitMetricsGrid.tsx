@@ -1,4 +1,5 @@
-import { useMemo, useState, useRef, useCallback, memo } from "react";
+import { useDebouncedCallback } from "@tanstack/react-pacer";
+import { useMemo, useState, useCallback, memo } from "react";
 
 import { GitBranch } from "lucide-react";
 
@@ -289,7 +290,6 @@ export function QubitMetricsGrid({
 
   // LOD state with ref to avoid excessive re-renders
   const [lodLevel, setLodLevel] = useState<"high" | "medium" | "low">("high");
-  const lodTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Modal state
   const [selectedQubitInfo, setSelectedQubitInfo] = useState<SelectedQubitInfo | null>(null);
@@ -310,16 +310,14 @@ export function QubitMetricsGrid({
   const numRegions = Math.floor(effectiveGridSize / regionSize);
 
   // Debounced LOD update to avoid excessive re-renders during zoom
-  const handleTransform = useCallback((_: unknown, state: { scale: number }) => {
-    if (lodTimeoutRef.current) {
-      clearTimeout(lodTimeoutRef.current);
-    }
-    lodTimeoutRef.current = setTimeout(() => {
+  const handleTransform = useDebouncedCallback(
+    (_: unknown, state: { scale: number }) => {
       const scale = state.scale;
       const newLod = scale >= 0.9 ? "high" : scale >= 0.6 ? "medium" : "low";
       setLodLevel((prev) => (prev !== newLod ? newLod : prev));
-    }, 100);
-  }, []);
+    },
+    { wait: 100 },
+  );
 
   // Get color for value. A zero min and max means "fit the data".
   const getColor = useCallback(
@@ -684,6 +682,7 @@ export function QubitMetricsGrid({
                   target={{
                     parameterName: metricKey,
                     qid: selectedQubitInfo.qid,
+                    chipId,
                   }}
                   className="btn btn-ghost btn-sm sm:btn-md"
                 >

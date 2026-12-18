@@ -33,7 +33,6 @@ from qdash.workflow.service.targets import QubitTargets
 from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_1Q_TASKS, FULL_2Q_TASKS
 from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fixtures
     chips_without_topology,
-    clear_session_state,
     mock_flow_session_deps,
     pipeline_execution_env,
 )

@@ -16,7 +16,7 @@ from qdash_qubex.analysis.spectroscopy import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,7 @@ WINDOW_EDGE_MARGIN_GHZ = 0.10
 def estimate_mapped_windows(
     frequencies: np.ndarray,
     powers: np.ndarray,
-    traces_by_power: list[list[list[np.ndarray]]],
+    traces_by_power: Sequence[Sequence[Sequence[np.ndarray | None]]],
     mapping: ResonatorQubitMappingResult,
     withheld: Mapping[str, str],
     window_width: float,
@@ -37,7 +37,8 @@ def estimate_mapped_windows(
 
     Powers at which the mapped candidate's column was suppressed as telegraph
     noise are left out, because their traces would place the window on
-    readout jumps instead of the qubit response. Only windows that were
+    readout jumps instead of the qubit response, and so are powers at which
+    the pair was not measured. Only windows that were
     located are returned; a qubit without one still publishes its mapping.
     """
     telegraph_by_power = [detect_telegraph_columns(frequencies, grid) for grid in traces_by_power]
@@ -47,17 +48,24 @@ def estimate_mapped_windows(
         column = outcome.candidate_position
         if outcome.status != "mapped" or column is None or member in withheld:
             continue
-        clean = [index for index, flags in enumerate(telegraph_by_power) if not flags[column]]
+        clean = [
+            index
+            for index, flags in enumerate(telegraph_by_power)
+            if not flags[column] and traces_by_power[index][row][column] is not None
+        ]
         if not clean:
             run_logger(logger).warning(
-                f"[{task_name}] qid={member} has no frequency window: candidate "
-                f"C{column} is telegraph noise at every power"
+                "[%s] qid=%s has no frequency window: candidate "
+                "C%s is telegraph noise or unmeasured at every power",
+                task_name,
+                member,
+                column,
             )
             continue
         window = estimate_qubit_frequency_window(
             frequencies,
             powers[clean],
-            np.vstack([traces_by_power[index][row][column] for index in clean]),
+            np.vstack([np.asarray(traces_by_power[index][row][column]) for index in clean]),
             margin_ghz=WINDOW_EDGE_MARGIN_GHZ,
             min_window_ghz=window_width,
         )

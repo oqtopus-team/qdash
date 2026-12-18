@@ -1,9 +1,14 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Image } from "@earendil-works/pi-tui";
-import { mediaTypeForPath, type QDashConnection, type TaskResultResponse } from "../connection/qdash-connection.js";
+import {
+  isVisionImageType,
+  mediaTypeForPath,
+  type QDashConnection,
+  type TaskResultResponse,
+} from "../connection/qdash-connection.js";
 import { plainBox, textComponent } from "../render/render.js";
 
-export { mediaTypeForPath };
+export { isVisionImageType, mediaTypeForPath };
 
 export type FigureDetails = {
   tool: string;
@@ -36,7 +41,7 @@ export async function fetchFigureDetails(client: QDashConnection, path: string):
     mediaType,
     sizeBytes: bytes.byteLength,
   };
-  if (mediaType.startsWith("image/")) details.base64 = bytes.toString("base64");
+  if (isVisionImageType(mediaType)) details.base64 = bytes.toString("base64");
   else details.text = bytes.toString("utf8");
   return details;
 }
@@ -64,7 +69,7 @@ export function figureResultText(details: FigureDetails): string {
 }
 
 export function figureComponent(details: FigureDetails, theme: Theme) {
-  if (details.base64 && details.mediaType.startsWith("image/")) {
+  if (details.base64 && isVisionImageType(details.mediaType)) {
     return new Image(
       details.base64,
       details.mediaType,

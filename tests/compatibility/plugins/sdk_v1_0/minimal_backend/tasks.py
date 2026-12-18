@@ -1,8 +1,8 @@
-"""Calibration tasks of the ``frozen_lab`` backend, in both styles SDK 1.0.0 offers.
+"""Calibration tasks of the ``frozen_lab`` backend, as SDK 1.0.0 ``BaseTask`` subclasses.
 
 FROZEN FIXTURE for ``qdash-plugin-sdk`` API 1.0.0; never rewrite it to fit a core change.
-``CheckFrozenT1`` is a ``BaseTask`` subclass declared from shared ``ParameterDef`` values;
-``check_frozen_resonator`` is a function :func:`calibration_task` turns into a task class.
+``CheckFrozenT1`` is declared from shared ``ParameterDef`` values; ``CheckFrozenResonator``
+declares its specs inline.
 """
 
 from __future__ import annotations
@@ -28,7 +28,6 @@ from qdash.plugin_sdk import (
     TaskWarning,
     Unit,
     batch_run_stub,
-    calibration_task,
     convert_unit,
     inputs,
     outputs,
@@ -134,26 +133,42 @@ class CheckFrozenT1(BaseTask):
         raise NotImplementedError(f"{self.name} runs one qubit at a time")
 
 
-@calibration_task(
-    name="CheckFrozenResonator",
-    backend=BACKEND,
-    task_type="qubit",
-    documentation=TaskDocumentation(description="Finds the frozen readout resonator."),
-    run_spec={"points": RunParameterSpec(value_type="int", default=11, description="Points")},
-    output_spec={
-        "readout_frequency": OutputParameterSpec(unit=Unit.GHz, description="Readout frequency")
-    },
-)
-def check_frozen_resonator(
-    backend: BaseBackend, qid: str, *, run_params: Mapping[str, Any], task: BaseTask
-) -> PostProcessResult:
+class CheckFrozenResonator(BaseTask):
     """Read the resonator frequency off the controller, with a Plotly-only figure."""
-    frequency = controller_of(backend).resonator_ghz(qid)
-    task.output_parameters["readout_frequency"].value = frequency
-    points = [frequency + 0.001 * i for i in range(run_params["points"])]
-    figure = FigureArtifact(plotly_json=plotly_line(points, points, f"Q{qid} resonator"))
-    return PostProcessResult(output_parameters=task.output_parameters, figures=[figure])
+
+    name: str = "CheckFrozenResonator"
+    backend: str = BACKEND
+    task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation | None] = TaskDocumentation(
+        description="Finds the frozen readout resonator."
+    )
+    run_spec: ClassVar[Mapping[str, RunParameterSpec]] = {
+        "points": RunParameterSpec(value_type="int", default=11, description="Points")
+    }
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {
+        "readout_frequency": OutputParameterSpec(unit=Unit.GHz, description="Readout frequency")
+    }
+
+    @override
+    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+        return PreProcessResult(
+            input_parameters=self.input_parameters, run_parameters=self.run_parameters
+        )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        return RunResult(raw_result=controller_of(backend).resonator_ghz(qid))
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult:
+        frequency = run_result.raw_result
+        self.output_parameters["readout_frequency"].value = frequency
+        points = [frequency + 0.001 * i for i in range(self.run_parameters["points"].get_value())]
+        figure = FigureArtifact(plotly_json=plotly_line(points, points, f"Q{qid} resonator"))
+        return PostProcessResult(output_parameters=self.output_parameters, figures=[figure])
 
 
-TASK_CATALOG: tuple[type[BaseTask], ...] = (CheckFrozenT1, check_frozen_resonator)
+TASK_CATALOG: tuple[type[BaseTask], ...] = (CheckFrozenT1, CheckFrozenResonator)
 """The declared task catalog the API lists without parsing this module."""

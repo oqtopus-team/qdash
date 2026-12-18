@@ -3,9 +3,9 @@
 `qdash-minimal-backend` is the smallest complete QDash backend plugin, meant to be copied as the
 starting point for connecting your own control software. It adds the `minimal_lab` backend, which
 drives an in-memory mock controller, two calibration tasks, a chip topology template, and task
-knowledge for the QDash agent. Every module imports only the Python standard library and
-[`qdash-plugin-sdk`](../../sdks/plugin-python/README.md), so the package installs and tests
-without the QDash server, NumPy, or Plotly.
+knowledge for the QDash agent. Every module imports only the Python standard library,
+[`qdash-plugin-sdk`](../../sdks/plugin-python/README.md), and NumPy, which `tasks.py` uses to
+build raw data, so the package installs and tests without the QDash server, netCDF4, or Plotly.
 
 | File | Holds |
 | --- | --- |
@@ -18,11 +18,13 @@ without the QDash server, NumPy, or Plotly.
 
 | Task | Written as | Reads | Writes |
 | --- | --- | --- | --- |
-| `CheckResonator` | A function, `check_resonator`, decorated with `@calibration_task` | nothing | `readout_frequency` (GHz) |
-| `CheckRabi` | A `BaseTask` subclass | `readout_frequency`, 10.0 GHz when none is stored | `pi_amplitude` (a.u.) |
+| `CheckResonator` | A `BaseTask` subclass with no `preprocess` input | nothing | `readout_frequency` (GHz) |
+| `CheckRabi` | A `BaseTask` subclass whose `preprocess` reads a stored input | `readout_frequency`, 10.0 GHz when none is stored | `pi_amplitude` (a.u.) |
 
 Both tasks return their plot as a `FigureArtifact` built from Plotly JSON, which QDash saves
 without Plotly installed. A `FigureArtifact` can instead carry PNG bytes your own renderer made.
+Both also return their measured sweep as `PreFitRawData` from `extract_raw_data`, which QDash saves as a NetCDF file before
+`postprocess` runs, so the sweep is kept even when the fit is rejected.
 
 ## Start your own plugin
 
@@ -33,12 +35,12 @@ without Plotly installed. A `FigureArtifact` can instead carry PNG bytes your ow
 3. Replace `MockController` with the client of your control software. Keep its import inside
    `backend.py` or the task modules, never in `plugin.py`: QDash imports every plugin's spec in
    the API and the worker.
-4. Replace the tasks with your own, in either style. A function suits a measurement that needs
-   no task state; a subclass suits shared steps, such as `CheckRabi`'s `preprocess`, which reads
-   the stored readout frequency. The QDash API cannot parse a function-built task from source,
-   so the backend names `TASK_CATALOG` as its `task_catalog`, and the API imports `tasks.py` to
-   list the tasks. Keep `TASK_CATALOG` listing every task the module defines; the conformance
-   test fails when it does not.
+4. Replace the tasks with your own `BaseTask` subclasses. When several tasks share steps, such
+   as `CheckRabi`'s `preprocess`, which reads the stored readout frequency, move those steps into
+   a task base class for your backend so each task declares only its parameters and measurement.
+   The backend names `TASK_CATALOG` as its `task_catalog`, so the API imports `tasks.py` to list
+   the tasks. Keep `TASK_CATALOG` listing every task the module defines; the conformance test
+   fails when it does not.
 5. Replace `topologies/minimal-2q.yaml` with your chip layouts. Each file's `id` must equal its
    file name without the suffix. Delete the directory and `topologies_dir_resolver` if you add
    no topology.
@@ -91,7 +93,8 @@ plugin's own backend and task modules, that the manifest's topology files resolv
 directory, that the knowledge and the declared task catalog resolve as QDash reads them, that
 `MinimalLabBackend` follows the connect and disconnect lifecycle and reports its capabilities
 as a tuple, and that each task registers
-and runs `preprocess`, `run`, and `postprocess` on the backend with figures QDash can save:
+and runs `preprocess`, `run`, and `postprocess` on the backend with figures QDash can save and
+raw data that writes as NetCDF; `require_raw_data=True` makes an empty `extract_raw_data` fail:
 
 ```bash
 uv pip install -e ".[test]"

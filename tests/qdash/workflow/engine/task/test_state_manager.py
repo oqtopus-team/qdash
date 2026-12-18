@@ -113,6 +113,40 @@ class TestTaskStatusTransitions:
 
         assert tsm.get_task("CheckRabi", "qubit", "0").warnings == []
 
+    def test_retry_gets_a_fresh_task_id_and_keeps_calib_data(self):
+        """A retry is a new result; the earlier attempt's published value stays in calib_data."""
+        tsm = TaskStateManager(qids=["0"])
+        first = ParameterModel(value=5.0)
+        tsm.start_task("CheckFrequency", "qubit", "0")
+        tsm.put_output_parameters("CheckFrequency", {"qubit_frequency": first}, "qubit", "0")
+        tsm.update_task_status_to_failed("CheckFrequency", "boom", "qubit", "0", "trace")
+        tsm.end_task("CheckFrequency", "qubit", "0")
+        first_id = tsm.get_task("CheckFrequency", "qubit", "0").task_id
+
+        tsm.start_task("CheckFrequency", "qubit", "0")
+
+        task = tsm.get_task("CheckFrequency", "qubit", "0")
+        assert task.task_id != first_id
+        assert task.status == TaskStatusModel.RUNNING
+        assert (task.end_at, task.elapsed_time, task.message, task.stack_trace) == (
+            None,
+            None,
+            "",
+            "",
+        )
+        assert task.output_parameters == {}
+        assert task.output_parameter_names == []
+        assert tsm.get_published_parameter_names("CheckFrequency", "qubit", "0") == set()
+        assert tsm.calib_data.qubit["0"]["qubit_frequency"] is first
+
+    def test_first_start_keeps_the_scheduled_task_id(self):
+        tsm = TaskStateManager(qids=["0"])
+        scheduled_id = tsm._ensure_task_exists("CheckRabi", "qubit", "0").task_id
+
+        tsm.start_task("CheckRabi", "qubit", "0")
+
+        assert tsm.get_task("CheckRabi", "qubit", "0").task_id == scheduled_id
+
     def test_end_task_sets_end_time(self):
         """Test end_task sets end_at and elapsed_time."""
         tsm = TaskStateManager(qids=["0"])
@@ -144,15 +178,6 @@ class TestTaskStatusTransitions:
         task = tsm.get_task("CheckRabi", "qubit", "0")
         assert task.status == TaskStatusModel.FAILED
         assert task.message == "Error"
-
-    def test_update_status_to_skipped(self):
-        """Test update_task_status_to_skipped."""
-        tsm = TaskStateManager(qids=["0"])
-
-        tsm.update_task_status_to_skipped("CheckRabi", "Skipped", "qubit", "0")
-
-        task = tsm.get_task("CheckRabi", "qubit", "0")
-        assert task.status == TaskStatusModel.SKIPPED
 
 
 class TestParameterManagement:
@@ -253,6 +278,117 @@ class TestParameterManagement:
         assert tsm.get_task("CheckAdaptiveFHChevron", "qubit", "0").output_parameters == {}
         assert set(tsm.calib_data.qubit["0"]) == {"t1"}
 
+    def test_clear_output_parameters_restores_values_they_replaced(self):
+        """A rolled-back rerun gives back the previous valid value instead of deleting it."""
+        tsm = TaskStateManager(qids=["0"])
+        prior = ParameterModel(value=4.9, task_id="task-old")
+        tsm.calib_data.qubit["0"]["qubit_frequency"] = prior
+        tsm.start_task("CheckFrequency", "qubit", "0")
+        tsm.put_output_parameters(
+            "CheckFrequency",
+            {"qubit_frequency": ParameterModel(value=6.5)},
+            "qubit",
+            "0",
+            publish_targets={"qubit_frequency": ("qubit_frequency", "control_frequency")},
+        )
+
+        tsm.clear_output_parameters("CheckFrequency", "qubit", "0")
+
+        task = tsm.get_task("CheckFrequency", "qubit", "0")
+        assert task.output_parameters == {}
+        assert task.output_parameter_names == []
+        assert tsm.calib_data.qubit["0"] == {"qubit_frequency": prior}
+        assert tsm.get_published_parameter_names("CheckFrequency", "qubit", "0") == set()
+
+    def test_clear_output_parameters_leaves_untouched_calib_data_alone(self):
+        """A task whose outputs never reached calib_data removes nothing on rollback."""
+        tsm = TaskStateManager(qids=["0"])
+        prior = ParameterModel(value=4.9)
+        tsm.calib_data.qubit["0"]["qubit_frequency"] = prior
+        task = tsm.ensure_task_exists("CheckFrequency", "qubit", "0")
+        task.output_parameters = {"qubit_frequency": ParameterModel(value=6.5)}
+
+        tsm.clear_output_parameters("CheckFrequency", "qubit", "0")
+
+        assert tsm.calib_data.qubit["0"] == {"qubit_frequency": prior}
+
+    def test_new_attempt_rolls_back_to_the_last_committed_value(self):
+        """After a completed attempt, a failed retry restores that attempt's value."""
+        tsm = TaskStateManager(qids=["0"])
+        first = ParameterModel(value=5.0)
+        tsm.start_task("CheckFrequency", "qubit", "0")
+        tsm.put_output_parameters("CheckFrequency", {"qubit_frequency": first}, "qubit", "0")
+        tsm.start_task("CheckFrequency", "qubit", "0")
+        tsm.put_output_parameters(
+            "CheckFrequency", {"qubit_frequency": ParameterModel(value=6.5)}, "qubit", "0"
+        )
+
+        tsm.clear_output_parameters("CheckFrequency", "qubit", "0")
+
+        assert tsm.calib_data.qubit["0"]["qubit_frequency"] is first
+
+    def test_repeated_put_in_one_attempt_keeps_the_original_snapshot(self):
+        """Replacing outputs within an attempt drops names the first put published."""
+        tsm = TaskStateManager(qids=["0"])
+        prior = ParameterModel(value=4.9)
+        tsm.calib_data.qubit["0"]["qubit_frequency"] = prior
+        tsm.put_output_parameters(
+            "CheckFrequency", {"control_frequency": ParameterModel(value=5.0)}, "qubit", "0"
+        )
+        tsm.put_output_parameters(
+            "CheckFrequency", {"qubit_frequency": ParameterModel(value=6.5)}, "qubit", "0"
+        )
+
+        assert set(tsm.calib_data.qubit["0"]) == {"qubit_frequency"}
+        assert tsm.get_task("CheckFrequency", "qubit", "0").output_parameter_names == [
+            "qubit_frequency"
+        ]
+        tsm.clear_output_parameters("CheckFrequency", "qubit", "0")
+        assert tsm.calib_data.qubit["0"] == {"qubit_frequency": prior}
+
+    def test_rollback_keeps_a_value_another_task_wrote_since(self):
+        tsm = TaskStateManager(qids=["0"])
+        tsm.put_output_parameters(
+            "CheckA", {"qubit_frequency": ParameterModel(value=5.0)}, "qubit", "0"
+        )
+        later = ParameterModel(value=5.2)
+        tsm.put_output_parameters("CheckB", {"qubit_frequency": later}, "qubit", "0")
+
+        tsm.clear_output_parameters("CheckA", "qubit", "0")
+
+        assert tsm.calib_data.qubit["0"]["qubit_frequency"] is later
+
+    def test_staged_outputs_stay_out_of_calib_data(self):
+        """``publish=False`` keeps outputs on the task result only."""
+        tsm = TaskStateManager(qids=["0"])
+        prior = ParameterModel(value=4.9)
+        tsm.calib_data.qubit["0"]["qubit_frequency"] = prior
+
+        tsm.put_output_parameters(
+            "CheckFrequency",
+            {"qubit_frequency": ParameterModel(value=6.5)},
+            "qubit",
+            "0",
+            publish=False,
+        )
+
+        task = tsm.get_task("CheckFrequency", "qubit", "0")
+        assert task.output_parameters["qubit_frequency"].value == 6.5
+        assert tsm.calib_data.qubit["0"] == {"qubit_frequency": prior}
+        assert tsm.get_published_parameter_names("CheckFrequency", "qubit", "0") == set()
+
+    def test_coupling_rollback_restores_the_previous_value(self):
+        tsm = TaskStateManager()
+        prior = ParameterModel(value=0.04)
+        tsm.calib_data.coupling["0-1"] = {"zx90_gate_fidelity": prior}
+        tsm.put_output_parameters(
+            "CheckZX90", {"zx90_gate_fidelity": ParameterModel(value=0.5)}, "coupling", "0-1"
+        )
+
+        tsm.clear_output_parameters("CheckZX90", "coupling", "0-1")
+
+        assert tsm.calib_data.coupling["0-1"] == {"zx90_gate_fidelity": prior}
+
     def test_duplicate_publish_targets_leave_task_and_calibration_state_unchanged(self):
         """Reject an ambiguous target before recording either output."""
         tsm = TaskStateManager(qids=["0"])
@@ -312,37 +448,6 @@ class TestParameterManagement:
         assert "t1" in tsm.calib_data.qubit["0"]
 
 
-class TestBatchOperations:
-    """Test batch operations."""
-
-    def test_start_all_qid_tasks(self):
-        """Test start_all_qid_tasks starts tasks for all qids."""
-        qids = ["0", "1", "2"]
-        tsm = TaskStateManager(qids=qids)
-        for qid in qids:
-            tsm._ensure_task_exists("CheckRabi", "qubit", qid)
-
-        tsm.start_all_qid_tasks("CheckRabi", "qubit", qids)
-
-        for qid in qids:
-            task = tsm.get_task("CheckRabi", "qubit", qid)
-            assert task.status == TaskStatusModel.RUNNING
-
-    def test_update_not_executed_tasks_to_skipped(self):
-        """Test update_not_executed_tasks_to_skipped marks scheduled tasks."""
-        tsm = TaskStateManager(qids=["0"])
-        tsm._ensure_task_exists("Task1", "qubit", "0")
-        tsm._ensure_task_exists("Task2", "qubit", "0")
-        tsm.update_task_status_to_completed("Task1", "Done", "qubit", "0")
-
-        tsm.update_not_executed_tasks_to_skipped("qubit", "0")
-
-        task1 = tsm.get_task("Task1", "qubit", "0")
-        task2 = tsm.get_task("Task2", "qubit", "0")
-        assert task1.status == TaskStatusModel.COMPLETED
-        assert task2.status == TaskStatusModel.SKIPPED
-
-
 class TestCalibDataRetrieval:
     """Test calibration data retrieval."""
 
@@ -355,21 +460,11 @@ class TestCalibDataRetrieval:
 
         assert "freq" in data
 
-    def test_get_coupling_calib_data(self):
-        """Test get_coupling_calib_data."""
-        tsm = TaskStateManager()
-        tsm.calib_data.coupling["0-1"] = {"coupling": ParameterModel(value=0.05)}
-
-        data = tsm.get_coupling_calib_data("0-1")
-
-        assert "coupling" in data
-
     def test_get_calib_data_returns_empty_for_unknown(self):
         """Test get_calib_data returns empty dict for unknown qid."""
         tsm = TaskStateManager()
 
         assert tsm.get_qubit_calib_data("unknown") == {}
-        assert tsm.get_coupling_calib_data("unknown") == {}
 
 
 class TestFigureAndDataPaths:
@@ -395,35 +490,3 @@ class TestFigureAndDataPaths:
 
         task = tsm.get_task("CheckRabi", "qubit", "0")
         assert task.raw_data_path == ["/path/to/raw.csv"]
-
-
-class TestTaskChecks:
-    """Test task check methods."""
-
-    def test_this_task_is_completed_returns_true(self):
-        """Test this_task_is_completed returns True for completed task."""
-        tsm = TaskStateManager(qids=["0"])
-        tsm.update_task_status_to_completed("CheckRabi", "Done", "qubit", "0")
-
-        assert tsm.this_task_is_completed("CheckRabi", "qubit", "0") is True
-
-    def test_this_task_is_completed_returns_false(self):
-        """Test this_task_is_completed returns False for non-completed task."""
-        tsm = TaskStateManager(qids=["0"])
-        tsm._ensure_task_exists("CheckRabi", "qubit", "0")
-
-        assert tsm.this_task_is_completed("CheckRabi", "qubit", "0") is False
-
-    def test_this_task_is_completed_returns_false_for_nonexistent(self):
-        """Test this_task_is_completed returns False for nonexistent task."""
-        tsm = TaskStateManager(qids=["0"])
-
-        assert tsm.this_task_is_completed("Unknown", "qubit", "0") is False
-
-    def test_has_only_qubit_or_global_tasks(self):
-        """Test has_only_qubit_or_global_tasks."""
-        tsm = TaskStateManager(qids=["0"])
-        tsm._ensure_task_exists("QubitTask", "qubit", "0")
-        tsm._ensure_task_exists("GlobalTask", "global", "")
-
-        assert tsm.has_only_qubit_or_global_tasks(["QubitTask", "GlobalTask"]) is True

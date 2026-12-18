@@ -150,7 +150,6 @@ class _Harness:
             data_saver=MagicMock(),
             history_recorder=TaskHistoryRecorder(
                 task_result_history_repo=history_repo,
-                chip_repo=MagicMock(),
                 chip_history_repo=MagicMock(),
                 provenance_recorder=provenance,
             ),

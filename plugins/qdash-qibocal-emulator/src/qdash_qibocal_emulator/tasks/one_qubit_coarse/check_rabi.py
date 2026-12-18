@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from typing_extensions import override
 
@@ -9,6 +9,7 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    PreFitRawData,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -21,11 +22,15 @@ from qdash_qibocal_emulator.tasks.base import (
     QibocalEmulatorTask,
     finite_or_none,
     fitted_entry,
+    iq_complex,
     iq_magnitude,
     qubit_entry,
     signal_figure,
 )
 from qdash_qibocal_emulator.tasks.fits import match_sign, principal_component, rabi_amplitude_curve
+
+if TYPE_CHECKING:
+    from qdash_qibocal_emulator.backend import ProtocolOutput, QubitTarget
 
 
 class CheckRabi(QibocalEmulatorTask):
@@ -92,6 +97,12 @@ class CheckRabi(QibocalEmulatorTask):
                 "nshots": self.run_value("shots"),
             },
         )
+
+    @override
+    def pre_fit_raw_data(self, output: ProtocolOutput, target: QubitTarget) -> PreFitRawData:
+        """Return the IQ samples against the drive amplitude in a.u."""
+        trace = qubit_entry(output.data.data, target)
+        return self.raw_data(target, iq_complex(trace.i, trace.q), {"amplitude_au": trace.amp})
 
     @override
     def postprocess(

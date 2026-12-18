@@ -161,7 +161,7 @@ of each type:
 | `ParameterYamlSyncSpec` | Manual parameter edits also update the chip's `params/` YAML through `file_names_resolver` and `applier`; needs `ConfigTreeSpec` |
 | `MuxLayoutSpec` | `validator` rejects MUX layouts the backend cannot drive, and `requirement` explains the rule |
 | `SessionRunPolicySpec` | Backend rules for session run values: `session_run_parameters_builder` picks the shared run values a single catalog task run opens its session with, `preflight_validator` adds problems to the pipeline `/validate` dry run from a `PreflightContext`, `session_run_parameters` lists run parameters a re-executed task accepts for the whole session, and `reexecution_run_parameters_builder` picks a re-execution's shared run values from the recorded result |
-| `ReanalysisSpec` | The chip page can re-run a task's analysis on its stored raw figure through `TaskReanalyzer` entries |
+| `ReanalysisSpec` | The chip page can re-run a task's analysis on its stored raw figure through `TaskReanalyzer` entries. A stored result is re-analyzed only by the backend it was measured on, so a backend that reuses another backend's analyzers lists the same spec, as `qubex_emulator` does with the `qubex` one; `inherits_tasks_from` does not carry capabilities. An inline figure, or a result recorded before results stored their backend, uses the default backend's analyzer first, then any other backend's |
 
 The other manifest fields apply to every backend:
 
@@ -184,9 +184,8 @@ of the same backend. For custom optional capabilities, see
 ## List tasks the source parser cannot see
 
 The API lists a plugin's tasks by parsing the sources of its task modules, which finds only
-`BaseTask` subclasses with literal declarations. For tasks built from functions or generated at
-run time, name a catalog in `BackendSpec.task_catalog` or `TaskSpec.catalog` as
-`"<module>:<attribute>"`. The API then reads that catalog instead of parsing the modules. The
+`BaseTask` subclasses with literal declarations. For task classes generated at run time, name a
+catalog in `BackendSpec.task_catalog` or `TaskSpec.catalog` as `"<module>:<attribute>"`. The API then reads that catalog instead of parsing the modules. The
 attribute is one of:
 
 - a sequence of task classes or `TaskCatalogEntry` records, as `TASK_CATALOG` in the
@@ -206,7 +205,7 @@ from pathlib import Path
 
 from qdash.plugin_sdk import BaseTask, build_plugin_task_catalog
 
-import my_lab.tasks  # registers every task, including the function-built ones
+import my_lab.tasks  # registers every task, including the generated ones
 
 tasks = list(BaseTask.registry["my_backend"].values())
 catalog = build_plugin_task_catalog("my_backend", tasks)

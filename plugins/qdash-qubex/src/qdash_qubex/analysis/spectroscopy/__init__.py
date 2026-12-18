@@ -52,6 +52,7 @@ from qdash_qubex.analysis.spectroscopy.mux import (
     resonator_assignment_order_from_pattern,
 )
 from qdash_qubex.analysis.spectroscopy.qubit_frequency_window import (
+    DEFAULT_MAX_ACTIVE_FRACTION,
     DEFAULT_MIN_WINDOW_GHZ,
     DEFAULT_WINDOW_MARGIN_GHZ,
     QubitFrequencyWindowResult,
@@ -83,6 +84,7 @@ from qdash_qubex.analysis.spectroscopy.resonator_qubit_mapping import (
     ResonatorQubitMappingResult,
     create_mapping_grid_figure,
     detect_telegraph_columns,
+    measured_cells,
     score_1d_spectroscopy_trace,
     score_mapping_grid,
     score_mapping_grid_multi_power,
@@ -104,6 +106,7 @@ from qdash_qubex.analysis.spectroscopy.resonator_qubit_mapping_retry import (
 )
 
 __all__ = [
+    "DEFAULT_MAX_ACTIVE_FRACTION",
     "DEFAULT_MIN_MARGIN_RATIO",
     "DEFAULT_MIN_RESPONSE_SCORE",
     "DEFAULT_MIN_WINDOW_GHZ",
@@ -163,6 +166,7 @@ __all__ = [
     "guess_sorted_slots_for_partial_mux",
     "lower_readout_power_candidate",
     "mark_coarse_control_amplitude",
+    "measured_cells",
     "peak_positions_from_assignment_order",
     "publishable_qids",
     "qid_for_sorted_slot",

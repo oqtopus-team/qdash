@@ -4,7 +4,7 @@ import { ChevronRight, History, FileText, GitBranch } from "lucide-react";
 
 import type { TaskHistoryResponse, TaskResult as Task } from "@/schemas";
 
-import { firstPublishedParameter, inExecution } from "@/lib/provenanceTarget";
+import { firstPublishedParameter, inExecution, onChip } from "@/lib/provenanceTarget";
 import { formatDateTime, formatDateTimeCompact } from "@/lib/utils/datetime";
 
 import { useGetExecution } from "@/client/execution/execution";
@@ -391,13 +391,16 @@ export function TargetTaskHistoryModal({
           {/* Lineage */}
           <div className="pt-2 mt-2 border-t border-base-300 flex items-center gap-2 flex-wrap">
             <LineageButton
-              target={inExecution(
-                firstPublishedParameter(
-                  qid,
-                  selectedTask.output_parameters,
-                  selectedTask.input_parameters,
+              target={onChip(
+                inExecution(
+                  firstPublishedParameter(
+                    qid,
+                    selectedTask.output_parameters,
+                    selectedTask.input_parameters,
+                  ),
+                  selectedExecutionId,
                 ),
-                selectedExecutionId,
+                chipId,
               )}
               className="btn btn-xs btn-outline"
             >

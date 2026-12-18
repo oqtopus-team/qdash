@@ -3,6 +3,11 @@
 These rules decide whether one qid's postprocess outputs are stored and whether
 its R² lets the backend save report success. They take collaborators as
 arguments so the executor keeps ownership of state and persistence.
+
+Outputs are validated before they touch task state: diagnostics are saved first,
+then the postprocess ``validation_error``, the output values, and R² are judged,
+and only an accepted result is committed to the task and ``calib_data``. A
+commit whose backend save fails is rolled back, restoring the values it replaced.
 """
 
 from __future__ import annotations
@@ -11,12 +16,13 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
-from qdash.workflow.engine.task.backend_saver import resolve_publish_targets
+from qdash.workflow.engine.task.backend_saver import PublishTargets, resolve_publish_targets
 from qdash.workflow.engine.task.result_processor import (
     R2ValidationError,
     TaskResultProcessingError,
     is_invalid_measurement,
 )
+from qdash.workflow.engine.task.state_manager.data import expand_published_parameters
 from qdash.workflow.engine.task.types import PostprocessValidationError
 
 if TYPE_CHECKING:
@@ -113,7 +119,18 @@ def evaluate_r2(
     return R2_PASSED
 
 
-def store_output_parameters(
+@dataclass(frozen=True)
+class ValidatedOutputs:
+    """One qid's processed outputs, validated but not yet committed to task state."""
+
+    task_name: str
+    task_type: str
+    qid: str
+    parameters: dict[str, OutputParameterModel]
+    publish_targets: PublishTargets
+
+
+def validate_output_parameters(
     *,
     state_manager: TaskStateManager,
     result_processor: TaskResultProcessor,
@@ -121,14 +138,14 @@ def store_output_parameters(
     task: TaskProtocol,
     output_parameters: dict[str, OutputParameterModel],
     qid: str,
-) -> None:
-    """Validate the outputs, then store them under their publish targets.
+) -> ValidatedOutputs:
+    """Validate and process one qid's outputs without storing them.
 
     Raises
     ------
     ValueError
-        If an output value or uncertainty is not finite, or a fidelity output is out
-        of range; nothing is stored.
+        If an output value or uncertainty is not finite, a fidelity output is out
+        of range, or two outputs publish to the same calibration parameter.
     """
     task_name = task.get_name()
     task_type = task.get_task_type()
@@ -145,13 +162,63 @@ def store_output_parameters(
     processed_params = result_processor.process_output_parameters(
         output_parameters, task_name, execution_id, task_model.task_id
     )
-    state_manager.put_output_parameters(
-        task_name,
-        processed_params,
-        task_type,
-        qid,
-        publish_targets=resolve_publish_targets(task, processed_params),
+    publish_targets = resolve_publish_targets(task, processed_params)
+    # Detect colliding publish targets now rather than halfway through the commit.
+    expand_published_parameters(processed_params, publish_targets)
+    return ValidatedOutputs(
+        task_name=task_name,
+        task_type=task_type,
+        qid=qid,
+        parameters=processed_params,
+        publish_targets=publish_targets,
     )
+
+
+def commit_output_parameters(
+    state_manager: TaskStateManager, outputs: ValidatedOutputs, *, publish: bool
+) -> None:
+    """Store validated outputs on the task and, when ``publish``, in ``calib_data``.
+
+    Staged outputs (``publish=False``) stay on the task result only, so they
+    reach neither downstream tasks nor the execution's published calib_data.
+    """
+    state_manager.put_output_parameters(
+        outputs.task_name,
+        outputs.parameters,
+        outputs.task_type,
+        outputs.qid,
+        publish_targets=outputs.publish_targets,
+        publish=publish,
+    )
+
+
+def store_output_parameters(
+    *,
+    state_manager: TaskStateManager,
+    result_processor: TaskResultProcessor,
+    execution_id: str,
+    task: TaskProtocol,
+    output_parameters: dict[str, OutputParameterModel],
+    qid: str,
+    publish: bool = True,
+) -> None:
+    """Validate the outputs, then store them under their publish targets.
+
+    Raises
+    ------
+    ValueError
+        If an output value or uncertainty is not finite, or a fidelity output is out
+        of range; nothing is stored.
+    """
+    outputs = validate_output_parameters(
+        state_manager=state_manager,
+        result_processor=result_processor,
+        execution_id=execution_id,
+        task=task,
+        output_parameters=output_parameters,
+        qid=qid,
+    )
+    commit_output_parameters(state_manager, outputs, publish=publish)
 
 
 class SaveToBackend(Protocol):
@@ -179,6 +246,7 @@ class PostprocessApplier:
         artifacts: TaskArtifactSaver,
         save_to_backend: SaveToBackend,
         mux_distributor: MuxDistributor,
+        publish_outputs: bool = True,
     ) -> None:
         self._state_manager = state_manager
         self._result_processor = result_processor
@@ -186,6 +254,7 @@ class PostprocessApplier:
         self._artifacts = artifacts
         self._save_to_backend = save_to_backend
         self._mux_distributor = mux_distributor
+        self._publish_outputs = publish_outputs
 
     def apply(
         self,
@@ -198,11 +267,13 @@ class PostprocessApplier:
     ) -> dict[str, Any]:
         """Validate, persist and save one qid's postprocess result.
 
-        Output parameters are validated for fidelity and stored, figures and raw
-        data are saved, then a postprocess validation error or a failed R²
-        check clears the outputs. In production the backend save always runs,
-        with ``success=False`` on either failure, before the error is raised so
-        the calibration note is updated.
+        Figures and raw data are saved first so a rejected result keeps its
+        diagnostics. A postprocess validation error, an invalid output, or a
+        failed R² check is decided before anything is committed, so no
+        unvalidated output reaches the task or ``calib_data``. In production
+        the backend save runs with ``success=False`` on a validation error or
+        failed R² before the error is raised, so the calibration note is
+        updated. If the backend save fails, committed outputs are rolled back.
 
         Returns
         -------
@@ -216,13 +287,15 @@ class PostprocessApplier:
         """
         task_name = task.get_name()
         task_type = task.get_task_type()
-        has_outputs = bool(postprocess_result.output_parameters)
         # Quality warnings are kept even when the result is rejected.
         task_model = self._state_manager.get_task(task_name, task_type, qid)
         task_model.warnings = list(postprocess_result.warnings)
 
-        if has_outputs:
-            store_output_parameters(
+        self._artifacts.save_postprocess_artifacts(postprocess_result, task_name, task_type, qid)
+        self._reject_validation_error(task, backend, postprocess_result, qid, execution_record)
+
+        outputs = (
+            validate_output_parameters(
                 state_manager=self._state_manager,
                 result_processor=self._result_processor,
                 execution_id=self._execution_id,
@@ -230,14 +303,23 @@ class PostprocessApplier:
                 output_parameters=postprocess_result.output_parameters,
                 qid=qid,
             )
-        self._artifacts.save_postprocess_artifacts(postprocess_result, task_name, task_type, qid)
-        self._reject_validation_error(task, backend, postprocess_result, qid, execution_record)
-
-        # A failed or missing R² rolls back the stored outputs before the backend save.
+            if postprocess_result.output_parameters
+            else None
+        )
+        # A failed or missing R² commits nothing; the backend save still records the note.
         r2_evaluation = evaluate_r2(self._result_processor, task, run_result, qid)
-        if not r2_evaluation.passed and has_outputs:
-            self._state_manager.clear_output_parameters(task_name, task_type, qid)
-        self._save_to_backend(task, backend, qid, execution_record, r2_evaluation.passed)
+        committed = False
+        try:
+            if outputs is not None and r2_evaluation.passed:
+                commit_output_parameters(
+                    self._state_manager, outputs, publish=self._publish_outputs
+                )
+                committed = True
+            self._save_to_backend(task, backend, qid, execution_record, r2_evaluation.passed)
+        except BaseException:
+            if committed:
+                self._state_manager.clear_output_parameters(task_name, task_type, qid)
+            raise
         r2_evaluation.raise_if_failed()
 
         return dict(self._state_manager.get_task(task_name, task_type, qid).output_parameters)
@@ -288,10 +370,10 @@ class PostprocessApplier:
         qid: str,
         execution_record: ExecutionRecord | None,
     ) -> None:
-        """Roll back outputs and raise when postprocess rejected the result.
+        """Raise when postprocess rejected the result.
 
-        Runs after artifacts are saved; the failed backend save still updates the
-        calibration note.
+        Runs after artifacts are saved and before any output is committed; the
+        failed backend save still updates the calibration note.
 
         Raises
         ------
@@ -301,7 +383,5 @@ class PostprocessApplier:
         validation_error = postprocess_result.validation_error
         if validation_error is None or validation_error == "":
             return
-        if postprocess_result.output_parameters:
-            self._state_manager.clear_output_parameters(task.get_name(), task.get_task_type(), qid)
         self._save_to_backend(task, backend, qid, execution_record, False)
         raise PostprocessValidationError(validation_error)

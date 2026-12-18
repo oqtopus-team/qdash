@@ -424,8 +424,11 @@ def test_qubit_targets_pass_standalone_qubits_to_the_strategy() -> None:
 
 
 def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
+    from functools import partial
+
     import yaml
 
+    from qdash.workflow.engine import OneQubitScheduler
     from qdash.workflow.service._internal.strategy import (
         OneQubitConfig,
         OneQubitParallelByMuxStrategy,
@@ -457,7 +460,10 @@ def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
     )
     strategy = OneQubitParallelByMuxStrategy()
     with (
-        patch.object(strategy, "_get_wiring_config_path", return_value=str(wiring)),
+        patch(
+            "qdash.workflow.service._internal.strategy.OneQubitScheduler",
+            partial(OneQubitScheduler, wiring_config_path=str(wiring)),
+        ),
         patch(
             "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
             run,

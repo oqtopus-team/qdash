@@ -21,8 +21,8 @@ curl -fsSL -o .env https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/d
 mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config
 ```
 
-No release ships these files until v1.12.0. Until then, download them from `develop` instead of
-`vX.Y.Z` and set `QDASH_VERSION=beta`, the images built from `develop`.
+Releases include these files from v1.12.0. For the develop build, download them from `develop`
+instead of `vX.Y.Z` and set `QDASH_VERSION=beta`, the images built from `develop`.
 
 Edit `.env`: set `QDASH_VERSION` to the release, replace every `change-me` value, and set
 `CLIENT_URL` to the address browsers use. The example's `DEFAULT_BACKEND="qubex_emulator"` runs
@@ -75,18 +75,18 @@ its `app/plugins.yaml` inline (Compose `configs:`), which puts the backend on th
 Prefect work pool. That file is mounted at `/app/emulator-config` and replaces `./config` as the
 [configuration override](#mount-your-configuration) directory (`QDASH_CONFIG_OVERRIDE_DIR`).
 
-No QDash release ships the emulator plugins yet, so use the `beta` images and the files from
-`develop`. In the directory with `compose.yaml` and `.env` from [Start QDash](#start-qdash),
-download one overlay:
+Releases include the overlays from v1.12.0. In the directory with `compose.yaml` and `.env` from
+[Start QDash](#start-qdash), download one overlay from the same ref as those files (`vX.Y.Z`, or
+`develop` for the `beta` images):
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/develop/deploy/compose.qibocal-emulator.yaml
+curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.qibocal-emulator.yaml
 # or
-curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/develop/deploy/compose.tergite-emulator.yaml
+curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.tergite-emulator.yaml
 ```
 
-Edit `.env`: set `QDASH_VERSION=beta` and replace every `change-me` value. Then start the stack
-with the overlay:
+Keep the `QDASH_VERSION` you set in `.env`, which tags the overlay's images too. Then start the
+stack with the overlay:
 
 ```bash
 docker compose -f compose.yaml -f compose.qibocal-emulator.yaml up -d
@@ -103,8 +103,9 @@ the chip by default.
 
 Pass the same `-f` options to every `docker compose` command of the stack, such as `logs` and
 `down`, or set them once in `.env` with `COMPOSE_FILE=compose.yaml:compose.qibocal-emulator.yaml`.
-To pick up newer `beta` images, run `docker compose -f compose.yaml -f compose.<name>-emulator.yaml pull`
-and then `up -d` with the same options.
+With `QDASH_VERSION=beta`, pick up newer images with
+`docker compose -f compose.yaml -f compose.<name>-emulator.yaml pull` and then `up -d` with the
+same options.
 
 To test changes to a plugin, build its images from a checkout under the names the overlay pulls,
 such as `ghcr.io/oqtopus-team/qdash-qibocal-emulator-worker:beta`, as the plugin's README

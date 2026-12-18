@@ -92,8 +92,7 @@ MUX tasks require a valid pinned mapping and fail before measuring when it is un
 
 Owned executions close on success, failure, or cancellation exceptions. For termination signals,
 Prefect terminal hooks find executions by flow-run ID, finalize unfinished tasks, and release
-reservations. Top-level flows use normal hooks; nested borrowers use `*_keep_lock` hooks.
-Reuse this policy instead of duplicating it in templates.
+reservations. Reuse this policy instead of duplicating it in templates.
 
 ## Add a calibration task
 

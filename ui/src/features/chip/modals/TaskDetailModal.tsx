@@ -31,12 +31,11 @@ import {
 } from "@/lib/utils/datetime";
 import {
   firstPublishedParameter,
+  onChip,
   resolveParameterQid,
   type ProvenanceTarget,
 } from "@/lib/provenanceTarget";
 import { formatSweepValue } from "@/lib/utils/task-parameters";
-
-const REANALYZABLE_TASKS = new Set(["CheckResonatorSpectroscopy", "CheckQubitSpectroscopy"]);
 
 interface TaskDetailModalProps {
   isOpen: boolean;
@@ -114,6 +113,7 @@ export function TaskDetailModal({
         start_at: fetchedTaskData.start_at,
         end_at: fetchedTaskData.end_at,
         elapsed_time: fetchedTaskData.elapsed_time,
+        reanalyzable: fetchedTaskData.reanalyzable,
       } as Task)
     : null;
 
@@ -591,7 +591,7 @@ export function TaskDetailModal({
                   )}
 
                   {/* Re-analysis Panel (preview-only re-run for spectroscopy tasks) */}
-                  {chipId && task.name && REANALYZABLE_TASKS.has(task.name) && task.task_id && (
+                  {chipId && task.name && task.reanalyzable && task.task_id && (
                     <div className="mb-6">
                       <ReanalysisPanel
                         chipId={chipId}
@@ -758,6 +758,7 @@ export function TaskDetailModal({
                                                     qid,
                                                     pv?.qid_role as string | undefined,
                                                   ),
+                                                  chipId,
                                                 });
                                               }}
                                             >
@@ -795,10 +796,13 @@ export function TaskDetailModal({
                           }
                           onClick={() =>
                             setLineageTarget(
-                              firstPublishedParameter(
-                                qid,
-                                task?.output_parameters,
-                                task?.input_parameters,
+                              onChip(
+                                firstPublishedParameter(
+                                  qid,
+                                  task?.output_parameters,
+                                  task?.input_parameters,
+                                ),
+                                chipId,
                               ),
                             )
                           }

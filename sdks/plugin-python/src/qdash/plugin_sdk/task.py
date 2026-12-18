@@ -82,7 +82,7 @@ class BaseTask(ABC):
     backend: str = ""
     registry: ClassVar[dict[str, dict[str, type["BaseTask"]]]] = {}
     # Increases with each subclass created, so a loader that registers a module's tasks
-    # again can follow the order they were defined in, however they were built.
+    # again follows creation order even when a later class rebinds an earlier name.
     __qdash_definition_order__: ClassVar[int] = 0
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -141,7 +141,11 @@ class BaseTask(ABC):
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Return raw artifacts to persist before postprocessing.
 
-        Backends that expose persistable raw results can override this hook.
+        The executor calls this right after ``run()`` and saves each item as one NetCDF
+        file before ``postprocess()`` runs, so the data is kept even when the fit fails or
+        ``postprocess()`` raises. Return :class:`~qdash.plugin_sdk.NetCDFArtifact` objects,
+        such as :class:`~qdash.plugin_sdk.PreFitRawData`, or plain numeric arrays, which
+        QDash wraps in :class:`~qdash.plugin_sdk.ArrayRawData`.
         """
         return []
 
@@ -188,7 +192,11 @@ class BaseTask(ABC):
     def extract_batch_raw_data(
         self, backend: BaseBackend, run_result: RunResult, qids: list[str]
     ) -> dict[str, list[Any]]:
-        """Return raw artifacts grouped by qid for a batch result."""
+        """Return raw artifacts grouped by qid for a batch result.
+
+        Each list follows the rules of :meth:`extract_raw_data`; a qid left out saves
+        nothing.
+        """
         return {qid: [] for qid in qids}
 
     def _convert_value_to_type(self, value: Any, value_type: str) -> Any:

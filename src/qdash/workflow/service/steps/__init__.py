@@ -53,7 +53,6 @@ from qdash.workflow.service.steps.filters import (
 from qdash.workflow.service.steps.one_qubit import OneQubit
 
 # Context and the internal step sequence validator
-from qdash.workflow.service.steps.pipeline import Pipeline as Pipeline  # deprecated name
 from qdash.workflow.service.steps.pipeline import (
     StepContext,
     StepSequence,
@@ -80,7 +79,7 @@ __all__ = [
     "OneQubit",
     # Base classes
     "Step",
-    # Context and Pipeline
+    # Context and the step sequence
     "StepContext",
     "StepSequence",
     "TransformStep",

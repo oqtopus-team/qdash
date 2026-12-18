@@ -29,5 +29,7 @@ export interface TaskResult {
     invocation?: (QDashApi.TaskInvocation | null) | undefined;
     /** Borderline quality warnings the task reported; empty for clean or older results. */
     warnings?: QDashApi.TaskWarning[] | undefined;
+    /** Whether the backend this result was measured on can re-analyze it (previews under /reanalysis) */
+    reanalyzable?: boolean | undefined;
     default_view?: boolean | undefined;
 }

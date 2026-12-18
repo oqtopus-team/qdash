@@ -70,7 +70,7 @@
     "backends": {
       "frozen_lab": [
         {
-          "class_name": "check_frozen_add_on",
+          "class_name": "CheckFrozenAddOn",
           "description": "An add-on task from a task-only plugin.",
           "documentation": {
             "description": "An add-on task from a task-only plugin.",
@@ -88,7 +88,7 @@
           "task_type": "qubit"
         },
         {
-          "class_name": "check_frozen_resonator",
+          "class_name": "CheckFrozenResonator",
           "description": "Finds the frozen readout resonator.",
           "documentation": {
             "description": "Finds the frozen readout resonator.",

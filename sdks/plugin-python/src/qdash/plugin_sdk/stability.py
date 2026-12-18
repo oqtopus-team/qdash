@@ -101,8 +101,6 @@ _STABLE: Final = frozenset(
         # Calibration task and parameter contracts.
         "BaseTask",
         "batch_run_stub",
-        "calibration_task",
-        "make_task",
         "ParameterSpec",
         "InputParameterSpec",
         "RunParameterSpec",

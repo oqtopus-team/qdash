@@ -1,33 +1,41 @@
-/** How long the `g` chord waits for its second key. */
-export const CHORD_TIMEOUT_MS = 1000;
+import type { AppHotkeyId } from "@tanstack/react-hotkeys";
 
 /** The event that asks the mounted GlobalKeyboardShortcuts to open its help dialog. */
 const OPEN_HELP_EVENT = "qdash:open-keyboard-shortcuts";
 
 export interface NavigationShortcut {
-  key: string;
+  /** The app hotkey (a `g` sequence) that reaches the destination. */
+  id: AppHotkeyId;
   href: string;
-  label: string;
   /** Hidden and inactive for members who cannot edit the project. */
   requiresEdit?: boolean;
 }
 
-/** Destinations reached with `g` followed by the key. */
+/** Destinations reached with `g` followed by a key; bindings and labels live in `appHotkeys`. */
 const NAVIGATION_SHORTCUTS: readonly NavigationShortcut[] = [
-  { key: "h", href: "/home", label: "Home" },
-  { key: "o", href: "/overview", label: "Overview" },
-  { key: "c", href: "/chip", label: "Chip" },
-  { key: "m", href: "/metrics", label: "Metrics" },
-  { key: "e", href: "/execution", label: "Execution" },
-  { key: "t", href: "/task-results", label: "Task Results" },
-  { key: "a", href: "/analysis", label: "Analysis" },
-  { key: "w", href: "/workflow", label: "Workflow", requiresEdit: true },
-  { key: "f", href: "/forum", label: "Forum" },
-  { key: "s", href: "/settings", label: "Settings" },
+  { id: "nav.home", href: "/home" },
+  { id: "nav.overview", href: "/overview" },
+  { id: "nav.chip", href: "/chip" },
+  { id: "nav.metrics", href: "/metrics" },
+  { id: "nav.execution", href: "/execution" },
+  { id: "nav.taskResults", href: "/task-results" },
+  { id: "nav.analysis", href: "/analysis" },
+  { id: "nav.workflow", href: "/workflow", requiresEdit: true },
+  { id: "nav.forum", href: "/forum" },
+  { id: "nav.settings", href: "/settings" },
 ];
 
 export function getNavigationShortcuts(canEdit: boolean): NavigationShortcut[] {
   return NAVIGATION_SHORTCUTS.filter((shortcut) => canEdit || !shortcut.requiresEdit);
+}
+
+/** Navigation app hotkeys a member cannot use, so the help dialog leaves them out. */
+export function getUnavailableNavigationIds(canEdit: boolean): ReadonlySet<AppHotkeyId> {
+  return new Set(
+    NAVIGATION_SHORTCUTS.filter((shortcut) => shortcut.requiresEdit && !canEdit).map(
+      (shortcut) => shortcut.id,
+    ),
+  );
 }
 
 interface OpenHelpDetail {

@@ -1,11 +1,10 @@
 ---
 title: "Backends and Tasks"
-description: "How a plugin implements BaseBackend, declares parameters and units, writes BaseTask classes, returns figures, and builds tasks from functions."
+description: "How a plugin implements BaseBackend, declares parameters and units, writes BaseTask classes, returns figures, and shares task steps in a backend base class."
 ---
 
 A plugin backend is a `BaseBackend` subclass that opens a session to the hardware or simulator,
-and a plugin task is a `BaseTask` subclass, or a function turned into one, that drives that
-session for one qubit or coupling. Both come from `qdash.plugin_sdk`. The examples follow
+and a plugin task is a `BaseTask` subclass that drives that session for one qubit or coupling. Both come from `qdash.plugin_sdk`. The examples follow
 `plugins/qdash-qibocal-emulator/` and `examples/minimal-backend-plugin/`; how the plugin
 registers them is in [Manifest and Resources](/developer-guide/workflow/plugins/manifest-and-resources/).
 
@@ -310,6 +309,7 @@ class CheckT1(BaseTask):
 | `resolve_run_parameters(backend, qid)` | Optional; derive run parameters from the final validated inputs |
 | `prepare_run(backend, qid)` | Optional; apply validated inputs to hardware just before running |
 | `run(backend, qid)` | Drive hardware through `backend.get_instance()` and return `RunResult(raw_result=...)`, with `r2` for fitted curves |
+| `extract_raw_data(run_result)` | Optional; return the measured data to save before postprocessing; see [Save raw data](#save-raw-data) |
 | `postprocess(backend, execution_id, run_result, qid)` | Fill `output_parameters` in canonical units and return `PostProcessResult` with figures |
 
 `PostProcessResult.validation_error` rejects a result: the executor saves its figures and raw
@@ -332,54 +332,113 @@ QDash saves each entry of `figures` in the `fig` directory of the calibration ru
 | --- | --- |
 | Plotly `Figure` or `FigureWidget` | JSON, and PNG when Kaleido and Chrome/Chromium can render it (failed PNG export logs a warning and keeps JSON) |
 | `FigureArtifact(png_bytes=..., plotly_json=..., role=...)` | The PNG bytes and Plotly JSON it carries (provide at least one) |
+| `FigureArtifact(image_bytes=..., image_format=..., plotly_json=..., role=...)` | The image as `.png`, `.svg`, `.webp`, or `.jpg`, and the Plotly JSON it carries |
 | A Plotly JSON mapping (`{"data": [...], "layout": {...}}`) | JSON |
 | PNG `bytes` | PNG |
 | An object with a `savefig` method (such as a Matplotlib figure) | PNG |
 
 `FigureArtifact` and Plotly JSON mappings let a plugin produce figures without Plotly or an image
-renderer installed. Any other object fails the task with `TypeError`. `set_figure_role(fig, role)`
+renderer installed. The constructors `FigureArtifact.from_png(png_bytes)`,
+`FigureArtifact.from_svg(svg)`, `FigureArtifact.from_image(image_bytes, image_format)`, and
+`FigureArtifact.from_plotly_json(plotly_json)` build the common cases and accept `role=`;
+the image constructors also accept `plotly_json=`. `image_format` is `"png"`, `"svg"`, `"webp"`,
+or `"jpg"` (`"jpeg"` is stored as `"jpg"`), and the bytes must match it; an artifact takes
+`png_bytes` or `image_bytes`, not both. These fields and constructors need contract `1.1.0`, so a
+plugin that uses them sets `REQUIRED_SDK_API_VERSION` to `"1.1.0"`. QDash serves an SVG figure
+with a sandboxing `Content-Security-Policy`, so scripts in it never run. Any other object fails the task with `TypeError`. `set_figure_role(fig, role)`
 tags a figure as `"raw"` or `"marked"`, `run_logger(fallback)` returns the Prefect run logger
 inside a run.
 
-## Build tasks from functions
+### Save raw data
 
-`calibration_task` turns a function into a registered `BaseTask` subclass, and `make_task` builds
-one at run time (for example, one task per protocol of a third-party calibration library). The
-function runs as the task's `run` phase, taking `(backend, qid)` plus optional `inputs`,
-`run_params` (sweeps expanded), or `task`; requiring any other parameter raises `TypeError` when
-the task is built.
+QDash saves the measured data of a run before `postprocess` runs, so it is kept when the fit
+fails, `postprocess` raises, or the result carries a `validation_error`. Override
+`extract_raw_data(run_result)` to return a list of items. QDash writes each item as one NetCDF
+file in the run's raw data directory and records its path on the task result:
 
-```python title="my_lab/tasks/functional.py"
-from qdash.plugin_sdk import OutputParameterSpec, RunParameterSpec, Unit, calibration_task, make_task
+| Item | Saved as |
+| --- | --- |
+| `PreFitRawData(target=..., data=..., axes=..., source_type=...)` | The measured array and its sweep axes, readable with `PreFitRawData.load_netcdf(path)` |
+| A subclass of `NetCDFDataModel` | Its NumPy array fields as NetCDF variables and its other fields as JSON |
+| Any other object with a `save_netcdf(path)` method (a `NetCDFArtifact`), such as a Qubex `DataModel` | Whatever the method writes |
+| A numeric array or list | `ArrayRawData(data=numpy.asarray(item))` |
 
-from my_lab.experiments import PROTOCOLS, measure_rabi
-from my_lab.tasks.base import MyLabTask  # the plugin's task base class with its preprocess
+Building `PreFitRawData` or another `NetCDFDataModel` needs NumPy in the plugin. The QDash worker
+writes the files, so the plugin does not need netCDF4.
 
+```python title="my_lab/tasks/check_t1.py"
+from typing import Any
 
-@calibration_task(
-    name="CheckLabRabi",
-    backend="my_backend",
-    base=MyLabTask,
-    run_spec={"shots": RunParameterSpec(value_type="int", default=1024)},
-    output_spec={"rabi_amplitude": OutputParameterSpec(unit=Unit.none)},
-)
-def check_lab_rabi(backend, qid, *, run_params):
-    """Measure Rabi oscillations and fit the amplitude."""
-    amplitude, error = measure_rabi(backend.get_instance(), qid, shots=run_params["shots"])
-    return {"rabi_amplitude": {"value": amplitude, "error": error}}
+import numpy as np
+
+from qdash.plugin_sdk import BaseTask, PreFitRawData, RunResult
 
 
-for protocol in PROTOCOLS:
-    make_task(protocol.run, name=f"Lab{protocol.name}", backend="my_backend", module=__name__)
+class CheckT1(BaseTask):  # the CheckT1 above; only the addition is shown
+    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+        trace = run_result.raw_result  # what run() measured
+        return [
+            PreFitRawData(
+                target=trace.qubit,
+                data=np.asarray(trace.signal),
+                axes={"delay_us": np.asarray(trace.delays_us)},
+                source_type="my_lab.t1",
+            )
+        ]
 ```
 
-The function returns a `PostProcessResult`, `None` for no outputs, or a mapping from output name
-to a bare value, field mapping, or `OutputParameterModel`; each value keeps the unit its
-`output_spec` declares. Pass a `postprocess` hook to return a `RunResult` with `r2`. Without a
-`preprocess` hook, the task uses `base`'s preprocess (`BaseTask` records declared defaults only).
-Function-built tasks do not support batch execution.
+Name each axis with its unit, as in `delay_us`. A task that overrides `batch_run` returns the same
+items per qid from `extract_batch_raw_data(backend, run_result, qids)`. Items in
+`PostProcessResult.raw_data` are saved only when `extract_raw_data` saved nothing for that qid,
+and they are lost when `postprocess` raises.
 
-Pass `module=__name__` to `make_task` when the function comes from another package so the worker
-re-registers function-built tasks in declaration order and rolls them back if the module fails to
-import. Because the source parser cannot see dynamic tasks, list them in a
+`NetCDFArtifact`, `NetCDFDataModel`, `PreFitRawData`, `ArrayRawData`, and `NDArray` stay
+[experimental](/developer-guide/workflow/plugins/compatibility/#stability-levels) until QDash
+settles a format-agnostic artifact contract that also covers formats such as HDF5 and Zarr, so
+pin the minor contract version a plugin that uses them was built against.
+
+The conformance kit writes every returned item to a temporary NetCDF file. When `netCDF4` is not
+installed it skips that write, so install `netCDF4` in the plugin's test environment, while
+keeping it out of the runtime dependencies, to exercise serialization. Pass
+`require_raw_data=True` to fail a measurement task that returns none, as described in
+[Testing](/developer-guide/workflow/plugins/testing/).
+
+## Share steps in a backend task base class
+
+Put the steps that every task of a backend repeats in one base class with `name = ""`, so each
+task declares only its parameters, `run`, and `postprocess`. `QubexTask` in
+`plugins/qdash-qubex/src/qdash_qubex/tasks/base.py` resolves stored inputs in `preprocess` and
+applies them to the hardware in `prepare_run`; `QibocalEmulatorTask` in
+`plugins/qdash-qibocal-emulator/src/qdash_qibocal_emulator/tasks/base.py` does the same for
+Qibocal. Moving `CheckT1`'s `preprocess` into such a class looks like this:
+
+```python title="my_lab/tasks/base.py"
+class MyLabTask(BaseTask):
+    name = ""  # registers no task itself
+    backend = "my_backend"
+
+    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+        ...  # the CheckT1 preprocess above, shared by every my_backend task
+
+
+class CheckT1(MyLabTask):
+    name = "CheckT1"
+    task_type = "qubit"
+    input_spec = inputs(params.qubit_frequency)
+    output_spec = outputs(params.t1)
+
+    def run(self, backend: BaseBackend, qid: str) -> RunResult: ...
+
+    def postprocess(
+        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult: ...
+```
+
+To publish one task per protocol of a third-party calibration library, create the subclasses at
+run time with `type(name, (MyLabTask,), namespace)` and bind each to a module attribute. The
+worker registers the `BaseTask` subclasses that a task module's attributes name again after
+import, in definition order, and rolls them back when the module fails to import. Put
+`"__module__": __name__` in the namespace: `BaseTask` uses `ABCMeta`, which otherwise records
+`abc` as the class's module, so the worker would not register the class again. The source parser cannot see
+generated classes, so list them in a
 [declared task catalog](/developer-guide/workflow/plugins/manifest-and-resources/#list-tasks-the-source-parser-cannot-see).
