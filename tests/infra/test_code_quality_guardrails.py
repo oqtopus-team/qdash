@@ -39,19 +39,12 @@ _AS_UNKNOWN_AS_BASELINE: dict[str, int] = {
     "packages/pi-qdash/extensions/lib/connection/qdash-connection-core.ts": 2,
     "packages/pi-qdash/extensions/lib/policy/tool-selection.ts": 1,
     "packages/pi-qdash/extensions/tools/task-knowledge.ts": 1,
-    "ui/src/components/charts/Plot.tsx": 1,
-    "ui/src/contexts/agentChat/wire.ts": 1,
     "ui/src/features/chat/ChatUiBlock.tsx": 1,
     "ui/src/features/config/FilesBulkDownloadButton.tsx": 1,
     "ui/src/features/cryo/WiringBlockEditor.tsx": 1,
     "ui/src/features/forum/ForumBlockEditor.tsx": 2,
     "ui/src/features/metric-scripts/MetricScriptEditorPageContent.tsx": 2,
     "ui/src/features/metric-scripts/render/SeriesChart.tsx": 1,
-    "ui/src/hooks/useMetricsConfig.ts": 1,
-    "ui/src/lib/blocknote/codeBlockLanguage.ts": 1,
-    "ui/src/lib/fileWorkspace.ts": 1,
-    "ui/src/lib/forum/exportThreadZip.ts": 2,
-    "ui/src/lib/transformStep.ts": 1,
 }
 
 _DEFAULT_LINE_LIMIT = 1000

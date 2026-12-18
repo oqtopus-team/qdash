@@ -126,7 +126,7 @@ function firstBlockText(node: unknown): string {
  * Takes the description from the block JSON rather than from the rendered markdown: styles live in
  * `styles`, so there is no markup to strip and no way to confuse a literal `*` with emphasis.
  */
-function deriveDescription(blocks: BlockRecord[]): string | undefined {
+function deriveDescription(blocks: readonly unknown[]): string | undefined {
   const text = firstBlockText(blocks);
   if (!text) return undefined;
   const codePoints = [...text];
@@ -212,11 +212,36 @@ function buildThreadMarkdown(
   return `${sections.join("\n\n")}\n`;
 }
 
+/** Whether stored block JSON is a block of a type `editor` knows, with well-formed children. */
+function isPartialBlock(editor: BlockNoteEditor, value: unknown): value is PartialBlock {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const block = value as BlockRecord;
+  const { id, type, props, children } = block;
+  return (
+    (id === undefined || typeof id === "string") &&
+    (type === undefined ||
+      (typeof type === "string" &&
+        Object.prototype.hasOwnProperty.call(editor.schema.blockSchema, type))) &&
+    (props === undefined ||
+      (props !== null && typeof props === "object" && !Array.isArray(props))) &&
+    (children === undefined ||
+      (Array.isArray(children) && children.every((child) => isPartialBlock(editor, child))))
+  );
+}
+
+/** Renders stored blocks as markdown, or returns the stored markdown when there are no blocks; throws on malformed blocks. */
 function renderMarkdown(editor: BlockNoteEditor, content: string, blocks: BlockRecord[]): string {
   if (blocks.length === 0) {
     return content;
   }
-  return editor.blocksToMarkdownLossy(blocks as unknown as PartialBlock[]);
+  const partialBlocks: PartialBlock[] = [];
+  for (const block of blocks) {
+    if (!isPartialBlock(editor, block)) {
+      throw new Error("Forum post has malformed content blocks");
+    }
+    partialBlocks.push(block);
+  }
+  return editor.blocksToMarkdownLossy(partialBlocks);
 }
 
 /** Posts written before `content_blocks` only have markdown, so let BlockNote parse it back. */
@@ -224,10 +249,10 @@ function descriptionBlocks(
   editor: BlockNoteEditor,
   post: ForumPostResponse,
   blocks: BlockRecord[],
-): BlockRecord[] {
+): readonly unknown[] {
   if (blocks.length > 0) return blocks;
   if (!post.content.trim()) return [];
-  return editor.tryParseMarkdownToBlocks(post.content) as unknown as BlockRecord[];
+  return editor.tryParseMarkdownToBlocks(post.content);
 }
 
 /**
