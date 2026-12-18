@@ -17,6 +17,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
+from qdash.workflow.engine.task.artifacts import TaskArtifactSaver
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
 from qdash.workflow.engine.task.postprocess_policy import (
     R2Evaluation,
@@ -133,7 +134,7 @@ class MuxDistributor:
         self._state_manager = state_manager
         self._execution_id = execution_id
         self._result_processor = result_processor
-        self._data_saver = data_saver
+        self._artifacts = TaskArtifactSaver(state_manager, data_saver)
         self._history_recorder = history_recorder
         self._backend_saver = backend_saver
         self._mux_mapping = mux_mapping
@@ -260,14 +261,12 @@ class MuxDistributor:
                 self._state_manager.get_task(task_name, task_type, target_qid).warnings = list(
                     postprocess_result.warnings
                 )
-                # Figures are saved first so a rejected result keeps them for review.
-                if postprocess_result.figures:
-                    png_paths, json_paths = self._data_saver.save_figures(
-                        postprocess_result.figures, task_name, task_type, target_qid
-                    )
-                    self._state_manager.set_figure_paths(
-                        task_name, task_type, target_qid, png_paths, json_paths
-                    )
+                # Artifacts are saved first so a rejected result keeps them for review.
+                # As for the representative, a figure failure becomes a warning and
+                # never skips the raw data or the backend save.
+                self._artifacts.save_postprocess_artifacts(
+                    postprocess_result, task_name, task_type, target_qid
+                )
                 # A rejected result publishes nothing and is not saved to the database.
                 _reject_validation_error(postprocess_result.validation_error)
                 outputs = (

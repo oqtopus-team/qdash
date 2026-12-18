@@ -22,6 +22,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.validation import DEFAULT_RABI_R2_THRESHOLD
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -238,15 +239,20 @@ class CheckRabi(QubexTask):
         self.output_parameters["control_amplitude"].value = min(0.0125 / ratio, 0.99)
         self.output_parameters["maximum_rabi_frequency"].value = maximum_rabi_frequency
         output_parameters = self.attach_execution_id(execution_id)
-        figures = [result.data[label].fit().figure]
-        exp = self.get_experiment(backend)
-        iq_plotter = IQPlotter(state_centers=exp.state_centers)
-        iq_plotter.update({label: result.data[label].data})
-        figures.append(go.Figure(iq_plotter._widget.to_dict()))
+        validation_error = _rabi_validation_error(result, label)
+
+        def make_figures() -> list[go.Figure]:
+            exp = self.get_experiment(backend)
+            iq_plotter = IQPlotter(state_centers=exp.state_centers)
+            iq_plotter.update({label: result.data[label].data})
+            return [result.data[label].fit().figure, go.Figure(iq_plotter._widget.to_dict())]
+
+        figures, warnings = build_figures(make_figures, task_name=self.name, qid=qid)
         return PostProcessResult(
             output_parameters=output_parameters,
             figures=figures,
-            validation_error=_rabi_validation_error(result, label),
+            validation_error=validation_error,
+            warnings=warnings,
         )
 
     @override

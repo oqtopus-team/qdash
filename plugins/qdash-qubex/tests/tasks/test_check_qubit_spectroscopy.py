@@ -47,8 +47,12 @@ def test_check_qubit_spectroscopy_outputs_uplifted_coarse_control_amplitude_and_
 
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
     monkeypatch.setattr(
-        "qdash_qubex.tasks.cw._qubit_spectroscopy.analysis.estimate_and_mark_qubit_figure",
-        lambda *_args, **_kwargs: (marked_fig, freq_result),
+        "qdash_qubex.tasks.cw._qubit_spectroscopy.analysis.estimate_qubit_frequency_from_figure",
+        lambda *_args, **_kwargs: freq_result,
+    )
+    monkeypatch.setattr(
+        "qdash_qubex.tasks.cw._qubit_spectroscopy.analysis.create_qubit_marked_figure",
+        lambda *_args, **_kwargs: marked_fig,
     )
 
     result = task.postprocess(
@@ -86,8 +90,12 @@ def test_check_qubit_spectroscopy_does_not_output_invalid_frequency(monkeypatch)
 
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
     monkeypatch.setattr(
-        "qdash_qubex.tasks.cw._qubit_spectroscopy.analysis.estimate_and_mark_qubit_figure",
-        lambda *_args, **_kwargs: (marked_fig, freq_result),
+        "qdash_qubex.tasks.cw._qubit_spectroscopy.analysis.estimate_qubit_frequency_from_figure",
+        lambda *_args, **_kwargs: freq_result,
+    )
+    monkeypatch.setattr(
+        "qdash_qubex.tasks.cw._qubit_spectroscopy.analysis.create_qubit_marked_figure",
+        lambda *_args, **_kwargs: marked_fig,
     )
 
     result = task.postprocess(
@@ -107,12 +115,16 @@ def test_check_qubit_spectroscopy_enables_trim_retry(monkeypatch) -> None:
     raw_fig = go.Figure(go.Heatmap(x=[4.0, 4.1], y=[-20.0, -10.0], z=[[0.0, 1.0], [1.0, 0.0]]))
     marked_fig = go.Figure(raw_fig)
     freq_result = SimpleNamespace(f01=None, f12=None, anharmonicity=None)
-    estimate = MagicMock(return_value=(marked_fig, freq_result))
+    estimate = MagicMock(return_value=freq_result)
 
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
     monkeypatch.setattr(
-        "qdash_qubex.tasks.cw._qubit_spectroscopy.analysis.estimate_and_mark_qubit_figure",
+        "qdash_qubex.tasks.cw._qubit_spectroscopy.analysis.estimate_qubit_frequency_from_figure",
         estimate,
+    )
+    monkeypatch.setattr(
+        "qdash_qubex.tasks.cw._qubit_spectroscopy.analysis.create_qubit_marked_figure",
+        lambda *_args, **_kwargs: marked_fig,
     )
 
     task.postprocess(
@@ -469,8 +481,12 @@ def _postprocess_f01(
     )
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
     monkeypatch.setattr(
-        "qdash_qubex.tasks.cw._qubit_spectroscopy.analysis.estimate_and_mark_qubit_figure",
-        lambda *_args, **_kwargs: (go.Figure(raw_fig), freq_result),
+        "qdash_qubex.tasks.cw._qubit_spectroscopy.analysis.estimate_qubit_frequency_from_figure",
+        lambda *_args, **_kwargs: freq_result,
+    )
+    monkeypatch.setattr(
+        "qdash_qubex.tasks.cw._qubit_spectroscopy.analysis.create_qubit_marked_figure",
+        lambda fig, *_args, **_kwargs: go.Figure(fig),
     )
     return task.postprocess(
         backend=cast("QubexBackend", object()),
