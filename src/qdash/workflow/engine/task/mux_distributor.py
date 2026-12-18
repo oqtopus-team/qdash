@@ -81,6 +81,11 @@ def _reject_failed_r2(evaluation: R2Evaluation, task_name: str, qid: str) -> Non
 class MuxDistributor:
     """Distributes MUX task results from a representative qubit to other qubits.
 
+    Each member's R² is evaluated independently. A task with ``is_mux_level = True``
+    that sets ``RunResult.r2`` must therefore give an entry for every member qid it
+    distributes to, or omit ``r2`` entirely; a member missing from a non-empty
+    ``r2`` is recorded as failed and none of its outputs are committed.
+
     Parameters
     ----------
     state_manager : TaskStateManager
@@ -295,29 +300,66 @@ class MuxDistributor:
             self._notify(task_name, task_type, target_qid, None)
 
         except PostprocessValidationError as e:
-            logger.warning(
-                "MUX result rejected for qid=%s (task=%s): %s",
-                target_qid,
-                task_name,
-                e,
-            )
-            self._record_failure(task_name, task_type, target_qid, e)
+            try:
+                logger.warning(
+                    "MUX result rejected for qid=%s (task=%s): %s",
+                    target_qid,
+                    task_name,
+                    e,
+                )
+                self._record_failure(task_name, task_type, target_qid, e)
+            finally:
+                self._finish(task_name, task_type, target_qid, execution_record)
 
         except Exception as e:
-            logger.warning(
-                "Failed to process MUX result for qid=%s: %s",
-                target_qid,
-                e,
-                exc_info=True,
-            )
-            self._record_failure(task_name, task_type, target_qid, e)
+            try:
+                logger.warning(
+                    "Failed to process MUX result for qid=%s: %s",
+                    target_qid,
+                    e,
+                    exc_info=True,
+                )
+                self._record_failure(task_name, task_type, target_qid, e)
+            finally:
+                self._finish(task_name, task_type, target_qid, execution_record)
 
-        finally:
-            self._state_manager.end_task(task_name, task_type, target_qid)
-            executed_task = self._state_manager.get_task(task_name, task_type, target_qid)
-            self._history_recorder.record_task_result(
-                executed_task, execution_record.to_datamodel()
-            )
+        except BaseException as e:
+            # A cancellation (for example a Prefect timeout) bypasses the handlers
+            # above. Roll back any committed outputs and fail the qid so the parent
+            # finalization does not merge an unsaved result into the execution.
+            # Cleanup errors are only logged so they never mask the cancellation.
+            try:
+                self._record_failure(task_name, task_type, target_qid, e)
+            except Exception:
+                logger.exception(
+                    "Failed to record cancelled MUX result for qid=%s (task=%s)",
+                    target_qid,
+                    task_name,
+                )
+            try:
+                self._finish(task_name, task_type, target_qid, execution_record)
+            except Exception:
+                logger.exception(
+                    "Failed to record history of cancelled MUX result for qid=%s (task=%s)",
+                    target_qid,
+                    task_name,
+                )
+            raise
+
+        else:
+            self._finish(task_name, task_type, target_qid, execution_record)
+
+    def _finish(
+        self,
+        task_name: str,
+        task_type: str,
+        target_qid: str,
+        execution_record: "ExecutionRecord",
+    ) -> None:
+        """End one distributed qid's run and record its result in history."""
+        self._state_manager.end_task(task_name, task_type, target_qid)
+        executed_task = self._state_manager.get_task(task_name, task_type, target_qid)
+        self._history_recorder.record_task_result(executed_task, execution_record.to_datamodel())
 
     def _record_inputs(
         self,
@@ -351,7 +393,7 @@ class MuxDistributor:
             )
 
     def _record_failure(
-        self, task_name: str, task_type: str, target_qid: str, error: Exception
+        self, task_name: str, task_type: str, target_qid: str, error: BaseException
     ) -> None:
         """Mark one distributed qid as failed, matching ``TaskExecutor._record_failure``.
 

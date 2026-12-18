@@ -9,6 +9,7 @@ each step of postprocessing.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from types import SimpleNamespace
@@ -32,6 +33,7 @@ from qdash.plugin_sdk import (
 )
 from qdash.repository.inmemory import InMemoryExecutionRepository
 from qdash.workflow.engine.execution.record import ExecutionRecord
+from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
@@ -713,3 +715,81 @@ def test_mux_member_r2_failure_fails_only_that_member(
         "1": PRIOR.value,
         "2": 5.7,
     }
+
+
+def test_mux_member_cancelled_during_save_rolls_back_its_outputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(
+        monkeypatch, ["0", "1", "2"], mux_mapping=MuxMapping.from_groups({0: ["0", "1", "2"]})
+    )
+    original_save = BackendSaver.save_mux_qid
+
+    def cancel_for_member(self: BackendSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
+        if qid == "1":
+            # The member's outputs are already committed to calib_data at this point.
+            assert harness.state.calib_data.qubit["1"][PARAM].value == 6.5
+            raise asyncio.CancelledError
+        original_save(self, task, record, qid, *args)
+
+    monkeypatch.setattr(BackendSaver, "save_mux_qid", cancel_for_member)
+    task = _Task(
+        {"0": _result(value=5.3), "1": _result(value=6.5), "2": _result(value=5.7)},
+        r2={"0": 0.99, "1": 0.99, "2": 0.99},
+        is_mux_level=True,
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        harness.execute(task, "0")
+    # The caller fails the runs a cancellation left running and finalizes the record.
+    harness.executor.fail_running_tasks(
+        TASK, "qubit", ["0"], TimeoutError("task timed out"), harness.record
+    )
+
+    harness.assert_failed_without_outputs("1")
+    # The cancellation stopped the fan-out before the remaining member.
+    assert harness.state.calib_data.qubit["2"][PARAM] == PRIOR
+    assert harness.record.calib_data.qubit["2"][PARAM] == PRIOR
+
+
+def test_mux_member_history_error_does_not_mask_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(
+        monkeypatch, ["0", "1", "2"], mux_mapping=MuxMapping.from_groups({0: ["0", "1", "2"]})
+    )
+    original_save = BackendSaver.save_mux_qid
+    original_record = TaskHistoryRecorder.record_task_result
+
+    def cancel_for_member(self: BackendSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
+        if qid == "1":
+            raise asyncio.CancelledError
+        original_save(self, task, record, qid, *args)
+
+    def fail_for_member(self: TaskHistoryRecorder, task: Any, *args: Any) -> None:
+        if task.qid == "1":
+            raise TaskExecutionError("history store unavailable")
+        original_record(self, task, *args)
+
+    monkeypatch.setattr(BackendSaver, "save_mux_qid", cancel_for_member)
+    monkeypatch.setattr(TaskHistoryRecorder, "record_task_result", fail_for_member)
+    task = _Task(
+        {"0": _result(value=5.3), "1": _result(value=6.5), "2": _result(value=5.7)},
+        r2={"0": 0.99, "1": 0.99, "2": 0.99},
+        is_mux_level=True,
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        harness.execute(task, "0")
+    harness.executor.fail_running_tasks(
+        TASK, "qubit", ["0"], TimeoutError("task timed out"), harness.record
+    )
+
+    member = harness.task("1")
+    assert member.status == TaskStatusModel.FAILED
+    assert member.output_parameters == {}
+    assert member.output_parameter_names == []
+    assert harness.state.get_published_parameter_names(TASK, "qubit", "1") == set()
+    assert harness.state.calib_data.qubit["1"][PARAM] == PRIOR
+    assert harness.record.calib_data.qubit["1"][PARAM] == PRIOR
+    assert _value(harness.db.data["1"][PARAM]) == PRIOR.value
