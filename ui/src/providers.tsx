@@ -1,5 +1,6 @@
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { LazyMotion, MotionConfig, domAnimation } from "motion/react";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { RuntimeConfigProvider } from "@/contexts/RuntimeConfigContext";
@@ -36,13 +37,19 @@ export function Providers({
           <AuthProvider>
             <ProjectProvider>
               <ThemeProvider>
-                <TooltipProvider>
-                  {/* Hover cards preview links in chat answers only; page navigation has none. */}
-                  <LinkHoverCardProvider scope="chat">
-                    {children}
-                    <ToastContainer />
-                  </LinkHoverCardProvider>
-                </TooltipProvider>
+                {/* `m.*` components animate with the DOM animation features loaded here, and
+                    every animation honors the operating system's reduced-motion setting. */}
+                <LazyMotion features={domAnimation}>
+                  <MotionConfig reducedMotion="user">
+                    <TooltipProvider>
+                      {/* Hover cards preview links in chat answers only; page navigation has none. */}
+                      <LinkHoverCardProvider scope="chat">
+                        {children}
+                        <ToastContainer />
+                      </LinkHoverCardProvider>
+                    </TooltipProvider>
+                  </MotionConfig>
+                </LazyMotion>
               </ThemeProvider>
             </ProjectProvider>
           </AuthProvider>

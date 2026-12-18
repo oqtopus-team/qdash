@@ -19,6 +19,7 @@ import type { LucideIcon } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
+import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/Drawer";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -408,9 +409,6 @@ export function Sidebar() {
   const [logoutPending, setLogoutPending] = useState(false);
   const desktopNavRef = useRef<HTMLElement>(null);
   const mobileNavRef = useRef<HTMLElement>(null);
-  // The sheet opens from the tab bar's More button, outside any Radix trigger, so
-  // the dialog cannot restore focus by itself; it returns to whatever opened it.
-  const mobileMenuOpenerRef = useRef<HTMLElement | null>(null);
   const desktopSidebarId = useId();
   const { isOpen, isMobileOpen, toggleSidebar, setMobileSidebarOpen } = useSidebar();
   const [openTooltip, setOpenTooltip] = useState<{ id: string; context: string } | null>(null);
@@ -772,29 +770,14 @@ export function Sidebar() {
 
       {/* Mobile More sheet: the last tab bar item opens it below `lg`. The tab bar
           covers Overview, Workflow, Execution, and Agent, so the sheet lists every
-          other destination. It is anchored to the bottom edge, capped below the top
-          of the viewport so long lists scroll inside it, and padded by the safe-area
-          insets. Radix traps focus, closes on Escape or an outside press, and the
-          close handler below returns focus to the More button that opened it. */}
-      <Dialog open={isMobileOpen} onOpenChange={setMobileSidebarOpen}>
-        <DialogContent
-          aria-describedby={undefined}
-          onOpenAutoFocus={() => {
-            mobileMenuOpenerRef.current =
-              document.activeElement instanceof HTMLElement ? document.activeElement : null;
-          }}
-          onCloseAutoFocus={(event) => {
-            const opener = mobileMenuOpenerRef.current;
-            mobileMenuOpenerRef.current = null;
-            if (opener?.isConnected) {
-              event.preventDefault();
-              opener.focus();
-            }
-          }}
-          className="inset-x-0 top-auto bottom-0 mx-auto flex max-h-[calc(100dvh-env(safe-area-inset-top)-3rem)] w-full translate-x-0 translate-y-0 flex-col overflow-hidden rounded-b-none border-b-0 p-0 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] lg:hidden"
-        >
+          other destination. The Drawer anchors it to the bottom edge inside the
+          safe-area insets and caps it below the top of the viewport, so long lists
+          scroll inside it. It traps focus, closes on Escape, an outside press, or a
+          downward swipe, and returns focus to the More button that opened it. */}
+      <Drawer open={isMobileOpen} onOpenChange={setMobileSidebarOpen}>
+        <DrawerContent aria-describedby={undefined} className="overflow-hidden lg:hidden">
           <div className="flex h-14 flex-shrink-0 items-center justify-between gap-2 border-b border-base-300 pl-5 pr-3">
-            <DialogTitle className="text-base font-semibold">More</DialogTitle>
+            <DrawerTitle className="text-base font-semibold">More</DrawerTitle>
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(false)}
@@ -812,8 +795,8 @@ export function Sidebar() {
             {renderSidebarContent(withoutMobileTabs(navSections), false)}
           </nav>
           {renderUserSection(false)}
-        </DialogContent>
-      </Dialog>
+        </DrawerContent>
+      </Drawer>
 
       {/* User Modal - Rendered outside sidebar for proper z-index stacking */}
       {userModal}

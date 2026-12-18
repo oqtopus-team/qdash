@@ -1,4 +1,5 @@
-import type { MetricInfo } from "@/schemas";
+import { NumberField } from "@/components/ui/NumberField";
+import type { MetricInfo, MetricParameterInfo } from "@/schemas";
 
 import {
   type ParamInputs,
@@ -17,6 +18,29 @@ import {
   periodError,
 } from "./periods";
 import { formatNumber } from "./format";
+
+// Significant digits rather than fraction digits, so small values keep their precision and
+// binary floating-point noise (0.1 + 0.2) is not shown. Whole-number fields use it too: a
+// typed 2.5 must stay visible so validation can reject it instead of rounding it away.
+const NUMBER_FORMAT: Intl.NumberFormatOptions = {
+  maximumSignificantDigits: 15,
+  useGrouping: false,
+};
+
+/**
+ * The number a parameter field shows: the typed or stored input, else the exact default.
+ * Reading the default itself, not its rounded label, keeps an untouched field from storing
+ * a rounded override.
+ */
+function paramNumber(
+  input: string | boolean | undefined,
+  info: MetricParameterInfo,
+): number | null {
+  if (input === undefined) return typeof info.default === "number" ? info.default : null;
+  const raw = String(input).trim();
+  const parsed = raw === "" ? Number.NaN : Number(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
 
 interface PeriodFieldsProps {
   id: string;
@@ -115,18 +139,19 @@ export function PeriodFields({
             <label htmlFor={`${id}-days`} className="fieldset-legend">
               Days back from now
             </label>
-            <input
+            <NumberField
               id={`${id}-days`}
-              type="number"
-              inputMode="numeric"
+              size="sm"
               min={1}
               max={MAX_PERIOD_DAYS}
               step={1}
-              className={`input input-sm w-full ${error ? "input-error" : ""}`}
-              value={Number.isFinite(value.days) ? value.days : ""}
+              largeStep={7}
+              allowOutOfRange
+              format={NUMBER_FORMAT}
+              value={Number.isFinite(value.days) ? value.days : null}
               aria-invalid={Boolean(error)}
               aria-describedby={error ? errorId : undefined}
-              onChange={(event) => onChange({ kind: "relative", days: event.target.valueAsNumber })}
+              onValueChange={(days) => onChange({ kind: "relative", days: days ?? Number.NaN })}
             />
           </div>
         )}
@@ -208,18 +233,18 @@ export function ParameterFields({
                   ))}
                 </select>
               ) : (
-                <input
+                <NumberField
                   id={inputId}
-                  type="number"
-                  inputMode={info.kind === "integer" ? "numeric" : "decimal"}
+                  size="sm"
                   step={info.step ?? (info.kind === "integer" ? 1 : "any")}
                   min={info.min ?? undefined}
                   max={info.max ?? undefined}
-                  className={`input input-sm w-full ${error ? "input-error" : ""}`}
-                  value={String(value)}
+                  allowOutOfRange
+                  format={NUMBER_FORMAT}
+                  value={paramNumber(inputs[name], info)}
                   aria-invalid={Boolean(error)}
                   aria-describedby={`${inputId}-hint`}
-                  onChange={(event) => set(name, event.target.value)}
+                  onValueChange={(next) => set(name, next === null ? "" : String(next))}
                 />
               )}
               <p
