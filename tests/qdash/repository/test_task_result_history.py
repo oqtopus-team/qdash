@@ -66,6 +66,27 @@ def test_task_result_document_preserves_quality_metrics(init_db) -> None:
     assert document.quality_metrics == {"r2": 0.95}
 
 
+def test_task_result_document_records_the_execution_backend(init_db) -> None:
+    """A task result stores the backend its execution ran on; an unknown one never erases it."""
+    task = _sample_task()
+    execution = _sample_execution_model().model_copy(update={"backend": "qubex_emulator"})
+
+    inserted = TaskResultHistoryDocument.upsert_document(task, execution)
+    assert inserted.backend == "qubex_emulator"
+
+    TaskResultHistoryDocument.upsert_document(task, _sample_execution_model())
+    stored = TaskResultHistoryDocument.find_one({"task_id": task.task_id}).run()
+    assert stored is not None
+    assert stored.backend == "qubex_emulator"
+
+
+def test_task_result_document_without_a_backend_reads_as_none() -> None:
+    """A result recorded before backends were stored names none."""
+    document = TaskResultHistoryDocument.from_datamodel(_sample_task(), _sample_execution_model())
+
+    assert document.backend is None
+
+
 def test_task_result_document_keeps_quality_warnings_on_insert_and_update(init_db) -> None:
     """Task warnings are stored with the result, and an update replaces them."""
     task = _sample_task()

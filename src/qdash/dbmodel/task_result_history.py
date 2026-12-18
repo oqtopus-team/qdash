@@ -121,6 +121,15 @@ class TaskResultHistoryDocument(Document):
         None,
         description="Task result ID that triggered this re-execution (cross-reference to parent)",
     )
+    backend: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description=(
+                "Backend the result was measured on; None for results recorded before it was stored"
+            ),
+        ),
+    ]
 
     excluded: Annotated[
         bool,
@@ -290,6 +299,7 @@ class TaskResultHistoryDocument(Document):
                 project_id=execution_model.project_id,
                 chip_id=execution_model.chip_id,
             ),
+            backend=execution_model.backend,
         )
 
     @classmethod
@@ -335,6 +345,8 @@ class TaskResultHistoryDocument(Document):
         doc.execution_id = execution_model.execution_id
         doc.tags = execution_model.tags
         doc.chip_id = execution_model.chip_id
+        if execution_model.backend is not None:
+            doc.backend = execution_model.backend
         # Refresh the cool-down tag in case it changed between writes.
         doc.cooldown_id = current_cooldown_id(
             project_id=execution_model.project_id,

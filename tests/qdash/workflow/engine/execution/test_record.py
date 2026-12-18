@@ -95,6 +95,56 @@ class TestExecutionRecordCreation:
         assert record.state_manager.note.extra == {"key": "value"}
 
 
+class TestExecutionRecordBackend:
+    """The backend an execution runs on is stored with it."""
+
+    def test_backend_is_saved_with_the_execution(self):
+        mock_repo = MockExecutionRepository()
+
+        record = ExecutionRecord.create(
+            username="test_user",
+            execution_id="exec-001",
+            calib_data_path="/tmp/calib",
+            chip_id="chip_1",
+            repository=mock_repo,
+            backend="qubex_emulator",
+        )
+        record.save()
+
+        assert record.backend == "qubex_emulator"
+        assert mock_repo.stored_model is not None
+        assert mock_repo.stored_model.backend == "qubex_emulator"
+        assert record.to_datamodel().backend == "qubex_emulator"
+
+    def test_execution_without_a_backend_stores_none(self):
+        record = ExecutionRecord.create(
+            username="test_user",
+            execution_id="exec-001",
+            calib_data_path="/tmp/calib",
+            chip_id="chip_1",
+            repository=MockExecutionRepository(),
+        )
+
+        assert record.to_datamodel().backend is None
+
+    def test_loaded_execution_keeps_its_backend(self):
+        mock_repo = MockExecutionRepository()
+        ExecutionRecord.create(
+            username="test_user",
+            execution_id="exec-001",
+            calib_data_path="/tmp/calib",
+            chip_id="chip_1",
+            repository=mock_repo,
+            backend="qubex",
+        ).save()
+
+        loaded = ExecutionRecord.from_existing("exec-001", repository=mock_repo)
+
+        assert loaded is not None
+        assert loaded.backend == "qubex"
+        assert loaded.to_datamodel().backend == "qubex"
+
+
 class TestExecutionRecordLifecycle:
     """Test ExecutionRecord lifecycle methods."""
 

@@ -44177,6 +44177,12 @@
             "type": "array",
             "title": "Warnings",
             "description": "Borderline quality warnings the task reported; empty for clean or older results."
+          },
+          "reanalyzable": {
+            "type": "boolean",
+            "title": "Reanalyzable",
+            "description": "Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)",
+            "default": false
           }
         },
         "type": "object",
@@ -49973,6 +49979,12 @@
             "title": "Warnings",
             "description": "Borderline quality warnings the task reported; empty for clean or older results."
           },
+          "reanalyzable": {
+            "type": "boolean",
+            "title": "Reanalyzable",
+            "description": "Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)",
+            "default": false
+          },
           "default_view": {
             "type": "boolean",
             "title": "Default View",
@@ -51069,6 +51081,12 @@
             "title": "Warnings",
             "description": "Borderline quality warnings the task reported; empty for clean or older results."
           },
+          "reanalyzable": {
+            "type": "boolean",
+            "title": "Reanalyzable",
+            "description": "Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)",
+            "default": false
+          },
           "default_view": {
             "type": "boolean",
             "title": "Default View",
@@ -51739,6 +51757,12 @@
             "type": "array",
             "title": "Re Executions",
             "default": []
+          },
+          "reanalyzable": {
+            "type": "boolean",
+            "title": "Reanalyzable",
+            "description": "Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)",
+            "default": false
           },
           "start_at": {
             "anyOf": [

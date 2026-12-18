@@ -69,6 +69,11 @@ class TaskResultResponse(UniversalBaseModel):
 
     source_task_id: typing.Optional[str] = None
     re_executions: typing.Optional[typing.List[ReExecutionEntry]] = None
+    reanalyzable: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)
+    """
+
     start_at: typing.Optional[dt.datetime] = None
     end_at: typing.Optional[dt.datetime] = None
     elapsed_time: typing.Optional[str] = None

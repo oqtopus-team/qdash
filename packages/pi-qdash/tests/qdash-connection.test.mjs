@@ -18,6 +18,7 @@ import {
 
 import { connectClient } from "../.test-dist/lib/connection/connection.js";
 import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
+import { isVisionImageType, mediaTypeForPath } from "../.test-dist/lib/connection/qdash-connection-checks.js";
 
 const BASE = "https://qdash.example/api";
 const json = (body, status = 200, headers = {}) =>
@@ -378,4 +379,22 @@ test("the hosted INI directory may be missing its profile file only with a clear
     connectClient({ profile: "runtime", configPath: join(dir, "hosted", "config.ini"), useEnv: false }, {}),
     /Config file not found/,
   );
+});
+
+test("figure paths map to the media types /executions/figure serves", () => {
+  assert.equal(mediaTypeForPath("/fig/a.png"), "image/png");
+  assert.equal(mediaTypeForPath("/fig/a.svg"), "image/svg+xml");
+  assert.equal(mediaTypeForPath("/fig/a.SVG"), "image/svg+xml");
+  assert.equal(mediaTypeForPath("/fig/a.webp"), "image/webp");
+  assert.equal(mediaTypeForPath("/fig/a.jpg"), "image/jpeg");
+  assert.equal(mediaTypeForPath("/fig/a.jpeg"), "image/jpeg");
+  assert.equal(mediaTypeForPath("/fig/a.json"), "application/json");
+  assert.equal(mediaTypeForPath("/fig/a.bin"), "application/octet-stream");
+});
+
+test("only raster figures are vision images; SVG is not", () => {
+  for (const type of ["image/png", "image/jpeg", "image/webp", "image/gif", "IMAGE/PNG; charset=binary"])
+    assert.equal(isVisionImageType(type), true, type);
+  for (const type of ["image/svg+xml", "application/json", "application/octet-stream", ""])
+    assert.equal(isVisionImageType(type), false, type);
 });

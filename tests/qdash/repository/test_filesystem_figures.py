@@ -151,6 +151,70 @@ def test_figure_artifact_with_one_payload(saver: FilesystemCalibDataSaver) -> No
     assert _names(json_paths) == ["Task_1.json"]
 
 
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+WEBP = b"RIFF\x1a\x00\x00\x00WEBPVP8 body"
+JPEG = b"\xff\xd8\xff\xe0JFIF"
+
+
+def test_figure_artifact_images_keep_their_format(saver: FilesystemCalibDataSaver) -> None:
+    figures = [
+        FigureArtifact.from_svg(SVG, role="raw", plotly_json={"data": []}),
+        FigureArtifact.from_image(WEBP, "webp"),
+        FigureArtifact.from_image(JPEG, "jpeg", role="marked"),
+        FigureArtifact.from_image(PNG, "png"),
+        FigureArtifact(png_bytes=PNG),
+    ]
+
+    image_paths, json_paths = saver.save_figures(figures, "CheckRabi", "qubit", "2")
+
+    assert _names(image_paths) == [
+        "CheckRabi_2_raw_0.svg",
+        "CheckRabi_2_1.webp",
+        "CheckRabi_2_marked_2.jpg",
+        "CheckRabi_2_3.png",
+        "CheckRabi_2_4.png",
+    ]
+    assert _names(json_paths) == ["CheckRabi_2_raw_0.json"]
+    assert [Path(p).read_bytes() for p in image_paths] == [SVG, WEBP, JPEG, PNG, PNG]
+    assert all(Path(p).stat().st_mode & 0o777 == 0o644 for p in image_paths[:4])
+    assert sorted(p.name for p in Path(image_paths[0]).parent.iterdir()) == sorted(
+        _names(image_paths + json_paths)
+    )
+
+
+def test_figure_artifact_image_does_not_overwrite_an_existing_file(
+    saver: FilesystemCalibDataSaver, tmp_path: Path
+) -> None:
+    fig_dir = tmp_path / "fig"
+    fig_dir.mkdir()
+    (fig_dir / "Task_0.svg").write_bytes(b"earlier")
+
+    image_paths, _ = saver.save_figures([FigureArtifact.from_svg(SVG)], "Task", "global", "")
+
+    assert _names(image_paths) == ["Task_0_1.svg"]
+    assert (fig_dir / "Task_0.svg").read_bytes() == b"earlier"
+
+
+def test_failed_image_write_leaves_no_file(
+    saver: FilesystemCalibDataSaver, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failing_replace(self: Path, target: Path) -> Path:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "replace", failing_replace)
+
+    warnings: list[TaskWarning] = []
+    image_paths, json_paths = saver.save_figures(
+        [FigureArtifact.from_image(WEBP, "webp"), PNG], "Task", "global", "", warnings=warnings
+    )
+
+    assert [w.code for w in warnings] == [FIGURE_SAVE_FAILED]
+    assert "disk full" in warnings[0].message
+    assert _names(image_paths) == ["Task_1.png"]
+    assert json_paths == []
+    assert sorted(p.name for p in (tmp_path / "fig").iterdir()) == ["Task_1.png"]
+
+
 def test_raw_png_bytes(saver: FilesystemCalibDataSaver) -> None:
     png_paths, json_paths = saver.save_figures([PNG, bytearray(PNG)], "Task", "qubit", "0")
 

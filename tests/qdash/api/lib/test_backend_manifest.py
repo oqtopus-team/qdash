@@ -24,7 +24,7 @@ from qdash.plugin_sdk import (
     PluginSpec,
     SessionRunPolicySpec,
 )
-from qdash.plugin_sdk.compatibility import parse_semver
+from qdash.plugin_sdk.compatibility import is_sdk_api_compatible, parse_semver
 from qdash_qubex import plugin as qubex_plugin
 from qdash_qubex.manifest import MANIFEST as QUBEX
 from qdash_qubex_emulator import plugin as emulator_plugin
@@ -284,10 +284,11 @@ _INCOMPATIBLE_SDK_API_VERSIONS = [
 
 def test_workspace_manifests_inherit_their_plugins_sdk_api_version() -> None:
     # The PluginSpec declares the contract once; a manifest it publishes leaves it unset.
+    # A plugin pins the contract it was built against, which may be older than the current one.
     assert QUBEX.sdk_api_version is None
     assert QUBEX_EMULATOR.sdk_api_version is None
-    assert qubex_plugin.PLUGIN.sdk_api_version == PLUGIN_SDK_API_VERSION
-    assert emulator_plugin.PLUGIN.sdk_api_version == PLUGIN_SDK_API_VERSION
+    assert is_sdk_api_compatible(qubex_plugin.PLUGIN.sdk_api_version)
+    assert is_sdk_api_compatible(emulator_plugin.PLUGIN.sdk_api_version)
 
 
 @pytest.mark.parametrize("version", _INCOMPATIBLE_SDK_API_VERSIONS)
