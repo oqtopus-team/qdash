@@ -19,7 +19,7 @@ class CalibrationPipelineSpecStepsItem_BringUp(UniversalBaseModel):
     tasks: typing.Optional[typing.List[TaskCall]] = None
     execution_mode: typing.Optional[BringUpStepExecutionMode] = None
     continue_on_failure: typing.Optional[bool] = None
-    mux_chunk_size: typing.Optional[int] = None
+    max_parallel_workers: typing.Optional[int] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
 

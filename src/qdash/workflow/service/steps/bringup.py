@@ -19,6 +19,7 @@ from typing_extensions import override
 from qdash.datamodel.calibration_pipeline import BRINGUP_METRICS
 from qdash.datamodel.one_qubit_execution_mode import (
     OneQubitExecutionMode,
+    validate_max_parallel_workers,
     validate_one_qubit_execution_mode,
 )
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
@@ -69,12 +70,13 @@ class BringUp(CalibrationStep):
     failed as skipped and runs its own later calls; set ``on_failure="stop"`` on
     the MUX call to keep the members fail-fast.
 
-    ``mux_chunk_size`` applies to ``parallel_by_mux`` with MUX targets. The default
-    of 1 runs each MUX of a hardware stage in its own worker process. A larger
-    value runs up to that many MUXes of a stage in one worker process with one
-    backend session, and a MUX-level task with ``batch_run`` (such as
-    ``CheckResonatorSpectroscopy``) once over their representatives, so a large
-    chip needs fewer processes and connections.
+    ``execution_mode="parallel_batch"`` needs MUX targets and calls that are all
+    MUX-level tasks with ``batch_run`` (such as ``CheckResonatorSpectroscopy``);
+    the pipeline rejects any other plan before it starts. MUXes that share a box
+    run in one worker process, and each call runs once over a chunk's MUX
+    representatives. ``max_parallel_workers`` caps the worker processes of such
+    a step; ``None`` uses the server's ``QDASH_MAX_PARALLEL_WORKERS``, which also
+    caps a larger value. Other modes reject ``max_parallel_workers``.
 
     Provides: bringup
 
@@ -99,15 +101,15 @@ class BringUp(CalibrationStep):
     tasks: list[TaskCall] = field(default_factory=lambda: list(BRINGUP_TASKS))
     resonator_assignment_order: list[int] | None = None
     continue_on_failure: bool = False
-    mux_chunk_size: int = 1
+    max_parallel_workers: int | None = None
 
     step_metrics: ClassVar[tuple[str, ...]] = BRINGUP_METRICS
 
     def __post_init__(self) -> None:
-        from qdash.workflow.service._internal.strategy import validate_mux_chunk_size
-
         self.execution_mode = validate_one_qubit_execution_mode(self.execution_mode)
-        self.mux_chunk_size = validate_mux_chunk_size(self.mux_chunk_size)
+        self.max_parallel_workers = validate_max_parallel_workers(
+            self.execution_mode, self.max_parallel_workers, step=self.name
+        )
         self.tasks = list(normalize_calls(self.tasks, where=f"{self.name}.tasks"))
 
     @property
@@ -143,6 +145,14 @@ class BringUp(CalibrationStep):
         return {"bringup"}
 
     @override
+    def preflight(self, session: ExecutionRuntime) -> None:
+        """Reject a ``parallel_batch`` plan that is not all batch-capable MUX-level tasks."""
+        if self.execution_mode == "parallel_batch":
+            from qdash.workflow.service._internal.mux_execution import check_parallel_batch_plan
+
+            check_parallel_batch_plan(session, self.step_calls(session))
+
+    @override
     def execute(
         self,
         session: ExecutionRuntime,
@@ -172,10 +182,14 @@ class BringUp(CalibrationStep):
                 mux_ids=targets.mux_ids,
                 exclude_qids=targets.exclude_qids,
                 plan=plan,
-                mux_chunk_size=self.mux_chunk_size,
+                max_parallel_workers=self.max_parallel_workers,
             )
             strategy = get_one_qubit_strategy(self.execution_mode)
             raw_results = strategy.execute(session, config)
+        elif self.execution_mode == "parallel_batch":
+            # Explicit qubit targets run one process per qubit, which is not batch execution.
+            msg = f"[{self.name}] parallel_batch needs MUX targets, got {type(targets).__name__}"
+            raise ValueError(msg)
         else:
             qids = targets.to_qids(
                 session.chip_id,

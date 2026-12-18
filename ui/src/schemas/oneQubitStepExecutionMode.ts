@@ -17,5 +17,6 @@ export const OneQubitStepExecutionMode = {
   parallel_by_mux: 'parallel_by_mux',
   simultaneous_spectroscopy: 'simultaneous_spectroscopy',
   sequential: 'sequential',
+  parallel_batch: 'parallel_batch',
   manual: 'manual',
 } as const;

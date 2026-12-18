@@ -36,9 +36,17 @@ conflict; see the
 | `generate()` | Sequential stages of parallel MUX groups |
 | `generate_rounds()` | Sequential rounds, at most one qubit per MUX |
 | `generate_simultaneous_spectroscopy_batches()` | Batches for a supported simultaneous operation |
+| `generate_parallel_batch()` | Sequential stages of box-atomic MUX chunks, one worker process each |
 
 The `*_from_mux()` forms expand MUX targets and apply exclusions. Spectroscopy batches report
 box classification but do not split on A/B conflicts; the caller must support the batch.
+
+`generate_parallel_batch()` splits stages by port instead of by module: a `<box ID>:<port>`
+channel conflicts only on its port, so MUXes on different ports of one box share a stage, while
+other channels (such as `Q73A-1`) still conflict by module. Within a stage, MUXes that share a box
+or module form one indivisible block, so two worker processes never drive one box. The blocks are
+packed largest first into the least loaded of `min(blocks, workers)` chunks, where `workers` is
+the step's `max_parallel_workers` capped by `QDASH_MAX_PARALLEL_WORKERS`.
 
 ## Execution Modes
 
@@ -48,8 +56,13 @@ box classification but do not split on A/B conflicts; the caller must support th
 | `parallel_by_round` | All qubits finish before the next round |
 | `sequential` | One qubit at a time |
 | `simultaneous_spectroscopy` | Each supported call measures a batch |
+| `parallel_batch` | Each call runs once over the MUX representatives of a chunk |
 
-Except spectroscopy, a target runs its entire call list independently. Parallel modes do not
+`parallel_batch` accepts only MUX-level tasks with `batch_run` and rejects any other plan before
+the pipeline starts. A chunk whose worker process fails fails only its own qubits, and a batch that
+raises over several MUXes is retried MUX by MUX, so only the broken MUX fails.
+
+Except spectroscopy and `parallel_batch`, a target runs its entire call list independently. Parallel modes do not
 synchronize pulses. Templates and `BringUp` default to `parallel_by_mux`; direct one-qubit
 steps default to `parallel_by_round`. Worker-pool capacity does not establish hardware capacity.
 
@@ -70,7 +83,8 @@ mapping behavior. Keep stage and target ordering deterministic.
 ## Source and Tests
 
 The scheduler and ordering contracts live under `src/qdash/workflow/engine/scheduler/`;
-`one_qubit_grouping.py` holds the box classification and the module-conflict stage partition.
+`one_qubit_grouping.py` holds the box classification, the module-conflict stage partition, and
+the port resources, box-atomic blocks and chunk packing of `parallel_batch`.
 `src/qdash/workflow/service/_internal/strategy.py` maps modes to execution strategies.
 
 Run `uv run pytest tests/qdash/workflow/engine/scheduler/test_one_qubit_scheduler.py` and the

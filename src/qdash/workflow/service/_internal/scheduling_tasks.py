@@ -29,6 +29,7 @@ from prefect import get_run_logger, task
 # Runtime imports: Prefect resolves the annotations of the flows defined here.
 from qdash.datamodel.task_call import StepCalls  # noqa: TC001
 from qdash.workflow.engine.task_runner import CACHE_POLICY_NO_CACHE
+from qdash.workflow.service._internal.call_runner import chunk_failure_results, is_run_ending
 from qdash.workflow.service._internal.dask_runner import (
     ensure_prefect_logging,
     flush_prefect_logs,
@@ -262,10 +263,31 @@ def _run_mux_chunk_parallel_flow(
         len(mux_chunks),
     )
     futures = [
-        calibrate_mux_chunk.submit(mux_groups=chunk, plan=plan, worker=worker)
+        (chunk, calibrate_mux_chunk.submit(mux_groups=chunk, plan=plan, worker=worker))
         for chunk in mux_chunks
     ]
-    return gather_subprocess_results(logger, "qubit", (f.result() for f in futures))
+    return gather_subprocess_results(
+        logger, "qubit", (_chunk_result(logger, chunk, future, plan) for chunk, future in futures)
+    )
+
+
+def _chunk_result(
+    logger: Any, chunk: list[list[str]], future: Any, plan: StepCalls
+) -> TargetResultsMap:
+    """The chunk's results, or every qubit of it failed when its task or process raised.
+
+    A chunk whose worker process dies or whose Prefect task raises fails only its
+    own qubits; the other chunks of the stage keep their results.
+    """
+    try:
+        result: TargetResultsMap = future.result()
+    except Exception as exc:
+        if is_run_ending(exc):
+            raise
+        qids = [qid for group in chunk for qid in group]
+        logger.exception("MUX chunk %s failed as a whole; marking its qubits failed", qids)
+        return chunk_failure_results(qids, plan, exc)
+    return result
 
 
 def _run_qubit_parallel_flow(
@@ -323,7 +345,8 @@ def run_mux_chunks_parallel(
     """Run chunks of MUX groups in parallel, one process and one session per chunk.
 
     Each chunk borrows one worker session for all of its qubits; chunks do not
-    wait for each other. The cluster gets one worker per chunk, up to
+    wait for each other, and a chunk that fails as a whole fails only its own
+    qubits. The cluster gets one worker per chunk, up to
     ``QDASH_MAX_PARALLEL_WORKERS``.
 
     Args:

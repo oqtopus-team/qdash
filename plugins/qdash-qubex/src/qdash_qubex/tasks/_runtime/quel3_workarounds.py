@@ -19,7 +19,10 @@ class Quel3PortRestoreError(RuntimeError):
 
     The port is left in an unknown deployment, so later measurements on it cannot be
     trusted: callers must abort instead of treating this as a per-qubit failure.
+    ``abort_batch_retry`` tells QDash not to retry the batch MUX by MUX.
     """
+
+    abort_batch_retry = True
 
 
 @contextmanager

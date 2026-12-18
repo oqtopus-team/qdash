@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from prefect import get_run_logger
 from typing_extensions import override
@@ -21,6 +21,8 @@ from qdash.datamodel.one_qubit_execution_mode import (
     validate_one_qubit_execution_mode,
 )
 from qdash.workflow.engine import OneQubitScheduler
+from qdash.workflow.service._internal.dask_runner import resolve_max_parallel_workers
+from qdash.workflow.service._internal.mux_execution import check_parallel_batch_plan
 from qdash.workflow.service._internal.one_qubit_stage_runner import (
     OneQubitStageRunner,
     filter_qids,
@@ -34,18 +36,6 @@ if TYPE_CHECKING:
     from qdash.datamodel.task_call import StepCalls
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service._internal.types import StageResultsMap, TargetResultsMap
-
-
-def validate_mux_chunk_size(value: object) -> int:
-    """Return ``value`` as a MUX chunk size; it must be an integer of at least 1.
-
-    Raises:
-        ValueError: If ``value`` is not an ``int`` (a ``bool`` is rejected) or is below 1.
-    """
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        msg = f"mux_chunk_size must be an integer of at least 1, got {value!r}"
-        raise ValueError(msg)
-    return value
 
 
 @dataclass
@@ -65,11 +55,20 @@ class OneQubitConfig:
     # Standalone (non-multiplexed) qubits to calibrate besides the MUX members.
     # They run after the MUX stages, one at a time.
     standalone_qids: list[str] = field(default_factory=list)
-    # parallel_by_mux only: MUXes of a stage that share one worker process and session.
-    mux_chunk_size: int = 1
+    # parallel_batch only: the most worker processes; None uses QDASH_MAX_PARALLEL_WORKERS.
+    max_parallel_workers: int | None = None
 
     def __post_init__(self) -> None:
-        self.mux_chunk_size = validate_mux_chunk_size(self.mux_chunk_size)
+        if self.max_parallel_workers is not None and (
+            isinstance(self.max_parallel_workers, bool)
+            or not isinstance(self.max_parallel_workers, int)
+            or self.max_parallel_workers < 1
+        ):
+            msg = (
+                "max_parallel_workers must be an integer of at least 1, "
+                f"got {self.max_parallel_workers!r}"
+            )
+            raise ValueError(msg)
 
     @property
     def tasks(self) -> list[str]:
@@ -121,10 +120,6 @@ class OneQubitParallelByMuxStrategy(OneQubitStrategy):
             [MUX0 qubits] parallel with [MUX5 qubits] parallel with ...
         Stage 1 (e.g. Box_MIXED):
             [MUX1 qubits] parallel with [MUX4 qubits] parallel with ...
-
-    ``OneQubitConfig.mux_chunk_size`` above 1 runs up to that many MUXes of a
-    stage in one worker process, and a MUX-level task with ``batch_run`` once
-    over their representatives (see ``execute_mux_chunk_with_session``).
     """
 
     @override
@@ -152,12 +147,82 @@ class OneQubitParallelByMuxStrategy(OneQubitStrategy):
             plan=config.plan,
             worker=session.worker_spec(),
             allowed_qids=config.qids,
-            mux_chunk_size=config.mux_chunk_size,
         )
 
         # Record all box results within the current step Execution
         session.record_stage_result("1q_parallel_by_mux", all_results)
 
+        return all_results
+
+
+def resolve_parallel_batch_workers(max_parallel_workers: int | None, logger: Any) -> int:
+    """The worker count ``parallel_batch`` packs its chunks for.
+
+    ``None`` uses ``QDASH_MAX_PARALLEL_WORKERS``. A larger requested value is
+    capped by it, because the server sizes that limit to its memory.
+    """
+    server_cap = resolve_max_parallel_workers()
+    if max_parallel_workers is None:
+        return server_cap
+    if max_parallel_workers > server_cap:
+        logger.warning(
+            "max_parallel_workers=%s exceeds QDASH_MAX_PARALLEL_WORKERS=%s; using %s",
+            max_parallel_workers,
+            server_cap,
+            server_cap,
+        )
+        return server_cap
+    return max_parallel_workers
+
+
+class OneQubitParallelBatchStrategy(OneQubitStrategy):
+    """``parallel_batch``: box-atomic MUX chunks, each call batched over a chunk.
+
+    Every call must be a MUX-level task with ``batch_run``; the plan is checked
+    before any hardware work and never falls back to single-target runs. The
+    scheduler splits MUXes into port-level stages, groups the MUXes of a stage
+    that share a box into blocks, and packs the blocks into at most
+    ``max_parallel_workers`` chunks. Each chunk runs in its own worker process
+    and runs each call once over its MUX representatives.
+
+    Faults stay local: a chunk whose process fails fails only its own qubits,
+    and a batch that raises over several MUXes retries each MUX on its own, so
+    only the broken MUX fails.
+
+    Execution pattern (9 MUXes on 7 boxes, 3 workers)::
+
+        Stage 0: [MUX 6, 9, 10] | [MUX 8, 16, 22] | [MUX 15, 21, 27]   (3 processes)
+    """
+
+    @override
+    def execute(
+        self,
+        session: ExecutionRuntime,
+        config: OneQubitConfig,
+    ) -> StageResultsMap:
+        """Check the plan, pack the chunks, and run each stage's chunks in parallel."""
+        logger = get_run_logger()
+        check_parallel_batch_plan(session, config.plan)
+        workers = resolve_parallel_batch_workers(config.max_parallel_workers, logger)
+        schedule = self._scheduler(session).generate_parallel_batch_from_mux(
+            mux_ids=config.mux_ids,
+            max_workers=workers,
+            exclude_qids=config.exclude_qids,
+            standalone_qids=config.standalone_qids,
+            allowed_qids=config.qids,
+        )
+        if not schedule.stages:
+            return {}
+        logger.info(
+            "parallel_batch schedule: %s stages, %s chunks, %s workers",
+            len(schedule.stages),
+            sum(len(stage.chunks) for stage in schedule.stages),
+            workers,
+        )
+        all_results = OneQubitStageRunner(session).execute_parallel_batch_schedule(
+            schedule, plan=config.plan, worker=session.worker_spec()
+        )
+        session.record_stage_result("1q_parallel_batch", all_results)
         return all_results
 
 
@@ -312,6 +377,7 @@ ONE_QUBIT_STRATEGIES: dict[OneQubitExecutionMode, type[OneQubitStrategy]] = {
     "parallel_by_mux": OneQubitParallelByMuxStrategy,
     "simultaneous_spectroscopy": OneQubitSimultaneousSpectroscopyStrategy,
     "sequential": OneQubitSequentialStrategy,
+    "parallel_batch": OneQubitParallelBatchStrategy,
 }
 
 
@@ -319,8 +385,8 @@ def get_one_qubit_strategy(execution_mode: str) -> OneQubitStrategy:
     """Get the 1-qubit calibration strategy of an execution mode.
 
     Args:
-        execution_mode: ``parallel_by_round``, ``parallel_by_mux``, ``sequential``
-            or ``simultaneous_spectroscopy``.
+        execution_mode: ``parallel_by_round``, ``parallel_by_mux``, ``sequential``,
+            ``simultaneous_spectroscopy`` or ``parallel_batch``.
 
     Returns:
         Strategy instance

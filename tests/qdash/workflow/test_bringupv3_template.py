@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -25,34 +26,71 @@ bringupv2_module = importlib.import_module("qdash_qubex.templates.bringupv2")
 FakeCalibService = fake_session_class()
 
 
-def test_bringupv3_runs_the_bringupv2_tasks() -> None:
+def test_bringupv3_runs_the_bringupv2_tasks_split_into_two_steps() -> None:
+    assert [call.name for call in bringupv3_module.BRINGUPV3_BATCH_TASKS] == [
+        "CheckResonatorSpectroscopy"
+    ]
+    assert [call.name for call in bringupv3_module.BRINGUPV3_MUX_TASKS] == [
+        "CheckResonatorQubitMapping",
+        "CheckQubitSpectroscopy",
+        "CheckControlAmplitude",
+        "CheckAdaptiveChevron",
+    ]
     assert [call.model_dump() for call in bringupv3_module.BRINGUPV3_TASKS] == [
         call.model_dump() for call in bringupv2_module.BRINGUPV2_TASKS
     ]
 
 
-@pytest.mark.parametrize(("value", "expected"), [(None, 3), (1, 1), (9, 9), (16, 16)])
-def test_bringupv3_passes_mux_chunk_size_to_bringup(
-    monkeypatch: pytest.MonkeyPatch, value: int | None, expected: int
+@pytest.mark.parametrize("value", [None, 1, 3, 7, 16])
+def test_bringupv3_builds_a_batch_step_and_a_per_mux_step(
+    monkeypatch: pytest.MonkeyPatch, value: int | None
 ) -> None:
     install_fake_session(monkeypatch, bringupv3_module, FakeCalibService)
     flow = bringupv3_module.bringupv3
+    muxes = [6, 8, 9, 10, 15, 16, 21, 22, 27]
     result = (
-        flow(username="alice", chip_id="144Q", mux_ids=list(range(9)))
+        flow(username="alice", chip_id="144Q", mux_ids=muxes)
         if value is None
-        else flow(username="alice", chip_id="144Q", mux_ids=list(range(9)), mux_chunk_size=value)
+        else flow(username="alice", chip_id="144Q", mux_ids=muxes, max_parallel_workers=value)
     )
 
-    assert [step.name for step in result["steps"]] == ["configure_all", "bringup"]
-    assert result["steps"][1].mux_chunk_size == expected
-    assert result["steps"][1].execution_mode == "parallel_by_mux"
+    assert [step.name for step in result["steps"]] == [
+        "configure_all",
+        "bringup_batch",
+        "bringup_mux",
+    ]
+    _, batch, per_mux = result["steps"]
+    assert isinstance(batch, RuntimeBringUp)
+    assert batch.execution_mode == "parallel_batch"
+    assert batch.max_parallel_workers == value
+    assert [call.name for call in batch.tasks] == ["CheckResonatorSpectroscopy"]
+    assert isinstance(per_mux, RuntimeBringUp)
+    assert per_mux.execution_mode == "parallel_by_mux"
+    assert per_mux.max_parallel_workers is None
+    assert [call.name for call in per_mux.tasks] == [
+        call.name for call in bringupv3_module.BRINGUPV3_MUX_TASKS
+    ]
 
 
-def test_bringupv3_rejects_a_non_positive_chunk_size(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_bringupv3_rejects_a_non_positive_worker_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     install_fake_session(monkeypatch, bringupv3_module, FakeCalibService)
 
-    with pytest.raises(ValueError, match="mux_chunk_size"):
-        bringupv3_module.bringupv3(username="alice", chip_id="144Q", mux_ids=[0], mux_chunk_size=0)
+    with pytest.raises(ValueError, match="max_parallel_workers"):
+        bringupv3_module.bringupv3(
+            username="alice", chip_id="144Q", mux_ids=[0], max_parallel_workers=0
+        )
+
+
+@pytest.mark.parametrize("removed", ["execution_mode", "mux_chunk_size"])
+def test_bringupv3_has_no_mode_or_chunk_size_parameter(
+    monkeypatch: pytest.MonkeyPatch, removed: str
+) -> None:
+    install_fake_session(monkeypatch, bringupv3_module, FakeCalibService)
+    # Untyped, because the call passes a parameter the flow signature does not declare.
+    flow: Any = bringupv3_module.bringupv3
+
+    with pytest.raises(TypeError, match=removed):
+        flow(username="alice", chip_id="144Q", mux_ids=[0], **{removed: 3})
 
 
 def test_bringupv3_requires_explicit_mux_ids(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -62,25 +100,38 @@ def test_bringupv3_requires_explicit_mux_ids(monkeypatch: pytest.MonkeyPatch) ->
         bringupv3_module.bringupv3(username="alice", chip_id="144Q")
 
 
-def test_mux_chunk_size_round_trips_through_the_pipeline_spec() -> None:
-    spec = BringUp(mux_chunk_size=16).to_spec()
+def test_max_parallel_workers_round_trips_through_the_pipeline_spec() -> None:
+    spec = BringUp(execution_mode="parallel_batch", max_parallel_workers=16).to_spec()
 
-    assert spec == {"type": "BringUp", "mux_chunk_size": 16}
+    assert spec == {
+        "type": "BringUp",
+        "execution_mode": "parallel_batch",
+        "max_parallel_workers": 16,
+    }
     step = BringUpStep.model_validate(spec)
-    assert step.mux_chunk_size == 16
     built = build_step(step)
     assert isinstance(built, RuntimeBringUp)
-    assert built.mux_chunk_size == 16
-    # The default is omitted from dumps so existing specs keep their plan digest.
+    assert built.max_parallel_workers == 16
+    # Unset is omitted from dumps so existing specs keep their plan digest.
+    unset = BringUpStep.model_validate({"type": "BringUp", "execution_mode": "parallel_batch"})
+    assert "max_parallel_workers" not in unset.model_dump(mode="json")
+    built_unset = build_step(unset)
+    assert isinstance(built_unset, RuntimeBringUp)
+    assert built_unset.max_parallel_workers is None
     default = BringUpStep.model_validate({"type": "BringUp"})
-    assert "mux_chunk_size" not in default.model_dump(mode="json")
-    built_default = build_step(default)
-    assert isinstance(built_default, RuntimeBringUp)
-    assert built_default.mux_chunk_size == 1
-    with pytest.raises(ValueError, match="mux_chunk_size"):
-        BringUpStep.model_validate({"type": "BringUp", "mux_chunk_size": 0})
-    with pytest.raises(ValueError, match="mux_chunk_size"):
-        BringUp(mux_chunk_size=0)
+    assert "max_parallel_workers" not in default.model_dump(mode="json")
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"execution_mode": "parallel_batch", "max_parallel_workers": 0},
+        {"max_parallel_workers": 4},
+    ],
+)
+def test_the_server_rejects_an_invalid_worker_cap(fields: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match=r"max_parallel_workers|greater than or equal"):
+        BringUpStep.model_validate({"type": "BringUp", **fields})
 
 
 def test_bringupv3_source_passes_flow_validation() -> None:
@@ -106,13 +157,16 @@ def test_bringupv3_is_listed_as_an_experimental_template() -> None:
     assert entry["name"] == "Bring-up v3 (Experimental)"
     assert entry["category"] == "experimental"
     assert entry["description"].startswith("Experimental: do not use in production.")
-    assert "mux_chunk_size" in entry["description"]
+    for term in ("parallel_batch", "max_parallel_workers", "parallel_by_mux"):
+        assert term in entry["description"]
+    assert "mux_chunk_size" not in entry["description"]
 
 
-def test_bringupv3_documents_its_experimental_status_and_chunk_values() -> None:
+def test_bringupv3_documents_its_status_and_worker_values() -> None:
     module_doc = bringupv3_module.__doc__ or ""
     docstring = bringupv3_module.bringupv3.__doc__ or ""
     assert "Experimental: do not use in production." in module_doc
     assert "Experimental: do not use in production." in docstring
-    for value in ("``1``", "``3``", "``9``", "``16``"):
+    assert "QDASH_MAX_PARALLEL_WORKERS" in docstring
+    for value in ("``None``", "``1``", "``3``", "``7``"):
         assert value in docstring

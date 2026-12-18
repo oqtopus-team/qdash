@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from qdash.workflow.engine.scheduler.one_qubit_types import (
         MuxBatchScheduleResult,
         OneQubitScheduleResult,
+        ParallelBatchScheduleResult,
     )
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service._internal.settings import WorkerSpec
@@ -33,18 +34,6 @@ def filter_qids(qids: list[str], allowed_qids: list[str] | None) -> list[str]:
         return qids
     allowed_set = set(allowed_qids)
     return [qid for qid in qids if qid in allowed_set]
-
-
-def chunk_mux_groups(mux_groups: list[list[str]], chunk_size: int) -> list[list[list[str]]]:
-    """Split MUX groups into consecutive chunks of at most ``chunk_size`` groups.
-
-    Raises:
-        ValueError: If ``chunk_size`` is less than 1.
-    """
-    if chunk_size < 1:
-        msg = f"chunk_size must be at least 1, got {chunk_size}"
-        raise ValueError(msg)
-    return [mux_groups[i : i + chunk_size] for i in range(0, len(mux_groups), chunk_size)]
 
 
 class OneQubitStageRunner:
@@ -91,18 +80,12 @@ class OneQubitStageRunner:
         plan: StepCalls,
         worker: WorkerSpec,
         allowed_qids: list[str] | None = None,
-        mux_chunk_size: int = 1,
     ) -> StageResultsMap:
         """Run a ``parallel_by_mux`` schedule under the current parent execution.
 
         The MUX groups of a stage run in parallel; stages run one after another
         in schedule order. Results of stages with one box type share the
         ``Box_<type>`` key.
-
-        With ``mux_chunk_size`` above 1, a stage's MUX groups are split into
-        chunks of at most that many MUXes in schedule order, and each chunk runs
-        in one worker process (see ``execute_mux_chunk_with_session``), so a
-        stage starts one process per chunk instead of one per MUX.
         """
         all_results: StageResultsMap = {}
         for stage_info in schedule.stages:
@@ -112,19 +95,55 @@ class OneQubitStageRunner:
             parallel_groups = [group for group in parallel_groups if group]
             if not parallel_groups:
                 continue
-            if mux_chunk_size > 1:
-                mux_results = run_mux_chunks_parallel(
-                    mux_chunks=chunk_mux_groups(parallel_groups, mux_chunk_size),
-                    plan=plan,
-                    worker=worker,
-                )
-            else:
-                mux_results = run_mux_calibrations_parallel(
-                    mux_groups=parallel_groups,
-                    plan=plan,
-                    worker=worker,
-                )
+            mux_results = run_mux_calibrations_parallel(
+                mux_groups=parallel_groups,
+                plan=plan,
+                worker=worker,
+            )
             all_results.setdefault(f"Box_{stage_info.box_type}", {}).update(mux_results)
+        return all_results
+
+    def execute_parallel_batch_schedule(
+        self,
+        schedule: ParallelBatchScheduleResult,
+        *,
+        plan: StepCalls,
+        worker: WorkerSpec,
+    ) -> StageResultsMap:
+        """Run a ``parallel_batch`` schedule under the current parent execution.
+
+        Stages run one after another; the chunks of a stage run in parallel,
+        one worker process and session each (see ``execute_mux_chunk_with_session``).
+        A chunk that fails as a whole fails only its own qubits. Results of
+        stages with one box type share the ``Box_<type>`` key.
+        """
+        logger = get_run_logger()
+        all_results: StageResultsMap = {}
+        for index, stage in enumerate(schedule.stages, 1):
+            chunks = [chunk for chunk in stage.chunks if chunk.parallel_groups]
+            if not chunks:
+                continue
+            logger.info(
+                "parallel_batch stage %s/%s (%s): %s chunks on up to %s workers",
+                index,
+                len(schedule.stages),
+                stage.box_type,
+                len(chunks),
+                schedule.max_workers,
+            )
+            for chunk_index, chunk in enumerate(chunks, 1):
+                logger.info(
+                    "  chunk %s: MUXes %s, boxes %s",
+                    chunk_index,
+                    chunk.mux_ids,
+                    chunk.boxes,
+                )
+            stage_results = run_mux_chunks_parallel(
+                mux_chunks=[chunk.parallel_groups for chunk in chunks],
+                plan=plan,
+                worker=worker,
+            )
+            all_results.setdefault(f"Box_{stage.box_type}", {}).update(stage_results)
         return all_results
 
     def execute_simultaneous_spectroscopy_schedule(

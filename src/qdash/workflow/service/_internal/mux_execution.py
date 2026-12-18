@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from qdash.common.mux_mapping import canonical_qid
 from qdash.datamodel.task_settings import INPUT
 from qdash.workflow.service._internal.call_runner import (
+    batch_preflight_problems,
     requests_multiplexed_qubits,
     run_multiplexed_mux_calls,
     run_mux_chunk_calls,
@@ -214,6 +215,39 @@ def batch_capable_tasks(backend_name: str) -> dict[str, bool]:
     }
 
 
+def parallel_batch_preflight_problems(
+    plan: StepCalls,
+    task_defaults: Mapping[str, Mapping[str, Any]],
+    backend_name: str,
+) -> list[str]:
+    """Reasons ``parallel_batch`` cannot run the plan, found before any hardware work.
+
+    Every call must be a MUX-level task with ``batch_run`` and no calibration
+    input overrides, because ``parallel_batch`` runs each call once over the
+    representatives of a chunk's MUXes and never falls back to single-target runs.
+    """
+    from qdash.workflow.calibtasks.instances import is_mux_task
+
+    capable = batch_capable_tasks(backend_name)
+    problems = batch_preflight_problems(plan, task_defaults, capable)
+    for call in plan.calls:
+        if capable.get(call.name) is not None and not is_mux_task(call.name, backend_name):
+            problems.append(
+                f"{plan.step_id}.{call.resolved_call_id} ({call.name}): task is not MUX-level; "
+                "parallel_batch runs only MUX-level tasks across MUXes"
+            )
+    return problems
+
+
+def check_parallel_batch_plan(session: ExecutionRuntime, plan: StepCalls) -> None:
+    """Raise ``ValueError`` before any hardware work when ``parallel_batch`` cannot run ``plan``."""
+    problems = parallel_batch_preflight_problems(
+        plan, session.task_parameters, session.backend_name
+    )
+    if problems:
+        raise ValueError("parallel_batch cannot run this step: " + "; ".join(problems))
+
+
 def cross_mux_batch_call_ids(
     session: ExecutionRuntime, plan: StepCalls, logger: Any
 ) -> frozenset[str]:
@@ -263,11 +297,13 @@ def execute_mux_chunk_with_session(
     the qubits of one MUX. A representative that failed or stopped leaves the
     later batches, and its members fail or skip under the step's policy.
 
-    A chunk of one MUX, or a plan with no such call, runs each MUX with
-    :func:`execute_mux_qubits_with_session` unchanged. Results are keyed by qid.
+    A chunk of one MUX still runs such a call as a batch, so ``parallel_batch``
+    never falls back to single-target runs. A plan with no such call runs each
+    MUX with :func:`execute_mux_qubits_with_session` unchanged. Results are keyed
+    by qid.
     """
     groups = [list(group) for group in mux_groups if group]
-    call_ids = cross_mux_batch_call_ids(session, plan, logger) if len(groups) > 1 else frozenset()
+    call_ids = cross_mux_batch_call_ids(session, plan, logger)
     if not call_ids:
         results: TargetResultsMap = {}
         for group in groups:

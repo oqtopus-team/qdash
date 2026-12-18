@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { BringUpStepExecutionMode } from './bringUpStepExecutionMode';
+import type { BringUpStepMaxParallelWorkers } from './bringUpStepMaxParallelWorkers';
 import type { BringUpStepStepId } from './bringUpStepStepId';
 import type { BringUpStepTasks } from './bringUpStepTasks';
 
@@ -18,13 +19,10 @@ export interface BringUpStep {
   step_id?: BringUpStepStepId;
   /** Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Defaults to BRINGUP_TASKS. */
   tasks?: BringUpStepTasks;
-  /** How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. Bring-up has no manual rounds. */
+  /** How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a MUX-level task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk. Bring-up has no manual rounds. */
   execution_mode?: BringUpStepExecutionMode;
   /** Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call. */
   continue_on_failure?: boolean;
-  /**
-     * parallel_by_mux with MUX targets only: MUXes of one hardware stage that share a worker process and backend session. 1 (default) runs each MUX in its own process. A larger value runs a MUX-level task that supports batch execution once over the chunk's MUX representatives.
-     * @minimum 1
-     */
-  mux_chunk_size?: number;
+  /** parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value. */
+  max_parallel_workers?: BringUpStepMaxParallelWorkers;
 }

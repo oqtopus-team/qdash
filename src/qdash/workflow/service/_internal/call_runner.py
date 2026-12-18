@@ -65,6 +65,34 @@ MULTIPLEX_QUBITS: Final = "multiplex_qubits"
 _RESULT_KEYS = frozenset({"task_id", "status", "error", "message"})
 
 
+# Attribute an exception class sets to true when the hardware state after it is unknown,
+# so a failed multi-MUX batch must not be retried MUX by MUX.
+ABORT_BATCH_RETRY: Final = "abort_batch_retry"
+
+
+def aborts_batch_retry(exc: BaseException) -> bool:
+    """Whether ``exc``, or an exception it was raised from or during, forbids a batch retry.
+
+    Plugins mark such errors with a true ``abort_batch_retry`` attribute (for example
+    a QuEL-3 port that failed to restore), so core needs no plugin import. The
+    ``__cause__`` and ``__context__`` chain is walked because the engine wraps task
+    errors, for example in ``TaskExecutionError``.
+    """
+    seen: set[int] = set()
+    pending: list[BaseException] = [exc]
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if getattr(current, ABORT_BATCH_RETRY, False) is True:
+            return True
+        pending.extend(
+            linked for linked in (current.__cause__, current.__context__) if linked is not None
+        )
+    return False
+
+
 def _ends_run(exc: BaseException) -> bool:
     """Whether the exception cancels or terminates the run instead of failing a call.
 
@@ -385,10 +413,41 @@ def _apply_batch_call(
     ``mux_fanout`` is passed on to ``execute_task_batch`` only when given, so an
     ordinary batch never publishes a result for a qid outside ``active``.
     """
-    for qid, entry in _run_batch_call(session, call, active, plan, logger, mux_fanout).items():
+    entries = _run_batch_call(session, call, active, plan, logger, mux_fanout)
+    _record_batch_entries(call, plan, entries, calls_by_qid, stopped_by)
+
+
+def _record_batch_entries(
+    call: TaskCall,
+    plan: StepCalls,
+    entries: Mapping[str, CallResultDict],
+    calls_by_qid: dict[str, list[CallResultDict]],
+    stopped_by: dict[str, str],
+) -> None:
+    for qid, entry in entries.items():
         calls_by_qid[qid].append(entry)
         if entry["status"] == FAILED and plan.stops_after_failure(call):
             stopped_by[qid] = call.resolved_call_id
+
+
+def _execute_batch(
+    session: ExecutionRuntime,
+    call: TaskCall,
+    qids: list[str],
+    plan: StepCalls,
+    logger: Any,
+    mux_fanout: Mapping[str, list[str]] | None,
+) -> Mapping[str, Any]:
+    """Run one call once over ``qids`` with ``execute_task_batch``; raises what it raises."""
+    logger.info("Running batch call %s (%s) for qids=%s", call.resolved_call_id, call.name, qids)
+    options: dict[str, Any] = {} if mux_fanout is None else {"mux_fanout": mux_fanout}
+    return session.execute_task_batch(
+        call.name,
+        qids,
+        parameters=call.settings(),
+        invocation=plan.invocation(call),
+        **options,
+    )
 
 
 def _run_batch_call(
@@ -399,22 +458,73 @@ def _run_batch_call(
     logger: Any,
     mux_fanout: Mapping[str, list[str]] | None = None,
 ) -> dict[str, CallResultDict]:
-    """Run one call once over ``qids`` with ``execute_task_batch``; one entry per qid."""
-    logger.info("Running batch call %s (%s) for qids=%s", call.resolved_call_id, call.name, qids)
-    options: dict[str, Any] = {} if mux_fanout is None else {"mux_fanout": mux_fanout}
+    """Run one call once over ``qids`` with ``execute_task_batch``; one entry per qid.
+
+    A raised error becomes a failed entry for every qid, except one that ends the
+    run or leaves the hardware state unknown (:func:`aborts_batch_retry`), which
+    propagates so no later MUX, call or retry runs on that hardware.
+    """
     try:
-        results = session.execute_task_batch(
-            call.name,
-            qids,
-            parameters=call.settings(),
-            invocation=plan.invocation(call),
-            **options,
-        )
+        results = _execute_batch(session, call, qids, plan, logger, mux_fanout)
     except Exception as exc:
-        if _ends_run(exc):
+        # Hardware left in an unknown state must not run any later batch or call.
+        if _ends_run(exc) or aborts_batch_retry(exc):
             raise
         logger.exception("Batch call %s failed", call.resolved_call_id)
         return {qid: _failure_entry(call, exc, qid) for qid in qids}
+    return _batch_entries(call, qids, results)
+
+
+def _run_cross_mux_batch_call(
+    session: ExecutionRuntime,
+    call: TaskCall,
+    representatives: list[str],
+    plan: StepCalls,
+    logger: Any,
+    mux_fanout: Mapping[str, list[str]],
+) -> dict[str, CallResultDict]:
+    """Run one call over several MUX representatives, retrying MUX by MUX if the batch raises.
+
+    A batch over several MUXes fails as a whole when one MUX's hardware fails
+    (for example one unit timing out), so on an exception that does not end the
+    run each representative runs the call again in a batch of its own, with
+    only its own fan-out. Only the MUX that fails again records a failure; the
+    healthy MUXes of the chunk still complete. An error that leaves the hardware
+    state unknown (see :func:`aborts_batch_retry`) is raised instead of retried.
+    """
+    if len(representatives) == 1:
+        return _run_batch_call(session, call, representatives, plan, logger, mux_fanout)
+    try:
+        results = _execute_batch(session, call, representatives, plan, logger, mux_fanout)
+    except Exception as exc:
+        if _ends_run(exc):
+            raise
+        if aborts_batch_retry(exc):
+            logger.exception(
+                "Batch call %s failed over MUX representatives %s with an error that leaves "
+                "the hardware state unknown; not retrying",
+                call.resolved_call_id,
+                representatives,
+            )
+            raise
+        logger.exception(
+            "Batch call %s failed over MUX representatives %s; retrying each MUX on its own",
+            call.resolved_call_id,
+            representatives,
+        )
+        entries: dict[str, CallResultDict] = {}
+        for rep in representatives:
+            entries.update(
+                _run_batch_call(session, call, [rep], plan, logger, {rep: list(mux_fanout[rep])})
+            )
+        return entries
+    return _batch_entries(call, representatives, results)
+
+
+def _batch_entries(
+    call: TaskCall, qids: list[str], results: Mapping[str, Any]
+) -> dict[str, CallResultDict]:
+    """One entry per qid from a batch's per-target results."""
     entries: dict[str, CallResultDict] = {}
     for qid in qids:
         result = results.get(qid)
@@ -528,7 +638,10 @@ def run_mux_chunk_calls(
     is left, because only the batch fans each representative's result out to just
     the members of its group that are still running; a single-target run would
     publish to every member of the MUX, including stopped members and qubits
-    outside the chunk. The members then record the call as
+    outside the chunk. When such a batch over several representatives raises,
+    each representative retries it in a batch of its own (see
+    :func:`_run_cross_mux_batch_call`), so one broken MUX does not fail the
+    healthy MUXes of the chunk. The members then record the call as
     :func:`run_target_calls` does, seeing their representative's result and
     distributed run. Every other call runs group by group as
     :func:`run_multiplexed_mux_calls` runs it for one group. Each qubit's result
@@ -570,9 +683,8 @@ def run_mux_chunk_calls(
                     ]
                     for rep in runners
                 }
-                _apply_batch_call(
-                    session, call, runners, plan, logger, calls_by_qid, stopped_by, fanout
-                )
+                entries = _run_cross_mux_batch_call(session, call, runners, plan, logger, fanout)
+                _record_batch_entries(call, plan, entries, calls_by_qid, stopped_by)
                 run_per_qubit(call, [qid for qid in active if qid not in runners])
             else:
                 run_per_qubit(call, active)
@@ -584,6 +696,26 @@ def run_mux_chunk_calls(
             else:
                 run_per_qubit(call, active)
     return {qid: summarize_target(calls) for qid, calls in calls_by_qid.items()}
+
+
+def chunk_failure_results(qids: list[str], plan: StepCalls, exc: BaseException) -> TargetResultsMap:
+    """Results for the qubits of a worker chunk that failed as a whole.
+
+    Used when a chunk's worker process or Prefect task raised before it
+    returned per-qubit results: every call of every qubit is recorded as failed
+    with the chunk's error, so other chunks keep their own results.
+    """
+    error = f"Worker chunk failed: {exc}"
+    details = format_exception_details(exc)
+    return {
+        qid: summarize_target([_failed_entry(call, None, error, details) for call in plan.calls])
+        for qid in qids
+    }
+
+
+def is_run_ending(exc: BaseException) -> bool:
+    """Whether ``exc`` cancels or terminates the run; such an exception always propagates."""
+    return _ends_run(exc)
 
 
 def _qids_running(

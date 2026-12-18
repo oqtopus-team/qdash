@@ -527,7 +527,7 @@ class CheckResonatorSpectroscopy(QubexTask):
 
         Qids of one MUX share one sweep of that MUX, as :meth:`run` measures it.
         Qids of several MUXes, such as the MUX representatives of a
-        ``mux_chunk_size`` chunk, sweep each MUX once, together when the
+        ``parallel_batch`` chunk, sweep each MUX once, together when the
         experiment supports it; the result keys each sweep by the qubit label of
         the first qid of its MUX, with ``MUX_TARGETS_KEY`` mapping MUX indices to
         those labels.

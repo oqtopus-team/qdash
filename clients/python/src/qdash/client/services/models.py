@@ -7919,13 +7919,21 @@ class StepId(RootModel[str]):
 
 class ExecutionMode(StrEnum):
     """
-    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. Bring-up has no manual rounds.
+    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a MUX-level task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk. Bring-up has no manual rounds.
     """
 
     parallel_by_round = "parallel_by_round"
     parallel_by_mux = "parallel_by_mux"
     simultaneous_spectroscopy = "simultaneous_spectroscopy"
     sequential = "sequential"
+    parallel_batch = "parallel_batch"
+
+
+class MaxParallelWorkers(RootModel[int]):
+    root: Annotated[int, Field(ge=1, title="Max Parallel Workers")]
+    """
+    parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
+    """
 
 
 class BringUpStep(BaseModel):
@@ -7949,15 +7957,17 @@ class BringUpStep(BaseModel):
         ExecutionMode.parallel_by_mux
     )
     """
-    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. Bring-up has no manual rounds.
+    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a MUX-level task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk. Bring-up has no manual rounds.
     """
     continue_on_failure: Annotated[bool, Field(title="Continue On Failure")] = False
     """
     Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
     """
-    mux_chunk_size: Annotated[int, Field(ge=1, title="Mux Chunk Size")] = 1
+    max_parallel_workers: Annotated[
+        MaxParallelWorkers | None, Field(title="Max Parallel Workers")
+    ] = None
     """
-    parallel_by_mux with MUX targets only: MUXes of one hardware stage that share a worker process and backend session. 1 (default) runs each MUX in its own process. A larger value runs a MUX-level task that supports batch execution once over the chunk's MUX representatives.
+    parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
     """
 
 
@@ -8142,6 +8152,7 @@ class ExecutionMode1(StrEnum):
     parallel_by_mux = "parallel_by_mux"
     simultaneous_spectroscopy = "simultaneous_spectroscopy"
     sequential = "sequential"
+    parallel_batch = "parallel_batch"
     manual = "manual"
 
 
