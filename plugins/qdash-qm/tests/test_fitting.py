@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from qdash_qm.fitting import FitError, fit_exponential_decay, fit_lorentzian, project_iq
+from qdash_qm.analysis.fitting import FitError, fit_exponential_decay, fit_lorentzian, project_iq
 
 RNG = np.random.default_rng(3)
 

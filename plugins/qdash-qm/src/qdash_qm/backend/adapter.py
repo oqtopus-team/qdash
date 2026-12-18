@@ -21,13 +21,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final
 from typing_extensions import override
 
 from qdash.plugin_sdk import BackendCapability, BaseBackend
-from qdash_qm.backend.session import (
-    ClusterLease,
-    ClusterSession,
-    ClusterSessionClosedError,
-    ExperimentRunner,
-)
-from qdash_qm.config import (
+from qdash_qm.backend.config import (
     ClusterTarget,
     LockScope,
     QMBackendOptions,
@@ -37,9 +31,15 @@ from qdash_qm.config import (
     resolve_cluster_target,
     resolve_qubit_name,
 )
+from qdash_qm.backend.session import (
+    ClusterLease,
+    ClusterSession,
+    ClusterSessionClosedError,
+    ProgramRunner,
+)
 
 if TYPE_CHECKING:
-    from qdash_qm.experiments import Experiment, ExperimentResult
+    from qdash_qm.backend.session import QuaProgramRequest, QuaProgramResult
 
 MISSING_QM_MESSAGE: Final = (
     "The qm backend needs the QM Python SDK (qm-qua) and QuAM. Install the plugin with its "
@@ -47,7 +47,7 @@ MISSING_QM_MESSAGE: Final = (
     "`uv pip install -e 'plugins/qdash-qm[backend]'`."
 )
 
-RunnerFactory = Callable[[QMBackendOptions, QuamState], ExperimentRunner]
+RunnerFactory = Callable[[QMBackendOptions, QuamState], ProgramRunner]
 
 
 @dataclass(frozen=True)
@@ -72,7 +72,7 @@ class SharedClusterCapability(BackendCapability):
     cross_process: bool = False
 
 
-def _default_runner_factory(options: QMBackendOptions, state: QuamState) -> ExperimentRunner:
+def _default_runner_factory(options: QMBackendOptions, state: QuamState) -> ProgramRunner:
     # runtime.py imports qm and quam only inside open_qm_runner, which raises an ImportError
     # naming the backend extra when they are missing.
     from qdash_qm.backend.runtime import open_qm_runner
@@ -256,14 +256,18 @@ class QMBackend(BaseBackend):
         state.require_qubit(name)
         return name
 
-    def run_experiment(self, experiment: Experiment) -> ExperimentResult:
-        """Run ``experiment`` on the cluster under the configured lock scope.
+    def run_qua_program(self, request: QuaProgramRequest) -> QuaProgramResult:
+        """Run a task's QUA program on the cluster and return its averaged streams.
+
+        The backend owns everything around the program: the cluster lock of the configured
+        scope, the QuAM machine and the quantum machine, queueing, timeouts and cancellation,
+        and fetching the streams. The task owns the program itself.
 
         Raises:
             ClusterBusyError: If the cluster, its queue, or its ports stay busy too long.
 
         """
-        return self.get_instance().run(experiment)
+        return self.get_instance().run(request)
 
     def calibration_data(self, qid: str) -> Mapping[str, Any]:
         """Return the stored calibration parameters of ``qid``, keyed by parameter name."""

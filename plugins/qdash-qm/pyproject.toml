@@ -18,8 +18,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# backend/runtime.py and backend/qua_programs.py target the QM Python SDK (qm-qua) 1.2 queue API
-# and QuAM 0.4 channel objects (play, wait, measure, update_frequency).
+# backend/runtime.py targets the QM Python SDK (qm-qua) 1.2 queue API, and the QUA program builders
+# in tasks/one_qubit_coarse/ target QuAM 0.4 channel objects (play, wait, measure, update_frequency).
 backend = [
     "qm-qua>=1.2.0,<2",
     "quam>=0.4.0,<0.5",
@@ -77,7 +77,7 @@ incompatible-mutable-override = "ignore"
 incompatible-method-override = "ignore"
 
 [[tool.ty.overrides]]
-include = ["src/qdash_qm/backend/runtime.py", "src/qdash_qm/backend/qua_programs.py"]
+include = ["src/qdash_qm/backend/runtime.py", "src/qdash_qm/tasks/one_qubit_coarse/**"]
 
 [tool.ty.overrides.rules]
 import-not-found = "ignore"

@@ -27,7 +27,12 @@ def test_catalog_lists_the_tasks_from_source():
         assert task.task_type == "qubit"
         assert task.documentation is not None
         assert task.description == task.documentation.description
-        assert task.input_parameters == {}
+        assert task.file_path.startswith("one_qubit_coarse/"), task.file_path
+    assert tasks["CheckResonatorSpectroscopy"].input_parameters == {}
+    readout = tasks["CheckT1"].input_parameters["readout_frequency"]
+    assert list(tasks["CheckT1"].input_parameters) == ["readout_frequency"]
+    assert readout["unit"] == "GHz"
+    assert readout["resolution"] == "database_optional"
     assert tasks["CheckResonatorSpectroscopy"].output_parameters == ["readout_frequency"]
     assert tasks["CheckT1"].output_parameters == ["t1"]
 

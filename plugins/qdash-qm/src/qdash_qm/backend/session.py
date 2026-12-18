@@ -16,7 +16,11 @@ must give up cleanly instead of waiting forever. Two pieces cover that:
   :meth:`ClusterSession.run` claims the cluster only for that program; with ``session`` the
   claim lasts from ``open()`` to ``close()``.
 
-Nothing here imports ``qm``; the runner is any :class:`ExperimentRunner`.
+The unit of work is a :class:`QuaProgramRequest`: a task's own QUA program builder, the QuAM
+qubit it drives, its sweep axes, and the result streams to fetch. The session and the runner
+run any request the same way, without knowing which task made it, and return a
+:class:`QuaProgramResult`. Nothing here imports ``qm``; the runner is any
+:class:`ProgramRunner`.
 """
 
 from __future__ import annotations
@@ -27,16 +31,19 @@ import re
 import socket
 import threading
 import time
+from collections.abc import Callable, Mapping
 from contextlib import suppress
+from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Protocol, Self
 
+import numpy as np
+
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from types import TracebackType
 
-    from qdash_qm.config import LockScope
-    from qdash_qm.experiments import Experiment, ExperimentResult
+    from qdash_qm.backend.config import LockScope
 
 _UNSAFE_FILE_CHARS: Final = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -63,11 +70,134 @@ class ClusterSessionClosedError(RuntimeError):
     """A program was submitted to a session that is not open."""
 
 
-class ExperimentRunner(Protocol):
-    """Runs experiments on one cluster connection; the real one lives in ``runtime.py``."""
+@dataclass(frozen=True)
+class BuiltProgram:
+    """A QUA program a task's builder made for one QuAM qubit.
 
-    def run(self, experiment: Experiment) -> ExperimentResult:
-        """Run ``experiment`` and return its averaged data."""
+    Attributes:
+        program: The QUA program object.
+        metadata: Facts the builder read from QuAM (frequencies) worth keeping with the data.
+
+    """
+
+    program: Any
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+
+ProgramBuilder = Callable[[Any], BuiltProgram]
+"""Builds a task's QUA program from the QuAM qubit object it drives.
+
+It runs only on a real runner, so it may import ``qm.qua`` inside its body.
+"""
+
+
+def _frozen_array(values: object) -> np.ndarray:
+    array = np.array(values)
+    array.setflags(write=False)
+    return array
+
+
+@dataclass(frozen=True)
+class QuaProgramRequest:
+    """One native QUA program a task asks the backend to run.
+
+    Attributes:
+        name: The program's identifier, such as ``qm.qua.t1``; recorded with the raw data.
+        qubit: The QuAM qubit the program drives.
+        build: The task's builder; the runner calls it with ``machine.qubits[qubit]``.
+        axes: Each sweep the program steps through, in physical units, one value per point
+            of every result stream.
+        parameters: Settings of the run (averages, waits), recorded with the result.
+        streams: Names of the averaged result streams the program saves.
+
+    """
+
+    name: str
+    qubit: str
+    build: ProgramBuilder = field(compare=False)
+    axes: Mapping[str, np.ndarray]
+    parameters: Mapping[str, Any] = field(default_factory=dict)
+    streams: tuple[str, ...] = ("I", "Q")
+
+    def __post_init__(self) -> None:
+        """Freeze the axes and check they describe one sweep of equal length.
+
+        Raises:
+            ValueError: If there is no axis, an axis is not one-dimensional, or two differ in
+                length.
+
+        """
+        if not self.name or not self.qubit:
+            raise ValueError("A QUA program request needs a name and a QuAM qubit")
+        if not self.axes:
+            raise ValueError(f"QUA program {self.name} declares no sweep axis")
+        axes = {
+            name: _frozen_array(np.asarray(values, dtype=np.float64))
+            for name, values in self.axes.items()
+        }
+        shapes = {array.shape for array in axes.values()}
+        if len(shapes) != 1 or len(next(iter(shapes))) != 1:
+            raise ValueError(
+                f"QUA program {self.name} needs one-dimensional sweep axes of one length, "
+                f"got shapes {sorted(shapes)}"
+            )
+        object.__setattr__(self, "axes", MappingProxyType(axes))
+        object.__setattr__(self, "parameters", MappingProxyType(dict(self.parameters)))
+
+    @property
+    def points(self) -> int:
+        """The number of points of the sweep."""
+        return next(iter(self.axes.values())).size
+
+
+@dataclass(frozen=True)
+class QuaProgramResult:
+    """The averaged streams a QUA program returned, the boundary between running and analysis.
+
+    Attributes:
+        request: What ran.
+        streams: Each fetched stream, one value per sweep point.
+        metadata: The builder's metadata plus facts about the job (its id).
+
+    """
+
+    request: QuaProgramRequest
+    streams: Mapping[str, np.ndarray]
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Freeze the streams and check each matches the sweep.
+
+        Raises:
+            ValueError: If a requested stream is missing or its shape is not the sweep's.
+
+        """
+        streams: dict[str, np.ndarray] = {}
+        for name in self.request.streams:
+            if name not in self.streams:
+                raise ValueError(f"QUA program {self.request.name} returned no {name!r} stream")
+            array = _frozen_array(np.asarray(self.streams[name]))
+            if array.shape != (self.request.points,):
+                raise ValueError(
+                    f"QUA program {self.request.name} stream {name!r} has shape {array.shape}, "
+                    f"the sweep has {self.request.points} points"
+                )
+            streams[name] = array
+        object.__setattr__(self, "streams", MappingProxyType(streams))
+        object.__setattr__(self, "metadata", MappingProxyType(dict(self.metadata)))
+
+    def iq(self, i_stream: str = "I", q_stream: str = "Q") -> np.ndarray:
+        """Return the averaged demodulated signal ``I + 1j * Q`` per sweep point."""
+        return np.asarray(self.streams[i_stream], dtype=np.float64) + 1j * np.asarray(
+            self.streams[q_stream], dtype=np.float64
+        )
+
+
+class ProgramRunner(Protocol):
+    """Runs QUA program requests on one cluster connection; the real one is in ``runtime.py``."""
+
+    def run(self, request: QuaProgramRequest) -> QuaProgramResult:
+        """Build, run, and fetch ``request``."""
         ...
 
     def version(self) -> str:
@@ -241,7 +371,7 @@ class ClusterSession:
     """The lifecycle of one QDash connection to a shared cluster.
 
     ``open()`` builds the runner (and, with the ``session`` scope, claims the cluster);
-    ``close()`` releases both; :meth:`run` submits one experiment. Programs from different
+    ``close()`` releases both; :meth:`run` submits one program. Programs from different
     threads on one session run one at a time, and ``close()`` waits for a running program to
     finish instead of tearing the connection down under it.
     """
@@ -250,7 +380,7 @@ class ClusterSession:
         self,
         *,
         cluster_key: str,
-        runner_factory: Callable[[], ExperimentRunner],
+        runner_factory: Callable[[], ProgramRunner],
         lease_factory: Callable[[], ClusterLease],
         lock_scope: LockScope,
     ) -> None:
@@ -262,7 +392,7 @@ class ClusterSession:
         # _run_lock is always taken before _state_lock.
         self._run_lock = threading.Lock()
         self._state_lock = threading.Lock()
-        self._runner: ExperimentRunner | None = None
+        self._runner: ProgramRunner | None = None
         self._session_lease: ClusterLease | None = None
 
     @property
@@ -313,15 +443,15 @@ class ClusterSession:
         """
         return self._require_runner().version()
 
-    def _require_runner(self) -> ExperimentRunner:
+    def _require_runner(self) -> ProgramRunner:
         with self._state_lock:
             runner = self._runner
         if runner is None:
             raise ClusterSessionClosedError(f"The session on {self.cluster_key} is not open")
         return runner
 
-    def run(self, experiment: Experiment) -> ExperimentResult:
-        """Run ``experiment``, claiming the cluster for it with the ``execution`` scope.
+    def run(self, request: QuaProgramRequest) -> QuaProgramResult:
+        """Run ``request``, claiming the cluster for it with the ``execution`` scope.
 
         Raises:
             ClusterSessionClosedError: If the session is not open.
@@ -331,9 +461,9 @@ class ClusterSession:
         with self._run_lock:
             runner = self._require_runner()
             if self.lock_scope == "session":
-                return runner.run(experiment)
+                return runner.run(request)
             with self._lease_factory():
-                return runner.run(experiment)
+                return runner.run(request)
 
     def __enter__(self) -> Self:
         """Open the session."""

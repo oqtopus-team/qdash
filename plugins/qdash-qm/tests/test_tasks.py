@@ -9,9 +9,9 @@ import pytest
 from fake_runner import RESONANCE_OFFSET_HZ, RESONATOR_RF_HZ, TRUE_T1_NS
 
 from qdash.plugin_sdk import FigureArtifact, PreFitRawData, RunResult
-from qdash_qm.config import QuamStateError
-from qdash_qm.experiments import ResonatorSpectroscopyExperiment, T1Experiment
-from qdash_qm.tasks import CheckResonatorSpectroscopy, CheckT1
+from qdash_qm.backend import QuaProgramRequest
+from qdash_qm.backend.config import QuamStateError
+from qdash_qm.tasks import ALL_TASKS, ONE_QUBIT_COARSE_TASKS, CheckResonatorSpectroscopy, CheckT1
 
 
 def execute(task, backend, qid="0"):
@@ -35,11 +35,14 @@ def backend(make_backend):
 def test_check_t1_fits_and_stores_t1_in_microseconds(backend, cluster):
     _, _, post = execute(CheckT1(), backend)
 
-    [experiment] = cluster.runs
-    assert isinstance(experiment, T1Experiment)
-    assert experiment.qubit == "q0"
-    assert experiment.delays_ns[:2] == (16, 4_016)
-    assert experiment.n_avg == 500
+    [request] = cluster.runs
+    assert isinstance(request, QuaProgramRequest)
+    assert request.name == "qm.qua.t1"
+    assert request.qubit == "q0"
+    assert request.axes["delay_ns"][:2].tolist() == [16, 4_016]
+    assert request.parameters["n_avg"] == 500
+    # Nothing is stored for qid 0, so the QuAM readout frequency is kept.
+    assert request.parameters["readout_frequency_hz"] is None
     assert post.validation_error is None
     t1 = post.output_parameters["t1"]
     assert t1.unit == "μs"
@@ -56,17 +59,20 @@ def test_check_t1_fits_and_stores_t1_in_microseconds(backend, cluster):
 def test_check_resonator_spectroscopy_stores_the_resonance_in_ghz(backend, cluster):
     _, raw, post = execute(CheckResonatorSpectroscopy(), backend, qid="1")
 
-    [experiment] = cluster.runs
-    assert isinstance(experiment, ResonatorSpectroscopyExperiment)
-    assert experiment.qubit == "q1"
-    assert len(experiment.detunings_hz) == 100
+    [request] = cluster.runs
+    assert request.name == "qm.qua.resonator_spectroscopy"
+    assert request.qubit == "q1"
+    assert request.points == 100
     assert post.validation_error is None
     readout = post.output_parameters["readout_frequency"]
     assert readout.unit == "GHz"
     assert readout.value == pytest.approx((RESONATOR_RF_HZ + RESONANCE_OFFSET_HZ) / 1e9, abs=2e-5)
     [artifact] = raw
     assert artifact.source_type == "qm.qua.resonator_spectroscopy"
-    assert set(artifact.axes) == {"frequency_hz"}
+    assert set(artifact.axes) == {"detuning_hz", "frequency_hz"}
+    np.testing.assert_allclose(
+        artifact.axes["frequency_hz"], RESONATOR_RF_HZ + artifact.axes["detuning_hz"]
+    )
 
 
 def test_raw_data_is_complex_iq_with_its_sweep_and_writes_to_netcdf(backend, tmp_path):
@@ -77,7 +83,9 @@ def test_raw_data_is_complex_iq_with_its_sweep_and_writes_to_netcdf(backend, tmp
     assert artifact.target == "q0"
     assert artifact.source_type == "qm.qua.t1"
     assert np.iscomplexobj(artifact.data)
-    np.testing.assert_array_equal(artifact.axes["delay_ns"], run.raw_result.axes["delay_ns"])
+    np.testing.assert_array_equal(
+        artifact.axes["delay_ns"], run.raw_result.request.axes["delay_ns"]
+    )
     path = artifact.save_netcdf(tmp_path / "t1.nc")
     loaded = PreFitRawData.load_netcdf(path)
     np.testing.assert_allclose(loaded.data, artifact.data)
@@ -154,14 +162,14 @@ def test_raw_data_survives_a_failing_postprocess(backend, monkeypatch):
     def broken(*args, **kwargs):
         raise RuntimeError("figure renderer crashed")
 
-    monkeypatch.setattr("qdash_qm.tasks.check_t1.fit_figure", broken)
+    monkeypatch.setattr("qdash_qm.tasks.one_qubit_coarse.check_t1.fit_figure", broken)
     with pytest.raises(RuntimeError, match="figure renderer crashed"):
         task.postprocess(backend, "exec", run, "0")
     [artifact] = raw
-    assert artifact.data.size == len(run.raw_result.experiment.delays_ns)
+    assert artifact.data.size == run.raw_result.request.points
 
 
-def test_run_parameter_overrides_shape_the_experiment(backend, cluster):
+def test_run_parameter_overrides_shape_the_program(backend, cluster):
     task = CheckT1(
         {
             "run": {
@@ -171,9 +179,9 @@ def test_run_parameter_overrides_shape_the_experiment(backend, cluster):
         }
     )
     execute(task, backend)
-    [experiment] = cluster.runs
-    assert experiment.delays_ns[-1] == 78_016
-    assert experiment.n_avg == 50
+    [request] = cluster.runs
+    assert request.axes["delay_ns"][-1] == 78_016
+    assert request.parameters["n_avg"] == 50
 
 
 def test_an_explicit_list_sweep_is_taken_point_by_point(backend, cluster):
@@ -181,7 +189,7 @@ def test_an_explicit_list_sweep_is_taken_point_by_point(backend, cluster):
         {"run": {"delay_range": {"value": [16, 20_000, 60_000, 160_000], "value_type": "list"}}}
     )
     execute(task, backend)
-    assert cluster.runs[0].delays_ns == (16, 20_000, 60_000, 160_000)
+    assert cluster.runs[0].axes["delay_ns"].tolist() == [16, 20_000, 60_000, 160_000]
 
 
 @pytest.mark.parametrize(
@@ -190,6 +198,8 @@ def test_an_explicit_list_sweep_is_taken_point_by_point(backend, cluster):
         ({"delay_range": {"value": [10, 100, 10], "value_type": "np.arange"}}, "multiples of 4"),
         ({"n_avg": 0}, "n_avg must be a positive integer"),
         ({"relaxation_ns": 6}, "relaxation_ns"),
+        ({"delay_range": {"value": [400, 16, -96], "value_type": "list"}}, "strictly increasing"),
+        ({"delay_range": {"value": [16], "value_type": "list"}}, "at least two points"),
     ],
 )
 def test_prepare_run_rejects_invalid_run_parameters_before_measuring(
@@ -213,7 +223,7 @@ def test_tasks_refuse_other_backends_and_results():
 
     with pytest.raises(TypeError, match="QM tasks need a QMBackend"):
         CheckT1().run(Other(), "0")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(TypeError, match="Expected an ExperimentResult"):
+    with pytest.raises(TypeError, match="Expected a QuaProgramResult"):
         CheckT1().extract_raw_data(RunResult(raw_result={"I": []}))
 
 
@@ -223,3 +233,69 @@ def test_a_controller_fault_propagates_from_run(make_backend, cluster):
     with pytest.raises(RuntimeError, match="controller fault"):
         CheckT1().run(backend, "0")
     backend.disconnect()
+
+
+def test_the_registry_lists_the_tasks_in_bring_up_order():
+    assert (CheckResonatorSpectroscopy, CheckT1) == ONE_QUBIT_COARSE_TASKS
+    assert ALL_TASKS == ONE_QUBIT_COARSE_TASKS
+
+
+def test_check_t1_reads_the_stored_readout_frequency_as_an_optional_input(make_backend, cluster):
+    backend = make_backend()
+    backend.bind_calibration_data_provider(
+        StoredCalibration({"0": {"readout_frequency": {"value": 7_100.5, "unit": "MHz"}}})
+    )
+    task = CheckT1()
+    _, _, post = execute(task, backend)
+    backend.disconnect()
+
+    readout = task.input_parameters["readout_frequency"]
+    assert readout.value == pytest.approx(7.1005)
+    assert readout.unit == "GHz"
+    [request] = cluster.runs
+    assert request.parameters["readout_frequency_hz"] == pytest.approx(7.1005e9)
+    assert post.validation_error is None
+
+
+def test_check_t1_runs_without_a_stored_readout_frequency(make_backend, cluster):
+    backend = make_backend()
+    backend.bind_calibration_data_provider(StoredCalibration({}))
+    task = CheckT1()
+    _, _, post = execute(task, backend)
+    backend.disconnect()
+    assert task.input_parameters["readout_frequency"].value is None
+    assert post.validation_error is None
+
+
+def test_check_t1_refuses_a_non_finite_stored_readout_frequency(make_backend, cluster):
+    backend = make_backend()
+    backend.bind_calibration_data_provider(
+        StoredCalibration({"0": {"readout_frequency": {"value": math.nan, "unit": "GHz"}}})
+    )
+    # The SDK refuses a stored NaN while resolving it; it never becomes a readout frequency.
+    with pytest.raises(ValueError, match="must be finite"):
+        CheckT1().preprocess(backend, "0")
+    backend.disconnect()
+    assert cluster.runs == []
+
+
+def test_resonator_spectroscopy_needs_no_stored_calibration(make_backend, cluster):
+    backend = make_backend()
+    backend.bind_calibration_data_provider(StoredCalibration({}))
+    assert CheckResonatorSpectroscopy.input_spec == {}
+    _, _, post = execute(CheckResonatorSpectroscopy(), backend)
+    backend.disconnect()
+    assert post.validation_error is None
+
+
+class StoredCalibration:
+    """Stored calibration of each qid, shaped like QubitDocument.data."""
+
+    def __init__(self, data: dict[str, dict[str, dict[str, object]]]) -> None:
+        self.data = data
+
+    def get_qubit_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
+        return self.data.get(qid, {})
+
+    def get_coupling_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
+        return {}

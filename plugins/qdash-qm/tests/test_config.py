@@ -7,7 +7,7 @@ import json
 import pytest
 from conftest import QUAM_STATE, QUAM_WIRING
 
-from qdash_qm.config import (
+from qdash_qm.backend.config import (
     ClusterTarget,
     QMBackendOptions,
     QuamState,

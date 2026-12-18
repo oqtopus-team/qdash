@@ -1,9 +1,10 @@
 """Default runner: the QM Python SDK (``qm-qua``) and QuAM against a real cluster.
 
-The adapter imports this module only when it connects, and the module imports ``qm``,
-``quam``, and :mod:`qdash_qm.backend.qua_programs` only inside :func:`open_qm_runner`, so the
-runner's queue, port, and timeout handling can be tested with stand-ins and without the
-``backend`` extra.
+The adapter imports this module only when it connects, and the module imports ``qm`` and
+``quam`` only inside :func:`open_qm_runner`, so the runner's queue, port, and timeout handling
+can be tested with stand-ins and without the ``backend`` extra. The runner knows no task: it
+calls the builder a :class:`~qdash_qm.backend.session.QuaProgramRequest` carries with the QuAM
+qubit object, then runs and fetches whatever program comes back.
 
 Shared-cluster rules the runner follows:
 
@@ -23,51 +24,32 @@ import copy
 import importlib
 import threading
 import time
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
 from importlib import metadata
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
 
 from qdash_qm.backend.adapter import MISSING_QM_MESSAGE
-from qdash_qm.backend.session import ClusterBusyError
-from qdash_qm.config import (
+from qdash_qm.backend.config import (
     QMBackendOptions,
     QuamState,
     QuamStateError,
     resolve_cluster_target,
 )
-from qdash_qm.experiments import Experiment, ExperimentResult
+from qdash_qm.backend.session import ClusterBusyError, QuaProgramResult
 from qdash_qm.plugin import PLUGIN
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    from qdash_qm.backend.session import QuaProgramRequest
 
 # Job states after which a queued program has left the queue.
 _STARTED_STATES: Final = ("Running", "Completed")
 
 
-@dataclass(frozen=True)
-class BuiltProgram:
-    """A QUA program and how to read its results back.
-
-    Attributes:
-        program: The QUA program object.
-        axes: Each sweep in physical units, one value per averaged point.
-        metadata: Facts the builder resolved from QuAM (frequencies) worth keeping.
-        streams: Names of the saved I and Q result streams.
-
-    """
-
-    program: Any
-    axes: Mapping[str, np.ndarray]
-    metadata: Mapping[str, Any] = field(default_factory=dict)
-    streams: tuple[str, str] = ("I", "Q")
-
-
-ProgramBuilder = Callable[[Experiment, Any], BuiltProgram]
-
-
 class QMRuntimeRunner:
-    """Runs experiments as QUA programs on one Quantum Machines Manager connection."""
+    """Runs tasks' QUA programs on one Quantum Machines Manager connection."""
 
     def __init__(
         self,
@@ -76,7 +58,6 @@ class QMRuntimeRunner:
         machine: Any,
         manager: Any,
         qua_config: Mapping[str, Any],
-        program_builder: ProgramBuilder,
         open_errors: tuple[type[BaseException], ...],
         cluster_key: str,
         clock: Callable[[], float] = time.monotonic,
@@ -89,7 +70,6 @@ class QMRuntimeRunner:
             machine: The QuAM root whose ``qubits`` the builders drive.
             manager: A ``QuantumMachinesManager``.
             qua_config: The QUA configuration QuAM generated.
-            program_builder: Turns an experiment and a QuAM qubit into a program.
             open_errors: Errors from ``open_qm`` that mean the ports are taken, so the
                 runner retries instead of failing.
             cluster_key: The resolved cluster, as the cluster lock names it, for messages.
@@ -102,7 +82,6 @@ class QMRuntimeRunner:
         self._machine = machine
         self._manager = manager
         self._qua_config = qua_config
-        self._build = program_builder
         self._open_errors = open_errors
         self._clock = clock
         self._sleep = sleep
@@ -163,7 +142,7 @@ class QMRuntimeRunner:
                 self.cluster_key, self._clock() - start, holder=None, what="the QM queue"
             ) from e
 
-    def _fetch(self, job: Any, streams: tuple[str, str]) -> tuple[np.ndarray, np.ndarray]:
+    def _fetch(self, job: Any, streams: tuple[str, ...]) -> dict[str, np.ndarray]:
         handles = job.result_handles
         message = (
             f"QM job on {self.cluster_key} returned no results within "
@@ -179,14 +158,10 @@ class QMRuntimeRunner:
         if not done:
             job.cancel()
             raise TimeoutError(message)
-        i_name, q_name = streams
-        return (
-            np.asarray(handles.get(i_name).fetch_all(), dtype=np.float64),
-            np.asarray(handles.get(q_name).fetch_all(), dtype=np.float64),
-        )
+        return {name: np.asarray(handles.get(name).fetch_all()) for name in streams}
 
-    def run(self, experiment: Experiment) -> ExperimentResult:
-        """Build, queue, and run the experiment's QUA program and fetch its averaged IQ.
+    def run(self, request: QuaProgramRequest) -> QuaProgramResult:
+        """Build the request's QUA program on its QuAM qubit, queue it, and fetch its streams.
 
         Raises:
             ClusterBusyError: If the ports or the queue stay busy past ``queue_timeout_s``.
@@ -194,20 +169,19 @@ class QMRuntimeRunner:
             KeyError: If the QuAM machine has no such qubit.
 
         """
-        built = self._build(experiment, self._machine.qubits[experiment.qubit])
+        built = request.build(self._machine.qubits[request.qubit])
         with self._lock:
             qm = self._quantum_machine()
             try:
                 job = self._submit(qm, built.program)
-                i_values, q_values = self._fetch(job, built.streams)
+                streams = self._fetch(job, request.streams)
             finally:
                 if not self._keep_open:
                     self._close_qm()
         job_id = getattr(job, "id", None)
-        return ExperimentResult(
-            experiment=experiment,
-            axes=built.axes,
-            iq=i_values + 1j * q_values,
+        return QuaProgramResult(
+            request=request,
+            streams=streams,
             metadata={**built.metadata, "job_id": None if job_id is None else str(job_id)},
         )
 
@@ -279,8 +253,6 @@ def open_qm_runner(options: QMBackendOptions, state: QuamState) -> QMRuntimeRunn
     try:
         from qm import QuantumMachinesManager
         from qm.exceptions import QmQuaException
-
-        from qdash_qm.backend.qua_programs import build_program
     except ImportError as e:
         raise ImportError(MISSING_QM_MESSAGE) from e
     # The same resolution the backend locks under, so the lock and the connection agree.
@@ -293,7 +265,6 @@ def open_qm_runner(options: QMBackendOptions, state: QuamState) -> QMRuntimeRunn
         machine=machine,
         manager=manager,
         qua_config=machine.generate_config(),
-        program_builder=build_program,
         open_errors=(QmQuaException,),
         cluster_key=target.key,
     )

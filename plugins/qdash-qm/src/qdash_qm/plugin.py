@@ -1,7 +1,8 @@
 """The ``qdash.plugins`` spec of ``qdash-qm``.
 
 This module imports only the plugin SDK and :mod:`qdash_qm.manifest`. The manifest declares no
-API-side capabilities, so the API treats the backend as database-only. The worker imports the
+API-side capabilities, so the API treats the backend as database-only; it contributes the
+backend's flow template to the Workflow Editor. The worker imports the
 adapter and the task package the spec names only when it builds the backend and loads its
 tasks.
 """

@@ -1,20 +1,24 @@
 """Shared behavior of the calibration tasks that run on the ``qm`` backend.
 
-A task describes one experiment (:mod:`qdash_qm.experiments`) for the QuAM qubit of its qid,
-the backend runs it as a native QUA program under the cluster lock, and the task fits the
-averaged IQ data with :mod:`qdash_qm.fitting`. The data are handed to QDash as
-``PreFitRawData`` in :meth:`QMTask.extract_raw_data`, before :meth:`postprocess`, so they are
-saved even when the analysis or the figure fails.
+Each task owns its experiment: its module defines the native QUA program builder, and the
+task's ``run`` hands the backend a :class:`~qdash_qm.backend.QuaProgramRequest` carrying that
+builder, the QuAM qubit of the qid, and the sweep axes. The backend runs every request the
+same way (cluster lock, quantum machine, queue, timeouts, stream fetching) and returns a
+:class:`~qdash_qm.backend.QuaProgramResult`. The builders import ``qm.qua`` only when called,
+so importing a task module never needs the ``backend`` extra.
 
-A result QDash should not store is rejected with ``validation_error``: data that are not
-finite, a fit below ``r2_threshold``, or a fit that ended at the edge of its search range.
-The figure is still saved for inspection.
+The averaged IQ data are handed to QDash as ``PreFitRawData`` in
+:meth:`QMTask.extract_raw_data`, before :meth:`postprocess`, so they are saved even when the
+analysis or the figure fails. A result QDash should not store is rejected with
+``validation_error``: data that are not finite, a fit below ``r2_threshold``, or a fit that
+ended at the edge of its search range. The figure is still saved for inspection.
 """
 
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any
+from itertools import pairwise
+from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
 from typing_extensions import override
@@ -28,93 +32,104 @@ from qdash.plugin_sdk import (
     PreProcessResult,
     RunResult,
 )
-from qdash_qm.backend import QMBackend
-from qdash_qm.experiments import Experiment, ExperimentResult
+from qdash.plugin_sdk.input_resolution import resolve_database_inputs
+from qdash_qm.backend import QMBackend, QuaProgramRequest, QuaProgramResult
 
 if TYPE_CHECKING:
-    from qdash_qm.fitting import FitResult
+    from collections.abc import Sequence
 
-_SWEEP_POINTS_FOR_FIT_CURVE = 400
+    from qdash_qm.analysis.fitting import FitResult
+
+# QUA durations are in clock cycles of 4 ns, and wait() needs at least 4 cycles.
+CLOCK_CYCLE_NS: Final = 4
+MIN_WAIT_NS: Final = 16
+# The OPX accepts intermediate frequencies up to 500 MHz in magnitude.
+MAX_INTERMEDIATE_FREQUENCY_HZ: Final = 500_000_000
 
 
-def _json_numbers(values: np.ndarray) -> list[float | None]:
-    """Return ``values`` as JSON numbers, with NaN and infinity as ``null``."""
-    return [float(v) if math.isfinite(v) else None for v in np.ravel(values).astype(float)]
+def check_count(name: str, value: int) -> int:
+    """Return ``value`` if it is a positive integer.
 
+    Raises:
+        ValueError: Otherwise.
 
-def fit_figure(
-    *,
-    title: str,
-    x: np.ndarray,
-    y: np.ndarray,
-    x_title: str,
-    y_title: str,
-    fit: FitResult | None = None,
-    x_scale: float = 1.0,
-    marker: float | None = None,
-    marker_label: str = "",
-) -> FigureArtifact:
-    """Return a Plotly JSON figure of the data and, when there is one, the fitted curve.
-
-    ``x`` is in the experiment's units; ``x_scale`` converts it for display, and ``marker``
-    is a vertical line at a display-unit value. No Plotly or image renderer is needed.
     """
-    x_display = np.asarray(x, dtype=float) * x_scale
-    traces: list[dict[str, Any]] = [
-        {
-            "type": "scatter",
-            "mode": "markers",
-            "name": "data",
-            "x": _json_numbers(x_display),
-            "y": _json_numbers(np.asarray(y, dtype=float)),
-        }
-    ]
-    if fit is not None and fit.model is not None:
-        dense = np.linspace(float(np.min(x)), float(np.max(x)), _SWEEP_POINTS_FOR_FIT_CURVE)
-        traces.append(
-            {
-                "type": "scatter",
-                "mode": "lines",
-                "name": f"fit (R²={fit.r2:.3f})",
-                "x": _json_numbers(dense * x_scale),
-                "y": _json_numbers(fit.model(dense)),
-            }
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{name} must be a positive integer, got {value!r}")
+    return value
+
+
+def check_wait_ns(name: str, value: int) -> int:
+    """Return ``value`` if it is a valid QUA wait: a multiple of 4 ns of at least 16 ns.
+
+    Raises:
+        ValueError: Otherwise.
+
+    """
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or value < MIN_WAIT_NS
+        or value % CLOCK_CYCLE_NS
+    ):
+        raise ValueError(
+            f"{name} must be a multiple of {CLOCK_CYCLE_NS} ns of at least {MIN_WAIT_NS} ns, "
+            f"got {value!r}"
         )
-    layout: dict[str, Any] = {
-        "title": {"text": title},
-        "xaxis": {"title": {"text": x_title}},
-        "yaxis": {"title": {"text": y_title}},
-    }
-    if marker is not None and math.isfinite(marker):
-        layout["shapes"] = [
-            {
-                "type": "line",
-                "xref": "x",
-                "yref": "paper",
-                "x0": marker,
-                "x1": marker,
-                "y0": 0,
-                "y1": 1,
-                "line": {"dash": "dash"},
-            }
-        ]
-        layout["annotations"] = [
-            {
-                "x": marker,
-                "y": 1,
-                "xref": "x",
-                "yref": "paper",
-                "text": marker_label,
-                "showarrow": False,
-                "yanchor": "bottom",
-            }
-        ]
-    # The constructor, not the newer from_plotly_json helper, keeps SDK contract 1.0.0.
-    return FigureArtifact(plotly_json={"data": traces, "layout": layout})
+    return value
+
+
+def check_sweep(name: str, values: Sequence[int]) -> tuple[int, ...]:
+    """Return ``values`` if they are at least two strictly increasing points.
+
+    Raises:
+        ValueError: Otherwise.
+
+    """
+    if len(values) < 2:
+        raise ValueError(f"{name} needs at least two points")
+    if any(b <= a for a, b in pairwise(values)):
+        raise ValueError(f"{name} must be strictly increasing")
+    return tuple(values)
+
+
+def check_intermediate_frequency(element: str, frequency_hz: int) -> int:
+    """Return ``frequency_hz`` if the OPX can play it as an intermediate frequency.
+
+    Raises:
+        ValueError: If its magnitude exceeds 500 MHz.
+
+    """
+    if abs(frequency_hz) > MAX_INTERMEDIATE_FREQUENCY_HZ:
+        raise ValueError(
+            f"{element} would need an intermediate frequency of {frequency_hz / 1e6:.1f} MHz, "
+            f"beyond ±{MAX_INTERMEDIATE_FREQUENCY_HZ / 1e6:.0f} MHz"
+        )
+    return frequency_hz
+
+
+def rf_frequency_hz(channel: Any) -> float:
+    """Return the RF frequency, in Hz, a QuAM channel is configured at.
+
+    Raises:
+        ValueError: If the channel reports no finite numeric ``RF_frequency``.
+
+    """
+    rf = getattr(channel, "RF_frequency", None)
+    if isinstance(rf, bool) or not isinstance(rf, (int, float)) or not math.isfinite(rf):
+        raise ValueError(
+            f"QuAM channel {getattr(channel, 'name', channel)!r} has no numeric RF_frequency"
+        )
+    return float(rf)
 
 
 class QMTask(BaseTask):
-    """Base class of the ``qm`` backend's tasks; registers no task itself."""
+    """Base class of the ``qm`` backend's tasks; registers no task itself.
+
+    A subclass implements :meth:`program_request`, which validates its run parameters and
+    inputs and returns the request its own QUA builder serves, and ``run``, which hands that
+    request to :meth:`QMBackend.run_qua_program`.
+    """
 
     backend: str = "qm"
     name: str = ""
@@ -131,8 +146,13 @@ class QMTask(BaseTask):
             raise TypeError(f"QM tasks need a QMBackend, got {type(backend).__name__}")
         return backend
 
-    def build_experiment(self, qubit: str) -> Experiment:
-        """Return the experiment this task runs on QuAM qubit ``qubit``."""
+    def program_request(self, qubit: str) -> QuaProgramRequest:
+        """Return this task's QUA program request for QuAM qubit ``qubit``.
+
+        Raises:
+            ValueError: If the run parameters or inputs do not make a valid program.
+
+        """
         raise NotImplementedError
 
     def run_int(self, key: str) -> int:
@@ -174,54 +194,80 @@ class QMTask(BaseTask):
             raise ValueError(f"{self.name} run parameter {key!r} must hold integers")
         return tuple(int(p) for p in points)
 
+    def input_value(self, key: str) -> float | None:
+        """Return resolved input ``key`` in its declared unit, or ``None`` when it is not set.
+
+        Raises:
+            TypeError: If the value is not a number.
+            ValueError: If the value is not finite.
+
+        """
+        value = self.input_parameters[key].value
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise TypeError(f"{self.name} input {key!r} is not a number: {value!r}")
+        if not math.isfinite(value):
+            raise ValueError(f"{self.name} input {key!r} is not finite: {value!r}")
+        return float(value)
+
     @override
     def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        """Nothing to resolve: the QuAM state supplies the pulses and frequencies."""
+        """Resolve the declared inputs from the qubit's stored calibration.
+
+        The QuAM state supplies the pulses and wiring; an input only overrides what it names.
+        """
+        declarations = type(self).input_spec
+        if declarations and qid and not self.input_parameters_from_snapshot:
+            stored = self.qm_backend(backend).calibration_data(qid)
+            resolved = resolve_database_inputs(declarations, stored, self.input_parameters)
+            # Keep what was stored before failing: QDash applies input overrides after a failed
+            # preprocess, and they may supply only the missing inputs.
+            self.input_parameters = resolved.inputs
+            resolved.raise_for_missing()
         return PreProcessResult(
             input_parameters=self.input_parameters, run_parameters=self.run_parameters
         )
 
     @override
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:
-        """Check the qubit and the run parameters before the cluster is claimed.
+        """Check the qubit, the inputs, and the run parameters before the cluster is claimed.
 
         Raises:
             QuamStateError: If ``qid`` has no QuAM qubit with ``xy`` and ``resonator``.
-            ValueError: If the run parameters do not make a valid experiment.
+            TypeError: If a run parameter or input has the wrong type.
+            ValueError: If the run parameters or inputs do not make a valid program.
 
         """
-        self.build_experiment(self.qm_backend(backend).resolve_qubit(qid))
-
-    @override
-    def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        """Run this task's experiment on the QuAM qubit of ``qid``."""
-        qm_backend = self.qm_backend(backend)
-        experiment = self.build_experiment(qm_backend.resolve_qubit(qid))
-        return RunResult(raw_result=qm_backend.run_experiment(experiment))
+        self.program_request(self.qm_backend(backend).resolve_qubit(qid))
 
     @staticmethod
-    def experiment_result(run_result: RunResult) -> ExperimentResult:
-        """Return the experiment result a ``run`` stored.
+    def program_result(run_result: RunResult) -> QuaProgramResult:
+        """Return the program result a ``run`` stored.
 
         Raises:
             TypeError: If the run result holds something else.
 
         """
         result = run_result.raw_result
-        if not isinstance(result, ExperimentResult):
-            raise TypeError(f"Expected an ExperimentResult, got {type(result).__name__}")
+        if not isinstance(result, QuaProgramResult):
+            raise TypeError(f"Expected a QuaProgramResult, got {type(result).__name__}")
         return result
+
+    def raw_axes(self, result: QuaProgramResult) -> dict[str, np.ndarray]:
+        """Return the sweep axes saved with the raw data; a task may add derived ones."""
+        return {name: np.array(values) for name, values in result.request.axes.items()}
 
     @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Return the averaged complex IQ and its sweep axes, saved before postprocessing."""
-        result = self.experiment_result(run_result)
+        result = self.program_result(run_result)
         return [
             PreFitRawData(
-                target=result.experiment.qubit,
-                data=np.array(result.iq),
-                axes={name: np.array(values) for name, values in result.axes.items()},
-                source_type=f"qm.qua.{result.experiment.kind}",
+                target=result.request.qubit,
+                data=result.iq(),
+                axes=self.raw_axes(result),
+                source_type=result.request.name,
             )
         ]
 

@@ -23,7 +23,7 @@ from qdash_qm.backend import (
     QMBackend,
     SharedClusterCapability,
 )
-from qdash_qm.config import QuamStateError
+from qdash_qm.backend.config import QuamStateError
 from qdash_qm.plugin import PLUGIN, REQUIRED_SDK_API_VERSION
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "qdash_qm"
@@ -48,40 +48,93 @@ def test_importing_the_plugin_does_not_import_qm_or_quam():
         import qdash_qm.plugin
         import qdash_qm.backend
         import qdash_qm.backend.runtime
-        import qdash_qm.backend.qua_programs
+        import qdash_qm.analysis.fitting
+        import qdash_qm.analysis.plotting
         import qdash_qm.tasks
+        import qdash_qm.tasks.registry
+        import qdash_qm.tasks.one_qubit_coarse.check_t1
+        import qdash_qm.tasks.one_qubit_coarse.check_resonator_spectroscopy
         """
     )
     assert "qdash_qm" in modules
     assert not modules & QM_MODULES
 
 
+# Flow templates are user flow source the worker runs as a QDash flow, so they import the
+# public flow authoring API; nothing in the plugin package imports them.
+TEMPLATES_DIR = SRC / "templates"
+TEMPLATE_QDASH_PACKAGES = ("qdash.calibration", "qdash.workflow")
+# The task modules define their own QUA programs and import qm.qua inside the builders.
+QM_IMPORTERS = {
+    "backend/runtime.py",
+    "tasks/one_qubit_coarse/check_t1.py",
+    "tasks/one_qubit_coarse/check_resonator_spectroscopy.py",
+}
+
+
+def _imports(path: Path) -> list[tuple[ast.AST, str]]:
+    tree = ast.parse(path.read_text(), filename=str(path))
+    found: list[tuple[ast.AST, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found.extend((node, alias.name) for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module is not None and node.level == 0:
+            found.append((node, node.module))
+    return found
+
+
+def _within(module: str, packages: tuple[str, ...]) -> bool:
+    return any(module == package or module.startswith(f"{package}.") for package in packages)
+
+
 def test_plugin_modules_import_only_the_plugin_sdk_from_qdash():
     for path in SRC.rglob("*.py"):
-        tree = ast.parse(path.read_text(), filename=str(path))
-        for node in ast.walk(tree):
-            names = []
+        if path.is_relative_to(TEMPLATES_DIR):
+            continue
+        for _, name in _imports(path):
+            if _within(name, ("qdash",)):
+                assert _within(name, ("qdash.plugin_sdk",)), f"{path}: imports {name}"
+
+
+def test_flow_templates_import_only_the_flow_authoring_api():
+    templates = sorted(TEMPLATES_DIR.glob("*.py"))
+    assert templates
+    for path in templates:
+        for _, name in _imports(path):
+            if _within(name, ("qdash",)):
+                assert _within(name, TEMPLATE_QDASH_PACKAGES), f"{path.name}: imports {name}"
+
+
+def test_no_plugin_module_imports_the_flow_templates():
+    for path in SRC.rglob("*.py"):
+        if path.is_relative_to(TEMPLATES_DIR):
+            continue
+        for _, name in _imports(path):
+            assert not _within(name, ("qdash_qm.templates",)), f"{path} imports {name}"
+
+
+def test_only_the_runtime_and_the_task_programs_import_qm_or_quam():
+    importers = {
+        path.relative_to(SRC).as_posix()
+        for path in SRC.rglob("*.py")
+        for _, name in _imports(path)
+        if name.split(".")[0] in QM_MODULES
+    }
+    assert importers == QM_IMPORTERS
+
+
+def test_task_modules_import_qm_only_inside_their_program_builders():
+    for relative in QM_IMPORTERS - {"backend/runtime.py"}:
+        tree = ast.parse((SRC / relative).read_text())
+        for node in tree.body:
             if isinstance(node, ast.Import):
                 names = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module is not None and node.level == 0:
-                names = [node.module]
+            elif isinstance(node, ast.ImportFrom):
+                names = [node.module or ""]
+            else:
+                continue
             for name in names:
-                if name == "qdash" or name.startswith("qdash."):
-                    assert name.startswith("qdash.plugin_sdk"), f"{path}: imports {name}"
-
-
-def test_only_runtime_and_qua_programs_mention_qm_and_quam():
-    allowed = {"runtime.py", "qua_programs.py"}
-    for path in SRC.rglob("*.py"):
-        tree = ast.parse(path.read_text(), filename=str(path))
-        for node in ast.walk(tree):
-            module = None
-            if isinstance(node, ast.ImportFrom) and node.level == 0:
-                module = node.module
-            elif isinstance(node, ast.Import):
-                module = node.names[0].name
-            if module is not None and module.split(".")[0] in QM_MODULES:
-                assert path.name in allowed, f"{path} imports {module}"
+                assert name.split(".")[0] not in QM_MODULES, f"{relative}: {name}"
 
 
 def test_backend_is_database_only_with_a_shared_cluster_capability(make_backend):
@@ -226,8 +279,9 @@ def test_backends_naming_one_cluster_differently_contend_for_its_lock(make_backe
 
 
 def test_execution_scoped_runs_contend_across_the_two_spellings(make_backend, tmp_path):
+    from fake_runner import t1_request
+
     from qdash_qm.backend import ClusterLease
-    from qdash_qm.experiments import T1Experiment
 
     via_network = make_backend(
         **NETWORK_ONLY, quam_wiring=QM_LAB_WIRING, lock_dir=str(tmp_path), lock_timeout_s=0.1
@@ -236,10 +290,8 @@ def test_execution_scoped_runs_contend_across_the_two_spellings(make_backend, tm
     try:
         # Another worker that names the cluster through options holds its lock file.
         with ClusterLease("qm.lab/c1", timeout_s=1, poll_interval_s=0.01, lock_dir=tmp_path):
-            experiment = T1Experiment(
-                qubit="q0", delays_ns=(16, 1016, 2016, 3016), n_avg=1, relaxation_ns=16
-            )
+            request, _ = t1_request()
             with pytest.raises(ClusterBusyError):
-                via_network.run_experiment(experiment)
+                via_network.run_qua_program(request)
     finally:
         via_network.disconnect()

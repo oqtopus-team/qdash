@@ -1,7 +1,8 @@
 """The QM runtime runner's port, queue, and result handling, on stand-ins for qm-qua.
 
-``QMRuntimeRunner`` takes the manager, the QuAM machine, and the program builder as
-arguments, so these tests drive its shared-cluster logic without qm-qua or QuAM installed.
+``QMRuntimeRunner`` takes the manager and the QuAM machine as arguments, and each request
+carries its own program builder, so these tests drive its shared-cluster logic without qm-qua
+or QuAM installed.
 """
 
 from __future__ import annotations
@@ -15,21 +16,30 @@ import numpy as np
 import pytest
 from typing_extensions import override
 
-from qdash_qm.backend.runtime import (
-    BuiltProgram,
-    QMRuntimeRunner,
-    load_quam_machine,
-)
-from qdash_qm.backend.session import ClusterBusyError
-from qdash_qm.config import (
+from qdash_qm.backend.config import (
     QMBackendOptions,
     QuamState,
     QuamStateError,
     resolve_cluster_target,
 )
-from qdash_qm.experiments import T1Experiment
+from qdash_qm.backend.runtime import QMRuntimeRunner, load_quam_machine
+from qdash_qm.backend.session import BuiltProgram, ClusterBusyError, QuaProgramRequest
 
-EXPERIMENT = T1Experiment(qubit="q0", delays_ns=(16, 1016, 2016), n_avg=1, relaxation_ns=16)
+QUBIT_Q0 = object()
+BUILT_FOR: list[Any] = []
+
+
+def builder(qubit: Any) -> BuiltProgram:
+    BUILT_FOR.append(qubit)
+    return BuiltProgram(program="prog", metadata={"resonator_rf_frequency_hz": 7.0e9})
+
+
+EXPERIMENT = QuaProgramRequest(
+    name="qm.qua.t1",
+    qubit="q0",
+    build=builder,
+    axes={"delay_ns": np.array([16, 1016, 2016])},
+)
 
 
 class PortsTaken(Exception):
@@ -130,11 +140,7 @@ class FakeManager:
 
 class FakeMachine:
     def __init__(self) -> None:
-        self.qubits = {"q0": object()}
-
-
-def builder(experiment: Any, qubit: Any) -> BuiltProgram:
-    return BuiltProgram(program="prog", axes={"delay_ns": np.array(experiment.delays_ns)})
+        self.qubits = {"q0": QUBIT_Q0}
 
 
 def make_runner(manager: FakeManager, clock: FakeClock | None = None, **options: Any):
@@ -144,7 +150,6 @@ def make_runner(manager: FakeManager, clock: FakeClock | None = None, **options:
         machine=FakeMachine(),
         manager=manager,
         qua_config={"version": 1},
-        program_builder=builder,
         open_errors=(PortsTaken,),
         cluster_key="qm/default",
         clock=clock,
@@ -156,8 +161,11 @@ def test_a_run_never_closes_other_machines_and_returns_complex_iq():
     manager = FakeManager()
     result = make_runner(manager).run(EXPERIMENT)
     assert manager.kwargs == [{"close_other_machines": False}]
-    np.testing.assert_allclose(result.iq, [1 + 10j, 2 + 20j, 3 + 30j])
-    np.testing.assert_array_equal(result.axes["delay_ns"], [16, 1016, 2016])
+    np.testing.assert_allclose(result.iq(), [1 + 10j, 2 + 20j, 3 + 30j])
+    assert result.request is EXPERIMENT
+    assert BUILT_FOR[-1] is QUBIT_Q0
+    # The builder's metadata is kept next to the job id.
+    assert result.metadata == {"resonator_rf_frequency_hz": 7.0e9, "job_id": "job-1"}
     assert result.metadata["job_id"] == "job-1"
 
 

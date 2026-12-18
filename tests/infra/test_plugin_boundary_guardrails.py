@@ -47,6 +47,7 @@ FLOW_TEMPLATE_DIRS = (
     PLUGINS_DIR / "qdash-qubex-emulator/src/qdash_qubex_emulator/templates",
     PLUGINS_DIR / "qdash-qibocal-emulator/src/qdash_qibocal_emulator/templates",
     PLUGINS_DIR / "qdash-tergite-emulator/src/qdash_tergite_emulator/templates",
+    PLUGINS_DIR / "qdash-qm/src/qdash_qm/templates",
 )
 
 # Packages known today. Discovery must find each of them, so a pyproject layout change cannot

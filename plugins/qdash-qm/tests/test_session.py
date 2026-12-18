@@ -10,8 +10,9 @@ import time
 import uuid
 
 import pytest
-from fake_runner import FakeCluster, FakeQMRunner
+from fake_runner import FakeCluster, FakeQMRunner, t1_request
 
+from qdash_qm.backend.config import QMBackendOptions, QuamState
 from qdash_qm.backend.session import (
     ClusterBusyError,
     ClusterLease,
@@ -19,14 +20,10 @@ from qdash_qm.backend.session import (
     ClusterSessionClosedError,
     lock_file_path,
 )
-from qdash_qm.config import QMBackendOptions, QuamState
-from qdash_qm.experiments import T1Experiment
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="flock is POSIX-only")
 
-EXPERIMENT = T1Experiment(
-    qubit="q0", delays_ns=(16, 4_016, 8_016, 12_016), n_avg=1, relaxation_ns=16
-)
+EXPERIMENT, _ = t1_request()
 STATE = QuamState(document={"qubits": {"q0": {"xy": {}, "resonator": {}}}}, source="<test>")
 
 
@@ -184,7 +181,7 @@ def test_session_lifecycle_and_context_manager():
         session.open()  # idempotent
         assert cluster.opened == 1
         assert session.version() == "fake-qm 0.0"
-        assert session.run(EXPERIMENT).experiment is EXPERIMENT
+        assert session.run(EXPERIMENT).request is EXPERIMENT
     assert not session.is_open
     assert cluster.closed == 1
     session.close()

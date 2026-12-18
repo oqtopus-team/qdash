@@ -37,8 +37,8 @@ FORBIDDEN = (
     "quam",
     "qdash_qm.backend",
     "qdash_qm.tasks",
-    "qdash_qm.fitting",
-    "qdash_qm.experiments",
+    "qdash_qm.analysis",
+    "qdash_qm.templates",
 )
 
 

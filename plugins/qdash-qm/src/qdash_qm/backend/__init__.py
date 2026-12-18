@@ -1,9 +1,9 @@
-"""Backend side of the plugin: the QDash adapter, cluster coordination, and the QM runtime.
+"""Backend side of the plugin: the QDash adapter, its options, cluster coordination, and runtime.
 
-Importing this package loads only :mod:`~qdash_qm.backend.adapter` and
-:mod:`~qdash_qm.backend.session`, which do not import ``qm`` or ``quam``.
-:mod:`~qdash_qm.backend.runtime` and :mod:`~qdash_qm.backend.qua_programs` import them only
-inside the functions that connect to a cluster and build programs.
+Importing this package loads :mod:`~qdash_qm.backend.adapter`,
+:mod:`~qdash_qm.backend.config`, and :mod:`~qdash_qm.backend.session`, none of which imports
+``qm`` or ``quam``. :mod:`~qdash_qm.backend.runtime` imports them only inside the function
+that connects to a cluster, and the adapter loads it only when it connects.
 """
 
 from qdash_qm.backend.adapter import (
@@ -13,21 +13,29 @@ from qdash_qm.backend.adapter import (
     SharedClusterCapability,
 )
 from qdash_qm.backend.session import (
+    BuiltProgram,
     ClusterBusyError,
     ClusterLease,
     ClusterSession,
     ClusterSessionClosedError,
-    ExperimentRunner,
+    ProgramBuilder,
+    ProgramRunner,
+    QuaProgramRequest,
+    QuaProgramResult,
 )
 
 __all__ = [
     "MISSING_QM_MESSAGE",
+    "BuiltProgram",
     "ClusterBusyError",
     "ClusterLease",
     "ClusterSession",
     "ClusterSessionClosedError",
-    "ExperimentRunner",
+    "ProgramBuilder",
+    "ProgramRunner",
     "QMBackend",
+    "QuaProgramRequest",
+    "QuaProgramResult",
     "RunnerFactory",
     "SharedClusterCapability",
 ]

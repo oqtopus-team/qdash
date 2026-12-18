@@ -2,17 +2,31 @@
 
 This experimental QDash plugin adds a `qm` backend that runs calibration experiments as native
 QUA programs on a Quantum Machines cluster described by
-[QuAM](https://github.com/qua-platform/quam) state and wiring. Each task describes one
-experiment (qubit, sweep, averages), the backend builds the matching QUA program from the
-qubit's QuAM channels and runs it through the QM job queue, and the task fits the averaged IQ
-data and writes the result to QDash. There is no generic pulse-sequence layer: the programs use
-whatever pulses, integration weights, and channel types the QuAM state defines.
+[QuAM](https://github.com/qua-platform/quam) state and wiring. Each task module defines its own
+QUA program builder, and the task's `run()` hands the backend a `QuaProgramRequest` (the
+builder, the QuAM qubit, the sweep axes). The backend runs every request the same way through
+`QMBackend.run_qua_program()`: it claims the cluster, builds the program from the qubit's QuAM
+channels, submits it through the QM job queue, enforces the timeouts, and returns the fetched
+streams as a `QuaProgramResult`. The task then fits the averaged IQ data and writes the result
+to QDash. There is no generic pulse-sequence layer: the programs use whatever pulses,
+integration weights, and channel types the QuAM state defines.
 
 The plugin imports only `qdash.plugin_sdk` from QDash and registers through the `qdash.plugins`
 entry point (`qm = "qdash_qm.plugin:PLUGIN"`). Its manifest
 (`qdash_qm.manifest:MANIFEST`) declares no capabilities, so the API treats the backend as
 database-only: no configuration tree, parameter YAML write-back, or wiring file. The QuAM state
-is read by the worker from the paths in the backend options.
+is read by the worker from the paths in the backend options. The manifest also ships the
+`Quantum Machines Calibration` flow template (`templates/qm_calibration.py`), which the Workflow
+Editor offers for the `qm` backend.
+
+The package follows the layout of the other QDash backend plugins:
+
+| Path | Contents |
+| --- | --- |
+| `backend/` | `adapter.py` (`QMBackend`), `config.py` (options, QuAM state loading, cluster target), `session.py` (cluster lease, session, program request and result), `runtime.py` (the QM SDK runner) |
+| `analysis/` | `fitting.py` (NumPy-only fits), `plotting.py` (Plotly JSON figures) |
+| `tasks/` | `base.py` (`QMTask`), `params.py`, `registry.py`, and the tasks with their QUA programs in `one_qubit_coarse/` |
+| `templates/` | The flow template and its `templates.json` entry |
 
 ## Python versions and environments
 
@@ -123,16 +137,30 @@ waits for a running program instead of closing the connection under it.
 
 ## Tasks
 
-| Task | QUA program | Run parameters | Output |
-| --- | --- | --- | --- |
-| `CheckResonatorSpectroscopy` | Readout pulse swept in intermediate frequency around the resonator's configured frequency | `detuning_range` (Hz), `n_avg`, `relaxation_ns` | `readout_frequency` (GHz) |
-| `CheckT1` | `x180`, swept wait, readout | `delay_range` (ns), `n_avg`, `relaxation_ns` | `t1` (μs) |
+| Task | Inputs | QUA program | Run parameters | Output |
+| --- | --- | --- | --- | --- |
+| `CheckResonatorSpectroscopy` | none | Readout pulse swept in intermediate frequency around the resonator's configured frequency | `detuning_range` (Hz), `n_avg`, `relaxation_ns` | `readout_frequency` (GHz) |
+| `CheckT1` | `readout_frequency` (GHz, optional) | `x180`, swept wait, readout | `delay_range` (ns), `n_avg`, `relaxation_ns` | `t1` (μs) |
 
 Both programs average on the controller and save the averaged `I` and `Q` streams. The tasks
-take their pulses and frequencies from the QuAM state (the `x180` operation of the `xy` channel
-and the `readout` operation of the `resonator` channel) and read no inputs from the QDash
-database. The output names, units, and descriptions match the Qubex tasks, so results from
-either backend land on the same metrics.
+take their pulses from the QuAM state (the `x180` operation of the `xy` channel and the
+`readout` operation of the `resonator` channel). `CheckResonatorSpectroscopy` reads nothing
+from the QDash database, so it runs on a qubit with no stored calibration. `CheckT1` declares
+`readout_frequency` as an optional input, so QDash records which stored value the measurement
+used: when one is stored, the program first moves the resonator's intermediate frequency so the
+readout plays at that frequency (the local oscillator stays where QuAM put it, and a shift
+beyond the OPX's ±500 MHz is refused); when none is stored, it reads out at the QuAM frequency.
+The output names, units, and descriptions match the Qubex tasks, so results from either backend
+land on the same metrics.
+
+Run parameters are checked in `prepare_run()`, before the cluster is claimed: waits must be
+multiples of 4 ns of at least 16 ns, sweeps strictly increasing with at least two points, and
+`n_avg` a positive integer.
+
+The `Quantum Machines Calibration` template runs `CheckResonatorSpectroscopy` and then
+`CheckT1` on MUX 0, one qubit at a time (`execution_mode="sequential"`), because the backend
+runs one program at a time on the cluster. `mux_ids` selects other MUXes, otherwise `qids`
+selects qubits.
 
 `CheckT1` projects the IQ points onto their principal axis and fits
 `A·exp(−t/T1) + C`; `CheckResonatorSpectroscopy` fits a Lorentzian to the IQ magnitude. Both
@@ -140,9 +168,11 @@ fits are NumPy only and report one-sigma errors from the linearized covariance.
 
 ## Data integrity
 
-Each task hands QDash the averaged complex IQ and its sweep axis as a `PreFitRawData` NetCDF
+Each task hands QDash the averaged complex IQ and its sweep axes as a `PreFitRawData` NetCDF
 artifact from `extract_raw_data()`, which QDash saves before `postprocess()` runs, so the
-measurement is kept even if the analysis or the figure fails.
+measurement is kept even if the analysis or the figure fails. The artifact's `source_type` is
+the program name (`qm.qua.t1`, `qm.qua.resonator_spectroscopy`); resonator spectroscopy saves
+both the detuning and the absolute readout frequency.
 
 A task rejects its result with `validation_error`, and stores no output, when the data contain
 NaN or infinite values or have no variation, when the fit's R² is at or below the task's
@@ -173,8 +203,10 @@ nix develop -c uv run --no-sync ruff check plugins/qdash-qm
 nix develop -c sh -c 'cd plugins/qdash-qm && uv run --project ../.. --no-sync ty check src tests'
 ```
 
-`backend/runtime.py` imports `qm` and `quam` only inside `open_qm_runner`, and the builders in
-`backend/qua_programs.py` import `qm.qua` only when they build a program, so every plugin
-module imports without the `backend` extra.
-`tests/test_backend.py` checks that every plugin module imports only `qdash.plugin_sdk` from
-QDash and that no other module imports the QM software.
+`backend/runtime.py` imports `qm` and `quam` only inside `open_qm_runner`, and the program
+builders in `tasks/one_qubit_coarse/` import `qm.qua` only inside the builder, so every plugin
+module imports without the `backend` extra. `tests/test_programs.py` runs the builders against
+a recording stand-in for `qm.qua`. `tests/test_backend.py` checks that every plugin module
+except the flow template imports only `qdash.plugin_sdk` from QDash, that the template imports
+only the flow authoring API (`qdash.calibration`, `qdash.workflow`), and that no other module
+imports the QM software.
