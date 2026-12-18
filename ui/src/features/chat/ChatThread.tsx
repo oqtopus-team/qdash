@@ -1,3 +1,4 @@
+import { useHotkey } from "@tanstack/react-hotkeys";
 import {
   forwardRef,
   useCallback,
@@ -271,18 +272,13 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
     composerRef.current?.focus();
   }, [session?.id]);
 
-  // Esc stops the answer that is streaming here.
-  useEffect(() => {
-    if (!isStreaming) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) {
-        e.preventDefault();
-        stop();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isStreaming, stop]);
+  // Esc stops the answer that is streaming here. A global Escape yields to an open dialog, menu,
+  // or popover that holds focus, and skips a press an overlay already handled.
+  useHotkey("Escape", stop, {
+    enabled: isStreaming,
+    ignoreDefaultPrevented: true,
+    conflictBehavior: "allow",
+  });
 
   const submit = useCallback(
     (text: string) => {

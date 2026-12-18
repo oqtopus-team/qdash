@@ -7,6 +7,11 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
+/** Presses a key on the focused element, so it bubbles to the document as a real press does. */
+function press(init: KeyboardEventInit) {
+  return fireEvent.keyDown(document.activeElement ?? document.body, { bubbles: true, ...init });
+}
+
 function makeVisible(input: HTMLElement) {
   vi.spyOn(input, "getClientRects").mockReturnValue(
     Object.assign([new DOMRect()], { item: () => new DOMRect() }),
@@ -19,7 +24,7 @@ describe("SearchInput", () => {
     render(<SearchInput value="rabi" onChange={onChange} />);
     const input = screen.getByRole("textbox", { name: "Search" }) as HTMLInputElement;
     makeVisible(input);
-    expect(fireEvent.keyDown(window, { key: "/" })).toBe(false);
+    expect(press({ key: "/" })).toBe(false);
     expect(input).toHaveFocus();
     expect(input.selectionStart).toBe(0);
     expect(input.selectionEnd).toBe(4);
@@ -104,18 +109,27 @@ describe("SearchInput", () => {
     );
     const input = screen.getByRole("textbox");
     makeVisible(input);
-    fireEvent.keyDown(window, { key: "/" });
+    press({ key: "/" });
     expect(input).not.toHaveFocus();
   });
 
-  it("ignores modifiers, composition and repeated key presses", () => {
+  it("ignores Ctrl and Meta, composition and repeated key presses", () => {
     render(<SearchInput value="" onChange={vi.fn()} />);
     const input = screen.getByRole("textbox");
     makeVisible(input);
-    for (const modifier of ["ctrlKey", "metaKey", "altKey", "isComposing", "repeat"]) {
-      fireEvent.keyDown(window, { key: "/", [modifier]: true });
+    // Alt is left out: happy-dom reports AltGraph for any Alt press, and TanStack Hotkeys lets an
+    // AltGr-typed character match its plain binding, as layouts that type `/` with AltGr need.
+    for (const modifier of ["ctrlKey", "metaKey", "isComposing"]) {
+      press({ key: "/", [modifier]: true });
       expect(input).not.toHaveFocus();
     }
+
+    // Holding / focuses once; the auto-repeat that follows does not take focus back.
+    press({ key: "/" });
+    expect(input).toHaveFocus();
+    input.blur();
+    press({ key: "/", repeat: true });
+    expect(input).not.toHaveFocus();
   });
 
   it("skips hidden fields and focuses only the first visible search", () => {
@@ -128,7 +142,7 @@ describe("SearchInput", () => {
     );
     makeVisible(screen.getByRole("textbox", { name: "First" }));
     makeVisible(screen.getByRole("textbox", { name: "Second" }));
-    fireEvent.keyDown(window, { key: "/" });
+    press({ key: "/" });
     expect(screen.getByRole("textbox", { name: "First" })).toHaveFocus();
   });
 });

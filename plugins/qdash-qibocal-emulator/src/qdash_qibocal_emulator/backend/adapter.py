@@ -14,7 +14,7 @@ The session behind the backend is pluggable: :class:`QibocalEmulatorBackend` tak
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from importlib import metadata
 from typing import Any, Final, Protocol
 
@@ -41,10 +41,14 @@ class ProtocolOutput:
 
     ``results`` and ``data`` are the Qibocal ``Results`` and ``Data`` objects (or any
     object with the same attributes); tasks read them by attribute and qubit key.
+    ``targets`` are the Qibolab qubits the protocol ran on, which
+    :meth:`QibocalEmulatorBackend.run_protocol` records so a task can export the acquired
+    data of its own qubit as raw data.
     """
 
     results: Any
     data: Any
+    targets: tuple[QubitTarget, ...] = ()
 
 
 class QibocalSession(Protocol):
@@ -248,9 +252,9 @@ class QibocalEmulatorBackend(BaseBackend):
         if self.options.relaxation_time is not None:
             merged["relaxation_time"] = self.options.relaxation_time
         merged.update({key: value for key, value in parameters.items() if value is not None})
-        return self.get_instance().run_protocol(
-            protocol_name, [self.target(qid) for qid in targets], merged
-        )
+        qubits = [self.target(qid) for qid in targets]
+        output = self.get_instance().run_protocol(protocol_name, qubits, merged)
+        return replace(output, targets=tuple(qubits))
 
     def calibration_data(self, qid: str) -> Mapping[str, Any]:
         """Return the stored calibration parameters of ``qid``, keyed by parameter name.

@@ -235,3 +235,60 @@ def test_tasks_reject_another_backend():
 
 def test_batch_run_is_not_supported():
     assert not CheckT1.supports_batch_run()
+
+
+@pytest.mark.parametrize(
+    ("task_class", "axis"),
+    [
+        (CheckResonatorSpectroscopy, "frequency_hz"),
+        (CheckQubitSpectroscopy, "frequency_hz"),
+        (CheckRabi, "amplitude_au"),
+        (CheckT1, "delay_ns"),
+    ],
+)
+def test_each_task_exports_its_acquired_data_before_the_fit(make_backend, store, task_class, axis):
+    backend = make_backend()
+    store.data[QID] = {
+        "readout_frequency": {"value": 7.25, "error": None, "unit": "GHz"},
+        "qubit_frequency": {"value": 5.1, "error": None, "unit": "GHz"},
+        "pi_amplitude": {"value": 0.2, "error": None, "unit": "a.u."},
+        "pi_duration": {"value": 40.0, "error": None, "unit": "ns"},
+    }
+    task = task_class()
+    task.preprocess(backend, QID)
+    task.prepare_run(backend, QID)
+
+    (raw,) = task.extract_raw_data(task.run(backend, QID))
+
+    assert raw.target == "0"
+    assert raw.source_type == f"qibocal.{task_class.protocol}"
+    assert raw.data.dtype.kind == "c"
+    assert set(raw.axes) == {axis}
+    assert raw.data.shape == raw.axes[axis].shape
+    assert raw.data.size > 1
+
+
+def test_a_run_without_one_recorded_target_exports_no_raw_data():
+    from qdash.plugin_sdk import RunResult
+    from qdash_qibocal_emulator.backend import ProtocolOutput
+
+    output = ProtocolOutput(results=None, data=None)
+
+    assert CheckRabi().extract_raw_data(RunResult(raw_result=output)) == []
+
+
+def test_polar_complex_inverts_qibocal_phase_without_swapping_i_and_q():
+    import numpy as np
+
+    from qdash_qibocal_emulator.tasks.base import iq_magnitude, polar_complex
+
+    i = np.array([3.0, -1.5, 0.0])
+    q = np.array([4.0, 2.0, -2.5])
+    # qibocal.result.phase measures the angle from the Q axis: arctan2(I, Q).
+    phase = np.unwrap(np.arctan2(i, q))
+
+    signal = polar_complex(iq_magnitude(i, q), phase)
+
+    np.testing.assert_allclose(signal.real, i, atol=1e-12)
+    np.testing.assert_allclose(signal.imag, q, atol=1e-12)
+    assert signal[0] == pytest.approx(3 + 4j)

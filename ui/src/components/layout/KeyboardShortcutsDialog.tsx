@@ -1,14 +1,15 @@
+import { useAppHotkeyList, useFormatForDisplay } from "@tanstack/react-hotkeys";
+import type { AppHotkeyId } from "@tanstack/react-hotkeys";
 import { X } from "lucide-react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
-import { isMacPlatform } from "@/lib/utils/keyboard";
-
-import type { NavigationShortcut } from "./keyboardShortcuts";
+import { HOTKEY_GROUPS } from "@/lib/appHotkeys";
 
 interface KeyboardShortcutsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  navigationShortcuts: readonly NavigationShortcut[];
+  /** App hotkeys to leave out, such as navigation the member cannot use. */
+  unavailableIds: ReadonlySet<AppHotkeyId>;
   /** The element focus returns to on close; the dialog has no Radix trigger to return to. */
   returnFocus: HTMLElement | null;
 }
@@ -40,28 +41,47 @@ function ShortcutList({ heading, rows }: { heading: string; rows: ShortcutRow[] 
   );
 }
 
+/** Keycaps for a label in parts: one per key of a chord, or every key of a sequence in order. */
+function keycaps(parts: string | string[] | string[][]): string[] {
+  return typeof parts === "string" ? [parts] : parts.flat();
+}
+
+/**
+ * The cheat sheet, built from the app hotkey catalog with platform-aware labels. It renders
+ * only inside the open dialog, so it subscribes to registrations only while shown.
+ */
+function ShortcutGroups({ unavailableIds }: { unavailableIds: ReadonlySet<AppHotkeyId> }) {
+  const items = useAppHotkeyList();
+  const formatForDisplay = useFormatForDisplay();
+  const groups = HOTKEY_GROUPS.map((heading) => ({
+    heading,
+    rows: items.flatMap(({ appHotkey }): ShortcutRow[] => {
+      const { hotkey, meta } = appHotkey;
+      if (!hotkey || meta?.group !== heading || unavailableIds.has(appHotkey.id)) return [];
+      return [
+        {
+          keys: keycaps(formatForDisplay(hotkey, { parts: true })),
+          label: meta.name ?? appHotkey.id,
+        },
+      ];
+    }),
+  })).filter((group) => group.rows.length > 0);
+
+  return (
+    <div className="grid gap-5">
+      {groups.map((group) => (
+        <ShortcutList key={group.heading} heading={group.heading} rows={group.rows} />
+      ))}
+    </div>
+  );
+}
+
 export function KeyboardShortcutsDialog({
   open,
   onOpenChange,
-  navigationShortcuts,
+  unavailableIds,
   returnFocus,
 }: KeyboardShortcutsDialogProps) {
-  // Content only renders while open, on the client, so reading the platform here is safe.
-  const mod = isMacPlatform() ? "⌘" : "Ctrl";
-  const shift = isMacPlatform() ? "⇧" : "Shift";
-  const general: ShortcutRow[] = [
-    { keys: [mod, "K"], label: "Open command palette" },
-    { keys: [mod, shift, "K"], label: "Open command palette in command mode" },
-    { keys: ["/"], label: "Focus page search" },
-    { keys: ["["], label: "Toggle sidebar" },
-    { keys: ["?"], label: "Show keyboard shortcuts" },
-    { keys: ["Esc"], label: "Close dialog / clear search" },
-  ];
-  const navigation: ShortcutRow[] = navigationShortcuts.map((shortcut) => ({
-    keys: ["g", shortcut.key],
-    label: `Go to ${shortcut.label}`,
-  }));
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -76,8 +96,9 @@ export function KeyboardShortcutsDialog({
           <div>
             <DialogTitle className="text-sm font-medium">Keyboard shortcuts</DialogTitle>
             <DialogDescription className="mt-1 text-sm text-base-content/70">
-              Shortcuts work anywhere outside text fields and other dialogs. For navigation, press{" "}
-              <kbd className="kbd kbd-xs">g</kbd> and then the destination key.
+              Single-key shortcuts work anywhere outside text fields and other dialogs, and editor
+              and chat shortcuts work on their own pages. For navigation, press{" "}
+              <kbd className="kbd kbd-xs">G</kbd> and then the destination key.
             </DialogDescription>
           </div>
           <button
@@ -89,10 +110,7 @@ export function KeyboardShortcutsDialog({
             <X className="size-4" aria-hidden="true" />
           </button>
         </div>
-        <div className="grid gap-5">
-          <ShortcutList heading="General" rows={general} />
-          <ShortcutList heading="Navigation" rows={navigation} />
-        </div>
+        <ShortcutGroups unavailableIds={unavailableIds} />
       </DialogContent>
     </Dialog>
   );
