@@ -35,6 +35,12 @@ class TaskResultHistoryRepository(Protocol):
         """Update a live task progress snapshot."""
         ...
 
+    def update_raw_data_path(
+        self, *, project_id: str | None, task_id: str, raw_data_path: list[str]
+    ) -> None:
+        """Store the task's saved raw data paths before postprocessing runs."""
+        ...
+
     def find_latest_by_chip_and_qids(
         self,
         *,

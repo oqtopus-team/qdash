@@ -369,11 +369,26 @@ class QubexTask(BaseTask):
             label = self.get_qubit_label(backend, qid)
             if result_by_label is not None and label in result_by_label:
                 artifacts[qid] = extract_qubex_raw_data(result_by_label[label])
-            elif len(qids) == 1:
+            elif len(qids) == 1 and not self._keyed_by_qubit_labels(backend, result_by_label):
                 artifacts[qid] = extract_qubex_raw_data(raw_result)
             else:
                 artifacts[qid] = []
         return artifacts
+
+    def _keyed_by_qubit_labels(
+        self, backend: "QubexBackend", result_by_label: Mapping[str, Any] | None
+    ) -> bool:
+        """Whether a batch result is keyed by qubit labels, so it belongs to other qubits.
+
+        The executor extracts qid by qid when a batch extraction fails; a one-qid call
+        must then not claim the other qubits' results as its own.
+        """
+        if result_by_label is None:
+            return False
+        labels = getattr(self.get_experiment(backend), "qubit_labels", None)
+        if not isinstance(labels, (list, tuple, set, frozenset)):
+            return False
+        return any(key in labels for key in result_by_label)
 
     def get_experiment(self, backend: "QubexBackend") -> Any:
         """Get the experiment session from QubexBackend.

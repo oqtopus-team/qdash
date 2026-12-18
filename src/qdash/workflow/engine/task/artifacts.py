@@ -6,7 +6,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from qdash.plugin_sdk import TaskWarning
-from qdash.repository.filesystem import FIGURE_SAVE_FAILED
+from qdash.repository.filesystem import FIGURE_SAVE_FAILED, RAW_DATA_SAVE_FAILED
 from qdash.workflow.calibtasks.raw_data import to_raw_data_artifacts
 
 if TYPE_CHECKING:
@@ -93,17 +93,53 @@ class TaskArtifactSaver:
         self._state_manager = state_manager
         self._data_saver = data_saver
 
-    def save_raw_data(self, raw_data: list[Any], task_name: str, task_type: str, qid: str) -> None:
-        """Save raw artifacts and retain any paths already recorded."""
+    def save_raw_data(
+        self, raw_data: list[Any], task_name: str, task_type: str, qid: str
+    ) -> list[str]:
+        """Save raw artifacts, append their paths to the task's, and return the new paths.
+
+        Never raises: an artifact that cannot be saved becomes a ``raw_data_save_failed``
+        ``TaskWarning``, and the paths of the artifacts written before or after it are
+        still recorded, so neither the files nor the rest of the task are lost.
+        """
         if not raw_data:
-            return
-        new_paths = self._data_saver.save_raw_data(
-            to_raw_data_artifacts(raw_data), task_name, task_type, qid
-        )
+            return []
+        saved: list[str] = []
+        try:
+            saved = list(
+                self._data_saver.save_raw_data(
+                    to_raw_data_artifacts(raw_data), task_name, task_type, qid, saved=saved
+                )
+            )
+        except Exception as err:
+            logger.warning(
+                "Failed to save raw data for task=%s qid=%s; kept %d saved file(s)",
+                task_name,
+                qid,
+                len(saved),
+                exc_info=True,
+            )
+            self.record_raw_data_failure(task_name, task_type, qid, err, stage="saved")
+        if saved:
+            task_model = self._state_manager.get_task(task_name, task_type, qid)
+            self._state_manager.set_raw_data_paths(
+                task_name, task_type, qid, [*task_model.raw_data_path, *saved]
+            )
+        return saved
+
+    def record_raw_data_failure(
+        self, task_name: str, task_type: str, qid: str, error: Exception, *, stage: str
+    ) -> None:
+        """Append a ``raw_data_save_failed`` warning for raw data that was not ``stage``."""
         task_model = self._state_manager.get_task(task_name, task_type, qid)
-        self._state_manager.set_raw_data_paths(
-            task_name, task_type, qid, [*task_model.raw_data_path, *new_paths]
-        )
+        task_model.warnings = [
+            *task_model.warnings,
+            TaskWarning(
+                code=RAW_DATA_SAVE_FAILED,
+                message=f"Raw data of {task_name} was not fully {stage} "
+                f"({type(error).__name__}: {error})",
+            ),
+        ]
 
     def save_postprocess_artifacts(
         self,

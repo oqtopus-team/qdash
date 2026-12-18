@@ -7,6 +7,7 @@ import functools
 import json
 import logging
 import math
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from typing_extensions import override
@@ -37,6 +38,7 @@ from qdash_qubex.config.mux_mapping import legacy_mux_qids
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.sweep import default_max_readout_span_ghz
 from qdash_qubex.tasks._runtime.figures import build_figures
+from qdash_qubex.tasks._runtime.raw_data import scan_raw_data
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.cw._mapping.candidates import (
     StoredReadout,
@@ -68,7 +70,7 @@ from qdash_qubex.tasks.cw._mapping.settings import (
 from qdash_qubex.tasks.cw._mapping.windows import estimate_mapped_windows
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable
 
     import numpy as np
     import plotly.graph_objs as go
@@ -627,18 +629,28 @@ class CheckResonatorQubitMapping(QubexTask):
                 f"[{self.name}] qid={member} is unmapped at the selected power and maps on an "
                 f"unused candidate at the higher {powers[index]:g} dB drive power"
             )
-        windows = estimate_mapped_windows(
-            frequencies,
-            powers,
-            traces_by_power,
-            mapping,
-            withheld,
-            settings.window_width,
-            self.name,
-        )
+        # Window estimation analyses the measured traces; its failure must not discard
+        # the measurement before the executor saves it, and a qubit without a window
+        # still publishes its mapping.
+        try:
+            windows = estimate_mapped_windows(
+                frequencies,
+                powers,
+                traces_by_power,
+                mapping,
+                withheld,
+                settings.window_width,
+                self.name,
+            )
+        except Exception:
+            logger.warning(
+                "[%s] frequency window estimation failed; publishing mappings without windows",
+                self.name,
+                exc_info=True,
+            )
+            windows = {}
         log_outcomes(mapping, withheld, measured_qids, self.name)
 
-        self.save_calibration(backend)
         return RunResult(
             raw_result={
                 "mapping": mapping,
@@ -657,6 +669,32 @@ class CheckResonatorQubitMapping(QubexTask):
                 "spectroscopy": spectroscopy,
             }
         )
+
+    @override
+    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+        """Return each measured (qubit, candidate) spectroscopy for saving before postprocess.
+
+        Qubex returns the sweeps as plain arrays, which the generic extraction does not
+        recognize, so each pair becomes one artifact named by its spectroscopy key.
+        """
+        spectroscopy = cast("dict[str, Any]", run_result.raw_result.get("spectroscopy", {}))
+        artifacts = []
+        for key, result in spectroscopy.items():
+            data = getattr(result, "data", result)
+            if not isinstance(data, Mapping):
+                continue
+            artifact = scan_raw_data(
+                key,
+                data.get("data", data.get("phases")),
+                {
+                    "power_range": data.get("power_range"),
+                    "frequency_range": data.get("frequency_range"),
+                },
+                source_type="qubex.qubit_spectroscopy",
+            )
+            if artifact is not None:
+                artifacts.append(artifact)
+        return artifacts
 
     @override
     def postprocess(
@@ -678,6 +716,8 @@ class CheckResonatorQubitMapping(QubexTask):
         """
         raw = run_result.raw_result
         mapping = cast("ResonatorQubitMappingResult", raw["mapping"])
+        # Saved here, after the executor saved the raw data, rather than in run().
+        self.save_calibration(backend)
         figures, figure_warnings = self._mapping_figures(raw, qid)
         member = canonical_qid(qid)
         candidate = mapping.mapped_candidate(member)

@@ -65,6 +65,7 @@ class CalibDataSaver(Protocol):
         task_type: str,
         qid: str,
         output_dir: str | None = None,
+        saved: list[str] | None = None,
     ) -> list[str]:
         """Save raw-data artifacts, each as one file named with its extension.
 
@@ -79,6 +80,11 @@ class CalibDataSaver(Protocol):
             The type of task
         qid : str
             The qubit identifier
+        output_dir : str | None
+            Optional output directory override
+        saved : list[str] | None
+            Optional sink that receives each file path once that file is written, so a
+            caller keeps the written paths when a later artifact fails and the call raises
 
         Returns
         -------

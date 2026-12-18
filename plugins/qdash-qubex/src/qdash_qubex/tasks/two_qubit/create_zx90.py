@@ -24,6 +24,7 @@ from qdash.plugin_sdk import (
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.figures import build_figures, missing_figures_warning
+from qdash_qubex.tasks._runtime.raw_data import scan_raw_data
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
     first_validation_error,
@@ -95,6 +96,25 @@ def _payload_figure(payload: object, *path: str) -> Any:
             "ignore", message="Accessing legacy figure payload key", category=DeprecationWarning
         )
         return payload.get("fig")
+
+
+def _scan_signals(payload: object, stage: str) -> list[tuple[str, Any, Any]]:
+    """Return ``(name, amplitude_range, signal)`` of each repetition count in a scan.
+
+    Qubex ``calibrate_zx90`` measures the amplitude sweep with one and with three
+    repetitions (``n1``, ``n3``); the fitted signal is their difference. Only plain
+    lookups run here, so collecting the signals cannot fail the run.
+    """
+    data = payload.data if isinstance(payload, Result) else payload
+    if not isinstance(data, Mapping):
+        return []
+    amplitudes = data.get("amplitude_range")
+    scans: list[tuple[str, Any, Any]] = []
+    for key in ("n1", "n3"):
+        nested = data.get(key)
+        if isinstance(nested, Mapping) and nested.get("signal") is not None:
+            scans.append((f"{stage}_{key}", amplitudes, nested["signal"]))
+    return scans
 
 
 class CreateZX90(QubexTask):
@@ -282,24 +302,105 @@ class CreateZX90(QubexTask):
         params.cr_ramptime.role("coupling"),
     )
 
-    # The pair's CR note entry before this run's fit, put back when the fit is rejected.
-    _previous_cr_entry: dict[str, Any] | None = None
-
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range emitted by Qubex ZX90 calibration."""
         return ProgressPlan(3, 4)
 
     @override
+    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+        """Return each measured amplitude scan for saving before postprocess."""
+        result = run_result.raw_result
+        artifacts = (
+            scan_raw_data(
+                result["label"],
+                signal,
+                {"amplitude_range": amplitudes},
+                source_type=f"qubex.calibrate_zx90.{name}",
+            )
+            for name, amplitudes, signal in result.get("scans", [])
+        )
+        return [artifact for artifact in artifacts if artifact is not None]
+
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
+        """Check the stored fit, build the gate, and publish or put the CR entry back.
+
+        These checks run here, after the executor saved the measured scans, so a failed
+        check fails the task without losing the measurement. Any failure, including one
+        raised here, puts the pair's CR note entry back to the one the run started from.
+        """
         result = run_result.raw_result
+        if result.get("error") is not None:
+            # The rough scan found no amplitude to measure at; the note was not changed.
+            raise result["error"]
+        exp = self.get_experiment(backend)
+        try:
+            return self._publish(backend, exp, execution_id, result, qid)
+        except BaseException:
+            put_back_cr_entry(exp.calib_note, result["label"], result["previous_cr_entry"])
+            raise
+
+    def _fit_values(self, exp: Any, result: dict[str, Any]) -> dict[str, Any]:
+        """Return the output values of the stored fit, with its rejection reason or None."""
+        label = result["label"]
+        raw_result = result["qubex_result"]
+        kwargs = result["kwargs"]
+        fit_result = require_fresh_cr_entry(
+            result["previous_cr_entry"], exp.calib_note.get_cr_param(label), label
+        )
+        root = self._fit_root(raw_result, "final")
+        scanned = np.asarray(raw_result["amplitude_range"], dtype=float)
+        rejection = self._rejection(label, root, scanned, result["cap"], fit_result, kwargs)
+        zx90_gate_time = math.nan
+        if rejection is None:
+            control, target = result["control"], result["target"]
+            zx90 = exp.zx90(
+                control_qubit=control,
+                target_qubit=target,
+                x180=kwargs["x180"],
+                cr_duration=float(fit_result["duration"]),
+                cr_ramptime=float(fit_result["ramptime"]),
+                cr_amplitude=float(fit_result["cr_amplitude"]),
+                cr_phase=float(fit_result["cr_phase"]),
+                cr_beta=float(fit_result["cr_beta"]),
+                cancel_amplitude=float(fit_result["cancel_amplitude"]),
+                cancel_phase=float(fit_result["cancel_phase"]),
+                cancel_beta=float(fit_result["cancel_beta"]),
+                rotary_amplitude=float(fit_result["rotary_amplitude"]),
+            )
+            zx90_gate_time = zx90.duration
+        return {
+            "cr_duration": fit_result["duration"],
+            "cr_amplitude": fit_result["cr_amplitude"],
+            "cr_phase": fit_result["cr_phase"],
+            "cr_beta": fit_result["cr_beta"],
+            "cancel_amplitude": fit_result["cancel_amplitude"],
+            "cancel_phase": fit_result["cancel_phase"],
+            "cancel_beta": fit_result["cancel_beta"],
+            "rotary_amplitude": fit_result["rotary_amplitude"],
+            "zx_rotation_rate": fit_result["zx_rotation_rate"],
+            "cr_ramptime": fit_result["ramptime"],
+            "zx90_gate_time": zx90_gate_time,
+            "rejection": rejection,
+        }
+
+    def _publish(
+        self,
+        backend: QubexBackend,
+        exp: Any,
+        execution_id: str,
+        result: dict[str, Any],
+        qid: str,
+    ) -> PostProcessResult:
+        values = self._fit_values(exp, result)
         for name in _CR_OUTPUT_NAMES:
-            self.output_parameters[name].value = result[name]
+            self.output_parameters[name].value = values[name]
         output_parameters = self.attach_execution_id(execution_id)
         nonnegative = {"cr_duration", "zx90_gate_time"}
         validation_error = first_validation_error(
-            result["rejection"],
+            values["rejection"],
             *(
                 finite_value_error(
                     self.output_parameters[name].value,
@@ -313,8 +414,7 @@ class CreateZX90(QubexTask):
             self.save_calibration(backend)
         else:
             # Keep the rejected fit out of the Qubex note before the executor records it.
-            exp = self.get_experiment(backend)
-            put_back_cr_entry(exp.calib_note, cr_pair_label(exp, qid), self._previous_cr_entry)
+            put_back_cr_entry(exp.calib_note, result["label"], result["previous_cr_entry"])
         # Collected after the note decision so a missing figure cannot skip it.
         figures, figure_warnings = build_figures(
             lambda: [
@@ -454,6 +554,15 @@ class CreateZX90(QubexTask):
         )
 
         rough_figures: list[Any] = []
+        scans: list[tuple[str, Any, Any]] = []
+        result: dict[str, Any] = {
+            "label": label,
+            "scans": scans,
+            "rough_figures": rough_figures,
+            "n1": None,
+            "n3": None,
+            "fig": None,
+        }
         scan = explicit_range
         if "duration" in kwargs and scan is None:
             rough_stop = min(_ROUGH_SPAN * cr_amplitude, cap)
@@ -464,68 +573,48 @@ class CreateZX90(QubexTask):
                 store_params=False,
                 **kwargs,
             )
-            # The Qubex rough stage uses the n_repetitions = 1 root.
-            rough_root = self._fit_root(rough["n1"], "rough n1")
+            scans.extend(_scan_signals(rough, "rough"))
             rough_figure = _payload_figure(rough, "n1")
             if rough_figure is not None:
                 rough_figures.append(rough_figure)
+            try:
+                # The Qubex rough stage uses the n_repetitions = 1 root.
+                rough_root = self._fit_root(rough["n1"], "rough n1")
+            except (RuntimeError, ValueError, TypeError, KeyError) as error:
+                # Returned so the rough scan is saved; postprocess raises the error.
+                return RunResult(raw_result={**result, "error": error})
             if math.isnan(rough_root) or rough_root <= 0:
-                raise ValueError(
+                error = ValueError(
                     f"No ZX90 amplitude root for {label} at the fixed duration "
                     f"{kwargs['duration']} ns in the rough scan [0, {rough_stop}]"
                 )
+                return RunResult(raw_result={**result, "error": error})
             scan = (_FINE_LOWER * rough_root, min(_FINE_UPPER * rough_root, cap), _FINE_POINTS)
         if scan is not None:
             kwargs["amplitude_range"] = np.linspace(*scan)
 
         previous = copy_cr_entry(exp.calib_note, label)
-        self._previous_cr_entry = previous
         try:
             raw_result = exp.calibrate_zx90(control, target, store_params=True, **kwargs)
-            fit_result = require_fresh_cr_entry(previous, exp.calib_note.get_cr_param(label), label)
-            root = self._fit_root(raw_result, "final")
-            scanned = np.asarray(raw_result["amplitude_range"], dtype=float)
-            rejection = self._rejection(label, root, scanned, cap, fit_result, kwargs)
-            zx90_gate_time = math.nan
-            if rejection is None:
-                zx90 = exp.zx90(
-                    control_qubit=control,
-                    target_qubit=target,
-                    x180=x180,
-                    cr_duration=float(fit_result["duration"]),
-                    cr_ramptime=float(fit_result["ramptime"]),
-                    cr_amplitude=float(fit_result["cr_amplitude"]),
-                    cr_phase=float(fit_result["cr_phase"]),
-                    cr_beta=float(fit_result["cr_beta"]),
-                    cancel_amplitude=float(fit_result["cancel_amplitude"]),
-                    cancel_phase=float(fit_result["cancel_phase"]),
-                    cancel_beta=float(fit_result["cancel_beta"]),
-                    rotary_amplitude=float(fit_result["rotary_amplitude"]),
-                )
-                zx90_gate_time = zx90.duration
         except BaseException:
             put_back_cr_entry(exp.calib_note, label, previous)
             raise
-
-        result = {
-            "cr_duration": fit_result["duration"],
-            "cr_amplitude": fit_result["cr_amplitude"],
-            "cr_phase": fit_result["cr_phase"],
-            "cr_beta": fit_result["cr_beta"],
-            "cancel_amplitude": fit_result["cancel_amplitude"],
-            "cancel_phase": fit_result["cancel_phase"],
-            "cancel_beta": fit_result["cancel_beta"],
-            "rotary_amplitude": fit_result["rotary_amplitude"],
-            "zx_rotation_rate": fit_result["zx_rotation_rate"],
-            "cr_ramptime": fit_result["ramptime"],
-            "zx90_gate_time": zx90_gate_time,
-            "n1": _payload_figure(raw_result, "n1"),
-            "n3": _payload_figure(raw_result, "n3"),
-            "fig": _payload_figure(raw_result),
-            "rough_figures": rough_figures,
-            "rejection": rejection,
-        }
-        return RunResult(raw_result=result)
+        scans.extend(_scan_signals(raw_result, "final"))
+        # The fit is checked and the gate built in postprocess, after the scans are saved.
+        return RunResult(
+            raw_result={
+                **result,
+                "n1": _payload_figure(raw_result, "n1"),
+                "n3": _payload_figure(raw_result, "n3"),
+                "fig": _payload_figure(raw_result),
+                "qubex_result": raw_result,
+                "previous_cr_entry": previous,
+                "control": control,
+                "target": target,
+                "cap": cap,
+                "kwargs": kwargs,
+            }
+        )
 
     @staticmethod
     def _rejection(

@@ -323,6 +323,15 @@ class MongoTaskResultHistoryRepository:
             {"$set": {"note.progress": progress}},
         )
 
+    def update_raw_data_path(
+        self, *, project_id: str | None, task_id: str, raw_data_path: list[str]
+    ) -> None:
+        """Store the task's saved raw data paths without touching the rest of its record."""
+        TaskResultHistoryDocument.get_collection().update_one(
+            {"project_id": project_id, "task_id": task_id},
+            {"$set": {"raw_data_path": list(raw_data_path)}},
+        )
+
     def find_latest_by_chip_and_qids(
         self,
         *,

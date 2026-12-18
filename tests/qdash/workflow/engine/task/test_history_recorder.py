@@ -76,6 +76,21 @@ class TestTaskHistoryRecorder:
         with pytest.raises(Exception, match="DB Error"):
             recorder.record_task_result(sample_task, sample_execution_model)
 
+    def test_update_raw_data_path_sets_only_the_paths(self, recorder, mock_repos):
+        recorder.update_raw_data_path(project_id="p", task_id="t", raw_data_path=["/raw/a.nc"])
+
+        mock_repos["task_result_history"].update_raw_data_path.assert_called_once_with(
+            project_id="p", task_id="t", raw_data_path=["/raw/a.nc"]
+        )
+
+    def test_update_raw_data_path_logs_a_storage_error(self, recorder, mock_repos, caplog):
+        """The final record writes the paths again, so an early write never fails the task."""
+        mock_repos["task_result_history"].update_raw_data_path.side_effect = Exception("DB down")
+
+        recorder.update_raw_data_path(project_id="p", task_id="t", raw_data_path=["/raw/a.nc"])
+
+        assert "Failed to persist raw data paths for task t" in caplog.text
+
     def test_create_chip_history_snapshot_calls_repo(self, recorder, mock_repos):
         """Test create_chip_history_snapshot calls the repository."""
         recorder.create_chip_history_snapshot("test-user")

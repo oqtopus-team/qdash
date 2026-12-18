@@ -38,6 +38,9 @@ FIGURE_SAVE_FAILED = "figure_save_failed"
 FIGURE_PNG_EXPORT_FAILED = "figure_png_export_failed"
 """``TaskWarning`` code for a Plotly figure saved as JSON only because PNG export failed."""
 
+RAW_DATA_SAVE_FAILED = "raw_data_save_failed"
+"""``TaskWarning`` code for raw data that could not be extracted or saved in full."""
+
 
 def _json_compatible(value: Any) -> Any:
     """Convert Plotly figure data to strict JSON values without importing Plotly or NumPy.
@@ -505,11 +508,16 @@ class FilesystemCalibDataSaver:
         task_type: str,
         qid: str,
         output_dir: str | None = None,
+        saved: list[str] | None = None,
     ) -> list[str]:
         """Save raw-data artifacts, each as one file named with its extension.
 
         Every file is written to a temporary sibling first and moved into place with
         ``os.replace``, so a failing writer leaves no partial file behind.
+
+        Artifacts are saved independently: when one fails, the others are still
+        written, and the first error is raised after all of them were attempted.
+        Pass ``saved`` to learn which files were written even when the call raises.
 
         Parameters
         ----------
@@ -524,6 +532,8 @@ class FilesystemCalibDataSaver:
             The qubit identifier
         output_dir : str | None
             Optional output directory override
+        saved : list[str] | None
+            Optional sink that receives each file path as soon as that file is in place
 
         Returns
         -------
@@ -534,6 +544,8 @@ class FilesystemCalibDataSaver:
         ------
         ValueError
             An artifact's extension is empty or could add a path component.
+        Exception
+            The first error raised by an artifact's writer.
 
         """
         if not raw_data:
@@ -547,19 +559,49 @@ class FilesystemCalibDataSaver:
         raw_data_dir.mkdir(parents=True, exist_ok=True)
 
         paths: list[str] = []
+        first_error: Exception | None = None
 
         for i, data in enumerate(raw_data):
-            is_artifact = isinstance(data, RawDataArtifact)
-            extension = normalize_raw_data_extension(data.extension if is_artifact else "nc")
-            filename = self._build_filename(task_name, task_type, qid, "raw", extension, i)
-            path = self._resolve_conflict(raw_data_dir / filename)
-            if path.parent.resolve() != raw_data_dir.resolve():
-                msg = f"Raw data file {filename!r} escapes {raw_data_dir}"
-                raise ValueError(msg)
-            _write_atomically(path, data.write if is_artifact else data.save_netcdf)
-            paths.append(str(path))
+            try:
+                path = self._save_raw_artifact(data, i, raw_data_dir, task_name, task_type, qid)
+            except Exception as err:
+                logger.warning(
+                    "Raw data artifact %d of %s qid=%s was not saved; the others are still saved",
+                    i,
+                    task_name,
+                    qid,
+                    exc_info=True,
+                )
+                if first_error is None:
+                    first_error = err
+                continue
+            paths.append(path)
+            if saved is not None:
+                saved.append(path)
 
+        if first_error is not None:
+            raise first_error
         return paths
+
+    def _save_raw_artifact(
+        self,
+        data: RawDataArtifact | NetCDFArtifact,
+        index: int,
+        raw_data_dir: Path,
+        task_name: str,
+        task_type: str,
+        qid: str,
+    ) -> str:
+        """Atomically write one raw-data artifact and return its path."""
+        is_artifact = isinstance(data, RawDataArtifact)
+        extension = normalize_raw_data_extension(data.extension if is_artifact else "nc")
+        filename = self._build_filename(task_name, task_type, qid, "raw", extension, index)
+        path = self._resolve_conflict(raw_data_dir / filename)
+        if path.parent.resolve() != raw_data_dir.resolve():
+            msg = f"Raw data file {filename!r} escapes {raw_data_dir}"
+            raise ValueError(msg)
+        _write_atomically(path, data.write if is_artifact else data.save_netcdf)
+        return str(path)
 
     def save_task_json(self, task_id: str, task_data: dict[str, Any]) -> str:
         """Save task data as JSON.

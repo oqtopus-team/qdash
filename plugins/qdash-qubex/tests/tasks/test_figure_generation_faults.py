@@ -203,7 +203,12 @@ def test_rabi_keeps_outputs_and_validation_when_iq_plot_fails(
     task.input_parameters["control_amplitude"] = InputParameterModel(value=0.0125, unit="a.u.")
     monkeypatch.setattr(check_rabi_module, "IQPlotter", _plot_error)
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q01")
-    monkeypatch.setattr(task, "get_experiment", lambda _backend: SimpleNamespace(state_centers={}))
+    store_rabi_params = MagicMock()
+    exp = SimpleNamespace(
+        state_centers={}, ctx=SimpleNamespace(store_rabi_params=store_rabi_params)
+    )
+    monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
+    monkeypatch.setattr(task, "save_calibration", MagicMock())
     rabi_params = SimpleNamespace(
         amplitude=1.0,
         frequency=frequency,
@@ -228,6 +233,8 @@ def test_rabi_keeps_outputs_and_validation_when_iq_plot_fails(
     assert _figure_warning_codes(result) == [FIGURE_GENERATION_FAILED]
     assert result.output_parameters["rabi_amplitude"].value == 1.0
     assert (result.validation_error is not None) is rejected
+    # Accepted Rabi parameters are stored before the figures are drawn.
+    assert store_rabi_params.called is not rejected
 
 
 def _run_with_broken_figures(
