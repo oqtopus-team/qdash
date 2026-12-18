@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "sdk_api_version": "1.0.0",
+  "sdk_api_version": "1.1.0",
   "symbols": {
     "ALLOWED_FIGURE_ROLES": {
       "kind": "constant",
@@ -1634,6 +1634,20 @@
       "bases": [],
       "class_attributes": {},
       "fields": {
+        "image_bytes": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 3,
+          "required": false
+        },
+        "image_format": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 4,
+          "required": false
+        },
         "plotly_json": {
           "default_present": true,
           "init": true,
@@ -1660,7 +1674,92 @@
       "is_protocol": false,
       "kind": "dataclass",
       "kw_only": false,
-      "methods": {},
+      "methods": {
+        "from_image": {
+          "abstract": false,
+          "kind": "classmethod",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "image_bytes",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "image_format",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "role",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "plotly_json",
+              "required": false
+            }
+          ]
+        },
+        "from_plotly_json": {
+          "abstract": false,
+          "kind": "classmethod",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "plotly_json",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "role",
+              "required": false
+            }
+          ]
+        },
+        "from_png": {
+          "abstract": false,
+          "kind": "classmethod",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "png_bytes",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "role",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "plotly_json",
+              "required": false
+            }
+          ]
+        },
+        "from_svg": {
+          "abstract": false,
+          "kind": "classmethod",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "svg",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "role",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "plotly_json",
+              "required": false
+            }
+          ]
+        }
+      },
       "properties": {},
       "stability": "stable"
     },
@@ -2312,7 +2411,7 @@
       "kind": "constant",
       "stability": "stable",
       "type": "str",
-      "value": "1.0.0"
+      "value": "1.1.0"
     },
     "PNG_SIGNATURE": {
       "kind": "constant",

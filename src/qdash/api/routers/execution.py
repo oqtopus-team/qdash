@@ -60,6 +60,27 @@ router = APIRouter()
 
 logger = logging.getLogger(__name__)
 
+# Figure files a task can save, by extension. Anything else is served as PNG, as before.
+_FIGURE_MEDIA_TYPES = {
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".webp": "image/webp",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+}
+# An SVG opened directly is a document that could run scripts; sandbox it.
+_SVG_SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+def _figure_headers(path: Path) -> dict[str, str]:
+    headers = {"Cache-Control": IMMUTABLE_ARTIFACT_CACHE_CONTROL}
+    if path.suffix.lower() == ".svg":
+        headers.update(_SVG_SECURITY_HEADERS)
+    return headers
+
 
 def _served_file(path: str) -> Path:
     """Resolve a requested calibration data file, or 404.
@@ -107,11 +128,14 @@ def get_figure_by_path(path: str) -> FileResponse:
 
     """
     resolved_path = _served_file(path)
-    # FileResponse sets Content-Length, avoiding chunked encoding
+    # The docstring above is the published OpenAPI description, so it is left as is.
+    # A FigureArtifact can also store SVG, WebP, or JPEG, served with its own media type;
+    # an SVG also gets a sandboxing CSP. FileResponse sets Content-Length, avoiding
+    # chunked encoding.
     return FileResponse(
         resolved_path,
-        media_type="image/png",
-        headers={"Cache-Control": IMMUTABLE_ARTIFACT_CACHE_CONTROL},
+        media_type=_FIGURE_MEDIA_TYPES.get(resolved_path.suffix.lower(), "image/png"),
+        headers=_figure_headers(resolved_path),
     )
 
 
@@ -128,7 +152,7 @@ def download_artifact_by_path(path: str) -> FileResponse:
     return FileResponse(
         resolved_path,
         filename=resolved_path.name,
-        headers={"Cache-Control": IMMUTABLE_ARTIFACT_CACHE_CONTROL},
+        headers=_figure_headers(resolved_path),
     )
 
 
