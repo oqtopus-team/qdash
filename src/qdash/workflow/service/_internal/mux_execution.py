@@ -239,6 +239,41 @@ def parallel_batch_preflight_problems(
     return problems
 
 
+def simultaneous_spectroscopy_preflight_problems(
+    plan: StepCalls,
+    task_defaults: Mapping[str, Mapping[str, Any]],
+    backend_name: str,
+) -> list[str]:
+    """Reasons ``simultaneous_spectroscopy`` cannot run the plan, found before any hardware work.
+
+    Besides the shared batch checks, MUX-level tasks are rejected: a
+    ``simultaneous_spectroscopy`` batch holds one qubit per MUX slot and never fans
+    a MUX result out to the members, so a MUX-level result would publish only the
+    batch's qubit (a remapped resonator would then sit on two qubits) and the next
+    slot batch would measure the MUX again from that state.
+    """
+    from qdash.workflow.calibtasks.instances import is_mux_task
+
+    capable = batch_capable_tasks(backend_name)
+    problems = batch_preflight_problems(plan, task_defaults, capable)
+    problems.extend(
+        f"{plan.step_id}.{call.resolved_call_id} ({call.name}): task is MUX-level; "
+        "run it with parallel_batch or parallel_by_mux"
+        for call in plan.calls
+        if capable.get(call.name) is not None and is_mux_task(call.name, backend_name)
+    )
+    return problems
+
+
+def check_simultaneous_spectroscopy_plan(session: ExecutionRuntime, plan: StepCalls) -> None:
+    """Raise ``ValueError`` before any hardware work when ``simultaneous_spectroscopy`` cannot run."""
+    problems = simultaneous_spectroscopy_preflight_problems(
+        plan, session.task_parameters, session.backend_name
+    )
+    if problems:
+        raise ValueError("simultaneous_spectroscopy cannot run this step: " + "; ".join(problems))
+
+
 def check_parallel_batch_plan(session: ExecutionRuntime, plan: StepCalls) -> None:
     """Raise ``ValueError`` before any hardware work when ``parallel_batch`` cannot run ``plan``."""
     problems = parallel_batch_preflight_problems(

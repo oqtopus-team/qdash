@@ -790,9 +790,9 @@ def test_task_is_registered_in_catalog_and_backend() -> None:
 # ------------------------------------------------------------------ review fixes
 
 
-def test_task_is_not_batch_capable() -> None:
-    assert CheckResonatorQubitMapping.batch_run is QubexTask.batch_run
-    assert batch_capable_tasks("qubex")["CheckResonatorQubitMapping"] is False
+def test_task_is_batch_capable() -> None:
+    assert CheckResonatorQubitMapping.batch_run is not QubexTask.batch_run
+    assert batch_capable_tasks("qubex")["CheckResonatorQubitMapping"] is True
 
 
 def test_representative_without_stored_readout_uses_other_candidates(monkeypatch) -> None:

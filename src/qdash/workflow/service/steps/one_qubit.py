@@ -202,7 +202,7 @@ class OneQubit(CalibrationStep):
 
     @override
     def preflight(self, session: ExecutionRuntime) -> None:
-        """Check manual rounds, or a ``parallel_batch`` plan, before the pipeline starts."""
+        """Check manual rounds, or a batch mode's plan, before the pipeline starts."""
         if self._rounds is not None:
             from qdash.workflow.service._internal.manual_rounds import check_qubit_rounds
 
@@ -211,6 +211,12 @@ class OneQubit(CalibrationStep):
             from qdash.workflow.service._internal.mux_execution import check_parallel_batch_plan
 
             check_parallel_batch_plan(session, self.step_calls(session))
+        elif self.execution_mode == "simultaneous_spectroscopy":
+            from qdash.workflow.service._internal.mux_execution import (
+                check_simultaneous_spectroscopy_plan,
+            )
+
+            check_simultaneous_spectroscopy_plan(session, self.step_calls(session))
 
     @staticmethod
     def _target_qids(session: ExecutionRuntime, targets: Target) -> list[str]:

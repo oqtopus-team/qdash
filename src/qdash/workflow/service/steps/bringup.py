@@ -146,11 +146,21 @@ class BringUp(CalibrationStep):
 
     @override
     def preflight(self, session: ExecutionRuntime) -> None:
-        """Reject a ``parallel_batch`` plan that is not all batch-capable MUX-level tasks."""
+        """Reject a batch plan its mode cannot run, before ConfigureAll or any hardware work.
+
+        ``parallel_batch`` needs batch-capable MUX-level tasks;
+        ``simultaneous_spectroscopy`` needs batch-capable tasks that are not MUX-level.
+        """
         if self.execution_mode == "parallel_batch":
             from qdash.workflow.service._internal.mux_execution import check_parallel_batch_plan
 
             check_parallel_batch_plan(session, self.step_calls(session))
+        elif self.execution_mode == "simultaneous_spectroscopy":
+            from qdash.workflow.service._internal.mux_execution import (
+                check_simultaneous_spectroscopy_plan,
+            )
+
+            check_simultaneous_spectroscopy_plan(session, self.step_calls(session))
 
     @override
     def execute(

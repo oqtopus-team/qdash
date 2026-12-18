@@ -6,6 +6,10 @@ import contextlib
 import gc
 from typing import TYPE_CHECKING
 
+from qdash.workflow.service._internal.memory_logging import (
+    log_memory_usage,
+    optional_run_logger,
+)
 from qdash.workflow.service._internal.runtime.runtime import ExecutionRuntime
 
 if TYPE_CHECKING:
@@ -22,6 +26,10 @@ def borrowed_session(spec: WorkerSpec, qids: list[str]) -> Generator[ExecutionRu
     owner and borrows the owner's Execution and reservation. Leaving the block only releases the
     worker's backend: the owner records the terminal status, updates chip
     history, pushes to GitHub and releases the reservation.
+
+    Memory usage is logged (best effort) after the session initializes, before
+    it releases its backend, and after garbage collection, so worker RSS growth
+    across rounds is visible in the run logs.
     """
     session = ExecutionRuntime(
         spec.settings,
@@ -29,10 +37,14 @@ def borrowed_session(spec: WorkerSpec, qids: list[str]) -> Generator[ExecutionRu
         mux_mapping=spec.mux_mapping.to_mapping(),
     )
     session._initialize(qids)
+    logger = optional_run_logger()
+    log_memory_usage(logger, "worker_session_initialized", qids=len(qids))
     try:
         yield session
     finally:
+        log_memory_usage(logger, "worker_session_before_release", qids=len(qids))
         session.release_borrowed()
         # A worker process serves many MUX rounds; collect the round's cyclic
         # garbage (figures, sweep arrays) so its RSS does not drift upward.
         gc.collect()
+        log_memory_usage(logger, "worker_session_after_gc", qids=len(qids))

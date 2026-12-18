@@ -20,7 +20,7 @@
   {
     "id": "bringupv3",
     "name": "Bring-up v3 (Experimental)",
-    "description": "Experimental: do not use in production. Two-step bring-up for high-parallelism QuEL-3 setups: bringup_batch runs CheckResonatorSpectroscopy in parallel_batch mode, keeping the MUXes of one box in one worker process and sweeping each chunk's MUXes together, with at most max_parallel_workers processes (unset uses QDASH_MAX_PARALLEL_WORKERS); bringup_mux then runs the other Bring-up v2 tasks per MUX in parallel_by_mux mode, so a MUX that fails the first step does not stop the others. Requires explicit mux_ids.",
+    "description": "Experimental: do not use in production. Two-step bring-up for high-parallelism QuEL-3 setups: bringup_batch runs CheckResonatorSpectroscopy and CheckResonatorQubitMapping in parallel_batch mode, keeping the MUXes of one box in one worker process and sweeping each chunk's MUXes together (the mapping drives one MUX slot of every MUX at a time), with at most max_parallel_workers processes (unset uses QDASH_MAX_PARALLEL_WORKERS); bringup_mux then runs the other Bring-up v2 tasks per MUX in parallel_by_mux mode, so a MUX that fails the first step does not stop the others. Requires explicit mux_ids.",
     "category": "experimental",
     "backend": "qubex",
     "filename": "bringupv3.py",

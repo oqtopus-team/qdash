@@ -267,6 +267,12 @@ Large chips need more than a worker cap to stay within the host's memory. `compo
 To cap the whole worker container, uncomment the `mem_limit` example under `user-flow-worker` in
 the Compose file you deploy with.
 
+To size these values from a real run, read the `memory[<phase>]` lines in the flow run logs.
+Each worker logs one after its session starts, one before it releases the backend, and one after
+garbage collection; the flow logs one before and after each `parallel_by_mux` or
+`parallel_batch` stage. Each line gives the process RSS and peak RSS, and the container's memory
+use against its cgroup limit, or against the host's memory when the container has no limit.
+
 ### Notify Experts of Agent Interventions in Slack
 
 The `qdash-slack` plugin (installed in the default API and worker images) posts agent session

@@ -7,21 +7,22 @@ This template runs the Bring-up v2 tasks, with the same settings, in two steps
 after ``ConfigureAll``:
 
 1. ``bringup_batch`` (``execution_mode="parallel_batch"``) runs
-   CheckResonatorSpectroscopy, a MUX-level task with batch execution. The
-   scheduler puts MUXes that share no port in one stage (on QuEL-3, MUXes on
-   different ports of one box run together), keeps the MUXes of one box in one
-   worker process, and packs those box-atomic blocks into at most
-   ``max_parallel_workers`` chunks. Each chunk sweeps its MUXes together, one
-   measurement per frequency point, and distributes each MUX's result to its
-   members. A chunk whose process fails fails only its own MUXes, and a sweep
-   that fails over several MUXes is retried MUX by MUX, so only a broken MUX
-   fails.
+   CheckResonatorSpectroscopy and CheckResonatorQubitMapping, MUX-level tasks
+   with batch execution. The scheduler puts MUXes that share no port in one
+   stage (on QuEL-3, MUXes on different ports of one box run together), keeps
+   the MUXes of one box in one worker process, and packs those box-atomic
+   blocks into at most ``max_parallel_workers`` chunks. Each chunk sweeps its
+   MUXes' resonators together, one measurement per frequency point; the
+   mapping's initial sweep then drives one local slot of every MUX at a time
+   while reading out each MUX's readout band, and its retries run per MUX.
+   Each MUX's result is distributed to its members. A chunk whose process
+   fails fails only its own MUXes, and a sweep that fails over several MUXes is
+   retried MUX by MUX, so only a broken MUX fails.
 2. ``bringup_mux`` (``execution_mode="parallel_by_mux"``) runs
-   CheckResonatorQubitMapping, CheckQubitSpectroscopy, CheckControlAmplitude and
-   CheckAdaptiveChevron, one worker process per MUX as in Bring-up v2, with
-   their ``multiplex_readout`` and ``multiplex_qubits`` settings. It runs on
-   every target MUX: a MUX that failed ``bringup_batch`` does not stop the
-   others.
+   CheckQubitSpectroscopy, CheckControlAmplitude and CheckAdaptiveChevron, one
+   worker process per MUX as in Bring-up v2, with their ``multiplex_qubits``
+   settings. It runs on every target MUX: a MUX that failed ``bringup_batch``
+   does not stop the others.
 
 A task moves from ``bringup_mux`` to ``bringup_batch`` once it is MUX-level and
 its ``batch_run`` measures several MUXes together; ``parallel_batch`` rejects
@@ -79,13 +80,11 @@ BRINGUPV3_BATCH_TASKS: list[TaskCall] = [
             # "frequency_range": sweep.arange(5.75, 6.75, 0.002),
         },
     ),
-]
-
-# The other bring-up tasks, one worker process per MUX (bringup_mux).
-BRINGUPV3_MUX_TASKS: list[TaskCall] = [
     # MUX-level few-power 1D mapping. With multiplex_readout, the resonator
     # candidates of each readout band are read out together while a qubit is
-    # driven; without it, each qubit x candidate pair is measured on its own.
+    # driven, and a chunk's MUXes share that initial sweep, one local MUX slot
+    # at a time; the retries then run per MUX. Without it, each qubit x
+    # candidate pair is measured on its own, MUX after MUX.
     # A qubit whose response is missing fails and keeps its provisional
     # readout settings. With the default continue_on_ambiguous=True, a qubit
     # whose response is ambiguous keeps them and completes with a warning; it
@@ -124,6 +123,10 @@ BRINGUPV3_MUX_TASKS: list[TaskCall] = [
             # "window_width": 1.2,
         },
     ),
+]
+
+# The other bring-up tasks, one worker process per MUX (bringup_mux).
+BRINGUPV3_MUX_TASKS: list[TaskCall] = [
     TaskCall(
         name="CheckQubitSpectroscopy",
         run={
@@ -194,14 +197,15 @@ def bringupv3(
     flow_name: str | None = None,
     project_id: str | None = None,
 ) -> Any:
-    """Two-step bring-up: batched resonator sweeps, then per-MUX tasks (Experimental).
+    """Two-step bring-up: batched resonator sweeps and mapping, then per-MUX tasks.
 
     Experimental: do not use in production. Use the standard Bring-up template for
     production calibrations.
 
-    After ConfigureAll, ``bringup_batch`` runs CheckResonatorSpectroscopy with
-    ``execution_mode="parallel_batch"``: MUXes that share a box stay in one worker
-    process, and each process sweeps its MUXes together. ``bringup_mux`` then runs
+    After ConfigureAll, ``bringup_batch`` runs CheckResonatorSpectroscopy and
+    CheckResonatorQubitMapping with ``execution_mode="parallel_batch"``: MUXes
+    that share a box stay in one worker process, and each process sweeps its
+    MUXes together. ``bringup_mux`` then runs
     the remaining Bring-up v2 tasks with ``execution_mode="parallel_by_mux"`` on
     every target MUX, so a MUX that failed the first step does not stop the others.
     Tasks move to ``bringup_batch`` as they gain a multi-MUX ``batch_run``.

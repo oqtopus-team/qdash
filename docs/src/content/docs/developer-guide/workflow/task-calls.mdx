@@ -81,8 +81,10 @@ process receives a termination signal, the exception propagates and the run stop
 
 Ordinary targets run their complete call list independently. Round and step boundaries wait for
 all their targets. `simultaneous_spectroscopy` instead runs each call over a batch and rejects
-input overrides or tasks without batch support before measuring; `parallel_batch` does the same
-over the MUX representatives of each chunk and also rejects tasks that are not MUX-level. MUX tasks run only on their
+input overrides, tasks without batch support, and MUX-level tasks before measuring: its batches
+hold one qubit per MUX slot and never fan a MUX result out to the other members. `parallel_batch`
+runs each call over the MUX representatives of each chunk, rejects input overrides and tasks
+without batch support in the same way, and also rejects tasks that are not MUX-level. MUX tasks run only on their
 representative qubit; other members record a skipped call. If the representative's result for a
 member failed and that call stops on failure, the member records the call as failed and skips its
 remaining calls, as the representative does. The same applies when the representative failed or

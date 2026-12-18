@@ -6,11 +6,15 @@ from typing import TYPE_CHECKING
 
 from prefect import get_run_logger
 
-from qdash.workflow.service._internal.call_runner import (
-    batch_preflight_problems,
-    run_batch_calls,
+from qdash.workflow.service._internal.call_runner import run_batch_calls
+from qdash.workflow.service._internal.memory_logging import (
+    log_memory_usage,
+    optional_run_logger,
 )
-from qdash.workflow.service._internal.mux_execution import batch_capable_tasks
+from qdash.workflow.service._internal.mux_execution import (
+    batch_capable_tasks,
+    check_simultaneous_spectroscopy_plan,
+)
 from qdash.workflow.service._internal.scheduling_tasks import (
     run_mux_calibrations_parallel,
     run_mux_chunks_parallel,
@@ -26,6 +30,9 @@ if TYPE_CHECKING:
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service._internal.settings import WorkerSpec
     from qdash.workflow.service._internal.types import StageResultsMap
+
+
+__all__ = ["OneQubitStageRunner", "batch_capable_tasks", "filter_qids"]
 
 
 def filter_qids(qids: list[str], allowed_qids: list[str] | None) -> list[str]:
@@ -62,16 +69,12 @@ class OneQubitStageRunner:
         return list(dict.fromkeys(qids))
 
     def preflight_batch(self, plan: StepCalls) -> None:
-        """Raise before any hardware work when the batch path cannot run ``plan``."""
-        problems = batch_preflight_problems(
-            plan,
-            self.session.task_parameters,
-            batch_capable_tasks(self.session.backend_name),
-        )
-        if problems:
-            raise ValueError(
-                "simultaneous_spectroscopy cannot run this step: " + "; ".join(problems)
-            )
+        """Raise before any hardware work when ``simultaneous_spectroscopy`` cannot run ``plan``.
+
+        Steps run the same check in their pipeline preflight; this repeats it for
+        callers that reach the strategy directly.
+        """
+        check_simultaneous_spectroscopy_plan(self.session, plan)
 
     def execute_parallel_by_mux_schedule(
         self,
@@ -87,19 +90,28 @@ class OneQubitStageRunner:
         in schedule order. Results of stages with one box type share the
         ``Box_<type>`` key.
         """
+        logger = optional_run_logger()
         all_results: StageResultsMap = {}
-        for stage_info in schedule.stages:
+        for index, stage_info in enumerate(schedule.stages, 1):
             parallel_groups = [
                 filter_qids(group, allowed_qids) for group in stage_info.parallel_groups
             ]
             parallel_groups = [group for group in parallel_groups if group]
             if not parallel_groups:
                 continue
+            context = {
+                "mode": "parallel_by_mux",
+                "stage": f"{index}/{len(schedule.stages)}",
+                "box_type": stage_info.box_type,
+                "groups": len(parallel_groups),
+            }
+            log_memory_usage(logger, "stage_start", **context)
             mux_results = run_mux_calibrations_parallel(
                 mux_groups=parallel_groups,
                 plan=plan,
                 worker=worker,
             )
+            log_memory_usage(logger, "stage_end", **context)
             all_results.setdefault(f"Box_{stage_info.box_type}", {}).update(mux_results)
         return all_results
 
@@ -138,11 +150,19 @@ class OneQubitStageRunner:
                     chunk.mux_ids,
                     chunk.boxes,
                 )
+            context = {
+                "mode": "parallel_batch",
+                "stage": f"{index}/{len(schedule.stages)}",
+                "box_type": stage.box_type,
+                "chunks": len(chunks),
+            }
+            log_memory_usage(logger, "stage_start", **context)
             stage_results = run_mux_chunks_parallel(
                 mux_chunks=[chunk.parallel_groups for chunk in chunks],
                 plan=plan,
                 worker=worker,
             )
+            log_memory_usage(logger, "stage_end", **context)
             all_results.setdefault(f"Box_{stage.box_type}", {}).update(stage_results)
         return all_results
 

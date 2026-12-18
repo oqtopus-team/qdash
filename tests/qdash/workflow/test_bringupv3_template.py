@@ -28,10 +28,10 @@ FakeCalibService = fake_session_class()
 
 def test_bringupv3_runs_the_bringupv2_tasks_split_into_two_steps() -> None:
     assert [call.name for call in bringupv3_module.BRINGUPV3_BATCH_TASKS] == [
-        "CheckResonatorSpectroscopy"
+        "CheckResonatorSpectroscopy",
+        "CheckResonatorQubitMapping",
     ]
     assert [call.name for call in bringupv3_module.BRINGUPV3_MUX_TASKS] == [
-        "CheckResonatorQubitMapping",
         "CheckQubitSpectroscopy",
         "CheckControlAmplitude",
         "CheckAdaptiveChevron",
@@ -63,7 +63,10 @@ def test_bringupv3_builds_a_batch_step_and_a_per_mux_step(
     assert isinstance(batch, RuntimeBringUp)
     assert batch.execution_mode == "parallel_batch"
     assert batch.max_parallel_workers == value
-    assert [call.name for call in batch.tasks] == ["CheckResonatorSpectroscopy"]
+    assert [call.name for call in batch.tasks] == [
+        "CheckResonatorSpectroscopy",
+        "CheckResonatorQubitMapping",
+    ]
     assert isinstance(per_mux, RuntimeBringUp)
     assert per_mux.execution_mode == "parallel_by_mux"
     assert per_mux.max_parallel_workers is None
@@ -160,6 +163,21 @@ def test_bringupv3_is_listed_as_an_experimental_template() -> None:
     for term in ("parallel_batch", "max_parallel_workers", "parallel_by_mux"):
         assert term in entry["description"]
     assert "mux_chunk_size" not in entry["description"]
+    assert "CheckResonatorSpectroscopy and CheckResonatorQubitMapping" in entry["description"]
+
+
+def test_bringupv3_batch_tasks_pass_the_parallel_batch_preflight() -> None:
+    from qdash.datamodel.task_call import StepCalls, normalize_calls
+    from qdash.workflow.service._internal.mux_execution import (
+        parallel_batch_preflight_problems,
+    )
+
+    plan = StepCalls(
+        step_id="bringup_batch",
+        calls=normalize_calls(bringupv3_module.BRINGUPV3_BATCH_TASKS),
+    )
+
+    assert parallel_batch_preflight_problems(plan, {}, "qubex") == []
 
 
 def test_bringupv3_documents_its_status_and_worker_values() -> None:
