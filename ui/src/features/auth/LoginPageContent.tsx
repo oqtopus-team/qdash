@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { AlertCircle, BookOpen, Eye, EyeOff, GitBranch, Loader2, Moon, Sun } from "lucide-react";
+import { AlertCircle, BookOpen, GitBranch, Loader2, Moon, Sun } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 import { EnvironmentBadge } from "@/components/ui/EnvironmentBadge";
+import { PasswordField } from "@/components/ui/PasswordField";
 import { DARK_THEMES } from "@/constants/themes";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRuntimeConfig } from "@/contexts/RuntimeConfigContext";
@@ -26,7 +27,6 @@ function describedBy(...ids: (string | false | undefined)[]) {
 
 /** Renders the sign-in page with a schema-validated login form. */
 export function LoginPageContent() {
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const {
     register,
@@ -166,40 +166,20 @@ export function LoginPageContent() {
               </div>
 
               <div>
-                <div className="relative">
-                  <label
-                    htmlFor="password"
-                    className={`input w-full pr-12 focus-within:input-primary ${errors.password ? "input-error" : ""}`}
-                  >
-                    <span className="label w-22 shrink-0 border-e-0">Password</span>
-                    <input
-                      id="password"
-                      type={showPassword ? "text" : "password"}
-                      autoComplete="current-password"
-                      className="min-w-0"
-                      aria-required="true"
-                      aria-invalid={Boolean(errors.password)}
-                      aria-describedby={describedBy(
-                        errors.password?.message && "password-error",
-                        error && "login-error",
-                      )}
-                      {...register("password")}
-                    />
-                  </label>
-                  {/* Outside the label so a click toggles visibility without also activating the field. */}
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((visible) => !visible)}
-                    className="btn btn-ghost btn-sm btn-square absolute right-1 top-1/2 -translate-y-1/2 text-base-content/60 hover:text-base-content"
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                  >
-                    {showPassword ? (
-                      <EyeOff size={18} aria-hidden="true" />
-                    ) : (
-                      <Eye size={18} aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
+                <PasswordField
+                  id="password"
+                  label="Password"
+                  labelClassName="w-22 border-e-0"
+                  className="focus-within:input-primary"
+                  autoComplete="current-password"
+                  aria-required="true"
+                  aria-invalid={Boolean(errors.password)}
+                  aria-describedby={describedBy(
+                    errors.password?.message && "password-error",
+                    error && "login-error",
+                  )}
+                  {...register("password")}
+                />
                 {errors.password && (
                   <p id="password-error" className="mt-1.5 text-sm text-error">
                     {errors.password.message}

@@ -21,7 +21,7 @@
     "knip:fix": "knip --fix"
   },
   "dependencies": {
-    "@base-ui/react": "^1.9.0",
+    "@base-ui/react": "^1.10.0",
     "@blocknote/code-block": "0.52.1",
     "@blocknote/core": "^0.52.1",
     "@blocknote/mantine": "^0.52.1",
