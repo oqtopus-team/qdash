@@ -5,8 +5,9 @@ Delete this module, and its call sites, once the upstream fixes land.
 """
 
 import logging
-from collections.abc import Generator, Sequence
-from contextlib import ExitStack, contextmanager
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import AbstractContextManager, ExitStack, contextmanager
+from types import SimpleNamespace
 from typing import Any
 
 from qdash.plugin_sdk import run_logger
@@ -37,7 +38,7 @@ class Quel3PortRestoreError(Quel3HardwareStateError):
     """
 
 
-def _linked_errors(error: BaseException) -> list[BaseException]:
+def linked_errors(error: BaseException) -> list[BaseException]:
     """``error``, the errors it was raised from or during, and group members."""
     seen: set[int] = set()
     pending = [error]
@@ -60,7 +61,7 @@ def is_quel3_outcome_unknown(error: BaseException) -> bool:
     """Whether Qubex reported that a QuEL-3 execution may or may not have run."""
     return any(
         cls.__name__ == _OUTCOME_UNKNOWN_NAME
-        for linked in _linked_errors(error)
+        for linked in linked_errors(error)
         for cls in type(linked).__mro__
     )
 
@@ -68,44 +69,108 @@ def is_quel3_outcome_unknown(error: BaseException) -> bool:
 def aborts_hardware_use(error: BaseException) -> bool:
     """Whether ``error`` left the hardware state unknown, so no retry may drive it."""
     return is_quel3_outcome_unknown(error) or any(
-        getattr(linked, "abort_batch_retry", False) is True for linked in _linked_errors(error)
+        getattr(linked, "abort_batch_retry", False) is True for linked in linked_errors(error)
     )
 
 
 @contextmanager
 def guard_quel3_execution(context: str) -> Generator[None, None, None]:
-    """Turn a QuEL-3 execution of unknown outcome into ``Quel3HardwareStateError``.
+    """Turn errors that leave the QuEL-3 hardware state unknown into ``Quel3HardwareStateError``.
 
     Qubex's ``Quel3ExecutionOutcomeUnknown`` means a trigger may have fired, so
-    the hardware state is unknown; as an ordinary error a batch would retry or
-    skip past it. Every other error, and every interrupt, passes unchanged.
+    the hardware state is unknown; it becomes ``Quel3HardwareStateError``. A
+    restore Qubex attempted itself and could not finish (``Could not restore
+    ...``, for example from the sweep configuration ``measure_electrical_delay``
+    applies) leaves an unknown deployment; it becomes ``Quel3PortRestoreError``.
+    As ordinary errors a batch would retry or skip past them. Every other error,
+    and every interrupt, passes unchanged.
     """
     try:
         yield
     except Quel3HardwareStateError:
         raise
     except Exception as error:
-        if not is_quel3_outcome_unknown(error):
-            raise
-        raise Quel3HardwareStateError(
-            f"QuEL-3 execution outcome unknown during {context}: {error}"
-        ) from error
+        if is_quel3_outcome_unknown(error):
+            raise Quel3HardwareStateError(
+                f"QuEL-3 execution outcome unknown during {context}: {error}"
+            ) from error
+        if _rollback_failed(error):
+            logger.exception(
+                "Qubex could not restore the hardware configuration during %s", context
+            )
+            raise Quel3PortRestoreError(
+                f"Qubex could not restore the hardware configuration during {context}: {error}"
+            ) from error
+        raise
+
+
+# Qubex's message when it cannot roll an instrument or frequency change back
+# (``Could not restore instrument configuration.`` on QuEL-3, ``... frequency
+# configuration.`` on QuEL-1).
+_ROLLBACK_FAILED_TEXT = "Could not restore"
+
+
+def _rollback_failed(error: BaseException) -> bool:
+    """Whether Qubex reported, anywhere in ``error``, a restore it could not finish."""
+    return any(_ROLLBACK_FAILED_TEXT in str(linked) for linked in linked_errors(error))
+
+
+def _instrument_snapshot(owner: Any) -> tuple[Any, ...] | None:
+    """The deployed QuEL-3 instruments of ``owner``'s system manager, or None.
+
+    ``owner`` is a Qubex ``Experiment`` or its context; other backends and test
+    doubles without a QuEL-3 controller give None.
+    """
+    system_manager = getattr(owner, "system_manager", None)
+    if system_manager is None or getattr(system_manager, "backend_kind", None) != "quel3":
+        return None
+    try:
+        return tuple(system_manager.backend_controller.get_instrument_configuration().instruments)
+    except Exception:  # a probe; the change itself reports controller failures
+        return None
+
+
+def _raise_failed_rollback(
+    error: Exception, owner: Any, before: tuple[Any, ...] | None, context: str
+) -> None:
+    """Raise ``Quel3PortRestoreError`` when a failed change was not rolled back.
+
+    Qubex rolls a failed instrument or frequency change back before raising. It
+    either says the rollback failed, or the controller no longer holds an
+    instrument it held before; the hardware is then in an unknown deployment.
+    Returns when the rollback succeeded, so ``error`` stays an ordinary failure.
+    """
+    if isinstance(error, Quel3HardwareStateError):
+        return
+    failed = _rollback_failed(error)
+    if not failed and before is not None:
+        after = _instrument_snapshot(owner)
+        failed = after is not None and any(instrument not in after for instrument in before)
+    if not failed:
+        return
+    logger.error("Failed to roll back the hardware configuration for %s", context)
+    raise Quel3PortRestoreError(
+        f"Could not roll back the hardware configuration after a failed change for "
+        f"{context}: {error}"
+    ) from error
 
 
 @contextmanager
-def managed_sweep_configuration(
-    system_manager: Any, configuration: Any, *, context: str = "a frequency sweep"
+def _restoring(
+    enter: Callable[[], AbstractContextManager[Any]], owner: Any, context: str
 ) -> Generator[None, None, None]:
-    """Enter Qubex ``modified_sweep_configuration``; a failed restore aborts the caller.
+    """Enter the Qubex context manager ``enter()`` returns; a failed restore aborts.
 
-    Qubex restores the previous instrument configuration on exit and raises
-    (for example ``RuntimeError("Could not restore instrument configuration.")``)
-    when it cannot. The port is then in an unknown deployment, so that failure
-    becomes ``Quel3PortRestoreError``, carrying any error of the body. An interrupt
-    (``KeyboardInterrupt``, cancellation) stays the error raised.
+    A failed entry whose rollback failed, and any failure of the restore on exit,
+    become ``Quel3PortRestoreError`` (see :func:`managed_sweep_configuration`).
     """
-    manager = system_manager.modified_sweep_configuration(configuration)
-    manager.__enter__()
+    before = _instrument_snapshot(owner)
+    manager = enter()
+    try:
+        manager.__enter__()
+    except Exception as error:
+        _raise_failed_rollback(error, owner, before, context)
+        raise
     try:
         yield
     except BaseException as body_error:
@@ -116,7 +181,7 @@ def managed_sweep_configuration(
                 raise
             _raise_restore_failure(restore_error, body_error, context)
             raise
-        if not suppressed:
+        if not bool(suppressed):
             raise
         return
     try:
@@ -126,10 +191,47 @@ def managed_sweep_configuration(
         raise
 
 
+@contextmanager
+def managed_sweep_configuration(
+    system_manager: Any, configuration: Any, *, context: str = "a frequency sweep"
+) -> Generator[None, None, None]:
+    """Enter Qubex ``modified_sweep_configuration``; a failed restore aborts the caller.
+
+    Qubex restores the previous instrument configuration on exit and raises
+    (for example ``RuntimeError("Could not restore instrument configuration.")``)
+    when it cannot. It also rolls back a deployment that fails on entry, and that
+    rollback can fail the same way. The port is then in an unknown deployment, so
+    either failure becomes ``Quel3PortRestoreError``, carrying any error of the
+    body. An interrupt (``KeyboardInterrupt``, cancellation) stays the error raised.
+    """
+    with _restoring(
+        lambda: system_manager.modified_sweep_configuration(configuration),
+        SimpleNamespace(system_manager=system_manager),
+        context,
+    ):
+        yield
+
+
+@contextmanager
+def managed_modified_frequencies(
+    owner: Any, frequencies: Mapping[str, float], *, context: str = "a frequency change"
+) -> Generator[None, None, None]:
+    """Enter ``owner.modified_frequencies(frequencies)``; a failed restore aborts the caller.
+
+    ``owner`` is a Qubex ``Experiment`` or its context. Qubex redeploys the
+    changed QuEL-3 instruments (and QuEL-1 frequency settings) on exit; when that
+    restore fails, or a failed entry is not rolled back, the hardware keeps an
+    unknown configuration, so the failure becomes ``Quel3PortRestoreError``
+    exactly as in :func:`managed_sweep_configuration`.
+    """
+    with _restoring(lambda: owner.modified_frequencies(dict(frequencies)), owner, context):
+        yield
+
+
 def _raise_restore_failure(
     restore_error: BaseException, body_error: BaseException | None, context: str
 ) -> None:
-    """Raise the error a failed sweep-configuration restore should surface.
+    """Raise the error a failed restore of a temporary hardware change should surface.
 
     Returns only when ``restore_error`` itself should propagate.
     """
@@ -139,10 +241,10 @@ def _raise_restore_failure(
         return
     if body_error is not None and not isinstance(body_error, Exception):
         raise body_error
-    logger.error("Failed to restore the sweep configuration after %s", context)
+    logger.error("Failed to restore the hardware configuration after %s", context)
     detail = "" if body_error is None else f" (sweep error: {body_error})"
     raise Quel3PortRestoreError(
-        f"Failed to restore the QuEL-3 sweep configuration after {context}: {restore_error}{detail}"
+        f"Failed to restore the hardware configuration after {context}: {restore_error}{detail}"
     ) from restore_error
 
 
@@ -161,8 +263,8 @@ def quel3_sweep_port_workaround(exp: Any, target_label: str) -> Generator[None, 
     Non-QuEL-3 backends and dummy test experiments are left untouched.
 
     Temporary QDash-side workaround: remove this module and its call sites in
-    ``check_qubit_spectroscopy.py``, ``check_resonator_qubit_mapping.py`` and
-    ``check_resonator_spectroscopy.py`` once Qubex isolates and restores the
+    ``check_qubit_spectroscopy.py``, ``check_control_amplitude.py``,
+    ``check_resonator_qubit_mapping.py`` and ``check_resonator_spectroscopy.py`` once Qubex isolates and restores the
     swept target's port in ``Quel3FrequencyConfigurationManager``.
     """
     if not hasattr(exp, "system_manager") or exp.system_manager.backend_kind != "quel3":

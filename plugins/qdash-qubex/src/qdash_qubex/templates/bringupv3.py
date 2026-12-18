@@ -21,8 +21,11 @@ its members. Each qubit-level task runs once over the qubits of every MUX in the
 chunk that are still active; with ``multiplex_qubits`` it measures the same
 readout-band pair of every MUX at once, and a retry round rescans the remaining
 qubits of every MUX together. A qubit that fails a task skips the later tasks; a
-chunk whose process fails fails only its own MUXes, and a batch that raises over
-several MUXes is retried MUX by MUX, so only a broken MUX fails.
+chunk whose task raises an ordinary error fails only its own MUXes, and a batch
+that raises over several MUXes is retried MUX by MUX, so only a broken MUX fails.
+A lost worker process, or an error that leaves the hardware state unknown (such
+as a QuEL-3 port that failed to restore), aborts the stage instead, because the
+hardware may have stopped midway.
 ``parallel_batch`` rejects any task without batch execution before any hardware
 work.
 
@@ -171,9 +174,6 @@ BRINGUPV3_TASKS: list[TaskCall] = [
             # "max_readout_span_ghz": 0.375,
             # "allow_adjacent_multiplex": False,
         },
-        # Calibration inputs normally come from the current calibration
-        # parameters. Set a value here to override it for every qubit:
-        # input={"coarse_control_amplitude": 0.05},
         # Set to False to keep the result as measurement history without
         # updating the current calibration parameters.
         # update_calibration_parameters=False,

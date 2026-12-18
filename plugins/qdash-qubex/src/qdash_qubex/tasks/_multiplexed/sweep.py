@@ -50,6 +50,7 @@ from qxpulse import FlatTop, Gaussian, PulseSchedule
 
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     guard_quel3_execution,
+    managed_modified_frequencies,
     managed_sweep_configuration,
 )
 
@@ -450,11 +451,13 @@ def multiplexed_qubit_spectroscopy(
                                 )
                         with (
                             guard_quel3_execution(f"scanning {qubit_label}"),
-                            ctx.modified_frequencies(
+                            managed_modified_frequencies(
+                                ctx,
                                 {
                                     qubit_label: float(control_frequency),
                                     **logical_readout_frequencies,
-                                }
+                                },
+                                context=f"scanning {qubit_label}",
                             ),
                         ):
                             result = ctx.measurement.execute(

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 import yaml
 
+from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
 from qdash.workflow.service._internal import (
@@ -21,13 +22,14 @@ from qdash.workflow.service._internal import (
 from qdash.workflow.service._internal.mux_execution import (
     execute_mux_chunk_with_session,
     execute_mux_qubits_with_session,
+    parallel_batch_target_problems,
 )
 from qdash.workflow.service._internal.strategy import OneQubitConfig, OneQubitParallelBatchStrategy
 from qdash.workflow.service.results import OneQubitResult
 from qdash.workflow.service.steps import bringup
 from qdash.workflow.service.steps.bringup import BringUp
 from qdash.workflow.service.steps.pipeline import StepContext
-from qdash.workflow.service.targets import MuxTargets
+from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.service.test_mux_chunk_execution import (
     MAPPING,
     MUX0,
@@ -55,8 +57,12 @@ def _quel3_mux(mux_id: int, box: str, base: int) -> dict[str, Any]:
     }
 
 
-# MUXes 0 and 1 share box b0 on disjoint ports; MUX 2 has box b1 to itself.
-WIRING = [_quel3_mux(0, "b0", 0), _quel3_mux(1, "b0", 6), _quel3_mux(2, "b1", 0)]
+# MUXes 0 and 1 share QuEL-3 box quel3-b0 on disjoint ports; MUX 2 has quel3-b1 to itself.
+WIRING = [
+    _quel3_mux(0, "quel3-b0", 0),
+    _quel3_mux(1, "quel3-b0", 6),
+    _quel3_mux(2, "quel3-b1", 0),
+]
 
 
 class PipelineSession(FakeSession):
@@ -216,3 +222,97 @@ def test_parallel_batch_strategy_skips_a_step_without_candidates(
     assert OneQubitParallelBatchStrategy().execute(cast("ExecutionRuntime", session), config) == {}
     assert chunk_calls == []
     assert session.stage_records == []
+
+
+def _quel3_mapping() -> MuxMapping:
+    """MUXes 9 and 10 of 144Qv3-quel3: qubits 36-39 and 40-43, representatives 36 and 40."""
+    return MuxMapping.from_groups({9: ("36", "37", "38", "39"), 10: ("40", "41", "42", "43")})
+
+
+def test_a_selection_dropping_a_representative_is_rejected_by_mux() -> None:
+    mapping = _quel3_mapping()
+    qids = mapping.qids_for_muxes([9, 10], exclude_qids=["36"])
+
+    problems = parallel_batch_target_problems(
+        _plan(TaskCall(name=RESO), TaskCall(name=QSPEC)), qids, mapping, "qubex"
+    )
+
+    assert len(problems) == 1
+    assert (
+        "MUX 9 keeps qubits ['37', '38', '39'] but excludes its representative 36" in (problems[0])
+    )
+
+
+@pytest.mark.parametrize(
+    ("calls", "excluded"),
+    [
+        # Qubit-level calls need no representative.
+        ([TaskCall(name=QSPEC)], ["36"]),
+        # A MUX excluded as a whole has no members left to fan out to.
+        ([TaskCall(name=RESO)], ["36", "37", "38", "39"]),
+        # Dropping a member keeps the representative.
+        ([TaskCall(name=RESO)], ["37"]),
+    ],
+)
+def test_selections_that_keep_every_needed_representative_pass(
+    calls: list[TaskCall], excluded: list[str]
+) -> None:
+    mapping = _quel3_mapping()
+    qids = mapping.qids_for_muxes([9, 10], exclude_qids=excluded)
+
+    assert parallel_batch_target_problems(_plan(*calls), qids, mapping, "qubex") == []
+
+
+def test_bringup_preflight_targets_rejects_a_dropped_representative(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = PipelineSession()
+    session.mux_mapping = _quel3_mapping()
+    monkeypatch.setattr(
+        MuxTargets,
+        "to_qids",
+        lambda self, _chip, **_kwargs: session.mux_mapping.qids_for_muxes(
+            self.mux_ids, self.exclude_qids
+        ),
+    )
+    step = _step(monkeypatch, BringUp(execution_mode="parallel_batch", tasks=[TaskCall(name=RESO)]))
+    runtime = cast("ExecutionRuntime", session)
+
+    step.preflight_targets(runtime, MuxTargets(mux_ids=[9, 10], exclude_qids=["37"]))
+    with pytest.raises(ValueError, match=r"MUX 9 .* excludes its representative 36"):
+        step.preflight_targets(runtime, MuxTargets(mux_ids=[9, 10], exclude_qids=["36"]))
+    with pytest.raises(ValueError, match="parallel_batch needs MUX targets, got QubitTargets"):
+        step.preflight_targets(runtime, QubitTargets(qids=["37"]))
+
+
+def test_a_filter_that_drops_a_representative_stops_a_mux_level_batch_step(
+    monkeypatch: pytest.MonkeyPatch, chunk_calls: list[Any]
+) -> None:
+    from qdash.workflow.service.steps import filters, one_qubit
+
+    monkeypatch.setattr(one_qubit, "get_run_logger", FakeLogger)
+    monkeypatch.setattr(filters, "get_run_logger", FakeLogger)
+    # Qubit 0, the representative of MUX 0, fails the first step.
+    session = PipelineSession(batch_status={"0": "failed"})
+    runtime = cast("ExecutionRuntime", session)
+    targets = QubitTargets([str(qid) for qid in range(8)])
+    later = one_qubit.OneQubit(
+        step_id="later", tasks=[TaskCall(name=RESO)], execution_mode="parallel_batch"
+    )
+    steps = [
+        one_qubit.OneQubit(
+            step_id="prior", tasks=[TaskCall(name=QSPEC)], execution_mode="parallel_batch"
+        ),
+        filters.FilterByStatus(),
+    ]
+    ctx = StepContext(candidate_qids=targets.qids)
+    for step in steps:
+        ctx = step.execute(runtime, targets, ctx)
+    assert "0" not in ctx.candidate_qids
+    events_before = list(session.events)
+
+    with pytest.raises(ValueError, match=r"\[later\] .*MUX 0 .* excludes its representative 0"):
+        later.execute(runtime, targets, ctx)
+
+    # No MUX-level batch ran for the orphaned members.
+    assert session.events == events_before

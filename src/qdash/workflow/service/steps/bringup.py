@@ -72,7 +72,8 @@ class BringUp(CalibrationStep):
 
     ``execution_mode="parallel_batch"`` needs MUX targets and calls whose tasks
     all implement ``batch_run``; the pipeline rejects any other plan before it
-    starts. MUXes that share a box run in one worker process, and each call runs
+    starts, and also targets that keep members of a MUX but exclude its
+    representative while the plan has a MUX-level call. MUXes that share a box run in one worker process, and each call runs
     once per chunk: a MUX-level task (such as ``CheckResonatorSpectroscopy``)
     over the chunk's MUX representatives, a qubit-level task (such as
     ``CheckQubitSpectroscopy``) over the running qubits of every MUX. ``max_parallel_workers`` caps the worker processes of such
@@ -162,6 +163,28 @@ class BringUp(CalibrationStep):
             )
 
             check_simultaneous_spectroscopy_plan(session, self.step_calls(session))
+
+    @override
+    def preflight_targets(self, session: ExecutionRuntime, targets: Target) -> None:
+        """Reject ``parallel_batch`` targets it cannot run, before ConfigureAll.
+
+        ``parallel_batch`` needs MUX targets, and a MUX whose members stay
+        selected needs its representative, which runs the MUX-level calls.
+        """
+        if self.execution_mode != "parallel_batch":
+            return
+        from qdash.workflow.service._internal.mux_execution import check_parallel_batch_targets
+        from qdash.workflow.service.targets import MuxTargets
+
+        if isinstance(targets, MuxTargets):
+            qids = targets.to_qids(
+                session.chip_id, mux_mapping=session.mux_mapping, backend_name=session.backend_name
+            )
+            check_parallel_batch_targets(session, self.step_calls(session), qids, step=self.name)
+            return
+        # Explicit qubit targets run one process per qubit, which is not batch execution.
+        msg = f"[{self.name}] parallel_batch needs MUX targets, got {type(targets).__name__}"
+        raise ValueError(msg)
 
     @override
     def execute(

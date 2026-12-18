@@ -757,3 +757,63 @@ def test_each_distributed_sibling_emits_its_own_task_event(
     assert {(event.backend, event.task_name) for event in outcomes} == {
         ("lab", "CheckResonatorQubitMapping")
     }
+
+
+def _member_history_failure(kind: str) -> Exception:
+    from bson.errors import InvalidDocument
+    from pymongo.errors import AutoReconnect, DocumentTooLarge
+
+    if kind == "too_large":
+        return DocumentTooLarge("BSON document too large (16777217 bytes)")
+    if kind == "invalid":
+        return InvalidDocument("cannot encode object: <object object>")
+    return ExceptionGroup("history write failed", [AutoReconnect("connection lost")])
+
+
+@pytest.mark.parametrize("kind", ["too_large", "invalid", "group"])
+def test_a_member_history_failure_after_the_batch_measured_is_never_retried(kind: str) -> None:
+    from qdash.workflow.engine.task.types import TaskPersistenceError
+    from qdash.workflow.service._internal.call_runner import aborts_batch_retry
+
+    executor = _executor(MuxMapping.legacy())
+    tasks: dict[str, MagicMock] = {}
+
+    def task_of(_name: str, _kind: str, qid: str) -> MagicMock:
+        return tasks.setdefault(qid, MagicMock(qid=qid, warnings=[], invocation=None))
+
+    state_manager = cast("MagicMock", executor.state_manager)
+    state_manager.get_task.side_effect = task_of
+    state_manager.ensure_task_exists.side_effect = task_of
+    error = _member_history_failure(kind)
+    saved: list[str] = []
+
+    def record(task: Any, _model: Any) -> None:
+        saved.append(task.qid)
+        if task.qid == "1":
+            raise error
+
+    cast("MagicMock", executor.history_recorder).record_task_result.side_effect = record
+    task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
+
+    with pytest.raises(TaskPersistenceError, match="recording its") as raised:
+        _execute_batch(
+            executor, task, ["0", "4"], mux_fanout={"0": ["1", "2", "3"], "4": ["5", "6", "7"]}
+        )
+
+    assert [call for call in task.calls if call.startswith("batch_run")] == ["batch_run:0,4"]
+    assert "1" in saved
+    # The representatives' own history is still written after the member failure.
+    assert {"0", "4"} <= set(saved)
+    assert raised.value.abort_batch_retry is True
+    assert aborts_batch_retry(raised.value)
+    cause = raised.value.__cause__
+    assert cause is not None
+    assert error in {cause, cause.__cause__}
+
+
+@pytest.mark.parametrize("kind", ["too_large", "invalid", "group"])
+def test_bson_and_grouped_database_errors_are_persistence_failures(kind: str) -> None:
+    from qdash.workflow.engine.task.executor import _is_persistence_failure
+
+    assert _is_persistence_failure(_member_history_failure(kind))
+    assert not _is_persistence_failure(ExceptionGroup("other", [ValueError("bad fit")]))

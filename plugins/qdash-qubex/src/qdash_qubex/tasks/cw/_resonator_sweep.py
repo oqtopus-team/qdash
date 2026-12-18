@@ -22,6 +22,7 @@ until Qubex offers a native multi-MUX resonator sweep).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import ExitStack
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +31,7 @@ import plotly.graph_objs as go
 
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     guard_quel3_execution,
+    managed_modified_frequencies,
     managed_sweep_configuration,
 )
 
@@ -89,6 +91,9 @@ def supports_multi_mux_sweep(exp: Any) -> bool:
     )
 
 
+# The whole acquisition, electrical delay included, is guarded: a QuEL-3 trigger of
+# unknown outcome anywhere leaves the hardware state unknown.
+@guard_quel3_execution("a resonator sweep")
 def centered_resonator_spectroscopy(
     exp: Any,
     target: str,
@@ -149,6 +154,9 @@ def centered_resonator_spectroscopy(
     }
 
 
+# The whole acquisition, electrical delay included, is guarded: a QuEL-3 trigger of
+# unknown outcome anywhere leaves the hardware state unknown.
+@guard_quel3_execution("a multi-MUX resonator sweep")
 def centered_multi_mux_resonator_spectroscopy(
     exp: Any,
     targets: Sequence[str],
@@ -179,8 +187,9 @@ def centered_multi_mux_resonator_spectroscopy(
     Args:
         exp: Qubex ``Experiment``.
         targets: Qubit labels, one per MUX; labels must be distinct.
-        frequency_range: Readout frequencies in GHz; ``None`` uses each target's
-            readout box default band, as Qubex does.
+        frequency_range: Readout frequencies in GHz, or a mapping from target
+            label to that target's frequencies; ``None`` (for all targets or for
+            one) uses the target's readout box default band, as Qubex does.
         power_range: Readout powers in dB; amplitude is ``sqrt(10 ** (power / 10))``.
         n_shots: Shots per point; ``None`` uses the Qubex default.
         shot_interval: Interval between shots in ns; ``None`` uses the Qubex default.
@@ -199,11 +208,16 @@ def centered_multi_mux_resonator_spectroscopy(
     if len(set(labels)) != len(labels):
         raise ValueError(f"targets must be distinct, got {labels}")
 
+    def range_of(target: str) -> Any:
+        if isinstance(frequency_range, Mapping):
+            return frequency_range.get(target)
+        return frequency_range
+
     def single(target: str) -> dict[str, Any]:
         return centered_resonator_spectroscopy(
             exp,
             target,
-            frequency_range=frequency_range,
+            frequency_range=range_of(target),
             power_range=power_range,
             n_shots=n_shots,
             shot_interval=shot_interval,
@@ -215,7 +229,7 @@ def centered_multi_mux_resonator_spectroscopy(
 
     ctx = exp.ctx
     width = subrange_width or DEFAULT_RESONATOR_SCAN_SUBRANGE_WIDTH_GHZ
-    frequencies = {label: _target_frequencies(exp, label, frequency_range) for label in labels}
+    frequencies = {label: _target_frequencies(exp, label, range_of(label)) for label in labels}
     read_labels = {label: ctx.resolve_read_label(label) for label in labels}
     qubit_labels = {label: ctx.resolve_qubit_label(label) for label in labels}
     plans = {
@@ -251,8 +265,10 @@ def centered_multi_mux_resonator_spectroscopy(
         )
         with (
             guard_quel3_execution("a resonator sweep"),
-            ctx.modified_frequencies(
-                {read_labels[label]: float(frequency_of[label]) for label in labels}
+            managed_modified_frequencies(
+                ctx,
+                {read_labels[label]: float(frequency_of[label]) for label in labels},
+                context="a resonator sweep",
             ),
         ):
             result = ctx.measurement.measure(

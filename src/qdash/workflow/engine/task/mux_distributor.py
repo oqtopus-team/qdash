@@ -25,7 +25,11 @@ from qdash.workflow.engine.task.postprocess_policy import (
     evaluate_r2,
     validate_output_parameters,
 )
-from qdash.workflow.engine.task.types import PostprocessValidationError, truncate_stack_trace
+from qdash.workflow.engine.task.types import (
+    PostprocessValidationError,
+    TaskPersistenceError,
+    truncate_stack_trace,
+)
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -383,10 +387,27 @@ class MuxDistributor:
         target_qid: str,
         execution_record: "ExecutionRecord",
     ) -> None:
-        """End one distributed qid's run and record its result in history."""
+        """End one distributed qid's run and record its result in history.
+
+        The representative's measurement already ran, so a failed history write
+        surfaces as ``TaskPersistenceError``: retrying the batch would measure again.
+        """
         self._state_manager.end_task(task_name, task_type, target_qid)
         executed_task = self._state_manager.get_task(task_name, task_type, target_qid)
-        self._history_recorder.record_task_result(executed_task, execution_record.to_datamodel())
+        try:
+            self._history_recorder.record_task_result(
+                executed_task, execution_record.to_datamodel()
+            )
+        except Exception as e:
+            if isinstance(e, TaskPersistenceError) or getattr(e, "abort_batch_retry", False):
+                raise
+            logger.exception(
+                "Failed to record distributed history for qid=%s (task=%s)", target_qid, task_name
+            )
+            raise TaskPersistenceError(
+                f"Task {task_name} measured MUX member {target_qid} but recording its "
+                f"history failed: {e}"
+            ) from e
 
     def _record_inputs(
         self,

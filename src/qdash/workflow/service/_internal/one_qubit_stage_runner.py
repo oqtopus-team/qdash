@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from prefect import get_run_logger
 
 from qdash.workflow.service._internal.call_runner import run_batch_calls
+from qdash.workflow.service._internal.failure_reports import compact_stage_failure_reports
 from qdash.workflow.service._internal.memory_logging import (
     log_memory_usage,
     optional_run_logger,
@@ -126,8 +127,11 @@ class OneQubitStageRunner:
 
         Stages run one after another; the chunks of a stage run in parallel,
         one worker process and session each (see ``execute_mux_chunk_with_session``).
-        A chunk that fails as a whole fails only its own qubits. Results of
-        stages with one box type share the ``Box_<type>`` key.
+        A chunk whose task raises an ordinary error fails only its own qubits; a
+        lost worker process or an error that left the hardware state unknown
+        aborts the stage (see ``_chunk_result``). Results of
+        stages with one box type share the ``Box_<type>`` key, and repeated failure
+        text is referenced within one byte budget (see ``compact_stage_failure_reports``).
         """
         logger = get_run_logger()
         all_results: StageResultsMap = {}
@@ -164,7 +168,8 @@ class OneQubitStageRunner:
             )
             log_memory_usage(logger, "stage_end", **context)
             all_results.setdefault(f"Box_{stage.box_type}", {}).update(stage_results)
-        return all_results
+        # Chunks compact their own reports; one budget bounds the whole step result.
+        return compact_stage_failure_reports(all_results)
 
     def execute_simultaneous_spectroscopy_schedule(
         self,

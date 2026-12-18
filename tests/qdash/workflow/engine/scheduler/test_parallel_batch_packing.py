@@ -18,8 +18,10 @@ from qdash.workflow.engine.scheduler.one_qubit_grouping import (
     box_atomic_blocks,
     build_mux_module_map,
     build_mux_port_map,
+    channel_physical_module,
     channel_port_resource,
     pack_blocks,
+    partition_muxes_by_module_conflict,
 )
 from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
 from qdash.workflow.engine.scheduler.one_qubit_types import BOX_STANDALONE
@@ -91,6 +93,78 @@ def test_port_resources_split_quel3_boxes_by_port_and_keep_quel1_modules() -> No
     port_map = build_mux_port_map(WIRING_144QV3_QUEL3)
     assert port_map[9].isdisjoint(port_map[10])
     assert build_mux_module_map(WIRING_144QV3_QUEL3)[9] == {"quel3-02-a01"}
+
+
+def test_hyphenated_box_ids_split_at_the_rightmost_separator() -> None:
+    assert channel_physical_module("quel3-02-a01-1") == "quel3-02-a01"
+    assert channel_physical_module("quel3-02-a01:1") == "quel3-02-a01"
+    assert channel_port_resource("quel3-02-a01-1") == "quel3-02-a01:1"
+    # Qubex reads a trailing non-numeric token as part of the box ID.
+    assert channel_physical_module("quel3-box") == "quel3-box"
+
+
+def test_mixed_separators_and_zero_padded_ports_name_one_port() -> None:
+    assert channel_port_resource("quel3-02-a01:8") == channel_port_resource("quel3-02-a01-8")
+    assert channel_port_resource("quel3-02-a01:08") == "quel3-02-a01:8"
+    assert channel_port_resource("quel3-02-a01-08") == "quel3-02-a01:8"
+
+
+def test_quel1_boxes_in_colon_syntax_still_conflict_by_module() -> None:
+    assert channel_port_resource("R21B:5") == "R21B"
+    assert channel_port_resource("Q73A:1") == channel_port_resource("Q73A-0") == "Q73A"
+    wiring = [
+        {"mux": 0, "ctrl": ["R21B:2"], "read_out": "Q73A:1"},
+        {"mux": 1, "ctrl": ["R21B-4"], "read_out": "S159A:1"},
+    ]
+    port_map = build_mux_port_map(wiring)
+    assert port_map[0] & port_map[1] == {"R21B"}
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("a01-8", "a01:8"),
+        ("quel3-02-a01:8", "quel3-02-a01:+8"),
+        ("quel3-02-a01-8", "quel3-02-a01: 08"),
+        ("BOX_A:4", "BOX_A:5"),
+        ("BOX_B:4", "BOX_B-5"),
+        ("S98R:1", "S98R-2"),
+        ("QT1:1", "QT1:2"),
+    ],
+)
+def test_channels_qubex_reads_as_one_resource_never_share_a_wave(first: str, second: str) -> None:
+    rows = [{"mux": 0, "ctrl": [first]}, {"mux": 1, "ctrl": [second]}]
+
+    port_map = build_mux_port_map(rows)
+
+    assert port_map[0] == port_map[1]
+    assert partition_muxes_by_module_conflict([0, 1], port_map) == [[0], [1]]
+
+
+def test_quel1_template_boxes_and_legacy_ids_occupy_their_whole_module() -> None:
+    assert channel_port_resource("BOX_A:4") == "BOX_A"
+    assert channel_port_resource("S98R:1") == "S98R"
+    assert channel_port_resource("a01-8") == channel_port_resource("a01:8") == "a01"
+    # Only a box ID that is not a single legacy token allows port-level concurrency.
+    assert channel_port_resource("custom-readout:4") == "custom-readout:4"
+    assert channel_port_resource("quel3-000-4") == "quel3-000:4"
+
+
+def test_mixed_separator_muxes_on_one_port_never_share_a_stage(tmp_path: Path) -> None:
+    wiring = [
+        _quel3_mux(0, "quel3-01-a01", _LOWER_PORTS),
+        {
+            "mux": 1,
+            "ctrl": ["quel3-01-a01-06", "quel3-01-a01-05"],
+            # Read-in port 0 written as "-00" is MUX 0's "quel3-01-a01:0".
+            "read_out": "quel3-01-a01-08",
+            "read_in": "quel3-01-a01-00",
+        },
+    ]
+
+    _, chunks = _chunk_muxes(tmp_path, wiring, [0, 1], 16)
+
+    assert chunks == [[[0]], [[1]]]
 
 
 def test_box_atomic_blocks_group_muxes_of_one_box() -> None:

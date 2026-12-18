@@ -44,6 +44,7 @@ from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     aborts_hardware_use,
     guard_quel3_execution,
+    linked_errors,
     quel3_sweep_port_workaround,
     quel3_sweep_ports_workaround,
 )
@@ -848,14 +849,16 @@ def _spectroscopy_figure(result: Any) -> "go.Figure | None":
 
 
 def _is_cancellation(error: BaseException) -> bool:
-    """Whether ``error`` cancels the run.
+    """Whether ``error``, an error it was raised from or during, or a group member cancels the run.
 
     Prefect's ``CancelledRun`` is matched by class name, as QDash core matches it,
     so the check needs no Prefect import and works when Prefect is stubbed.
     """
-    if isinstance(error, (concurrent.futures.CancelledError, asyncio.CancelledError)):
-        return True
-    return any(cls.__name__ == "CancelledRun" for cls in type(error).__mro__)
+    return any(
+        isinstance(linked, (concurrent.futures.CancelledError, asyncio.CancelledError))
+        or any(cls.__name__ == "CancelledRun" for cls in type(linked).__mro__)
+        for linked in linked_errors(error)
+    )
 
 
 def _ends_batch(error: BaseException) -> bool:

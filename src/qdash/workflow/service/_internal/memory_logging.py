@@ -3,7 +3,7 @@
 Reads only the standard library and kernel files, so it works inside slim
 worker containers: ``/proc/self/status`` for the process RSS and peak, cgroup v2
 ``memory.current`` / ``memory.max`` for the container, ``/proc/meminfo`` for the
-host when the container has no limit, and ``resource.getrusage`` where ``/proc``
+host, and ``resource.getrusage`` where ``/proc``
 does not exist (macOS), which gives only the peak, so the current RSS is then
 reported as unavailable. Logging never raises: an unreadable source yields
 ``None`` fields and a failing logger is ignored.
@@ -38,16 +38,22 @@ class InfoLogger(Protocol):
 
 @dataclass(frozen=True)
 class MemorySnapshot:
-    """Memory usage of this process and of its container (or host).
+    """Memory usage of this process, its cgroup v2 container, and the host.
 
-    Every size is in MiB. ``None`` means the source was unavailable.
+    Every size is in MiB. ``None`` means the source was unavailable, and a
+    ``cgroup_limit_mib`` of ``None`` with a ``cgroup_used_mib`` means the
+    container has no limit. ``utilization_pct`` is the container's use of its
+    limit, or the host's use of its memory when the container has no limit (or
+    no cgroup); the two are never mixed.
     """
 
     pid: int
     rss_mib: float | None
     peak_rss_mib: float | None
-    container_or_host_used_mib: float | None
-    container_or_host_total_mib: float | None
+    cgroup_used_mib: float | None
+    cgroup_limit_mib: float | None
+    host_used_mib: float | None
+    host_total_mib: float | None
     utilization_pct: float | None
 
 
@@ -133,22 +139,12 @@ def _host_memory_bytes(proc_root: Path) -> tuple[int, int] | None:
     return total - available, total
 
 
-def _system_memory_bytes(proc_root: Path, cgroup_root: Path) -> tuple[int | None, int | None]:
-    """Container usage and limit, falling back to the host where the container has none."""
-    cgroup = _cgroup_memory_bytes(cgroup_root)
-    host = _host_memory_bytes(proc_root)
-    if cgroup is not None:
-        used, limit = cgroup
-        if limit is None and host is not None:
-            limit = host[1]
-        return used, limit
-    if host is not None:
-        return host
-    return None, None
-
-
 def _mib(value: int | None) -> float | None:
     return None if value is None else value / _MIB
+
+
+def _percent(used: int, total: int) -> float | None:
+    return used / total * 100.0 if total > 0 else None
 
 
 def take_memory_snapshot(
@@ -161,14 +157,24 @@ def take_memory_snapshot(
     rss, peak = _process_memory_bytes(proc_root)
     if peak is None:
         peak = _rusage_peak_bytes(platform)
-    used, total = _system_memory_bytes(proc_root, cgroup_root)
-    utilization = None if used is None or total is None or total <= 0 else used / total * 100.0
+    cgroup = _cgroup_memory_bytes(cgroup_root)
+    host = _host_memory_bytes(proc_root)
+    cgroup_used, cgroup_limit = cgroup if cgroup is not None else (None, None)
+    host_used, host_total = host if host is not None else (None, None)
+    if cgroup_used is not None and cgroup_limit is not None:
+        utilization = _percent(cgroup_used, cgroup_limit)
+    elif host_used is not None and host_total is not None:
+        utilization = _percent(host_used, host_total)
+    else:
+        utilization = None
     return MemorySnapshot(
         pid=os.getpid(),
         rss_mib=_mib(rss),
         peak_rss_mib=_mib(peak),
-        container_or_host_used_mib=_mib(used),
-        container_or_host_total_mib=_mib(total),
+        cgroup_used_mib=_mib(cgroup_used),
+        cgroup_limit_mib=_mib(cgroup_limit),
+        host_used_mib=_mib(host_used),
+        host_total_mib=_mib(host_total),
         utilization_pct=utilization,
     )
 
@@ -177,14 +183,23 @@ def _fmt(value: float | None, suffix: str) -> str:
     return "n/a" if value is None else f"{value:.1f}{suffix}"
 
 
+def _cgroup_text(snapshot: MemorySnapshot) -> str:
+    if snapshot.cgroup_used_mib is None:
+        return "n/a"
+    limit = (
+        "unlimited" if snapshot.cgroup_limit_mib is None else f"{snapshot.cgroup_limit_mib:.1f}MiB"
+    )
+    return f"{snapshot.cgroup_used_mib:.1f}MiB/{limit}"
+
+
 def format_memory_snapshot(snapshot: MemorySnapshot, context: Mapping[str, object]) -> str:
     """One log line for ``snapshot`` with ``context`` as ``key=value`` pairs."""
     parts = [
         f"pid={snapshot.pid}",
         f"rss={_fmt(snapshot.rss_mib, 'MiB')}",
         f"peak_rss={_fmt(snapshot.peak_rss_mib, 'MiB')}",
-        f"system={_fmt(snapshot.container_or_host_used_mib, '')}"
-        f"/{_fmt(snapshot.container_or_host_total_mib, 'MiB')}",
+        f"cgroup={_cgroup_text(snapshot)}",
+        f"host={_fmt(snapshot.host_used_mib, '')}/{_fmt(snapshot.host_total_mib, 'MiB')}",
         f"utilization={_fmt(snapshot.utilization_pct, '%')}",
     ]
     parts.extend(f"{key}={value}" for key, value in context.items())

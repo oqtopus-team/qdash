@@ -274,6 +274,51 @@ def check_parallel_batch_plan(session: ExecutionRuntime, plan: StepCalls) -> Non
         raise ValueError("parallel_batch cannot run this step: " + "; ".join(problems))
 
 
+def parallel_batch_target_problems(
+    plan: StepCalls,
+    qids: list[str],
+    mux_mapping: MuxMapping,
+    backend_name: str,
+) -> list[str]:
+    """Reasons ``parallel_batch`` cannot run ``plan`` on the selected ``qids``.
+
+    A MUX-level call runs on a MUX's representative (local slot 0) and fans its
+    result out to the members, so a selection that keeps members of a MUX but
+    drops its representative leaves those members without the MUX result they
+    depend on. Standalone qubits belong to no MUX and are not checked.
+    """
+    from qdash.workflow.calibtasks.instances import is_mux_task
+
+    mux_calls = [call.name for call in plan.calls if is_mux_task(call.name, backend_name)]
+    if not mux_calls:
+        return []
+    mux_ids, _ = mux_mapping.partition_qids(qids)
+    selected = {canonical_qid(qid) for qid in qids}
+    problems: list[str] = []
+    for mux_id in mux_ids:
+        representative = mux_mapping.slots_of(mux_id).get(0)
+        if representative is None or representative in selected:
+            continue
+        members = [qid for qid in mux_mapping.qids_of(mux_id) if qid in selected]
+        problems.append(
+            f"MUX {mux_id} keeps qubits {members} but excludes its representative "
+            f"{representative}, which runs the MUX-level calls {sorted(set(mux_calls))}; "
+            f"include qubit {representative} or exclude the whole MUX"
+        )
+    return problems
+
+
+def check_parallel_batch_targets(
+    session: ExecutionRuntime, plan: StepCalls, qids: list[str], *, step: str
+) -> None:
+    """Raise ``ValueError`` before any hardware work when ``qids`` drop a needed representative."""
+    problems = parallel_batch_target_problems(plan, qids, session.mux_mapping, session.backend_name)
+    if problems:
+        raise ValueError(
+            f"[{step}] parallel_batch cannot run these targets: " + "; ".join(problems)
+        )
+
+
 def cross_mux_batch_call_ids(
     session: ExecutionRuntime, plan: StepCalls, logger: Any
 ) -> tuple[frozenset[str], frozenset[str]]:

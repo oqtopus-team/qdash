@@ -145,7 +145,7 @@ class FakeSession:
 
 @pytest.fixture(autouse=True)
 def _batch_capability(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Resonator spectroscopy batches; the mapping task does not (as in qdash-qubex)."""
+    """Batch capability per task; the mapping task is the stand-in for a task without batch_run."""
     monkeypatch.setattr(
         mux_execution,
         "batch_capable_tasks",
@@ -818,3 +818,24 @@ def test_a_chunk_of_slot_zero_qubits_still_runs_mux_level_calls_with_fanout() ->
 
     assert session.events == [("batch", RESO, ["0", "4"]), ("batch", QSPEC, ["0", "4"])]
     assert session.fanouts == [{"0": [], "4": []}, None]
+
+
+class CancelledRun(Exception):
+    """Stands in for ``prefect.exceptions.CancelledRun``; cancellation is matched by name."""
+
+
+def _cleanup_failed_during_cancellation(qids: list[str]) -> Exception:
+    """Cleanup that failed inside ``except CancelledRun:``: only ``__context__`` links them."""
+    cleanup = RuntimeError("cleanup")
+    cleanup.__context__ = CancelledRun(f"the run was cancelled while measuring {qids}")
+    return cleanup
+
+
+def test_a_cleanup_error_raised_while_cancelling_is_never_retried() -> None:
+    session = FakeSession(broken_batch_qids={"4"}, batch_error=_cleanup_failed_during_cancellation)
+
+    with pytest.raises(RuntimeError, match="cleanup") as caught:
+        _chunk(session, [MUX0, MUX1], _plan(TaskCall(name=RESO)))
+
+    assert session.events == [("batch", RESO, ["0", "4"])]
+    assert type(caught.value.__context__).__name__ == "CancelledRun"

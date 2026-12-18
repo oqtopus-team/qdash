@@ -10,6 +10,7 @@ box-atomic blocks of MUXes into worker chunks.
 from __future__ import annotations
 
 import logging
+import re
 from collections import deque
 from typing import TYPE_CHECKING, Any
 
@@ -34,21 +35,73 @@ def build_mux_box_map(wiring_config: list[dict[str, Any]]) -> dict[int, set[str]
     return {mux_entry["mux"]: mux_box_types(mux_entry) for mux_entry in wiring_config}
 
 
+# A QuEL-1 or older box ID (``Q73A``, ``S98R``, ``QT1``), or a QuEL-1 template
+# spelling of Box A or B (``BOX_A``).
+_WHOLE_MODULE_BOX = re.compile(r"[A-Za-z0-9]+|BOX_[AB]", re.IGNORECASE)
+
+
+def _canonical_port(port: str) -> str:
+    """``port`` as Qubex reads it: an integer in canonical form, else as written.
+
+    Qubex parses the port with ``int()``, so ``"08"``, ``"+8"`` and ``" 8"`` all
+    name port 8.
+    """
+    try:
+        return str(int(port))
+    except ValueError:
+        return port.strip()
+
+
+def _split_channel(channel: str) -> tuple[str, str]:
+    """``(box ID, port)`` of a stripped wiring channel, split as Qubex splits it.
+
+    The rightmost ``:`` separates them, else the rightmost ``-`` when the token
+    after it is a port number or blank, so a box ID may contain hyphens
+    (``"quel3-02-a01-1"`` -> ``("quel3-02-a01", "1")``). The port is canonical
+    (``"08"`` -> ``"8"``). A channel without a port is its own box and has an
+    empty port.
+    """
+    if ":" in channel:
+        box_id, _, port = channel.rpartition(":")
+    else:
+        box_id, _, port = channel.rpartition("-")
+        if port.strip():
+            try:
+                int(port)
+            except ValueError:
+                # Not a port number: the hyphen belongs to the box ID.
+                return channel, ""
+    box_id, port = box_id.strip(), port.strip()
+    return box_id, _canonical_port(port) if port else ""
+
+
+def _is_whole_module(box_id: str) -> bool:
+    """Whether every port of ``box_id`` belongs to one module driven as a whole.
+
+    QuEL-1 and earlier box IDs are a single alphanumeric token (``Q73A``,
+    ``R21B``, ``S98R``, ``QT1``), and QuEL-1 templates spell Box A and B as
+    ``BOX_A`` and ``BOX_B``. Such a box cannot drive two MUXes on different ports
+    at once, whichever separator its channels use. Only other box IDs, such as
+    QuEL-3's ``quel3-02-a01``, allow port-level concurrency.
+    """
+    return _WHOLE_MODULE_BOX.fullmatch(box_id) is not None
+
+
 def channel_physical_module(channel: str) -> str | None:
     """Physical controller module of a wiring channel, or None for a blank one.
 
-    ``R21B-5`` -> ``R21B``. Other forms fall back to the token before the first
-    ``:`` (``<box ID>:<port>``), else before the first ``-``, as
-    :func:`qdash.plugin_sdk.wiring.mux_module_resources` does; a channel
-    without either separator is its own module. Whitespace around the module
-    token is dropped, so ``"box :2"`` and ``"box:1"`` name the same module.
+    ``R21B-5`` -> ``R21B``. Other forms name the box before the rightmost
+    ``:``, else before the rightmost ``-`` followed by a port number, as Qubex
+    parses ``<box ID>:<port>`` and legacy ``<box ID>-<port>``
+    (``"quel3-02-a01-1"`` -> ``"quel3-02-a01"``); a channel without a port is
+    its own module. Whitespace around the tokens is dropped, so ``"box :2"``
+    and ``"box:1"`` name the same module.
     """
     channel = channel.strip()
     module_id = channel_module_id(channel)
     if module_id is not None:
         return module_id
-    separator = ":" if ":" in channel else "-"
-    return channel.split(separator, 1)[0].strip() or None
+    return _split_channel(channel)[0] or None
 
 
 def _mux_channels(mux_entry: Mapping[str, Any]) -> list[str]:
@@ -84,19 +137,21 @@ def build_mux_module_map(wiring_config: list[dict[str, Any]]) -> dict[int, set[s
 def channel_port_resource(channel: str) -> str | None:
     """Resource a wiring channel occupies at port level, or None for a blank one.
 
-    A ``<box ID>:<port>`` channel occupies only its port (``"quel3-02-a01:8"``),
-    so two MUXes on different ports of one box do not conflict. Any other
-    channel occupies its whole physical module, as
-    :func:`channel_physical_module` names it (``"Q73A-1"`` -> ``"Q73A"``).
-    Whitespace around the box and port tokens is dropped.
+    A port of a box that allows port-level concurrency occupies only that port,
+    as ``<box ID>:<port>`` whichever separator the channel uses and with a
+    canonical port (``"quel3-02-a01:08"``, ``"quel3-02-a01:+8"`` and
+    ``"quel3-02-a01-8"`` -> ``"quel3-02-a01:8"``), so two MUXes on different
+    ports of one box do not conflict. A QuEL-1 or older box occupies its whole
+    module in either syntax (``"R21B:5"``, ``"BOX_A:4"``, ``"a01-8"`` and
+    ``"a01:8"`` -> the box ID; see :func:`_is_whole_module`), as does a channel
+    without a port.
     """
-    channel = channel.strip()
-    if ":" not in channel:
-        return channel_physical_module(channel)
-    box_id, port = (token.strip() for token in channel.split(":", 1))
+    box_id, port = _split_channel(channel.strip())
     if not box_id:
         return None
-    return f"{box_id}:{port}" if port else box_id
+    if not port or _is_whole_module(box_id):
+        return box_id
+    return f"{box_id}:{port}"
 
 
 def build_mux_port_map(wiring_config: list[dict[str, Any]]) -> dict[int, set[str]]:

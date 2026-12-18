@@ -37,6 +37,7 @@ from qdash.workflow.engine.task_runner import CACHE_POLICY_NO_CACHE
 from qdash.workflow.service._internal.call_runner import (
     aborts_batch_retry,
     chunk_failure_results,
+    is_lost_worker,
     is_run_ending,
 )
 from qdash.workflow.service._internal.dask_runner import (
@@ -70,8 +71,11 @@ class HardwareTaskReplayError(RuntimeError):
     """A hardware task was started again after an earlier start of it.
 
     Its first run may have died mid-measurement, so the hardware state is
-    unknown and the task must not drive it again.
+    unknown and the task must not drive it again; ``abort_batch_retry`` stops the
+    run instead of recording the chunk as failed.
     """
+
+    abort_batch_retry = True
 
 
 def _claim_execution_fence(fence_path: str | None) -> None:
@@ -341,15 +345,17 @@ def _chunk_result(
 ) -> TargetResultsMap:
     """The chunk's results, or every qubit of it failed when its task or process raised.
 
-    A chunk whose worker process dies or whose Prefect task raises fails only its
-    own qubits; the other chunks of the stage keep their results. An error that
-    ends the run, or that left the hardware state unknown (``abort_batch_retry``),
-    propagates instead, so no later stage drives that hardware.
+    A chunk whose Prefect task raises an ordinary error fails only its own
+    qubits; the other chunks of the stage keep their results. An error that ends
+    the run, that left the hardware state unknown (``abort_batch_retry``), or a
+    lost Dask worker (``KilledWorker``, whose measurement may have stopped
+    midway) propagates instead and aborts the stage, so no later stage drives
+    that hardware.
     """
     try:
         result: TargetResultsMap = future.result()
     except Exception as exc:
-        if is_run_ending(exc) or aborts_batch_retry(exc):
+        if is_run_ending(exc) or aborts_batch_retry(exc) or is_lost_worker(exc):
             raise
         qids = [qid for group in chunk for qid in group]
         logger.exception("MUX chunk %s failed as a whole; marking its qubits failed", qids)

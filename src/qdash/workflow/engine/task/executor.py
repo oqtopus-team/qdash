@@ -40,6 +40,7 @@ from qdash.workflow.engine.task.types import (
     BackendProtocol,
     TaskExecutionError,
     TaskExecutionResult,
+    TaskPersistenceError,
     TaskProtocol,
     truncate_stack_trace,
 )
@@ -268,6 +269,9 @@ class TaskExecutor:
         }
         started_qids: list[str] = []
         terminal_qids: set[str] = set()
+        # Set once batch_run returns: the hardware has been measured, so a later
+        # persistence failure must not make the caller measure again.
+        acquired = False
         self._reject_batch_input_overrides(task)
 
         try:
@@ -301,6 +305,7 @@ class TaskExecutor:
                             task_name,
                         )
                     raise
+            acquired = True
             self._input_resolver.record_post_batch_run_parameters(task, qids)
             self._record_batch_r2(results, run_result)
 
@@ -330,17 +335,36 @@ class TaskExecutor:
             for qid, result in results.items():
                 if qid not in terminal_qids:
                     self._record_failure(result, e)
+            if isinstance(e, TaskPersistenceError):
+                raise
+            if acquired and _is_persistence_failure(e):
+                raise _persistence_error(task_name, qids, e) from e
             if isinstance(e, (R2ValidationError, FidelityValidationError, ValueError)):
                 raise
             raise TaskExecutionError(f"Task {task_name} batch failed: {e}") from e
 
         finally:
+            # Every qid's history is attempted even when one write fails.
+            recording_errors: list[Exception] = []
             for qid in started_qids:
                 self.state_manager.end_task(task_name, task_type, qid)
                 if execution_record is not None:
-                    self._record_task_history(task_name, task_type, qid, execution_record)
-            if execution_record is not None:
-                execution_record = self._finalize_execution(execution_record)
+                    try:
+                        self._record_task_history(task_name, task_type, qid, execution_record)
+                    except Exception as error:
+                        logger.exception("Failed to record %s history for qid=%s", task_name, qid)
+                        recording_errors.append(error)
+            try:
+                if execution_record is not None:
+                    execution_record = self._finalize_execution(execution_record)
+            except Exception as error:
+                recording_errors.append(error)
+            if recording_errors:
+                error = recording_errors[0]
+                # The measurement already ran; a retry of the batch would repeat it.
+                if acquired and getattr(error, "abort_batch_retry", False) is not True:
+                    raise _persistence_error(task_name, qids, error) from error
+                raise error
 
         for result in results.values():
             result.calib_data_delta = self.state_manager.calib_data
@@ -843,3 +867,44 @@ class TaskExecutor:
         return execution_record.merge_calib_data(
             calib_data=self.state_manager.calib_data,
         )
+
+
+# Base errors of pymongo and of its BSON encoder (``DocumentTooLarge``,
+# ``InvalidDocument``), matched by name so the executor needs no pymongo import.
+_PERSISTENCE_ERROR_NAMES = frozenset({"PyMongoError", "BSONError"})
+
+
+def _is_persistence_failure(error: BaseException) -> bool:
+    """Whether ``error``, an error it was raised from or during, or a group member is a
+    database or BSON encoding error."""
+    seen: set[int] = set()
+    pending: list[BaseException] = [error]
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, TaskPersistenceError) or any(
+            cls.__name__ in _PERSISTENCE_ERROR_NAMES for cls in type(current).__mro__
+        ):
+            return True
+        pending.extend(
+            linked for linked in (current.__cause__, current.__context__) if linked is not None
+        )
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+    return False
+
+
+def _persistence_error(
+    task_name: str, qids: list[str], error: BaseException
+) -> TaskPersistenceError:
+    """The error a persistence failure after a batch's measurement surfaces as."""
+    logger.error(
+        "Task %s measured %s but recording its results failed; not retrying the batch",
+        task_name,
+        qids,
+    )
+    return TaskPersistenceError(
+        f"Task {task_name} measured {qids} but recording its results failed: {error}"
+    )

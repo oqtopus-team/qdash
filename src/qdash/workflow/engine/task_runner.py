@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 from prefect import get_run_logger, task
 
 from qdash.repository.initialize import initialize_repository
+from qdash.workflow.engine.task.types import TaskPersistenceError
 
 CACHE_POLICY_NO_CACHE: Any = None
 try:
@@ -13,6 +14,13 @@ except ModuleNotFoundError:
     pass
 else:
     CACHE_POLICY_NO_CACHE = NO_CACHE
+
+__all__ = [
+    "CACHE_POLICY_NO_CACHE",
+    "TaskPersistenceError",
+    "execute_dynamic_task_batch_service",
+    "execute_dynamic_task_by_qid_service",
+]
 
 if TYPE_CHECKING:
     from qdash.plugin_sdk import BaseBackend, BaseTask
@@ -97,12 +105,20 @@ def execute_dynamic_task_batch_service(
             mux_fanout=mux_fanout,
         )
         execution_record = _require_execution_record(returned)
-
-        # Save session state
-        task_context.save()
-
+    except TaskPersistenceError:
+        # Already says the batch measured; it must reach the call runner as is.
+        raise
     except Exception as e:
         logger.exception("Failed to execute %s, id: %s", task_name, task_context.id)
         raise RuntimeError(f"Task {task_name} failed: {e}") from e
+
+    try:
+        task_context.save()
+    except Exception as e:
+        logger.exception(
+            "Failed to save %s after its measurement, id: %s", task_name, task_context.id
+        )
+        msg = f"Task {task_name} measured {qids} but saving its results failed: {e}"
+        raise TaskPersistenceError(msg) from e
 
     return execution_record, task_context

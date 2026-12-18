@@ -66,6 +66,7 @@ from qdash_qubex.tasks._multiplexed.sweep import (
 )
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     guard_quel3_execution,
+    managed_modified_frequencies,
     managed_sweep_configuration,
 )
 
@@ -259,7 +260,10 @@ def _scan(
             schedule = _schedule(active, amplitudes, simultaneous_drive=settings.simultaneous_drive)
             frequencies = {target.label: float(target.frequencies[step]) for target in active}
             frequencies.update({target.resonator: target.readout_frequency for target in active})
-            with guard_quel3_execution("a CW qubit scan"), ctx.modified_frequencies(frequencies):
+            with (
+                guard_quel3_execution("a CW qubit scan"),
+                managed_modified_frequencies(ctx, frequencies, context="a CW qubit scan"),
+            ):
                 result = ctx.measurement.execute(
                     schedule=schedule,
                     shot_averaging=True,

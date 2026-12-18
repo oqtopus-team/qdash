@@ -56,12 +56,12 @@ def test_linux_snapshot_reads_proc_status_and_cgroup_v2_limit(tmp_path: Path) ->
 
     assert snapshot.rss_mib == pytest.approx(512)
     assert snapshot.peak_rss_mib == pytest.approx(768)
-    assert snapshot.container_or_host_used_mib == pytest.approx(3072)
-    assert snapshot.container_or_host_total_mib == pytest.approx(4096)
+    assert snapshot.cgroup_used_mib == pytest.approx(3072)
+    assert snapshot.cgroup_limit_mib == pytest.approx(4096)
     assert snapshot.utilization_pct == pytest.approx(75.0)
 
 
-def test_unlimited_cgroup_takes_the_host_total_as_its_limit(tmp_path: Path) -> None:
+def test_unlimited_cgroup_reports_host_memory_separately(tmp_path: Path) -> None:
     proc = _proc(
         tmp_path, rss_kib=1024, hwm_kib=2048, total_kib=8 * 1024 * 1024, avail_kib=6 * 1024 * 1024
     )
@@ -71,9 +71,15 @@ def test_unlimited_cgroup_takes_the_host_total_as_its_limit(tmp_path: Path) -> N
 
     snapshot = take_memory_snapshot(proc_root=proc, cgroup_root=cgroup, platform="linux")
 
-    assert snapshot.container_or_host_used_mib == pytest.approx(1024)
-    assert snapshot.container_or_host_total_mib == pytest.approx(8192)
-    assert snapshot.utilization_pct == pytest.approx(12.5)
+    assert snapshot.cgroup_used_mib == pytest.approx(1024)
+    assert snapshot.cgroup_limit_mib is None
+    assert snapshot.host_used_mib == pytest.approx(2048)
+    assert snapshot.host_total_mib == pytest.approx(8192)
+    # The host's own use, never the container's use against the host's total.
+    assert snapshot.utilization_pct == pytest.approx(25.0)
+    line = memory_logging.format_memory_snapshot(snapshot, {})
+    assert "cgroup=1024.0MiB/unlimited" in line
+    assert "host=2048.0/8192.0MiB" in line
 
 
 def test_missing_cgroup_falls_back_to_host_meminfo(tmp_path: Path) -> None:
@@ -85,8 +91,9 @@ def test_missing_cgroup_falls_back_to_host_meminfo(tmp_path: Path) -> None:
         proc_root=proc, cgroup_root=tmp_path / "no-cgroup", platform="linux"
     )
 
-    assert snapshot.container_or_host_used_mib == pytest.approx(6144)
-    assert snapshot.container_or_host_total_mib == pytest.approx(8192)
+    assert snapshot.cgroup_used_mib is None
+    assert snapshot.host_used_mib == pytest.approx(6144)
+    assert snapshot.host_total_mib == pytest.approx(8192)
     assert snapshot.utilization_pct == pytest.approx(75.0)
 
 
@@ -113,8 +120,9 @@ def test_macos_reads_ru_maxrss_as_bytes(tmp_path: Path, monkeypatch: pytest.Monk
     assert snapshot.peak_rss_mib == pytest.approx(300)
     # getrusage gives only the peak; a post-GC line must not claim it as current RSS.
     assert snapshot.rss_mib is None
-    assert snapshot.container_or_host_used_mib is None
-    assert snapshot.container_or_host_total_mib is None
+    assert snapshot.cgroup_used_mib is None
+    assert snapshot.host_used_mib is None
+    assert snapshot.host_total_mib is None
     assert snapshot.utilization_pct is None
 
 
@@ -136,7 +144,7 @@ def test_unreadable_sources_yield_none_fields(
 
     assert snapshot.rss_mib is None
     assert snapshot.peak_rss_mib is None
-    assert snapshot.container_or_host_used_mib is None
+    assert snapshot.cgroup_used_mib is None
     assert snapshot.utilization_pct is None
 
 

@@ -1132,6 +1132,63 @@ def test_pipeline_preflight_rejects_bringupv2_under_simultaneous_spectroscopy(
     assert env.records == []
 
 
+def test_pipeline_preflight_rejects_parallel_batch_bringup_on_qubit_targets(
+    pipeline_execution_env, monkeypatch
+):
+    """BringUp's parallel_batch runs MUX targets only; the pipeline rejects others up front."""
+    from qdash.workflow.service.steps import BringUp, ConfigureAll
+
+    env = pipeline_execution_env
+    configure = MagicMock(side_effect=AssertionError("ConfigureAll must not run"))
+    monkeypatch.setattr(ConfigureAll, "execute", configure)
+    session = _session(lock_repo=env.lock, counter_repo=IncrementingExecutionCounterRepository(2))
+
+    with pytest.raises(ValueError, match="parallel_batch needs MUX targets, got QubitTargets"):
+        session.run_pipeline(
+            QubitTargets(["0", "1", "2", "3"]),
+            steps=[
+                ConfigureAll(mux_ids=[0]),
+                BringUp(
+                    execution_mode="parallel_batch",
+                    tasks=[TaskCall(name="CheckResonatorSpectroscopy")],
+                ),
+            ],
+        )
+
+    configure.assert_not_called()
+    assert env.records == []
+
+
+def test_pipeline_preflight_rejects_parallel_batch_targets_without_a_representative(
+    pipeline_execution_env, monkeypatch
+):
+    """A MUX-level batch call needs the representative of every MUX it keeps members of."""
+    from qdash.workflow.service.steps import ConfigureAll, OneQubit
+
+    env = pipeline_execution_env
+    configure = MagicMock(side_effect=AssertionError("ConfigureAll must not run"))
+    monkeypatch.setattr(ConfigureAll, "execute", configure)
+    session = _session(lock_repo=env.lock, counter_repo=IncrementingExecutionCounterRepository(2))
+
+    with pytest.raises(ValueError, match="parallel_batch cannot run these targets") as error:
+        session.run_pipeline(
+            QubitTargets(["1", "2", "3"]),
+            steps=[
+                ConfigureAll(mux_ids=[0]),
+                OneQubit(
+                    execution_mode="parallel_batch",
+                    tasks=[TaskCall(name="CheckResonatorSpectroscopy")],
+                ),
+            ],
+        )
+
+    assert "MUX 0 keeps qubits ['1', '2', '3'] but excludes its representative 0" in str(
+        error.value
+    )
+    configure.assert_not_called()
+    assert env.records == []
+
+
 @pytest.mark.parametrize("cancel", [False, True])
 @pytest.mark.parametrize("transform_failure", [False, True])
 def test_pipeline_failure_preserves_completed_steps(

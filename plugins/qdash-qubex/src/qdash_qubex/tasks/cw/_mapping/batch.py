@@ -39,6 +39,7 @@ from qdash_qubex.tasks._multiplexed.sweep import (
 )
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     guard_quel3_execution,
+    managed_modified_frequencies,
     managed_sweep_configuration,
     quel3_sweep_ports_workaround,
 )
@@ -400,8 +401,10 @@ def _measure_slot(
                         }
                         with (
                             guard_quel3_execution("a multi-MUX mapping sweep"),
-                            ctx.modified_frequencies(
-                                {**drive_frequencies, **logical_readout_frequencies}
+                            managed_modified_frequencies(
+                                ctx,
+                                {**drive_frequencies, **logical_readout_frequencies},
+                                context="a multi-MUX mapping sweep",
                             ),
                         ):
                             result = ctx.measurement.execute(

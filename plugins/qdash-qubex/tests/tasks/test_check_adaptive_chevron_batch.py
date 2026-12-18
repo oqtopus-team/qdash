@@ -335,3 +335,76 @@ def test_sequential_batch_across_muxes_reads_each_qubits_stored_inputs(monkeypat
     assert result.raw_result["resonant_frequencies"] == {"Q00": 4.5, "Q05": 4.5}
     assert task.postprocess(backend, "exec-1", result, "4").validation_error is not None
     assert task.postprocess(backend, "exec-1", result, "5").validation_error is None
+
+
+def test_a_qubit_keeps_one_payload_across_retry_rounds() -> None:
+    from qdash_qubex.tasks.one_qubit_coarse._adaptive_chevron import (
+        Attempt,
+        AttemptLog,
+        select_attempt,
+    )
+
+    def round_result(ratio: float | None, tag: str) -> dict[str, Any]:
+        # A round's result also carries another qubit's traces and figures.
+        return {
+            "peak_background_rms_ratios": {"Q00": ratio, "Q01": 9.0},
+            "results": {"Q00": {"tag": tag}, "Q01": {"tag": tag}},
+            "figures": {"Q00_measurement": tag, "Q01_measurement": tag},
+            "time_range": [0.0, 1.0],
+            "detuning_range": [-0.05, 0.05],
+        }
+
+    for ratios in ([2.0, 4.0, 3.0], [None, None, None], [None, 1.0, None], [4.0, 4.0, 1.0]):
+        log = AttemptLog("Q00")
+        attempts: list[Attempt] = []
+        for index, ratio in enumerate(ratios):
+            result = round_result(ratio, f"round{index}")
+            log.record(0.05 * (index + 1), result, "weak peak")
+            attempts.append((0.05 * (index + 1), result, "weak peak"))
+
+        expected_amplitude, expected, _ = select_attempt(attempts, "Q00")
+        assert log.selected is not None
+        amplitude, payload, _ = log.selected
+        assert amplitude == expected_amplitude
+        assert payload["results"] == {"Q00": expected["results"]["Q00"]}
+        # Only Q00's own figures and traces survive the round.
+        assert payload["figures"] == {"Q00_measurement": expected["figures"]["Q00_measurement"]}
+        assert len(log.summaries) == len(ratios)
+
+    log = AttemptLog("Q00")
+    log.record(0.05, round_result(2.0, "weak"), "weak peak")
+    log.record(0.1, round_result(1.0, "accepted"), None)
+    assert log.selected is not None
+    assert log.selected[2] is None
+    assert log.selected[1]["results"] == {"Q00": {"tag": "accepted"}}
+    assert log.last_error is None
+
+
+def test_merged_result_shape_is_unchanged_by_bounded_retention(monkeypatch) -> None:
+    task, _ = _task(monkeypatch, retry_power_offsets_db=[10.0])
+    calls, fake = _fake_chevron({("Q01", 0.05): 2.0})
+    monkeypatch.setattr(check_adaptive_chevron, "multiplexed_adaptive_chevron", fake)
+
+    raw = task.batch_run(cast("QubexBackend", FakeBackend(FakeExperiment())), ["0", "1"]).raw_result
+
+    assert len(calls) == 2
+    assert set(raw) == {
+        "results",
+        "search_results",
+        "resonant_frequencies",
+        "target_amplitudes",
+        "peak_background_rms_ratios",
+        "figures",
+        "control_amplitude_used",
+        "attempts",
+        "readout_amplitude_used",
+        "input_errors",
+        "time_range",
+        "detuning_range",
+    }
+    assert sorted(raw["figures"]) == sorted(
+        f"{label}_{kind}"
+        for label in ("Q00", "Q01")
+        for kind in ("measurement", "transform", "search_measurement")
+    )
+    assert [attempt["accepted"] for attempt in raw["attempts"]["Q01"]] == [False, True]

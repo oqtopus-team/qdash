@@ -35,6 +35,7 @@ from qdash_qubex.tasks.base import (
 from qdash_qubex.tasks.cw.check_control_amplitude import retry_amplitudes
 from qdash_qubex.tasks.one_qubit_coarse._adaptive_chevron import (
     Attempt,
+    AttemptLog,
     ChevronInputs,
     adaptive_result_data,
     attempt_log_message,
@@ -376,7 +377,10 @@ class CheckAdaptiveChevron(QubexTask):
             label: retry_amplitudes(values.control_amplitude, offsets)
             for label, values in inputs.items()
         }
-        attempts: dict[str, list[Attempt]] = {label: [] for label in inputs}
+        # Each round's result covers every measured qubit; a qubit keeps only a
+        # summary per attempt and its selected attempt's own payload, so the
+        # round's result is released before the next round runs.
+        attempts = {label: AttemptLog(label) for label in inputs}
         pending = list(inputs)
         round_index = 0
         while pending:
@@ -390,11 +394,12 @@ class CheckAdaptiveChevron(QubexTask):
             result = self._measure_units(exp, unit_labels, inputs, amplitudes, slots)
             for label, amplitude in amplitudes.items():
                 error = self._validation_error(result, label)
-                attempts[label].append((amplitude, result, error))
+                attempts[label].record(amplitude, result, error)
                 run_logger(logger).info(
                     attempt_log_message("batch_run", label, amplitude, result, error)
                 )
-            pending = [label for label in amplitudes if attempts[label][-1][2] is not None]
+            del result
+            pending = [label for label in amplitudes if attempts[label].last_error is not None]
             round_index += 1
 
         self.save_calibration(backend)

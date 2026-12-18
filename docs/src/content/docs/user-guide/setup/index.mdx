@@ -270,8 +270,10 @@ the Compose file you deploy with.
 To size these values from a real run, read the `memory[<phase>]` lines in the flow run logs.
 Each worker logs one after its session starts, one before it releases the backend, and one after
 garbage collection; the flow logs one before and after each `parallel_by_mux` or
-`parallel_batch` stage. Each line gives the process RSS and peak RSS, and the container's memory
-use against its cgroup limit, or against the host's memory when the container has no limit.
+`parallel_batch` stage. Each line gives the process RSS and peak RSS, the container's memory use
+and cgroup limit (`cgroup=<used>/unlimited` when the container has no limit), and the host's used
+and total memory. `utilization` is the container's use of its limit, or the host's use of its
+memory when the container has no limit.
 
 ### Notify Experts of Agent Interventions in Slack
 

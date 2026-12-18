@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 import plotly.graph_objects as go
@@ -349,8 +349,72 @@ def merge_unit_result(merged: dict[str, Any], result: Mapping[str, Any]) -> None
     merged["detuning_range"] = result.get("detuning_range")
 
 
+def label_payload(result: Mapping[str, Any], label: str) -> dict[str, Any]:
+    """The part of a round's merged ``result`` that ``label``'s merged result reads.
+
+    A batch round's result holds every measured qubit's traces and figures;
+    keeping only ``label``'s part lets the round's result be released.
+    """
+    payload: dict[str, Any] = {
+        key: {label: value}
+        for key in PER_TARGET_KEYS
+        if (value := target_value(result, key, label)) is not None
+    }
+    figures = result.get("figures") or {}
+    payload["figures"] = {
+        key: figure for key, figure in figures.items() if key.startswith(f"{label}_")
+    }
+    payload["time_range"] = result.get("time_range")
+    payload["detuning_range"] = result.get("detuning_range")
+    return payload
+
+
+@dataclass
+class AttemptLog:
+    """One qubit's batch attempts: a summary of each and only the selected payload.
+
+    ``record`` keeps the attempt :func:`select_attempt` would choose over every
+    attempt so far, and drops the payload it supersedes, so a qubit holds at
+    most one full payload across retry rounds.
+    """
+
+    label: str
+    summaries: list[dict[str, Any]] = field(default_factory=list)
+    selected: Attempt | None = None
+    last_error: str | None = None
+
+    def record(self, amplitude: float, result: Mapping[str, Any], error: str | None) -> None:
+        """Add one attempt of this qubit, measured in the round result ``result``."""
+        self.summaries.append(attempt_summary(amplitude, result, error, self.label))
+        self.last_error = error
+        if self._keeps_selected(result, error):
+            return
+        self.selected = (amplitude, label_payload(result, self.label), error)
+
+    def _keeps_selected(self, result: Mapping[str, Any], error: str | None) -> bool:
+        """Whether the selected attempt still wins over the new one, as in ``select_attempt``."""
+        if self.selected is None:
+            return False
+        if self.selected[2] is None:
+            return True
+        if error is None:
+            return False
+        current = _peak_ratio(self.selected[1], self.label)
+        new = _peak_ratio(result, self.label)
+        # ``select_attempt`` takes the first strongest peak, or the last attempt
+        # when no attempt has a peak.
+        if new == -math.inf and current == -math.inf:
+            return False
+        return new <= current
+
+
+def _peak_ratio(result: Mapping[str, Any], label: str) -> float:
+    value = finite(target_value(result, "peak_background_rms_ratios", label))
+    return -math.inf if value is None else value
+
+
 def merged_result(
-    attempts: Mapping[str, list[Attempt]],
+    attempts: Mapping[str, AttemptLog],
     inputs: Mapping[str, ChevronInputs],
     input_errors: Mapping[str, str],
 ) -> dict[str, Any]:
@@ -364,24 +428,20 @@ def merged_result(
             "input_errors": dict(input_errors),
         }
     )
-    for label, label_attempts in attempts.items():
-        if not label_attempts:
+    for label, log in attempts.items():
+        if log.selected is None:
             continue
-        amplitude, result, _ = select_attempt(label_attempts, label)
+        amplitude, result, _ = log.selected
         for key in PER_TARGET_KEYS:
             value = target_value(result, key, label)
             if value is not None:
                 merged[key][label] = value
-        figures = result.get("figures") or {}
-        merged["figures"].update(
-            {key: figure for key, figure in figures.items() if key.startswith(f"{label}_")}
-        )
-        merged.setdefault("time_range", result.get("time_range"))
-        merged.setdefault("detuning_range", result.get("detuning_range"))
+        merged["figures"].update(result.get("figures") or {})
+        if merged.get("time_range") is None:
+            merged["time_range"] = result.get("time_range")
+        if merged.get("detuning_range") is None:
+            merged["detuning_range"] = result.get("detuning_range")
         merged["control_amplitude_used"][label] = amplitude
         merged["readout_amplitude_used"][label] = inputs[label].readout_amplitude
-        merged["attempts"][label] = [
-            attempt_summary(attempt_amplitude, attempt_result, error, label)
-            for attempt_amplitude, attempt_result, error in label_attempts
-        ]
+        merged["attempts"][label] = list(log.summaries)
     return merged

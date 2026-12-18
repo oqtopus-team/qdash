@@ -25,7 +25,10 @@ from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.sweep import default_max_readout_span_ghz
 from qdash_qubex.tasks._runtime.batch_inputs import mux_units, resolve_batch_inputs
-from qdash_qubex.tasks._runtime.quel3_workarounds import guard_quel3_execution
+from qdash_qubex.tasks._runtime.quel3_workarounds import (
+    guard_quel3_execution,
+    quel3_sweep_port_workaround,
+)
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.cw._control_amplitude.batch import (
     Attempt,
@@ -434,6 +437,9 @@ class CheckControlAmplitude(QubexTask):
         attempts: list[Attempt] = []
         with (
             guard_quel3_execution(f"control amplitude of {label}"),
+            # The sweep redeploys the control target on its QuEL-3 port, which
+            # quelware rejects while the port's co-resident targets stay deployed.
+            quel3_sweep_port_workaround(exp, label),
             self._modified_qubit_readout_frequencies(
                 exp,
                 qubit_label=label,

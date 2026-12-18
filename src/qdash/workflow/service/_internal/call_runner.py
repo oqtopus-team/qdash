@@ -37,6 +37,12 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final
 
 from qdash.datamodel.task_settings import INPUT
+from qdash.workflow.service._internal.failure_reports import (
+    MAX_ERROR_BYTES,
+    MAX_ERROR_DETAILS_BYTES,
+    bounded_utf8,
+    compact_failure_reports,
+)
 from qdash.workflow.service._internal.lifecycle import is_cancellation, is_external_termination
 
 if TYPE_CHECKING:
@@ -70,6 +76,25 @@ _RESULT_KEYS = frozenset({"task_id", "status", "error", "message"})
 ABORT_BATCH_RETRY: Final = "abort_batch_retry"
 
 
+def linked_exceptions(exc: BaseException) -> list[BaseException]:
+    """``exc``, the exceptions it was raised from or during, and exception group members."""
+    seen: set[int] = set()
+    pending: list[BaseException] = [exc]
+    found: list[BaseException] = []
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        found.append(current)
+        pending.extend(
+            linked for linked in (current.__cause__, current.__context__) if linked is not None
+        )
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+    return found
+
+
 def aborts_batch_retry(exc: BaseException) -> bool:
     """Whether ``exc``, or an exception it was raised from or during, forbids a batch retry.
 
@@ -79,21 +104,27 @@ def aborts_batch_retry(exc: BaseException) -> bool:
     errors, for example in ``TaskExecutionError``, and so are the members of an
     exception group, because concurrent work can raise several errors at once.
     """
-    seen: set[int] = set()
-    pending: list[BaseException] = [exc]
-    while pending:
-        current = pending.pop()
-        if id(current) in seen:
-            continue
-        seen.add(id(current))
-        if getattr(current, ABORT_BATCH_RETRY, False) is True:
-            return True
-        pending.extend(
-            linked for linked in (current.__cause__, current.__context__) if linked is not None
-        )
-        if isinstance(current, BaseExceptionGroup):
-            pending.extend(current.exceptions)
-    return False
+    return any(
+        getattr(linked, ABORT_BATCH_RETRY, False) is True for linked in linked_exceptions(exc)
+    )
+
+
+# Dask raises this when a task's worker died more often than the scheduler allows;
+# matched by name so core needs no ``distributed`` import.
+_KILLED_WORKER_NAME = "KilledWorker"
+
+
+def is_lost_worker(exc: BaseException) -> bool:
+    """Whether a Dask worker running the task died (``KilledWorker``) somewhere in ``exc``.
+
+    A hardware task's worker may die mid-measurement, so the hardware's state is
+    unknown and no later stage may drive it.
+    """
+    return any(
+        cls.__name__ == _KILLED_WORKER_NAME
+        for linked in linked_exceptions(exc)
+        for cls in type(linked).__mro__
+    )
 
 
 def _ends_run(exc: BaseException) -> bool:
@@ -101,9 +132,15 @@ def _ends_run(exc: BaseException) -> bool:
 
     Such an exception always propagates: it is never recorded as a call failure,
     so ``continue_on_failure`` and ``on_failure="continue"`` cannot run later calls.
-    The ``__cause__`` chain and the members of an exception group are checked.
+    The ``__cause__`` and ``__context__`` chain and the members of an exception group
+    are checked: an error raised while handling a cancellation (for example cleanup
+    that failed inside ``except CancelledRun:``) still ends the run, so a cancelled
+    batch is never retried MUX by MUX.
     """
-    return is_cancellation(exc) or is_external_termination(exc)
+    return any(
+        is_cancellation(linked) or is_external_termination(linked)
+        for linked in linked_exceptions(exc)
+    )
 
 
 def format_exception_details(e: BaseException) -> str:
@@ -139,12 +176,12 @@ def _failed_entry(
         "call_id": call.resolved_call_id,
         "name": call.name,
         "status": FAILED,
-        "error": error,
+        "error": bounded_utf8(error, MAX_ERROR_BYTES),
     }
     if task_id is not None:
         entry["task_id"] = task_id
     if error_details is not None:
-        entry["error_details"] = error_details
+        entry["error_details"] = bounded_utf8(error_details, MAX_ERROR_DETAILS_BYTES)
     return entry
 
 
@@ -168,16 +205,27 @@ def _skipped_entry(
 
 
 def summarize_target(calls: list[CallResultDict]) -> TargetCallSummaryDict:
-    """The target's result: its calls in order and an overall status."""
+    """The target's result: its calls in order and an overall status.
+
+    The summary's ``error`` and ``error_details`` are bounded in UTF-8 bytes, and an
+    error or details shared by several calls appear once, so a target never outgrows
+    its calls.
+    """
     failures: list[FailedCallResultDict] = [call for call in calls if call["status"] == FAILED]
     result: TargetCallSummaryDict = {"status": FAILED if failures else SUCCESS, "calls": calls}
     if failures:
-        result["error"] = "; ".join(
-            f"{call['call_id']} ({call['name']}): {call['error']}" for call in failures
+        callers: dict[str, list[str]] = {}
+        for call in failures:
+            callers.setdefault(call["error"], []).append(f"{call['call_id']} ({call['name']})")
+        result["error"] = bounded_utf8(
+            "; ".join(f"{', '.join(names)}: {error}" for error, names in callers.items()),
+            MAX_ERROR_DETAILS_BYTES,
         )
-        details = [detail for call in failures if (detail := call.get("error_details", ""))]
+        details = list(
+            dict.fromkeys(detail for call in failures if (detail := call.get("error_details", "")))
+        )
         if details:
-            result["error_details"] = "\n\n".join(details)
+            result["error_details"] = bounded_utf8("\n\n".join(details), MAX_ERROR_DETAILS_BYTES)
     return result
 
 
@@ -514,8 +562,8 @@ def _run_cross_mux_batch_call(
             raise
         if aborts_batch_retry(exc):
             logger.exception(
-                "Batch call %s failed over MUX representatives %s with an error that leaves "
-                "the hardware state unknown; not retrying",
+                "Batch call %s failed over MUX representatives %s with an error that forbids "
+                "a retry (hardware state unknown or measured results unsaved); not retrying",
                 call.resolved_call_id,
                 representatives,
             )
@@ -564,7 +612,8 @@ def _run_cross_mux_qubit_batch_call(
         if aborts_batch_retry(exc):
             logger.exception(
                 "Batch call %s failed over qubits %s of several MUXes with an error that "
-                "leaves the hardware state unknown; not retrying",
+                "forbids a retry (hardware state unknown or measured results unsaved); "
+                "not retrying",
                 call.resolved_call_id,
                 qids,
             )
@@ -774,7 +823,10 @@ def run_mux_chunk_calls(
                 _apply_batch_call(session, call, active, plan, logger, calls_by_qid, stopped_by)
             else:
                 run_per_qubit(call, active)
-    return {qid: summarize_target(calls) for qid, calls in calls_by_qid.items()}
+    # A batch that failed MUX by MUX repeats one error on every qubit of the chunk.
+    return compact_failure_reports(
+        {qid: summarize_target(calls) for qid, calls in calls_by_qid.items()}
+    )
 
 
 def chunk_failure_results(qids: list[str], plan: StepCalls, exc: BaseException) -> TargetResultsMap:
@@ -782,14 +834,25 @@ def chunk_failure_results(qids: list[str], plan: StepCalls, exc: BaseException) 
 
     Used when a chunk's worker process or Prefect task raised before it
     returned per-qubit results: every call of every qubit is recorded as failed
-    with the chunk's error, so other chunks keep their own results.
+    with the chunk's error, so other chunks keep their own results. The caller
+    logs the full traceback once; the chunk's first qubit stores the bounded
+    error and traceback, and the other qubits refer to it (see
+    :func:`compact_failure_reports`), so a chip-scale chunk stays far below
+    MongoDB's document limit.
     """
     error = f"Worker chunk failed: {exc}"
     details = format_exception_details(exc)
-    return {
-        qid: summarize_target([_failed_entry(call, None, error, details) for call in plan.calls])
-        for qid in qids
-    }
+    return compact_failure_reports(
+        {
+            qid: summarize_target(
+                [
+                    _failed_entry(call, None, error, details if index == 0 else None)
+                    for index, call in enumerate(plan.calls)
+                ]
+            )
+            for qid in qids
+        }
+    )
 
 
 def is_run_ending(exc: BaseException) -> bool:

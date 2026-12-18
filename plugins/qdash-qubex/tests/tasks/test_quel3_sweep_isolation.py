@@ -244,7 +244,7 @@ def test_resonator_spectroscopy_sweeps_with_isolated_readout_port(monkeypatch, b
     monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, qid: f"Q{int(qid):02d}")
     monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
-    monkeypatch.setattr(task, "_frequency_range", lambda: [10.0, 10.1])
+    monkeypatch.setattr(task, "_frequency_range", lambda _qid=None: [10.0, 10.1])
 
     if batch:
         task.batch_run(MagicMock(), ["0", "1"])
@@ -288,3 +288,26 @@ def test_mapping_isolates_each_qubit_once_across_candidates(monkeypatch) -> None
         exp.deployments_per_sweep
         == [("Q00", 1)] * candidates_per_qubit + [("Q01", 3)] * candidates_per_qubit
     )
+
+
+def test_control_amplitude_sweeps_with_isolated_drive_port(monkeypatch) -> None:
+    from test_check_control_amplitude import GOOD_FIT, _amplitude_task, _ScriptedExperiment
+
+    controller = FakeController()
+    sweeps: list[Any] = []
+
+    class Quel3Experiment(_ScriptedExperiment):
+        system_manager = _system_manager(controller)
+
+        @override
+        def measure_qubit_resonance(self, label: str, **kwargs: Any) -> dict[str, Any]:
+            sweeps.append(list(controller.deployments))
+            return super().measure_qubit_resonance(label, **kwargs)
+
+    task = _amplitude_task(monkeypatch, Quel3Experiment([GOOD_FIT]))
+
+    task.run(backend=cast("QubexBackend", object()), qid="0")
+
+    # Only Q00 is deployed on its port during the sweep; the whole port comes back after.
+    assert sweeps == [[(("Q00",), False)]]
+    assert controller.deployments == [(("Q00",), False), (("Q00", "Q00-ef", "Q00-CR"), False)]

@@ -153,6 +153,48 @@ def test_an_ordinary_chunk_failure_still_fails_only_its_qubits() -> None:
     assert all(result["status"] == "failed" for result in results.values())
 
 
+class FakeKilledWorkerError(Exception):
+    """Stand-in for ``distributed.KilledWorker``, which core matches by class name."""
+
+
+FakeKilledWorkerError.__name__ = "KilledWorker"
+
+
+@pytest.mark.parametrize(
+    "wrap",
+    [
+        lambda error: error,
+        lambda error: ExceptionGroup("chunk", [error]),
+        lambda error: _caused(RuntimeError("prefect task failed"), error),
+    ],
+    ids=["direct", "group", "cause"],
+)
+def test_a_lost_dask_worker_stops_the_stage(wrap: Any) -> None:
+    error = wrap(FakeKilledWorkerError("worker died running calibrate_mux_chunk"))
+
+    with pytest.raises(type(error)) as raised:
+        scheduling_tasks._chunk_result(
+            RecordingLogger(), [["0", "1"]], _RaisingFuture(error), _plan("a")
+        )
+
+    assert raised.value is error
+
+
+def test_a_replayed_hardware_task_stops_the_stage() -> None:
+    error = scheduling_tasks.HardwareTaskReplayError("started twice")
+
+    assert aborts_batch_retry(error)
+    with pytest.raises(scheduling_tasks.HardwareTaskReplayError):
+        scheduling_tasks._chunk_result(
+            RecordingLogger(), [["0"]], _RaisingFuture(error), _plan("a")
+        )
+
+
+def _caused(error: BaseException, cause: BaseException) -> BaseException:
+    error.__cause__ = cause
+    return error
+
+
 def test_the_execution_fence_refuses_a_second_start(tmp_path: Path) -> None:
     fence = str(tmp_path / "task-0")
 
@@ -235,3 +277,101 @@ def test_a_dask_worker_that_dies_mid_task_is_not_replayed(
 
     # One start only: the restarted worker never received the task again.
     assert attempts.read_text(encoding="utf-8") == "x"
+
+
+def test_a_batch_whose_results_cannot_be_saved_is_never_measured_again() -> None:
+    from types import SimpleNamespace
+
+    from qdash.workflow.engine import task_runner
+
+    measured: list[list[str]] = []
+
+    def execute_batch(**kwargs: Any) -> tuple[object, dict[str, Any]]:
+        measured.append(list(kwargs["qids"]))
+        return kwargs["execution_record"], {}
+
+    def save() -> None:
+        raise OSError("database unavailable")
+
+    context = SimpleNamespace(
+        id="ctx", executor=SimpleNamespace(execute_batch=execute_batch), save=save
+    )
+    task = SimpleNamespace(get_name=lambda: "CheckResonatorSpectroscopy")
+
+    with pytest.raises(
+        task_runner.TaskPersistenceError, match="saving its results failed"
+    ) as raised:
+        task_runner.execute_dynamic_task_batch_service(
+            cast("Any", None),
+            cast("Any", object()),
+            cast("Any", context),
+            cast("Any", task),
+            ["36", "40"],
+        )
+
+    assert measured == [["36", "40"]]
+    # The call runner sees an error that forbids retrying the batch MUX by MUX.
+    wrapped = RuntimeError("batch call failed")
+    wrapped.__cause__ = raised.value
+    assert aborts_batch_retry(wrapped)
+
+
+def _history_failing_executor(saved: list[str], fail_on: str) -> Any:
+    """A ``TaskExecutor`` whose terminal history write fails for ``fail_on``."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from pymongo.errors import AutoReconnect
+
+    from qdash.workflow.engine.task.executor import TaskExecutor
+
+    def save(task: Any, _model: Any) -> None:
+        saved.append(task.qid)
+        if task.qid == fail_on:
+            raise AutoReconnect("transient disconnect on the terminal history write")
+
+    executor: Any = object.__new__(TaskExecutor)
+    executor.history_recorder = SimpleNamespace(record_task_result=save)
+    executor.state_manager = MagicMock()
+    executor.state_manager.get_task.side_effect = lambda _name, _kind, qid: SimpleNamespace(qid=qid)
+    executor._events = MagicMock()
+    executor._events.require_task_allowed.return_value = SimpleNamespace(overrides={})
+    executor._reject_batch_input_overrides = MagicMock()
+    executor._start_task = MagicMock()
+    executor._require_mux_mapping = MagicMock()
+    executor._prepare_batch_inputs = lambda _task, _backend, _qids, record: record
+    executor._prepare_batch_mux_participants = MagicMock()
+    executor._progress_context = lambda *_args: nullcontext()
+    executor._input_resolver = MagicMock()
+    executor._save_run_raw_data = MagicMock()
+    executor._postprocess_batch = MagicMock()
+    executor._record_failure = MagicMock()
+    executor._update_execution = lambda record: record
+    executor._finalize_execution = lambda record: record
+    return executor
+
+
+def test_a_terminal_history_failure_after_the_batch_measured_is_not_retried() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from qdash.workflow.engine.task.types import TaskPersistenceError
+
+    measured: list[list[str]] = []
+    saved: list[str] = []
+    executor = _history_failing_executor(saved, fail_on="36")
+    task = SimpleNamespace(
+        get_name=lambda: "CheckResonatorSpectroscopy",
+        get_task_type=lambda: "qubit",
+        batch_run=lambda _backend, qids: measured.append(list(qids)) or SimpleNamespace(r2=None),
+    )
+
+    with pytest.raises(TaskPersistenceError, match="recording its results failed") as raised:
+        executor.execute_batch(task, MagicMock(), ["36", "40"], execution_record=MagicMock())
+
+    assert measured == [["36", "40"]]
+    # The other qid's history is still written.
+    assert saved == ["36", "40"]
+    assert type(raised.value.__cause__).__name__ == "AutoReconnect"
+    assert aborts_batch_retry(raised.value)

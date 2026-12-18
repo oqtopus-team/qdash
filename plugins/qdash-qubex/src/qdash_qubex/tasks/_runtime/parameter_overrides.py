@@ -9,6 +9,7 @@ from qdash.plugin_sdk import run_logger
 from qdash_qubex.tasks._runtime.frequency_settings import (
     backend_settings_for_frequency,
 )
+from qdash_qubex.tasks._runtime.quel3_workarounds import managed_modified_frequencies
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +47,9 @@ def overridden_control_params(
                 values_by_label[label] = override_value
 
         if control_frequency is not None:
-            with exp.modified_frequencies({label: control_frequency}):
+            with managed_modified_frequencies(
+                exp, {label: control_frequency}, context=f"a control frequency override of {label}"
+            ):
                 yield
         else:
             yield
@@ -85,5 +88,9 @@ def modified_qubit_readout_frequencies(
                     exp.system_manager.modified_backend_settings(**backend_settings)
                 )
 
-        stack.enter_context(exp.modified_frequencies(frequency_overrides))
+        stack.enter_context(
+            managed_modified_frequencies(
+                exp, frequency_overrides, context=f"frequency overrides of {qubit_label}"
+            )
+        )
         yield
