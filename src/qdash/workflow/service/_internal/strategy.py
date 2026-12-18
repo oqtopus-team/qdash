@@ -178,12 +178,13 @@ def resolve_parallel_batch_workers(max_parallel_workers: int | None, logger: Any
 class OneQubitParallelBatchStrategy(OneQubitStrategy):
     """``parallel_batch``: box-atomic MUX chunks, each call batched over a chunk.
 
-    Every call must be a MUX-level task with ``batch_run``; the plan is checked
-    before any hardware work and never falls back to single-target runs. The
-    scheduler splits MUXes into port-level stages, groups the MUXes of a stage
-    that share a box into blocks, and packs the blocks into at most
+    Every call's task must implement ``batch_run``; the plan is checked before
+    any hardware work and never falls back to single-target runs. The scheduler
+    splits MUXes into port-level stages, groups the MUXes of a stage that share
+    a box into blocks, and packs the blocks into at most
     ``max_parallel_workers`` chunks. Each chunk runs in its own worker process
-    and runs each call once over its MUX representatives.
+    and runs each call once: a MUX-level task over its MUX representatives, a
+    qubit-level task over the running qubits of every MUX.
 
     Faults stay local: a chunk whose process fails fails only its own qubits,
     and a batch that raises over several MUXes retries each MUX on its own, so

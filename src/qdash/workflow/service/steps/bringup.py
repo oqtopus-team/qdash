@@ -70,11 +70,12 @@ class BringUp(CalibrationStep):
     failed as skipped and runs its own later calls; set ``on_failure="stop"`` on
     the MUX call to keep the members fail-fast.
 
-    ``execution_mode="parallel_batch"`` needs MUX targets and calls that are all
-    MUX-level tasks with ``batch_run`` (such as ``CheckResonatorSpectroscopy``);
-    the pipeline rejects any other plan before it starts. MUXes that share a box
-    run in one worker process, and each call runs once over a chunk's MUX
-    representatives. ``max_parallel_workers`` caps the worker processes of such
+    ``execution_mode="parallel_batch"`` needs MUX targets and calls whose tasks
+    all implement ``batch_run``; the pipeline rejects any other plan before it
+    starts. MUXes that share a box run in one worker process, and each call runs
+    once per chunk: a MUX-level task (such as ``CheckResonatorSpectroscopy``)
+    over the chunk's MUX representatives, a qubit-level task (such as
+    ``CheckQubitSpectroscopy``) over the running qubits of every MUX. ``max_parallel_workers`` caps the worker processes of such
     a step; ``None`` uses the server's ``QDASH_MAX_PARALLEL_WORKERS``, which also
     caps a larger value. Other modes reject ``max_parallel_workers``.
 
@@ -148,7 +149,7 @@ class BringUp(CalibrationStep):
     def preflight(self, session: ExecutionRuntime) -> None:
         """Reject a batch plan its mode cannot run, before ConfigureAll or any hardware work.
 
-        ``parallel_batch`` needs batch-capable MUX-level tasks;
+        ``parallel_batch`` needs batch-capable tasks;
         ``simultaneous_spectroscopy`` needs batch-capable tasks that are not MUX-level.
         """
         if self.execution_mode == "parallel_batch":

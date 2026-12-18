@@ -16,8 +16,10 @@ drive sweep is planned with ``exp.ctx.system_manager.plan_frequency_sweep``
 and its carrier segments are applied with ``modified_sweep_configuration``
 only when the active segments change. Two qubits whose planned sweeps touch the
 same ``(box, port)`` would overwrite each other's LO/CNCO, so such a group is
-scanned one qubit at a time instead. The Qubex-compatible payloads and figures
-are built by the sibling shim ``cw_results``.
+scanned one qubit at a time instead. With ``mux_units``, the qubits of several
+MUXes scan together: each MUX is grouped and centered on its own, and readout
+group ``w`` of every MUX runs in one wave. The Qubex-compatible payloads and
+figures are built by the sibling shim ``cw_results``.
 
 Temporary bridge: this module is intended to be upstreamed into Qubex as native
 multi-target ``scan_qubit_frequencies`` / ``qubit_spectroscopy`` /
@@ -265,6 +267,22 @@ def _scan(
     return {label: np.array(values) for label, values in signals.items()}
 
 
+def _validated_mux_units(
+    labels: Sequence[str], mux_units: Sequence[Sequence[str]]
+) -> list[list[str]]:
+    """``mux_units`` without empty MUXes, checked to cover ``labels`` exactly once."""
+    flat = [label for unit in mux_units for label in unit]
+    if len(set(flat)) != len(flat):
+        raise ValueError(f"mux_units must not repeat a label, got {[list(u) for u in mux_units]}")
+    missing = sorted(set(labels) - set(flat))
+    extra = sorted(set(flat) - set(labels))
+    if missing or extra:
+        raise ValueError(
+            f"mux_units must cover the targets exactly: missing {missing}, extra {extra}"
+        )
+    return [list(unit) for unit in mux_units if unit]
+
+
 def _for_each_scan_unit(
     exp: Any,
     labels: Sequence[str],
@@ -278,11 +296,29 @@ def _for_each_scan_unit(
     allow_adjacent: bool,
     drive_context: DriveContext | None,
     measure: Callable[[list[_ScanTarget]], None],
+    mux_units: Sequence[Sequence[str]] | None = None,
 ) -> list[list[str]]:
     """Call ``measure`` for each scan unit with its readout group's carriers centered.
 
-    Returns the readout groups in measurement order.
+    ``mux_units`` lists the targets of each MUX when they span several MUXes;
+    each MUX is grouped by readout band on its own, and the MUXes' groups run in
+    waves (see ``_for_each_multi_mux_wave``). Returns the readout groups in
+    measurement order.
     """
+    if mux_units is not None:
+        return _for_each_multi_mux_wave(
+            exp,
+            _validated_mux_units(labels, mux_units),
+            frequency_ranges=frequency_ranges,
+            readout_frequencies=readout_frequencies,
+            readout_amplitudes=readout_amplitudes,
+            subrange_width=subrange_width,
+            mux_slots=mux_slots,
+            max_readout_span_ghz=max_readout_span_ghz,
+            allow_adjacent=allow_adjacent,
+            drive_context=drive_context,
+            measure=measure,
+        )
     groups = group_qubits_by_readout_band(
         {label: readout_frequencies[label] for label in labels},
         mux_slots=None if mux_slots is None else {label: mux_slots[label] for label in labels},
@@ -311,6 +347,73 @@ def _for_each_scan_unit(
     return groups
 
 
+def _for_each_multi_mux_wave(
+    exp: Any,
+    mux_units: list[list[str]],
+    *,
+    frequency_ranges: Mapping[str, Any],
+    readout_frequencies: Mapping[str, float],
+    readout_amplitudes: Mapping[str, float],
+    subrange_width: float | None,
+    mux_slots: Mapping[str, int] | None,
+    max_readout_span_ghz: float,
+    allow_adjacent: bool,
+    drive_context: DriveContext | None,
+    measure: Callable[[list[_ScanTarget]], None],
+) -> list[list[str]]:
+    """Scan several MUXes together: wave ``w`` runs readout group ``w`` of every MUX.
+
+    Each MUX is grouped by readout band on its own and centers its own readout
+    carriers, so the MUXes' readout bands never constrain each other. Every
+    target of a wave is planned and split into scan units together; targets
+    whose planned sweeps share a control port are still scanned one at a time
+    (QuEL-3 port ids are qualified by their unit, so ports of different boxes
+    never collide). One MUX alone scans exactly as without ``mux_units``.
+    Returns the readout groups in measurement order.
+    """
+    per_mux_groups = [
+        group_qubits_by_readout_band(
+            {label: readout_frequencies[label] for label in unit},
+            mux_slots=(
+                {label: mux_slots[label] for label in unit}
+                if mux_slots is not None and all(label in mux_slots for label in unit)
+                else None
+            ),
+            max_span_ghz=max_readout_span_ghz,
+            allow_adjacent=allow_adjacent,
+        )
+        for unit in mux_units
+    ]
+    measured: list[list[str]] = []
+    for wave in range(max(len(groups) for groups in per_mux_groups)):
+        wave_groups = [groups[wave] for groups in per_mux_groups if wave < len(groups)]
+        with ExitStack() as stack:
+            for group in wave_groups:
+                group_readouts = [float(readout_frequencies[label]) for label in group]
+                center = (min(group_readouts) + max(group_readouts)) / 2
+                stack.enter_context(
+                    centered_readout_group(exp, [f"R{label}" for label in group], center)
+                )
+            targets = [
+                _plan_target(
+                    exp,
+                    label,
+                    frequency_ranges.get(label),
+                    subrange_width=subrange_width,
+                    readout_frequency=readout_frequencies[label],
+                    readout_amplitude=readout_amplitudes[label],
+                )
+                for group in wave_groups
+                for label in group
+            ]
+            for unit in _scan_units(targets):
+                unit_labels = [target.label for target in unit]
+                with drive_context(unit_labels) if drive_context else nullcontext():
+                    measure(unit)
+        measured.extend(wave_groups)
+    return measured
+
+
 def multiplexed_scan_qubit_frequencies(
     exp: Any,
     targets: Sequence[str],
@@ -331,8 +434,9 @@ def multiplexed_scan_qubit_frequencies(
     plot: bool = False,
     save_image: bool = False,
     drive_context: DriveContext | None = None,
+    mux_units: Sequence[Sequence[str]] | None = None,
 ) -> dict[str, Result]:
-    """Qubex ``scan_qubit_frequencies`` for the qubits of one MUX, a readout group at a time.
+    """Qubex ``scan_qubit_frequencies`` for the qubits of one or more MUXes, a readout group at a time.
 
     Shim: replaces a native multi-target ``scan_qubit_frequencies`` until one
     exists in Qubex.
@@ -361,6 +465,11 @@ def multiplexed_scan_qubit_frequencies(
         save_image: Whether to save each qubit's scan figure.
         drive_context: Optional context entered around each set of qubits scanned
             together, given their labels (for example a backend port workaround).
+        mux_units: Targets of each MUX when ``targets`` spans several MUXes.
+            Each MUX is grouped by readout band on its own, and readout group
+            ``w`` of every MUX is scanned together in wave ``w``, each MUX
+            centering its own readout carriers. ``None`` treats ``targets`` as
+            one MUX.
 
     Returns:
         For each target, a ``Result`` with Qubex's ``peaks``,
@@ -370,7 +479,7 @@ def multiplexed_scan_qubit_frequencies(
 
     Raises:
         ValueError: If ``targets`` is empty or repeats a label, or a target lacks
-            an input.
+            an input, or ``mux_units`` does not cover ``targets`` exactly once.
     """
     labels = _validated_labels(
         targets,
@@ -410,6 +519,7 @@ def multiplexed_scan_qubit_frequencies(
         allow_adjacent=allow_adjacent,
         drive_context=drive_context,
         measure=measure,
+        mux_units=mux_units,
     )
     return {label: results[label] for label in labels}
 
@@ -432,8 +542,9 @@ def multiplexed_multi_qubit_spectroscopy(
     plot: bool = False,
     save_image: bool = False,
     drive_context: DriveContext | None = None,
+    mux_units: Sequence[Sequence[str]] | None = None,
 ) -> dict[str, Result]:
-    """Qubex ``qubit_spectroscopy`` for the qubits of one MUX, a readout group at a time.
+    """Qubex ``qubit_spectroscopy`` for the qubits of one or more MUXes, a readout group at a time.
 
     The readout carriers of each group stay centered over the whole power
     sweep. At each power, the drive amplitude is ``sqrt(10 ** (power / 10))``
@@ -485,6 +596,7 @@ def multiplexed_multi_qubit_spectroscopy(
         allow_adjacent=allow_adjacent,
         drive_context=drive_context,
         measure=measure,
+        mux_units=mux_units,
     )
     return {
         label: spectroscopy_result(
@@ -518,8 +630,9 @@ def multiplexed_measure_qubit_resonance(
     plot: bool = False,
     save_image: bool = False,
     drive_context: DriveContext | None = None,
+    mux_units: Sequence[Sequence[str]] | None = None,
 ) -> dict[str, Result]:
-    """Qubex ``measure_qubit_resonance`` for the qubits of one MUX, a readout group at a time.
+    """Qubex ``measure_qubit_resonance`` for one or more MUXes, a readout group at a time.
 
     Scans every target with ``multiplexed_scan_qubit_frequencies``, then fits each
     qubit's unwrapped phase to a square-root Lorentzian and rescales its drive
@@ -548,6 +661,7 @@ def multiplexed_measure_qubit_resonance(
         allow_adjacent=allow_adjacent,
         mux_slots=mux_slots,
         drive_context=drive_context,
+        mux_units=mux_units,
     )
     return {
         label: resonance_result(

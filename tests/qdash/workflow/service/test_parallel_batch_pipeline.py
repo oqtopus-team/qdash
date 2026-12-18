@@ -170,9 +170,10 @@ def test_parallel_batch_strategy_checks_the_plan_before_scheduling(
 ) -> None:
     session = PipelineSession()
     config = OneQubitConfig(
-        mux_ids=[0, 1, 2], exclude_qids=[], plan=_plan(TaskCall(name=RESO), TaskCall(name=QSPEC))
+        mux_ids=[0, 1, 2], exclude_qids=[], plan=_plan(TaskCall(name=RESO), TaskCall(name=MAPPING))
     )
 
+    # MAPPING has no batch execution in this module's capability fixture.
     with pytest.raises(ValueError, match="parallel_batch cannot run this step"):
         OneQubitParallelBatchStrategy().execute(cast("ExecutionRuntime", session), config)
     assert chunk_calls == []

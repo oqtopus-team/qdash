@@ -56,10 +56,11 @@ the step's `max_parallel_workers` capped by `QDASH_MAX_PARALLEL_WORKERS`.
 | `parallel_by_round` | All qubits finish before the next round |
 | `sequential` | One qubit at a time |
 | `simultaneous_spectroscopy` | Each supported call measures a batch |
-| `parallel_batch` | Each call runs once over the MUX representatives of a chunk |
+| `parallel_batch` | Each call runs once per chunk: a MUX-level task over the MUX representatives, a qubit-level task over the running qubits of every MUX |
 
-`parallel_batch` accepts only MUX-level tasks with `batch_run` and rejects any other plan before
-the pipeline starts. A chunk whose worker process fails fails only its own qubits, and a batch that
+`parallel_batch` accepts only tasks with `batch_run` and rejects any other plan before the
+pipeline starts. A MUX-level task is told apart from a qubit-level one by the task's
+`is_mux_level`, never by which qubits run it. A chunk whose worker process fails fails only its own qubits, and a batch that
 raises over several MUXes is retried MUX by MUX, so only the broken MUX fails.
 
 Except spectroscopy and `parallel_batch`, a target runs its entire call list independently. Parallel modes do not

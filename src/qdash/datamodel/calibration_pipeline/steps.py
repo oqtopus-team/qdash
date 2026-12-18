@@ -157,9 +157,9 @@ class BringUpStep(_StepBase):
             "parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one "
             "after another. parallel_by_round: rounds of qubits from different MUXes. "
             "sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: "
-            "experimental batch spectroscopy. parallel_batch: every call must be a MUX-level "
-            "task with batch execution; MUXes run in box-atomic chunks, one worker process per "
-            "chunk. Bring-up has no manual rounds."
+            "experimental batch spectroscopy. parallel_batch: every call must be a task with batch "
+            "execution; MUXes run in box-atomic chunks, one worker process per chunk, and each "
+            "call runs once over the chunk's MUXes. Bring-up has no manual rounds."
         ),
     )
     # Omitted from dumps when false so existing specs keep their plan digest.

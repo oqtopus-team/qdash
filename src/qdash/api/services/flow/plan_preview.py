@@ -66,7 +66,7 @@ _AUTOMATIC_SUMMARIES = {
         "Experimental: each supported spectroscopy call measures a batch of qubits at once."
     ),
     "parallel_batch": (
-        "MUXes run in box-atomic chunks, one worker process per chunk; each MUX-level call "
+        "MUXes run in box-atomic chunks, one worker process per chunk; each batch call "
         "runs once over the MUXes of a chunk."
     ),
 }

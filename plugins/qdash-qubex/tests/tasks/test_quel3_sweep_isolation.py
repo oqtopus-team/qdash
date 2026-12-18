@@ -13,6 +13,7 @@ from test_check_resonator_qubit_mapping import FakeExperiment as MappingFakeExpe
 from test_check_resonator_qubit_mapping import _make_task as make_mapping_task
 from typing_extensions import override
 
+from qdash_qubex.tasks._runtime import batch_inputs
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     Quel3PortRestoreError,
     quel3_sweep_port_workaround,
@@ -209,6 +210,13 @@ def test_qubit_spectroscopy_sweeps_with_isolated_drive_port(monkeypatch, batch: 
         task, "_modified_qubit_readout_frequencies", lambda *args, **kwargs: nullcontext()
     )
     backend = cast("QubexBackend", object())
+    # A batch reads each qubit's stored calibration and its explicit sweep.
+    stored = {
+        "readout_frequency": {"value": 6.0, "unit": "GHz"},
+        "readout_amplitude": {"value": 0.04, "unit": "a.u."},
+    }
+    monkeypatch.setattr(batch_inputs, "stored_calibration", lambda _backend, _qid: stored)
+    task.run_parameters["frequency_range"].value = (4.0, 4.1, 0.01)
 
     if batch:
         task.batch_run(backend, ["0", "1"])

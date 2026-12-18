@@ -23,10 +23,11 @@ splits that list into per-task barriers.
     qubits, so every call is a barrier for its batch.
 
 ``parallel_batch``
-    Every call must be a MUX-level task with ``batch_run``; the step is
-    rejected before any hardware work otherwise. MUXes are packed into chunks,
-    each chunk runs in one worker process, and each call runs once over the
-    chunk's MUX representatives. Within a stage, channels of the form
+    Every call must be a task with ``batch_run``; the step is rejected before
+    any hardware work otherwise. MUXes are packed into chunks, each chunk runs
+    in one worker process, and each call runs once over the chunk: a MUX-level
+    call over the chunk's MUX representatives, a qubit-level call over the
+    still-active qubits of every MUX in the chunk. Within a stage, channels of the form
     ``<box ID>:<port>`` conflict only on a shared port, so MUXes that share a
     box on different ports run in the same stage; MUXes that share a box always
     share a chunk, so no box is driven by two processes. Other channels (such as

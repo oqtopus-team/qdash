@@ -222,21 +222,12 @@ def parallel_batch_preflight_problems(
 ) -> list[str]:
     """Reasons ``parallel_batch`` cannot run the plan, found before any hardware work.
 
-    Every call must be a MUX-level task with ``batch_run`` and no calibration
-    input overrides, because ``parallel_batch`` runs each call once over the
-    representatives of a chunk's MUXes and never falls back to single-target runs.
+    Every call must implement ``batch_run`` and have no calibration input
+    overrides, because ``parallel_batch`` runs each call once per chunk (a
+    MUX-level task over the MUX representatives, a qubit-level task over the
+    active qubits of every MUX) and never falls back to single-target runs.
     """
-    from qdash.workflow.calibtasks.instances import is_mux_task
-
-    capable = batch_capable_tasks(backend_name)
-    problems = batch_preflight_problems(plan, task_defaults, capable)
-    for call in plan.calls:
-        if capable.get(call.name) is not None and not is_mux_task(call.name, backend_name):
-            problems.append(
-                f"{plan.step_id}.{call.resolved_call_id} ({call.name}): task is not MUX-level; "
-                "parallel_batch runs only MUX-level tasks across MUXes"
-            )
-    return problems
+    return batch_preflight_problems(plan, task_defaults, batch_capable_tasks(backend_name))
 
 
 def simultaneous_spectroscopy_preflight_problems(
@@ -285,10 +276,14 @@ def check_parallel_batch_plan(session: ExecutionRuntime, plan: StepCalls) -> Non
 
 def cross_mux_batch_call_ids(
     session: ExecutionRuntime, plan: StepCalls, logger: Any
-) -> frozenset[str]:
-    """Ids of the plan's calls that a MUX chunk runs once over its MUX representatives.
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Ids of the plan's calls that a MUX chunk runs once across its MUXes.
 
-    A call qualifies when its task is MUX-level and implements ``batch_run``.
+    Returns ``(mux_level, qubit_level)``: a MUX-level task with ``batch_run``
+    runs over the chunk's MUX representatives, a qubit-level task with
+    ``batch_run`` over the active qubits of every MUX. The task's
+    ``is_mux_level`` decides which; it is never inferred from which qubits
+    run, because a chunk of slot-0 qubits runs a MUX-level call on all of them.
     A call with calibration input overrides, which batch execution rejects, runs
     MUX by MUX instead.
     """
@@ -296,9 +291,10 @@ def cross_mux_batch_call_ids(
 
     backend_name = session.backend_name
     capable = batch_capable_tasks(backend_name)
-    call_ids: set[str] = set()
+    mux_level: set[str] = set()
+    qubit_level: set[str] = set()
     for call in plan.calls:
-        if capable.get(call.name) is not True or not is_mux_task(call.name, backend_name):
+        if capable.get(call.name) is not True:
             continue
         effective = call.effective_settings(session.task_parameters)
         if effective.get(INPUT):
@@ -310,8 +306,11 @@ def cross_mux_batch_call_ids(
                 ", ".join(sorted(effective[INPUT])),
             )
             continue
-        call_ids.add(call.resolved_call_id)
-    return frozenset(call_ids)
+        if is_mux_task(call.name, backend_name):
+            mux_level.add(call.resolved_call_id)
+        else:
+            qubit_level.add(call.resolved_call_id)
+    return frozenset(mux_level), frozenset(qubit_level)
 
 
 def execute_mux_chunk_with_session(
@@ -327,9 +326,11 @@ def execute_mux_chunk_with_session(
     so the backend can measure them together and each result reaches only the
     chunk's running members of that MUX; each member
     then records the call exactly as in :func:`execute_mux_qubits_with_session`,
-    from its representative's result and distributed run. The other calls run
-    MUX by MUX, call by call, and a call with ``multiplex_qubits`` still batches
-    the qubits of one MUX. A representative that failed or stopped leaves the
+    from its representative's result and distributed run. A qubit-level call
+    with ``batch_run`` runs once over the running qubits of every MUX of the
+    chunk, without fan-out, retrying MUX by MUX if that batch raises. The other
+    calls run MUX by MUX, call by call, and a call with ``multiplex_qubits``
+    still batches the qubits of one MUX. A representative that failed or stopped leaves the
     later batches, and its members fail or skip under the step's policy.
 
     A chunk of one MUX still runs such a call as a batch, so ``parallel_batch``
@@ -338,8 +339,8 @@ def execute_mux_chunk_with_session(
     by qid.
     """
     groups = [list(group) for group in mux_groups if group]
-    call_ids = cross_mux_batch_call_ids(session, plan, logger)
-    if not call_ids:
+    call_ids, qubit_call_ids = cross_mux_batch_call_ids(session, plan, logger)
+    if not call_ids and not qubit_call_ids:
         results: TargetResultsMap = {}
         for group in groups:
             results.update(execute_mux_qubits_with_session(session, group, plan, logger))
@@ -352,6 +353,7 @@ def execute_mux_chunk_with_session(
         skip_call=mux_skip(session),
         representative_of=lambda qid, so_far: _mux_representative_result(session, qid, so_far),
         cross_mux_call_ids=call_ids,
+        cross_mux_qubit_call_ids=qubit_call_ids,
     )
     return {qid: chunk_results[qid] for group in groups for qid in group}
 

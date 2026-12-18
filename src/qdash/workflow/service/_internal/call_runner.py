@@ -521,6 +521,53 @@ def _run_cross_mux_batch_call(
     return _batch_entries(call, representatives, results)
 
 
+def _run_cross_mux_qubit_batch_call(
+    session: ExecutionRuntime,
+    call: TaskCall,
+    active_groups: list[list[str]],
+    plan: StepCalls,
+    logger: Any,
+) -> dict[str, CallResultDict]:
+    """Run a qubit-level call once over the active qubits of several MUXes.
+
+    ``active_groups`` holds each MUX's active qubits. No result is fanned out:
+    every qubit publishes only its own result. When the batch over several MUXes
+    raises an error that does not end the run, each MUX's qubits retry it in a
+    batch of their own, so one broken MUX does not fail the healthy MUXes of the
+    chunk. An error that leaves the hardware state unknown (see
+    :func:`aborts_batch_retry`) is raised instead of retried, from the joint
+    batch or from any per-MUX retry.
+    """
+    if not active_groups:
+        return {}
+    if len(active_groups) == 1:
+        return _run_batch_call(session, call, active_groups[0], plan, logger)
+    qids = [qid for group in active_groups for qid in group]
+    try:
+        results = _execute_batch(session, call, qids, plan, logger, None)
+    except Exception as exc:
+        if _ends_run(exc):
+            raise
+        if aborts_batch_retry(exc):
+            logger.exception(
+                "Batch call %s failed over qubits %s of several MUXes with an error that "
+                "leaves the hardware state unknown; not retrying",
+                call.resolved_call_id,
+                qids,
+            )
+            raise
+        logger.exception(
+            "Batch call %s failed over qubits %s of several MUXes; retrying each MUX on its own",
+            call.resolved_call_id,
+            qids,
+        )
+        entries: dict[str, CallResultDict] = {}
+        for group in active_groups:
+            entries.update(_run_batch_call(session, call, group, plan, logger))
+        return entries
+    return _batch_entries(call, qids, results)
+
+
 def _batch_entries(
     call: TaskCall, qids: list[str], results: Mapping[str, Any]
 ) -> dict[str, CallResultDict]:
@@ -628,6 +675,7 @@ def run_mux_chunk_calls(
         [str, Mapping[str, TargetCallSummaryDict]], tuple[str, TargetCallSummaryDict] | None
     ],
     cross_mux_call_ids: frozenset[str] = frozenset(),
+    cross_mux_qubit_call_ids: frozenset[str] = frozenset(),
 ) -> TargetResultsMap:
     """Run the calls of several MUX groups call by call in one session.
 
@@ -643,7 +691,13 @@ def run_mux_chunk_calls(
     :func:`_run_cross_mux_batch_call`), so one broken MUX does not fail the
     healthy MUXes of the chunk. The members then record the call as
     :func:`run_target_calls` does, seeing their representative's result and
-    distributed run. Every other call runs group by group as
+    distributed run.
+
+    A call whose id is in ``cross_mux_qubit_call_ids`` (a qubit-level task with
+    ``batch_run``) runs once over the active qubits of every group, without any
+    fan-out, and retries MUX by MUX when that batch raises (see
+    :func:`_run_cross_mux_qubit_batch_call`). A qubit it fails stops only itself
+    for the later calls. Every other call runs group by group as
     :func:`run_multiplexed_mux_calls` runs it for one group. Each qubit's result
     has the same shape as :func:`run_target_calls` returns.
     """
@@ -671,6 +725,18 @@ def run_mux_chunk_calls(
                 stopped_by[qid] = call.resolved_call_id
 
     for call in plan.calls:
+        if call.resolved_call_id in cross_mux_qubit_call_ids:
+            active_set = set(_active_qids(call, all_qids, calls_by_qid, stopped_by))
+            active_groups = [
+                active_group
+                for active_group in (
+                    [qid for qid in group if qid in active_set] for group in mux_groups
+                )
+                if active_group
+            ]
+            entries = _run_cross_mux_qubit_batch_call(session, call, active_groups, plan, logger)
+            _record_batch_entries(call, plan, entries, calls_by_qid, stopped_by)
+            continue
         if call.resolved_call_id in cross_mux_call_ids:
             active = _active_qids(call, all_qids, calls_by_qid, stopped_by)
             runners = _qids_running(call, active, skip_call)

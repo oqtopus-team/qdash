@@ -142,8 +142,9 @@ class BringUp(ExecutionStep):
     """Initial characterization: spectroscopy and chevron per MUX and qubit.
 
     ``tasks`` defaults to the bring-up task calls; ``execution_mode`` applies to MUX targets.
-    ``"parallel_batch"`` runs MUX-level tasks with batch execution over box-atomic MUX
-    chunks, one worker process per chunk; ``max_parallel_workers`` (``parallel_batch``
+    ``"parallel_batch"`` runs tasks with batch execution over box-atomic MUX chunks,
+    one worker process per chunk (a MUX-level task over the chunk's MUX
+    representatives, a qubit-level task over its qubits); ``max_parallel_workers`` (``parallel_batch``
     only) caps those processes, and unset uses the server's limit.
     """
 
