@@ -37,6 +37,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from qdash.plugin_sdk._testing_isolation import forbidden_imports
+from qdash.plugin_sdk._testing_raw_data import (
+    check_batch_raw_data,
+    check_raw_data_items,
+    check_required_raw_data,
+)
 from qdash.plugin_sdk._testing_resources import check as _check
 from qdash.plugin_sdk._testing_resources import (
     check_knowledge_path,
@@ -556,6 +561,8 @@ def assert_task_conforms(
     qid: str = "0",
     run_execution: bool = True,
     execution_id: str = "conformance",
+    run_batch: bool = True,
+    require_raw_data: bool = False,
 ) -> PostProcessResult | None:
     """Assert that ``task_cls`` is a registered task QDash can list, build, and run.
 
@@ -569,6 +576,15 @@ def assert_task_conforms(
     ``postprocess``. Each must return its result type, the result must carry no
     ``validation_error``, and every figure must be one QDash can save: a Plotly figure, a
     ``FigureArtifact``, a Plotly JSON mapping, PNG ``bytes``, or an object with ``savefig()``.
+
+    Raw data from ``extract_raw_data`` and in ``PostProcessResult.raw_data`` must be a list
+    whose items QDash can save as NetCDF files: a ``NetCDFArtifact`` such as ``PreFitRawData``,
+    or a numeric array. Each item is written to a temporary file; only a missing netCDF4
+    skips the write. With ``require_raw_data``, ``extract_raw_data`` must return at least one
+    item, as a measurement task that saves its data before postprocessing does. With
+    ``run_batch``, a task that supports ``batch_run`` also runs it once on ``[qid]`` (a
+    ``batch_run`` that raises ``NotImplementedError`` is skipped), and
+    ``extract_batch_raw_data`` must map that qid to raw data under the same rules.
 
     Returns:
         The ``PostProcessResult`` when the task ran, otherwise ``None``.
@@ -602,11 +618,9 @@ def assert_task_conforms(
         isinstance(run_result, RunResult),
         f"{owner} run() returned {type(run_result).__name__}, not a RunResult",
     )
-    raw_data = task.extract_raw_data(run_result)
-    _check(
-        isinstance(raw_data, list),
-        f"{owner} extract_raw_data() returned {type(raw_data).__name__}, not a list",
-    )
+    raw_data = check_raw_data_items(owner, "extract_raw_data()", task.extract_raw_data(run_result))
+    if require_raw_data:
+        check_required_raw_data(owner, "extract_raw_data()", raw_data)
     post = task.postprocess(backend, execution_id, run_result, qid)
     _check(
         isinstance(post, PostProcessResult),
@@ -622,7 +636,38 @@ def assert_task_conforms(
         f"{owner} rejected its result on qid {qid!r}: {post.validation_error}",
     )
     _check_figures(owner, post.figures)
+    check_raw_data_items(owner, "PostProcessResult.raw_data", post.raw_data)
+    if run_batch and task_cls.supports_batch_run():
+        _check_batch_run(task_cls, backend, qid, owner, require_raw_data=require_raw_data)
     return post
+
+
+def _check_batch_run(
+    task_cls: type[BaseTask],
+    backend: BaseBackend,
+    qid: str,
+    owner: str,
+    *,
+    require_raw_data: bool,
+) -> None:
+    """Run ``batch_run`` on ``[qid]`` as the executor does and check its raw data.
+
+    A ``batch_run`` that raises ``NotImplementedError`` is a placeholder without the
+    ``batch_run_stub`` marker, so the task has no batch run to check.
+    """
+    task = task_cls()
+    task.prepare_batch_inputs(backend, qid)
+    task.resolve_run_parameters(backend, qid)
+    try:
+        run_result = task.batch_run(backend, [qid])
+    except NotImplementedError:
+        return
+    _check(
+        isinstance(run_result, RunResult),
+        f"{owner} batch_run() returned {type(run_result).__name__}, not a RunResult",
+    )
+    extracted = task.extract_batch_raw_data(backend, run_result, [qid])
+    check_batch_raw_data(owner, extracted, [qid], require=require_raw_data)
 
 
 @dataclass(frozen=True)
@@ -675,6 +720,7 @@ def run_plugin_conformance(
     check_references: bool = False,
     check_notes: bool = True,
     check_worker_threads: bool = True,
+    require_raw_data: bool = False,
 ) -> ConformanceReport:
     """Run every conformance check that applies to ``plugin``.
 
@@ -691,7 +737,8 @@ def run_plugin_conformance(
        imported and each task they define is checked and run once on ``sample_qid`` with
        :func:`assert_task_conforms`, on the connected backend. When a declared catalog
        describes the backend's tasks, it must list exactly those tasks. A factory may also
-       name a backend the plugin adds tasks to through a ``TaskSpec``.
+       name a backend the plugin adds tasks to through a ``TaskSpec``. With
+       ``require_raw_data``, every task run must return raw data from ``extract_raw_data``.
 
     Importing task modules registers their tasks in ``BaseTask.registry`` as QDash does;
     wrap the call in :func:`isolated_task_registry` to undo that afterwards.
@@ -751,7 +798,9 @@ def run_plugin_conformance(
         backend.connect()
         try:
             for task_cls in tasks:
-                assert_task_conforms(task_cls, backend=backend, qid=sample_qid)
+                assert_task_conforms(
+                    task_cls, backend=backend, qid=sample_qid, require_raw_data=require_raw_data
+                )
                 checked_tasks.append((name, task_cls.name))
         finally:
             backend.disconnect()
