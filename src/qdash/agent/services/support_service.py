@@ -12,6 +12,10 @@ if TYPE_CHECKING:
     import logging
     from pathlib import Path
 
+# Raster figure formats multimodal model APIs accept as image inputs. SVG is left out on
+# purpose: it is a vector document, and the model providers reject it as an image.
+_VISION_FIGURE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp"})
+
 
 class AgentSupportDataAccessProtocol(Protocol):
     """Subset of data-access methods used by support helpers."""
@@ -72,16 +76,16 @@ class AgentSupportService:
         }
 
     def load_figure_as_base64(self, figure_paths: list[str]) -> str | None:
-        """Read the first existing PNG file from figure_paths and return base64."""
+        """Read the first existing raster figure from figure_paths and return base64."""
         images = self.load_figures_as_base64(figure_paths)
         return images[0][0] if images else None
 
     def load_figures_as_base64(self, figure_paths: list[str]) -> list[tuple[str, str]]:
-        """Read existing PNG figures and return labeled target images."""
+        """Read existing raster figures (PNG, JPEG, WebP) and return labeled target images."""
         images: list[tuple[str, str]] = []
         for figure_path in figure_paths:
             path = resolve_calib_data_path(figure_path)
-            if path.is_file() and path.suffix.lower() == ".png":
+            if path.is_file() and path.suffix.lower() in _VISION_FIGURE_SUFFIXES:
                 if path.stat().st_size > self._max_figure_size:
                     self._logger.warning("Figure %s exceeds 5MB size limit, skipping", figure_path)
                     continue

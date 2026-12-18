@@ -37,7 +37,7 @@ import type {
   TaskResultFigureOptions,
 } from "./qdash-connection-options.js";
 
-export { executionListProblems, mediaTypeForPath } from "./qdash-connection-checks.js";
+export { executionListProblems, isVisionImageType, mediaTypeForPath } from "./qdash-connection-checks.js";
 export * from "./qdash-connection-options.js";
 
 /**
