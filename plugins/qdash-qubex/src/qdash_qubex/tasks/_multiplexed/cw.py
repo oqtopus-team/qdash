@@ -64,6 +64,10 @@ from qdash_qubex.tasks._multiplexed.sweep import (
     group_qubits_by_readout_band,
     validated_mux_units,
 )
+from qdash_qubex.tasks._runtime.quel3_workarounds import (
+    guard_quel3_execution,
+    managed_sweep_configuration,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Hashable, Mapping, Sequence
@@ -247,13 +251,15 @@ def _scan(
                 for target in active:
                     segment = target.plan[target.segment_index[step]]
                     carriers.enter_context(
-                        system_manager.modified_sweep_configuration(segment.configuration)
+                        managed_sweep_configuration(
+                            system_manager, segment.configuration, context="a CW qubit scan"
+                        )
                     )
                 applied = segments
             schedule = _schedule(active, amplitudes, simultaneous_drive=settings.simultaneous_drive)
             frequencies = {target.label: float(target.frequencies[step]) for target in active}
             frequencies.update({target.resonator: target.readout_frequency for target in active})
-            with ctx.modified_frequencies(frequencies):
+            with guard_quel3_execution("a CW qubit scan"), ctx.modified_frequencies(frequencies):
                 result = ctx.measurement.execute(
                     schedule=schedule,
                     shot_averaging=True,

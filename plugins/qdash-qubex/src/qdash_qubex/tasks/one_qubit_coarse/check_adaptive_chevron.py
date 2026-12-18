@@ -27,6 +27,7 @@ from qdash_qubex.tasks._multiplexed.chevron import (
     temporary_readout_amplitudes,
 )
 from qdash_qubex.tasks._multiplexed.sweep import default_max_readout_span_ghz
+from qdash_qubex.tasks._runtime.quel3_workarounds import guard_quel3_execution
 from qdash_qubex.tasks.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -324,17 +325,18 @@ class CheckAdaptiveChevron(QubexTask):
         qubit_frequency: float,
         control_amplitude: float,
     ) -> dict[str, Any]:
-        adaptive_result = estimate_qubit_frequency_from_chevron_adaptive(
-            exp=exp,
-            targets=[label],
-            frequencies={label: qubit_frequency},
-            amplitudes={label: control_amplitude},
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
-            target_amplitude_scale_bounds=target_amplitude_scale_bounds(control_amplitude),
-            plot=False,
-            save_image=False,
-        )
+        with guard_quel3_execution(f"adaptive chevron of {label}"):
+            adaptive_result = estimate_qubit_frequency_from_chevron_adaptive(
+                exp=exp,
+                targets=[label],
+                frequencies={label: qubit_frequency},
+                amplitudes={label: control_amplitude},
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+                target_amplitude_scale_bounds=target_amplitude_scale_bounds(control_amplitude),
+                plot=False,
+                save_image=False,
+            )
         result_data = adaptive_result_data(adaptive_result)
         result_data["figures"] = getattr(adaptive_result, "figures", {})
         return result_data

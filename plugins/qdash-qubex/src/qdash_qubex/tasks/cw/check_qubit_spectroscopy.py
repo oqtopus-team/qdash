@@ -1,3 +1,5 @@
+import asyncio
+import concurrent.futures
 import copy
 import logging
 import math
@@ -40,7 +42,8 @@ from qdash_qubex.tasks._runtime.batch_inputs import (
 )
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
-    Quel3PortRestoreError,
+    aborts_hardware_use,
+    guard_quel3_execution,
     quel3_sweep_port_workaround,
     quel3_sweep_ports_workaround,
 )
@@ -504,6 +507,7 @@ class CheckQubitSpectroscopy(QubexTask):
             raise ValueError("readout_frequency input parameter is required")
 
         with (
+            guard_quel3_execution(f"qubit spectroscopy of {label}"),
             quel3_sweep_port_workaround(exp, label),
             self._modified_qubit_readout_frequencies(
                 exp,
@@ -565,6 +569,7 @@ class CheckQubitSpectroscopy(QubexTask):
                 amplitude: float, frequency_range: Any, label: str = label, values: Any = values
             ) -> Any:
                 with (
+                    guard_quel3_execution(f"qubit spectroscopy of {label}"),
                     quel3_sweep_port_workaround(exp, label),
                     self._modified_qubit_readout_frequencies(
                         exp,
@@ -697,7 +702,9 @@ class CheckQubitSpectroscopy(QubexTask):
         ``qid`` alone: it is recorded for ``postprocess``, so a batch keeps the other
         qubits' results and goes on measuring. The first sweep is still returned when it
         has a figure, for diagnosis; otherwise None is. A QuEL-3 port left unrestored
-        is not qubit-local, so ``Quel3PortRestoreError`` propagates and aborts the batch.
+        is not qubit-local, so ``Quel3PortRestoreError`` propagates and aborts the batch, as
+        does any error that left the hardware state unknown (``Quel3HardwareStateError``,
+        Qubex's ``Quel3ExecutionOutcomeUnknown``) and any cancellation.
         """
         self._full_band_qids.discard(qid)
         self._f01_estimates.pop(qid, None)
@@ -729,9 +736,9 @@ class CheckQubitSpectroscopy(QubexTask):
                 measure=measure,
                 estimate=estimate,
             )
-        except Quel3PortRestoreError:
-            raise
         except Exception as error:
+            if _ends_batch(error):
+                raise
             self._qubit_errors[qid] = f"CheckQubitSpectroscopy for {label}: {error}"
             logger.warning("f01 recovery failed for qid=%s", qid, exc_info=True)
             run_logger(logger).error(self._qubit_errors[qid])
@@ -838,3 +845,23 @@ def _spectroscopy_figure(result: Any) -> "go.Figure | None":
     if not isinstance(result, Mapping) or "fig" not in result:
         return None
     return cast("go.Figure", result["fig"])
+
+
+def _is_cancellation(error: BaseException) -> bool:
+    """Whether ``error`` cancels the run.
+
+    Prefect's ``CancelledRun`` is matched by class name, as QDash core matches it,
+    so the check needs no Prefect import and works when Prefect is stubbed.
+    """
+    if isinstance(error, (concurrent.futures.CancelledError, asyncio.CancelledError)):
+        return True
+    return any(cls.__name__ == "CancelledRun" for cls in type(error).__mro__)
+
+
+def _ends_batch(error: BaseException) -> bool:
+    """Whether ``error`` must propagate instead of failing one qubit's recovery.
+
+    A cancellation ends the run, and an error that left the hardware state
+    unknown makes every later measurement untrustworthy.
+    """
+    return aborts_hardware_use(error) or _is_cancellation(error)

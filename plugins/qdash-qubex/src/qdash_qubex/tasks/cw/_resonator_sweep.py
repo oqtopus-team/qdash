@@ -28,6 +28,11 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import plotly.graph_objs as go
 
+from qdash_qubex.tasks._runtime.quel3_workarounds import (
+    guard_quel3_execution,
+    managed_sweep_configuration,
+)
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -244,8 +249,11 @@ def centered_multi_mux_resonator_spectroscopy(
             if sweep_point
             else {"readout_duration": ctx.readout_duration}
         )
-        with ctx.modified_frequencies(
-            {read_labels[label]: float(frequency_of[label]) for label in labels}
+        with (
+            guard_quel3_execution("a resonator sweep"),
+            ctx.modified_frequencies(
+                {read_labels[label]: float(frequency_of[label]) for label in labels}
+            ),
         ):
             result = ctx.measurement.measure(
                 {qubit_labels[label]: np.zeros(0) for label in labels},
@@ -273,8 +281,10 @@ def centered_multi_mux_resonator_spectroscopy(
             with ExitStack() as stack:
                 for label in labels:
                     stack.enter_context(
-                        ctx.system_manager.modified_sweep_configuration(
-                            segments[label].configuration
+                        managed_sweep_configuration(
+                            ctx.system_manager,
+                            segments[label].configuration,
+                            context="a resonator sweep",
                         )
                     )
                 if segment.reference_value is not None:

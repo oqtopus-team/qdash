@@ -14,15 +14,136 @@ from qdash.plugin_sdk import run_logger
 logger = logging.getLogger(__name__)
 
 
-class Quel3PortRestoreError(RuntimeError):
-    """Restoring a QuEL-3 port's cached instruments after a sweep failed.
+# Qubex raises this when a QuEL-3 trigger may or may not have run; matched by
+# name so the plugin needs no QuEL-3 import on other backends.
+_OUTCOME_UNKNOWN_NAME = "Quel3ExecutionOutcomeUnknown"
 
-    The port is left in an unknown deployment, so later measurements on it cannot be
-    trusted: callers must abort instead of treating this as a per-qubit failure.
-    ``abort_batch_retry`` tells QDash not to retry the batch MUX by MUX.
+
+class Quel3HardwareStateError(RuntimeError):
+    """The QuEL-3 hardware was left in an unknown state.
+
+    Later measurements on it cannot be trusted, so callers must abort instead of
+    treating this as a per-qubit failure. ``abort_batch_retry`` tells QDash not to
+    retry the batch MUX by MUX and to stop driving the hardware.
     """
 
     abort_batch_retry = True
+
+
+class Quel3PortRestoreError(Quel3HardwareStateError):
+    """Restoring a QuEL-3 port's instruments or sweep configuration failed.
+
+    The port is left in an unknown deployment; see ``Quel3HardwareStateError``.
+    """
+
+
+def _linked_errors(error: BaseException) -> list[BaseException]:
+    """``error``, the errors it was raised from or during, and group members."""
+    seen: set[int] = set()
+    pending = [error]
+    found: list[BaseException] = []
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        found.append(current)
+        pending.extend(
+            linked for linked in (current.__cause__, current.__context__) if linked is not None
+        )
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+    return found
+
+
+def is_quel3_outcome_unknown(error: BaseException) -> bool:
+    """Whether Qubex reported that a QuEL-3 execution may or may not have run."""
+    return any(
+        cls.__name__ == _OUTCOME_UNKNOWN_NAME
+        for linked in _linked_errors(error)
+        for cls in type(linked).__mro__
+    )
+
+
+def aborts_hardware_use(error: BaseException) -> bool:
+    """Whether ``error`` left the hardware state unknown, so no retry may drive it."""
+    return is_quel3_outcome_unknown(error) or any(
+        getattr(linked, "abort_batch_retry", False) is True for linked in _linked_errors(error)
+    )
+
+
+@contextmanager
+def guard_quel3_execution(context: str) -> Generator[None, None, None]:
+    """Turn a QuEL-3 execution of unknown outcome into ``Quel3HardwareStateError``.
+
+    Qubex's ``Quel3ExecutionOutcomeUnknown`` means a trigger may have fired, so
+    the hardware state is unknown; as an ordinary error a batch would retry or
+    skip past it. Every other error, and every interrupt, passes unchanged.
+    """
+    try:
+        yield
+    except Quel3HardwareStateError:
+        raise
+    except Exception as error:
+        if not is_quel3_outcome_unknown(error):
+            raise
+        raise Quel3HardwareStateError(
+            f"QuEL-3 execution outcome unknown during {context}: {error}"
+        ) from error
+
+
+@contextmanager
+def managed_sweep_configuration(
+    system_manager: Any, configuration: Any, *, context: str = "a frequency sweep"
+) -> Generator[None, None, None]:
+    """Enter Qubex ``modified_sweep_configuration``; a failed restore aborts the caller.
+
+    Qubex restores the previous instrument configuration on exit and raises
+    (for example ``RuntimeError("Could not restore instrument configuration.")``)
+    when it cannot. The port is then in an unknown deployment, so that failure
+    becomes ``Quel3PortRestoreError``, carrying any error of the body. An interrupt
+    (``KeyboardInterrupt``, cancellation) stays the error raised.
+    """
+    manager = system_manager.modified_sweep_configuration(configuration)
+    manager.__enter__()
+    try:
+        yield
+    except BaseException as body_error:
+        try:
+            suppressed = manager.__exit__(type(body_error), body_error, body_error.__traceback__)
+        except BaseException as restore_error:
+            if restore_error is body_error:
+                raise
+            _raise_restore_failure(restore_error, body_error, context)
+            raise
+        if not suppressed:
+            raise
+        return
+    try:
+        manager.__exit__(None, None, None)
+    except BaseException as restore_error:
+        _raise_restore_failure(restore_error, None, context)
+        raise
+
+
+def _raise_restore_failure(
+    restore_error: BaseException, body_error: BaseException | None, context: str
+) -> None:
+    """Raise the error a failed sweep-configuration restore should surface.
+
+    Returns only when ``restore_error`` itself should propagate.
+    """
+    if not isinstance(restore_error, Exception) or isinstance(
+        restore_error, Quel3HardwareStateError
+    ):
+        return
+    if body_error is not None and not isinstance(body_error, Exception):
+        raise body_error
+    logger.error("Failed to restore the sweep configuration after %s", context)
+    detail = "" if body_error is None else f" (sweep error: {body_error})"
+    raise Quel3PortRestoreError(
+        f"Failed to restore the QuEL-3 sweep configuration after {context}: {restore_error}{detail}"
+    ) from restore_error
 
 
 @contextmanager

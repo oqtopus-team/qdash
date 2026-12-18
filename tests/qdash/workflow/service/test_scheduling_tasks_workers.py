@@ -13,6 +13,8 @@ if TYPE_CHECKING:
 
 ENV = dask_runner.MAX_PARALLEL_WORKERS_ENV
 MEMORY_ENV = dask_runner.DASK_WORKER_MEMORY_LIMIT_ENV
+# A hardware task must fail, not rerun on another worker, when its worker dies.
+NO_REPLAY = {"allowed_failures": 0}
 
 
 class _RecordingRunner:
@@ -99,7 +101,12 @@ def test_parallel_runner_clamps_workers(
 
     assert result
     assert [r.cluster_kwargs for r in runners] == [
-        {"n_workers": expected, "threads_per_worker": 1, "processes": True}
+        {
+            "n_workers": expected,
+            "threads_per_worker": 1,
+            "processes": True,
+            "scheduler_kwargs": NO_REPLAY,
+        }
     ]
 
 
@@ -148,5 +155,19 @@ def test_memory_limit_env_is_passed_to_the_cluster(
     _call("run_qubit_calibrations_parallel", ["0", "1"])
 
     assert [r.cluster_kwargs for r in runners] == [
-        {"n_workers": 2, "threads_per_worker": 1, "processes": True, "memory_limit": "2GiB"}
+        {
+            "n_workers": 2,
+            "threads_per_worker": 1,
+            "processes": True,
+            "scheduler_kwargs": NO_REPLAY,
+            "memory_limit": "2GiB",
+        }
     ]
+
+
+def test_the_scheduler_never_replays_a_task_whose_worker_died(
+    runners: list[_RecordingRunner],
+) -> None:
+    dask_runner.get_dask_task_runner(3)
+
+    assert runners[-1].cluster_kwargs["scheduler_kwargs"] == {"allowed_failures": 0}

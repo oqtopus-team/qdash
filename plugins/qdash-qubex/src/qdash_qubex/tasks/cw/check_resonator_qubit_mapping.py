@@ -387,6 +387,21 @@ class CheckResonatorQubitMapping(QubexTask):
         # the previous qid auto-resolved, and each qid's resolved per-MUX values.
         self._auto_run_values: dict[str, Any] = {}
         self._batch_run_parameters: dict[str, dict[str, RunParameterModel]] = {}
+        # The MUX members still running per representative, set by the executor
+        # before a chunked batch; absent means every loaded member runs.
+        self._batch_mux_participants: dict[str, list[str]] = {}
+
+    def prepare_batch_mux_participants(self, participants_by_rep: Mapping[str, list[str]]) -> None:
+        """Record, per representative, the MUX members the next batch may drive.
+
+        QDash's executor calls this optional hook before ``batch_run`` when a
+        chunked batch fans results out; a member left out stopped after an earlier
+        failure, so it is neither driven nor published. It still holds its stored
+        resonator, which ``_prepare_mux`` keeps withheld from the other qubits.
+        """
+        self._batch_mux_participants = {
+            rep: list(members) for rep, members in participants_by_rep.items()
+        }
 
     def get_progress_plan(self) -> ProgressPlan:
         """One qubit spectroscopy per measured pair: 2x2 up to 4x4 in a MUX."""
@@ -658,22 +673,26 @@ class CheckResonatorQubitMapping(QubexTask):
         ``MUX_ERRORS_KEY`` and fails only its own qubits. A
         ``Quel3PortRestoreError`` always propagates.
         """
-        qid_by_mux: dict[str, str] = {}
-        for qid in qids:
-            qid_by_mux.setdefault(self._mux_key(backend, qid), qid)
-        if len(qid_by_mux) < 2:
-            with self._run_parameters_of(qids[0]):
-                return self.run(backend, qids[0])
+        try:
+            qid_by_mux: dict[str, str] = {}
+            for qid in qids:
+                qid_by_mux.setdefault(self._mux_key(backend, qid), qid)
+            if len(qid_by_mux) < 2:
+                with self._run_parameters_of(qids[0]):
+                    return self.run(backend, qids[0])
 
-        def prepare(qid: str) -> MuxMappingPlan:
-            with self._run_parameters_of(qid):
-                return self._prepare_mux(backend, qid, apply_inputs=False)
+            def prepare(qid: str) -> MuxMappingPlan:
+                with self._run_parameters_of(qid):
+                    return self._prepare_mux(backend, qid, apply_inputs=False)
 
-        return RunResult(
-            raw_result=measure_mux_batch(
-                self.get_experiment(backend), qid_by_mux, prepare, self._measure_mux, self.name
+            return RunResult(
+                raw_result=measure_mux_batch(
+                    self.get_experiment(backend), qid_by_mux, prepare, self._measure_mux, self.name
+                )
             )
-        )
+        finally:
+            # The participants belong to this batch only.
+            self._batch_mux_participants = {}
 
     def _prepare_mux(
         self, backend: QubexBackend, qid: str, *, apply_inputs: bool = True
@@ -697,7 +716,9 @@ class CheckResonatorQubitMapping(QubexTask):
                 f"stored on MUX qubits {mux_qids}, found {len(candidates)}; run "
                 "CheckResonatorSpectroscopy first"
             )
-        labels = loaded_labels(exp, mux_qids, functools.partial(self.get_qubit_label, backend))
+        labels = self._driven_labels(
+            loaded_labels(exp, mux_qids, functools.partial(self.get_qubit_label, backend)), qid
+        )
         measured_qids = list(labels)
         run_logger(logger).info(
             f"[{self.name}] MUX qubits={measured_qids} candidates="
@@ -709,6 +730,7 @@ class CheckResonatorQubitMapping(QubexTask):
 
         # Candidates come from the recorded snapshot; what an unpublished qubit keeps
         # is what the calibration holds now, for withholding and postprocess alike.
+        # Every MUX qubit counts, so an undriven stopped member still holds its own.
         retained = self._current_retained_frequencies(backend, mux_qids)
         withhold = withholding_policy(retained, mux_qids, WITHHELD_OVERRIDE_RATIO)
         sweep = self._sweep(exp, labels, withhold)
@@ -730,6 +752,26 @@ class CheckResonatorQubitMapping(QubexTask):
             sweep=sweep,
             readout_groups=readout_groups,
         )
+
+    def _driven_labels(self, labels: dict[str, str], qid: str) -> dict[str, str]:
+        """The loaded MUX qubits a batch may drive: only the participants it was given.
+
+        A stopped member is never driven; it stays an unmeasured holder of its
+        stored resonator, so no driven qubit can publish that resonator.
+        """
+        participants = self._batch_mux_participants.get(qid)
+        if participants is None:
+            return labels
+        stopped = [member for member in labels if member not in participants]
+        if stopped:
+            run_logger(logger).info(
+                f"[{self.name}] not driving stopped MUX qubits {stopped}; they keep their "
+                "stored resonators"
+            )
+        driven = {member: label for member, label in labels.items() if member in participants}
+        if not driven:
+            raise ValueError(f"No running qubit of MUX {list(labels)} is loaded in the experiment")
+        return driven
 
     def _measure_mux(
         self, plan: MuxMappingPlan, initial: GridMeasurement | None = None

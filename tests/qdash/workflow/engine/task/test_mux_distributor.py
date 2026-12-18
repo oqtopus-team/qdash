@@ -450,6 +450,48 @@ def test_non_mux_batch_never_fans_out() -> None:
     ]
 
 
+class _ParticipantProbeTask(_ProbeTask):
+    """Opts into the optional ``prepare_batch_mux_participants`` hook."""
+
+    def __init__(self, name: str, *, is_mux_level: bool) -> None:
+        super().__init__(name, is_mux_level=is_mux_level)
+        self.participants: list[dict[str, list[str]]] = []
+
+    def prepare_batch_mux_participants(self, participants_by_rep: dict[str, list[str]]) -> None:
+        self.participants.append(dict(participants_by_rep))
+        self.calls.append("prepare_batch_mux_participants")
+
+
+def test_a_fanned_out_batch_tells_the_task_which_members_still_run() -> None:
+    executor = _executor(MuxMapping.legacy())
+    task = _ParticipantProbeTask("CheckResonatorQubitMapping", is_mux_level=True)
+
+    _execute_batch(executor, task, ["0", "4"], mux_fanout={"0": ["2", "3"], "4": []})
+
+    # Member 1 stopped earlier, so MUX 0 offers only 0, 2 and 3 to drive.
+    assert task.participants == [{"0": ["0", "2", "3"], "4": ["4"]}]
+    assert task.calls.index("prepare_batch_mux_participants") < task.calls.index("batch_run:0,4")
+
+
+def test_a_batch_without_fanout_clears_the_participants() -> None:
+    executor = _executor(MuxMapping.legacy())
+    task = _ParticipantProbeTask("CheckResonatorQubitMapping", is_mux_level=True)
+
+    _execute_batch(executor, task, ["0", "4"])
+
+    assert task.participants == [{}]
+
+
+def test_a_task_without_the_hook_runs_unchanged() -> None:
+    executor = _executor(MuxMapping.legacy())
+    task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
+
+    _, results = _execute_batch(executor, task, ["0"], mux_fanout={"0": ["2"]})
+
+    assert all(result.success for result in results.values())
+    assert not hasattr(task, "prepare_batch_mux_participants")
+
+
 def test_batch_representatives_need_slot_zero_and_a_mux_of_their_own() -> None:
     mapping = MuxMapping.from_groups(
         {0: ["0", "1"], 1: ["4", "5"], 2: ["8", "9"]},

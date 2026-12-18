@@ -76,7 +76,8 @@ def aborts_batch_retry(exc: BaseException) -> bool:
     Plugins mark such errors with a true ``abort_batch_retry`` attribute (for example
     a QuEL-3 port that failed to restore), so core needs no plugin import. The
     ``__cause__`` and ``__context__`` chain is walked because the engine wraps task
-    errors, for example in ``TaskExecutionError``.
+    errors, for example in ``TaskExecutionError``, and so are the members of an
+    exception group, because concurrent work can raise several errors at once.
     """
     seen: set[int] = set()
     pending: list[BaseException] = [exc]
@@ -90,6 +91,8 @@ def aborts_batch_retry(exc: BaseException) -> bool:
         pending.extend(
             linked for linked in (current.__cause__, current.__context__) if linked is not None
         )
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
     return False
 
 
@@ -98,6 +101,7 @@ def _ends_run(exc: BaseException) -> bool:
 
     Such an exception always propagates: it is never recorded as a call failure,
     so ``continue_on_failure`` and ``on_failure="continue"`` cannot run later calls.
+    The ``__cause__`` chain and the members of an exception group are checked.
     """
     return is_cancellation(exc) or is_external_termination(exc)
 
@@ -320,6 +324,15 @@ def _run_target_call(
         )
     except Exception as exc:
         if _ends_run(exc):
+            raise
+        if aborts_batch_retry(exc):
+            # The hardware state is unknown, so no later call may run on it.
+            logger.exception(
+                "%s (%s) for %s left the hardware state unknown; stopping the run",
+                call.name,
+                call.resolved_call_id,
+                target,
+            )
             raise
         entry = _failure_entry(call, exc, target)
         # error_details already holds the formatted traceback.

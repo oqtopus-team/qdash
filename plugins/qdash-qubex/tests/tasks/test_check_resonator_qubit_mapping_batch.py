@@ -402,3 +402,45 @@ def test_task_is_batch_capable_and_runs_in_bringupv3_batch_step() -> None:
     from qdash.workflow.service._internal.mux_execution import batch_capable_tasks
 
     assert batch_capable_tasks("qubex")["CheckResonatorQubitMapping"] is True
+
+
+def test_a_stopped_mux_member_is_not_driven_and_keeps_its_resonator(monkeypatch) -> None:
+    """Partial swap: Q01 stopped after CheckResonatorSpectroscopy failed for it.
+
+    Q00 truly reads 10.20 GHz, which stopped Q01 still stores. Q01 must not be
+    driven, and as an unmeasured holder of 10.20 GHz it keeps Q00 from publishing
+    that resonator, so no two qubits end up reading the same one.
+    """
+    from test_check_resonator_qubit_mapping import FakeExperiment as SingleMuxExperiment
+    from test_check_resonator_qubit_mapping import _make_task as make_single_mux_task
+
+    exp = SingleMuxExperiment()
+    task, backend = make_single_mux_task(monkeypatch, exp)
+    task.prepare_batch_mux_participants({"0": ["0", "2", "3"]})
+
+    run_result = task.batch_run(backend, ["0"])
+
+    assert {target for target, _kwargs in exp.calls} == {"Q00", "Q02", "Q03"}
+    raw = run_result.raw_result
+    assert raw["mapping"].outcomes["0"].status == "mapped"
+    assert "1" not in raw["mapping"].outcomes
+    assert raw["retained_frequencies"]["1"] == pytest.approx(10.20)
+    assert "0" in raw["withheld"]
+    assert "qid=1" in raw["withheld"]["0"]
+    withheld = task.postprocess(backend, "exec-1", run_result, "0")
+    assert withheld.output_parameters == {}
+    assert withheld.validation_error is not None
+    # The participants applied to that batch only.
+    assert task._batch_mux_participants == {}
+
+
+def test_without_participants_every_loaded_member_is_driven(monkeypatch) -> None:
+    from test_check_resonator_qubit_mapping import FakeExperiment as SingleMuxExperiment
+    from test_check_resonator_qubit_mapping import _make_task as make_single_mux_task
+
+    exp = SingleMuxExperiment()
+    task, backend = make_single_mux_task(monkeypatch, exp)
+
+    task.batch_run(backend, ["0"])
+
+    assert {target for target, _kwargs in exp.calls} == {"Q00", "Q01", "Q02", "Q03"}

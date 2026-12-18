@@ -25,7 +25,10 @@ from qdash_qubex.analysis.spectroscopy import (
     solve_resonator_qubit_mapping_multi_power,
 )
 from qdash_qubex.tasks._multiplexed.sweep import multiplexed_qubit_spectroscopy
-from qdash_qubex.tasks._runtime.quel3_workarounds import quel3_sweep_port_workaround
+from qdash_qubex.tasks._runtime.quel3_workarounds import (
+    guard_quel3_execution,
+    quel3_sweep_port_workaround,
+)
 from qdash_qubex.tasks.cw._mapping.candidates import (
     ReadoutGroups,
     assign_readout_groups,
@@ -162,23 +165,25 @@ class MappingSweep:
         """
         if readout_groups is None:
             for candidate in candidates:
-                yield (
-                    candidate,
-                    self.measure_pair(self.exp, label, candidate, self.frequency_range, powers),
-                )
+                with guard_quel3_execution(f"mapping {label}"):
+                    measured = self.measure_pair(
+                        self.exp, label, candidate, self.frequency_range, powers
+                    )
+                yield candidate, measured
             return
         results: dict[int, Any] = {}
         for group in readout_groups:
-            by_resonator = multiplexed_qubit_spectroscopy(
-                self.exp,
-                label,
-                [readout for _candidate, readout in group],
-                power_range=powers,
-                frequency_range=self.frequency_range,
-                n_shots=self.shots,
-                shot_interval=self.interval,
-                simultaneous_drive=self.simultaneous_drive,
-            )
+            with guard_quel3_execution(f"mapping {label}"):
+                by_resonator = multiplexed_qubit_spectroscopy(
+                    self.exp,
+                    label,
+                    [readout for _candidate, readout in group],
+                    power_range=powers,
+                    frequency_range=self.frequency_range,
+                    n_shots=self.shots,
+                    shot_interval=self.interval,
+                    simultaneous_drive=self.simultaneous_drive,
+                )
             for candidate, readout in group:
                 results[candidate.candidate_index] = by_resonator[readout.resonator_label]
         for candidate in candidates:

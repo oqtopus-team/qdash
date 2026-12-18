@@ -48,6 +48,11 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import numpy as np
 from qxpulse import FlatTop, Gaussian, PulseSchedule
 
+from qdash_qubex.tasks._runtime.quel3_workarounds import (
+    guard_quel3_execution,
+    managed_sweep_configuration,
+)
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 
@@ -313,7 +318,13 @@ def centered_readout_group(
                     f"Qubex planned {len(plan)} sweep segments to center {resonator_label} "
                     f"at {center:.6f} GHz, expected 1"
                 )
-            stack.enter_context(system_manager.modified_sweep_configuration(plan[0].configuration))
+            stack.enter_context(
+                managed_sweep_configuration(
+                    system_manager,
+                    plan[0].configuration,
+                    context=f"centering {resonator_label}",
+                )
+            )
         yield
 
 
@@ -413,7 +424,9 @@ def multiplexed_qubit_spectroscopy(
             for rows in signals.values():
                 rows.append([])
             for segment in plan:
-                with ctx.system_manager.modified_sweep_configuration(segment.configuration):
+                with managed_sweep_configuration(
+                    ctx.system_manager, segment.configuration, context=f"scanning {qubit_label}"
+                ):
                     for control_frequency in segment.values:
                         with PulseSchedule([qubit_label, *resonator_labels]) as schedule:
                             schedule.add(
@@ -435,8 +448,14 @@ def multiplexed_qubit_spectroscopy(
                                         tau=DEFAULT_QUBIT_FREQUENCY_SCAN_READOUT_RAMPTIME,
                                     ),
                                 )
-                        with ctx.modified_frequencies(
-                            {qubit_label: float(control_frequency), **logical_readout_frequencies}
+                        with (
+                            guard_quel3_execution(f"scanning {qubit_label}"),
+                            ctx.modified_frequencies(
+                                {
+                                    qubit_label: float(control_frequency),
+                                    **logical_readout_frequencies,
+                                }
+                            ),
                         ):
                             result = ctx.measurement.execute(
                                 schedule=schedule,

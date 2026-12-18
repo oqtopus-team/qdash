@@ -138,6 +138,10 @@ def get_dask_task_runner(n_workers: int | None = None) -> Any:
         n_workers: Number of Dask workers (parallel processes). ``None`` uses
             ``QDASH_MAX_PARALLEL_WORKERS`` (default 16).
 
+    The scheduler allows no task failures: a hardware task whose worker
+    process dies fails with ``KilledWorker`` instead of being replayed on
+    another worker.
+
     Raises:
         ImportError: If prefect-dask is not installed
         ValueError: If ``QDASH_MAX_PARALLEL_WORKERS`` is invalid
@@ -154,6 +158,9 @@ def get_dask_task_runner(n_workers: int | None = None) -> Any:
         "n_workers": n_workers,
         "threads_per_worker": 1,
         "processes": True,
+        # A task that was running when its worker died may have left the
+        # hardware mid-measurement, so the scheduler must never resubmit it.
+        "scheduler_kwargs": {"allowed_failures": 0},
     }
     memory_limit = resolve_dask_worker_memory_limit()
     if memory_limit is not None:

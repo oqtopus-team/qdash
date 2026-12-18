@@ -22,6 +22,11 @@ task handling lives in :mod:`.mux_execution`.
 
 from __future__ import annotations
 
+import os
+import shutil
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from prefect import get_run_logger, task
@@ -29,7 +34,11 @@ from prefect import get_run_logger, task
 # Runtime imports: Prefect resolves the annotations of the flows defined here.
 from qdash.datamodel.task_call import StepCalls  # noqa: TC001
 from qdash.workflow.engine.task_runner import CACHE_POLICY_NO_CACHE
-from qdash.workflow.service._internal.call_runner import chunk_failure_results, is_run_ending
+from qdash.workflow.service._internal.call_runner import (
+    aborts_batch_retry,
+    chunk_failure_results,
+    is_run_ending,
+)
 from qdash.workflow.service._internal.dask_runner import (
     ensure_prefect_logging,
     flush_prefect_logs,
@@ -50,11 +59,49 @@ from qdash.workflow.service._internal.types import (  # noqa: TC001
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
 
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 _T = TypeVar("_T")
+
+
+class HardwareTaskReplayError(RuntimeError):
+    """A hardware task was started again after an earlier start of it.
+
+    Its first run may have died mid-measurement, so the hardware state is
+    unknown and the task must not drive it again.
+    """
+
+
+def _claim_execution_fence(fence_path: str | None) -> None:
+    """Atomically mark a hardware task as started; refuse a second start.
+
+    ``O_CREAT | O_EXCL`` makes the claim atomic across the worker processes of
+    one host, so a scheduler or runner that replays an already started task
+    fails here before the task touches the hardware. ``None`` claims nothing.
+    """
+    if fence_path is None:
+        return
+    try:
+        descriptor = os.open(fence_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError as err:
+        msg = (
+            f"Refusing to replay hardware task {Path(fence_path).name}: it already "
+            "started, and its earlier run may have left the hardware in an unknown state"
+        )
+        raise HardwareTaskReplayError(msg) from err
+    os.close(descriptor)
+
+
+@contextmanager
+def _execution_fences(count: int) -> Generator[list[str], None, None]:
+    """``count`` unclaimed fence paths in a private directory removed afterwards."""
+    directory = tempfile.mkdtemp(prefix="qdash-hardware-fence-")
+    try:
+        yield [str(Path(directory) / f"task-{index}") for index in range(count)]
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
 
 
 def _run_in_task_session(
@@ -118,6 +165,7 @@ def calibrate_mux_qubits(
     qids: list[str],
     plan: StepCalls,
     worker: WorkerSpec,
+    fence_path: str | None = None,
 ) -> TargetResultsMap:
     """Execute a step's calls for qubits in a single MUX sequentially (Prefect task).
 
@@ -132,10 +180,13 @@ def calibrate_mux_qubits(
         qids: List of qubit IDs in the MUX
         plan: The step's calls and failure policy
         worker: The owner's ``WorkerSpec``; the calls run in a worker session borrowed from it
+        fence_path: Execution fence claimed before any hardware work; see
+            ``_claim_execution_fence``. ``None`` claims none.
 
     Returns:
         Dictionary mapping qid to its ordered call results
     """
+    _claim_execution_fence(fence_path)
     return _run_in_task_session(
         worker,
         qids,
@@ -148,6 +199,7 @@ def calibrate_mux_chunk(
     mux_groups: list[list[str]],
     plan: StepCalls,
     worker: WorkerSpec,
+    fence_path: str | None = None,
 ) -> TargetResultsMap:
     """Execute a step's calls for a chunk of MUX groups in one worker session (Prefect task).
 
@@ -158,10 +210,13 @@ def calibrate_mux_chunk(
         mux_groups: The chunk's MUX groups, each a list of qubit IDs
         plan: The step's calls and failure policy
         worker: The owner's ``WorkerSpec``; the calls run in a worker session borrowed from it
+        fence_path: Execution fence claimed before any hardware work; see
+            ``_claim_execution_fence``. ``None`` claims none.
 
     Returns:
         Dictionary mapping qid to its ordered call results
     """
+    _claim_execution_fence(fence_path)
     qids = [qid for group in mux_groups for qid in group]
     return _run_in_task_session(
         worker,
@@ -245,10 +300,12 @@ def _run_mux_parallel_flow(
 ) -> TargetResultsMap:
     logger = get_run_logger()
     logger.info("Running %s MUX groups in parallel processes", len(mux_groups))
-    futures = [
-        calibrate_mux_qubits.submit(qids=group, plan=plan, worker=worker) for group in mux_groups
-    ]
-    return gather_subprocess_results(logger, "qubit", (f.result() for f in futures))
+    with _execution_fences(len(mux_groups)) as fences:
+        futures = [
+            calibrate_mux_qubits.submit(qids=group, plan=plan, worker=worker, fence_path=fence)
+            for group, fence in zip(mux_groups, fences, strict=True)
+        ]
+        return gather_subprocess_results(logger, "qubit", (f.result() for f in futures))
 
 
 def _run_mux_chunk_parallel_flow(
@@ -262,13 +319,21 @@ def _run_mux_chunk_parallel_flow(
         sum(len(chunk) for chunk in mux_chunks),
         len(mux_chunks),
     )
-    futures = [
-        (chunk, calibrate_mux_chunk.submit(mux_groups=chunk, plan=plan, worker=worker))
-        for chunk in mux_chunks
-    ]
-    return gather_subprocess_results(
-        logger, "qubit", (_chunk_result(logger, chunk, future, plan) for chunk, future in futures)
-    )
+    with _execution_fences(len(mux_chunks)) as fences:
+        futures = [
+            (
+                chunk,
+                calibrate_mux_chunk.submit(
+                    mux_groups=chunk, plan=plan, worker=worker, fence_path=fence
+                ),
+            )
+            for chunk, fence in zip(mux_chunks, fences, strict=True)
+        ]
+        return gather_subprocess_results(
+            logger,
+            "qubit",
+            (_chunk_result(logger, chunk, future, plan) for chunk, future in futures),
+        )
 
 
 def _chunk_result(
@@ -277,12 +342,14 @@ def _chunk_result(
     """The chunk's results, or every qubit of it failed when its task or process raised.
 
     A chunk whose worker process dies or whose Prefect task raises fails only its
-    own qubits; the other chunks of the stage keep their results.
+    own qubits; the other chunks of the stage keep their results. An error that
+    ends the run, or that left the hardware state unknown (``abort_batch_retry``),
+    propagates instead, so no later stage drives that hardware.
     """
     try:
         result: TargetResultsMap = future.result()
     except Exception as exc:
-        if is_run_ending(exc):
+        if is_run_ending(exc) or aborts_batch_retry(exc):
             raise
         qids = [qid for group in chunk for qid in group]
         logger.exception("MUX chunk %s failed as a whole; marking its qubits failed", qids)

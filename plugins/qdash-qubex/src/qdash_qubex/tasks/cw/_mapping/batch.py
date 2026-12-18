@@ -37,7 +37,11 @@ from qdash_qubex.tasks._multiplexed.sweep import (
     MultiplexedReadout,
     centered_readout_group,
 )
-from qdash_qubex.tasks._runtime.quel3_workarounds import quel3_sweep_ports_workaround
+from qdash_qubex.tasks._runtime.quel3_workarounds import (
+    guard_quel3_execution,
+    managed_sweep_configuration,
+    quel3_sweep_ports_workaround,
+)
 from qdash_qubex.tasks.cw._mapping.measurement import record_pair_trace
 
 if TYPE_CHECKING:
@@ -375,8 +379,10 @@ def _measure_slot(
                 with ExitStack() as segment_stack:
                     for participant in participants:
                         segment_stack.enter_context(
-                            ctx.system_manager.modified_sweep_configuration(
-                                participant.drive_plan[segment_index].configuration
+                            managed_sweep_configuration(
+                                ctx.system_manager,
+                                participant.drive_plan[segment_index].configuration,
+                                context="a multi-MUX mapping sweep",
                             )
                         )
                     for point in range(len(segment.values)):
@@ -392,8 +398,11 @@ def _measure_slot(
                             )
                             for participant in participants
                         }
-                        with ctx.modified_frequencies(
-                            {**drive_frequencies, **logical_readout_frequencies}
+                        with (
+                            guard_quel3_execution("a multi-MUX mapping sweep"),
+                            ctx.modified_frequencies(
+                                {**drive_frequencies, **logical_readout_frequencies}
+                            ),
                         ):
                             result = ctx.measurement.execute(
                                 schedule=schedule,

@@ -46,6 +46,7 @@ from qdash_qubex.tasks._multiplexed.sweep import (
     group_qubits_by_readout_band,
     validated_mux_units,
 )
+from qdash_qubex.tasks._runtime.quel3_workarounds import guard_quel3_execution
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping, Sequence
@@ -222,7 +223,10 @@ def _measure_raw(
     for detuning in detuning_range:
         drive = {label: frequencies[label] + float(detuning) for label in labels}
         readout = {f"R{label}": readout_frequencies[f"R{label}"] for label in labels}
-        with exp.ctx.modified_frequencies({**drive, **readout}):
+        with (
+            guard_quel3_execution("an adaptive chevron sweep"),
+            exp.ctx.modified_frequencies({**drive, **readout}),
+        ):
             sweep = exp.measurement_service.sweep_parameter(
                 sequence=sequence,
                 sweep_range=time_range,

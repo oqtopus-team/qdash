@@ -285,6 +285,7 @@ class TaskExecutor:
             self._require_mux_mapping(task, execution_record)
 
             execution_record = self._prepare_batch_inputs(task, backend, qids, execution_record)
+            self._prepare_batch_mux_participants(task, mux_fanout)
             with self._progress_context(backend, task, qids, execution_record):
                 try:
                     run_result = task.batch_run(backend, qids)
@@ -484,6 +485,22 @@ class TaskExecutor:
                 f"{task.get_name()} batch execution does not support calibration input "
                 "overrides: " + ", ".join(sorted(task.input_overrides))
             )
+
+    @staticmethod
+    def _prepare_batch_mux_participants(
+        task: TaskProtocol, mux_fanout: "Mapping[str, Sequence[str]] | None"
+    ) -> None:
+        """Tell a task that opts in which qubits of each representative's MUX still run.
+
+        ``prepare_batch_mux_participants`` is an optional task hook, not part of the
+        plugin SDK contract. It receives each representative with the members it fans
+        out to, so the task can leave stopped members undriven; every batch call
+        replaces the previous value, and a batch without ``mux_fanout`` passes ``{}``.
+        """
+        prepare = getattr(task, "prepare_batch_mux_participants", None)
+        if not callable(prepare):
+            return
+        prepare({rep: [rep, *members] for rep, members in (mux_fanout or {}).items()})
 
     def _prepare_batch_inputs(
         self,
