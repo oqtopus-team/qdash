@@ -352,3 +352,94 @@ def test_merge_task_result_calib_data_drops_replaced_publish_targets(monkeypatch
     assert set(calib) == {"shared_alias", "new_alias"}
     assert calib["shared_alias"].value == 5.0
     assert calib["new_alias"].value == 4.3
+
+
+class _SyncedParams:
+    """Params updater that records what each qid would write to YAML."""
+
+    def __init__(self) -> None:
+        self.updates: dict[str, dict[str, Any]] = {}
+
+    def target_files(self, params):
+        return set()
+
+    def update(self, qid, params):
+        self.updates[qid] = dict(params)
+        return {f"{name}.yaml" for name in params}
+
+
+def _history_with_completed(monkeypatch, docs: list[Any] | Exception) -> None:
+    class FakeHistory:
+        def list_by_execution(self, **_kwargs):
+            if isinstance(docs, Exception):
+                raise docs
+            return docs
+
+    monkeypatch.setattr(
+        "qdash.repository.task_result_history.MongoTaskResultHistoryRepository", FakeHistory
+    )
+
+
+def test_sync_skips_values_no_completed_task_wrote_to_the_database(monkeypatch):
+    """Failed, rejected, and staged values left in calib_data never reach the YAML files."""
+    from qdash.plugin_sdk import ParameterModel, TaskTypes
+
+    def produced(value: float, task_id: str, execution_id: str = "exec-1") -> ParameterModel:
+        return ParameterModel(value=value, execution_id=execution_id, task_id=task_id)
+
+    _history_with_completed(
+        monkeypatch,
+        [
+            SimpleNamespace(
+                name="CheckT1",
+                qid="0",
+                task_type=TaskTypes.QUBIT,
+                task_id="task-ok",
+                output_parameters={"t1": {"value": 30.0, "database_updated": True}},
+            ),
+            SimpleNamespace(
+                name="CheckStaged",
+                qid="0",
+                task_type=TaskTypes.QUBIT,
+                task_id="task-staged",
+                output_parameters={"t2_echo": {"value": 9.0, "database_updated": False}},
+            ),
+        ],
+    )
+    record = MockExecutionRecord()
+    record.calib_data.qubit = {
+        "0": {
+            "t1": produced(30.0, "task-ok"),
+            "t2_echo": produced(9.0, "task-staged"),
+            "qubit_frequency": produced(6.5, "task-failed"),
+            "readout_frequency": produced(5.9, "task-old", execution_id="exec-0"),
+            "capture_delay": {"value": 8},
+        }
+    }
+    updater = _SyncedParams()
+    context = _context(record, execution_id="exec-1")
+    monkeypatch.setattr(context.backend, "create_params_updater", lambda _chip_id=None: updater)
+
+    sync_backend_params_before_push(context, MagicMock())
+
+    assert set(updater.updates["0"]) == {"t1", "readout_frequency", "capture_delay"}
+
+
+def test_sync_withholds_this_executions_values_when_history_is_unreadable(monkeypatch):
+    from qdash.plugin_sdk import ParameterModel
+
+    _history_with_completed(monkeypatch, RuntimeError("database down"))
+    record = MockExecutionRecord()
+    record.calib_data.qubit = {
+        "0": {
+            "t1": ParameterModel(value=30.0, execution_id="exec-1", task_id="task-1"),
+            "capture_delay": {"value": 8},
+        }
+    }
+    updater = _SyncedParams()
+    context = _context(record, execution_id="exec-1")
+    monkeypatch.setattr(context.backend, "create_params_updater", lambda _chip_id=None: updater)
+
+    sync_backend_params_before_push(context, MagicMock())
+
+    assert updater.updates == {"0": {"capture_delay": {"value": 8}}}

@@ -962,7 +962,7 @@ describe("WorkflowEditorPageContent properties", () => {
     const dialog = await screen.findByRole("dialog", { name: "Properties" });
     fireEvent.change(within(dialog).getByLabelText("Username *"), { target: { value: "" } });
 
-    fireEvent.keyDown(window, { key: "p", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(document.body, { key: "P", ctrlKey: true, shiftKey: true });
     fireEvent.click(await screen.findByRole("option", { name: /Save Flow/ }));
 
     const username = await within(
@@ -1116,7 +1116,7 @@ describe("WorkflowEditorPageContent formatting", () => {
     renderEditor();
     await screen.findByTestId("editor");
 
-    fireEvent.keyDown(window, { key: "p", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(document.body, { key: "P", ctrlKey: true, shiftKey: true });
 
     expect(await screen.findByRole("option", { name: /Format Document/ })).toHaveAttribute(
       "aria-disabled",
@@ -1129,7 +1129,7 @@ describe("WorkflowEditorPageContent formatting", () => {
     renderEditor();
     await unlockEditor();
 
-    fireEvent.keyDown(window, { key: "p", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(document.body, { key: "P", ctrlKey: true, shiftKey: true });
     const option = await screen.findByRole("option", { name: /Format Document/ });
     await act(async () => {
       fireEvent.click(option);
@@ -1161,12 +1161,12 @@ describe("WorkflowEditorPageContent editor settings", () => {
     renderEditor();
     await screen.findByTestId("editor");
 
-    fireEvent.keyDown(window, { key: "=", metaKey: true });
+    fireEvent.keyDown(document.body, { key: "=", ctrlKey: true });
 
     await waitFor(() =>
       expect(updateOptions).toHaveBeenLastCalledWith({ fontSize: 16, wordWrap: "on" }),
     );
-    const reset = screen.getByTitle("Reset Zoom (⌘0)");
+    const reset = screen.getByTitle("Reset Zoom (Ctrl+0)");
     expect(reset).toHaveTextContent("114%");
 
     fireEvent.click(reset);
@@ -1174,7 +1174,7 @@ describe("WorkflowEditorPageContent editor settings", () => {
     await waitFor(() =>
       expect(updateOptions).toHaveBeenLastCalledWith({ fontSize: 14, wordWrap: "on" }),
     );
-    expect(screen.queryByTitle("Reset Zoom (⌘0)")).toBeNull();
+    expect(screen.queryByTitle("Reset Zoom (Ctrl+0)")).toBeNull();
   });
 
   it("toggles the active editor's minimap from the command palette", async () => {
@@ -1184,7 +1184,7 @@ describe("WorkflowEditorPageContent editor settings", () => {
     renderEditor();
     await screen.findByTestId("editor");
 
-    fireEvent.keyDown(window, { key: "p", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(document.body, { key: "P", ctrlKey: true, shiftKey: true });
     fireEvent.click(await screen.findByRole("option", { name: /Toggle Minimap/ }));
 
     expect(getOption).toHaveBeenCalledWith(mocks.monaco.editor.EditorOption.minimap);
@@ -1291,7 +1291,7 @@ describe("WorkflowEditorPageContent archive", () => {
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Edited" } });
 
     expect(screen.getByTitle("Save or discard your changes before archiving.")).toBeDisabled();
-    fireEvent.keyDown(window, { key: "p", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(document.body, { key: "P", ctrlKey: true, shiftKey: true });
     expect(await screen.findByRole("option", { name: /Archive Flow/ })).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -1360,7 +1360,7 @@ describe("WorkflowEditorPageContent archive", () => {
   it("offers Archive and Restore in the command palette", async () => {
     renderEditor();
     await screen.findByTestId("editor");
-    fireEvent.keyDown(window, { key: "p", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(document.body, { key: "P", ctrlKey: true, shiftKey: true });
     fireEvent.click(await screen.findByRole("option", { name: /Archive Flow/ }));
     expect(await screen.findByRole("dialog", { name: "Archive workflow" })).toBeInTheDocument();
   });

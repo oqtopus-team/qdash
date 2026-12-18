@@ -33,8 +33,7 @@ build:
 <TabItem label="Release">
 
 Pick a release from [GitHub Releases](https://github.com/oqtopus-team/qdash/releases) and replace
-`X.Y.Z` with it. Releases include the prebuilt deployment files from v1.12.0; until v1.12.0 is
-published, use the develop build.
+`X.Y.Z` with it. Releases include the prebuilt deployment files from v1.12.0.
 
 ```bash
 QDASH_REF=vX.Y.Z
@@ -138,14 +137,14 @@ Two experimental emulator backends run a calibration flow without hardware or a 
 configuration: `qibocal_emulator` ([Qibocal](https://github.com/qiboteam/qibocal) protocols on a
 Qibolab emulator) and `tergite_emulator` ([Tergite Tuner](https://github.com/tergite/tergite-tuner)
 in dummy mode). Each is one Compose overlay file that pulls the backend's prebuilt API and worker
-images, so it needs no checkout and no local build. No release ships them yet, so use the
-develop build, with `QDASH_VERSION=beta` in `.env`.
+images, so it needs no checkout and no local build. Releases include the overlays from
+v1.12.0, and the images carry the same `QDASH_VERSION` tag as the rest of the stack.
 
-In the installation directory, download one overlay from `develop` next to `compose.yaml` and
-start the stack with it, replacing `qibocal` with `tergite` for the other backend:
+In the installation directory, download one overlay from the same `QDASH_REF` as
+[the deployment files](#create-an-installation), next to `compose.yaml`, and start the stack with
+it, replacing `qibocal` with `tergite` for the other backend:
 
 ```bash
-QDASH_REF=develop
 curl -fsSLO "https://raw.githubusercontent.com/oqtopus-team/qdash/${QDASH_REF}/deploy/compose.qibocal-emulator.yaml"
 docker compose -f compose.yaml -f compose.qibocal-emulator.yaml up -d
 ```

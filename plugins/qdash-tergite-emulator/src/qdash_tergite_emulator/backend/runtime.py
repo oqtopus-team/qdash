@@ -1,18 +1,19 @@
 """Default Tergite session: ``tergite_tuner.run_node`` in ``MeasurementMode.dummy``.
 
 This is the only module that imports ``tergite_tuner``, ``xarray``, or ``matplotlib``; the
-backend imports it when it connects. It targets tergite-tuner 2026.10, which keeps the device
-state in memory on its ``SessionContext``.
+backend imports it when it connects. It targets tergite-tuner 2026.10 and later, which keep the
+device state in memory on their ``SessionContext``.
 
 QDash owns the calibration state. Each run starts a fresh Tergite session whose
 ``calibration`` holds only the values the task resolved from the QDash database and applied
 through :meth:`TergiteRuntimeSession.apply_parameters`, so a node never sees state that an
 earlier run left behind. The session never calls ``tune_device``: one task runs one node.
 
-In dummy mode Tergite still compiles every schedule with quantify-scheduler for a dummy Qblox
-cluster, then replaces the acquisitions with each node's model data. The models place the
-resonator and the qubit at the ``VNA_frequency`` and ``VNA_f01_frequency`` priors of the device
-config, so the generated device config gives every qubit its own deterministic priors.
+In dummy mode Tergite still compiles every schedule for a dummy Qblox cluster, with
+quantify-scheduler in 2026.10 and qblox-scheduler in 2026.12, then replaces the acquisitions
+with each node's model data. The models place the resonator and the qubit at the
+``VNA_frequency`` and ``VNA_f01_frequency`` priors of the device config, so the generated
+device config gives every qubit its own deterministic priors.
 """
 
 from __future__ import annotations
@@ -36,6 +37,11 @@ from tergite_tuner.storage.fs.dataset import load_dataset
 from tergite_tuner.utils.types.enums import MeasurementMode
 
 from qdash_tergite_emulator.backend.adapter import NodeExecutionOutput, TergiteEmulatorOptions
+from qdash_tergite_emulator.backend.compat import (
+    close_element,
+    scheduler_version,
+    setting_value,
+)
 from qdash_tergite_emulator.backend.records import flatten_record, with_effective_rxy_duration
 from qdash_tergite_emulator.plugin import PLUGIN
 
@@ -155,14 +161,24 @@ def tergite_default_rxy_duration() -> float:
     """Return the drive pulse duration, in s, a Tergite transmon uses when nothing sets it.
 
     Read from a throwaway ``ExtendedTransmon`` rather than copied, so it follows the installed
-    tergite-tuner (20 ns in 2026.10). The caller holds the backend's process-wide lock, as the
-    transmon is a QCoDeS instrument with a process-global name.
+    tergite-tuner (20 ns in 2026.10 and 2026.12). The caller holds the backend's process-wide
+    lock, as in 2026.10 the transmon is a QCoDeS instrument with a process-global name.
     """
     transmon = ExtendedTransmon("qdashRxyDefaultProbe")
     try:
-        return float(transmon.rxy.duration())
+        return setting_value(transmon.rxy.duration)
     finally:
-        transmon.close()
+        close_element(transmon, _qcodes_instrument_type())
+
+
+def _qcodes_instrument_type() -> type | None:
+    """Return the QCoDeS instrument base class, or ``None`` when QCoDeS is not installed."""
+    try:
+        from qcodes.instrument import Instrument
+    except ImportError:
+        return None
+    # QCoDeS ships with tergite-tuner only, so type checking sees an unresolved import.
+    return Instrument if isinstance(Instrument, type) else None
 
 
 def read_s21(
@@ -296,11 +312,11 @@ class TergiteRuntimeSession:
                 shutil.rmtree(run_dir, ignore_errors=True)
 
     def version(self) -> str:
-        """Return the plugin, tergite-tuner, and quantify-scheduler versions."""
+        """Return the plugin, tergite-tuner, and scheduler versions."""
         return (
             f"qdash-tergite-emulator {PLUGIN.version}, "
             f"tergite-tuner {metadata.version('tergite-tuner')}, "
-            f"quantify-scheduler {metadata.version('quantify-scheduler')} (dummy mode)"
+            f"{scheduler_version()} (dummy mode)"
         )
 
     def close(self) -> None:

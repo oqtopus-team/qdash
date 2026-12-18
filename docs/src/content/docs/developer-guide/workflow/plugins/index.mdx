@@ -46,29 +46,25 @@ rename. Copy it out of the repository, then follow its files.
            self._controller: MockController | None = None
    ```
 
-2. **Write the tasks.** `tasks.py` builds `CheckResonator` from a function with
-   `@calibration_task` and writes `CheckRabi` as a `BaseTask` subclass. Both return their plot
-   as a `FigureArtifact` built from Plotly JSON, so the plugin needs no plotting library.
-   `TASK_CATALOG` lists every task the module defines, because the API cannot parse a
-   function-built task from source:
+2. **Write the tasks.** `tasks.py` writes `CheckResonator` and `CheckRabi` as `BaseTask`
+   subclasses. Both return their plot as a `FigureArtifact` built from Plotly JSON, so the
+   plugin needs no plotting library. `TASK_CATALOG` lists every task the module defines, so the
+   API lists the live classes instead of parsing the source:
 
    ```python title="src/qdash_minimal_backend/tasks.py"
-   @calibration_task(
-       name="CheckResonator",
-       backend="minimal_lab",
-       task_type="qubit",
-       output_spec={
-           "readout_frequency": OutputParameterSpec(unit=Unit.GHz, description="Readout frequency"),
-       },
-   )
-   def check_resonator(
-       backend: BaseBackend, qid: str, *, run_params: Mapping[str, Any], task: BaseTask
-   ) -> PostProcessResult:
+   class CheckResonator(BaseTask):
        """Find the readout resonator by sweeping the readout frequency."""
+
+       name: str = "CheckResonator"
+       backend: str = "minimal_lab"
+       task_type: str = "qubit"
+       output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {
+           "readout_frequency": OutputParameterSpec(unit=Unit.GHz, description="Readout frequency"),
+       }
        ...
 
 
-   TASK_CATALOG: tuple[type[BaseTask], ...] = (check_resonator, CheckRabi)
+   TASK_CATALOG: tuple[type[BaseTask], ...] = (CheckResonator, CheckRabi)
    ```
 
 3. **Declare the plugin.** `plugin.py` holds the `PluginSpec` and imports nothing but

@@ -65,7 +65,6 @@ from qdash.plugin_sdk.figures import (
     FigureLike,
     set_figure_role,
 )
-from qdash.plugin_sdk.functional import calibration_task, make_task
 from qdash.plugin_sdk.input_resolution import ResolvedInputs, resolve_database_inputs
 from qdash.plugin_sdk.logging import run_logger
 from qdash.plugin_sdk.manifest import (
@@ -324,13 +323,11 @@ __all__ = [
     "WiringIR",
     "batch_run_stub",
     "build_plugin_task_catalog",
-    "calibration_task",
     "convert_unit",
     "get_services",
     "inputs",
     "is_frequency_unit",
     "is_time_unit",
-    "make_task",
     "normalize_unit_label",
     "outputs",
     "parse_unit",

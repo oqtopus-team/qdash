@@ -394,7 +394,7 @@ def test_conformance_kit_runs_the_frozen_plugins(frozen_env: FrozenEnv) -> None:
         check_references=True,
     )
     task_report = run_plugin_conformance(
-        fixture_attr("calibration_task.plugin", "PLUGIN"), backend_factories={BACKEND: factory}
+        fixture_attr("task_pack.plugin", "PLUGIN"), backend_factories={BACKEND: factory}
     )
 
     assert backend_report == ConformanceReport(
@@ -447,7 +447,7 @@ def test_frozen_task_catalog_payload_is_reproduced(frozen_env: FrozenEnv) -> Non
     frozen = _contracts()["task_catalog"]
     ensure_backend_tasks_loaded(BACKEND)
     catalog = fixture_attr("minimal_backend.tasks", "TASK_CATALOG") + fixture_attr(
-        "calibration_task.tasks", "TASK_CATALOG"
+        "task_pack.tasks", "TASK_CATALOG"
     )
 
     current = json.loads(json.dumps(build_plugin_task_catalog(BACKEND, list(catalog)), default=str))
@@ -723,10 +723,11 @@ print(json.dumps({
 }))
 """
 
+# The QDash server and its heavy dependencies. NumPy is not blocked: the example declares it
+# itself to build PreFitRawData, and test_plugin_sdk_isolation keeps the SDK free of it.
 STANDALONE_BLOCKED = (
     "fastapi",
     "matplotlib",
-    "numpy",
     "pendulum",
     "pint",
     "plotly",

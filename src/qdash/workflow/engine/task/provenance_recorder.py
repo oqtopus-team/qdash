@@ -21,7 +21,7 @@ import logging
 from typing import Any, Protocol, cast, runtime_checkable
 
 from qdash.datamodel.execution import ExecutionModel
-from qdash.datamodel.task import BaseTaskResultModel
+from qdash.datamodel.task import BaseTaskResultModel, TaskStatusModel
 from qdash.plugin_sdk import ParameterModel
 
 # resolve_qid lives in the plugin SDK; it is re-exported here for existing callers.
@@ -232,16 +232,18 @@ class ProvenanceRecorder:
                 qid=qid,
             )
 
-            # Create output parameter versions and record relations
-            self._record_output_parameters(
-                task=task,
-                activity_id=activity_id,
-                project_id=project_id,
-                execution_id=execution_id,
-                chip_id=chip_id,
-                qid=qid,
-                input_entity_ids=input_entity_ids,
-            )
+            # Only a completed task generated its outputs; a failed or still running
+            # one keeps its activity and USED edges but creates no parameter versions.
+            if task.status == TaskStatusModel.COMPLETED:
+                self._record_output_parameters(
+                    task=task,
+                    activity_id=activity_id,
+                    project_id=project_id,
+                    execution_id=execution_id,
+                    chip_id=chip_id,
+                    qid=qid,
+                    input_entity_ids=input_entity_ids,
+                )
 
             logger.debug(
                 "Recorded provenance for task %s (inputs: %s, outputs: %s)",

@@ -3,9 +3,10 @@
 This experimental QDash plugin adds a `tergite_emulator` backend whose calibration tasks run
 [Tergite Tuner](https://github.com/tergite/tergite-tuner) nodes in its official dummy
 measurement mode. Each task calls `tergite_tuner.run_node()` with `MeasurementMode.dummy` for
-one node and one qubit: Tergite compiles the node's schedule with quantify-scheduler for a
-dummy Qblox cluster, replaces the acquisitions with the node's model data, fits them with its
-own analysis, and the task writes the fitted values to QDash. Nothing touches hardware.
+one node and one qubit: Tergite compiles the node's schedule for a dummy Qblox cluster
+(with quantify-scheduler in tergite-tuner 2026.10, qblox-scheduler in 2026.12), replaces the
+acquisitions with the node's model data, fits them with its own analysis, and the task writes
+the fitted values to QDash. Nothing touches hardware.
 
 The plugin imports only `qdash.plugin_sdk` from QDash and registers through the
 `qdash.plugins` entry point. Its manifest (`qdash_tergite_emulator.manifest:MANIFEST`) declares no
@@ -55,15 +56,17 @@ The `backend` extra pins `tergite-tuner>=2026.10.0,<2027`, which requires Python
 | Environment | Python | Installs | What works |
 | --- | --- | --- | --- |
 | QDash API, or a worker that does not run these tasks | 3.11 to 3.13 | QDash and `qdash-tergite-emulator` (no extra) | Plugin discovery, the AST task catalog, `plugins.yaml` wiring, and the tests on the in-memory Tergite double |
-| QDash workflow worker | 3.13 | QDash and `qdash-tergite-emulator[backend]` | Everything above, plus the tasks on real tergite-tuner 2026.10.0 in dummy mode |
+| QDash workflow worker | 3.13 | QDash and `qdash-tergite-emulator[backend]` | Everything above, plus the tasks on real tergite-tuner 2026.10 or later in dummy mode |
 
 tergite-tuner 2026.6.0, the last release for Python 3.12, is not supported: it keeps the device
 state in an external Redis server with Lua scripting and has no dummy dataset for the T1 node.
 
 ### Dependencies shared with QDash
 
-In a Python 3.13 environment from `uv sync --locked --python 3.13 --all-groups --all-packages`,
-installing the extra adds about 90 packages (tergite-tuner, quantify-scheduler 0.22.3,
+The figures in this section were measured with tergite-tuner 2026.10.0; 2026.12 replaces
+quantify-scheduler with qblox-scheduler, so its package set differs. In a Python 3.13
+environment from `uv sync --locked --python 3.13 --all-groups --all-packages`, installing the
+extra adds about 90 packages (tergite-tuner, quantify-scheduler 0.22.3,
 quantify-core 0.8.1, qblox-instruments 0.14.2, qcodes 0.49.0, xarray, h5netcdf, lmfit) and keeps
 QDash's numpy, pydantic, netCDF4, matplotlib, and scipy versions. tergite-tuner pins two shared
 packages below what QDash's lockfile resolves:
@@ -107,10 +110,10 @@ worker base on Python 3.13), installs the package with its `backend` extra into 
 virtual environment, and sets `QDASH_WORKER_ROLE=backend` and `QDASH_WORK_POOL=tergite-pool`.
 
 The image is `linux/amd64` only, and the `Dockerfile` selects that platform on any host, so it
-runs under emulation on an arm64 machine. quantify-core requires PyQt5, which has no Linux arm64
-wheels, and the Qblox dummy cluster assembles each program with qblox-instruments'
-`q1asm_linux`, an x86-64 binary. To build on a local base from a QDash checkout, build that base
-for `linux/amd64` too:
+runs under emulation on an arm64 machine. quantify-core, which tergite-tuner 2026.10 installs,
+requires PyQt5, which has no Linux arm64 wheels, and the Qblox dummy cluster assembles each
+program with qblox-instruments' `q1asm_linux`, an x86-64 binary. To build on a local base from a
+QDash checkout, build that base for `linux/amd64` too:
 
 ```bash
 docker build --platform linux/amd64 --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" \
@@ -154,7 +157,7 @@ QDash merges these `options` into each run's `backend_options`, and a run's own
 | --- | --- | --- |
 | `cluster_mode` | `dummy` | Tergite measurement mode. Only `dummy` is accepted. |
 | `device_config` | generated | Path to a Tergite `device_config.toml`. |
-| `cluster_config` | generated | Path to a quantify-scheduler hardware compilation config (JSON). |
+| `cluster_config` | generated | Path to a Qblox hardware compilation config (JSON). |
 | `node_config` | built in | Path to a Tergite `node_config.toml`. |
 | `qubit_map` | see below | QDash qid to Tergite qubit name, such as `{"0": "q16"}`. |
 | `save_plot` | `true` | Save Tergite's analysis plot as each task's PNG figure. |
@@ -257,14 +260,14 @@ through unchanged. Bools, NaN, and infinity are rejected in both directions.
 `pi_duration` is not fitted: it is the `rxy.duration` the Rabi sweep used. Tergite takes it
 from a `rabi_oscillations` override in the node config, else a stored `pi_duration`, else the
 device config; when none sets it, the transmon's built-in default (20 ns in tergite-tuner
-2026.10) is recorded. `CheckRamsey` writes Tergite's corrected `clock_freqs:f01`,
+2026.10 and 2026.12) is recorded. `CheckRamsey` writes Tergite's corrected `clock_freqs:f01`,
 the stored qubit frequency plus the detuning it measured.
 
 A task rejects its result with `validation_error`, and stores no output, when the node records
 `not_calibrated` or no status for the qubit, or a value it stored is missing, not finite, or not
 positive. The figure and raw data are still saved. A task whose required input is not stored
-fails in preprocess, and a node run without its upstream values fails when quantify-scheduler
-cannot compile its schedule.
+fails in preprocess, and a node run without its upstream values fails when the scheduler cannot
+compile its schedule.
 
 ## Dummy mode and real hardware
 

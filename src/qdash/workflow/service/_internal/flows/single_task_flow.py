@@ -197,7 +197,7 @@ def _publication_policy(
 ) -> GitHubPolicy:
     """The deployment's GitHub policy, with push disabled when nothing is written back.
 
-    Write-back controls publication; ``update_params`` only overrides quality checks.
+    Write-back controls publication; ``update_params`` never publishes a rejected result.
     """
     deployment = GitHubPolicy.from_deployment(backend_name or get_default_backend())
     return deployment.model_copy(
@@ -272,7 +272,8 @@ def single_task_executor(
         parameter_overrides: Overrides for the requested task, shaped as
             ``{"input": {...}, "run": {...}}``. They become that task's entry in
             ``task_parameters`` and are applied on top of the source snapshot.
-        update_params: Force backend parameter updates regardless of quality checks.
+        update_params: Kept for API compatibility. A result that fails validation or
+            its R² check never updates backend parameters.
         update_calibration_parameters: Whether validated outputs of the requested
             task and the optional Configure call replace the current calibration
             values. Task history, figures and raw data are saved either way.

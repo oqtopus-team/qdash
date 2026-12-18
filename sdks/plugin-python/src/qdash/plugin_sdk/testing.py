@@ -34,9 +34,14 @@ from collections.abc import Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from qdash.plugin_sdk._testing_isolation import forbidden_imports
+from qdash.plugin_sdk._testing_raw_data import (
+    check_batch_raw_data,
+    check_raw_data_items,
+    check_required_raw_data,
+)
 from qdash.plugin_sdk._testing_resources import check as _check
 from qdash.plugin_sdk._testing_resources import (
     check_knowledge_path,
@@ -52,7 +57,6 @@ from qdash.plugin_sdk.backend import BaseBackend
 from qdash.plugin_sdk.capabilities import BeforeTaskRunHook, CalibrationNoteCapability
 from qdash.plugin_sdk.compatibility import PLUGIN_SDK_API_VERSION, is_sdk_api_compatible
 from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact
-from qdash.plugin_sdk.functional import MODULE_TASKS_ATTRIBUTE, module_task_classes
 from qdash.plugin_sdk.manifest import BackendCapability, BackendManifest
 from qdash.plugin_sdk.parameters import OutputParameterModel, TaskTypes
 from qdash.plugin_sdk.plugin import KnowledgeSpec, PluginSpec
@@ -557,6 +561,8 @@ def assert_task_conforms(
     qid: str = "0",
     run_execution: bool = True,
     execution_id: str = "conformance",
+    run_batch: bool = True,
+    require_raw_data: bool = False,
 ) -> PostProcessResult | None:
     """Assert that ``task_cls`` is a registered task QDash can list, build, and run.
 
@@ -570,6 +576,15 @@ def assert_task_conforms(
     ``postprocess``. Each must return its result type, the result must carry no
     ``validation_error``, and every figure must be one QDash can save: a Plotly figure, a
     ``FigureArtifact``, a Plotly JSON mapping, PNG ``bytes``, or an object with ``savefig()``.
+
+    Raw data from ``extract_raw_data`` and in ``PostProcessResult.raw_data`` must be a list
+    whose items QDash can save as NetCDF files: a ``NetCDFArtifact`` such as ``PreFitRawData``,
+    or a numeric array. Each item is written to a temporary file; only a missing netCDF4
+    skips the write. With ``require_raw_data``, ``extract_raw_data`` must return at least one
+    item, as a measurement task that saves its data before postprocessing does. With
+    ``run_batch``, a task that supports ``batch_run`` also runs it once on ``[qid]`` (a
+    ``batch_run`` that raises ``NotImplementedError`` is skipped), and
+    ``extract_batch_raw_data`` must map that qid to raw data under the same rules.
 
     Returns:
         The ``PostProcessResult`` when the task ran, otherwise ``None``.
@@ -603,11 +618,9 @@ def assert_task_conforms(
         isinstance(run_result, RunResult),
         f"{owner} run() returned {type(run_result).__name__}, not a RunResult",
     )
-    raw_data = task.extract_raw_data(run_result)
-    _check(
-        isinstance(raw_data, list),
-        f"{owner} extract_raw_data() returned {type(raw_data).__name__}, not a list",
-    )
+    raw_data = check_raw_data_items(owner, "extract_raw_data()", task.extract_raw_data(run_result))
+    if require_raw_data:
+        check_required_raw_data(owner, "extract_raw_data()", raw_data)
     post = task.postprocess(backend, execution_id, run_result, qid)
     _check(
         isinstance(post, PostProcessResult),
@@ -623,7 +636,38 @@ def assert_task_conforms(
         f"{owner} rejected its result on qid {qid!r}: {post.validation_error}",
     )
     _check_figures(owner, post.figures)
+    check_raw_data_items(owner, "PostProcessResult.raw_data", post.raw_data)
+    if run_batch and task_cls.supports_batch_run():
+        _check_batch_run(task_cls, backend, qid, owner, require_raw_data=require_raw_data)
     return post
+
+
+def _check_batch_run(
+    task_cls: type[BaseTask],
+    backend: BaseBackend,
+    qid: str,
+    owner: str,
+    *,
+    require_raw_data: bool,
+) -> None:
+    """Run ``batch_run`` on ``[qid]`` as the executor does and check its raw data.
+
+    A ``batch_run`` that raises ``NotImplementedError`` is a placeholder without the
+    ``batch_run_stub`` marker, so the task has no batch run to check.
+    """
+    task = task_cls()
+    task.prepare_batch_inputs(backend, qid)
+    task.resolve_run_parameters(backend, qid)
+    try:
+        run_result = task.batch_run(backend, [qid])
+    except NotImplementedError:
+        return
+    _check(
+        isinstance(run_result, RunResult),
+        f"{owner} batch_run() returned {type(run_result).__name__}, not a RunResult",
+    )
+    extracted = task.extract_batch_raw_data(backend, run_result, [qid])
+    check_batch_raw_data(owner, extracted, [qid], require=require_raw_data)
 
 
 @dataclass(frozen=True)
@@ -657,21 +701,12 @@ def _task_modules_by_backend(plugin: PluginSpec) -> dict[str, tuple[str, ...]]:
 
 
 def _plugin_tasks(backend_name: str, modules: Sequence[str]) -> list[type[BaseTask]]:
-    """Return the tasks for ``backend_name`` that ``modules`` define, sorted by name.
-
-    These are the tasks registered by classes in ``modules`` and the tasks that
-    ``calibration_task`` or ``make_task`` recorded on a loaded module in ``modules``, so a
-    function-built task that another registration replaced is still checked, and fails.
-    """
+    """Return the tasks for ``backend_name`` that classes in ``modules`` register, by name."""
     found = {
         task_cls
         for task_cls in BaseTask.registry.get(backend_name, {}).values()
         if any(_is_within(task_cls.__module__, module) for module in modules)
     }
-    for name in [name for name in sys.modules if any(_is_within(name, m) for m in modules)]:
-        loaded = sys.modules.get(name)
-        if loaded is not None:
-            found.update(t for t in module_task_classes(loaded) if t.backend == backend_name)
     return sorted(found, key=lambda task_cls: (task_cls.name, task_cls.__qualname__))
 
 
@@ -685,6 +720,7 @@ def run_plugin_conformance(
     check_references: bool = False,
     check_notes: bool = True,
     check_worker_threads: bool = True,
+    require_raw_data: bool = False,
 ) -> ConformanceReport:
     """Run every conformance check that applies to ``plugin``.
 
@@ -697,11 +733,12 @@ def run_plugin_conformance(
     5. For each backend in ``backend_factories``: :func:`assert_backend_conforms` on a
        freshly built backend, and with ``check_worker_threads``
        :func:`assert_backend_thread_safe` on backends built and connected concurrently on
-       worker threads, as ``parallel_by_mux`` drives them. Then its task modules are imported and each task they define,
-       hand-written or built by ``calibration_task`` or ``make_task``, is checked and run once
-       on ``sample_qid`` with :func:`assert_task_conforms`, on the connected backend. When a
-       declared catalog describes the backend's tasks, it must list exactly those tasks. A
-       factory may also name a backend the plugin adds tasks to through a ``TaskSpec``.
+       worker threads, as ``parallel_by_mux`` drives them. Then its task modules are
+       imported and each task they define is checked and run once on ``sample_qid`` with
+       :func:`assert_task_conforms`, on the connected backend. When a declared catalog
+       describes the backend's tasks, it must list exactly those tasks. A factory may also
+       name a backend the plugin adds tasks to through a ``TaskSpec``. With
+       ``require_raw_data``, every task run must return raw data from ``extract_raw_data``.
 
     Importing task modules registers their tasks in ``BaseTask.registry`` as QDash does;
     wrap the call in :func:`isolated_task_registry` to undo that afterwards.
@@ -761,7 +798,9 @@ def run_plugin_conformance(
         backend.connect()
         try:
             for task_cls in tasks:
-                assert_task_conforms(task_cls, backend=backend, qid=sample_qid)
+                assert_task_conforms(
+                    task_cls, backend=backend, qid=sample_qid, require_raw_data=require_raw_data
+                )
                 checked_tasks.append((name, task_cls.name))
         finally:
             backend.disconnect()
@@ -806,23 +845,17 @@ def isolated_task_registry(*packages: str) -> Generator[None]:
     imported, so ``from my_lab import tasks`` in a later block imports it again instead of
     returning the forgotten module.
 
-    Every module that stays imported gets back the ``__qdash_tasks__`` record it had on
-    entry, so a task that ``make_task`` built inside the block for an already imported
-    module, such as the test module itself, is forgotten too.
-
     Args:
         packages: Packages, such as ``"my_lab"`` or ``"my_lab.tasks"``, whose modules first
             imported inside the block are removed from ``sys.modules`` on exit.
     """
     saved = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
     before = set(sys.modules)
-    recorded = _module_task_records()
     try:
         yield
     finally:
         BaseTask.registry.clear()
         BaseTask.registry.update(saved)
-        _restore_module_task_records(recorded)
         added = [
             name
             for name in sys.modules
@@ -834,45 +867,3 @@ def isolated_task_registry(*packages: str) -> Generator[None]:
             parent = sys.modules.get(parent_name) if parent_name else None
             if parent is not None and getattr(parent, child, None) is module:
                 delattr(parent, child)
-
-
-def _module_namespace(module: object) -> dict[str, Any] | None:
-    """Return ``module``'s namespace; ``None`` for a ``sys.modules`` entry without one."""
-    try:
-        return vars(module)
-    except TypeError:
-        return None
-
-
-def _module_task_records() -> dict[int, tuple[object, dict[object, object] | None]]:
-    """Return a copy of each loaded module's ``__qdash_tasks__``, ``None`` where it has none.
-
-    Keyed by module identity, so a module that was forgotten and imported again is new.
-    """
-    records: dict[int, tuple[object, dict[object, object] | None]] = {}
-    for module in list(sys.modules.values()):
-        namespace = _module_namespace(module)
-        if namespace is None:
-            continue
-        tasks = namespace.get(MODULE_TASKS_ATTRIBUTE)
-        records[id(module)] = (module, dict(tasks) if isinstance(tasks, dict) else None)
-    return records
-
-
-def _restore_module_task_records(
-    records: dict[int, tuple[object, dict[object, object] | None]],
-) -> None:
-    for module, tasks in records.values():
-        namespace = _module_namespace(module)
-        if namespace is None:
-            continue
-        current = namespace.get(MODULE_TASKS_ATTRIBUTE)
-        if tasks is None:
-            if isinstance(current, dict):
-                del namespace[MODULE_TASKS_ATTRIBUTE]
-        elif isinstance(current, dict):
-            # In place, so code holding the module's record sees the restored tasks.
-            current.clear()
-            current.update(tasks)
-        else:
-            namespace[MODULE_TASKS_ATTRIBUTE] = tasks

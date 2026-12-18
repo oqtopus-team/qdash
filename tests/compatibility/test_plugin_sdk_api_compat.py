@@ -198,20 +198,20 @@ BREAKING: list[tuple[str, Mutation, str, str]] = [
     ),
     (
         "removed parameter",
-        lambda s: _remove_param(_params(s, "make_task"), "module"),
-        "make_task",
+        lambda s: _remove_param(_params(s, "convert_unit"), "to_unit"),
+        "convert_unit",
         "removed-parameter",
     ),
     (
         "renamed parameter",
-        lambda s: _param(_params(s, "make_task"), "run").update(name="function"),
-        "make_task",
+        lambda s: _param(_params(s, "convert_unit"), "value").update(name="amount"),
+        "convert_unit",
         "removed-parameter",
     ),
     (
         "positional parameter became keyword-only",
-        lambda s: _param(_params(s, "make_task"), "run").update(kind="keyword_only"),
-        "make_task",
+        lambda s: _param(_params(s, "convert_unit"), "value").update(kind="keyword_only"),
+        "convert_unit",
         "parameter-kind-changed",
     ),
     (
@@ -222,8 +222,10 @@ BREAKING: list[tuple[str, Mutation, str, str]] = [
     ),
     (
         "optional parameter became required",
-        lambda s: _param(_params(s, "make_task"), "task_type").update(required=True),
-        "make_task",
+        lambda s: _param(_params(s, "CalibrationNoteCapability", "save_note"), "project_id").update(
+            required=True
+        ),
+        "CalibrationNoteCapability.save_note",
         "parameter-became-required",
     ),
     (
@@ -430,7 +432,9 @@ COMPATIBLE: list[tuple[str, Mutation]] = [
     ),
     (
         "keyword-only parameter became positional-or-keyword",
-        lambda s: _param(_params(s, "make_task"), "module").update(kind="positional_or_keyword"),
+        lambda s: _param(
+            _params(s, "InputParameterSpec", "required_database"), "user_override"
+        ).update(kind="positional_or_keyword"),
     ),
     (
         "new optional dataclass field",

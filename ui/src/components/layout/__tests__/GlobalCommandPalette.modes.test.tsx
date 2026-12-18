@@ -18,6 +18,7 @@ import {
   mockProjects,
   openGeneralChat,
   openPalette,
+  pressModK,
   resetCommandPaletteDoubles,
   sessionRequests,
   setTheme,
@@ -196,16 +197,16 @@ describe("GlobalCommandPalette modes and scopes", () => {
   });
 
   describe("modes", () => {
-    it("opens in command mode with Cmd+Shift+K and Ctrl+Shift+K", () => {
+    it("opens in command mode with Mod+Shift+K and keeps it open on a repeat press", () => {
       renderPalette();
-      openPalette({ metaKey: true, shiftKey: true });
+      openPalette({ shiftKey: true });
 
       expect(chip("> Commands")).toBeTruthy();
       expect(screen.getByRole("option", { name: /Create new thread/ })).toBeTruthy();
       expect(screen.getByRole("option", { name: "Change theme…" })).toBeTruthy();
       expect(screen.queryByRole("option", { name: "Overview" })).toBeNull();
 
-      fireEvent.keyDown(window, { key: "K", ctrlKey: true, shiftKey: true });
+      pressModK({ key: "K", shiftKey: true });
       expect(chip("> Commands")).toBeTruthy();
       expect(screen.getByRole("dialog")).toBeTruthy();
     });
@@ -529,7 +530,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
 
     it("does not apply the page scope when opened in command mode", () => {
       renderPalette("/tasks");
-      openPalette({ ctrlKey: true, shiftKey: true });
+      openPalette({ shiftKey: true });
 
       expect(chip("Tasks")).toBeNull();
       expect(taskInfoRequests).not.toHaveBeenCalled();

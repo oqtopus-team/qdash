@@ -18,6 +18,7 @@ from qubex.contrib.experiment import (
 from qubex.experiment.models.calibration_note import CalibrationNote
 from qubex.experiment.models.result import Result
 
+from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import RunResult
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.engine.task.backend_saver import BackendSaver
@@ -269,7 +270,7 @@ def test_accepted_results_support_optional_calibration_writeback(
 
     state_manager = MagicMock()
     state_manager.get_task.return_value = SimpleNamespace(
-        output_parameters=result.output_parameters
+        output_parameters=result.output_parameters, status=TaskStatusModel.RUNNING
     )
     execution: Any = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="p1")
     saver = BackendSaver(

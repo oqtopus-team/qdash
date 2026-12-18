@@ -16,6 +16,7 @@ from qdash_qubex.analysis.spectroscopy import (
     ResonatorQubitMappingResult,
     create_mapping_grid_figure,
     detect_telegraph_columns,
+    measured_cells,
     score_1d_spectroscopy_trace,
     score_mapping_grid,
     score_mapping_grid_multi_power,
@@ -718,9 +719,11 @@ def test_promoted_qubit_overrides_a_holder_only_on_same_power_scores(
         withheld_mapped_qids, retained_frequencies=retained, tolerance=1e-6, min_override_ratio=5.0
     )
 
+    # Scores are patched; placeholder traces only mark every cell measured.
+    measured = np.zeros_like(FREQUENCIES)
     selection = solve_resonator_qubit_mapping_multi_power(
         FREQUENCIES,
-        [[[None] * 4] * 4] * 2,
+        [[[measured] * 4] * 4] * 2,
         QIDS,
         candidates,
         powers=[-15.0, 0.0],
@@ -731,6 +734,53 @@ def test_promoted_qubit_overrides_a_holder_only_on_same_power_scores(
     if promoted:
         assert dict(selection.promoted_power_indices) == {"2": 1}
         assert selection.mapping.mapped_qids == ("0", "1", "2")
+        assert withhold(selection.mapping) == {}
+    else:
+        assert selection.promoted_power_indices == {}
+        assert selection.mapping.mapped_qids == ("0", "1")
+
+
+@pytest.mark.parametrize(
+    ("holder_measured", "promoted"),
+    [(False, False), (True, True)],
+    ids=["unmeasured-holder-blocks", "measured-silent-holder-overridable"],
+)
+def test_promoted_qubit_never_overrides_an_unmeasured_holder_cell(
+    monkeypatch: pytest.MonkeyPatch, holder_measured: bool, promoted: bool
+) -> None:
+    # As above, but Q3 scores 0.0 on C2 at high power. A blanked cell, as a reused
+    # power grid carries, also scores 0.0, yet it is no evidence Q3 is silent there.
+    low = np.zeros((4, 4))
+    low[0, 0] = low[1, 1] = 50.0
+    high = np.zeros((4, 4))
+    high[0, :2] = 150.0
+    high[2, 2] = 100.0
+    monkeypatch.setattr(
+        mapping_multi_power, "score_mapping_grids_per_power", lambda *_args, **_kwargs: [low, high]
+    )
+    candidates = _candidates()
+    retained = {
+        "0": candidates[0].frequency,
+        "1": candidates[1].frequency,
+        "2": candidates[3].frequency,
+        "3": candidates[2].frequency,
+    }
+    withhold = functools.partial(
+        withheld_mapped_qids, retained_frequencies=retained, tolerance=1e-6, min_override_ratio=5.0
+    )
+    trace = np.zeros_like(FREQUENCIES)
+    low_grid: list[list[np.ndarray | None]] = [[trace] * 4 for _ in range(4)]
+    high_grid: list[list[np.ndarray | None]] = [[trace] * 4 for _ in range(4)]
+    if not holder_measured:
+        high_grid[3][2] = None
+
+    selection = solve_resonator_qubit_mapping_multi_power(
+        FREQUENCIES, [low_grid, high_grid], QIDS, candidates, powers=[-15.0, 0.0], withhold=withhold
+    )
+
+    assert selection.selected_power == -15.0
+    if promoted:
+        assert dict(selection.promoted_power_indices) == {"2": 1}
         assert withhold(selection.mapping) == {}
     else:
         assert selection.promoted_power_indices == {}
@@ -1177,6 +1227,47 @@ def test_silent_holder_does_not_block_a_strong_mapped_qubit_by_default() -> None
     assert result.outcomes["2"].status == "no_response"
 
     assert withheld_mapped_qids(result, RETAINED, tolerance=0.0005) == {}
+
+
+@pytest.mark.parametrize(
+    ("holder_measured", "withheld"),
+    [(False, {"0", "1"}), (True, set())],
+    ids=["unmeasured-holder-cell-blocks", "measured-zero-holder-cell-overridable"],
+)
+def test_holder_override_needs_a_measured_holder_cell(
+    holder_measured: bool, withheld: set[str]
+) -> None:
+    # 0 -> C1 (held by 1), 1 -> C2 (held by silent 2). 2's 0.0 on C2 is evidence only
+    # when its cell was measured; otherwise 1, and transitively 0, are withheld.
+    scores = np.array(
+        [
+            [0.0, 40.0, 0.0, 0.0],
+            [0.0, 0.0, 40.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 40.0],
+        ]
+    )
+    measured = np.ones(scores.shape, dtype=bool)
+    measured[2, 2] = holder_measured
+    result = solve_resonator_qubit_mapping(scores, QIDS, _candidates(), measured_mask=measured)
+    assert result.outcomes["2"].status == "no_response"
+
+    assert set(withheld_mapped_qids(result, RETAINED, tolerance=0.0005)) == withheld
+
+
+def test_measured_cells_marks_unmeasured_pairs() -> None:
+    trace = np.zeros(3)
+
+    mask = measured_cells([[trace, None], [None, trace]])
+
+    np.testing.assert_array_equal(mask, [[True, False], [False, True]])
+
+
+def test_measured_mask_must_match_the_score_matrix() -> None:
+    with pytest.raises(ValueError, match="measured_mask must have shape"):
+        solve_resonator_qubit_mapping(
+            np.zeros((2, 2)), ["0", "1"], _candidates(2), measured_mask=np.ones((2, 3))
+        )
 
 
 def test_strong_mapped_qubit_overrides_weak_ambiguous_holder() -> None:

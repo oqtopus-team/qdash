@@ -12,6 +12,7 @@ from numpy.linalg import LinAlgError
 from qubex.contrib.experiment import estimate_fh_frequency_from_chevron_adaptive
 
 from qdash.common.config.metrics import load_metrics_config
+from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import InputParameterModel, RunResult
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.engine.task.backend_saver import BackendSaver
@@ -310,7 +311,9 @@ def test_registered_task_publishes_fh_and_fitted_energies(from_snapshot: bool) -
     assert result.validation_error is None
     output = result.output_parameters
     state_manager = MagicMock()
-    state_manager.get_task.return_value = SimpleNamespace(output_parameters=output)
+    state_manager.get_task.return_value = SimpleNamespace(
+        output_parameters=output, status=TaskStatusModel.RUNNING
+    )
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock()
     backend.name = "qubex"
