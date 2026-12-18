@@ -36,6 +36,7 @@ from qdash_qubex.analysis.spectroscopy import (
 from qdash_qubex.config.mux_mapping import legacy_mux_qids
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.sweep import default_max_readout_span_ghz
+from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.cw._mapping.candidates import (
     StoredReadout,
@@ -635,16 +636,6 @@ class CheckResonatorQubitMapping(QubexTask):
             settings.window_width,
             self.name,
         )
-        figure = mapping_figure(
-            frequencies,
-            powers,
-            traces_by_power,
-            mapping,
-            [labels[member] for member in measured_qids],
-            candidates,
-            withheld,
-            windows,
-        )
         log_outcomes(mapping, withheld, measured_qids, self.name)
 
         self.save_calibration(backend)
@@ -655,7 +646,10 @@ class CheckResonatorQubitMapping(QubexTask):
                 "withheld": withheld,
                 "retained_frequencies": retained,
                 "windows": windows,
-                "fig": figure,
+                # The grid figure is drawn in postprocess so a plotting error cannot
+                # discard the measurement; these are its inputs.
+                "candidates": candidates,
+                "figure_labels": [labels[member] for member in measured_qids],
                 "frequency_range": frequencies,
                 "power_range": powers,
                 "traces_by_power": traces_by_power,
@@ -684,7 +678,7 @@ class CheckResonatorQubitMapping(QubexTask):
         """
         raw = run_result.raw_result
         mapping = cast("ResonatorQubitMappingResult", raw["mapping"])
-        figures = [cast("go.Figure", raw["fig"])]
+        figures, figure_warnings = self._mapping_figures(raw, qid)
         member = canonical_qid(qid)
         candidate = mapping.mapped_candidate(member)
         withheld = cast("dict[str, str]", raw.get("withheld", {}))
@@ -713,11 +707,17 @@ class CheckResonatorQubitMapping(QubexTask):
                 return PostProcessResult(
                     output_parameters={},
                     figures=figures,
-                    warnings=[TaskWarning(code="ambiguous_resonator_mapping", message=message)],
+                    warnings=[
+                        TaskWarning(code="ambiguous_resonator_mapping", message=message),
+                        *figure_warnings,
+                    ],
                 )
             run_logger(logger).error(message)
             return PostProcessResult(
-                output_parameters={}, figures=figures, validation_error=message
+                output_parameters={},
+                figures=figures,
+                validation_error=message,
+                warnings=figure_warnings,
             )
 
         output_parameters = copy.deepcopy(self.output_parameters)
@@ -731,4 +731,37 @@ class CheckResonatorQubitMapping(QubexTask):
             f"{candidate.frequency:.6f} GHz{moved}, readout_amplitude="
             f"{candidate.readout_amplitude:.6f} a.u."
         )
-        return PostProcessResult(output_parameters=output_parameters, figures=figures)
+        return PostProcessResult(
+            output_parameters=output_parameters, figures=figures, warnings=figure_warnings
+        )
+
+    def _mapping_figures(
+        self, raw: dict[str, Any], qid: str
+    ) -> tuple[list[go.Figure], list[TaskWarning]]:
+        """Draw the MUX grid figure once and share it with every qid of the MUX.
+
+        A plotting error leaves the qid without figures and with a warning; the
+        mapping result is still published.
+        """
+        cached = raw.get("fig")
+        if cached is not None:
+            return [cast("go.Figure", cached)], []
+        figures, warnings = build_figures(
+            lambda: [
+                mapping_figure(
+                    raw["frequency_range"],
+                    raw["power_range"],
+                    raw["traces_by_power"],
+                    raw["mapping"],
+                    raw["figure_labels"],
+                    raw["candidates"],
+                    raw.get("withheld", {}),
+                    raw.get("windows", {}),
+                )
+            ],
+            task_name=self.name,
+            qid=qid,
+        )
+        if figures:
+            raw["fig"] = figures[0]
+        return figures, warnings

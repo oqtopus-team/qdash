@@ -16,6 +16,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -130,12 +131,17 @@ class CheckZX90(QubexTask):
             exp.get_qubit_label(int(q)) for q in qid.split("-")
         )  # e.g., "0-1" → "Q00","Q01"
         result = run_result.raw_result
-        figures = [
-            result.data[control].plot(normalize=True, return_figure=True),
-            result.data[target].plot(normalize=True, return_figure=True),
-        ]
+        output_parameters = self.attach_execution_id(execution_id)
+        figures, warnings = build_figures(
+            lambda: [
+                result.data[control].plot(normalize=True, return_figure=True),
+                result.data[target].plot(normalize=True, return_figure=True),
+            ],
+            task_name=self.name,
+            qid=qid,
+        )
         return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id), figures=figures
+            output_parameters=output_parameters, figures=figures, warnings=warnings
         )
 
     @override

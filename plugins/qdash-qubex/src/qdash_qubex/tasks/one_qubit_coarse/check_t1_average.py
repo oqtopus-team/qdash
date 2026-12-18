@@ -21,6 +21,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -174,14 +175,28 @@ class CheckT1Average(QubexTask):
 
         output_parameters = self.attach_execution_id(execution_id)
 
-        fluctuation_fig = make_fluctuation_figure(
-            t1_values,
-            t1_err_values,
-            r2_values,
-            qid,
-            quantity="T1",
-            r2_threshold=self.r2_threshold,
+        # The fluctuation summary and the per-repetition fits are built apart so one
+        # failing does not drop the other.
+        fluctuation, fluctuation_warnings = build_figures(
+            lambda: [
+                make_fluctuation_figure(
+                    t1_values,
+                    t1_err_values,
+                    r2_values,
+                    qid,
+                    quantity="T1",
+                    r2_threshold=self.r2_threshold,
+                )
+            ],
+            task_name=self.name,
+            qid=qid,
         )
-        figures = [fluctuation_fig, *(r.data[label].fit()["fig"] for r in results)]
+        fits, fit_warnings = build_figures(
+            lambda: [r.data[label].fit()["fig"] for r in results], task_name=self.name, qid=qid
+        )
 
-        return PostProcessResult(output_parameters=output_parameters, figures=figures)
+        return PostProcessResult(
+            output_parameters=output_parameters,
+            figures=[*fluctuation, *fits],
+            warnings=[*fluctuation_warnings, *fit_warnings],
+        )

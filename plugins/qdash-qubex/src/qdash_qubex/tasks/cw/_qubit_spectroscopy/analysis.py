@@ -4,11 +4,13 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from qdash.plugin_sdk import run_logger
+from qdash.plugin_sdk import TaskWarning, run_logger
 from qdash_qubex.analysis.spectroscopy import (
     EstimateQubitFrequencyConfig,
-    estimate_and_mark_qubit_figure,
+    create_qubit_marked_figure,
+    estimate_qubit_frequency_from_figure,
 )
+from qdash_qubex.tasks._runtime.figures import build_figures
 
 if TYPE_CHECKING:
     import plotly.graph_objs as go
@@ -29,6 +31,8 @@ class F01Estimate:
     """Estimated f01 in GHz, or 0.0 when no f01 peak was found."""
     repr_db: float | None
     quality_level: int | None
+    figure_warnings: tuple[TaskWarning, ...] = ()
+    """Why the marked figure is missing although the analysis ran."""
 
 
 def estimate_f01(
@@ -41,16 +45,25 @@ def estimate_f01(
     """Estimate f01 (and log any f12 and anharmonicity) and mark them on a copy of ``raw_fig``.
 
     A failing analysis is logged and returns no marked figure and no f01, so the
-    caller still publishes the raw figure.
+    caller still publishes the raw figure. A failure drawing the marked figure keeps
+    the estimate and is reported in ``figure_warnings``.
     """
     frequency = 0.0
     repr_db: float | None = None
     quality_level: int | None = None
     marked_fig = None
+    figure_warnings: tuple[TaskWarning, ...] = ()
     try:
-        marked_fig, freq_result = estimate_and_mark_qubit_figure(
+        freq_result = estimate_qubit_frequency_from_figure(
             raw_fig, config, retry_with_trim=retry_with_trim
         )
+        marked_figures, warnings = build_figures(
+            lambda: [create_qubit_marked_figure(raw_fig, freq_result)],
+            task_name="CheckQubitSpectroscopy",
+            qid=qid,
+        )
+        marked_fig = marked_figures[0] if marked_figures else None
+        figure_warnings = tuple(warnings)
         if freq_result.f01 is not None:
             frequency = freq_result.f01.frequency
             repr_db = freq_result.f01.repr_db
@@ -85,4 +98,4 @@ def estimate_f01(
             )
     except Exception:
         logger.warning("Failed to estimate qubit frequency for qid=%s", qid, exc_info=True)
-    return F01Estimate(marked_fig, frequency, repr_db, quality_level)
+    return F01Estimate(marked_fig, frequency, repr_db, quality_level, figure_warnings)

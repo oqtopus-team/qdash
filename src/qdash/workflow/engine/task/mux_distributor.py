@@ -17,6 +17,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
+from qdash.workflow.engine.task.artifacts import TaskArtifactSaver
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
 from qdash.workflow.engine.task.postprocess_policy import store_output_parameters
 from qdash.workflow.engine.task.types import PostprocessValidationError, truncate_stack_trace
@@ -102,7 +103,7 @@ class MuxDistributor:
         self._state_manager = state_manager
         self._execution_id = execution_id
         self._result_processor = result_processor
-        self._data_saver = data_saver
+        self._artifacts = TaskArtifactSaver(state_manager, data_saver)
         self._history_recorder = history_recorder
         self._backend_saver = backend_saver
         self._mux_mapping = mux_mapping
@@ -241,13 +242,11 @@ class MuxDistributor:
                         qid=target_qid,
                     )
 
-                if postprocess_result.figures:
-                    png_paths, json_paths = self._data_saver.save_figures(
-                        postprocess_result.figures, task_name, task_type, target_qid
-                    )
-                    self._state_manager.set_figure_paths(
-                        task_name, task_type, target_qid, png_paths, json_paths
-                    )
+                # Saved as for the representative: a figure failure becomes a warning
+                # and never skips the raw data or the backend save.
+                self._artifacts.save_postprocess_artifacts(
+                    postprocess_result, task_name, task_type, target_qid
+                )
 
                 if not rejected:
                     self._backend_saver.save_mux_qid(task, execution_record, target_qid, backend)

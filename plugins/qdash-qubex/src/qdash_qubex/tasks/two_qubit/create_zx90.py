@@ -23,6 +23,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._runtime.figures import build_figures, missing_figures_warning
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
     first_validation_error,
@@ -71,19 +72,29 @@ _CR_OUTPUT_NAMES = (
 )
 
 
-def _final_fit_figure(raw_result: Mapping[str, Any]) -> Any:
-    """Return the final ZX90 fit figure from a qubex ``calibrate_zx90`` result.
+_FIT_FIGURE_KEYS = ("n1", "n3", "fig")
+"""Figures of the final ``calibrate_zx90`` fit, in the order they are published."""
 
-    Qubex deprecates the ``"fig"`` payload key in favor of ``Result.figure``, but its own
-    ``calibrate_zx90`` still sets only the payload key, so fall back to it quietly.
+
+def _payload_figure(payload: object, *path: str) -> Any:
+    """Return a fit figure from a qubex ``calibrate_zx90`` result, or None when it has none.
+
+    ``path`` names the nested payloads to descend first, e.g. ``"n1"``. Qubex deprecates
+    the ``"fig"`` payload key in favor of ``Result.figure``, but its own
+    ``calibrate_zx90`` still sets only the payload key, so fall back to it quietly. A
+    missing figure never fails the run: the calibration note is decided without it.
     """
-    if isinstance(raw_result, Result) and raw_result.figure is not None:
-        return raw_result.figure
+    for key in path:
+        payload = payload.get(key) if isinstance(payload, Mapping) else None
+    if isinstance(payload, Result) and payload.figure is not None:
+        return payload.figure
+    if not isinstance(payload, Mapping):
+        return None
     with warnings.catch_warnings():
         warnings.filterwarnings(
             "ignore", message="Accessing legacy figure payload key", category=DeprecationWarning
         )
-        return raw_result["fig"]
+        return payload.get("fig")
 
 
 class CreateZX90(QubexTask):
@@ -286,7 +297,6 @@ class CreateZX90(QubexTask):
         for name in _CR_OUTPUT_NAMES:
             self.output_parameters[name].value = result[name]
         output_parameters = self.attach_execution_id(execution_id)
-        figures: list[Any] = [*result["rough_figures"], result["n1"], result["n3"], result["fig"]]
         nonnegative = {"cr_duration", "zx90_gate_time"}
         validation_error = first_validation_error(
             result["rejection"],
@@ -305,11 +315,24 @@ class CreateZX90(QubexTask):
             # Keep the rejected fit out of the Qubex note before the executor records it.
             exp = self.get_experiment(backend)
             put_back_cr_entry(exp.calib_note, cr_pair_label(exp, qid), self._previous_cr_entry)
+        # Collected after the note decision so a missing figure cannot skip it.
+        figures, figure_warnings = build_figures(
+            lambda: [
+                *result["rough_figures"],
+                *(result[key] for key in _FIT_FIGURE_KEYS if result.get(key) is not None),
+            ],
+            task_name=self.name,
+            qid=qid,
+        )
+        missing = [key for key in _FIT_FIGURE_KEYS if result.get(key) is None]
+        if missing and not figure_warnings:
+            figure_warnings.append(missing_figures_warning(self.name, qid, missing))
         return PostProcessResult(
             output_parameters=output_parameters,
             figures=figures,
             raw_data=[],
             validation_error=validation_error,
+            warnings=figure_warnings,
         )
 
     def _input_value(self, name: str) -> Any:
@@ -443,8 +466,9 @@ class CreateZX90(QubexTask):
             )
             # The Qubex rough stage uses the n_repetitions = 1 root.
             rough_root = self._fit_root(rough["n1"], "rough n1")
-            if rough["n1"].get("fig") is not None:
-                rough_figures.append(rough["n1"]["fig"])
+            rough_figure = _payload_figure(rough, "n1")
+            if rough_figure is not None:
+                rough_figures.append(rough_figure)
             if math.isnan(rough_root) or rough_root <= 0:
                 raise ValueError(
                     f"No ZX90 amplitude root for {label} at the fixed duration "
@@ -495,9 +519,9 @@ class CreateZX90(QubexTask):
             "zx_rotation_rate": fit_result["zx_rotation_rate"],
             "cr_ramptime": fit_result["ramptime"],
             "zx90_gate_time": zx90_gate_time,
-            "n1": raw_result["n1"]["fig"],
-            "n3": raw_result["n3"]["fig"],
-            "fig": _final_fit_figure(raw_result),
+            "n1": _payload_figure(raw_result, "n1"),
+            "n3": _payload_figure(raw_result, "n3"),
+            "fig": _payload_figure(raw_result),
             "rough_figures": rough_figures,
             "rejection": rejection,
         }

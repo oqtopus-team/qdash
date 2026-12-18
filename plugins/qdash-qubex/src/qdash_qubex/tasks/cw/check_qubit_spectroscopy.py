@@ -38,6 +38,7 @@ from qdash_qubex.tasks._runtime.batch_inputs import (
     required,
     resolve_batch_inputs,
 )
+from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     Quel3PortRestoreError,
     quel3_sweep_port_workaround,
@@ -287,14 +288,8 @@ class CheckQubitSpectroscopy(QubexTask):
         estimated_repr_db = estimate.repr_db
         estimated_quality_level = estimate.quality_level
 
-        # Return the marked figure first (annotated frequencies are the most
-        # useful for review), then the raw figure.
-        set_figure_role(raw_fig, "raw")
-        figures = []
-        if marked_fig is not None:
-            set_figure_role(marked_fig, "marked")
-            figures.append(marked_fig)
-        figures.append(raw_fig)
+        figure_warnings = list(estimate.figure_warnings)
+        coarse_marker: tuple[float, float] | None = None
 
         # Create a deep copy of output_parameters to avoid sharing state
         output_params_copy = copy.deepcopy(self.output_parameters)
@@ -305,10 +300,7 @@ class CheckQubitSpectroscopy(QubexTask):
                 self._compute_coarse_control_amplitude(estimated_repr_db)
             )
             output_params_copy["coarse_control_amplitude"].value = coarse_control_amplitude
-            if marked_fig is not None:
-                mark_coarse_control_amplitude(
-                    marked_fig, coarse_control_amplitude, coarse_control_marker_db
-                )
+            coarse_marker = (coarse_control_amplitude, coarse_control_marker_db)
             run_logger(logger).info(
                 f"Coarse control amplitude for qid={qid}: "
                 f"{coarse_control_amplitude:.6f} a.u. "
@@ -319,6 +311,21 @@ class CheckQubitSpectroscopy(QubexTask):
             output_params_copy["f01_quality_level"].value = estimated_quality_level
         for value in output_params_copy.values():
             value.execution_id = execution_id
+
+        # Return the marked figure first (annotated frequencies are the most
+        # useful for review), then the raw figure.
+        def marked_figures() -> "list[go.Figure]":
+            if marked_fig is None:
+                return []
+            if coarse_marker is not None:
+                mark_coarse_control_amplitude(marked_fig, *coarse_marker)
+            set_figure_role(marked_fig, "marked")
+            return [marked_fig]
+
+        figures, warnings = build_figures(marked_figures, task_name=self.name, qid=qid)
+        figure_warnings.extend(warnings)
+        set_figure_role(raw_fig, "raw")
+        figures.append(raw_fig)
 
         # Validate qubit frequency range.
         # We still return figures so they are saved before the task is marked failed.
@@ -333,12 +340,16 @@ class CheckQubitSpectroscopy(QubexTask):
                 output_parameters={},
                 figures=figures,
                 validation_error=error_msg,
+                warnings=figure_warnings,
             )
 
         return PostProcessResult(
             output_parameters=output_params_copy,
             figures=figures,
-            warnings=self._quality_warnings(qid, estimated_frequency, estimated_quality_level),
+            warnings=[
+                *self._quality_warnings(qid, estimated_frequency, estimated_quality_level),
+                *figure_warnings,
+            ],
         )
 
     def _estimate_f01(self, raw_fig: "go.Figure", qid: str) -> F01Estimate:
