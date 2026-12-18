@@ -1,5 +1,11 @@
 # qdash-qm
 
+> [!WARNING]
+> **Experimental.** `qdash-qm` has been verified only by offline tests against fake QM and QuAM
+> doubles. It has not yet been validated against real Quantum Machines hardware or a live
+> `qm-qua`/`quam` installation. Backend options, QUA program builders, and task interfaces may
+> change without backward-compatibility guarantees.
+
 This experimental QDash plugin adds a `qm` backend that runs calibration experiments as native
 QUA programs on a Quantum Machines cluster described by
 [QuAM](https://github.com/qua-platform/quam) state and wiring. Each task module defines its own

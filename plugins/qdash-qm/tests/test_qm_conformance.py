@@ -55,6 +55,7 @@ def test_manifest_conforms_and_stays_database_only() -> None:
     [backend] = PLUGIN.backends
     assert backend.manifest is MANIFEST
     assert_manifest_conforms(MANIFEST, expected_name="qm")
+    assert MANIFEST.label == "Quantum Machines (Experimental)"
     assert MANIFEST.capabilities == ()
     assert MANIFEST.config_tree is None
     assert MANIFEST.parameter_yaml_sync is None

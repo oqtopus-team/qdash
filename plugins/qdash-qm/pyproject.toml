@@ -4,6 +4,7 @@ version = "0.0.1"
 description = "Experimental QDash backend and calibration tasks that run native QUA programs on Quantum Machines controllers described by QuAM state"
 readme = "README.md"
 license = "Apache-2.0"
+classifiers = ["Development Status :: 3 - Alpha"]
 # The base package (spec, adapter, session coordination, tasks, fits) runs wherever QDash runs,
 # so the API can discover the backend and list its tasks. Running a task on a cluster needs the
 # `backend` extra.

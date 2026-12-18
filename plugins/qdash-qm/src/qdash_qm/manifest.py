@@ -28,7 +28,7 @@ def flow_templates_dir() -> Path:
 
 MANIFEST: Final = BackendManifest(
     name="qm",
-    label="Quantum Machines",
+    label="Quantum Machines (Experimental)",
     source_dependencies=("qdash_qm",),
     # No bundled_task_module: the API reads the tasks from their sources, which needs no
     # generated task catalog.

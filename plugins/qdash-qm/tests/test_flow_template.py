@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -148,3 +149,15 @@ def test_template_targets_match_an_execution_override(override: FlowTargetOverri
 
     targets = runtime_target(result["targets"])
     assert targets == override_target(targets, override)
+
+
+def test_the_template_index_marks_the_template_experimental() -> None:
+    [entry] = json.loads((FLOW_TEMPLATES_DIR / "templates.json").read_text(encoding="utf-8"))
+    assert entry["category"] == "experimental"
+    assert entry["name"] == "Quantum Machines Calibration (Experimental)"
+    assert entry["description"].startswith("Experimental:")
+    assert (entry["backend"], entry["filename"], entry["function_name"]) == (
+        "qm",
+        "qm_calibration.py",
+        FUNCTION,
+    )
