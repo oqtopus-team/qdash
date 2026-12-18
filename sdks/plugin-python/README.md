@@ -63,9 +63,10 @@ class CheckResonator(MyLabTask):
         ]
 ```
 
-The conformance kit writes every returned item to a temporary NetCDF file and fails an item
-whose `save_netcdf` leaves no non-empty file. When `netCDF4` is not installed, it skips the
-write for items that need it, so install `netCDF4` in the plugin's test environment (it stays
+The conformance kit writes every returned item to a temporary file, as QDash does: a
+`RawDataArtifact` such as `RawDataFile` through `write()` with its `extension`, and any other
+item as NetCDF. It fails an item whose writer leaves no non-empty regular file. When `netCDF4`
+is not installed, it skips the NetCDF write for items that need it, so install `netCDF4` in the plugin's test environment (it stays
 optional at run time) to exercise serialization. Pass
 `require_raw_data=True` to `run_plugin_conformance(...)` or `assert_task_conforms(...)` when every
 task measures, so a task that returns no raw data fails. See

@@ -24,7 +24,7 @@ function renderModal(onOptionsChange = vi.fn()) {
 describe("DownloadConfirmModal options", () => {
   it("toggles an artifact type from anywhere on its row", () => {
     const onOptionsChange = renderModal();
-    fireEvent.click(screen.getByText("Raw data (NetCDF)"));
+    fireEvent.click(screen.getByText("Raw data"));
     expect(onOptionsChange).toHaveBeenCalledWith({
       figureImages: true,
       jsonFigures: false,

@@ -721,6 +721,68 @@ def test_download_artifact_by_path(
     assert response.headers["cache-control"] == "private, max-age=86400, immutable"
 
 
+@pytest.mark.parametrize(
+    ("filename", "content"),
+    [
+        ("CheckRabi_raw_0.h5", b"\x89HDF\r\n\x1a\n"),
+        ("CheckRabi_raw_0.npz", b"PK\x03\x04"),
+        ("CheckRabi_raw_0.json", b'{"shots": [0, 1]}'),
+        ("CheckRabi_raw_0.parquet", b"PAR1"),
+    ],
+)
+def test_download_artifact_by_path_serves_non_netcdf_raw_data(
+    test_client: TestClient,
+    calib_data: Path,
+    filename: str,
+    content: bytes,
+) -> None:
+    artifact = calib_data / "raw_data" / filename
+    artifact.parent.mkdir()
+    artifact.write_bytes(content)
+
+    response = test_client.get("/executions/artifact", params={"path": str(artifact)})
+
+    assert response.status_code == 200
+    assert response.content == content
+    assert response.headers["content-disposition"] == f'attachment; filename="{filename}"'
+    assert not response.headers["content-type"].startswith("text/plain")
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_download_artifacts_as_archive_includes_non_netcdf_raw_data(
+    test_client: TestClient,
+    calib_data: Path,
+) -> None:
+    raw_dir = calib_data / "raw_data"
+    raw_dir.mkdir()
+    netcdf = raw_dir / "CheckRabi_raw_0.nc"
+    hdf5 = raw_dir / "CheckRabi_raw_1.h5"
+    netcdf.write_bytes(b"netcdf")
+    hdf5.write_bytes(b"hdf5")
+
+    response = test_client.get(
+        "/executions/artifacts/archive",
+        params=[("paths", str(netcdf)), ("paths", str(hdf5))],
+    )
+
+    assert response.status_code == 200
+    with ZipFile(BytesIO(response.content)) as archive:
+        assert archive.namelist() == ["CheckRabi_raw_0.nc", "CheckRabi_raw_1.h5"]
+        assert archive.read("CheckRabi_raw_1.h5") == b"hdf5"
+
+
+def test_preview_artifact_by_path_rejects_non_netcdf_raw_data(
+    test_client: TestClient,
+    calib_data: Path,
+) -> None:
+    artifact = calib_data / "CheckRabi_raw_0.h5"
+    artifact.write_bytes(b"hdf5")
+
+    response = test_client.get("/executions/artifact/preview", params={"path": str(artifact)})
+
+    assert response.status_code == 400
+
+
 def test_download_artifacts_as_archive(
     test_client: TestClient,
     calib_data: Path,

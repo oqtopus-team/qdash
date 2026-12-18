@@ -1,11 +1,12 @@
-"""Conformance checks for the raw data a task hands QDash to save as NetCDF files.
+"""Conformance checks for the raw data a task hands QDash to save as files.
 
-They mirror the worker: an item with a callable ``save_netcdf`` is saved as it is, and any
-other item is wrapped as ``ArrayRawData(data=numpy.asarray(item))``. Each item is written to a
-temporary directory and must leave a non-empty regular file at the given path, so an artifact
-that cannot serialize fails here instead of in the worker. When netCDF4 is not installed, the
-items are checked only for their shape; any other missing module an artifact needs still fails
-the check.
+They mirror the worker: a ``RawDataArtifact`` is written through ``write`` under a file name
+with its normalized ``extension``, any other item with a callable ``save_netcdf`` is saved as a
+NetCDF file, and any other item is wrapped as ``ArrayRawData(data=numpy.asarray(item))``. Each
+item is written to a temporary directory and must leave a non-empty regular file at the given
+path, so an artifact that cannot serialize fails here instead of in the worker. When netCDF4 is
+not installed, a NetCDF write that fails only for that reason is skipped; any other missing
+module an artifact needs still fails the check.
 """
 
 from __future__ import annotations
@@ -14,28 +15,48 @@ import importlib.util
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NamedTuple
 
 from qdash.plugin_sdk._testing_resources import check, fail
-from qdash.plugin_sdk.raw_data import ArrayRawData
+from qdash.plugin_sdk.raw_data import (
+    ArrayRawData,
+    RawDataArtifact,
+    normalize_raw_data_extension,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 # NumPy dtype kinds ArrayRawData stores: bool, signed and unsigned integer, float, complex.
 _NUMERIC_KINDS = frozenset("biufc")
 
 
-def _artifact_for(item: object) -> tuple[Any, str | None]:
-    """Return the NetCDF artifact the worker saves for ``item``, or why it cannot save one."""
-    if callable(getattr(item, "save_netcdf", None)):
-        return item, None
+class _Writer(NamedTuple):
+    """How the worker writes one raw-data item: the call, its name, and the file extension."""
+
+    write: Callable[[Path], object]
+    method: str
+    extension: str
+    failure: str
+
+
+def _writer_for(item: object) -> tuple[_Writer | None, str | None]:
+    """Return how the worker writes ``item``, or why it cannot write it."""
+    if isinstance(item, RawDataArtifact):
+        try:
+            extension = normalize_raw_data_extension(item.extension)
+        except (TypeError, ValueError) as error:
+            return None, f"has an unusable extension: {error}"
+        return _Writer(item.write, "write", extension, "failed to write"), None
+    save_netcdf = getattr(item, "save_netcdf", None)
+    if callable(save_netcdf):
+        return _Writer(save_netcdf, "save_netcdf", "nc", "failed to save as NetCDF"), None
     try:
         import numpy as np
     except ImportError:
         return None, (
-            f"is a {type(item).__name__}, not a NetCDFArtifact, and NumPy is not installed "
-            "to wrap it as an array"
+            f"is a {type(item).__name__}, not a RawDataArtifact or NetCDFArtifact, and NumPy "
+            "is not installed to wrap it as an array"
         )
     try:
         array = np.asarray(item)
@@ -43,11 +64,12 @@ def _artifact_for(item: object) -> tuple[Any, str | None]:
         return None, f"is a {type(item).__name__} that NumPy cannot convert: {error}"
     if array.dtype.kind not in _NUMERIC_KINDS:
         return None, (
-            f"is a {type(item).__name__}, which is neither a NetCDFArtifact nor a numeric "
-            f"array (NumPy dtype {array.dtype}); return a NetCDFArtifact such as "
-            "PreFitRawData, or a numeric array"
+            f"is a {type(item).__name__}, which is neither a RawDataArtifact, a NetCDFArtifact, "
+            f"nor a numeric array (NumPy dtype {array.dtype}); return a RawDataArtifact such "
+            "as RawDataFile or PreFitRawData, a NetCDFArtifact, or a numeric array"
         )
-    return ArrayRawData(data=array), None
+    artifact = ArrayRawData(data=array)
+    return _Writer(artifact.save_netcdf, "save_netcdf", "nc", "failed to save as NetCDF"), None
 
 
 def _netcdf4_installed() -> bool:
@@ -60,26 +82,28 @@ def _is_missing_netcdf4(error: ImportError) -> bool:
 
 
 def raw_data_problem(item: object, directory: Path, index: int) -> str | None:
-    """Return why QDash cannot save ``item`` as a NetCDF file, or ``None`` when it can."""
-    artifact, problem = _artifact_for(item)
-    if problem is not None:
+    """Return why QDash cannot save ``item`` as a raw-data file, or ``None`` when it can."""
+    writer, problem = _writer_for(item)
+    if writer is None:
         return problem
-    path = directory / f"raw_data_{index}.nc"
+    path = directory / f"raw_data_{index}.{writer.extension}"
     try:
-        artifact.save_netcdf(path)
+        writer.write(path)
     except ImportError as error:
-        # netCDF4 is optional for plugins; the worker that saves the file installs it. Any
-        # other missing module is the artifact's own problem and fails in the worker too.
-        if _is_missing_netcdf4(error):
+        # netCDF4 is optional for plugins; the worker that saves a NetCDF file installs it.
+        # Any other missing module, or netCDF4 needed by a non-NetCDF writer, is the
+        # artifact's own problem and fails in the worker too.
+        if writer.extension == "nc" and _is_missing_netcdf4(error):
             return None
-        return f"failed to save as NetCDF: {type(error).__name__}: {error}"
+        return f"{writer.failure}: {type(error).__name__}: {error}"
     except Exception as error:
-        return f"failed to save as NetCDF: {type(error).__name__}: {error}"
-    # The worker stores the file at the path it passed, whatever save_netcdf returns.
+        return f"{writer.failure}: {type(error).__name__}: {error}"
+    # The worker stores the file at the path it passed, whatever the writer returns. QDash
+    # serves and zips raw data as single files, so a directory store or symlink is refused.
     if path.is_symlink() or not path.is_file():
-        return f"save_netcdf({path.name!r}) returned without writing a regular file there"
+        return f"{writer.method}({path.name!r}) returned without writing a regular file there"
     if path.stat().st_size == 0:
-        return f"save_netcdf({path.name!r}) wrote an empty file"
+        return f"{writer.method}({path.name!r}) wrote an empty file"
     return None
 
 

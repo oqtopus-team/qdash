@@ -586,12 +586,14 @@ def assert_task_conforms(
     mapping, PNG ``bytes``, or an object with ``savefig()``.
 
     Raw data from ``extract_raw_data`` and in ``PostProcessResult.raw_data`` must be a list
-    whose items QDash can save as NetCDF files: a ``NetCDFArtifact`` such as ``PreFitRawData``,
-    or a numeric array. Each item is written to a temporary file; only a missing netCDF4
-    skips the write. With ``require_raw_data``, ``extract_raw_data`` must return at least one
-    item, as a measurement task that saves its data before postprocessing does. With
-    ``run_batch``, a task that supports ``batch_run`` also runs it once on ``[qid]`` (a
-    ``batch_run`` that raises ``NotImplementedError`` is skipped), and
+    whose items QDash can save as files: a ``RawDataArtifact`` such as ``RawDataFile`` or
+    ``PreFitRawData`` with a safe ``extension``, a ``NetCDFArtifact``, or a numeric array.
+    Each item is written to a temporary file and must leave a non-empty regular file; only a
+    NetCDF write that fails because netCDF4 is missing skips the check. With
+    ``require_raw_data``, ``extract_raw_data`` must return at least one item, as a
+    measurement task that saves its data before postprocessing does. With ``run_batch``, a
+    task that supports ``batch_run`` also runs it once on ``[qid]`` (a ``batch_run`` that
+    raises ``NotImplementedError`` is skipped), and
     ``extract_batch_raw_data`` must map that qid to raw data under the same rules.
 
     Returns:

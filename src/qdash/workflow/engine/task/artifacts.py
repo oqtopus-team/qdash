@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.plugin_sdk import TaskWarning
 from qdash.repository.filesystem import FIGURE_SAVE_FAILED
-from qdash.workflow.calibtasks.raw_data import to_netcdf_artifacts
+from qdash.workflow.calibtasks.raw_data import to_raw_data_artifacts
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -98,7 +98,7 @@ class TaskArtifactSaver:
         if not raw_data:
             return
         new_paths = self._data_saver.save_raw_data(
-            to_netcdf_artifacts(raw_data), task_name, task_type, qid
+            to_raw_data_artifacts(raw_data), task_name, task_type, qid
         )
         task_model = self._state_manager.get_task(task_name, task_type, qid)
         self._state_manager.set_raw_data_paths(

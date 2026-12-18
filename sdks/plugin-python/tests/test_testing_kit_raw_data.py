@@ -1,4 +1,4 @@
-"""The conformance kit's checks of the raw data a task hands QDash to save as NetCDF files."""
+"""The conformance kit's checks of the raw data a task hands QDash to save as files."""
 
 from __future__ import annotations
 
@@ -200,7 +200,9 @@ def test_an_item_that_is_neither_an_artifact_nor_a_numeric_array_is_rejected(
     pytest.importorskip("numpy")
     with (
         isolated_task_registry(),
-        pytest.raises(AssertionError, match="neither a NetCDFArtifact nor a numeric array"),
+        pytest.raises(
+            AssertionError, match="neither a RawDataArtifact, a NetCDFArtifact, nor a numeric array"
+        ),
     ):
         check(raw_task([item]))
 
