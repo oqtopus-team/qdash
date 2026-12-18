@@ -117,6 +117,7 @@ class TaskExecutor:
             mux_mapping=mux_mapping,
             input_resolver=self._input_resolver,
             on_outcome=self._events.emit_distributed,
+            publish_outputs=update_calibration_parameters,
         )
         self._postprocess = PostprocessApplier(
             state_manager=state_manager,
@@ -125,6 +126,7 @@ class TaskExecutor:
             artifacts=self._artifacts,
             save_to_backend=self._save_to_backend,
             mux_distributor=self._mux_distributor,
+            publish_outputs=update_calibration_parameters,
         )
 
     def execute_task(
@@ -608,12 +610,17 @@ class TaskExecutor:
     def _record_failure(self, result: TaskExecutionResult, error: Exception) -> None:
         """Mark one qid's task as failed and reflect the error in its result.
 
+        A failed task keeps no outputs: any committed before the failure are
+        rolled back, restoring the calib_data values they replaced, so neither
+        downstream tasks nor the execution record see them.
         Must be called from the ``except`` block handling ``error`` so the active
         traceback is recorded.
         """
         stack_trace = traceback.format_exc()
         result.message = str(error)
         result.stack_trace = stack_trace
+        result.output_parameters = {}
+        self.state_manager.clear_output_parameters(result.task_name, result.task_type, result.qid)
         self.state_manager.update_task_status_to_failed(
             result.task_name,
             result.message,

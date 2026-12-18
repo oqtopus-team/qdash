@@ -233,6 +233,24 @@ class TestProvenanceRecorder:
         assert generated_by_calls[0].kwargs["source_id"] == "output-entity-id"
         assert generated_by_calls[0].kwargs["target_id"] == f"exec-001:{sample_task.task_id}"
 
+    @pytest.mark.parametrize("status", [TaskStatusModel.FAILED, TaskStatusModel.RUNNING])
+    def test_unfinished_task_creates_no_output_versions(
+        self, recorder, mock_repos, sample_task, sample_execution_model, status
+    ):
+        """Only a completed task generated its outputs; others keep activity and USED edges."""
+        sample_task.status = status
+        mock_repos["param_version"].get_current.return_value = MagicMock(entity_id="input-entity")
+
+        recorder.record_from_task(sample_task, sample_execution_model)
+
+        mock_repos["param_version"].create_version.assert_not_called()
+        relation_types = {
+            c.kwargs["relation_type"]
+            for c in mock_repos["provenance_relation"].create_relation.call_args_list
+        }
+        assert relation_types == {ProvenanceRelationType.USED}
+        mock_repos["activity"].create_activity.assert_called_once()
+
     def test_record_from_task_records_derived_from_relations(
         self, recorder, mock_repos, sample_task, sample_execution_model
     ):

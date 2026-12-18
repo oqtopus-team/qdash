@@ -1,6 +1,7 @@
 import type { OnMount } from "@monaco-editor/react";
 import { lazyComponent } from "@/lib/lazyComponent";
 import { AppLink } from "@/components/ui/AppLink";
+import { useFormatForDisplay, useHotkey } from "@tanstack/react-hotkeys";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
@@ -45,6 +46,7 @@ import {
   type FormatterEditor,
 } from "@/lib/pythonFormatter";
 import type { MetricScriptEditorContext } from "@/types/agentChat";
+import { appHotkeys } from "@/lib/appHotkeys";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 
 import { describeMetricError } from "./errors";
@@ -411,22 +413,9 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
       });
     }
   };
-  const saveRef = useRef(save);
-  useEffect(() => {
-    saveRef.current = save;
-  });
-
-  // Cmd/Ctrl+S saves, wherever the focus is on the page.
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        void saveRef.current();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  // Cmd/Ctrl+S saves wherever the focus is on the page, Monaco and the name field included.
+  useHotkey(appHotkeys["metricScript.save"], () => void save());
+  const formatForDisplay = useFormatForDisplay();
 
   // Warn before a reload or tab close drops the draft.
   useEffect(() => {
@@ -754,7 +743,7 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
               className="btn btn-primary btn-sm"
               onClick={() => void save()}
               disabled={!canSave}
-              title="Save (Cmd/Ctrl+S)"
+              title={`Save (${formatForDisplay(appHotkeys["metricScript.save"].defaultHotkey)})`}
             >
               {doc.isSaving ? (
                 <span data-icon="inline-start" className="loading loading-spinner loading-xs" />

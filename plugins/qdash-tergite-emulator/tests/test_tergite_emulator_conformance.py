@@ -74,7 +74,7 @@ def test_backend_and_every_task_conform_on_the_fake_session(
         backend = make_backend()
         backend.connect()
         for task_cls in tasks.ONE_QUBIT_COARSE_TASKS:
-            post = assert_task_conforms(task_cls, backend=backend)
+            post = assert_task_conforms(task_cls, backend=backend, require_raw_data=True)
             assert post is not None
             store.publish("0", post.output_parameters)
         backend.disconnect()
@@ -85,6 +85,8 @@ def test_backend_and_every_task_conform_on_the_fake_session(
             backend_factories={"tergite_emulator": make_backend},
             extra_forbidden_prefixes=FORBIDDEN,
             check_references=True,
+            # Every task measures, so each must save its data before postprocessing.
+            require_raw_data=True,
         )
 
     assert report == ConformanceReport(

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from typing_extensions import override
 
@@ -9,6 +9,7 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    PreFitRawData,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -21,11 +22,15 @@ from qdash_qibocal_emulator.tasks.base import (
     finite_or_none,
     fitted_entry,
     frequency_sweep,
+    polar_complex,
     qubit_entry,
     signal_figure,
 )
 from qdash_qibocal_emulator.tasks.fits import resonator_curve
 from qdash_qibocal_emulator.units import hz_array_to_ghz, hz_to_ghz
+
+if TYPE_CHECKING:
+    from qdash_qibocal_emulator.backend import ProtocolOutput, QubitTarget
 
 
 class CheckResonatorSpectroscopy(QibocalEmulatorTask):
@@ -104,6 +109,14 @@ class CheckResonatorSpectroscopy(QibocalEmulatorTask):
                 "amplitude": self.run_value("readout_amplitude"),
                 "nshots": self.run_value("shots"),
             },
+        )
+
+    @override
+    def pre_fit_raw_data(self, output: ProtocolOutput, target: QubitTarget) -> PreFitRawData:
+        """Return the complex readout response against the readout frequency in Hz."""
+        trace = qubit_entry(output.data.data, target)
+        return self.raw_data(
+            target, polar_complex(trace.signal, trace.phase), {"frequency_hz": trace.freq}
         )
 
     @override

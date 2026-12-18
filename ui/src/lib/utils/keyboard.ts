@@ -1,9 +1,12 @@
 /**
- * Guards for single-key global shortcuts. A shortcut such as `?` or `g` must not fire while the
- * user types into a field, a rich editor, or a menu, or while a modal owns the keyboard.
+ * Guards for single-key global shortcuts such as `?`, `[`, `/`, and `g` chords, used as their
+ * `enabled` getter. TanStack Hotkeys leaves typing keys to editable text fields, but still fires
+ * character shortcuts from read-only inputs, checkboxes, and other form controls; these guards
+ * keep every form control, ARIA text widgets and menus that consume letter keys for typeahead,
+ * rich editor chrome outside the editable element, and any open modal out of their way.
  */
 
-const EDITABLE_SELECTOR = [
+const KEY_CONSUMING_SELECTOR = [
   "input",
   "textarea",
   "select",
@@ -17,20 +20,18 @@ const EDITABLE_SELECTOR = [
 
 const MODAL_SELECTOR = '[role="dialog"], [role="alertdialog"], dialog[open]';
 
-/** True when the target sits inside a field, editor, or menu that consumes plain key presses. */
-export function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  if (target instanceof HTMLElement && target.isContentEditable) return true;
-  return target.closest(EDITABLE_SELECTOR) !== null;
-}
-
 /** True when a dialog or alert dialog is open anywhere in the document. */
 export function hasOpenModal(): boolean {
   return typeof document !== "undefined" && document.querySelector(MODAL_SELECTOR) !== null;
 }
 
-/** True on macOS and iOS, where the command key (⌘) replaces Ctrl in shortcuts. */
-export function isMacPlatform(): boolean {
-  if (typeof navigator === "undefined") return false;
-  return /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+/**
+ * True when a single-key shortcut must yield: focus sits in a widget that consumes plain key
+ * presses, or a modal owns the keyboard.
+ */
+export function isCharacterShortcutBlocked(): boolean {
+  if (typeof document === "undefined") return true;
+  const active = document.activeElement;
+  if (active instanceof Element && active.closest(KEY_CONSUMING_SELECTOR) !== null) return true;
+  return hasOpenModal();
 }
