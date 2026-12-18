@@ -389,7 +389,9 @@ and they are lost when `postprocess` raises.
 settles a format-agnostic artifact contract that also covers formats such as HDF5 and Zarr, so
 pin the minor contract version a plugin that uses them was built against.
 
-The conformance kit writes every returned item to a temporary NetCDF file; pass
+The conformance kit writes every returned item to a temporary NetCDF file. When `netCDF4` is not
+installed it skips that write, so install `netCDF4` in the plugin's test environment, while
+keeping it out of the runtime dependencies, to exercise serialization. Pass
 `require_raw_data=True` to fail a measurement task that returns none, as described in
 [Testing](/developer-guide/workflow/plugins/testing/).
 

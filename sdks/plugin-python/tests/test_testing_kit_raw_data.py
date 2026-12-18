@@ -50,6 +50,33 @@ class FailsToSave:
         raise OSError("disk full")
 
 
+class WritesNothing:
+    """A serializer that returns without writing the file."""
+
+    def save_netcdf(self, path: Path) -> Path:
+        return path
+
+
+class WritesEmptyFile:
+    def save_netcdf(self, path: Path) -> Path:
+        path.touch()
+        return path
+
+
+class WritesDirectory:
+    def save_netcdf(self, path: Path) -> Path:
+        path.mkdir()
+        return path
+
+
+class WritesSymlink:
+    def save_netcdf(self, path: Path) -> Path:
+        target = path.with_name(f"{path.name}.target")
+        target.write_bytes(b"CDF")
+        path.symlink_to(target)
+        return path
+
+
 class MissingModule:
     """An artifact whose serializer needs a module that is not installed."""
 
@@ -261,3 +288,42 @@ def test_batch_raw_data_may_be_empty_unless_required() -> None:
 def test_run_batch_false_skips_the_batch_check() -> None:
     with isolated_task_registry():
         assert check(raw_task([], batch_raw_data=[[]]), run_batch=False) is not None
+
+
+@pytest.mark.parametrize(
+    ("artifact", "message"),
+    [
+        pytest.param(WritesNothing(), "without writing a regular file", id="no-file"),
+        pytest.param(WritesDirectory(), "without writing a regular file", id="directory"),
+        pytest.param(WritesSymlink(), "without writing a regular file", id="symlink"),
+        pytest.param(WritesEmptyFile(), "wrote an empty file", id="empty"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("source", "kwargs", "location"),
+    [
+        pytest.param(
+            "single", {}, r"extract_raw_data\(\) item 0 save_netcdf", id="extract_raw_data"
+        ),
+        pytest.param(
+            "post", {}, r"PostProcessResult\.raw_data item 0 save_netcdf", id="postprocess"
+        ),
+        pytest.param(
+            "batch",
+            {"qid": "0"},
+            r"extract_batch_raw_data\(\)\['0'\] item 0 save_netcdf",
+            id="batch",
+        ),
+    ],
+)
+def test_a_serializer_that_writes_no_usable_file_is_reported(
+    artifact: object, message: str, source: str, kwargs: dict[str, Any], location: str
+) -> None:
+    if source == "single":
+        task = raw_task([artifact])
+    elif source == "post":
+        task = raw_task([], post_raw_data=[artifact])
+    else:
+        task = raw_task([SavesItself()], batch_raw_data={"0": [artifact]})
+    with isolated_task_registry(), pytest.raises(AssertionError, match=f"{location}.*{message}"):
+        check(task, **kwargs)

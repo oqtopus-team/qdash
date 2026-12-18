@@ -275,3 +275,20 @@ def test_a_run_without_one_recorded_target_exports_no_raw_data():
     output = ProtocolOutput(results=None, data=None)
 
     assert CheckRabi().extract_raw_data(RunResult(raw_result=output)) == []
+
+
+def test_polar_complex_inverts_qibocal_phase_without_swapping_i_and_q():
+    import numpy as np
+
+    from qdash_qibocal_emulator.tasks.base import iq_magnitude, polar_complex
+
+    i = np.array([3.0, -1.5, 0.0])
+    q = np.array([4.0, 2.0, -2.5])
+    # qibocal.result.phase measures the angle from the Q axis: arctan2(I, Q).
+    phase = np.unwrap(np.arctan2(i, q))
+
+    signal = polar_complex(iq_magnitude(i, q), phase)
+
+    np.testing.assert_allclose(signal.real, i, atol=1e-12)
+    np.testing.assert_allclose(signal.imag, q, atol=1e-12)
+    assert signal[0] == pytest.approx(3 + 4j)

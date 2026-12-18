@@ -2,9 +2,10 @@
 
 They mirror the worker: an item with a callable ``save_netcdf`` is saved as it is, and any
 other item is wrapped as ``ArrayRawData(data=numpy.asarray(item))``. Each item is written to a
-temporary directory, so an artifact that cannot serialize fails here instead of in the
-worker. When netCDF4 is not installed, the items are checked only for their shape; any other
-missing module an artifact needs still fails the check.
+temporary directory and must leave a non-empty regular file at the given path, so an artifact
+that cannot serialize fails here instead of in the worker. When netCDF4 is not installed, the
+items are checked only for their shape; any other missing module an artifact needs still fails
+the check.
 """
 
 from __future__ import annotations
@@ -63,8 +64,9 @@ def raw_data_problem(item: object, directory: Path, index: int) -> str | None:
     artifact, problem = _artifact_for(item)
     if problem is not None:
         return problem
+    path = directory / f"raw_data_{index}.nc"
     try:
-        artifact.save_netcdf(directory / f"raw_data_{index}.nc")
+        artifact.save_netcdf(path)
     except ImportError as error:
         # netCDF4 is optional for plugins; the worker that saves the file installs it. Any
         # other missing module is the artifact's own problem and fails in the worker too.
@@ -73,6 +75,11 @@ def raw_data_problem(item: object, directory: Path, index: int) -> str | None:
         return f"failed to save as NetCDF: {type(error).__name__}: {error}"
     except Exception as error:
         return f"failed to save as NetCDF: {type(error).__name__}: {error}"
+    # The worker stores the file at the path it passed, whatever save_netcdf returns.
+    if path.is_symlink() or not path.is_file():
+        return f"save_netcdf({path.name!r}) returned without writing a regular file there"
+    if path.stat().st_size == 0:
+        return f"save_netcdf({path.name!r}) wrote an empty file"
     return None
 
 

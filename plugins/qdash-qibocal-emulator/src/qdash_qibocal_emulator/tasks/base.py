@@ -111,8 +111,15 @@ def iq_complex(i: Any, q: Any) -> np.ndarray:
 
 
 def polar_complex(magnitude: Any, phase: Any) -> np.ndarray:
-    """Return a signal stored as magnitude and phase (radians) as complex values."""
-    return np.asarray(magnitude, dtype=float) * np.exp(1j * np.asarray(phase, dtype=float))
+    """Return a Qibocal magnitude and phase (radians) as complex values ``I + iQ``.
+
+    Qibocal 0.2.x measures the phase from the Q axis (``qibocal.result.phase`` is
+    ``arctan2(I, Q)``), so ``I = magnitude * sin(phase)`` and ``Q = magnitude * cos(phase)``.
+    ``magnitude * exp(1j * phase)`` would swap I and Q.
+    """
+    radius = np.asarray(magnitude, dtype=float)
+    angle = np.asarray(phase, dtype=float)
+    return radius * (np.sin(angle) + 1j * np.cos(angle))
 
 
 class QibocalEmulatorTask(BaseTask):

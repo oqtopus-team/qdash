@@ -63,7 +63,10 @@ class CheckResonator(MyLabTask):
         ]
 ```
 
-The conformance kit writes every returned item to a temporary NetCDF file. Pass
+The conformance kit writes every returned item to a temporary NetCDF file and fails an item
+whose `save_netcdf` leaves no non-empty file. When `netCDF4` is not installed, it skips the
+write for items that need it, so install `netCDF4` in the plugin's test environment (it stays
+optional at run time) to exercise serialization. Pass
 `require_raw_data=True` to `run_plugin_conformance(...)` or `assert_task_conforms(...)` when every
 task measures, so a task that returns no raw data fails. See
 [Save raw data](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/backends-and-tasks/#save-raw-data)
