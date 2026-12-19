@@ -1,8 +1,15 @@
 import { format as formatDate } from "date-fns";
-import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
+import { Calendar } from "lucide-react";
 import { useId, useState } from "react";
-import { DayPicker, type ChevronProps, type ClassNames } from "react-day-picker";
+import { DayPicker } from "react-day-picker";
 
+import {
+  DAY_PICKER_CLASS_NAMES,
+  DayPickerChevron,
+  PICKER_ICON_SIZE,
+  PICKER_TRIGGER_SIZE,
+  type PickerSize,
+} from "@/components/ui/DateTimePicker/dayPickerTheme";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/Popover";
 import {
   dateTimeLocalToDate,
@@ -19,7 +26,8 @@ import {
 type DateTimeValueFormat = "iso" | "local";
 
 interface DateTimePickerProps {
-  label: string;
+  /** Renders a label above the trigger; omit when the caller provides its own label. */
+  label?: string;
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
@@ -30,6 +38,12 @@ interface DateTimePickerProps {
   max?: string;
   /** Accessible name for the trigger; defaults to `label`. */
   ariaLabel?: string;
+  /** Trigger id, so an external `<label htmlFor>` names it. */
+  id?: string;
+  size?: PickerSize;
+  error?: boolean;
+  ariaInvalid?: boolean;
+  ariaDescribedBy?: string;
 }
 
 const TIME_PATTERN = /^\d{2}:\d{2}$/;
@@ -54,36 +68,6 @@ function toLocal(value: string | undefined, valueFormat: DateTimeValueFormat): s
   return valueFormat === "local" ? value : toDateTimeLocal(value);
 }
 
-function DayPickerChevron({ orientation, className }: ChevronProps) {
-  const Icon = orientation === "left" ? ChevronLeft : ChevronRight;
-  return <Icon className={className} aria-hidden="true" />;
-}
-
-const DAY_PICKER_CLASS_NAMES: Partial<ClassNames> = {
-  root: "relative",
-  months: "flex flex-col",
-  month: "space-y-2",
-  month_caption: "flex h-8 items-center justify-center",
-  caption_label: "text-sm font-medium",
-  nav: "absolute inset-x-0 top-0 flex items-center justify-between",
-  button_previous: "btn btn-ghost btn-sm btn-square",
-  button_next: "btn btn-ghost btn-sm btn-square",
-  chevron: "size-4",
-  month_grid: "border-collapse",
-  weekdays: "",
-  weekday: "size-9 text-center text-xs font-normal text-base-content/60",
-  week: "",
-  day: "p-0 text-center",
-  day_button:
-    "btn btn-ghost btn-sm btn-square size-9 font-normal tabular-nums hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary",
-  selected:
-    "[&>button]:bg-primary [&>button]:text-primary-content [&>button]:hover:bg-primary [&>button]:font-semibold",
-  today: "[&>button]:ring-1 [&>button]:ring-inset [&>button]:ring-primary/60",
-  outside: "[&>button]:text-base-content/40",
-  disabled: "[&>button]:pointer-events-none [&>button]:opacity-40",
-  hidden: "invisible",
-};
-
 /**
  * Date and time field: a trigger showing the current value that opens a calendar, an `HH:mm`
  * time input, and quick-set buttons. Dates are wall-clock time in the display time zone.
@@ -97,11 +81,16 @@ export function DateTimePicker({
   min,
   max,
   ariaLabel,
+  id,
+  size = "md",
+  error = false,
+  ariaInvalid,
+  ariaDescribedBy,
 }: DateTimePickerProps) {
-  const id = useId();
-  const triggerId = `${id}-trigger`;
-  const nameId = `${id}-name`;
-  const valueId = `${id}-value`;
+  const generatedId = useId();
+  const triggerId = id ?? `${generatedId}-trigger`;
+  const nameId = `${generatedId}-name`;
+  const valueId = `${generatedId}-value`;
   const [open, setOpen] = useState(false);
   // Holds an incomplete time while the user edits it, so a half-typed value is not reset.
   const [timeDraft, setTimeDraft] = useState<string | null>(null);
@@ -164,12 +153,14 @@ export function DateTimePicker({
   ];
 
   return (
-    <div className="form-control w-full">
-      <label className="label" htmlFor={triggerId}>
-        <span className="label-text" id={ariaLabel ? undefined : nameId}>
-          {label}
-        </span>
-      </label>
+    <div className={label ? "form-control w-full" : "contents"}>
+      {label && (
+        <label className="label" htmlFor={triggerId}>
+          <span className="label-text" id={ariaLabel ? undefined : nameId}>
+            {label}
+          </span>
+        </label>
+      )}
       {ariaLabel && (
         <span id={nameId} className="sr-only">
           {ariaLabel}
@@ -180,10 +171,15 @@ export function DateTimePicker({
           id={triggerId}
           type="button"
           disabled={disabled}
-          aria-labelledby={`${nameId} ${valueId}`}
-          className="input input-bordered w-full cursor-pointer items-center justify-start gap-2 text-left disabled:cursor-not-allowed"
+          aria-labelledby={name ? `${nameId} ${valueId}` : undefined}
+          aria-invalid={ariaInvalid ?? (error || undefined)}
+          aria-describedby={ariaDescribedBy}
+          className={`input input-bordered w-full cursor-pointer items-center justify-start text-left disabled:cursor-not-allowed ${PICKER_TRIGGER_SIZE[size]} ${error ? "input-error" : ""}`}
         >
-          <Calendar className="size-4 shrink-0 text-base-content/60" aria-hidden="true" />
+          <Calendar
+            className={`${PICKER_ICON_SIZE[size]} shrink-0 text-base-content/60`}
+            aria-hidden="true"
+          />
           <span
             id={valueId}
             className={`truncate tabular-nums ${displayValue ? "" : "text-base-content/50"}`}
@@ -191,7 +187,11 @@ export function DateTimePicker({
             {displayValue || "Not set"}
           </span>
         </PopoverTrigger>
-        <PopoverContent align="start" aria-label={`Choose ${name}`} className="w-auto p-3">
+        <PopoverContent
+          align="start"
+          aria-label={name ? `Choose ${name}` : "Choose date and time"}
+          className="w-auto p-3"
+        >
           <DayPicker
             mode="single"
             required

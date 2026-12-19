@@ -49,10 +49,27 @@ describe("CodeBlock", () => {
     expect(mocks.copyText).toHaveBeenCalledWith("shots: 1024");
     expect(screen.getByRole("button", { name: "Code copied" })).toHaveTextContent("Copied");
 
+    expect(screen.getByText("Copied")).toHaveAttribute("aria-live", "polite");
+    expect(
+      screen.getByRole("button", { name: "Code copied" }).querySelector('[data-state="copied"]'),
+    ).not.toBeNull();
+
     act(() => {
       vi.advanceTimersByTime(2000);
     });
     expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
+  });
+
+  it("cancels the reset timer on unmount", async () => {
+    vi.useFakeTimers();
+    mocks.copyText.mockResolvedValue(undefined);
+    const { unmount } = render(<CodeBlock language="yaml">{"shots: 1024"}</CodeBlock>);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+    });
+
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("reports a failed copy", async () => {

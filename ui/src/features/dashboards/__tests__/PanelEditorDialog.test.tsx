@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { DashboardPanelResponse, MetricInfo, MetricScriptSummary } from "@/schemas";
+import { pickCalendarDay } from "@/test/datePicker";
 import { renderWithRouter } from "@/test/router";
 
 import { choiceValue } from "../metricChoices";
@@ -319,13 +320,13 @@ describe("PanelEditorDialog", () => {
 
     // A fixed range over 400 days would chart the clamped-away bins as gaps: refused here.
     fireEvent.change(screen.getByLabelText("Period"), { target: { value: "absolute" } });
-    fireEvent.change(screen.getByLabelText("Start"), { target: { value: "2025-01-01T00:00" } });
-    fireEvent.change(screen.getByLabelText("End"), { target: { value: "2026-11-01T00:00" } });
+    pickCalendarDay(screen.getByLabelText("Start"), "2025-01-01");
+    pickCalendarDay(screen.getByLabelText("End"), "2026-11-01");
     // Shown at the field and as the reason the footer action is disabled.
     expect(screen.getAllByText(/A time series covers at most 400 days/)).toHaveLength(2);
     expect(screen.getByLabelText("Start")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("button", { name: "Add panel" })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Start"), { target: { value: "2026-10-01T00:00" } });
+    pickCalendarDay(screen.getByLabelText("Start"), "2026-10-01");
     expect(screen.queryByText(/A time series covers at most 400 days/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add panel" }));
 

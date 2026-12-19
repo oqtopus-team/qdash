@@ -220,4 +220,30 @@ describe("DateTimePicker", () => {
     fireEvent.click(screen.getByRole("button", { name: "00:00" }));
     expect(screen.getByLabelText("Time")).toHaveValue("09:30");
   });
+
+  it("takes its name from an external label and forwards size and validation state", async () => {
+    render(
+      <>
+        <label htmlFor="period-start">Start</label>
+        <DateTimePicker
+          id="period-start"
+          valueFormat="local"
+          value="2026-08-01T09:30"
+          onChange={vi.fn()}
+          size="sm"
+          error
+          ariaInvalid
+          ariaDescribedBy="period-error"
+        />
+        <p id="period-error">Start must be before end</p>
+      </>,
+    );
+
+    const field = screen.getByRole("button", { name: "Start" });
+    expect(field).toHaveTextContent("2026-08-01 09:30");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveAccessibleDescription("Start must be before end");
+    expect(field).toHaveClass("input-sm", "input-error");
+    await expectNoA11yViolations();
+  });
 });

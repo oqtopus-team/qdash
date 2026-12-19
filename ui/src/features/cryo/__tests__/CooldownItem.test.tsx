@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { CooldownItem } from "@/features/cryo/CooldownItem";
 import type { CooldownResponse } from "@/schemas";
 import { expectNoA11yViolations } from "@/test/a11y";
+import { pickCalendarDay } from "@/test/datePicker";
 
 interface WiringSectionProps {
   wiringInfo: string;
@@ -125,35 +126,38 @@ describe("CooldownItem date form", () => {
   it("resets the fields from the cooldown when editing starts", () => {
     renderAndEditDates();
 
-    expect((screen.getByLabelText("Started") as HTMLInputElement).value).toBe("2026-01-10");
-    expect((screen.getByLabelText(/Ended/) as HTMLInputElement).value).toBe("2026-01-20");
+    expect(screen.getByLabelText("Started")).toHaveTextContent("2026-01-10");
+    expect(screen.getByLabelText(/Ended/)).toHaveTextContent("2026-01-20");
   });
 
   it("discards draft values on cancel", () => {
     renderAndEditDates();
-    fireEvent.change(screen.getByLabelText("Started"), {
-      target: { value: "2025-12-01" },
-    });
+    pickCalendarDay(screen.getByLabelText("Started"), "2025-12-01");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByTitle("Edit dates"));
 
-    expect((screen.getByLabelText("Started") as HTMLInputElement).value).toBe("2026-01-10");
+    expect(screen.getByLabelText("Started")).toHaveTextContent("2026-01-10");
   });
 
-  it("requires a start date", async () => {
+  it("marks the start date as required and keeps the editor accessible", async () => {
     renderAndEditDates();
-    fireEvent.change(screen.getByLabelText("Started"), {
-      target: { value: "" },
-    });
-    save();
-
-    const error = await screen.findByText("Start date is required");
     const input = screen.getByLabelText("Started");
-    expect(input.getAttribute("aria-required")).toBe("true");
-    expect(input.getAttribute("aria-invalid")).toBe("true");
-    expect(input.getAttribute("aria-describedby")).toBe(error.id);
-    expect(mocks.updateMutateAsync).not.toHaveBeenCalled();
+    expect(input).toHaveAttribute("aria-required", "true");
+    expect(input).toHaveFocus();
     await expectNoA11yViolations();
+
+    fireEvent.click(input);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+    await expectNoA11yViolations();
+  });
+
+  it("disables end days before the draft start date", () => {
+    renderAndEditDates();
+    fireEvent.click(screen.getByLabelText(/Ended/));
+
+    expect(screen.getByRole("button", { name: /January 9th, 2026/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /January 10th, 2026/ })).toBeEnabled();
   });
 
   it.each([
@@ -167,7 +171,7 @@ describe("CooldownItem date form", () => {
     save();
     await screen.findByRole("alert");
 
-    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    pickCalendarDay(screen.getByLabelText(label), value);
 
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -178,13 +182,11 @@ describe("CooldownItem date form", () => {
     const props = { allChips: [], expanded: true, onToggle: vi.fn(), onChange: vi.fn() };
     const { rerender } = render(<CooldownItem cooldown={active} {...props} />);
     fireEvent.click(screen.getByTitle("Edit dates"));
-    expect((screen.getByLabelText(/Ended/) as HTMLInputElement).value).toBe("");
+    expect(screen.getByLabelText(/Ended/)).toHaveTextContent("Active");
 
     // End now completes elsewhere and the parent refresh passes the ended cooldown.
     rerender(<CooldownItem cooldown={cooldown} {...props} />);
-    await waitFor(() =>
-      expect((screen.getByLabelText(/Ended/) as HTMLInputElement).value).toBe("2026-01-20"),
-    );
+    await waitFor(() => expect(screen.getByLabelText(/Ended/)).toHaveTextContent("2026-01-20"));
     save();
 
     await waitFor(() =>
@@ -213,7 +215,7 @@ describe("CooldownItem date form", () => {
     rerender(<CooldownItem cooldown={cooldown} {...props} />);
 
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-    expect((screen.getByLabelText(/Ended/) as HTMLInputElement).value).toBe("2026-01-20");
+    expect(screen.getByLabelText(/Ended/)).toHaveTextContent("2026-01-20");
   });
 
   it("drops the error of a save that rejects after the saved dates replaced its draft", async () => {
@@ -233,9 +235,7 @@ describe("CooldownItem date form", () => {
 
     // End now succeeds while the save is pending, then the save rejects.
     rerender(<CooldownItem cooldown={cooldown} {...props} />);
-    await waitFor(() =>
-      expect((screen.getByLabelText(/Ended/) as HTMLInputElement).value).toBe("2026-01-20"),
-    );
+    await waitFor(() => expect(screen.getByLabelText(/Ended/)).toHaveTextContent("2026-01-20"));
     await act(async () => {
       rejectSave({ response: { data: { detail: "Cooldown overlaps another cooldown" } } });
     });
@@ -263,20 +263,16 @@ describe("CooldownItem date form", () => {
     const props = { allChips: [], expanded: true, onToggle: vi.fn(), onChange: vi.fn() };
     const { rerender } = render(<CooldownItem cooldown={cooldown} {...props} />);
     fireEvent.click(screen.getByTitle("Edit dates"));
-    fireEvent.change(screen.getByLabelText("Started"), {
-      target: { value: "2026-01-12" },
-    });
+    pickCalendarDay(screen.getByLabelText("Started"), "2026-01-12");
 
     rerender(<CooldownItem cooldown={{ ...cooldown, chip_ids: ["64Q"] }} {...props} />);
 
-    expect((screen.getByLabelText("Started") as HTMLInputElement).value).toBe("2026-01-12");
+    expect(screen.getByLabelText("Started")).toHaveTextContent("2026-01-12");
   });
 
   it("shows the date-order error next to the end date", async () => {
     renderAndEditDates();
-    fireEvent.change(screen.getByLabelText(/Ended/), {
-      target: { value: "2026-01-05" },
-    });
+    pickCalendarDay(screen.getByLabelText("Started"), "2026-01-25");
     save();
 
     const error = await screen.findByText("End date must be on or after the start date");
@@ -289,12 +285,8 @@ describe("CooldownItem date form", () => {
   it("submits the converted dates and closes the editor on success", async () => {
     mocks.updateMutateAsync.mockResolvedValue({});
     const onChange = renderAndEditDates();
-    fireEvent.change(screen.getByLabelText("Started"), {
-      target: { value: "2026-02-01" },
-    });
-    fireEvent.change(screen.getByLabelText(/Ended/), {
-      target: { value: "2026-02-03" },
-    });
+    pickCalendarDay(screen.getByLabelText("Started"), "2026-02-01");
+    pickCalendarDay(screen.getByLabelText(/Ended/), "2026-02-03");
     save();
 
     await waitFor(() =>
@@ -313,7 +305,8 @@ describe("CooldownItem date form", () => {
   it("sends a null end date when the end date is cleared", async () => {
     mocks.updateMutateAsync.mockResolvedValue({});
     renderAndEditDates();
-    fireEvent.change(screen.getByLabelText(/Ended/), { target: { value: "" } });
+    fireEvent.click(screen.getByLabelText(/Ended/));
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     save();
 
     await waitFor(() =>
