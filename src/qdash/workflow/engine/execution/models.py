@@ -87,8 +87,12 @@ class StageResult(BaseModel):
         return cls(result=data.get("result", {}), timestamp=data.get("timestamp") or None)
 
     def to_dict(self) -> dict[str, Any]:
-        """Convert to the persisted stage entry format."""
-        return {"result": self.result, "timestamp": self.timestamp}
+        """Convert to the persisted stage entry format, outputs reduced to their values.
+
+        The stage keeps its full result in memory for the running workflow; only
+        the persisted copy is reduced (see :func:`persisted_stage_result`).
+        """
+        return {"result": persisted_stage_result(self.result), "timestamp": self.timestamp}
 
 
 class ExecutionNote(BaseModel):
@@ -110,16 +114,14 @@ class ExecutionNote(BaseModel):
     extra: dict[str, Any] = Field(default_factory=dict)
 
     def record_stage(self, stage_name: str, result: dict[str, Any], timestamp: datetime) -> None:
-        """Record a stage result, with each call's output parameters reduced to values.
+        """Record a stage result; its persisted copy keeps only output parameter values.
 
         Args:
             stage_name: Name of the stage
             result: Stage result data
             timestamp: Timestamp when the stage was recorded
         """
-        self.stage_results[stage_name] = StageResult(
-            result=persisted_stage_result(result), timestamp=timestamp
-        )
+        self.stage_results[stage_name] = StageResult(result=result, timestamp=timestamp)
 
     def get_stage(self, stage_name: str) -> StageResult | None:
         """Get a stage result.

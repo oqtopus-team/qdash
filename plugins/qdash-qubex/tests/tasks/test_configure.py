@@ -370,3 +370,15 @@ def test_a_chunk_target_that_cannot_be_found_fails_the_joint_configuration(
     assert isinstance(raised.value.__cause__, KeyError)
     exp.system_manager.load.assert_not_called()
     exp.calib_note.save.assert_not_called()
+
+
+def test_a_note_that_cannot_be_written_after_the_push_is_never_retried() -> None:
+    exp = ConfigurationExperiment()
+    exp.calib_note.save.side_effect = OSError(28, "No space left on device")
+
+    with pytest.raises(BatchConfigurationError) as raised:
+        Configure().batch_run(_backend(exp), ["0", "4"])
+
+    assert aborts_batch_retry(raised.value)
+    assert isinstance(raised.value.__cause__, OSError)
+    exp.system_manager.push.assert_called_once()

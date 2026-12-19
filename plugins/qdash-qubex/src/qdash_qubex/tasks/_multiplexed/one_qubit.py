@@ -46,7 +46,7 @@ from qdash.plugin_sdk import (
     RunResult,
     run_logger,
 )
-from qdash_qubex.tasks._runtime.batch_errors import ends_batch
+from qdash_qubex.tasks._runtime.batch_errors import CalibrationNoteSaveError, ends_batch
 from qdash_qubex.tasks._runtime.parameter_overrides import overridden_control_params
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     guard_quel3_execution,
@@ -214,7 +214,8 @@ def per_qubit_postprocess(method: _Postprocess) -> _Postprocess:
         if error is not None:
             return PostProcessResult(output_parameters={}, validation_error=error)
         single = RunResult(raw_result=batch.results[qid], r2=run_result.r2)
-        with self.qubit_inputs(qid):
+        # A note save here follows the batch's measurement, as in ``batch_run``.
+        with self._batch_scope(), self.qubit_inputs(qid):
             try:
                 return method(self, backend, execution_id, single, qid)
             except (KeyError, IndexError) as missing:
@@ -271,6 +272,9 @@ class SimultaneousQubitTask(QubexTask):
         # take from that qid's own snapshot.
         self._prepared_runs: dict[str, dict[str, RunParameterModel]] = {}
         self._batch_runs: dict[str, dict[str, RunParameterModel]] = {}
+        # Set while ``batch_run`` runs or a batch result is postprocessed, when
+        # every note save follows a measurement.
+        self._in_batch = False
 
     def measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Measure ``qids`` together and return each qid's raw result."""
@@ -292,6 +296,27 @@ class SimultaneousQubitTask(QubexTask):
     def save_after_batch(self, backend: QubexBackend, r2: Mapping[str, float | None]) -> None:
         """Save the calibration note once after the batch, as ``run`` saves it."""
         self.save_calibration(backend)
+
+    @override
+    def save_calibration(self, backend: QubexBackend) -> None:
+        """Save the calibration note; in a batch, a failed write never re-measures.
+
+        Within ``batch_run`` and the postprocessing of a batch result every save
+        follows a completed measurement: ``save_after_batch``, the save at the end
+        of each ``run`` of a qubit measured on its own, and a save in
+        ``postprocess``. A failed write (``OSError``) then becomes
+        :class:`CalibrationNoteSaveError`, which QDash does not retry MUX by MUX.
+        A single run and its postprocessing keep the error as raised.
+        """
+        if not self._in_batch:
+            super().save_calibration(backend)
+            return
+        try:
+            super().save_calibration(backend)
+        except OSError as error:
+            raise CalibrationNoteSaveError(
+                f"{self.name} measured its batch but could not save the calibration note: {error}"
+            ) from error
 
     def input_value(self, qid: str, name: str) -> Any:
         """A batch qid's resolved input value."""
@@ -510,6 +535,19 @@ class SimultaneousQubitTask(QubexTask):
         (a ``KeyError``, ``IndexError`` or ``ValueError``) fails with its qubits
         only, and the groups already measured keep their results.
         """
+        with self._batch_scope():
+            return self._run_groups(backend, qids)
+
+    @contextmanager
+    def _batch_scope(self) -> Generator[None, None, None]:
+        """Mark note saves as following a batch measurement, restoring the previous state."""
+        previous, self._in_batch = self._in_batch, True
+        try:
+            yield
+        finally:
+            self._in_batch = previous
+
+    def _run_groups(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         batch = QubitGroupResults(labels={qid: self.get_qubit_label(backend, qid) for qid in qids})
         self._take_batch_inputs(backend, batch)
         self._prepared_inputs, self._input_errors, self._prepared_runs = {}, {}, {}

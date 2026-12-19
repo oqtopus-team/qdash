@@ -7,11 +7,17 @@ import concurrent.futures
 from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
+from unittest.mock import MagicMock
 
 import pytest
 
 from qdash.common.mux_mapping import MuxMapping
+from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
 from qdash.plugin_sdk import InputParameterSpec, RunResult
+from qdash.workflow.service._internal.call_runner import (
+    _run_cross_mux_qubit_batch_call,
+    aborts_batch_retry,
+)
 from qdash_qubex.tasks._multiplexed import one_qubit
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
@@ -21,10 +27,12 @@ from qdash_qubex.tasks._multiplexed.one_qubit import (
     plan_mux_slot_groups,
     split_acquisitions,
 )
+from qdash_qubex.tasks._runtime.batch_errors import CalibrationNoteSaveError
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     Quel3HardwareStateError,
     Quel3PortRestoreError,
 )
+from qdash_qubex.tasks.one_qubit_coarse import check_rabi
 from qdash_qubex.tasks.one_qubit_coarse.check_coarse_readout_params import (
     CheckCoarseReadoutParams,
 )
@@ -1116,3 +1124,117 @@ class TestPerQubitRunParameters:
         assert [(labels, kwargs["n_shots"]) for _, labels, kwargs in backend.exp.calls] == [
             (["Q00", "Q04"], 512)
         ]
+
+
+class TestCalibrationNoteSaveFailures:
+    def _failing_note(self, backend: Any) -> None:
+        def disk_full() -> None:
+            raise OSError(28, "No space left on device")
+
+        backend.exp.calib_note.save = disk_full
+
+    @pytest.mark.parametrize("task_class", [CheckT1, CreateHPIPulse], ids=["group", "each"])
+    def test_a_note_that_cannot_be_written_after_measuring_is_never_retried(
+        self, task_class: type[SimultaneousQubitTask]
+    ) -> None:
+        backend = _backend(task_class, ["0", "4"])
+        self._failing_note(backend)
+
+        with pytest.raises(CalibrationNoteSaveError) as raised:
+            task_class().batch_run(backend, ["0", "4"])
+
+        assert aborts_batch_retry(raised.value)
+        assert isinstance(raised.value.__cause__, OSError)
+        # The group call, or the first qubit's own run, measured exactly once.
+        assert len(backend.exp.calls) == 1
+
+    @pytest.mark.parametrize("task_class", [CheckT1, CreateHPIPulse], ids=["group", "each"])
+    def test_the_cross_mux_runner_does_not_measure_again(
+        self, task_class: type[SimultaneousQubitTask]
+    ) -> None:
+        backend = _backend(task_class, ["0", "4"])
+        self._failing_note(backend)
+        plan = StepCalls(step_id="qa", calls=normalize_calls([TaskCall(name=task_class.name)]))
+        attempts: list[list[str]] = []
+
+        def execute_task_batch(_name: str, qids: list[str], **_kwargs: Any) -> Any:
+            attempts.append(list(qids))
+            task_class().batch_run(backend, qids)
+            return {qid: {"status": "success"} for qid in qids}
+
+        with pytest.raises(CalibrationNoteSaveError):
+            _run_cross_mux_qubit_batch_call(
+                _any(SimpleNamespace(execute_task_batch=execute_task_batch)),
+                plan.calls[0],
+                [["0"], ["4"]],
+                plan,
+                MagicMock(),
+            )
+
+        assert attempts == [["0", "4"]]
+        assert len(backend.exp.calls) == 1
+
+    def _rabi_saving_in_postprocess(self, monkeypatch: pytest.MonkeyPatch, qids: list[str]) -> Any:
+        """A ``CheckRabi`` backend whose fits pass, so postprocess reaches its note save."""
+        monkeypatch.setattr(check_rabi, "_rabi_validation_error", lambda _result, _label: None)
+        backend = _backend(CheckRabi, qids)
+        backend.exp.ctx = SimpleNamespace(store_rabi_params=lambda _params: None)
+        self._failing_note(backend)
+        return backend
+
+    def test_rabi_postprocess_of_a_batch_never_retries_a_failed_write(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        backend = self._rabi_saving_in_postprocess(monkeypatch, ["0", "4"])
+        plan = StepCalls(step_id="qa", calls=normalize_calls([TaskCall(name=CheckRabi.name)]))
+        attempts: list[list[str]] = []
+        raised: list[BaseException] = []
+
+        def execute_task_batch(_name: str, qids: list[str], **_kwargs: Any) -> Any:
+            attempts.append(list(qids))
+            task = CheckRabi()
+            run_result = task.batch_run(backend, qids)
+            try:
+                for qid in qids:
+                    task.postprocess(backend, "exec", run_result, qid)
+            except BaseException as error:
+                raised.append(error)
+                raise
+            return {qid: {"status": "success"} for qid in qids}
+
+        with pytest.raises(CalibrationNoteSaveError):
+            _run_cross_mux_qubit_batch_call(
+                _any(SimpleNamespace(execute_task_batch=execute_task_batch)),
+                plan.calls[0],
+                [["0"], ["4"]],
+                plan,
+                MagicMock(),
+            )
+
+        assert attempts == [["0", "4"]]
+        assert len(backend.exp.calls) == 1
+        assert len(raised) == 1
+        assert aborts_batch_retry(raised[0])
+        assert isinstance(raised[0].__cause__, OSError)
+
+    def test_rabi_postprocess_of_a_single_run_keeps_the_write_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        backend = self._rabi_saving_in_postprocess(monkeypatch, ["0"])
+        task = CheckRabi()
+        run_result = RunResult(raw_result=FakeResult(["Q00"]))
+
+        with pytest.raises(OSError, match="No space left") as raised:
+            task.postprocess(backend, "exec", run_result, "0")
+
+        assert not isinstance(raised.value, CalibrationNoteSaveError)
+        assert not task._in_batch
+
+    def test_a_single_run_keeps_the_write_error(self) -> None:
+        backend = _backend(CreateHPIPulse, ["0"])
+        self._failing_note(backend)
+        task = CreateHPIPulse()
+        task.preprocess(backend, "0")
+
+        with pytest.raises(OSError, match="No space left"):
+            task.run(backend, "0")

@@ -65,7 +65,7 @@ def _call(index: int, outputs: int) -> dict[str, Any]:
     }
 
 
-def test_a_recorded_stage_keeps_only_each_call_outputs_values() -> None:
+def test_a_recorded_stage_persists_only_each_call_outputs_values() -> None:
     task_id = str(uuid4())
     in_memory = OutputParameterModel(value=4.2, unit="GHz", task_id=task_id)
     result: dict[str, Any] = {
@@ -91,13 +91,19 @@ def test_a_recorded_stage_keeps_only_each_call_outputs_values() -> None:
 
     note.record_stage("stage", result, datetime(2026, 12, 19, tzinfo=UTC))
 
-    calls = note.stage_results["stage"].result["Box_A"]["0"]["calls"]
+    # The running workflow reads the full outputs back from the stage.
+    stage = note.get_stage("stage")
+    assert stage is not None
+    assert stage.result == result
+    assert stage.result["Box_A"]["0"]["calls"][0]["output"]["f"] == in_memory
+    assert result == original
+    # The persisted copy keeps only their values.
+    persisted = note.to_dict()["stage_results"]["stage"]["result"]
+    calls = persisted["Box_A"]["0"]["calls"]
     assert calls[0]["output"] == {"rabi_amplitude": 0.5, "f": 4.2}
     assert calls[0]["task_id"] == task_id
     assert calls[1] == original["Box_A"]["0"]["calls"][1]
-    assert note.stage_results["stage"].result["metrics"] == original["metrics"]
-    # The running workflow keeps the full outputs.
-    assert result["Box_A"]["0"]["calls"][0]["output"]["f"] is in_memory
+    assert persisted["metrics"] == original["metrics"]
 
 
 def test_a_1024_qubit_fine_tune_stage_fits_one_execution_document(
@@ -115,6 +121,9 @@ def test_a_1024_qubit_fine_tune_stage_fits_one_execution_document(
 
     state.note.record_stage("1q_parallel_batch", result, datetime(2026, 12, 19, tzinfo=UTC))
 
+    stage = state.note.get_stage("1q_parallel_batch")
+    assert stage is not None
+    assert stage.result == result
     document = ExecutionHistoryDocument.from_execution_model(state.to_datamodel())
     size = len(bson.encode(document.to_bson(include_id=False)))
     unreduced = len(bson.encode({"result": result}))
@@ -135,7 +144,8 @@ def test_custom_output_mappings_are_stored_as_they_are() -> None:
 
     note.record_stage("custom", {"calls": [{"output": output}]}, datetime(2026, 12, 19, tzinfo=UTC))
 
-    assert note.stage_results["custom"].result["calls"][0]["output"] == {
+    persisted = note.to_dict()["stage_results"]["custom"]["result"]
+    assert persisted["calls"][0]["output"] == {
         "matrix": {"x": 1, "y": 2},
         "report": {"value": 7, "note": "keep me"},
         "some_list": [3, 4],

@@ -141,14 +141,15 @@ class Configure(QubexTask):
         mode = self._configuration_mode()
         try:
             labels = self._load_and_push(backend, qids, mode)
+            run_logger(logger).info(f"[{self.name}] Configured {sorted(labels)} (mode={mode})")
+            # After the push, so a failed write must not reconfigure MUX by MUX either.
+            self.save_calibration(backend)
         except Exception as error:
             if ends_batch(error):
                 raise
             raise BatchConfigurationError(
                 f"{self.name} could not configure qids {qids} together: {error}"
             ) from error
-        run_logger(logger).info(f"[{self.name}] Configured {sorted(labels)} (mode={mode})")
-        self.save_calibration(backend)
         return RunResult(raw_result=None)
 
     def _load_and_push(self, backend: QubexBackend, qids: list[str], mode: str) -> set[str]:

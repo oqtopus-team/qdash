@@ -18,6 +18,16 @@ from qdash_qubex.tasks._runtime.quel3_workarounds import aborts_hardware_use, li
 _RUN_ENDING_NAMES = frozenset({"CancelledRun", "TerminationSignal", "ExternalSignal"})
 
 
+class CalibrationNoteSaveError(RuntimeError):
+    """Saving the calibration note failed after a batch's measurement completed.
+
+    The hardware already ran, so retrying the batch MUX by MUX would measure
+    again; ``abort_batch_retry`` tells QDash to stop instead.
+    """
+
+    abort_batch_retry = True
+
+
 def is_cancellation(error: BaseException) -> bool:
     """Whether ``error``, an error it was raised from or during, or a group member ends the run.
 
