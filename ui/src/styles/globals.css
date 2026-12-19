@@ -1071,32 +1071,6 @@ html[data-theme="dark"],
   animation-duration: 260ms;
 }
 
-/*
- * Route changes (router.tsx tags them with the `page` view-transition type) get a short
- * cross-fade, quick enough that the new page never feels held back.
- */
-html:active-view-transition-type(page)::view-transition-old(root),
-html:active-view-transition-type(page)::view-transition-new(root) {
-  animation-duration: 140ms;
-  animation-timing-function: var(--ease-out-quart);
-}
-
-/*
- * The desktop sidebar's active pill (Sidebar/index.tsx) glides to its new row during a route
- * change, even into another section, while the page cross-fades. The name exists only during
- * a `page` transition, so other view transitions such as the theme toggle never capture it.
- * Its own CSS transition is paused then, so the new snapshot holds the final position.
- */
-html:active-view-transition-type(page) .sidebar-active-indicator-vt {
-  view-transition-name: sidebar-active-indicator;
-  transition: none;
-}
-
-html:active-view-transition-type(page)::view-transition-group(sidebar-active-indicator) {
-  animation-duration: 200ms;
-  animation-timing-function: ease-out;
-}
-
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-old(*),
