@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from qubex.experiment.experiment_constants import DEFAULT_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
@@ -16,14 +16,17 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    SimultaneousQubitTask,
+    per_qubit_postprocess,
+)
 from qdash_qubex.tasks.base import (
-    QubexTask,
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
 
 
-class CheckDRAGHPIPulse(QubexTask):
+class CheckDRAGHPIPulse(SimultaneousQubitTask):
     """Task to check the DRAG HPI pulse."""
 
     name: str = "CheckDRAGHPIPulse"
@@ -86,6 +89,7 @@ class CheckDRAGHPIPulse(QubexTask):
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -112,3 +116,12 @@ class CheckDRAGHPIPulse(QubexTask):
         )
         self.save_calibration(backend)
         return RunResult(raw_result=result)
+
+    # ``run`` reports no R².
+    batch_reports_r2 = False
+    group_pulse = "drag_hpi_pulse"
+
+    @override
+    def measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
+        """Repeat every group qubit's pulse in one sequence, as ``run`` does for one."""
+        return self.repeat_pulse_group(backend, qids)

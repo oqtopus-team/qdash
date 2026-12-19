@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { OneQubitStepExecutionMode } from './oneQubitStepExecutionMode';
+import type { OneQubitStepMaxParallelWorkers } from './oneQubitStepMaxParallelWorkers';
 import type { OneQubitStepRounds } from './oneQubitStepRounds';
 import type { OneQubitStepStepId } from './oneQubitStepStepId';
 import type { TaskCall } from './taskCall';
@@ -31,4 +32,6 @@ export interface OneQubitStep {
   rounds?: OneQubitStepRounds;
   /** Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call. */
   continue_on_failure?: boolean;
+  /** parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value. */
+  max_parallel_workers?: OneQubitStepMaxParallelWorkers;
 }

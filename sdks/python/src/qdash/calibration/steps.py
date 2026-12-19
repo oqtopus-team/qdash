@@ -174,7 +174,9 @@ class OneQubit(ExecutionStep):
     ``tasks`` is required; put ``TaskCall(name="Configure")`` first to configure each qubit
     before its tasks. ``step_id`` defaults to ``"one_qubit"``; set it when a pipeline runs
     several one-qubit steps. The step derives no step-level metrics: filter a call's output
-    with ``FilterByMetric(call_id=..., metric=...)``.
+    with ``FilterByMetric(call_id=..., metric=...)``. ``max_parallel_workers``
+    (``parallel_batch`` only) caps the worker processes of the MUX chunks, and unset uses
+    the server's limit.
     """
 
     type: ClassVar[str] = "OneQubit"
@@ -184,12 +186,18 @@ class OneQubit(ExecutionStep):
     execution_mode: OneQubitStepExecutionMode = "parallel_by_round"
     rounds: list[list[str]] | None = None
     continue_on_failure: bool = False
+    max_parallel_workers: StrictInt | None = Field(default=None, ge=1)
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
 
     @model_validator(mode="after")
     def _rounds(self) -> OneQubit:
         _check_qubit_rounds(self.execution_mode, self.rounds, self.step_id or self.type)
+        if self.max_parallel_workers is not None and self.execution_mode != "parallel_batch":
+            raise ValueError(
+                f"{self.step_id or self.type}: max_parallel_workers applies only to "
+                f"execution_mode 'parallel_batch', not {self.execution_mode!r}"
+            )
         return self
 
 

@@ -243,7 +243,9 @@ def test_batch_capable_tasks_reads_the_task_registry() -> None:
 
     capable = batch_capable_tasks("qubex")
     assert capable["CheckQubitSpectroscopy"] is True
-    assert capable["CheckRabi"] is False
+    assert capable["CheckRabi"] is True
+    assert capable["ReadoutClassification"] is True
+    assert capable["X180InterleavedRandomizedBenchmarking"] is False
 
 
 def test_fake_batch_preflight_rejects_inherited_stub() -> None:

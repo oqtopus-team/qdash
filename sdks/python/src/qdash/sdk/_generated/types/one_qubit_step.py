@@ -41,4 +41,9 @@ class OneQubitStep(UniversalBaseModel):
     Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
     """
 
+    max_parallel_workers: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
+    """
+
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

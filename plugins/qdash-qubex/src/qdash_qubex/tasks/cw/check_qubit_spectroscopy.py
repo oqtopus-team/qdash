@@ -1,5 +1,3 @@
-import asyncio
-import concurrent.futures
 import copy
 import logging
 import math
@@ -35,6 +33,7 @@ from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.cw import multiplexed_multi_qubit_spectroscopy
 from qdash_qubex.tasks._multiplexed.sweep import default_max_readout_span_ghz
+from qdash_qubex.tasks._runtime.batch_errors import ends_batch
 from qdash_qubex.tasks._runtime.batch_inputs import (
     mux_units,
     required,
@@ -42,9 +41,7 @@ from qdash_qubex.tasks._runtime.batch_inputs import (
 )
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
-    aborts_hardware_use,
     guard_quel3_execution,
-    linked_errors,
     quel3_sweep_port_workaround,
     quel3_sweep_ports_workaround,
 )
@@ -738,7 +735,7 @@ class CheckQubitSpectroscopy(QubexTask):
                 estimate=estimate,
             )
         except Exception as error:
-            if _ends_batch(error):
+            if ends_batch(error):
                 raise
             self._qubit_errors[qid] = f"CheckQubitSpectroscopy for {label}: {error}"
             logger.warning("f01 recovery failed for qid=%s", qid, exc_info=True)
@@ -846,25 +843,3 @@ def _spectroscopy_figure(result: Any) -> "go.Figure | None":
     if not isinstance(result, Mapping) or "fig" not in result:
         return None
     return cast("go.Figure", result["fig"])
-
-
-def _is_cancellation(error: BaseException) -> bool:
-    """Whether ``error``, an error it was raised from or during, or a group member cancels the run.
-
-    Prefect's ``CancelledRun`` is matched by class name, as QDash core matches it,
-    so the check needs no Prefect import and works when Prefect is stubbed.
-    """
-    return any(
-        isinstance(linked, (concurrent.futures.CancelledError, asyncio.CancelledError))
-        or any(cls.__name__ == "CancelledRun" for cls in type(linked).__mro__)
-        for linked in linked_errors(error)
-    )
-
-
-def _ends_batch(error: BaseException) -> bool:
-    """Whether ``error`` must propagate instead of failing one qubit's recovery.
-
-    A cancellation ends the run, and an error that left the hardware state
-    unknown makes every later measurement untrustworthy.
-    """
-    return aborts_hardware_use(error) or _is_cancellation(error)

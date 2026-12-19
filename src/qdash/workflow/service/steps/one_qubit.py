@@ -29,6 +29,7 @@ from qdash.common.manual_rounds import QubitRounds, qubit_rounds_for_mode
 from qdash.datamodel.one_qubit_execution_mode import (
     OneQubitExecutionMode,
     OneQubitStepExecutionMode,
+    validate_max_parallel_workers,
     validate_one_qubit_execution_mode,
     validate_one_qubit_step_execution_mode,
 )
@@ -51,6 +52,7 @@ def _execute_scheduled_one_qubit(
     qids: list[str],
     plan: StepCalls,
     execution_mode: OneQubitExecutionMode,
+    max_parallel_workers: int | None = None,
 ) -> StageResultsMap:
     """Run explicit qubit targets through the same scheduler used by MUX targets."""
     from qdash.workflow.service._internal.strategy import OneQubitConfig, get_one_qubit_strategy
@@ -66,6 +68,7 @@ def _execute_scheduled_one_qubit(
         qids=qids,
         standalone_qids=standalone_qids,
         plan=plan,
+        max_parallel_workers=max_parallel_workers,
     )
     return get_one_qubit_strategy(execution_mode).execute(session, config)
 
@@ -76,6 +79,7 @@ def _execute_mux_one_qubit(
     targets: MuxTargets,
     plan: StepCalls,
     execution_mode: OneQubitExecutionMode,
+    max_parallel_workers: int | None = None,
 ) -> StageResultsMap:
     """Run MUX targets through the selected one-qubit strategy."""
     from qdash.workflow.service._internal.strategy import OneQubitConfig, get_one_qubit_strategy
@@ -84,6 +88,7 @@ def _execute_mux_one_qubit(
         mux_ids=targets.mux_ids,
         exclude_qids=targets.exclude_qids,
         plan=plan,
+        max_parallel_workers=max_parallel_workers,
     )
     return get_one_qubit_strategy(execution_mode).execute(session, config)
 
@@ -118,6 +123,9 @@ class OneQubit(CalibrationStep):
     ``Configure`` fail-fast for that target; ``on_failure="continue"`` does the
     opposite under the default fail-fast policy. The step's result keeps every
     call in order; read one with ``result.get_qubit(qid).call("ramsey_fine")``.
+    ``max_parallel_workers`` caps the worker processes of a ``parallel_batch``
+    step; ``None`` uses the server's ``QDASH_MAX_PARALLEL_WORKERS``, which also
+    caps a larger value. Other modes reject it.
     The step derives no step-level metrics: filter on a call's output with
     ``FilterByMetric(call_id=..., metric=...)``.
 
@@ -128,12 +136,16 @@ class OneQubit(CalibrationStep):
     execution_mode: OneQubitStepExecutionMode = "parallel_by_round"
     rounds: list[list[str]] | None = None
     continue_on_failure: bool = False
+    max_parallel_workers: int | None = None
     _rounds: QubitRounds | None = field(default=None, init=False, repr=False, compare=False)
 
     step_metrics: ClassVar[tuple[str, ...]] = ()
 
     def __post_init__(self) -> None:
         self.execution_mode = validate_one_qubit_step_execution_mode(self.execution_mode)
+        self.max_parallel_workers = validate_max_parallel_workers(
+            self.execution_mode, self.max_parallel_workers, step=self.name
+        )
         rounds = qubit_rounds_for_mode(self.execution_mode, self.rounds, step=self.name)
         self.rounds = [list(round_) for round_ in rounds] if rounds is not None else None
         self._rounds = rounds
@@ -154,8 +166,12 @@ class OneQubit(CalibrationStep):
     @property
     @override
     def connect_parent_backend(self) -> bool:
-        """parallel_by_round and manual qubit tasks connect in isolated workers."""
-        return self.execution_mode not in ("parallel_by_round", "manual")
+        """parallel_by_round, parallel_batch and manual qubit tasks connect in workers.
+
+        Their tasks run only in worker processes with their own sessions, so the
+        pipeline owner opens no hardware connection of its own.
+        """
+        return self.execution_mode not in ("parallel_by_round", "parallel_batch", "manual")
 
     @override
     def calls(self) -> tuple[TaskCall, ...]:
@@ -270,6 +286,7 @@ class OneQubit(CalibrationStep):
                 targets=targets,
                 plan=plan,
                 execution_mode=validate_one_qubit_execution_mode(self.execution_mode),
+                max_parallel_workers=self.max_parallel_workers,
             )
         return self._execute_scheduled(session, self._target_qids(session, targets), plan)
 
@@ -285,6 +302,7 @@ class OneQubit(CalibrationStep):
             qids=qids,
             plan=plan or self.step_calls(session),
             execution_mode=validate_one_qubit_execution_mode(self.execution_mode),
+            max_parallel_workers=self.max_parallel_workers,
         )
 
     def _complete(

@@ -349,3 +349,63 @@ def test_a_restore_qubex_could_not_finish_while_measuring_the_delay_aborts() -> 
     wrapped = RuntimeError("batch failed")
     wrapped.__cause__ = raised.value
     assert aborts_batch_retry(wrapped)
+
+
+class AliasController:
+    """A QuEL-3 controller cache of instrument specs, which a failed restore may empty."""
+
+    def __init__(self, *aliases: str) -> None:
+        self.instruments = tuple(SimpleNamespace(alias=alias) for alias in aliases)
+
+    def get_instrument_configuration(self) -> SimpleNamespace:
+        return SimpleNamespace(instruments=self.instruments)
+
+
+def _fail_after(controller: AliasController, left: tuple[Any, ...], error: Exception) -> None:
+    """Leave only ``left`` deployed, then fail as the restore did."""
+    controller.instruments = left
+    raise error
+
+
+def _alias_owner(controller: AliasController, backend_kind: str = "quel3") -> SimpleNamespace:
+    return SimpleNamespace(
+        system_manager=SimpleNamespace(backend_kind=backend_kind, backend_controller=controller)
+    )
+
+
+@pytest.mark.parametrize("error_type", [RuntimeError, ValueError, KeyError, OSError])
+def test_an_error_after_which_deployed_instruments_are_gone_aborts(
+    error_type: type[Exception],
+) -> None:
+    # Qubex redeployed the original frequencies on exit and the deployment failed
+    # with an unprefixed controller error, leaving the cache without the aliases.
+    controller = AliasController("RQ00", "RQ04")
+
+    with (
+        pytest.raises(Quel3PortRestoreError, match=r"no longer deployed: \['RQ00'\]") as raised,
+        guard_quel3_execution("a test", owner=_alias_owner(controller)),
+    ):
+        _fail_after(controller, controller.instruments[1:], error_type("restore redeploy failed"))
+
+    assert aborts_batch_retry(raised.value)
+    assert isinstance(raised.value.__cause__, error_type)
+
+
+def test_an_error_that_left_every_instrument_deployed_stays_ordinary() -> None:
+    controller = AliasController("RQ00", "RQ04")
+
+    with (
+        pytest.raises(ValueError, match="fit failed"),
+        guard_quel3_execution("a test", owner=_alias_owner(controller)),
+    ):
+        raise ValueError("fit failed")
+
+
+def test_instrument_aliases_are_not_checked_off_quel3() -> None:
+    controller = AliasController("RQ00")
+
+    with (
+        pytest.raises(ValueError, match="fit failed"),
+        guard_quel3_execution("a test", owner=_alias_owner(controller, backend_kind="quel1")),
+    ):
+        _fail_after(controller, (), ValueError("fit failed"))

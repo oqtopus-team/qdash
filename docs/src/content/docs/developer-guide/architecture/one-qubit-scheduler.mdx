@@ -73,6 +73,16 @@ hardware state unknown, such as a QuEL-3 port that failed to restore or a batch 
 could not be saved after it measured, aborts the stage instead and is never retried, because
 the hardware may have stopped midway or measuring again would repeat the work.
 
+The Qubex one-qubit tasks with `batch_run` measure a chunk one local MUX slot at a time, so a
+Qubex call never holds two qubits of one MUX. A call takes at most 16 qubits (8 for `CheckT1`,
+`CheckRamsey`, and randomized benchmarking, whose long sequences hold more waveform memory per
+qubit). Pulse creation, `CheckT2Echo`, and the readout amplitude and frequency searches run each
+qubit of a group in turn. `ReadoutClassification` trains a group's classifiers from one
+simultaneous measurement, and randomized benchmarking runs a group with `in_parallel`, so its
+qubits share random seeds and sequence lengths. A qubit whose inputs, context, waveform, or fit is
+missing fails alone; the batch keeps the other qubits' results and does not raise. The
+`one_qubit_batch` template runs the `one_qubit` stages this way.
+
 Except spectroscopy and `parallel_batch`, a target runs its entire call list independently. Parallel modes do not
 synchronize pulses. Templates and `BringUp` default to `parallel_by_mux`; direct one-qubit
 steps default to `parallel_by_round`. Worker-pool capacity does not establish hardware capacity.

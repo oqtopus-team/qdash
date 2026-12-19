@@ -20,14 +20,17 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    SimultaneousQubitTask,
+    per_qubit_postprocess,
+)
 from qdash_qubex.tasks.base import (
-    QubexTask,
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
 
 
-class CheckT2Echo(QubexTask):
+class CheckT2Echo(SimultaneousQubitTask):
     """Task to check the T2 echo time."""
 
     name: str = "CheckT2Echo"
@@ -92,6 +95,7 @@ class CheckT2Echo(QubexTask):
     )
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -125,3 +129,7 @@ class CheckT2Echo(QubexTask):
         r2 = result.data[exp.get_qubit_label(int(qid))].r2
         self.save_calibration(backend)
         return RunResult(raw_result=result, r2={qid: r2})
+
+    # Qubex's t2_experiment refocuses every target with one shared pi_cpmg waveform,
+    # while ``run`` uses each qubit's own pi pulse, so each qubit runs on its own.
+    measures_each_qubit = True

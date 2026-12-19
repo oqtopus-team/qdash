@@ -1,6 +1,6 @@
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any, ClassVar
 
 import numpy as np
@@ -24,10 +24,14 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    SimultaneousQubitTask,
+    has_label,
+    per_qubit_postprocess,
+)
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.validation import DEFAULT_RABI_R2_THRESHOLD
 from qdash_qubex.tasks.base import (
-    QubexTask,
     readout_duration_run_parameter,
 )
 
@@ -142,7 +146,7 @@ def _rabi_validation_error(result: Any, label: str) -> str | None:
     return None
 
 
-class CheckRabi(QubexTask):
+class CheckRabi(SimultaneousQubitTask):
     """Task to check the Rabi oscillation."""
 
     name: str = "CheckRabi"
@@ -219,6 +223,7 @@ class CheckRabi(QubexTask):
     )
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -229,7 +234,8 @@ class CheckRabi(QubexTask):
         if validation_error is None:
             # Stored here, not in run(), so the raw data is saved before this can fail.
             exp = self.get_experiment(backend)
-            exp.ctx.store_rabi_params(result.rabi_params)
+            # Only this qubit's fit: a batch result also holds its group's other qubits.
+            exp.ctx.store_rabi_params({label: result.rabi_params[label]})
             self.save_calibration(backend)
         self.output_parameters["rabi_amplitude"].value = result.rabi_params[label].amplitude
         self.output_parameters["rabi_amplitude"].error = result.data[label].fit()["amplitude_err"]
@@ -331,3 +337,49 @@ class CheckRabi(QubexTask):
             r2_candidates["rabi_params_r2"],
         )
         return RunResult(raw_result=result, r2={qid: r2})
+
+    @override
+    def measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
+        """Measure every group qubit's Rabi oscillation in one call, as ``run`` does for one."""
+        labels = self.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
+        amplitudes = {
+            label: self.input_value(qid, "control_amplitude")
+            for qid, label in zip(qids, labels, strict=True)
+        }
+        frequencies = {
+            label: self.input_value(qid, "control_frequency")
+            for qid, label in zip(qids, labels, strict=True)
+        }
+        run_logger(logger).info(
+            f"[batch_run] CheckRabi params: control_amplitude={amplitudes}, "
+            f"control_frequency={frequencies}"
+        )
+        result = self.get_experiment(backend).obtain_rabi_params(
+            amplitudes=amplitudes,
+            frequencies=frequencies,
+            time_range=self.run_parameters["time_range"].get_value(),
+            n_shots=self.run_parameters["shots"].get_value(),
+            shot_interval=self.run_parameters["interval"].get_value(),
+            targets=labels,
+            store_params=False,
+            # Qubex measures several targets one at a time unless asked otherwise.
+            simultaneous=True,
+        )
+        return dict.fromkeys(qids, result)
+
+    @override
+    def missing_result(self, backend: QubexBackend, qid: str, result: Any) -> str | None:
+        """A qubit fails when Qubex left it out of the fits or of the Rabi parameters."""
+        label = self.get_qubit_label(backend, qid)
+        rabi_params = getattr(result, "rabi_params", None)
+        if has_label(result, label) and isinstance(rabi_params, Mapping) and label in rabi_params:
+            return None
+        return f"Qubex returned no Rabi fit for {label}"
+
+    @override
+    def group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        return _extract_rabi_r2(result, self.get_qubit_label(backend, qid))
+
+    @override
+    def save_after_batch(self, backend: QubexBackend, r2: Mapping[str, float | None]) -> None:
+        """Save nothing: as after ``run``, postprocess stores each accepted qubit's fit."""
