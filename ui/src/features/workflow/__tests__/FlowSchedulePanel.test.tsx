@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { pickCalendarDay } from "@/test/datePicker";
+
 import { FlowSchedulePanel } from "../FlowSchedulePanel";
 
 const mocks = vi.hoisted(() => ({
@@ -156,7 +158,7 @@ describe("FlowSchedulePanel schedule form", () => {
     expect(screen.queryByText("Please enter a cron expression")).toBeNull();
 
     selectOneTime();
-    fireEvent.change(screen.getByLabelText("Date (JST)"), { target: { value: "2026-12-02" } });
+    pickCalendarDay(screen.getByLabelText("Date (JST)"), "2026-12-02");
     fireEvent.click(screen.getByRole("button", { name: "Create One-time Schedule" }));
 
     await waitFor(() =>
@@ -173,7 +175,9 @@ describe("FlowSchedulePanel schedule form", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Hour (JST)" }), {
       target: { value: "09" },
     });
-    fireEvent.change(screen.getByLabelText("Date (JST)"), { target: { value: "" } });
+    pickCalendarDay(screen.getByLabelText("Date (JST)"), "2026-12-01");
+    fireEvent.click(screen.getByLabelText("Date (JST)"));
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     fireEvent.click(screen.getByRole("button", { name: "Create One-time Schedule" }));
 
     expect(await screen.findByText("Please select a scheduled time")).toBeTruthy();
@@ -200,7 +204,7 @@ describe("FlowSchedulePanel schedule form", () => {
   it("submits the JST date, hour and minute as the scheduled time", async () => {
     renderPanel();
     selectOneTime();
-    fireEvent.change(screen.getByLabelText("Date (JST)"), { target: { value: "2026-12-01" } });
+    pickCalendarDay(screen.getByLabelText("Date (JST)"), "2026-12-01");
     fireEvent.change(screen.getByRole("combobox", { name: "Hour (JST)" }), {
       target: { value: "09" },
     });

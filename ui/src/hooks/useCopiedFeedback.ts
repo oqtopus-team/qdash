@@ -1,0 +1,37 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+/**
+ * A "copied" flag that resets itself after `durationMs`. Repeated copies restart the timer,
+ * and unmounting cancels it.
+ */
+export function useCopiedFeedback(durationMs = 2000): {
+  copied: boolean;
+  markCopied: () => void;
+  resetCopied: () => void;
+} {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) clearTimeout(timerRef.current);
+    timerRef.current = null;
+  }, []);
+
+  const markCopied = useCallback(() => {
+    clearTimer();
+    setCopied(true);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      setCopied(false);
+    }, durationMs);
+  }, [clearTimer, durationMs]);
+
+  const resetCopied = useCallback(() => {
+    clearTimer();
+    setCopied(false);
+  }, [clearTimer]);
+
+  useEffect(() => clearTimer, [clearTimer]);
+
+  return { copied, markCopied, resetCopied };
+}

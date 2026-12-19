@@ -1,3 +1,4 @@
+import { DateTimePicker } from "@/components/ui/DateTimePicker";
 import { NumberField } from "@/components/ui/NumberField";
 import type { MetricInfo, MetricParameterInfo } from "@/schemas";
 
@@ -105,32 +106,32 @@ export function PeriodFields({
               <label htmlFor={`${id}-start`} className="fieldset-legend">
                 Start
               </label>
-              <input
+              <DateTimePicker
                 id={`${id}-start`}
-                type="datetime-local"
-                className={`input input-sm w-full ${error ? "input-error" : ""}`}
+                size="sm"
+                valueFormat="local"
                 value={isoToLocalInput(value.start)}
-                aria-invalid={Boolean(error)}
-                aria-describedby={error ? errorId : undefined}
-                onChange={(event) =>
-                  onChange({ ...value, start: localInputToIso(event.target.value) })
-                }
+                onChange={(local) => onChange({ ...value, start: localInputToIso(local) })}
+                disabled={disabled}
+                error={Boolean(error)}
+                ariaInvalid={Boolean(error)}
+                ariaDescribedBy={error ? errorId : undefined}
               />
             </div>
             <div className="fieldset min-w-0">
               <label htmlFor={`${id}-end`} className="fieldset-legend">
                 End
               </label>
-              <input
+              <DateTimePicker
                 id={`${id}-end`}
-                type="datetime-local"
-                className={`input input-sm w-full ${error ? "input-error" : ""}`}
+                size="sm"
+                valueFormat="local"
                 value={isoToLocalInput(value.end)}
-                aria-invalid={Boolean(error)}
-                aria-describedby={error ? errorId : undefined}
-                onChange={(event) =>
-                  onChange({ ...value, end: localInputToIso(event.target.value) })
-                }
+                onChange={(local) => onChange({ ...value, end: localInputToIso(local) })}
+                disabled={disabled}
+                error={Boolean(error)}
+                ariaInvalid={Boolean(error)}
+                ariaDescribedBy={error ? errorId : undefined}
               />
             </div>
           </>

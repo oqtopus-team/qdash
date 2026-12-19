@@ -13,6 +13,7 @@ import {
   useUpdateForumLabel,
 } from "@/client/forum/forum";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useAutoAnimate } from "@/hooks/useAutoAnimate";
 import type { ForumLabelUpdate } from "@/schemas";
 
 import {
@@ -329,6 +330,7 @@ export function ForumLabelManager({ labels }: ForumLabelManagerProps) {
   const [pendingDelete, setPendingDelete] = useState<ForumLabelDefinition | null>(null);
 
   const deleteMutation = useDeleteForumLabel();
+  const gridRef = useAutoAnimate<HTMLDivElement>();
 
   /** Refresh label definitions and every cached forum post query (list, detail, replies). */
   const invalidateLabels = () => {
@@ -374,7 +376,7 @@ export function ForumLabelManager({ labels }: ForumLabelManagerProps) {
           <h2 className="card-title">Forum Labels</h2>
         </div>
         <ForumLabelCreateForm onCreated={invalidateLabels} />
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <div ref={gridRef} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {labels.length === 0 && (
             <div className="px-2.5 py-2 text-xs text-base-content/45">No labels yet</div>
           )}
