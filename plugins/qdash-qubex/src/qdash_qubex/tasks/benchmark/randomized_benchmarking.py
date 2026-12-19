@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
@@ -17,14 +17,15 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import optional_r2, per_qubit_postprocess
 from qdash_qubex.tasks.base import (
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
-from qdash_qubex.tasks.benchmark._irb_common import RBTask
+from qdash_qubex.tasks.benchmark._irb_common import GroupRBTask
 
 
-class RandomizedBenchmarking(RBTask):
+class RandomizedBenchmarking(GroupRBTask):
     """Task to perform randomized benchmarking."""
 
     name: str = "RandomizedBenchmarking"
@@ -87,6 +88,7 @@ class RandomizedBenchmarking(RBTask):
     )
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -116,3 +118,19 @@ class RandomizedBenchmarking(RBTask):
         self.save_calibration(backend)
         r2 = result[label]["r2"]
         return RunResult(raw_result=result, r2={qid: r2})
+
+    @override
+    def measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
+        """Benchmark every group qubit at once; see ``GroupRBTask`` for what they share."""
+        labels, x90 = self.group_x90(backend, qids)
+        result = self.get_experiment(backend).randomized_benchmarking(
+            targets=labels,
+            x90=x90,
+            in_parallel=True,
+            **self._rb_sampling_kwargs(),
+        )
+        return dict.fromkeys(qids, result)
+
+    @override
+    def group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        return optional_r2(result[self.get_qubit_label(backend, qid)]["r2"])

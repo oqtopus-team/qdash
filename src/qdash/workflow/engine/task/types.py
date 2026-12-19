@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from qdash.datamodel.task import CalibDataModel
 from qdash.plugin_sdk import (
+    InputParameterModel,
     OutputParameterModel,
     PostProcessResult,
     PreProcessResult,
@@ -119,6 +120,20 @@ class PostBatchRunParametersTask(Protocol):
 
     def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
         """``qid``'s own run parameters when ``batch_run`` changed them, else ``None``."""
+        ...
+
+
+@runtime_checkable
+class BatchInputParametersTask(Protocol):
+    """A batch task that resolves each qid's own calibration inputs before ``batch_run``.
+
+    Batch execution runs no ``preprocess``, so without this optional hook a batch
+    qid's record carries no inputs, and a re-execution could not replay them. The
+    executor calls it after ``prepare_batch_inputs`` and records what it returns.
+    """
+
+    def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
+        """``qid``'s resolved inputs, or ``None`` when the task resolved none for it."""
         ...
 
 

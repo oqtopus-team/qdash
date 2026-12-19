@@ -96,6 +96,7 @@ def test_steps_no_longer_take_a_mode_keyword(build: Any) -> None:
 
 def test_parallel_by_round_connects_in_isolated_workers_only() -> None:
     assert OneQubit(tasks=RABI).connect_parent_backend is False
+    assert OneQubit(tasks=RABI, execution_mode="parallel_batch").connect_parent_backend is False
     assert OneQubit(tasks=RABI, execution_mode="parallel_by_mux").connect_parent_backend
     assert OneQubit(tasks=RABI, execution_mode="sequential").connect_parent_backend
 

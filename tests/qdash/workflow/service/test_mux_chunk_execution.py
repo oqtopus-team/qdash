@@ -36,7 +36,8 @@ RESO = "CheckResonatorSpectroscopy"
 MAPPING = "CheckResonatorQubitMapping"
 QSPEC = "CheckQubitSpectroscopy"
 CHEVRON = "CheckAdaptiveChevron"
-# A qubit-level task without batch_run: it keeps the per-qubit path in a chunk.
+# CheckRabi supports batch_run in the Qubex plugin; the fixture below deliberately
+# marks it unavailable so it stands in for a qubit-level task on the per-qubit path.
 RABI = "CheckRabi"
 MUX0 = ["0", "1", "2", "3"]
 MUX1 = ["4", "5", "6", "7"]
@@ -145,7 +146,11 @@ class FakeSession:
 
 @pytest.fixture(autouse=True)
 def _batch_capability(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Batch capability per task; the mapping task is the stand-in for a task without batch_run."""
+    """Batch capability per task.
+
+    The mapping task and CheckRabi are deliberately marked unavailable so they stand in
+    for tasks without batch_run, whatever the Qubex plugin implements.
+    """
     monkeypatch.setattr(
         mux_execution,
         "batch_capable_tasks",

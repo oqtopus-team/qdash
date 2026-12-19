@@ -87,6 +87,40 @@ def test_spec_default_execution_mode_is_parallel_by_round() -> None:
     assert pipeline_warnings(parsed) == []
 
 
+def test_spec_keeps_a_parallel_batch_worker_cap_and_omits_an_unset_one() -> None:
+    capped = CalibrationPipelineSpec.model_validate(
+        _spec(_one_qubit(execution_mode="parallel_batch", max_parallel_workers=3))
+    )
+    unset = CalibrationPipelineSpec.model_validate(
+        _spec(_one_qubit(execution_mode="parallel_batch"))
+    )
+
+    step = capped.steps[0]
+    assert isinstance(step, OneQubitStep)
+    assert step.max_parallel_workers == 3
+    assert capped.model_dump(mode="json")["steps"][0]["max_parallel_workers"] == 3
+    assert "max_parallel_workers" not in unset.model_dump(mode="json")["steps"][0]
+
+
+@pytest.mark.parametrize(
+    "mode", [m for m in ONE_QUBIT_STEP_EXECUTION_MODES if m != "parallel_batch"]
+)
+def test_spec_refuses_a_worker_cap_outside_parallel_batch(mode: str) -> None:
+    rounds = {"rounds": [["0"]]} if mode == "manual" else {}
+    with pytest.raises(ValidationError, match="applies only to execution_mode 'parallel_batch'"):
+        CalibrationPipelineSpec.model_validate(
+            _spec(_one_qubit(execution_mode=mode, max_parallel_workers=2, **rounds))
+        )
+
+
+@pytest.mark.parametrize("value", [0, True, "3"])
+def test_spec_refuses_a_worker_cap_that_is_not_a_positive_integer(value: object) -> None:
+    with pytest.raises(ValidationError):
+        CalibrationPipelineSpec.model_validate(
+            _spec(_one_qubit(execution_mode="parallel_batch", max_parallel_workers=value))
+        )
+
+
 @pytest.mark.parametrize("mode", ONE_QUBIT_EXECUTION_MODES)
 def test_spec_accepts_canonical_modes_and_round_trips(mode: str) -> None:
     parsed = CalibrationPipelineSpec.model_validate(_spec(_one_qubit(execution_mode=mode)))

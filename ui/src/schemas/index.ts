@@ -1296,6 +1296,7 @@ export * from './numericBoundsMaximum';
 export * from './numericBoundsMinimum';
 export * from './oneQubitStep';
 export * from './oneQubitStepExecutionMode';
+export * from './oneQubitStepMaxParallelWorkers';
 export * from './oneQubitStepRounds';
 export * from './oneQubitStepStepId';
 export * from './operationErrorDetail';

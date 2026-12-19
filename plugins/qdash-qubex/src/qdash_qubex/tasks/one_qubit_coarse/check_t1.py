@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from qubex.measurement.measurement_defaults import (
@@ -20,14 +20,18 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
+    SimultaneousQubitTask,
+    per_qubit_postprocess,
+)
 from qdash_qubex.tasks.base import (
-    QubexTask,
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
 
 
-class CheckT1(QubexTask):
+class CheckT1(SimultaneousQubitTask):
     """Task to check the T1 time."""
 
     name: str = "CheckT1"
@@ -89,6 +93,7 @@ class CheckT1(QubexTask):
     )
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -118,3 +123,18 @@ class CheckT1(QubexTask):
         self.save_calibration(backend)
         r2 = result.data[exp.get_qubit_label(int(qid))].r2
         return RunResult(raw_result=result, r2={qid: r2})
+
+    # One long delay sweep per target; fewer targets a call keep its waveforms in memory.
+    max_targets_per_acquisition = LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION
+
+    @override
+    def measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
+        """Measure every group qubit's T1 in one Qubex call, as ``run`` does for one."""
+        labels = self.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
+        result = self.get_experiment(backend).t1_experiment(
+            time_range=self.run_parameters["time_range"].get_value(),
+            n_shots=self.run_parameters["shots"].get_value(),
+            shot_interval=self.run_parameters["interval"].get_value(),
+            targets=labels,
+        )
+        return dict.fromkeys(qids, result)

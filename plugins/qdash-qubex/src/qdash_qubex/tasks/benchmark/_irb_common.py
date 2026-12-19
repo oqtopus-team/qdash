@@ -8,7 +8,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from typing_extensions import override
+
 from qdash.plugin_sdk import PostProcessResult, RunResult
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
+    SimultaneousQubitTask,
+)
 from qdash_qubex.tasks.base import QubexTask
 
 if TYPE_CHECKING:
@@ -81,3 +87,32 @@ class InterleavedRBTask(RBTask):
         ]
         output_parameters = self.attach_execution_id(execution_id)
         return PostProcessResult(output_parameters=output_parameters, figures=[result["fig"]])
+
+
+class GroupRBTask(SimultaneousQubitTask, RBTask):
+    """Base for one-qubit RB tasks whose batch benchmarks a group in one Qubex call.
+
+    The group runs with ``in_parallel=True``: Qubex plays every target's
+    sequences at once, with the same random Clifford seeds and the same adaptive
+    choice of sequence lengths for all targets of the group, so one qubit's
+    decay can lengthen the run of the others. Each qubit still uses its own
+    calibrated X90 waveform and gets its own fit.
+    """
+
+    # Every target holds its sequences for the longest Clifford length.
+    max_targets_per_acquisition = LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION
+
+    @override
+    def check_qubit(self, backend: QubexBackend, qid: str) -> None:
+        """Reject a qubit without a calibrated DRAG X90 waveform; it would fail the group."""
+        label = self.get_qubit_label(backend, qid)
+        try:
+            self.get_experiment(backend).drag_hpi_pulse[label]
+        except KeyError as missing:
+            raise ValueError(f"no DRAG HPI pulse for {label}: {missing!r}") from missing
+
+    def group_x90(self, backend: QubexBackend, qids: list[str]) -> tuple[list[str], dict[str, Any]]:
+        """The group's labels, with each qubit's readout amplitude set, and X90 waveforms."""
+        exp = self.get_experiment(backend)
+        labels = self.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
+        return labels, {label: exp.drag_hpi_pulse[label] for label in labels}

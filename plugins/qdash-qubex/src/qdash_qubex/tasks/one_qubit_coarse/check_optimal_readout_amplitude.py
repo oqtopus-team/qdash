@@ -16,13 +16,14 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
-from qdash_qubex.tasks.base import (
-    QubexTask,
-    readout_duration_run_parameter,
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    SimultaneousQubitTask,
+    per_qubit_postprocess,
 )
+from qdash_qubex.tasks.base import readout_duration_run_parameter
 
 
-class CheckOptimalReadoutAmplitude(QubexTask):
+class CheckOptimalReadoutAmplitude(SimultaneousQubitTask):
     """Task to check the Optimal Readout Amplitude"""
 
     name: str = "CheckOptimalReadoutAmplitude"
@@ -73,6 +74,7 @@ class CheckOptimalReadoutAmplitude(QubexTask):
     )
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -104,3 +106,8 @@ class CheckOptimalReadoutAmplitude(QubexTask):
 
         self.save_calibration(backend)
         return RunResult(raw_result=result)
+
+    # Qubex's find_optimal_readout_amplitude takes one target, so a batch runs each
+    # qubit of a group in turn. ``run`` reports no R².
+    measures_each_qubit = True
+    batch_reports_r2 = False

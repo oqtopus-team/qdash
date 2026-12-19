@@ -282,6 +282,7 @@ FULL_SPEC_JSON: dict[str, Any] = {
             "execution_mode": "manual",
             "rounds": [["0", "1"]],
             "continue_on_failure": False,
+            "max_parallel_workers": None,
         },
         {
             "type": "TwoQubit",

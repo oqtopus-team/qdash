@@ -9,16 +9,28 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from qdash.workflow.engine.task import snapshot_parameters
-from qdash.workflow.engine.task.types import PostBatchRunParametersTask
+from qdash.workflow.engine.task.types import (
+    BatchInputParametersTask,
+    PostBatchRunParametersTask,
+)
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.datamodel.task_invocation import TaskInvocation
-    from qdash.plugin_sdk import BaseBackend, InputParameterModel
+    from qdash.plugin_sdk import BaseBackend, InputParameterModel, RunParameterModel
     from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import TaskProtocol
 
 logger = logging.getLogger(__name__)
+
+
+def copy_run_parameters(
+    parameters: "Mapping[str, RunParameterModel]",
+) -> "dict[str, RunParameterModel]":
+    """An independent copy of run parameters, so changing it leaves ``parameters`` alone."""
+    return {name: model.model_copy(deep=True) for name, model in parameters.items()}
 
 
 class TaskInputResolver:
@@ -32,10 +44,33 @@ class TaskInputResolver:
         self.state_manager = state_manager
         self.snapshot_loader = snapshot_loader
 
-    def apply_snapshot_if_configured(self, task: "TaskProtocol", qid: str) -> None:
-        """Apply re-execution snapshot overrides when a snapshot loader is set."""
-        if self.snapshot_loader is not None:
-            self.apply_snapshot_overrides(task, task.get_name(), task.get_task_type(), qid)
+    def apply_snapshot_if_configured(
+        self,
+        task: "TaskProtocol",
+        qid: str,
+        *,
+        baseline_run_parameters: "Mapping[str, RunParameterModel] | None" = None,
+    ) -> None:
+        """Apply re-execution snapshot overrides when a snapshot loader is set.
+
+        A batch applies each qid's snapshot to one shared task in turn. Given the
+        task's run parameters from before the first qid, every qid starts from a
+        copy of them, so a qid whose snapshot recorded no run parameters gets the
+        task's own, never those the previous qid's snapshot set.
+        """
+        if self.snapshot_loader is None:
+            return
+        if baseline_run_parameters is not None:
+            task.run_parameters = copy_run_parameters(baseline_run_parameters)
+        self.apply_snapshot_overrides(task, task.get_name(), task.get_task_type(), qid)
+
+    def snapshot_baseline_run_parameters(
+        self, task: "TaskProtocol"
+    ) -> "dict[str, RunParameterModel] | None":
+        """A copy of ``task``'s run parameters before any snapshot, or None without one."""
+        if self.snapshot_loader is None:
+            return None
+        return copy_run_parameters(task.run_parameters)
 
     def apply_snapshot_overrides(
         self,
@@ -93,7 +128,9 @@ class TaskInputResolver:
             len(snap_run),
         )
 
-        if snap_input:
+        # A required snapshot replaces the inputs even when it recorded none, so a
+        # batch never carries the previous qid's snapshot inputs over to this one.
+        if snap_input or requires_snapshot:
             reconstructed_input = snapshot_parameters.reconstruct_params(
                 InputParameterModel, snap_input
             )
@@ -221,7 +258,24 @@ class TaskInputResolver:
         prepare_batch_inputs = getattr(task, "prepare_batch_inputs", None)
         if callable(prepare_batch_inputs):
             prepare_batch_inputs(backend, qid)
+        self.record_batch_input_parameters(task, qid)
         return self.resolve_and_record_run_parameters(task, backend, qid)
+
+    def record_batch_input_parameters(self, task: "TaskProtocol", qid: str) -> None:
+        """Record the inputs a batch task resolved for ``qid`` on ``qid``'s result.
+
+        Only a task implementing ``batch_input_parameters`` records any, so the
+        qid's record names the calibration it ran with, as a single run's does,
+        and a re-execution can replay it from the snapshot.
+        """
+        if not isinstance(task, BatchInputParametersTask):
+            return
+        parameters = task.batch_input_parameters(qid)
+        if parameters is None:
+            return
+        self.state_manager.put_input_parameters(
+            task.get_name(), dict(parameters), task.get_task_type(), qid
+        )
 
     def record_post_batch_run_parameters(self, task: "TaskProtocol", qids: list[str]) -> None:
         """Re-record the qids whose run parameters ``batch_run`` changed.

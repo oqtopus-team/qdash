@@ -18,15 +18,18 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    SimultaneousQubitTask,
+    per_qubit_postprocess,
+)
 from qdash_qubex.tasks._runtime.validation import finite_value_error
 from qdash_qubex.tasks.base import (
-    QubexTask,
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
 
 
-class CreateHPIPulse(QubexTask):
+class CreateHPIPulse(SimultaneousQubitTask):
     """Task to create the HPI pulse."""
 
     name: str = "CreateHPIPulse"
@@ -96,6 +99,7 @@ class CreateHPIPulse(QubexTask):
         return result
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -141,3 +145,7 @@ class CreateHPIPulse(QubexTask):
         self.save_calibration(backend)
         r2 = result.data[exp.get_qubit_label(int(qid))].r2
         return RunResult(raw_result=result, r2={qid: r2})
+
+    # Qubex's pulse calibration calibrates its targets one after another and updates
+    # the calibration note as it goes, so a group gains nothing from one call.
+    measures_each_qubit = True
