@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from qdash.plugin_sdk._testing_canonical import check_canonical_parameters
 from qdash.plugin_sdk._testing_isolation import forbidden_imports
 from qdash.plugin_sdk._testing_raw_data import (
     check_batch_raw_data,
@@ -72,6 +73,7 @@ __all__ = [
     "ConformanceReport",
     "assert_backend_conforms",
     "assert_backend_thread_safe",
+    "assert_canonical_parameter_conformance",
     "assert_knowledge_conforms",
     "assert_manifest_conforms",
     "assert_plugin_entry_point_isolation",
@@ -525,6 +527,35 @@ def _check_task_parameters(task: BaseTask) -> None:
         )
 
 
+def assert_canonical_parameter_conformance(plugin: PluginSpec) -> tuple[tuple[str, str], ...]:
+    """Assert that ``plugin``'s tasks store canonical parameters in their canonical unit.
+
+    Every task module the plugin declares is imported, and every task it registers is
+    checked: each ``input_spec`` and ``output_spec`` entry whose database name (its key, its
+    ``parameter_name``, an alias, a fallback, or a publish target) is in
+    :data:`~qdash.plugin_sdk.canonical_params.CANONICAL_PARAMETERS` must declare the same
+    unit and ``value_type``, so its values share one metric with every other backend.
+
+    Importing task modules registers their tasks in ``BaseTask.registry`` as QDash does;
+    wrap the call in :func:`isolated_task_registry` to undo that afterwards.
+
+    Returns:
+        ``(backend, task name)`` of each task checked.
+
+    Raises:
+        AssertionError: A task module cannot be imported, or a task declares a canonical
+            parameter with another unit or value type.
+    """
+    checked: list[tuple[str, str]] = []
+    for backend_name, modules in _task_modules_by_backend(plugin).items():
+        for module in modules:
+            _import_task_module(f"Plugin {plugin.id!r} backend {backend_name!r}", module)
+        for task_cls in _plugin_tasks(backend_name, modules):
+            check_canonical_parameters(task_cls)
+            checked.append((backend_name, task_cls.name))
+    return tuple(checked)
+
+
 def _figure_problem(figure: object) -> str | None:
     """Return why QDash cannot save ``figure``, or ``None`` when it can.
 
@@ -575,7 +606,9 @@ def assert_task_conforms(
 
     The class must set ``name``, ``backend``, and a known ``task_type``, implement every
     abstract method, and be the class registered under its backend and name. A new instance
-    must hold one parameter model per declaration.
+    must hold one parameter model per declaration, and a declaration of a canonical
+    parameter must use its canonical unit and value type (see
+    :func:`assert_canonical_parameter_conformance`).
 
     With a connected ``backend`` and ``run_execution``, the task runs through the steps the
     QDash executor calls for one qid: ``preprocess``, ``resolve_run_parameters``,
@@ -603,6 +636,7 @@ def assert_task_conforms(
         AssertionError: The task breaks the contract or its run fails.
     """
     _check_task_class(task_cls)
+    check_canonical_parameters(task_cls)
     owner = f"Task {task_cls.name!r} ({task_cls.__name__})"
     task = task_cls()
     _check_task_parameters(task)

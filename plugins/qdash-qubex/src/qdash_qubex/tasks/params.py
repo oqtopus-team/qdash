@@ -3,8 +3,14 @@
 Each ``ParameterDef`` fixes the storage unit, value type, and description of one
 calibration parameter that a Qubex task reads from or writes to the calibration
 database. Tasks reference them as ``params.<name>`` in ``inputs(...)`` and
-``outputs(...)``. The task catalog reads this module statically, so every definition
-must be a module-level ``name = ParameterDef(...)`` call with literal arguments.
+``outputs(...)``.
+
+The parameters every superconducting backend shares, such as ``qubit_frequency``, ``t1``,
+and the readout and gate fidelities, come from ``qdash.plugin_sdk.canonical_params`` and are
+re-exported here; only the Qubex-specific ones are declared in this module. The task catalog
+reads this module statically: it resolves the canonical imports against the SDK, and every
+local definition must be a module-level ``name = ParameterDef(...)`` call with literal
+arguments.
 """
 
 from __future__ import annotations
@@ -13,21 +19,150 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from qdash.plugin_sdk import ParameterDef, Unit
+from qdash.plugin_sdk.canonical_params import (
+    average_gate_fidelity,
+    average_readout_fidelity,
+    control_frequency,
+    hpi_amplitude,
+    pi_amplitude,
+    qubit_frequency,
+    rabi_amplitude,
+    ramsey_frequency,
+    readout_amplitude,
+    readout_fidelity_0,
+    readout_fidelity_1,
+    readout_frequency,
+    resonator_frequency,
+    t1,
+    t2_echo,
+    t2_star,
+    x90_gate_fidelity,
+    x180_gate_fidelity,
+    zx90_gate_fidelity,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+__all__ = [
+    "ALL_PARAMS",
+    "average_ef_readout_fidelity",
+    "average_gate_fidelity",
+    "average_readout_fidelity",
+    "bell_state_fidelity",
+    "cancel_amplitude",
+    "cancel_beta",
+    "cancel_phase",
+    "capture_delay",
+    "capture_delay_word",
+    "charging_energy",
+    "classical_xt_leakage_db",
+    "coarse_control_amplitude",
+    "coarse_qubit_frequency",
+    "control_amplitude",
+    "control_frequency",
+    "control_frequency_ef",
+    "cr_adiabatic_safe_factor",
+    "cr_amplitude",
+    "cr_beta",
+    "cr_duration",
+    "cr_max_amplitude",
+    "cr_phase",
+    "cr_ramptime",
+    "critical_photon_number",
+    "depolarizing_rate",
+    "dispersive_shift",
+    "drag_hpi_amplitude",
+    "drag_hpi_beta",
+    "drag_hpi_duration",
+    "drag_pi_amplitude",
+    "drag_pi_beta",
+    "drag_pi_duration",
+    "ef_frequency",
+    "ef_hpi_amplitude",
+    "ef_hpi_duration",
+    "ef_pi_amplitude",
+    "ef_pi_duration",
+    "ef_rabi_amplitude",
+    "ef_rabi_angle",
+    "ef_rabi_distance",
+    "ef_rabi_frequency",
+    "ef_rabi_noise",
+    "ef_rabi_offset",
+    "ef_rabi_phase",
+    "ef_rabi_r2",
+    "ef_rabi_reference_phase",
+    "ef_readout_fidelity_e",
+    "ef_readout_fidelity_f",
+    "ef_readout_fidelity_g",
+    "f01_quality_level",
+    "f01_repr_db",
+    "fh_frequency",
+    "hpi_amplitude",
+    "hpi_duration",
+    "josephson_energy_first_harmonic",
+    "josephson_energy_second_harmonic",
+    "maximum_rabi_frequency",
+    "one_qubit_gate_coherence_limit",
+    "optimal_power",
+    "pi_amplitude",
+    "pi_duration",
+    "purcell_filter_frequency",
+    "purcell_filter_linewidth",
+    "quantum_efficiency",
+    "qubit_anharmonicity",
+    "qubit_frequency",
+    "qubit_frequency_window_max",
+    "qubit_frequency_window_min",
+    "qubit_qubit_coupling_strength",
+    "rabi_amplitude",
+    "rabi_angle",
+    "rabi_distance",
+    "rabi_frequency",
+    "rabi_noise",
+    "rabi_offset",
+    "rabi_phase",
+    "rabi_r2",
+    "rabi_reference_phase",
+    "ramsey_frequency",
+    "readout_amplitude",
+    "readout_fidelity_0",
+    "readout_fidelity_1",
+    "readout_frequency",
+    "resonator_frequency",
+    "resonator_purcell_filter_coupling",
+    "rotary_amplitude",
+    "static_zz_interaction",
+    "t1",
+    "t1_average",
+    "t1_fe",
+    "t1_fg",
+    "t1_std",
+    "t2_echo",
+    "t2_echo_average",
+    "t2_echo_std",
+    "t2_star",
+    "thermal_excitation_probability",
+    "two_qubit_gate_coherence_limit",
+    "window_center_frequency",
+    "x90_depolarizing_rate",
+    "x90_gate_fidelity",
+    "x90_gate_fidelity_v2",
+    "x180_depolarizing_rate",
+    "x180_gate_fidelity",
+    "x180_gate_fidelity_v2",
+    "zx90_depolarizing_rate",
+    "zx90_gate_fidelity",
+    "zx90_gate_fidelity_v2",
+    "zx90_gate_time",
+    "zx_rotation_rate",
+]
+
 # Qubit frequencies and transmon energies
-qubit_frequency = ParameterDef(
-    name="qubit_frequency", unit=Unit.GHz, description="Qubit bare frequency"
-)
 coarse_qubit_frequency = ParameterDef(
     name="coarse_qubit_frequency",
     unit=Unit.GHz,
     description="Coarse qubit frequency used to seed frequency refinement",
-)
-control_frequency = ParameterDef(
-    name="control_frequency", unit=Unit.GHz, description="Calibrated GE control frequency"
 )
 control_frequency_ef = ParameterDef(
     name="control_frequency_ef", unit=Unit.GHz, description="Calibrated EF control frequency"
@@ -87,15 +222,6 @@ f01_repr_db = ParameterDef(
 )
 
 # Readout resonator and readout chain
-readout_frequency = ParameterDef(
-    name="readout_frequency", unit=Unit.GHz, description="Readout frequency"
-)
-readout_amplitude = ParameterDef(
-    name="readout_amplitude", unit=Unit.au, description="Readout pulse amplitude"
-)
-resonator_frequency = ParameterDef(
-    name="resonator_frequency", unit=Unit.GHz, description="Readout resonator frequency"
-)
 optimal_power = ParameterDef(
     name="optimal_power", unit=Unit.dB, description="Optimal readout power"
 )
@@ -136,15 +262,6 @@ capture_delay_word = ParameterDef(
 )
 
 # Readout and state-preparation fidelity
-average_readout_fidelity = ParameterDef(
-    name="average_readout_fidelity", unit=Unit.au, description="Average readout fidelity"
-)
-readout_fidelity_0 = ParameterDef(
-    name="readout_fidelity_0", unit=Unit.au, description="Readout fidelity with preparation state 0"
-)
-readout_fidelity_1 = ParameterDef(
-    name="readout_fidelity_1", unit=Unit.au, description="Readout fidelity with preparation state 1"
-)
 average_ef_readout_fidelity = ParameterDef(
     name="average_ef_readout_fidelity",
     unit=Unit.au,
@@ -188,9 +305,6 @@ maximum_rabi_frequency = ParameterDef(
 rabi_frequency = ParameterDef(
     name="rabi_frequency", unit=Unit.MHz, description="Rabi oscillation frequency"
 )
-rabi_amplitude = ParameterDef(
-    name="rabi_amplitude", unit=Unit.au, description="Rabi oscillation amplitude"
-)
 rabi_phase = ParameterDef(name="rabi_phase", unit=Unit.au, description="Rabi oscillation phase")
 rabi_offset = ParameterDef(name="rabi_offset", unit=Unit.au, description="Rabi oscillation offset")
 rabi_angle = ParameterDef(name="rabi_angle", unit=Unit.rad, description="Rabi angle (in radians)")
@@ -219,9 +333,7 @@ ef_rabi_reference_phase = ParameterDef(
 ef_rabi_r2 = ParameterDef(name="ef_rabi_r2", unit=Unit.none, description="EF Rabi fit R²")
 
 # Single-qubit gate pulses
-hpi_amplitude = ParameterDef(name="hpi_amplitude", unit=Unit.au, description="HPI pulse amplitude")
 hpi_duration = ParameterDef(name="hpi_duration", unit=Unit.ns, description="HPI pulse duration")
-pi_amplitude = ParameterDef(name="pi_amplitude", unit=Unit.au, description="PI pulse amplitude")
 pi_duration = ParameterDef(name="pi_duration", unit=Unit.ns, description="PI pulse duration")
 drag_hpi_amplitude = ParameterDef(
     name="drag_hpi_amplitude", unit=Unit.au, description="DRAG HPI pulse amplitude"
@@ -247,7 +359,6 @@ ef_pi_amplitude = ParameterDef(name="ef_pi_amplitude", unit=Unit.au, description
 ef_pi_duration = ParameterDef(name="ef_pi_duration", unit=Unit.ns, description="EF pi duration")
 
 # Coherence
-t1 = ParameterDef(name="t1", unit=Unit.us, description="T1 time")
 t1_average = ParameterDef(name="t1_average", unit=Unit.us, description="Mean T1 time")
 t1_std = ParameterDef(name="t1_std", unit=Unit.us, description="T1 standard deviation")
 t1_fe = ParameterDef(
@@ -256,16 +367,11 @@ t1_fe = ParameterDef(
 t1_fg = ParameterDef(
     name="t1_fg", unit=Unit.us, description="Inverse direct f-to-g transition rate"
 )
-t2_echo = ParameterDef(name="t2_echo", unit=Unit.us, description="T2 echo time")
 t2_echo_average = ParameterDef(
     name="t2_echo_average", unit=Unit.us, description="Mean T2 echo time"
 )
 t2_echo_std = ParameterDef(
     name="t2_echo_std", unit=Unit.us, description="T2 echo standard deviation"
-)
-t2_star = ParameterDef(name="t2_star", unit=Unit.us, description="T2* time")
-ramsey_frequency = ParameterDef(
-    name="ramsey_frequency", unit=Unit.MHz, description="Ramsey oscillation frequency"
 )
 
 # Two-qubit coupling and cross-resonance
@@ -326,14 +432,8 @@ bell_state_fidelity = ParameterDef(
 )
 
 # Gate benchmarking
-average_gate_fidelity = ParameterDef(
-    name="average_gate_fidelity", unit=Unit.au, description="Average gate fidelity"
-)
 depolarizing_rate = ParameterDef(
     name="depolarizing_rate", unit=Unit.au, description="Depolarization rate of the qubit"
-)
-x90_gate_fidelity = ParameterDef(
-    name="x90_gate_fidelity", unit=Unit.au, description="X90 gate fidelity"
 )
 x90_gate_fidelity_v2 = ParameterDef(
     name="x90_gate_fidelity_v2", unit=Unit.au, description="X90 gate fidelity from paired IRB"
@@ -341,17 +441,11 @@ x90_gate_fidelity_v2 = ParameterDef(
 x90_depolarizing_rate = ParameterDef(
     name="x90_depolarizing_rate", unit=Unit.au, description="Depolarization error of the X90 gate"
 )
-x180_gate_fidelity = ParameterDef(
-    name="x180_gate_fidelity", unit=Unit.au, description="X180 gate fidelity"
-)
 x180_gate_fidelity_v2 = ParameterDef(
     name="x180_gate_fidelity_v2", unit=Unit.au, description="X180 gate fidelity from paired IRB"
 )
 x180_depolarizing_rate = ParameterDef(
     name="x180_depolarizing_rate", unit=Unit.au, description="Depolarization error of the X180 gate"
-)
-zx90_gate_fidelity = ParameterDef(
-    name="zx90_gate_fidelity", unit=Unit.au, description="ZX90 gate fidelity"
 )
 zx90_gate_fidelity_v2 = ParameterDef(
     name="zx90_gate_fidelity_v2", unit=Unit.au, description="ZX90 gate fidelity from paired IRB"

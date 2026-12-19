@@ -1,5 +1,6 @@
 """The Qubex ``SeedImportSpec`` reads a chip's ``params/`` YAML."""
 
+import ast
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from qdash_qubex.config.seed_import import (
     QUBEX_SEED_IMPORT,
     implied_file_unit,
     list_qubex_parameters,
+    parameter_units_of,
     parse_qubex_label,
     qubex_params_dir,
     read_qubex_parameter,
@@ -123,6 +125,20 @@ def test_the_static_registry_read_matches_every_parameter_definition() -> None:
     assert registered_parameter_units() == {
         name: str(definition.unit) for name, definition in ALL_PARAMS.items()
     }
+
+
+def test_only_absolute_sdk_imports_and_live_bindings_register_a_unit() -> None:
+    module = ast.parse(
+        "from qdash.plugin_sdk.canonical_params import t1 as decay, t2_echo, pi_amplitude\n"
+        "from .qdash.plugin_sdk.canonical_params import qubit_frequency\n"
+        "from qdash.plugin_sdk.canonical_params import not_canonical\n"
+        'local = ParameterDef(name="local", unit=Unit.ns, description="Local")\n'
+        "t2_echo = None\n"
+        'stale = ParameterDef(name="stale", unit=Unit.ns, description="Stale")\n'
+        "del stale\n"
+    )
+
+    assert parameter_units_of(module) == {"t1": "μs", "pi_amplitude": "a.u.", "local": "ns"}
 
 
 def test_every_registered_frequency_and_time_implies_a_qubex_base_unit() -> None:

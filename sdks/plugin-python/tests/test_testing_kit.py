@@ -28,6 +28,7 @@ from qdash.plugin_sdk import (
     PreProcessResult,
     RunResult,
     TaskSpec,
+    Unit,
 )
 from qdash.plugin_sdk.testing import (
     ConformanceReport,
@@ -305,7 +306,9 @@ class GoodBackend(BaseBackend):
 class _GoodTaskBase(BaseTask):
     backend = "good"
     task_type = "qubit"
-    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {"t1": OutputParameterSpec()}
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {
+        "t1": OutputParameterSpec(unit=Unit.us)
+    }
 
     @override
     def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:

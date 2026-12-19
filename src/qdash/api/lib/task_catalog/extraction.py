@@ -30,7 +30,7 @@ from qdash.api.lib.task_catalog.parameters import (
     extract_parameter_names,
     extract_run_parameters,
 )
-from qdash.api.lib.task_catalog.registry import collect_parameter_namespaces
+from qdash.api.lib.task_catalog.registry import iter_parameter_namespaces
 from qdash.api.schemas.task_file import TaskInfo
 from qdash.plugin_sdk import TaskDocumentation
 
@@ -118,10 +118,11 @@ def extract_tasks_from_source(
         return result
 
     constants = collector.collect(module, origin)
-    namespaces = collect_parameter_namespaces(module, origin, collector)
-    for node in ast.walk(module):
-        if isinstance(node, ast.ClassDef):
-            _extract_class(node, relative_path, constants, namespaces, result)
+    # Each class resolves parameter references against the bindings of its own position.
+    for statement, namespaces in iter_parameter_namespaces(module, origin, collector):
+        for node in ast.walk(statement):
+            if isinstance(node, ast.ClassDef):
+                _extract_class(node, relative_path, constants, namespaces, result)
     return result
 
 
