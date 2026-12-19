@@ -78,6 +78,10 @@ it("keeps the open dialog accessible", async () => {
 Add a check to a feature's existing test when you add a dialog, form, icon-only button, or
 other interactive structure. The check runs in `task test-ui` and frontend CI.
 
+A [React Hook Form form](/developer-guide/ui/guidelines/#build-multi-field-forms-with-react-hook-form-and-zod)
+also needs two behavior tests: an invalid submission shows the field message and sends no
+request, and a valid one sends the normalized values.
+
 The helper skips checks that happy-dom cannot evaluate, so it does not replace a check in a
 real browser:
 
