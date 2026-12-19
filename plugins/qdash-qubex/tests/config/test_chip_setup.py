@@ -5,6 +5,7 @@ runs in the staging directory QDash gives it.
 """
 
 import errno
+import ipaddress
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -20,7 +21,12 @@ from qdash.api.lib.backend_manifest import (
 )
 from qdash.api.services.chip import ChipConfigSetup
 from qdash.plugin_sdk import ChipSetupError, ConfigPreset, ConfigTreeSpec
-from qdash_qubex.config.chip_setup import CHIP_TEMPLATES_DIR, QubexChipSetup, qubex_chip_setup_spec
+from qdash_qubex.config.chip_setup import (
+    CHIP_TEMPLATES_DIR,
+    VIRTUAL_BOX_ADDRESS_CAPACITY,
+    QubexChipSetup,
+    qubex_chip_setup_spec,
+)
 
 
 def _load(path: Path):
@@ -621,3 +627,76 @@ def test_a_directory_without_wiring_is_no_source(tree: Path) -> None:
     (tree / "empty/config").mkdir(parents=True)
 
     assert QubexChipSetup().describe_source(tree / "empty") is None
+
+
+def _large_preset_setup(tree: Path, mux_count: int) -> ChipConfigSetup:
+    preset = ConfigPreset(
+        preset_id="lab_large",
+        name="Large virtual lab device",
+        description="A simulated chip with one virtual box per MUX.",
+        deployment_backend="my_lab",
+        topology_id="lab-large",
+        n_qubits=4 * mux_count,
+        mux_count=mux_count,
+        workflow_template_id="lab_bring_up",
+    )
+    register_backend_manifest(
+        BackendManifest(
+            name="my_lab",
+            capabilities=(
+                ConfigTreeSpec(root_resolver=lambda: tree),
+                qubex_chip_setup_spec(presets=(preset,)),
+            ),
+        )
+    )
+    return ChipConfigSetup(deployment_backend=lambda: "my_lab")
+
+
+@pytest.fixture
+def clean_manifest_cache() -> Iterator[None]:
+    clear_backend_manifest_cache()
+    yield
+    clear_backend_manifest_cache()
+
+
+@pytest.mark.usefixtures("clean_manifest_cache")
+def test_a_1024_qubit_preset_spreads_box_addresses_over_the_rfc_5737_blocks(tree: Path) -> None:
+    setup = _large_preset_setup(tree, mux_count=256)
+
+    setup.create(chip_id="lab-1024q", n_qubits=1024, preset="lab_large")
+
+    boxes = _load(tree / "lab-1024q" / "config" / "box.yaml")
+    addresses = [ipaddress.IPv4Address(boxes[f"EMU{mux:02d}A"]["address"]) for mux in range(256)]
+    # MUXes that fit in TEST-NET-1 keep the addresses smaller presets have always written.
+    assert [str(address) for address in addresses[:4]] == [f"192.0.2.{10 + m}" for m in range(4)]
+    assert len(set(addresses)) == 256
+    documentation_blocks = [
+        ipaddress.IPv4Network(block)
+        for block in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
+    ]
+    assert all(any(address in block for block in documentation_blocks) for address in addresses)
+    assert ipaddress.IPv4Address("192.0.2.1") not in addresses
+    assert str(addresses[244]) == "192.0.2.254"
+    assert str(addresses[245]) == "198.51.100.1"
+
+
+@pytest.mark.usefixtures("clean_manifest_cache")
+def test_a_preset_with_more_muxes_than_documentation_addresses_is_rejected(tree: Path) -> None:
+    setup = _large_preset_setup(tree, mux_count=VIRTUAL_BOX_ADDRESS_CAPACITY + 1)
+
+    with pytest.raises(ChipSetupError, match="at most 753 MUXes"):
+        setup.create(
+            chip_id="lab-huge",
+            n_qubits=4 * (VIRTUAL_BOX_ADDRESS_CAPACITY + 1),
+            preset="lab_large",
+        )
+    assert not (tree / "lab-huge").exists()
+
+
+@pytest.mark.usefixtures("clean_manifest_cache")
+def test_a_preset_with_a_negative_mux_count_is_rejected(tree: Path) -> None:
+    setup = _large_preset_setup(tree, mux_count=-1)
+
+    with pytest.raises(ChipSetupError, match="non-negative MUX count"):
+        setup.create(chip_id="lab-negative", n_qubits=-4, preset="lab_large")
+    assert not (tree / "lab-negative").exists()

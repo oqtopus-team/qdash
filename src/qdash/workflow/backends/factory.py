@@ -44,21 +44,6 @@ def create_backend_for_execution(config: "CalibConfig", task_manager_id: str) ->
     return backend
 
 
-def build_session_config(config: "CalibConfig", task_manager_id: str) -> BackendSessionConfig:
-    """Build the backend session config for a calibration execution.
-
-    ``backend_options`` starts from the backend's deployment-level ``options``
-    in ``config/app/plugins.yaml``; keys in ``config.backend_options`` override
-    them, and the execution's own ``muxes`` and ``configuration_mode`` override
-    both. The key is omitted when the merged options are empty.
-    """
-    session_config = _base_session_config(config)
-    backend_options = merge_backend_options(config.backend_name, _execution_backend_options(config))
-    if backend_options:
-        session_config["backend_options"] = backend_options
-    return session_config
-
-
 def _base_session_config(config: "CalibConfig") -> BackendSessionConfig:
     """The session config of an execution, without ``backend_options``.
 

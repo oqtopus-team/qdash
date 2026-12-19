@@ -145,8 +145,14 @@ class CheckResonatorQubitMapping(QubexTask):
             "multiplex_readout (Beta), the candidates within one readout band "
             "(max_readout_span_ghz) are read out together while each qubit is driven, "
             "instead of one pair at a time; if crosstalk stays ambiguous after the lower "
-            "drive powers, the candidates that shared a band are remeasured one pair at a "
-            "time. The band defaults to 0.375 GHz on QuEL-1 and 0.95 GHz on QuEL-3."
+            "drive powers, only the still-ambiguous qubits are remeasured one pair at a time "
+            "on the candidates that shared a band, starting at the lowest drive power and "
+            "stepping down while crosstalk stays ambiguous. A higher drive power is remeasured "
+            "only while a remeasured qubit shows no response, and a qubit that maps only at "
+            "another already measured drive power reuses its multiplexed traces there without "
+            "another sweep. The single-pair result is used only when it keeps every qubit "
+            "that published before. The band defaults to 0.375 GHz on QuEL-1 and 0.95 GHz "
+            "on QuEL-3."
         ),
         when_to_use=(
             "Run it after CheckResonatorSpectroscopy and before CheckQubitSpectroscopy when "

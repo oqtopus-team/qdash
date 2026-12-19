@@ -300,18 +300,20 @@ def test_accepted_readout_retry_carries_into_drive_retries_and_pair_fallback(
     for call in calls[4:]:
         assert c0_amplitudes(call) == [pytest.approx(RETRIED_AMPLITUDE)]
     pairs = [
-        kwargs
-        for (_target, kwargs), mode in zip(exp.calls, exp.modes, strict=True)
+        (target, kwargs)
+        for (target, kwargs), mode in zip(exp.calls, exp.modes, strict=True)
         if mode == "pair"
     ]
-    assert len(pairs) == 16
-    for kwargs in pairs:
-        np.testing.assert_array_equal(kwargs["power_range"], [-15.0, 0.0])
+    # Only the crosstalk-ambiguous Q02 and Q03 rows fall back, at the lowest initial power.
+    assert len(pairs) == 8
+    assert {target for target, _kwargs in pairs} == {"Q02", "Q03"}
+    for _target, kwargs in pairs:
+        np.testing.assert_array_equal(kwargs["power_range"], [-15.0])
         if kwargs["readout_frequency"] == 10.10:
             assert kwargs["readout_amplitude"] == pytest.approx(RETRIED_AMPLITUDE)
     raw = run_result.raw_result
     assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
-    np.testing.assert_array_equal(raw["power_range"], [-15.0, 0.0])
+    np.testing.assert_array_equal(raw["power_range"], [-15.0])
     outputs = task.postprocess(backend, "exec-1", run_result, "1").output_parameters
     assert outputs["readout_amplitude"].value == pytest.approx(RETRIED_AMPLITUDE)
     assert outputs["optimal_power"].value == pytest.approx(-25.0)

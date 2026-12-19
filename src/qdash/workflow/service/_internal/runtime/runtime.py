@@ -79,6 +79,7 @@ from qdash.workflow.engine.task_parameters import (
 from qdash.workflow.service._internal import prefect_context
 from qdash.workflow.service._internal.runtime import execution_lifecycle, pipeline
 from qdash.workflow.service._internal.runtime.execution_data import ExecutionDataAccess
+from qdash.workflow.service._internal.runtime.headless import disable_interactive_plotly
 from qdash.workflow.service._internal.runtime.publication import PublicationContext
 from qdash.workflow.service._internal.runtime.reservation import RuntimeReservation
 from qdash.workflow.service._internal.runtime.topology import RuntimeTopology
@@ -301,6 +302,8 @@ class ExecutionRuntime(ExecutionDataAccess):
 
     def _initialize(self, qids: list[str], *, connect_backend: bool = True) -> None:
         """Open this session's Execution and backend for ``qids`` (reserving them if owner)."""
+        # Runs in the parent session and in every Dask worker's borrowed session alike.
+        disable_interactive_plotly()
         execution_lifecycle.open_execution(self, qids, connect_backend=connect_backend)
 
     def _execution_note(self, flow_run_id: str | None) -> dict[str, Any]:
@@ -496,16 +499,12 @@ class ExecutionRuntime(ExecutionDataAccess):
         self,
         update_chip_history: bool = True,
         push_to_github: bool | None = None,
-        export_note_to_file: bool = False,
     ) -> GitHubPushResultsDict | None:
         """Complete the owned Execution, publish it, and release the backend and lock.
 
         Args:
             update_chip_history: Whether to update ChipHistoryDocument (default: True)
             push_to_github: Override github_push_config.enabled if specified
-            export_note_to_file: Whether to export calibration note to local file (default: False)
-                Useful for debugging or archival purposes. The note is always available
-                in MongoDB regardless of this setting.
 
         Returns:
             Push results dictionary if push was performed, else None
@@ -514,7 +513,6 @@ class ExecutionRuntime(ExecutionDataAccess):
             self,
             update_chip_history=update_chip_history,
             push_to_github=push_to_github,
-            export_note_to_file=export_note_to_file,
         )
 
     def _pull_github_config(self) -> str | None:

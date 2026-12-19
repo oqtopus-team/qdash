@@ -4,15 +4,14 @@ These are internal implementation details and should not be imported directly.
 
 Tasks:
     calibrate_mux_qubits: Execute tasks for qubits in a single MUX sequentially
+    calibrate_mux_qubits_in_session: The same, in the owner session of this process
     calibrate_single_qubit: Execute tasks for a single qubit
     execute_coupling_pair: Execute tasks for a single coupling pair
-    calibrate_qubit_batch: Execute batch-capable tasks for qubits in one session
 
 Multiprocess parallel runners, each task in its own process (see :mod:`.dask_runner`):
     - run_mux_calibrations_parallel: Run multiple MUX groups in parallel processes
     - run_qubit_calibrations_parallel: Run multiple qubits in parallel processes
     - run_coupling_calibrations_parallel: Run multiple coupling pairs in parallel processes
-    - run_qubit_batch_calibration_isolated: Run one qubit batch in an isolated process
 
 Every runner takes the step's normalized calls as one ``StepCalls`` plan and
 returns, per target, the ordered call results built by ``call_runner``; MUX-level
@@ -27,7 +26,7 @@ from prefect import get_run_logger, task
 
 # Runtime imports: Prefect resolves the annotations of the flows defined here.
 from qdash.datamodel.task_call import StepCalls  # noqa: TC001
-from qdash.workflow.service._internal.call_runner import run_batch_calls
+from qdash.workflow.engine.task_runner import CACHE_POLICY_NO_CACHE
 from qdash.workflow.service._internal.dask_runner import (
     ensure_prefect_logging,
     flush_prefect_logs,
@@ -54,34 +53,19 @@ if TYPE_CHECKING:
 _T = TypeVar("_T")
 
 
-def _get_session() -> ExecutionRuntime:
-    """Get the current session from global context (internal use)."""
-    from qdash.workflow.service._internal.session_context import get_current_session
-
-    session = get_current_session()
-    if session is None:
-        msg = "No active calibration session."
-        raise RuntimeError(msg)
-    return session
-
-
 def _run_in_task_session(
-    worker: WorkerSpec | None,
+    worker: WorkerSpec,
     qids: list[str],
     body: Callable[[ExecutionRuntime, Any], _T],
 ) -> _T:
-    """Run ``body(session, logger)`` inside a Prefect task.
+    """Run ``body(session, logger)`` inside a Prefect task, in a worker session for ``qids``.
 
-    With a ``worker``, the body runs in a worker session borrowed for ``qids``;
-    without one, it uses the owner session of this process. Prefect logging is
-    set up first and flushed last because Dask worker processes may otherwise
-    exit before their task logs reach the API.
+    Prefect logging is set up first and flushed last because Dask worker
+    processes may otherwise exit before their task logs reach the API.
     """
     ensure_prefect_logging()
     logger = get_run_logger()
     try:
-        if worker is None:
-            return body(_get_session(), logger)
         with borrowed_session(worker, qids) as session:
             return body(session, logger)
     finally:
@@ -115,19 +99,11 @@ def _coupling_task_run_name() -> str:
     return f"coupling-{coupling_qid}"
 
 
-def _qubit_batch_task_run_name() -> str:
-    """Generate dynamic task name for simultaneous qubit batch tasks."""
-    from prefect.runtime import task_run
-
-    qids = task_run.parameters.get("qids", [])
-    return f"simultaneous-Q{'-'.join(map(str, qids))}"
-
-
 @task(task_run_name=_mux_task_run_name, log_prints=True)
 def calibrate_mux_qubits(
     qids: list[str],
     plan: StepCalls,
-    worker: WorkerSpec | None = None,
+    worker: WorkerSpec,
 ) -> TargetResultsMap:
     """Execute a step's calls for qubits in a single MUX sequentially (Prefect task).
 
@@ -141,8 +117,7 @@ def calibrate_mux_qubits(
     Args:
         qids: List of qubit IDs in the MUX
         plan: The step's calls and failure policy
-        worker: The owner's ``WorkerSpec``. If provided, runs in a borrowed
-            worker session; if None, uses the owner session in this process.
+        worker: The owner's ``WorkerSpec``; the calls run in a worker session borrowed from it
 
     Returns:
         Dictionary mapping qid to its ordered call results
@@ -154,11 +129,26 @@ def calibrate_mux_qubits(
     )
 
 
+# The session is a live object, not a cacheable input.
+@task(task_run_name=_mux_task_run_name, log_prints=True, cache_policy=CACHE_POLICY_NO_CACHE)
+def calibrate_mux_qubits_in_session(
+    session: ExecutionRuntime,
+    qids: list[str],
+    plan: StepCalls,
+) -> TargetResultsMap:
+    """Execute a step's calls for one MUX's qubits in ``session``, the owner session.
+
+    The ``sequential`` strategy runs its MUX groups one after another in the
+    parent process, so it passes its own session instead of a ``WorkerSpec``.
+    """
+    return execute_mux_qubits_with_session(session, qids, plan, get_run_logger())
+
+
 @task(task_run_name=_single_qubit_task_run_name, log_prints=True)
 def calibrate_single_qubit(
     qid: str,
     plan: StepCalls,
-    worker: WorkerSpec | None = None,
+    worker: WorkerSpec,
 ) -> tuple[str, TargetCallSummaryDict]:
     """Execute a step's calls for a single qubit (Prefect task).
 
@@ -168,8 +158,7 @@ def calibrate_single_qubit(
     Args:
         qid: Qubit ID
         plan: The step's calls and failure policy
-        worker: The owner's ``WorkerSpec``. If provided, runs in a borrowed
-            worker session; if None, uses the owner session in this process.
+        worker: The owner's ``WorkerSpec``; the calls run in a worker session borrowed from it
 
     Returns:
         Tuple of (qid, ordered call results)
@@ -186,15 +175,14 @@ def calibrate_single_qubit(
 def execute_coupling_pair(
     coupling_qid: str,
     plan: StepCalls,
-    worker: WorkerSpec | None = None,
+    worker: WorkerSpec,
 ) -> tuple[str, TargetCallSummaryDict]:
     """Execute a step's calls for a single coupling pair.
 
     Args:
         coupling_qid: Coupling ID (e.g., "0-1")
         plan: The step's calls and failure policy
-        worker: The owner's ``WorkerSpec``. If provided, runs in a borrowed
-            worker session; if None, uses the owner session in this process.
+        worker: The owner's ``WorkerSpec``; the calls run in a worker session borrowed from it
 
     Returns:
         Tuple of (coupling_qid, ordered call results)
@@ -207,28 +195,6 @@ def execute_coupling_pair(
         ),
     )
     return coupling_qid, result
-
-
-@task(task_run_name=_qubit_batch_task_run_name, log_prints=True)
-def calibrate_qubit_batch(
-    qids: list[str],
-    plan: StepCalls,
-    worker: WorkerSpec,
-) -> TargetResultsMap:
-    """Execute batch-capable calls for qids in one isolated session."""
-    return _run_in_task_session(
-        worker,
-        qids,
-        lambda session, logger: run_batch_calls(session, qids, plan, logger),
-    )
-
-
-def _run_qubit_batch_flow(
-    qids: list[str],
-    plan: StepCalls,
-    worker: WorkerSpec,
-) -> TargetResultsMap:
-    return calibrate_qubit_batch.submit(qids=qids, plan=plan, worker=worker).result()
 
 
 def _run_mux_parallel_flow(
@@ -267,20 +233,6 @@ def _run_coupling_parallel_flow(
         for cqid in coupling_qids
     ]
     return gather_subprocess_results(logger, "coupling", (dict([f.result()]) for f in futures))
-
-
-def run_qubit_batch_calibration_isolated(
-    qids: list[str],
-    plan: StepCalls,
-    worker: WorkerSpec,
-) -> TargetResultsMap:
-    """Run batch-capable qubit calls in one isolated process.
-
-    This is used for hardware-aware tasks that must receive all qids in one
-    ``execute_task_batch`` call, while still avoiding qubex global state in the
-    parent flow process.
-    """
-    return run_dask_flow(_run_qubit_batch_flow, 1 if qids else 0, qids, plan, worker)
 
 
 def run_mux_calibrations_parallel(

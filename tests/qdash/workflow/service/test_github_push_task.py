@@ -155,8 +155,8 @@ class TestGitHubPushConfigDefaults:
         """Explicit file_types should override the default."""
         from qdash.workflow.service.github import ConfigFileType, GitHubPushConfig
 
-        config = GitHubPushConfig(file_types=[ConfigFileType.PARAMS])
-        assert config.file_types == [ConfigFileType.PARAMS]
+        config = GitHubPushConfig(file_types=[ConfigFileType.CALIB_NOTE])
+        assert config.file_types == [ConfigFileType.CALIB_NOTE]
 
     def test_branch_defaults_to_workflow_github_branch(self):
         from qdash.workflow.service.github import GitHubPushConfig
@@ -249,7 +249,6 @@ class TestGitHubIntegrationPushFilesSync:
                 "_push_all_params",
                 return_value={"commit": "def67890", "files": ["params.yaml"]},
             ),
-            patch.object(GitHubIntegration, "_push_params_file"),
             patch("qdash.workflow.service._internal.github_tasks.sync_local_repo") as sync_local,
         ):
             result = integration.push_files(config)
@@ -276,7 +275,6 @@ class TestGitHubIntegrationPushFilesSync:
                 "_push_all_params",
                 return_value={"error": "push failed"},
             ),
-            patch.object(GitHubIntegration, "_push_params_file"),
             patch("qdash.workflow.service._internal.github_tasks.sync_local_repo") as sync_local,
         ):
             result = integration.push_files(config)
@@ -348,7 +346,6 @@ class TestGitHubIntegrationPushFilesSync:
                     "files": ["params.yaml"],
                 },
             ),
-            patch.object(GitHubIntegration, "_push_params_file"),
             patch("qdash.workflow.service._internal.github_tasks.sync_local_repo") as sync_local,
         ):
             integration.push_files(config)

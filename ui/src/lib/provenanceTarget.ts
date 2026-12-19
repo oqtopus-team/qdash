@@ -9,6 +9,20 @@ export interface ProvenanceTarget {
   entityId?: string;
   /** The run whose version to open, when the entity ID is not known. */
   executionId?: string;
+  /**
+   * Chip the value belongs to. Version history is kept per chip, so without it the history of
+   * every chip in the project that shares the parameter name and qid is mixed together.
+   */
+  chipId?: string;
+}
+
+/** The same target scoped to one chip's version history. */
+export function onChip(
+  target: ProvenanceTarget | null,
+  chipId: string | null | undefined,
+): ProvenanceTarget | null {
+  if (!target) return null;
+  return chipId ? { ...target, chipId } : target;
 }
 
 /** The same target pinned to the version a given run published. */

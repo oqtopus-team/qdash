@@ -8,9 +8,7 @@ backend params YAML files, and pushes only the files this execution touched.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from qdash.workflow.backends.adapters import backend_params_updater
@@ -250,35 +248,3 @@ def update_chip_history(*, username: str, chip_id: str, project_id: str, logger:
             )
     except Exception as e:
         logger.warning("Failed to update chip history: %s", e)
-
-
-def export_calibration_note(
-    record: ExecutionRecord,
-    *,
-    task_id: str,
-    username: str,
-    execution_id: str | None,
-    chip_id: str,
-    logger: Any,
-) -> None:
-    """Export the calibration note of ``task_id`` to a JSON file in the Execution's data."""
-    calib_data_path = record.calib_data_path
-    try:
-        from qdash.repository import MongoCalibrationNoteRepository
-
-        latest_note = MongoCalibrationNoteRepository().find_one(
-            username=username,
-            task_id=task_id,
-            execution_id=execution_id,
-            chip_id=chip_id,
-        )
-
-        if latest_note:
-            note_path = Path(f"{calib_data_path}/calib_note/{task_id}.json")
-            note_path.parent.mkdir(parents=True, exist_ok=True)
-            note_path.write_text(json.dumps(latest_note.note, indent=2, ensure_ascii=False))
-            logger.info("Exported calibration note to %s", note_path)
-        else:
-            logger.warning("No calibration note found for task_id=%s", task_id)
-    except Exception:
-        logger.exception("Failed to export calibration note")

@@ -38,7 +38,7 @@ FIXTURES = "tests.compatibility.plugins.sdk_v1_0"
 
 HEALTHY: dict[str, str] = {
     "frozen-minimal-lab": f"{FIXTURES}.minimal_backend.plugin:PLUGIN",
-    "frozen-calibration-task": f"{FIXTURES}.calibration_task.plugin:PLUGIN",
+    "frozen-task-pack": f"{FIXTURES}.task_pack.plugin:PLUGIN",
     "frozen-observer": f"{FIXTURES}.observer.plugin:PLUGIN",
     "frozen-data": f"{FIXTURES}.data_plugin.plugin:PLUGIN",
 }

@@ -409,7 +409,7 @@ def test_a_layout_without_config_sync_skips_every_sync_path(
     monkeypatch.setattr(github_tasks, "push_github_batch", push)
     integration = GitHubIntegration("alice", "chip-1", "20240101-001", backend_name="unsynced_lab")
     push_config = GitHubPushConfig(
-        enabled=True, file_types=[ConfigFileType.PARAMS, ConfigFileType.ALL_PARAMS]
+        enabled=True, file_types=[ConfigFileType.CALIB_NOTE, ConfigFileType.ALL_PARAMS]
     )
 
     assert backend_synced_config_layout(UnsyncedLabBackend) is None

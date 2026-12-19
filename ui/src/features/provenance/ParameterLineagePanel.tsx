@@ -163,11 +163,12 @@ export function ParameterLineagePanel({
   qid,
   entityId,
   executionId,
+  chipId,
   hideInputs = false,
   currentTaskId,
 }: ParameterLineagePanelProps) {
   const [trail, setTrail] = useState<LineageFocus[]>([
-    { parameterName, qid, entityId, executionId },
+    { parameterName, qid, entityId, executionId, chipId: chipId || undefined },
   ]);
   const focus = trail[trail.length - 1];
   const [pickedEntityId, setPickedEntityId] = useState<string | null>(null);
@@ -178,7 +179,12 @@ export function ParameterLineagePanel({
     isLoading: isHistoryLoading,
     isError: isHistoryError,
   } = useGetParameterHistory(
-    { parameter_name: focus.parameterName, qid: focus.qid, limit: VERSION_LIMIT },
+    {
+      parameter_name: focus.parameterName,
+      qid: focus.qid,
+      limit: VERSION_LIMIT,
+      ...(focus.chipId ? { chip_id: focus.chipId } : {}),
+    },
     { query: { enabled: !!focus.parameterName && !!focus.qid } },
   );
   const historyVersions = useMemo(() => historyResponse?.data?.versions ?? [], [historyResponse]);
@@ -201,12 +207,13 @@ export function ParameterLineagePanel({
     },
   });
   const fetchedEntity = entityResponse?.data;
-  // Ignore a response that belongs to another focus or names a different parameter.
+  // Ignore a response that belongs to another focus or names a different parameter or chip.
   const fetchedVersion =
     fetchedEntity &&
     fetchedEntity.entity_id === focus.entityId &&
     fetchedEntity.parameter_name === focus.parameterName &&
-    (fetchedEntity.qid ?? "") === focus.qid
+    (fetchedEntity.qid ?? "") === focus.qid &&
+    (!focus.chipId || !fetchedEntity.chip_id || fetchedEntity.chip_id === focus.chipId)
       ? fetchedEntity
       : undefined;
   const entityLookupPending = entityLookupEnabled && isEntityLoading;
@@ -287,7 +294,12 @@ export function ParameterLineagePanel({
     setPickedEntityId(null);
     setTrail((current) => [
       ...current,
-      { parameterName: entity.parameter_name, qid: entity.qid ?? "", entityId: entity.entity_id },
+      {
+        parameterName: entity.parameter_name,
+        qid: entity.qid ?? "",
+        entityId: entity.entity_id,
+        chipId: entity.chip_id || focus.chipId,
+      },
     ]);
   };
   const goBack = () => {

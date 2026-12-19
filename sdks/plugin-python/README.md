@@ -32,8 +32,9 @@ A working plugin needs only a few names; everything else in `qdash.plugin_sdk` i
 
 Declare parameters with `ParameterDef`, `inputs(...)`, and `outputs(...)`, resolve stored inputs
 in `preprocess()` with `resolve_database_inputs(...)`, and return `PreProcessResult`,
-`RunResult`, and `PostProcessResult`. A function task built with `calibration_task` needs only
-the function that returns its `PostProcessResult`.
+`RunResult`, and `PostProcessResult`. A backend can ship its own `BaseTask` subclass that
+implements the shared lifecycle steps, so each task only declares its parameters and its
+measurement.
 
 ## Minimal plugin
 

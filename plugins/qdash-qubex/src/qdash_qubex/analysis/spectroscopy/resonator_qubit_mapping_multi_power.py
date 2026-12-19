@@ -23,6 +23,7 @@ from qdash_qubex.analysis.spectroscopy.resonator_qubit_mapping import (
     QubitMappingOutcome,
     ResonatorCandidate,
     ResonatorQubitMappingResult,
+    measured_cells,
     score_mapping_grids_per_power,
     solve_resonator_qubit_mapping,
 )
@@ -144,11 +145,15 @@ def solve_resonator_qubit_mapping_multi_power(
     per_power = score_mapping_grids_per_power(
         frequencies, traces_by_power, noise_floor_sigma=noise_floor_sigma, despike=despike
     )
+    measured_per_power = [measured_cells(grid) for grid in traces_by_power]
+    # A cell missing at any power has a diluted mean, so the mean counts it as unmeasured.
+    measured_at_every_power = np.logical_and.reduce(measured_per_power)
 
     def solve(
         scores: np.ndarray,
         rows: Sequence[str] = qids,
         columns: Sequence[ResonatorCandidate] = candidates,
+        measured: np.ndarray | None = None,
     ) -> ResonatorQubitMappingResult:
         return solve_resonator_qubit_mapping(
             scores,
@@ -156,6 +161,7 @@ def solve_resonator_qubit_mapping_multi_power(
             columns,
             min_response_score=min_response_score,
             min_margin_ratio=min_margin_ratio,
+            measured_mask=None if measured is None or measured.all() else measured,
         )
 
     def rank(mapping: ResonatorQubitMappingResult) -> tuple[int, int]:
@@ -163,7 +169,9 @@ def solve_resonator_qubit_mapping_multi_power(
         withheld = set(withhold(mapping)) if withhold is not None else set()
         return len(mapped - withheld), len(mapped)
 
-    mean_mapping = solve(np.asarray(np.mean(per_power, axis=0), dtype=float))
+    mean_mapping = solve(
+        np.asarray(np.mean(per_power, axis=0), dtype=float), measured=measured_at_every_power
+    )
     if len(per_power) == 1:
         return MultiPowerMappingResult(
             mapping=mean_mapping,
@@ -180,7 +188,7 @@ def solve_resonator_qubit_mapping_multi_power(
     best_rank = rank(mean_mapping)
     best_index: int | None = None
     for index in order:
-        mapping = solve(per_power[index])
+        mapping = solve(per_power[index], measured=measured_per_power[index])
         mapping_rank = rank(mapping)
         # A strictly better rank is required, so the mean and then the lowest
         # power win ties.
@@ -208,7 +216,13 @@ def solve_resonator_qubit_mapping_multi_power(
             if outcome.status != "mapped" or outcome.candidate_position is None:
                 continue
             proposed = _promote(
-                merged, row, columns[outcome.candidate_position], outcome, power_scores, label
+                merged,
+                row,
+                columns[outcome.candidate_position],
+                outcome,
+                power_scores,
+                label,
+                measured_per_power[index],
             )
             if withhold is not None and not _keeps_publishing(
                 merged, proposed, merged.qids[row], withhold
@@ -247,6 +261,7 @@ def _promote(
     outcome: QubitMappingOutcome,
     power_scores: np.ndarray,
     power_label: str,
+    power_measured: np.ndarray | None = None,
 ) -> ResonatorQubitMappingResult:
     """Return ``mapping`` with the qubit of ``row`` mapped to ``column`` as the residual solved.
 
@@ -254,7 +269,8 @@ def _promote(
     qubit's score row is replaced by its row of ``power_scores`` so the merged
     score matrix agrees with its outcome, and ``power_scores`` is recorded in
     ``override_score_matrices`` so a holder override compares the qubit with the
-    holder at the same power. Every other qubit, and the aggregate
+    holder at the same power, with ``power_measured`` as its measured mask so an
+    unmeasured holder cell at that power blocks the override. Every other qubit, and the aggregate
     ``best_total_score``, ``runner_up_total_score`` and ``margin_ratio`` of the
     base assignment, are kept as they are.
     """
@@ -274,9 +290,15 @@ def _promote(
     )
     scores = mapping.score_matrix.copy()
     scores[row] = power_scores[row]
+    override_measured_masks = {
+        key: mask for key, mask in mapping.override_measured_masks.items() if key != qid
+    }
+    if power_measured is not None and not power_measured.all():
+        override_measured_masks[qid] = power_measured
     return dataclasses.replace(
         mapping,
         outcomes=outcomes,
         score_matrix=scores,
         override_score_matrices={**mapping.override_score_matrices, qid: power_scores},
+        override_measured_masks=override_measured_masks,
     )

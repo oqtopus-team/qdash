@@ -22,9 +22,6 @@ def test_scheduler_uses_chip_wiring_and_session_mux_mapping(
 ) -> None:
     built: list[dict[str, Any]] = []
     monkeypatch.setattr(strategy, "OneQubitScheduler", lambda **kwargs: built.append(kwargs))
-    monkeypatch.setattr(
-        strategy_cls, "_get_wiring_config_path", lambda self, chip_id: f"{chip_id}/wiring.yaml"
-    )
     mapping = object()
     session: Any = SimpleNamespace(chip_id="chip-1", backend_name="custom", mux_mapping=mapping)
 
@@ -33,7 +30,6 @@ def test_scheduler_uses_chip_wiring_and_session_mux_mapping(
     assert built == [
         {
             "chip_id": "chip-1",
-            "wiring_config_path": "chip-1/wiring.yaml",
             "mux_mapping": mapping,
             "backend_name": "custom",
         }

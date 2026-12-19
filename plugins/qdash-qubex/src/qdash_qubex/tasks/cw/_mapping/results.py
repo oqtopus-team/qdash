@@ -56,7 +56,7 @@ def withholding_policy(
 def mapping_figure(
     frequencies: np.ndarray,
     powers: np.ndarray,
-    traces_by_power: list[list[list[np.ndarray]]],
+    traces_by_power: Sequence[Sequence[Sequence[np.ndarray | None]]],
     mapping: ResonatorQubitMappingResult,
     qubit_labels: list[str],
     candidates: list[ResonatorCandidate],

@@ -138,7 +138,7 @@ export function OverviewMetricModal({
         <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-base-300 flex justify-between items-center">
           {!isCoupling && (
             <LineageButton
-              target={{ parameterName: metricKey, qid: targetId }}
+              target={{ parameterName: metricKey, qid: targetId, chipId }}
               className="btn btn-ghost btn-sm sm:btn-md"
             >
               <GitBranch data-icon="inline-start" />

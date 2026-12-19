@@ -28,27 +28,6 @@ def declared_wiring_path(chip_id: str, backend_name: str | None = None) -> Path 
     return None if wiring is None else wiring.wiring_config_path(chip_id)
 
 
-def default_wiring_path(chip_id: str, backend_name: str | None = None) -> Path:
-    """The ``wiring.yaml`` that backend ``backend_name`` declares for ``chip_id``.
-
-    ``backend_name`` defaults to the deployment's default backend.
-
-    Raises:
-        FileNotFoundError: The backend declares no wiring file.
-    """
-    path = declared_wiring_path(chip_id, backend_name)
-    if path is None:
-        from qdash.workflow.backends.registry import backend_class
-
-        label = backend_name if backend_name is not None else backend_class(None).name
-        msg = (
-            f"Backend {label!r} declares no wiring configuration for chip {chip_id!r}; "
-            "pass wiring_config_path or give the backend a WiringCapability"
-        )
-        raise FileNotFoundError(msg)
-    return path
-
-
 def _read_wiring_file(chip_id: str, wiring_path: Path) -> list[dict[str, Any]]:
     if not wiring_path.exists():
         msg = f"Wiring config not found: {wiring_path}"

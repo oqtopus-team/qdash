@@ -184,9 +184,8 @@ of the same backend. For custom optional capabilities, see
 ## List tasks the source parser cannot see
 
 The API lists a plugin's tasks by parsing the sources of its task modules, which finds only
-`BaseTask` subclasses with literal declarations. For tasks built from functions or generated at
-run time, name a catalog in `BackendSpec.task_catalog` or `TaskSpec.catalog` as
-`"<module>:<attribute>"`. The API then reads that catalog instead of parsing the modules. The
+`BaseTask` subclasses with literal declarations. For task classes generated at run time, name a
+catalog in `BackendSpec.task_catalog` or `TaskSpec.catalog` as `"<module>:<attribute>"`. The API then reads that catalog instead of parsing the modules. The
 attribute is one of:
 
 - a sequence of task classes or `TaskCatalogEntry` records, as `TASK_CATALOG` in the
@@ -206,7 +205,7 @@ from pathlib import Path
 
 from qdash.plugin_sdk import BaseTask, build_plugin_task_catalog
 
-import my_lab.tasks  # registers every task, including the function-built ones
+import my_lab.tasks  # registers every task, including the generated ones
 
 tasks = list(BaseTask.registry["my_backend"].values())
 catalog = build_plugin_task_catalog("my_backend", tasks)

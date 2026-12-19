@@ -621,6 +621,7 @@ export function CouplingMetricsGrid({
                   target={{
                     parameterName: metricKey,
                     qid: selectedCouplingInfo.couplingId,
+                    chipId,
                   }}
                   className="btn btn-ghost btn-sm sm:btn-md"
                 >

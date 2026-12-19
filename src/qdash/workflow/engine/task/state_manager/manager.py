@@ -1,6 +1,6 @@
 """TaskStateManager class for managing task state and lifecycle."""
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pydantic import BaseModel, PrivateAttr
@@ -95,10 +95,6 @@ class TaskStateManager(BaseModel):
 
     # Lookup delegation
 
-    def _iter_tasks(self, task_type: str, qid: str) -> Iterator[BaseTaskResultModel]:
-        """Iterate over tasks in the appropriate container (read-only)."""
-        return lookup.iter_tasks(self.task_result, task_type, qid)
-
     def _ensure_task_exists(self, task_name: str, task_type: str, qid: str) -> BaseTaskResultModel:
         """Ensure a task exists in the appropriate container."""
         return lookup.ensure_task_exists(
@@ -151,49 +147,6 @@ class TaskStateManager(BaseModel):
         task.status = TaskStatusModel.FAILED
         task.message = message
         task.stack_trace = stack_trace
-
-    def update_task_status_to_skipped(
-        self, task_name: str, message: str, task_type: str, qid: str
-    ) -> None:
-        """Update task status to SKIPPED."""
-        task = self._ensure_task_exists(task_name, task_type, qid)
-        task.status = TaskStatusModel.SKIPPED
-        task.message = message
-
-    def update_task_status_to_running(
-        self, task_name: str, message: str, task_type: str, qid: str
-    ) -> None:
-        """Update task status to RUNNING."""
-        task = self._ensure_task_exists(task_name, task_type, qid)
-        task.status = TaskStatusModel.RUNNING
-        task.message = message
-
-    def update_task_status(
-        self,
-        task_name: str,
-        new_status: TaskStatusModel,
-        message: str,
-        task_type: str,
-        qid: str,
-    ) -> None:
-        """Update task status."""
-        task = self._ensure_task_exists(task_name, task_type, qid)
-        task.status = new_status
-        task.message = message
-
-    def start_all_qid_tasks(self, task_name: str, task_type: str, qids: list[str]) -> None:
-        """Start a task for all given qubit IDs."""
-        for qid in qids:
-            self.start_task(task_name, task_type, qid)
-
-    def update_not_executed_tasks_to_skipped(
-        self, task_type: str, qid: str, message: str = "Not executed"
-    ) -> None:
-        """Mark all scheduled tasks as skipped."""
-        for task in self._iter_tasks(task_type, qid):
-            if task.status == TaskStatusModel.SCHEDULED:
-                task.status = TaskStatusModel.SKIPPED
-                task.message = message
 
     # Parameter management
 
@@ -279,29 +232,9 @@ class TaskStateManager(BaseModel):
         """Clear specific parameters from coupling calibration data."""
         data_ops.clear_coupling_calib_data(self.calib_data, qid, parameter_names)
 
-    def clear_qubit_calib_data(self, qid: str, parameter_names: list[str]) -> None:
-        """Public method to clear qubit calibration data."""
-        self._clear_qubit_calib_data(qid, parameter_names)
-
     def get_qubit_calib_data(self, qid: str) -> dict[Any, Any]:
         """Get calibration data for a qubit."""
         return data_ops.get_qubit_calib_data(self.calib_data, qid)
-
-    def get_coupling_calib_data(self, qid: str) -> dict[Any, Any]:
-        """Get calibration data for a coupling."""
-        return data_ops.get_coupling_calib_data(self.calib_data, qid)
-
-    def has_only_qubit_or_global_tasks(self, task_names: list[str]) -> bool:
-        """Check if all tasks are qubit or global types only."""
-        return data_ops.has_only_qubit_or_global_tasks(self.task_result, task_names)
-
-    def has_only_coupling_or_global_tasks(self, task_names: list[str]) -> bool:
-        """Check if all tasks are coupling or global types only."""
-        return data_ops.has_only_coupling_or_global_tasks(self.task_result, task_names)
-
-    def has_only_system_tasks(self, task_names: list[str]) -> bool:
-        """Check if all tasks are system types only."""
-        return data_ops.has_only_system_tasks(self.task_result, task_names)
 
     # Artifacts
 
@@ -324,11 +257,3 @@ class TaskStateManager(BaseModel):
         """Set raw data paths for a task."""
         task = self.get_task(task_name, task_type, qid)
         task.raw_data_path = paths
-
-    def this_task_is_completed(self, task_name: str, task_type: str, qid: str) -> bool:
-        """Check if a task is completed."""
-        try:
-            task = self.get_task(task_name, task_type, qid)
-            return bool(task.status == TaskStatusModel.COMPLETED)
-        except ValueError:
-            return False
