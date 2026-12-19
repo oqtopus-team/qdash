@@ -22,7 +22,6 @@ from qdash_qm.analysis.plotting import fit_figure
 from qdash_qm.backend import BuiltProgram, ProgramBuilder, QuaProgramRequest, QuaProgramResult
 from qdash_qm.tasks import params
 from qdash_qm.tasks.base import (
-    CLOCK_CYCLE_NS,
     QMTask,
     check_count,
     check_intermediate_frequency,
@@ -30,6 +29,7 @@ from qdash_qm.tasks.base import (
     check_wait_ns,
     rf_frequency_hz,
 )
+from qdash_qm.tasks.qua_compat import declare_output_stream, settle_after_readout
 
 if TYPE_CHECKING:
     from qdash_qm.backend import QMBackend
@@ -68,7 +68,6 @@ def resonator_spectroscopy_program(
             check_intermediate_frequency(str(resonator.name), frequency)
         from qm.qua import (
             declare,
-            declare_stream,
             fixed,
             for_,
             for_each_,
@@ -82,14 +81,14 @@ def resonator_spectroscopy_program(
             frequency = declare(int)
             i = declare(fixed)
             q = declare(fixed)
-            i_stream = declare_stream()
-            q_stream = declare_stream()
+            i_stream = declare_output_stream()
+            q_stream = declare_output_stream()
             with for_(n, 0, n < n_avg, n + 1), for_each_(frequency, frequencies):
                 resonator.update_frequency(frequency)
                 resonator.measure(readout_operation, qua_vars=(i, q))
-                resonator.wait(relaxation_ns // CLOCK_CYCLE_NS)
                 save(i, i_stream)
                 save(q, q_stream)
+                settle_after_readout(qubit.xy, resonator, relaxation_ns)
             with stream_processing():
                 i_stream.buffer(points).average().save("I")
                 q_stream.buffer(points).average().save("Q")

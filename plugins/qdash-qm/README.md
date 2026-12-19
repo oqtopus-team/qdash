@@ -1,10 +1,11 @@
 # qdash-qm
 
 > [!WARNING]
-> **Experimental.** `qdash-qm` has been verified only by offline tests against fake QM and QuAM
-> doubles. It has not yet been validated against real Quantum Machines hardware or a live
-> `qm-qua`/`quam` installation. Backend options, QUA program builders, and task interfaces may
-> change without backward-compatibility guarantees.
+> **Experimental.** The `qm` backend runtime and its seven one-qubit tasks have been
+> smoke-tested on an OPX1000 cluster with qm-qua 1.6, QuAM 0.6, and quam-builder 0.10, and the
+> offline tests cover them against fake QM and QuAM doubles. The plugin is still experimental:
+> backend options, QUA program builders, and task interfaces may change without
+> backward-compatibility guarantees.
 
 This experimental QDash plugin adds a `qm` backend that runs calibration experiments as native
 QUA programs on a Quantum Machines cluster described by
@@ -25,20 +26,28 @@ is read by the worker from the paths in the backend options. The manifest also s
 `Quantum Machines Calibration` flow template (`templates/qm_calibration.py`), which the Workflow
 Editor offers for the `qm` backend.
 
+![qdash-qm architecture: the QDash API image installs only the base package and reads the task source; the worker image installs the backend extra and runs the seven QUA tasks through QMBackend, which holds a cluster lease, submits programs to the QOP server and OPX cluster, loads the QuAM state read-only, and stores fitted outputs, figures, and raw data in QDash](architecture.svg)
+
 The package follows the layout of the other QDash backend plugins:
 
 | Path | Contents |
 | --- | --- |
 | `backend/` | `adapter.py` (`QMBackend`), `config.py` (options, QuAM state loading, cluster target), `session.py` (cluster lease, session, program request and result), `runtime.py` (the QM SDK runner) |
 | `analysis/` | `fitting.py` (NumPy-only fits), `plotting.py` (Plotly JSON figures) |
-| `tasks/` | `base.py` (`QMTask`), `params.py`, `registry.py`, and the tasks with their QUA programs in `one_qubit_coarse/` |
+| `tasks/` | `base.py` (`QMTask`), `params.py`, `registry.py`, `qua_compat.py` (QUA statements shared across qm-qua releases), and the tasks with their QUA programs in `one_qubit_coarse/` and `measurement/` |
 | `templates/` | The flow template and its `templates.json` entry |
 
 ## Python versions and environments
 
 QDash supports Python `>=3.11,<3.14`, and so does this package. The base package depends on
 NumPy, PyYAML, and the plugin SDK only, so the API can discover the backend and list its tasks
-without the QM software. The `backend` extra adds `qm-qua>=1.2,<2` and `quam>=0.4,<0.5`.
+without the QM software. The `backend` extra adds `qm-qua>=1.2,<2` and `quam>=0.4,<1`.
+
+A QuAM state built with [quam-builder](https://github.com/qua-platform/quam-builder)
+(`FixedFrequencyQuam`, `FluxTunableQuam`) also needs `quam-builder` in the worker, because
+its components are quam-builder classes. It is not part of the `backend` extra; install the
+release the state was built with next to it (the sequences were exercised with quam-builder
+0.10).
 
 | Environment | Installs | What works |
 | --- | --- | --- |
@@ -61,6 +70,33 @@ uv pip install -e 'plugins/qdash-qm[backend]'
 package; reinstall it after each sync. Connecting the backend without the extra raises an
 `ImportError` that names it.
 
+## Container images
+
+QDash publishes two images of this plugin under the same tags as the rest of the stack, for
+`linux/amd64` and `linux/arm64`; `deploy/compose.qm.yaml` runs them, as
+[the deploy guide](../../deploy/README.md#connect-a-quantum-machines-cluster) describes:
+
+| Image | Dockerfile | Contents |
+| --- | --- | --- |
+| `qdash-qm-api` | `Dockerfile.api` | `qdash-api` plus the base package (no qm-qua or QuAM), so the API lists the tasks and the Workflow Editor offers the template |
+| `qdash-qm-worker` | `Dockerfile` | `qdash-worker-base-py312` plus the `backend` extra, on the `qm-pool` work pool |
+
+Both build from this directory alone. To run local changes, or to add quam-builder for a state
+built with it, build them from the repository root under the names the overlay pulls:
+
+```bash
+docker build --build-arg QDASH_API_IMAGE=ghcr.io/oqtopus-team/qdash-api:beta \
+  -f plugins/qdash-qm/Dockerfile.api \
+  -t ghcr.io/oqtopus-team/qdash-qm-api:beta plugins/qdash-qm
+docker build --build-arg QDASH_WORKER_BASE=ghcr.io/oqtopus-team/qdash-worker-base-py312:beta \
+  --build-arg QUAM_BUILDER_SPEC="quam-builder @ git+https://github.com/qua-platform/quam-builder.git@<ref>" \
+  -t ghcr.io/oqtopus-team/qdash-qm-worker:beta plugins/qdash-qm
+```
+
+Leave out `QUAM_BUILDER_SPEC` for a worker with qm-qua and QuAM only, as published.
+quam-builder is not on PyPI, so set `<ref>` to the release or commit the QuAM state was built
+with.
+
 ## Configure
 
 The entry point registers the backend. Set its options, and group its tasks, in
@@ -81,7 +117,13 @@ backends:
     tasks:
       One Qubit:
         - CheckResonatorSpectroscopy
+        - CheckQubitSpectroscopy
+        - CheckRabi
         - CheckT1
+        - CheckRamsey
+        - CheckT2Echo
+      Measurement:
+        - ReadoutClassification
 ```
 
 QDash merges these `options` into each run's `backend_options`, and a run's own
@@ -95,7 +137,7 @@ backend is built.
 | `cluster_name` | QuAM `network.cluster_name`, else the default cluster | Cluster on the QOP server. |
 | `quam_state` | required | A QuAM state directory (every `*.json` file in it is merged), a `.json`/`.yaml`/`.yml` file, or an inline mapping. |
 | `quam_wiring` | none | An extra QuAM document (path or mapping) merged into the state, for a wiring file kept elsewhere. |
-| `quam_root_class` | the state's `__class__` | `"module:Class"` of the QuAM root class to load the state with. |
+| `quam_root_class` | the state's `__class__` | `"module:Class"` of the QuAM root class to load the state with, such as `"quam_builder.architecture.superconducting.qpu:FixedFrequencyQuam"` or `"quam.components:QuamRoot"`. |
 | `qubit_map` | see below | QDash qid to QuAM qubit name, such as `{"0": "qA1"}`. |
 | `lock_scope` | `execution` | `execution` claims the cluster for each program; `session` from connect to disconnect. |
 | `lock_dir` | none | Shared directory for the cross-process cluster lock file. |
@@ -106,7 +148,23 @@ backend is built.
 
 The state files are merged at the top level, as QuAM merges the files of a saved machine; a key
 defined in two files, or twice in one mapping of a single JSON or YAML file, is an error rather
-than a silent override. An unmapped numeric qid `"N"`
+than a silent override.
+
+A state saved from a project's own QuAM subclass records it under `__class__`, such as
+`quam_config.my_quam.Quam`, which the worker usually cannot import. Set `quam_root_class` to
+an importable root class that describes the same components; the backend then loads the state
+with that class and hands QuAM a copy whose `__class__` names it. When the recorded class
+cannot be imported and no `quam_root_class` is set, connecting fails with an error that says
+so. Only the root class is replaced: components that record a class of their own must still be
+importable.
+
+`QuamRoot.load` reads a file through QuAM's `JSONSerialiser`, which turns integer-string keys
+back into `int`, but it skips that step when given a mapping. The backend passes the merged
+state as a mapping, so it converts those keys itself first (`convert_int_keys` in
+`backend/runtime.py`); integer-keyed mappings such as an MW-FEM port's `upconverters` then load
+as `{1: ...}`, as they would from the file. The state the backend keeps is not changed.
+
+An unmapped numeric qid `"N"`
 becomes QuAM qubit `"qN"`, and a qid that is already a QuAM qubit name passes through. Every
 qubit a task runs on needs an `xy` and a `resonator` channel.
 
@@ -117,7 +175,9 @@ is built to coexist with them:
 
 - It opens its quantum machine with `close_other_machines=False`, so it never closes another
   user's machine. When the controller ports it needs are taken, opening fails, and it retries
-  every `poll_interval_s` until `queue_timeout_s` runs out.
+  every `poll_interval_s` until `queue_timeout_s` runs out. A QUA configuration that fails
+  validation (qm-qua's config and schema validation errors) is never mistaken for busy ports:
+  it fails at once instead of being retried.
 - It submits every program through the QM job queue, waits at most `queue_timeout_s` for it to
   start (cancelling it on timeout), and at most `result_timeout_s` for the results, cancelling
   the job if they do not arrive.
@@ -143,57 +203,101 @@ waits for a running program instead of closing the connection under it.
 
 ## Tasks
 
-| Task | Inputs | QUA program | Run parameters | Output |
+| Task | Inputs (all optional) | QUA program | Run parameters | Output |
 | --- | --- | --- | --- | --- |
 | `CheckResonatorSpectroscopy` | none | Readout pulse swept in intermediate frequency around the resonator's configured frequency | `detuning_range` (Hz), `n_avg`, `relaxation_ns` | `readout_frequency` (GHz) |
-| `CheckT1` | `readout_frequency` (GHz, optional) | `x180`, swept wait, readout | `delay_range` (ns), `n_avg`, `relaxation_ns` | `t1` (μs) |
+| `CheckQubitSpectroscopy` | `readout_frequency` | Weak drive (`drive_operation`, `saturation` by default, scaled by `amplitude_scale`, 0.02 by default) swept in intermediate frequency around the xy channel's configured frequency, then readout | `detuning_range` (Hz, ±3 MHz by default), `drive_operation`, `amplitude_scale`, `n_avg`, `relaxation_ns` | `qubit_frequency` (GHz) |
+| `CheckRabi` | `qubit_frequency`, `readout_frequency` | `pi_operation` (`x180`) with a swept `amplitude_scale`, then readout | `amplitude_range` (`np.linspace`, 0 to 1.99 by default), `pi_operation`, `n_avg`, `relaxation_ns` | `pi_scale`, `pi_amplitude`, `rabi_amplitude` (a.u.) |
+| `CheckT1` | `readout_frequency` | `x180`, swept wait, readout | `delay_range` (ns), `n_avg`, `relaxation_ns` | `t1` (μs) |
+| `CheckRamsey` | `qubit_frequency`, `readout_frequency` | `x90`, swept wait, frame rotation of `±detuning × t`, `x90`, readout | `delay_range` (ns), `detuning` (Hz), `n_avg`, `relaxation_ns` | `t2_star` (μs), `ramsey_frequency` (MHz), `qubit_frequency` (GHz) |
+| `CheckT2Echo` | `qubit_frequency`, `readout_frequency` | `x90`, half the wait, `x180`, half the wait, `x90`, readout | `delay_range` (ns, the total wait), `n_avg`, `relaxation_ns` | `t2_echo` (μs) |
+| `ReadoutClassification` | `qubit_frequency`, `readout_frequency` | Single shots: readout of the ground state, relaxation, `x180`, readout of the excited state | `n_shots`, `relaxation_ns` | `average_readout_fidelity`, `readout_fidelity_0`, `readout_fidelity_1`, `readout_snr` (a.u.) |
 
-Both programs average on the controller and save the averaged `I` and `Q` streams. The tasks
-take their pulses from the QuAM state (the `x180` operation of the `xy` channel and the
-`readout` operation of the `resonator` channel). `CheckResonatorSpectroscopy` reads nothing
-from the QDash database, so it runs on a qubit with no stored calibration. `CheckT1` declares
-`readout_frequency` as an optional input, so QDash records which stored value the measurement
-used: when one is stored, the program first moves the resonator's intermediate frequency so the
-readout plays at that frequency (the local oscillator stays where QuAM put it, and a shift
-beyond the OPX's ±500 MHz is refused); when none is stored, it reads out at the QuAM frequency.
-The output names, units, and descriptions match the Qubex tasks, so results from either backend
-land on the same metrics.
+The tasks take their pulses from the QuAM state (the `x90`, `x180`, and drive operations of
+the `xy` channel and the `readout` operation of the `resonator` channel). The averaging
+programs average on the controller and save the averaged `I` and `Q` streams;
+`ReadoutClassification` saves every shot with `save_all` as `I_g`, `Q_g`, `I_e`, and `Q_e`,
+which the runtime fetches with `flat_struct=True`. Every shot ends with an `align` of the
+qubit's `xy` and `resonator` channels, and only then the `relaxation_ns` wait on both, so the
+next shot never starts under the readout. Result streams are declared with
+`declare_output_stream` on qm-qua 1.6 and `declare_stream` on older releases.
+
+The inputs are optional, so QDash records which stored values a measurement used.
+`CheckResonatorSpectroscopy` reads nothing and runs on a qubit with no stored calibration.
+A stored `readout_frequency` moves the resonator's intermediate frequency so the readout plays
+there, and a stored `qubit_frequency` moves the xy channel's; the local oscillators stay where
+QuAM put them, and a shift beyond the OPX's ±500 MHz is refused. Without them, QuAM's
+frequencies are used. The output names, units, and descriptions match the Qubex tasks, so
+results from either backend land on the same metrics; `pi_scale` and `readout_snr` have no
+Qubex counterpart. The backend never writes back to QuAM, so a fitted `pi_scale` is stored
+but the `x180` the later tasks play is still the QuAM pulse.
 
 Run parameters are checked in `prepare_run()`, before the cluster is claimed: waits must be
-multiples of 4 ns of at least 16 ns, sweeps strictly increasing with at least two points, and
-`n_avg` a positive integer.
+multiples of 4 ns of at least 16 ns (each half of an echo wait too, so echo waits are
+multiples of 8 ns of at least 32 ns), sweeps strictly increasing with at least two points,
+counts positive integers, and amplitude scales within QUA's `[-2, 2 - 2^-16]` with steps no
+finer than `2^-16`. The program builders also refuse a drive whose QuAM `amplitude` times its
+largest scale would reach the DAC full scale of 1.0, and a Ramsey detuning above the Nyquist
+frequency of the delay step.
 
-The `Quantum Machines Calibration` template runs `CheckResonatorSpectroscopy` and then
-`CheckT1` on MUX 0, one qubit at a time (`execution_mode="sequential"`), because the backend
-runs one program at a time on the cluster. `mux_ids` selects other MUXes, otherwise `qids`
-selects qubits.
+`CheckRamsey` runs the delay sweep twice, with the virtual detuning added and then
+subtracted. Its frame rotation is wrapped to `[-0.5, 0.5)` turns and the frame is reset before
+every shot. The fringes oscillate at `|detuning − offset|` and `|detuning + offset|`, where
+`offset` is the qubit frequency minus the drive frequency, so while the qubit is within the
+detuning of the drive, `offset = (f₋ − f₊) / 2` gives the offset with its sign, which one
+fringe cannot. The result is rejected when the fringes do not average to the detuning (within
+5 %), as when the qubit is further away and they average to `|offset|`, or when the slower
+fringe is at or below 5 % of the detuning, as when the qubit is just past it. Together the two
+rule out every offset at or beyond the detuning; run again with a larger detuning. `ramsey_frequency` is the fringe with the
+detuning added, and `t2_star` the mean of both fringes' decay times.
 
-`CheckT1` projects the IQ points onto their principal axis and fits
-`A·exp(−t/T1) + C`; `CheckResonatorSpectroscopy` fits a Lorentzian to the IQ magnitude. Both
-fits are NumPy only and report one-sigma errors from the linearized covariance.
+The `Quantum Machines Calibration` template runs the seven tasks in the order of the table
+above (resonator, qubit, Rabi, T1, Ramsey, echo, readout) on MUX 0, one qubit at a time
+(`execution_mode="sequential"`), because the backend runs one program at a time on the
+cluster. `mux_ids` selects other MUXes, otherwise `qids` selects qubits.
+
+Every averaged signal is the IQ projected onto its principal axis, except resonator
+spectroscopy, which fits the IQ magnitude. The fits are NumPy only and report one-sigma
+errors from the linearized covariance: a Lorentzian peak or dip for both spectroscopies,
+`A·cos(2πfa + φ) + C` for Rabi (`pi_scale` is the first scale that reaches the extremum
+opposite to the zero-amplitude signal), `A·exp(−t/T)·cos(2πft + φ) + C` for each Ramsey
+fringe, and `A·exp(−t/T) + C` for T1 and the echo. `ReadoutClassification` places a linear
+threshold along the line through the two state means at the point that maximizes
+`(p(0|0) + p(1|1)) / 2`, and reports the SNR as the distance between the projected means
+over their pooled standard deviation.
 
 ## Data integrity
 
 Each task hands QDash the averaged complex IQ and its sweep axes as a `PreFitRawData` NetCDF
 artifact from `extract_raw_data()`, which QDash saves before `postprocess()` runs, so the
 measurement is kept even if the analysis or the figure fails. The artifact's `source_type` is
-the program name (`qm.qua.t1`, `qm.qua.resonator_spectroscopy`); resonator spectroscopy saves
-both the detuning and the absolute readout frequency.
+the program name (such as `qm.qua.t1` or `qm.qua.ramsey`); both spectroscopies save the
+detuning and the absolute frequency, and Ramsey saves the delay with the sign of the detuning
+of each point. `ReadoutClassification` saves every shot as complex IQ of shape
+`(2, n_shots)`, one row per prepared state.
 
 A task rejects its result with `validation_error`, and stores no output, when the data contain
 NaN or infinite values or have no variation, when the fit's R² is at or below the task's
-`r2_threshold` (0.7), when a fitted value is not finite or not positive, or when the fit ended
+`r2_threshold` (0.7), when a fitted value is not finite or not positive, when the fit ended
 at the edge of its search range (a decay much longer than the sweep, or a resonance outside
-it). Values are never coerced: a non-finite value is a rejection, not a zero. The figure, a
+it), when the Rabi pi rotation lies beyond the swept scales, or when the Ramsey fringes do not
+bracket the detuning. Readout shots are rejected when they are not finite or the two states'
+means coincide; a readout that separates the states poorly is still stored, as a low
+fidelity. Values are never coerced: a non-finite value is a rejection, not a zero. The figure, a
 Plotly JSON `FigureArtifact` that needs neither Plotly nor an image renderer, is still saved.
 
 ## Known limitations
 
-- The QUA programs and the QM runtime have not yet been run against a real cluster; the tests
-  cover them with an offline runner and stand-ins for the QM SDK. The hardware smoke test is a
-  later milestone of the plugin.
-- The runtime targets the QM job queue of qm-qua 1.2 (`add_to_queue` and `wait_until`) and
-  falls back to the older `queue.add` and `wait_for_execution`.
+- Hardware coverage is a smoke test on one OPX1000 cluster with qm-qua 1.6, QuAM 0.6, and
+  quam-builder 0.10; other controllers, front-end modules, and releases in the supported
+  ranges are covered only by the offline tests, which use an offline runner and stand-ins for
+  the QM SDK.
+- The sign of the Ramsey `qubit_frequency` follows the convention that a positive frame
+  rotation acts as a higher drive frequency. It was verified on an OPX1000 by shifting the
+  drive frequency on purpose and checking that the recovered offset followed it.
+- `relaxation_ns` defaults to 500 μs and does not read QuAM's `thermalization_time`.
+- The runtime targets the QM job queue of qm-qua 1.2 and later (`add_to_queue` and
+  `wait_until`) and falls back to the older `queue.add` and `wait_for_execution`.
 - Tasks run one qubit at a time; batch execution is not supported.
 - `lock_dir` needs POSIX file locks, so the cross-process lock is unavailable on Windows.
 
@@ -210,8 +314,9 @@ nix develop -c sh -c 'cd plugins/qdash-qm && uv run --project ../.. --no-sync ty
 ```
 
 `backend/runtime.py` imports `qm` and `quam` only inside `open_qm_runner`, and the program
-builders in `tasks/one_qubit_coarse/` import `qm.qua` only inside the builder, so every plugin
-module imports without the `backend` extra. `tests/test_programs.py` runs the builders against
+builders in `tasks/one_qubit_coarse/` and `tasks/measurement/` and the helpers in
+`tasks/qua_compat.py` import `qm.qua` only when called, so every plugin module imports without
+the `backend` extra. `tests/test_programs.py` runs the builders against
 a recording stand-in for `qm.qua`. `tests/test_backend.py` checks that every plugin module
 except the flow template imports only `qdash.plugin_sdk` from QDash, that the template imports
 only the flow authoring API (`qdash.calibration`, `qdash.workflow`), and that no other module

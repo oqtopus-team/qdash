@@ -7,21 +7,18 @@ import math
 import numpy as np
 import pytest
 from fake_runner import RESONANCE_OFFSET_HZ, RESONATOR_RF_HZ, TRUE_T1_NS
+from task_helpers import StoredCalibration, execute
 
 from qdash.plugin_sdk import FigureArtifact, PreFitRawData, RunResult
 from qdash_qm.backend import QuaProgramRequest
 from qdash_qm.backend.config import QuamStateError
-from qdash_qm.tasks import ALL_TASKS, ONE_QUBIT_COARSE_TASKS, CheckResonatorSpectroscopy, CheckT1
-
-
-def execute(task, backend, qid="0"):
-    """Drive the steps the QDash executor calls for one qid."""
-    task.preprocess(backend, qid)
-    task.prepare_run(backend, qid)
-    run = task.run(backend, qid)
-    raw = task.extract_raw_data(run)
-    post = task.postprocess(backend, "exec-1", run, qid)
-    return run, raw, post
+from qdash_qm.tasks import (
+    ALL_TASKS,
+    MEASUREMENT_TASKS,
+    ONE_QUBIT_COARSE_TASKS,
+    CheckResonatorSpectroscopy,
+    CheckT1,
+)
 
 
 @pytest.fixture
@@ -236,8 +233,16 @@ def test_a_controller_fault_propagates_from_run(make_backend, cluster):
 
 
 def test_the_registry_lists_the_tasks_in_bring_up_order():
-    assert (CheckResonatorSpectroscopy, CheckT1) == ONE_QUBIT_COARSE_TASKS
-    assert ALL_TASKS == ONE_QUBIT_COARSE_TASKS
+    assert [task.name for task in ONE_QUBIT_COARSE_TASKS] == [
+        "CheckResonatorSpectroscopy",
+        "CheckQubitSpectroscopy",
+        "CheckRabi",
+        "CheckT1",
+        "CheckRamsey",
+        "CheckT2Echo",
+    ]
+    assert (*ONE_QUBIT_COARSE_TASKS, *MEASUREMENT_TASKS) == ALL_TASKS
+    assert [task.name for task in MEASUREMENT_TASKS] == ["ReadoutClassification"]
 
 
 def test_check_t1_reads_the_stored_readout_frequency_as_an_optional_input(make_backend, cluster):
@@ -286,16 +291,3 @@ def test_resonator_spectroscopy_needs_no_stored_calibration(make_backend, cluste
     _, _, post = execute(CheckResonatorSpectroscopy(), backend)
     backend.disconnect()
     assert post.validation_error is None
-
-
-class StoredCalibration:
-    """Stored calibration of each qid, shaped like QubitDocument.data."""
-
-    def __init__(self, data: dict[str, dict[str, dict[str, object]]]) -> None:
-        self.data = data
-
-    def get_qubit_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
-        return self.data.get(qid, {})
-
-    def get_coupling_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
-        return {}

@@ -52,8 +52,14 @@ def test_importing_the_plugin_does_not_import_qm_or_quam():
         import qdash_qm.analysis.plotting
         import qdash_qm.tasks
         import qdash_qm.tasks.registry
+        import qdash_qm.tasks.qua_compat
         import qdash_qm.tasks.one_qubit_coarse.check_t1
         import qdash_qm.tasks.one_qubit_coarse.check_resonator_spectroscopy
+        import qdash_qm.tasks.one_qubit_coarse.check_qubit_spectroscopy
+        import qdash_qm.tasks.one_qubit_coarse.check_rabi
+        import qdash_qm.tasks.one_qubit_coarse.check_ramsey
+        import qdash_qm.tasks.one_qubit_coarse.check_t2_echo
+        import qdash_qm.tasks.measurement.readout_classification
         """
     )
     assert "qdash_qm" in modules
@@ -67,8 +73,14 @@ TEMPLATE_QDASH_PACKAGES = ("qdash.calibration", "qdash.workflow")
 # The task modules define their own QUA programs and import qm.qua inside the builders.
 QM_IMPORTERS = {
     "backend/runtime.py",
+    "tasks/qua_compat.py",
     "tasks/one_qubit_coarse/check_t1.py",
     "tasks/one_qubit_coarse/check_resonator_spectroscopy.py",
+    "tasks/one_qubit_coarse/check_qubit_spectroscopy.py",
+    "tasks/one_qubit_coarse/check_rabi.py",
+    "tasks/one_qubit_coarse/check_ramsey.py",
+    "tasks/one_qubit_coarse/check_t2_echo.py",
+    "tasks/measurement/readout_classification.py",
 }
 
 

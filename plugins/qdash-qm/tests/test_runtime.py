@@ -22,7 +22,13 @@ from qdash_qm.backend.config import (
     QuamStateError,
     resolve_cluster_target,
 )
-from qdash_qm.backend.runtime import QMRuntimeRunner, load_quam_machine
+from qdash_qm.backend.runtime import (
+    QMRuntimeRunner,
+    config_error_types,
+    convert_int_keys,
+    fetch_stream,
+    load_quam_machine,
+)
 from qdash_qm.backend.session import BuiltProgram, ClusterBusyError, QuaProgramRequest
 
 QUBIT_Q0 = object()
@@ -87,12 +93,12 @@ class FakeHandles:
 @dataclass
 class FakeJob:
     starts: bool = True
-    handles: FakeHandles = field(default_factory=FakeHandles)
+    handles: Any = field(default_factory=FakeHandles)
     cancelled: bool = False
     id: str = "job-1"
 
     @property
-    def result_handles(self) -> FakeHandles:
+    def result_handles(self) -> Any:
         return self.handles
 
     def wait_until(self, states: Any, timeout: float) -> None:
@@ -318,3 +324,218 @@ def test_an_unknown_quam_root_class_is_reported():
         load_quam_machine(QMBackendOptions(), state)
     with pytest.raises(QuamStateError, match="Cannot import QuAM root class"):
         load_quam_machine(QMBackendOptions(quam_root_class="no_such_module:Root"), state)
+
+
+class FlatStructHandle:
+    """qm-qua 1.2+: ``flat_struct=True`` returns plain values instead of a ``value`` field."""
+
+    def __init__(self, values: np.ndarray) -> None:
+        self.values = values
+        self.calls: list[dict[str, Any]] = []
+
+    def fetch_all(self, flat_struct: bool = False) -> np.ndarray:
+        self.calls.append({"flat_struct": flat_struct})
+        if flat_struct:
+            return self.values
+        structured = np.zeros(self.values.size, dtype=[("value", float), ("timestamp", int)])
+        structured["value"] = self.values
+        return structured
+
+
+def test_save_all_streams_are_fetched_flat():
+    handle = FlatStructHandle(np.array([0.1, 0.2, 0.3]))
+    np.testing.assert_allclose(fetch_stream(handle), [0.1, 0.2, 0.3])
+    assert handle.calls == [{"flat_struct": True}]
+
+
+def test_a_structured_stream_without_flat_struct_is_unwrapped():
+    structured = np.zeros(3, dtype=[("value", float), ("timestamp", int)])
+    structured["value"] = [1.0, 2.0, 3.0]
+    values = fetch_stream(FakeHandle(structured))
+    assert values.dtype.names is None
+    np.testing.assert_allclose(values, [1.0, 2.0, 3.0])
+
+
+@dataclass
+class StreamHandles:
+    """Result handles of a finished job; ``get`` returns ``None`` for an unknown stream."""
+
+    handles: dict[str, Any]
+
+    def wait_for_all_values(self, timeout: float) -> bool:
+        return True
+
+    def get(self, name: str) -> Any:
+        return self.handles.get(name)
+
+
+def test_a_missing_result_stream_is_reported():
+    handles = StreamHandles({"I": FakeHandle(np.array([1.0, 2.0, 3.0]))})
+    manager = FakeManager(job=FakeJob(handles=handles))
+    with pytest.raises(KeyError, match="no 'Q' stream"):
+        make_runner(manager).run(EXPERIMENT)
+
+
+def test_shots_saved_with_save_all_reach_the_request_streams():
+    shots = QuaProgramRequest(
+        name="qm.qua.readout_classification",
+        qubit="q0",
+        build=builder,
+        axes={"shot": np.arange(3.0)},
+        streams=("I_g", "Q_g", "I_e", "Q_e"),
+    )
+
+    handles = StreamHandles(
+        {name: FlatStructHandle(np.arange(3.0) + len(name)) for name in shots.streams}
+    )
+    result = make_runner(FakeManager(job=FakeJob(handles=handles))).run(shots)
+    assert set(result.streams) == {"I_g", "Q_g", "I_e", "Q_e"}
+    np.testing.assert_allclose(result.iq("I_g", "Q_g"), [3 + 3j, 4 + 4j, 5 + 5j])
+
+
+def test_a_configured_root_class_replaces_an_unimportable_recorded_one(monkeypatch):
+    loaded: list[dict[str, Any]] = []
+
+    class FixedFrequencyQuam:
+        @classmethod
+        def load(cls, document: dict[str, Any]) -> str:
+            loaded.append(document)
+            return "machine"
+
+    FixedFrequencyQuam.__module__ = "fake_quam_builder.qpu.fixed_frequency"
+    FixedFrequencyQuam.__qualname__ = "FixedFrequencyQuam"
+    module = types.ModuleType("fake_quam_builder")
+    module.FixedFrequencyQuam = FixedFrequencyQuam  # ty: ignore[missing-attribute]
+    monkeypatch.setitem(sys.modules, "fake_quam_builder", module)
+    state = QuamState(
+        document={"__class__": "quam_config.my_quam.Quam", "qubits": {"q0": {"xy": {}}}},
+        source="<test>",
+    )
+    with pytest.raises(QuamStateError, match=r"set backend_options\.quam_root_class"):
+        load_quam_machine(QMBackendOptions(), state)
+    options = QMBackendOptions(quam_root_class="fake_quam_builder:FixedFrequencyQuam")
+    assert load_quam_machine(options, state) == "machine"
+    # QuAM sees the class it is loaded with, by its own module path, not the recorded one.
+    assert loaded[0]["__class__"] == "fake_quam_builder.qpu.fixed_frequency.FixedFrequencyQuam"
+    assert state.document["__class__"] == "quam_config.my_quam.Quam"
+
+
+def test_the_version_names_quam_builder_when_it_is_installed(monkeypatch):
+    versions = {"qm-qua": "1.6.0", "quam": "0.6.0", "quam-builder": "0.10.0"}
+    monkeypatch.setattr("qdash_qm.backend.runtime._package_version", versions.__getitem__)
+    described = make_runner(FakeManager()).version()
+    assert described.endswith("qm-qua 1.6.0, quam 0.6.0, quam-builder 0.10.0")
+
+
+def test_integer_string_keys_reach_quam_as_ints_as_its_json_loader_makes_them(monkeypatch):
+    loaded: list[dict[Any, Any]] = []
+
+    class Root:
+        @classmethod
+        def load(cls, document: dict[Any, Any]) -> str:
+            loaded.append(document)
+            return "machine"
+
+    module = types.ModuleType("fake_quam_root_int_keys")
+    module.Root = Root  # ty: ignore[missing-attribute]
+    monkeypatch.setitem(sys.modules, "fake_quam_root_int_keys", module)
+    port = {"upconverters": {"1": {"frequency": 6.0e9}, "2": {"frequency": 6.5e9}}}
+    state = QuamState(
+        document={
+            "__class__": "fake_quam_root_int_keys.Root",
+            "qubits": {"q0": {"xy": {}}},
+            "ports": {"mw_outputs": {"con1": {"1": {"1": port}}}},
+            "operations": [{"slots": {"3": "x"}}],
+        },
+        source="<test>",
+    )
+    assert load_quam_machine(QMBackendOptions(), state) == "machine"
+    [document] = loaded
+    assert document["ports"]["mw_outputs"]["con1"][1][1]["upconverters"] == {
+        1: {"frequency": 6.0e9},
+        2: {"frequency": 6.5e9},
+    }
+    assert document["operations"] == [{"slots": {3: "x"}}]
+    # Qubit names and other keys stay strings, and the state keeps its own keys.
+    assert list(document["qubits"]) == ["q0"]
+    assert "1" in state.document["ports"]["mw_outputs"]["con1"]
+    assert state.document["ports"]["mw_outputs"]["con1"]["1"]["1"]["upconverters"] == {
+        "1": {"frequency": 6.0e9},
+        "2": {"frequency": 6.5e9},
+    }
+
+
+def test_convert_int_keys_leaves_other_values_alone():
+    assert convert_int_keys({"a": 1, "-2": [{"10": None}], 3: "x"}) == {
+        "a": 1,
+        -2: [{10: None}],
+        3: "x",
+    }
+    assert convert_int_keys("1") == "1"
+
+
+class InvalidConfig(PortsTaken):
+    """Stands in for qm.exceptions.ConfigValidationException, a QmQuaException subclass."""
+
+
+def test_an_invalid_config_fails_at_once_instead_of_waiting_for_ports():
+    class BrokenConfigManager(FakeManager):
+        @override
+        def open_qm(self, config: Any, **kwargs: Any) -> FakeQM:
+            self.kwargs.append(kwargs)
+            raise InvalidConfig("element q0.xy: upconverter 1 not found")
+
+    manager = BrokenConfigManager()
+    clock = FakeClock()
+    runner = QMRuntimeRunner(
+        QMBackendOptions(host="qm", poll_interval_s=1.0, queue_timeout_s=600.0),
+        machine=FakeMachine(),
+        manager=manager,
+        qua_config={"version": 1},
+        open_errors=(PortsTaken,),
+        fatal_open_errors=(InvalidConfig,),
+        cluster_key="qm/default",
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    with pytest.raises(InvalidConfig, match="upconverter 1 not found"):
+        runner.run(EXPERIMENT)
+    assert len(manager.kwargs) == 1
+    assert clock.sleeps == []
+
+
+def test_busy_ports_are_still_retried_when_config_errors_are_fatal():
+    manager = FakeManager(busy_attempts=2)
+    clock = FakeClock()
+    runner = QMRuntimeRunner(
+        QMBackendOptions(host="qm", poll_interval_s=1.0),
+        machine=FakeMachine(),
+        manager=manager,
+        qua_config={"version": 1},
+        open_errors=(PortsTaken,),
+        fatal_open_errors=(InvalidConfig,),
+        cluster_key="qm/default",
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    runner.run(EXPERIMENT)
+    assert clock.sleeps == [1.0, 1.0]
+
+
+def test_config_error_types_skips_names_a_qm_qua_release_lacks():
+    class QmQuaException(Exception):
+        pass
+
+    class ConfigValidationException(QmQuaException):
+        pass
+
+    class QmInvalidSchemaError(QmQuaException):
+        pass
+
+    exceptions = types.SimpleNamespace(
+        QmQuaException=QmQuaException,
+        ConfigValidationException=ConfigValidationException,
+        QmInvalidSchemaError=QmInvalidSchemaError,
+        InvalidConfigError="not a class",
+    )
+    assert config_error_types(exceptions) == (ConfigValidationException, QmInvalidSchemaError)

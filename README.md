@@ -28,6 +28,8 @@ hardware control.
 Qubex ships as the default backend. Integrate other laboratory control stacks as standalone plugins
 built on `qdash-plugin-sdk`.
 
+![QDash plugin architecture: QDash core (UI, API, database, and Prefect workflow workers) imports only qdash-plugin-sdk; backend plugins such as qdash-qubex (default), qdash-qm for Quantum Machines OPX and QuAM, qdash-qibocal-emulator, and qdash-tergite-emulator implement it; the API process installs a plugin's base package for metadata and task discovery without a hardware SDK, and the workflow worker installs its backend extra to control the hardware](docs/diagrams/plugin-architecture.svg)
+
 [Learn how to build a plugin](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/).
 
 ## Getting Started

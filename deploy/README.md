@@ -113,6 +113,35 @@ describes (`plugins/qdash-qibocal-emulator/README.md`). `docker compose up -d` r
 is already present and pulls only a missing one; `docker compose pull` replaces the local build
 with the published image.
 
+## Connect a Quantum Machines Cluster
+
+The `compose.qm.yaml` overlay adds the experimental `qm` backend
+([`plugins/qdash-qm`](../plugins/qdash-qm/README.md)), which runs native QUA programs on a
+Quantum Machines cluster described by a QuAM state. It follows the emulator overlays: it pulls
+`qdash-qm-api` and `qdash-qm-worker` under the same `QDASH_VERSION` tag, makes `qm` the default
+backend, and carries its `app/plugins.yaml` inline, with the backend on the `qm-pool` work pool
+of the `qm-worker` service (Python 3.12, `linux/amd64` and `linux/arm64`).
+
+The worker needs three settings, which the overlay refuses to start without. Set them in `.env`
+or the environment:
+
+| Variable | Meaning |
+| --- | --- |
+| `QM_HOST` | Address of the Quantum Machines Manager (QOP server) the worker can reach. |
+| `QM_CLUSTER_NAME` | Cluster on that QOP server. |
+| `QM_STATE_DIR` | Host directory with the QuAM `state.json` and `wiring.json`, mounted read-only at `/quam_state`. |
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.qm.yaml
+docker compose -f compose.yaml -f compose.qm.yaml up -d
+```
+
+The published worker has qm-qua and QuAM but not quam-builder, which is not on PyPI. A state
+built with quam-builder (`FixedFrequencyQuam`, `FluxTunableQuam`) needs a worker built with it,
+under the name the overlay pulls, as the plugin's README describes. To change other backend
+options, such as `qubit_map`, `quam_root_class`, or the timeouts, edit the `qm-plugins` config
+in the overlay.
+
 ## Mount Your Configuration
 
 The images include the default QDash configuration. Operators supply the rest:

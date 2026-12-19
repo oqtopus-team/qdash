@@ -127,6 +127,10 @@ test("an emulator plugin change builds only that plugin's images", () => {
     core: [],
     emulators: ["qdash-tergite-emulator-api", "qdash-tergite-emulator-worker"],
   });
+  assert.deepEqual(select("plugins/qdash-qm/src/qdash_qm/backend/runtime.py"), {
+    core: [],
+    emulators: ["qdash-qm-api", "qdash-qm-worker"],
+  });
 });
 
 test("a rebuilt base image rebuilds the emulator images that start FROM it", () => {
@@ -137,7 +141,7 @@ test("a rebuilt base image rebuilds the emulator images that start FROM it", () 
   // A Qubex plugin source change reaches the API and workflow images, not the worker bases.
   const qubex = select("plugins/qdash-qubex/src/qdash_qubex/adapter.py");
   assert.deepEqual(qubex.core, ["qdash-api", "qdash-workflow"]);
-  assert.deepEqual(qubex.emulators, ["qdash-qibocal-emulator-api", "qdash-tergite-emulator-api"]);
+  assert.deepEqual(qubex.emulators, ["qdash-qibocal-emulator-api", "qdash-tergite-emulator-api", "qdash-qm-api"]);
 });
 
 test("an agent-runtime change builds only the images that copy it", () => {
@@ -162,6 +166,8 @@ test("an emulator builds FROM this run's base only when this run publishes it", 
     "qdash-qibocal-emulator-worker": "1.2.3-beta.4",
     "qdash-tergite-emulator-api": "1.2.3-beta.4",
     "qdash-tergite-emulator-worker": "1.2.3-beta.4",
+    "qdash-qm-api": "1.2.3-beta.4",
+    "qdash-qm-worker": "1.2.3-beta.4",
   });
   const onlyPlugin = imagePlan(catalog, select("plugins/qdash-qibocal-emulator/Dockerfile.api"), {
     shouldPush: true,
@@ -187,6 +193,8 @@ test("the plan builds every architecture of an image, and the Tergite worker on 
     "qdash-qibocal-emulator-worker": ["amd64", "arm64"],
     "qdash-tergite-emulator-api": ["amd64", "arm64"],
     "qdash-tergite-emulator-worker": ["amd64"],
+    "qdash-qm-api": ["amd64", "arm64"],
+    "qdash-qm-worker": ["amd64", "arm64"],
   });
   assert.deepEqual(
     plan.emulator_builds.map(({ image, platform }) => `${image.name}/${platform.platform}`).filter((entry) =>
@@ -217,7 +225,7 @@ const promote = ({ images, head = sha, newer = [], ancestor = true, known = true
   });
   return { tags, lines };
 };
-const apiAndDependents = ["qdash-api", "qdash-qibocal-emulator-api", "qdash-tergite-emulator-api"];
+const apiAndDependents = ["qdash-api", "qdash-qibocal-emulator-api", "qdash-tergite-emulator-api", "qdash-qm-api"];
 
 test("a build of develop's head moves beta for every image", () => {
   const { tags } = promote({ images: apiAndDependents, head: before });

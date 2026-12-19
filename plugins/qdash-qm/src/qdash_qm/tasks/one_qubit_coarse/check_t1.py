@@ -25,21 +25,19 @@ from qdash_qm.backend import BuiltProgram, ProgramBuilder, QuaProgramRequest
 from qdash_qm.tasks import params
 from qdash_qm.tasks.base import (
     CLOCK_CYCLE_NS,
-    MIN_WAIT_NS,
     QMTask,
     check_count,
-    check_intermediate_frequency,
-    check_sweep,
+    check_delay_sweep,
     check_wait_ns,
-    rf_frequency_hz,
+    retuned_intermediate_frequency,
 )
+from qdash_qm.tasks.qua_compat import declare_output_stream, settle_after_readout
 
 if TYPE_CHECKING:
     from qdash_qm.backend import QMBackend
 
 PROGRAM_NAME: Final = "qm.qua.t1"
 _NS_PER_US: Final = 1_000.0
-_HZ_PER_GHZ: Final = 1e9
 
 
 def t1_program(
@@ -67,11 +65,7 @@ def t1_program(
         metadata: dict[str, Any] = {}
         readout_if: int | None = None
         if readout_frequency_hz is not None:
-            configured_rf = rf_frequency_hz(resonator)
-            readout_if = check_intermediate_frequency(
-                str(resonator.name),
-                int(resonator.intermediate_frequency) + round(readout_frequency_hz - configured_rf),
-            )
+            readout_if = retuned_intermediate_frequency(resonator, readout_frequency_hz)
             metadata = {
                 "resonator_rf_frequency_hz": readout_frequency_hz,
                 "resonator_intermediate_frequency_hz": readout_if,
@@ -79,7 +73,6 @@ def t1_program(
         from qm.qua import (
             align,
             declare,
-            declare_stream,
             fixed,
             for_,
             for_each_,
@@ -93,8 +86,8 @@ def t1_program(
             delay = declare(int)
             i = declare(fixed)
             q = declare(fixed)
-            i_stream = declare_stream()
-            q_stream = declare_stream()
+            i_stream = declare_output_stream()
+            q_stream = declare_output_stream()
             if readout_if is not None:
                 resonator.update_frequency(readout_if)
             with for_(n, 0, n < n_avg, n + 1), for_each_(delay, delays_cycles):
@@ -102,11 +95,9 @@ def t1_program(
                 xy.wait(delay)
                 align(xy.name, resonator.name)
                 resonator.measure(readout_operation, qua_vars=(i, q))
-                resonator.wait(relaxation_ns // CLOCK_CYCLE_NS)
                 save(i, i_stream)
                 save(q, q_stream)
-                # The next pi pulse waits for the relaxation the resonator just played.
-                align(xy.name, resonator.name)
+                settle_after_readout(xy, resonator, relaxation_ns)
             with stream_processing():
                 i_stream.buffer(points).average().save("I")
                 q_stream.buffer(points).average().save("Q")
@@ -174,15 +165,10 @@ class CheckT1(QMTask):
                 or the stored readout frequency is not a finite number.
 
         """
-        delays_ns = check_sweep("delay_range", self.run_sweep("delay_range"))
-        if delays_ns[0] < MIN_WAIT_NS or any(d % CLOCK_CYCLE_NS for d in delays_ns):
-            raise ValueError(
-                f"delay_range must be multiples of {CLOCK_CYCLE_NS} ns of at least {MIN_WAIT_NS} ns"
-            )
+        delays_ns = check_delay_sweep("delay_range", self.run_sweep("delay_range"))
         n_avg = check_count("n_avg", self.run_int("n_avg"))
         relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
-        readout_ghz = self.input_value("readout_frequency")
-        readout_hz = None if readout_ghz is None else readout_ghz * _HZ_PER_GHZ
+        readout_hz = self.input_hz("readout_frequency")
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,
