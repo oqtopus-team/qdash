@@ -86,6 +86,10 @@ class QubexTask(BaseTask):
     """
 
     backend: str = "qubex"
+    # No Prefect task timeout: hardware runs such as a multi-MUX parallel_batch
+    # legitimately take hours, and a timeout cannot interrupt a blocking hardware
+    # call anyway; it only abandons the run while the hardware keeps measuring.
+    timeout = None
     # name is empty to prevent registration in BaseTask.registry
     # Only concrete subclasses with a name should be registered
 

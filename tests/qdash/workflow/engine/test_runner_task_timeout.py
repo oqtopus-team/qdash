@@ -230,3 +230,36 @@ def test_error_while_failing_runs_keeps_the_timeout(
 
     assert raised.value.__cause__ is None
     assert run.status("0")[0] == TaskStatusModel.RUNNING
+
+
+@pytest.mark.parametrize("timeout", [None, 7200, 30.5])
+def test_the_task_timeout_reaches_prefect_as_is(
+    tmp_path: Path, record: MagicMock, timeout: float | None
+) -> None:
+    """``None`` (no limit, as every Qubex task) and a number both reach ``with_options``."""
+    runner = ExecutionRunner(
+        CalibConfig(
+            username="alice",
+            chip_id="chip-1",
+            qids=QIDS,
+            execution_id="exec-1",
+            project_id="project-1",
+            backend_name="qubex_emulator",
+        )
+    )
+    runner._execution_record = record
+    runner._backend = cast("Any", MagicMock())
+    finished = MagicMock(name="finished")
+    prefect_task = MagicMock()
+    prefect_task.with_options.return_value.return_value = (finished, "context")
+    task_instance = cast("Any", SimpleNamespace(name=TASK, timeout=timeout))
+
+    executed = runner._invoke_prefect_task(
+        prefect_task, task_instance, cast("Any", SimpleNamespace(calib_dir=str(tmp_path))), qid="0"
+    )
+
+    prefect_task.with_options.assert_called_once_with(
+        timeout_seconds=timeout, task_run_name=TASK, log_prints=True
+    )
+    assert executed == "context"
+    assert runner.execution_record is finished

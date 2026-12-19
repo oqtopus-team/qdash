@@ -37,14 +37,12 @@ class ReadoutDurationTask(ConcreteQubexTask):
     run_spec: ClassVar = {"readout_duration": readout_duration_run_parameter()}
 
 
-def test_all_qubex_tasks_use_two_hour_timeout() -> None:
-    unexpected_timeouts = {
-        name: task_class.timeout
-        for name, task_class in QubexTask.registry["qubex"].items()
-        if task_class.timeout != 60 * 120
-    }
+def test_all_qubex_tasks_have_no_timeout() -> None:
+    # Hardware runs legitimately exceed the SDK's two-hour default (see test_task_timeout).
+    assert len(QubexTask.registry["qubex"]) > 50
+    timeouts = {name: task.timeout for name, task in QubexTask.registry["qubex"].items()}
 
-    assert unexpected_timeouts == {}
+    assert timeouts == dict.fromkeys(timeouts)
 
 
 @pytest.mark.parametrize(
