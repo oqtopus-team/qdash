@@ -1,8 +1,9 @@
 import { AppLink } from "@/components/ui/AppLink";
 import { useLocation } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 import { Ellipsis } from "lucide-react";
+import { LazyMotion, domLayout, m, type Transition } from "motion/react";
 
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -18,20 +19,39 @@ import {
 // (`::after`) is hidden and its item bottom margin is removed.
 const TAB_CLASS =
   "mb-0 min-w-11 gap-0.5 after:hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
-const ACTIVE_ICON_CLASS = "bg-primary/15 text-primary";
+const ACTIVE_ICON_CLASS = "text-primary";
+// Matches ViewSwitch: critically damped and short, so the pill settles without overshoot.
+const INDICATOR_TRANSITION: Transition = { type: "spring", bounce: 0, duration: 0.25 };
 const ACTIVE_LABEL_CLASS = "font-medium text-primary";
 const INACTIVE_CLASS = "text-base-content/70";
 
+interface TabFaceProps {
+  icon: ReactNode;
+  label: string;
+  active: boolean;
+  /** Shared `layoutId` so the one highlight pill slides between tabs. */
+  indicatorId: string;
+}
+
 /** Icon circle and label shared by the route tabs and the More button. */
-function TabFace({ icon, label, active }: { icon: ReactNode; label: string; active: boolean }) {
+function TabFace({ icon, label, active, indicatorId }: TabFaceProps) {
   return (
     <>
       <span
         data-testid="mobile-tab-icon"
-        className={`flex size-8 items-center justify-center rounded-full transition-colors ${
+        className={`relative isolate flex size-8 items-center justify-center rounded-full transition-colors ${
           active ? ACTIVE_ICON_CLASS : ""
         }`}
       >
+        {active && (
+          <m.span
+            layoutId={indicatorId}
+            transition={INDICATOR_TRANSITION}
+            data-testid="mobile-tab-indicator"
+            className="absolute inset-0 -z-10 rounded-full bg-primary/15"
+            aria-hidden="true"
+          />
+        )}
         {icon}
       </span>
       <span className={`dock-label text-xs ${active ? ACTIVE_LABEL_CLASS : ""}`}>{label}</span>
@@ -57,49 +77,55 @@ export function MobileTabBar() {
   const tabs = getMobileTabs(sections);
   // While the sheet is open, More is the only highlighted item.
   const moreActive = isMobileOpen || isMobileOverflowActive(sections, pathname);
+  const indicatorId = `mobile-tab-indicator-${useId()}`;
 
   return (
-    <nav
-      id="mobile-tab-bar"
-      aria-label="Primary navigation"
-      className="relative z-20 shrink-0 bg-base-100 px-3 pt-1 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden"
-    >
-      <div className="dock relative h-16 rounded-2xl border border-base-content/10 p-1 shadow-xs">
-        {tabs.map((tab) => {
-          const Icon = tab.item.icon;
-          const current = isMobileTabActive(tab, pathname);
-          // The route keeps `aria-current`; only the highlight moves to an open More.
-          const active = current && !isMobileOpen;
-          return (
-            <AppLink
-              key={tab.item.href}
-              href={tab.item.href}
-              aria-current={current ? "page" : undefined}
-              className={`${TAB_CLASS} ${active ? "" : INACTIVE_CLASS}`}
-            >
-              <TabFace
-                icon={<Icon size={18} aria-hidden="true" />}
-                label={tab.item.label}
-                active={active}
-              />
-            </AppLink>
-          );
-        })}
-        <button
-          type="button"
-          onClick={toggleMobileSidebar}
-          aria-haspopup="dialog"
-          aria-expanded={isMobileOpen}
-          data-active={moreActive ? "true" : undefined}
-          className={`${TAB_CLASS} ${moreActive ? "" : INACTIVE_CLASS}`}
-        >
-          <TabFace
-            icon={<Ellipsis size={18} aria-hidden="true" />}
-            label="More"
-            active={moreActive}
-          />
-        </button>
-      </div>
-    </nav>
+    // Shared layout animation needs the layout feature on top of the app's DOM animations.
+    <LazyMotion features={domLayout}>
+      <nav
+        id="mobile-tab-bar"
+        aria-label="Primary navigation"
+        className="relative z-20 shrink-0 bg-base-100 px-3 pt-1 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden"
+      >
+        <div className="dock relative h-16 rounded-2xl border border-base-content/10 p-1 shadow-xs">
+          {tabs.map((tab) => {
+            const Icon = tab.item.icon;
+            const current = isMobileTabActive(tab, pathname);
+            // The route keeps `aria-current`; only the highlight moves to an open More.
+            const active = current && !isMobileOpen;
+            return (
+              <AppLink
+                key={tab.item.href}
+                href={tab.item.href}
+                aria-current={current ? "page" : undefined}
+                className={`${TAB_CLASS} ${active ? "" : INACTIVE_CLASS}`}
+              >
+                <TabFace
+                  icon={<Icon size={18} aria-hidden="true" />}
+                  label={tab.item.label}
+                  active={active}
+                  indicatorId={indicatorId}
+                />
+              </AppLink>
+            );
+          })}
+          <button
+            type="button"
+            onClick={toggleMobileSidebar}
+            aria-haspopup="dialog"
+            aria-expanded={isMobileOpen}
+            data-active={moreActive ? "true" : undefined}
+            className={`${TAB_CLASS} ${moreActive ? "" : INACTIVE_CLASS}`}
+          >
+            <TabFace
+              icon={<Ellipsis size={18} aria-hidden="true" />}
+              label="More"
+              active={moreActive}
+              indicatorId={indicatorId}
+            />
+          </button>
+        </div>
+      </nav>
+    </LazyMotion>
   );
 }

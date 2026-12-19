@@ -285,7 +285,7 @@ function SidebarNavSection({
           data-testid="sidebar-active-indicator"
           data-state={placement.visible ? "visible" : "hidden"}
           data-motion={placement.slide ? "slide" : "fade"}
-          className={`pointer-events-none absolute top-0 rounded-lg bg-primary/12 duration-200 ease-out motion-reduce:transition-none before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-r-full before:bg-primary ${
+          className={`pointer-events-none absolute top-0 rounded-lg bg-primary/12 duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-r-full before:bg-primary ${
             placement.slide ? "transition-[transform,height,opacity]" : "transition-opacity"
           }`}
           style={{
