@@ -156,6 +156,25 @@ tasks:
     cmds:
       - uv run --with playwright python3 docs/demos/record.py --scenario docs/demos/scenarios/{{.CLI_ARGS}}.yaml
 
+  docs-record:
+    desc: "Record the GIFs of one user-guide page, one isolated macro per GIF (usage: task docs-record SCRIPT=user-guide/first-calibration [GIF=<stem>] [PREVIEW=1] [HEADLESS=1] [PUBLISH=1] [VIEWPORT=1376x860] [ARGS='--fps 10']). Omit SCRIPT to list pages."
+    dotenv: [.env]
+    cmds:
+      - >-
+        uv run --no-project --with playwright --with imageio-ffmpeg
+        python3 scripts/docs_gifs/record.py {{shellQuote (.SCRIPT | default "")}}
+        {{if .GIF}}--gif {{shellQuote .GIF}}{{end}}
+        {{if .PREVIEW}}--preview{{end}}
+        {{if .HEADLESS}}--headless{{end}}
+        {{if .PUBLISH}}--publish{{end}}
+        --viewport {{shellQuote (.VIEWPORT | default "1376x860")}}
+        -- {{.ARGS}}
+
+  docs-record-install:
+    desc: "Install the Playwright Chromium used by task docs-record."
+    cmds:
+      - uv run --no-project --with playwright playwright install chromium
+
   docs-video:
     desc: "Render the 30s demo video (docs/demos/video) and derive the README GIF, docs MP4 and poster."
     dir: docs/demos/video

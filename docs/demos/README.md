@@ -45,6 +45,43 @@ Targets match accessible names or visible text; use `css=` or `xpath=` for expli
 
 `optional: true` lets a step fail without stopping the recording.
 
+## Page Macros
+
+A page macro is a Python Playwright script that records one GIF of a user-guide page, for
+steps that need API setup or logic a YAML scenario cannot express. Record every GIF of a page by
+its docs path:
+
+```bash
+task docs-record                                      # list pages and their GIFs
+task docs-record SCRIPT=user-guide/first-calibration
+task docs-record SCRIPT=first-calibration GIF=first-calibration-start PREVIEW=1
+```
+
+`SCRIPT` also accepts the bare page name, the `docs/...md` path or the published URL.
+`GIF` limits the run to comma-separated stems. `PREVIEW=1` passes `--preview`; a macro that
+supports it stops before its final action and writes `<stem>-preview.gif`. `HEADLESS=1` hides
+the browser, `VIEWPORT` sets the size (default `1376x860`), and `ARGS` passes macro options such
+as `--fps 10` or `--move-ms 1600`.
+Run `task docs-record-install` once to download Chromium.
+
+Each macro runs in its own process with a 20-minute limit, so one failing GIF does not stop
+the others. The run ends with a summary per GIF and exits with status 1 when any GIF failed.
+GIFs, videos and a log per GIF go to `.tmp/docs-gifs/<page>/`; `PUBLISH=1` copies the
+successful GIFs to `docs/public/images/guides/`.
+
+The macros need the local stack and `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD` in `.env`.
+They record in the admin's default project; set `DOCS_GIF_PROJECT_ID` to use another one.
+Macros that depend on earlier state say so in their docstring, for example
+`reset-password` needs the user that `create-user` creates. The first-calibration macros run a
+calibration on the Fake backend and need at least 11 GiB of Docker memory.
+
+To add a macro, put `<stem>.py` in `scripts/docs_gifs/pages/<docs path>/`, named after the
+GIF it writes. One macro records one GIF of one step; a page section with several steps gets
+several macros. Build it on `record()` in `scripts/docs_gifs/lib/common.py`, which logs in
+and loads the start screen before recording. Prepare earlier steps off camera, through the API
+or in `open_page`. Code shared by the macros of one page goes in a module whose name starts
+with `_`, such as `_journey.py`; the runner does not record those.
+
 ## Demo Video
 
 The [Remotion project](./video/README.md) produces the older 30-second demo.
