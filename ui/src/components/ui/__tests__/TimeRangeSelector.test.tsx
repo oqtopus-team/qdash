@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { TimeRangeSelector } from "@/components/ui/TimeRangeSelector";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 const props = {
   startDate: "2026-08-01T00:00",
@@ -98,5 +99,59 @@ describe("TimeRangeSelector", () => {
         "false",
       );
     });
+  });
+
+  it("shows datetime-local values verbatim without shifting the time zone (issue #1107)", () => {
+    render(
+      <TimeRangeSelector {...props} startDate="2026-06-21T15:30" endDate="2026-06-22T08:00" />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Start date and time 2026-06-21 15:30" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "End date and time 2026-06-22 08:00" }),
+    ).toBeInTheDocument();
+  });
+
+  it("emits datetime-local values verbatim from the From and To pickers (issue #1107)", () => {
+    const onStartDateChange = vi.fn();
+    const onEndDateChange = vi.fn();
+    render(
+      <TimeRangeSelector
+        {...props}
+        startDate="2026-08-01T15:30"
+        endDate="2026-08-08T09:00"
+        onStartDateChange={onStartDateChange}
+        onEndDateChange={onEndDateChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Start date and time/ }));
+    fireEvent.click(screen.getByRole("button", { name: /August 3rd, 2026/ }));
+    expect(onStartDateChange).toHaveBeenLastCalledWith("2026-08-03T15:30");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+    fireEvent.click(screen.getByRole("button", { name: /^End date and time/ }));
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "21:15" } });
+    expect(onEndDateChange).toHaveBeenLastCalledWith("2026-08-08T21:15");
+  });
+
+  it("limits the From picker to days up to the end and the To picker from the start", () => {
+    render(<TimeRangeSelector {...props} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Start date and time/ }));
+    expect(screen.getByRole("button", { name: /August 9th, 2026/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /August 8th, 2026/ })).toBeEnabled();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+    fireEvent.click(screen.getByRole("button", { name: /^End date and time/ }));
+    expect(screen.getByRole("button", { name: /July 31st, 2026/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /August 1st, 2026/ })).toBeEnabled();
+  });
+
+  it("has no accessibility violations", async () => {
+    render(<TimeRangeSelector {...props} collapsible />);
+    await expectNoA11yViolations();
   });
 });

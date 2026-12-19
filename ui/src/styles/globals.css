@@ -14,6 +14,27 @@
     monospace;
   /* The route progress bar creeps toward the end while a page loads; a quick load never shows it. */
   --animate-route-progress: route-progress 8s cubic-bezier(0.1, 0.7, 0.2, 1) 150ms both;
+  /*
+   * Shared motion curves. Interactive feedback decelerates hard (quick start, soft landing,
+   * no overshoot); exits accelerate away so a closing surface never lingers.
+   */
+  --ease-out-quart: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-snappy: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-exit: cubic-bezier(0.4, 0, 1, 1);
+  /*
+   * Radix overlay motion (ui/Dialog, Popover, DropdownMenu, Tooltip), keyed on `data-state`.
+   * Radix keeps a closing panel mounted until its exit animation ends. The keyframes move only
+   * `opacity`, `scale`, and `transform`; Tailwind's `translate` utilities (dialog centering) use
+   * the separate `translate` property, so they are never overwritten.
+   */
+  --animate-overlay-in: overlay-fade-in 150ms ease-out;
+  --animate-overlay-out: overlay-fade-out 100ms ease-in forwards;
+  --animate-dialog-in: dialog-in 150ms var(--ease-out-snappy);
+  --animate-dialog-out: dialog-out 100ms var(--ease-in-exit) forwards;
+  --animate-floating-in: floating-in 150ms var(--ease-out-snappy);
+  --animate-floating-out: floating-out 100ms var(--ease-in-exit) forwards;
+  --animate-tooltip-in: floating-in 120ms var(--ease-out-snappy);
+  --animate-tooltip-out: floating-out 80ms var(--ease-in-exit) forwards;
   @keyframes route-progress {
     from {
       transform: scaleX(0);
@@ -22,6 +43,56 @@
       transform: scaleX(0.9);
     }
   }
+  @keyframes overlay-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes overlay-fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes dialog-in {
+    from {
+      opacity: 0;
+      scale: 0.96;
+    }
+  }
+  @keyframes dialog-out {
+    to {
+      opacity: 0;
+      scale: 0.98;
+    }
+  }
+  /* Grows from the trigger (`transform-origin` follows Radix) with a 4px nudge off its side. */
+  @keyframes floating-in {
+    from {
+      opacity: 0;
+      scale: 0.96;
+      transform: translate(var(--floating-nudge-x, 0), var(--floating-nudge-y, 0));
+    }
+  }
+  @keyframes floating-out {
+    to {
+      opacity: 0;
+      scale: 0.96;
+    }
+  }
+}
+
+/* The floating panel starts 4px back toward its trigger, so it reads as coming out of it. */
+[data-radix-popper-content-wrapper] > [data-side="bottom"] {
+  --floating-nudge-y: -4px;
+}
+[data-radix-popper-content-wrapper] > [data-side="top"] {
+  --floating-nudge-y: 4px;
+}
+[data-radix-popper-content-wrapper] > [data-side="right"] {
+  --floating-nudge-x: -4px;
+}
+[data-radix-popper-content-wrapper] > [data-side="left"] {
+  --floating-nudge-x: 4px;
 }
 
 /*
@@ -56,12 +127,10 @@
 .menu li > button,
 .dropdown-content,
 .alert {
-  transition-property: background-color, border-color, color, box-shadow, transform;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-  transition-duration: 200ms;
+  transition-property: background-color, border-color, color, box-shadow, transform, scale;
+  transition-timing-function: var(--ease-out-quart);
+  transition-duration: 160ms;
 }
-
-/* Button active press effect */
 
 /* Button focus ring improvement */
 /* A solid primary ring keeps 3:1 against the surface in every theme. */
@@ -168,6 +237,16 @@ a.card:hover {
 .btn:active:not(:disabled, [disabled], [aria-disabled="true"], .btn-disabled) {
   transform: none;
   box-shadow: inset 0 1px 2px 0 rgb(0 0 0 / 0.08);
+}
+
+/* A crisp press: the button settles 3% while held and eases back on release. Pressing uses a
+   shorter duration than release so the feedback lands under the finger. Reduced motion keeps
+   only the inset shadow. */
+@media (prefers-reduced-motion: no-preference) {
+  .btn:active:not(:disabled, [disabled], [aria-disabled="true"], .btn-disabled) {
+    transform: scale(0.97);
+    transition-duration: 60ms;
+  }
 }
 
 .btn-ghost:hover:not(:disabled, [disabled], [aria-disabled="true"], .btn-disabled) {
@@ -990,6 +1069,16 @@ html[data-theme="dark"],
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: 260ms;
+}
+
+/*
+ * Route changes (router.tsx tags them with the `page` view-transition type) get a short
+ * cross-fade, quick enough that the new page never feels held back.
+ */
+html:active-view-transition-type(page)::view-transition-old(root),
+html:active-view-transition-type(page)::view-transition-new(root) {
+  animation-duration: 140ms;
+  animation-timing-function: var(--ease-out-quart);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { MobileTabBar } from "@/components/layout/MobileTabBar";
+import { expectNoA11yViolations } from "@/test/a11y";
 import { renderWithRouter } from "@/test/router";
 
 /** The URL the tab bar is rendered at. */
@@ -36,7 +37,7 @@ function getMore() {
 }
 
 function isHighlighted(item: HTMLElement) {
-  return within(item).getByTestId("mobile-tab-icon").className.includes("bg-primary/15");
+  return within(item).queryByTestId("mobile-tab-indicator") !== null;
 }
 
 function getTabBar() {
@@ -133,14 +134,15 @@ describe("MobileTabBar", () => {
 
     expect(current.map((link) => link.textContent)).toEqual([label]);
 
-    // Only the current tab's icon sits in the tinted primary circle.
-    const tinted = within(getTabBar())
-      .getAllByTestId("mobile-tab-icon")
-      .filter((icon) => icon.className.includes("bg-primary/15"));
-    expect(tinted).toHaveLength(1);
-    expect(tinted[0].className).toContain("rounded-full");
-    expect(tinted[0].className).toContain("text-primary");
-    expect(current[0].contains(tinted[0])).toBe(true);
+    // A single tinted primary pill, shared across tabs so it can slide, sits in the current icon.
+    const indicators = within(getTabBar()).getAllByTestId("mobile-tab-indicator");
+    expect(indicators).toHaveLength(1);
+    expect(indicators[0].className).toContain("bg-primary/15");
+    expect(indicators[0].className).toContain("rounded-full");
+    expect(indicators[0]).toHaveAttribute("aria-hidden", "true");
+    const icon = within(current[0]).getByTestId("mobile-tab-icon");
+    expect(icon.className).toContain("text-primary");
+    expect(icon.contains(indicators[0])).toBe(true);
   });
 
   it.each(["/metrics", "/task-results/abc", "/settings", "/dashboards/d1"])(
@@ -200,6 +202,16 @@ describe("MobileTabBar", () => {
     expect(isHighlighted(overview)).toBe(false);
     expect(getMore()).toHaveAttribute("aria-expanded", "true");
     expect(isHighlighted(getMore())).toBe(true);
+  });
+
+  it("has no accessibility violations with the sliding highlight on a tab or on More", async () => {
+    renderTabBar();
+    await expectNoA11yViolations(getTabBar());
+    cleanup();
+
+    sidebarState.isMobileOpen = true;
+    renderTabBar();
+    await expectNoA11yViolations(getTabBar());
   });
 
   it("hides the Workflow tab from members who cannot edit", () => {
