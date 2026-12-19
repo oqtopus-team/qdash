@@ -16,7 +16,7 @@
  * depth and must be acyclic.
  */
 
-import { defineCatalog, defineSchema, validateSpec, type Spec } from "@json-render/core";
+import { defineCatalog, defineSchema, validateSpec } from "@json-render/core";
 import { z } from "zod";
 
 /**
@@ -380,7 +380,7 @@ export function validateUiSpec(input: unknown): UiSpecValidation {
 
   const spec: UiSpec = { root: root as string, elements: normalized };
   // json-render's own structural check: root present, children resolve.
-  const structure = validateSpec(spec as unknown as Spec, { checkOrphans: true });
+  const structure = validateSpec(spec, { checkOrphans: true });
   for (const issue of structure.issues) {
     if (issue.severity === "error" || issue.code === "orphaned_element") {
       errors.push(issue.message);
