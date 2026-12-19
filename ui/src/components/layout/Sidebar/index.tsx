@@ -219,6 +219,7 @@ function SidebarNavSection({
   headerVisible,
   activeHref,
   layoutKey,
+  viewTransitionIndicator = false,
   children,
 }: {
   label: string;
@@ -226,6 +227,11 @@ function SidebarNavSection({
   activeHref: string | null;
   /** Changes whenever the rail geometry changes, so the pill is re-measured. */
   layoutKey: string;
+  /**
+   * Lets the pill glide across sections during a route view transition. At most one
+   * section on the page may set it, because a view-transition name must be unique.
+   */
+  viewTransitionIndicator?: boolean;
   children: ReactNode;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -285,9 +291,9 @@ function SidebarNavSection({
           data-testid="sidebar-active-indicator"
           data-state={placement.visible ? "visible" : "hidden"}
           data-motion={placement.slide ? "slide" : "fade"}
-          className={`pointer-events-none absolute top-0 rounded-lg bg-primary/12 duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-r-full before:bg-primary ${
+          className={`pointer-events-none absolute top-0 rounded-lg bg-primary/12 duration-200 ease-out motion-reduce:transition-none before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-r-full before:bg-primary ${
             placement.slide ? "transition-[transform,height,opacity]" : "transition-opacity"
-          }`}
+          }${viewTransitionIndicator && placement.visible ? " sidebar-active-indicator-vt" : ""}`}
           style={{
             transform: `translateY(${placement.top}px)`,
             left: placement.left,
@@ -541,58 +547,70 @@ export function Sidebar() {
 
   // The stack follows the rail width, so every row resizes with it; `min-w-16` keeps
   // the icon column intact if a classic scrollbar narrows the collapsed nav.
-  const renderSidebarContent = (sections: NavSection[], railTooltips: boolean) => (
-    <div className="flex w-full min-w-16 flex-col">
-      {sections.map((section) => {
-        const visibleItems = section.items.filter((item) => item.visible !== false);
-        if (visibleItems.length === 0) return null;
-        const activeHref =
-          visibleItems.find((item) => isNavItemActive(item, pathname))?.href ?? null;
+  // `desktop` marks the rail: only its active pill takes part in route view transitions,
+  // so the mobile More sheet never duplicates the view-transition name.
+  const renderSidebarContent = (
+    sections: NavSection[],
+    railTooltips: boolean,
+    desktop: boolean,
+  ) => {
+    let transitionClaimed = !desktop;
+    return (
+      <div className="flex w-full min-w-16 flex-col">
+        {sections.map((section) => {
+          const visibleItems = section.items.filter((item) => item.visible !== false);
+          if (visibleItems.length === 0) return null;
+          const activeHref =
+            visibleItems.find((item) => isNavItemActive(item, pathname))?.href ?? null;
+          const viewTransitionIndicator = activeHref !== null && !transitionClaimed;
+          if (viewTransitionIndicator) transitionClaimed = true;
 
-        return (
-          <SidebarNavSection
-            key={section.label}
-            label={section.label}
-            headerVisible={sectionHeaderVisible}
-            activeHref={activeHref}
-            layoutKey={indicatorLayoutKey}
-          >
-            {visibleItems.map((item) => (
-              <SidebarNavItem
+          return (
+            <SidebarNavSection
+              key={section.label}
+              label={section.label}
+              headerVisible={sectionHeaderVisible}
+              activeHref={activeHref}
+              layoutKey={indicatorLayoutKey}
+              viewTransitionIndicator={viewTransitionIndicator}
+            >
+              {visibleItems.map((item) => (
+                <SidebarNavItem
+                  key={item.href}
+                  item={item}
+                  isMobileOpen={isMobileOpen}
+                  isOpen={isOpen}
+                  pathname={pathname}
+                  linkClass={linkClass}
+                  desktopLinkClass={desktopLinkClass}
+                  tooltip={railTooltip(`nav:${item.href}`, railTooltips)}
+                  onClick={handleLinkClick}
+                />
+              ))}
+            </SidebarNavSection>
+          );
+        })}
+
+        <ul className={MENU_CLASS}>
+          <div className={`divider ${isMobileOpen ? "my-1" : "my-0"}`} />
+          {externalItems
+            .filter((item) => item.visible !== false)
+            .map((item) => (
+              <SidebarExternalNavItem
                 key={item.href}
                 item={item}
                 isMobileOpen={isMobileOpen}
                 isOpen={isOpen}
-                pathname={pathname}
                 linkClass={linkClass}
                 desktopLinkClass={desktopLinkClass}
-                tooltip={railTooltip(`nav:${item.href}`, railTooltips)}
+                tooltip={railTooltip(`external:${item.href}`, railTooltips)}
                 onClick={handleLinkClick}
               />
             ))}
-          </SidebarNavSection>
-        );
-      })}
-
-      <ul className={MENU_CLASS}>
-        <div className={`divider ${isMobileOpen ? "my-1" : "my-0"}`} />
-        {externalItems
-          .filter((item) => item.visible !== false)
-          .map((item) => (
-            <SidebarExternalNavItem
-              key={item.href}
-              item={item}
-              isMobileOpen={isMobileOpen}
-              isOpen={isOpen}
-              linkClass={linkClass}
-              desktopLinkClass={desktopLinkClass}
-              tooltip={railTooltip(`external:${item.href}`, railTooltips)}
-              onClick={handleLinkClick}
-            />
-          ))}
-      </ul>
-    </div>
-  );
+        </ul>
+      </div>
+    );
+  };
 
   // The desktop profile keeps one layout in both rail states: a 32px avatar centred
   // on the icon column, with its details clipped and faded rather than unmounted.
@@ -763,7 +781,7 @@ export function Sidebar() {
           ref={desktopNavRef}
           className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
         >
-          {renderSidebarContent(navSections, desktopRailTooltips)}
+          {renderSidebarContent(navSections, desktopRailTooltips, true)}
         </nav>
         {renderUserSection(desktopRailTooltips)}
       </aside>
@@ -792,7 +810,7 @@ export function Sidebar() {
             aria-label="More navigation"
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2"
           >
-            {renderSidebarContent(withoutMobileTabs(navSections), false)}
+            {renderSidebarContent(withoutMobileTabs(navSections), false, false)}
           </nav>
           {renderUserSection(false)}
         </DrawerContent>
