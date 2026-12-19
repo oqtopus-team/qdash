@@ -199,23 +199,14 @@ describe("Sidebar", () => {
     expect(indicator.getAttribute("data-motion")).toBe("fade");
   });
 
-  it("eases the indicator out and lets only the active desktop pill join route transitions", async () => {
-    sidebarState.isMobileOpen = true;
+  it("slides the indicator with a 200 ms ease-out", async () => {
     const { container, setUrl } = renderSidebar();
     await setUrl("/metrics");
 
-    const { desktop, mobile } = getAsides(container);
-    const { indicator } = getSectionIndicator(desktop, "/metrics");
-    const marked = container.ownerDocument.querySelectorAll(".sidebar-active-indicator-vt");
+    const { indicator } = getSectionIndicator(getAsides(container).desktop, "/metrics");
 
     expect(indicator).toHaveClass("ease-out", "duration-200");
-    expect(marked).toHaveLength(1);
-    expect(marked[0]).toBe(indicator);
-    // The More sheet shows its own active pill but never claims the transition name.
-    expect(getSectionIndicator(mobile, "/metrics").indicator.getAttribute("data-state")).toBe(
-      "visible",
-    );
-    expect(mobile.querySelector(".sidebar-active-indicator-vt")).toBeNull();
+    expect(indicator.getAttribute("data-motion")).toBe("slide");
   });
 
   it("slides the indicator when the route moves within a section", async () => {

@@ -13,33 +13,10 @@ export const queryClient = new QueryClient({
   },
 });
 
-/**
- * Route changes cross-fade through the View Transitions API, tagged with the `page` type that
- * `globals.css` styles. Only a path change animates: search-param updates (filters, URL-bound
- * inputs) and hash changes swap in place, and reduced motion skips the transition entirely.
- * Browsers that cannot scope a transition by type would fade every URL update, so they skip it.
- */
-function supportsViewTransitionTypes(): boolean {
-  return (
-    typeof document !== "undefined" &&
-    typeof document.startViewTransition === "function" &&
-    typeof CSS !== "undefined" &&
-    CSS.supports?.("selector(:active-view-transition-type(page))") === true
-  );
-}
-
 export const router = createRouter({
   routeTree,
   context: { queryClient },
   defaultPreload: "intent",
-  defaultViewTransition: supportsViewTransitionTypes()
-    ? {
-        types: ({ pathChanged }) =>
-          pathChanged && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-            ? ["page"]
-            : false,
-      }
-    : false,
   // A page that throws renders the error page inside the app chrome.
   defaultErrorComponent: RouteErrorPage,
   parseSearch,
