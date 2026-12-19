@@ -374,6 +374,16 @@ EMULATOR_IMAGES = {
         "qdash-worker-base-py313",
         {"amd64"},
     ),
+    "qdash-qm-api": (
+        "plugins/qdash-qm/Dockerfile.api",
+        "qdash-api",
+        {"amd64", "arm64"},
+    ),
+    "qdash-qm-worker": (
+        "plugins/qdash-qm/Dockerfile",
+        "qdash-worker-base-py312",
+        {"amd64", "arm64"},
+    ),
 }
 BASE_ARG = re.compile(r"^ARG (?P<arg>QDASH_[A-Z_]+)=ghcr\.io/oqtopus-team/(?P<image>[^:]+):latest$")
 

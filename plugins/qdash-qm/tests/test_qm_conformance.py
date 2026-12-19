@@ -103,5 +103,13 @@ def test_backend_and_every_task_conform_on_the_offline_runner(
         entry_point_checked=True,
         manifests=("qm",),
         backends=("qm",),
-        tasks=(("qm", "CheckResonatorSpectroscopy"), ("qm", "CheckT1")),
+        tasks=(
+            ("qm", "CheckQubitSpectroscopy"),
+            ("qm", "CheckRabi"),
+            ("qm", "CheckRamsey"),
+            ("qm", "CheckResonatorSpectroscopy"),
+            ("qm", "CheckT1"),
+            ("qm", "CheckT2Echo"),
+            ("qm", "ReadoutClassification"),
+        ),
     )

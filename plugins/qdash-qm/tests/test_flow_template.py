@@ -22,7 +22,15 @@ SOURCE = (FLOW_TEMPLATES_DIR / "qm_calibration.py").read_text(encoding="utf-8")
 FUNCTION = "qm_calibration"
 # The undecorated entrypoint; calling the Prefect flow itself would start a Prefect server.
 run_flow = template.qm_calibration.fn
-DEFAULT_TASKS = ["CheckResonatorSpectroscopy", "CheckT1"]
+DEFAULT_TASKS = [
+    "CheckResonatorSpectroscopy",
+    "CheckQubitSpectroscopy",
+    "CheckRabi",
+    "CheckT1",
+    "CheckRamsey",
+    "CheckT2Echo",
+    "ReadoutClassification",
+]
 
 
 @dataclass(frozen=True)

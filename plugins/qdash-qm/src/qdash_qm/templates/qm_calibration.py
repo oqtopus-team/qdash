@@ -4,9 +4,17 @@ Runs a one-qubit check on the ``qm`` backend, which builds each task's native QU
 the deployment's QuAM state and runs it on a shared Quantum Machines cluster. The backend is
 database-only: results are stored in QDash and never written back to the QuAM state.
 
-Default task order:
+Default task order (each task reads the frequencies the ones before it stored):
     - CheckResonatorSpectroscopy: finds the readout resonator frequency
-    - CheckT1: energy relaxation time, read out at the frequency the step before stored
+    - CheckQubitSpectroscopy: finds the qubit frequency with a weak saturation drive
+    - CheckRabi: amplitude scale of the x180 pulse that makes a pi rotation
+    - CheckT1: energy relaxation time
+    - CheckRamsey: T2* and the qubit frequency, refined with a two-sided Ramsey
+    - CheckT2Echo: Hahn echo coherence time
+    - ReadoutClassification: single-shot readout fidelity
+
+The backend never writes back to QuAM, so CheckRabi's pi_scale is stored but the x180 pulse
+the later tasks play is still the QuAM one.
 
 Targets are MUXes, as in the emulator templates. The flow resolves each MUX to its qubits from
 the chip and runs them one at a time by default (``execution_mode="sequential"``): the backend
@@ -42,11 +50,16 @@ from qdash.calibration import (
 
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
-# Tasks the template runs when none are given; CheckT1 reads the readout frequency
-# CheckResonatorSpectroscopy stored.
+# Tasks the template runs when none are given, in bring-up order; later tasks read the
+# readout_frequency and qubit_frequency the earlier ones stored.
 QM_CALIBRATION_TASKS: list[TaskCall] = [
     TaskCall(name="CheckResonatorSpectroscopy"),
+    TaskCall(name="CheckQubitSpectroscopy"),
+    TaskCall(name="CheckRabi"),
     TaskCall(name="CheckT1"),
+    TaskCall(name="CheckRamsey"),
+    TaskCall(name="CheckT2Echo"),
+    TaskCall(name="ReadoutClassification"),
 ]
 
 # MUXes the template calibrates when neither mux_ids nor qids is given. Edit this list to

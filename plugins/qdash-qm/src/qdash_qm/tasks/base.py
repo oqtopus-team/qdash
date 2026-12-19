@@ -17,6 +17,7 @@ ended at the edge of its search range. The figure is still saved for inspection.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Final
 
@@ -36,7 +37,7 @@ from qdash.plugin_sdk.input_resolution import resolve_database_inputs
 from qdash_qm.backend import QMBackend, QuaProgramRequest, QuaProgramResult
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from qdash_qm.analysis.fitting import FitResult
 
@@ -45,6 +46,13 @@ CLOCK_CYCLE_NS: Final = 4
 MIN_WAIT_NS: Final = 16
 # The OPX accepts intermediate frequencies up to 500 MHz in magnitude.
 MAX_INTERMEDIATE_FREQUENCY_HZ: Final = 500_000_000
+# QUA amplitude_scale is a fixed-point value in [-2, 2 - 2^-16], and a scaled waveform must stay
+# below the DAC's full scale of 1.0, or the controller clips it.
+QUA_AMPLITUDE_STEP: Final = 2.0**-16
+QUA_AMPLITUDE_SCALE_MIN: Final = -2.0
+QUA_AMPLITUDE_SCALE_MAX: Final = 2.0 - QUA_AMPLITUDE_STEP
+MAX_WAVEFORM_PEAK: Final = 1.0
+_HZ_PER_GHZ: Final = 1e9
 
 
 def check_count(name: str, value: int) -> int:
@@ -91,6 +99,145 @@ def check_sweep(name: str, values: Sequence[int]) -> tuple[int, ...]:
     if any(b <= a for a, b in pairwise(values)):
         raise ValueError(f"{name} must be strictly increasing")
     return tuple(values)
+
+
+def check_delay_sweep(name: str, values: Sequence[int]) -> tuple[int, ...]:
+    """Return ``values`` if they are increasing QUA waits: multiples of 4 ns of at least 16 ns.
+
+    Raises:
+        ValueError: Otherwise.
+
+    """
+    delays = check_sweep(name, values)
+    if delays[0] < MIN_WAIT_NS or any(d % CLOCK_CYCLE_NS for d in delays):
+        raise ValueError(
+            f"{name} must be multiples of {CLOCK_CYCLE_NS} ns of at least {MIN_WAIT_NS} ns"
+        )
+    return delays
+
+
+def check_amplitude_scales(name: str, values: Sequence[float]) -> tuple[float, ...]:
+    """Return ``values`` if QUA can represent each as an ``amplitude_scale``.
+
+    Raises:
+        ValueError: If a value is not finite or lies outside ``[-2, 2 - 2^-16]``.
+
+    """
+    scales = tuple(float(v) for v in values)
+    if not all(math.isfinite(v) for v in scales):
+        raise ValueError(f"{name} must be finite")
+    if any(v < QUA_AMPLITUDE_SCALE_MIN or v > QUA_AMPLITUDE_SCALE_MAX for v in scales):
+        raise ValueError(f"{name} must lie in the QUA amplitude_scale range [-2, 2 - 2^-16]")
+    return scales
+
+
+def pulse_amplitude(channel: Any, operation: str) -> float:
+    """Return the ``amplitude`` of QuAM operation ``operation`` on ``channel``.
+
+    Raises:
+        ValueError: If the channel has no such operation or it has no finite amplitude.
+
+    """
+    operations = getattr(channel, "operations", None)
+    if operations is None or operation not in operations:
+        known = sorted(operations) if operations is not None else []
+        raise ValueError(
+            f"QuAM channel {getattr(channel, 'name', channel)!r} has no {operation!r} "
+            f"operation; it defines {', '.join(known) or 'none'}"
+        )
+    amplitude = getattr(operations[operation], "amplitude", None)
+    if (
+        isinstance(amplitude, bool)
+        or not isinstance(amplitude, (int, float))
+        or not math.isfinite(amplitude)
+    ):
+        raise ValueError(
+            f"QuAM operation {operation!r} on {getattr(channel, 'name', channel)!r} has no "
+            "numeric amplitude to check the scaled waveform against the DAC range"
+        )
+    return float(amplitude)
+
+
+def check_scaled_peak(channel: Any, operation: str, scales: Sequence[float]) -> float:
+    """Return the pulse amplitude if every scaled peak stays below the DAC full scale.
+
+    Raises:
+        ValueError: If the operation has no amplitude or ``|amplitude * scale|`` reaches 1.0.
+
+    """
+    amplitude = pulse_amplitude(channel, operation)
+    worst = max(abs(s) for s in scales) if scales else 1.0
+    if abs(amplitude) * worst >= MAX_WAVEFORM_PEAK:
+        raise ValueError(
+            f"{operation!r} on {getattr(channel, 'name', channel)!r} would clip: amplitude "
+            f"{amplitude:.4f} x scale {worst:.4f} = {abs(amplitude) * worst:.4f} reaches the "
+            f"DAC full scale {MAX_WAVEFORM_PEAK}"
+        )
+    return amplitude
+
+
+def retuned_intermediate_frequency(channel: Any, target_hz: float) -> int:
+    """Return the intermediate frequency that plays ``channel`` at RF ``target_hz``.
+
+    The local oscillator stays where QuAM put it, so only the intermediate frequency moves.
+
+    Raises:
+        ValueError: If the channel reports no RF frequency or the shift leaves the OPX range.
+
+    """
+    configured_rf = rf_frequency_hz(channel)
+    return check_intermediate_frequency(
+        str(channel.name),
+        int(channel.intermediate_frequency) + round(target_hz - configured_rf),
+    )
+
+
+@dataclass(frozen=True)
+class Retuning:
+    """Intermediate-frequency updates that play a qubit's channels at stored frequencies.
+
+    Attributes:
+        updates: Each QuAM channel and the intermediate frequency it moves to.
+        metadata: The RF and intermediate frequencies used, to keep with the data.
+
+    """
+
+    updates: tuple[tuple[Any, int], ...] = ()
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+    def apply(self) -> None:
+        """Emit the ``update_frequency`` statements; call it inside the QUA program."""
+        for channel, frequency in self.updates:
+            channel.update_frequency(frequency)
+
+
+def retune(
+    qubit: Any,
+    *,
+    drive_frequency_hz: float | None = None,
+    readout_frequency_hz: float | None = None,
+) -> Retuning:
+    """Return the updates that drive and read out ``qubit`` at the given RF frequencies.
+
+    A frequency left ``None`` keeps the QuAM configuration of that channel.
+
+    Raises:
+        ValueError: If a channel reports no RF frequency or a shift leaves the OPX range.
+
+    """
+    updates: list[tuple[Any, int]] = []
+    metadata: dict[str, Any] = {}
+    for prefix, channel, target_hz in (
+        ("xy", qubit.xy, drive_frequency_hz),
+        ("resonator", qubit.resonator, readout_frequency_hz),
+    ):
+        if target_hz is None:
+            continue
+        frequency = retuned_intermediate_frequency(channel, target_hz)
+        updates.append((channel, frequency))
+        metadata[f"{prefix}_rf_frequency_hz"] = target_hz
+        metadata[f"{prefix}_intermediate_frequency_hz"] = frequency
+    return Retuning(updates=tuple(updates), metadata=metadata)
 
 
 def check_intermediate_frequency(element: str, frequency_hz: int) -> int:
@@ -194,6 +341,72 @@ class QMTask(BaseTask):
             raise ValueError(f"{self.name} run parameter {key!r} must hold integers")
         return tuple(int(p) for p in points)
 
+    def run_float(self, key: str) -> float:
+        """Return run parameter ``key`` as a finite float.
+
+        Raises:
+            ValueError: If the value is not a finite number.
+
+        """
+        value = self.run_parameters[key].value
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            raise ValueError(
+                f"{self.name} run parameter {key!r} must be a finite number: {value!r}"
+            )
+        return float(value)
+
+    def run_str(self, key: str) -> str:
+        """Return run parameter ``key`` as a non-empty string, such as a QuAM operation name.
+
+        Raises:
+            ValueError: If the value is not a non-empty string.
+
+        """
+        value = self.run_parameters[key].value
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{self.name} run parameter {key!r} must be a non-empty string")
+        return value
+
+    def run_float_sweep(self, key: str) -> tuple[float, ...]:
+        """Return the points of float sweep run parameter ``key``.
+
+        A sweep constructor (``np.linspace``, ``np.arange``...) is expanded by the SDK; a
+        ``list`` value is taken as explicit points.
+
+        Raises:
+            TypeError: If the value is not a sweep.
+            ValueError: If a point is not a finite number.
+
+        """
+        model = self.run_parameters[key]
+        if not isinstance(model.value, (list, tuple)):
+            raise TypeError(f"{self.name} run parameter {key!r} must be a sweep: {model.value!r}")
+        try:
+            points = list(model.get_value())
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"{self.name} run parameter {key!r} is not a sweep: {e}") from e
+        if any(
+            isinstance(p, bool) or not isinstance(p, (int, float)) or not math.isfinite(p)
+            for p in points
+        ):
+            raise ValueError(f"{self.name} run parameter {key!r} must hold finite numbers")
+        return tuple(float(p) for p in points)
+
+    def input_hz(self, key: str) -> float | None:
+        """Return frequency input ``key``, declared in GHz, in Hz, or ``None`` when not set.
+
+        Raises:
+            TypeError: If the value is not a number.
+            ValueError: If the value is not finite.
+
+        """
+        value = self.input_value(key)
+        return None if value is None else value * _HZ_PER_GHZ
+
     def input_value(self, key: str) -> float | None:
         """Return resolved input ``key`` in its declared unit, or ``None`` when it is not set.
 
@@ -271,11 +484,13 @@ class QMTask(BaseTask):
             )
         ]
 
-    def reject(self, qid: str, reason: str, figure: FigureArtifact) -> PostProcessResult:
-        """Return a result QDash saves the figure of but stores no output from."""
+    def reject(
+        self, qid: str, reason: str, figure: FigureArtifact | Sequence[FigureArtifact]
+    ) -> PostProcessResult:
+        """Return a result QDash saves the figures of but stores no output from."""
         return PostProcessResult(
             output_parameters={},
-            figures=[figure],
+            figures=[figure] if isinstance(figure, FigureArtifact) else list(figure),
             validation_error=f"{self.name} rejected qid={qid}: {reason}",
         )
 

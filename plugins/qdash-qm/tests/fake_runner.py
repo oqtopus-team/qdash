@@ -24,6 +24,18 @@ TRUE_T1_NS = 40_000.0
 RESONATOR_RF_HZ = 7.1e9
 RESONANCE_OFFSET_HZ = 800_000.0
 RESONANCE_HALF_WIDTH_HZ = 600_000.0
+QUBIT_RF_HZ = 5.0e9
+QUBIT_LINE_OFFSET_HZ = 400_000.0
+QUBIT_LINE_HALF_WIDTH_HZ = 300_000.0
+TRUE_PI_SCALE = 0.83
+PULSE_AMPLITUDE = 0.2
+# f_qubit - f_drive: the offset a two-sided Ramsey must recover with its sign.
+QUBIT_DETUNING_HZ = 60_000.0
+TRUE_T2_STAR_NS = 15_000.0
+TRUE_T2_ECHO_NS = 60_000.0
+# Single-shot blobs: |1> sits this far from |0> with this Gaussian spread per quadrature.
+BLOB_SEPARATION = 1.0
+BLOB_SIGMA = 0.2
 
 Behavior = Literal["good", "noise", "nan", "flat", "error"]
 
@@ -121,6 +133,37 @@ class FakeQMRunner:
                 delays = np.asarray(request.axes["delay_ns"], dtype=float)
                 clean = 0.8 * np.exp(-delays / TRUE_T1_NS) + 0.1
                 return _result(request, _rotate(self._signal(delays, clean)))
+            if request.name == "qm.qua.qubit_spectroscopy":
+                detunings = np.asarray(request.axes["detuning_hz"], dtype=float)
+                u = (detunings - QUBIT_LINE_OFFSET_HZ) / QUBIT_LINE_HALF_WIDTH_HZ
+                clean = 0.2 + 0.5 / (1.0 + u**2)
+                return _result(
+                    request, _rotate(self._signal(detunings, clean)), xy_rf_frequency_hz=QUBIT_RF_HZ
+                )
+            if request.name == "qm.qua.power_rabi":
+                scales = np.asarray(request.axes["amplitude_scale"], dtype=float)
+                clean = 0.5 - 0.4 * np.cos(np.pi * scales / TRUE_PI_SCALE)
+                return _result(
+                    request, _rotate(self._signal(scales, clean)), pulse_amplitude=PULSE_AMPLITUDE
+                )
+            if request.name == "qm.qua.ramsey":
+                delays = np.asarray(request.axes["delay_ns"], dtype=float)
+                signs = np.asarray(request.axes["detuning_sign"], dtype=float)
+                detuning = float(request.parameters["detuning_hz"])
+                # Advancing the frame by sign * detuning * t drives at f_drive + sign * detuning.
+                fringe_hz = np.abs(QUBIT_DETUNING_HZ - signs * detuning)
+                clean = 0.5 + 0.4 * np.exp(-delays / TRUE_T2_STAR_NS) * np.cos(
+                    2 * np.pi * fringe_hz * delays * 1e-9
+                )
+                return _result(
+                    request, _rotate(self._signal(delays, clean)), xy_rf_frequency_hz=QUBIT_RF_HZ
+                )
+            if request.name == "qm.qua.t2_echo":
+                delays = np.asarray(request.axes["delay_ns"], dtype=float)
+                clean = 0.8 * np.exp(-delays / TRUE_T2_ECHO_NS) + 0.1
+                return _result(request, _rotate(self._signal(delays, clean)))
+            if request.name == "qm.qua.readout_classification":
+                return self._shots(request)
             if request.name == "qm.qua.resonator_spectroscopy":
                 detunings = np.asarray(request.axes["detuning_hz"], dtype=float)
                 u = (detunings - RESONANCE_OFFSET_HZ) / RESONANCE_HALF_WIDTH_HZ
@@ -131,6 +174,29 @@ class FakeQMRunner:
             raise ValueError(f"no synthetic data for {request.name}")
         finally:
             self.cluster.leave()
+
+    def _shots(self, request: QuaProgramRequest) -> QuaProgramResult:
+        rng = np.random.default_rng(self.cluster.seed)
+        n = request.points
+        behavior = self.cluster.behavior
+        separation = 0.0 if behavior == "noise" else BLOB_SEPARATION
+        shots = {
+            state: rng.normal(0.0, BLOB_SIGMA, n) + 1j * rng.normal(0.0, BLOB_SIGMA, n)
+            for state in ("g", "e")
+        }
+        shots["e"] = shots["e"] + separation
+        if behavior == "flat":
+            shots = {state: np.full(n, 0.5 + 0.5j) for state in shots}
+        shots = {state: _rotate(values) for state, values in shots.items()}
+        if behavior == "nan":
+            shots["e"][n // 2] = np.nan
+        streams: dict[str, np.ndarray] = {}
+        for state, values in shots.items():
+            streams[f"I_{state}"] = values.real
+            streams[f"Q_{state}"] = values.imag
+        return QuaProgramResult(
+            request=request, streams=streams, metadata={"job_id": f"fake-{request.name}"}
+        )
 
     def version(self) -> str:
         return "fake-qm 0.0"

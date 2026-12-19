@@ -22,8 +22,10 @@ from __future__ import annotations
 
 import copy
 import importlib
+import inspect
 import threading
 import time
+from collections.abc import Mapping
 from importlib import metadata
 from typing import TYPE_CHECKING, Any, Final
 
@@ -40,7 +42,7 @@ from qdash_qm.backend.session import ClusterBusyError, QuaProgramResult
 from qdash_qm.plugin import PLUGIN
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable
 
     from qdash_qm.backend.session import QuaProgramRequest
 
@@ -60,6 +62,7 @@ class QMRuntimeRunner:
         qua_config: Mapping[str, Any],
         open_errors: tuple[type[BaseException], ...],
         cluster_key: str,
+        fatal_open_errors: tuple[type[BaseException], ...] = (),
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -73,6 +76,9 @@ class QMRuntimeRunner:
             open_errors: Errors from ``open_qm`` that mean the ports are taken, so the
                 runner retries instead of failing.
             cluster_key: The resolved cluster, as the cluster lock names it, for messages.
+            fatal_open_errors: Errors from ``open_qm``, possibly subclasses of
+                ``open_errors``, that retrying cannot fix (an invalid QUA configuration);
+                they propagate at once.
             clock: Monotonic clock, injectable for tests.
             sleep: Sleep function, injectable for tests.
 
@@ -83,6 +89,7 @@ class QMRuntimeRunner:
         self._manager = manager
         self._qua_config = qua_config
         self._open_errors = open_errors
+        self._fatal_open_errors = fatal_open_errors
         self._clock = clock
         self._sleep = sleep
         self._keep_open = options.lock_scope == "session"
@@ -97,6 +104,10 @@ class QMRuntimeRunner:
             try:
                 self._qm = self._manager.open_qm(self._qua_config, close_other_machines=False)
             except self._open_errors as e:
+                # qm-qua derives its config validation errors from the same base class as a
+                # busy port; a broken configuration fails the same way on every retry.
+                if isinstance(e, self._fatal_open_errors):
+                    raise
                 waited = self._clock() - start
                 if waited >= self.options.queue_timeout_s:
                     raise ClusterBusyError(
@@ -158,7 +169,13 @@ class QMRuntimeRunner:
         if not done:
             job.cancel()
             raise TimeoutError(message)
-        return {name: np.asarray(handles.get(name).fetch_all()) for name in streams}
+        fetched: dict[str, np.ndarray] = {}
+        for name in streams:
+            handle = handles.get(name)
+            if handle is None:
+                raise KeyError(f"QM job on {self.cluster_key} returned no {name!r} stream")
+            fetched[name] = fetch_stream(handle)
+        return fetched
 
     def run(self, request: QuaProgramRequest) -> QuaProgramResult:
         """Build the request's QUA program on its QuAM qubit, queue it, and fetch its streams.
@@ -186,11 +203,13 @@ class QMRuntimeRunner:
         )
 
     def version(self) -> str:
-        """Return the plugin, qm-qua, and QuAM versions."""
-        return (
+        """Return the plugin, qm-qua, QuAM, and (when installed) quam-builder versions."""
+        described = (
             f"qdash-qm {PLUGIN.version}, qm-qua {_package_version('qm-qua')}, "
             f"quam {_package_version('quam')}"
         )
+        builder = _package_version("quam-builder")
+        return described if builder == "unknown" else f"{described}, quam-builder {builder}"
 
     def close(self) -> None:
         """Close the quantum machine this runner opened and the manager connection."""
@@ -203,6 +222,34 @@ class QMRuntimeRunner:
                     close()
 
 
+def _accepts_flat_struct(fetch_all: Callable[..., Any]) -> bool:
+    try:
+        parameters = inspect.signature(fetch_all).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        p.name == "flat_struct" or p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters
+    )
+
+
+def fetch_stream(handle: Any) -> np.ndarray:
+    """Return every value of a result stream as a plain array.
+
+    A ``save_all`` stream comes back from qm-qua as a structured array with a ``value``
+    field; ``flat_struct=True`` (qm-qua 1.2 and later) returns the values themselves. A
+    release or stand-in without ``flat_struct`` is fetched as is, and a ``value`` field is
+    unwrapped here instead.
+    """
+    if _accepts_flat_struct(handle.fetch_all):
+        values = np.asarray(handle.fetch_all(flat_struct=True))
+    else:
+        values = np.asarray(handle.fetch_all())
+    names = values.dtype.names
+    if names is not None and "value" in names:
+        values = np.asarray(values["value"])
+    return values
+
+
 def _package_version(name: str) -> str:
     try:
         return metadata.version(name)
@@ -210,36 +257,86 @@ def _package_version(name: str) -> str:
         return "unknown"
 
 
-def _import_class(path: str) -> Any:
+def _split_class_path(path: str) -> tuple[str, str]:
     module_name, sep, attribute = path.partition(":")
     if not sep:
         module_name, _, attribute = path.rpartition(".")
     if not module_name or not attribute:
         raise QuamStateError(f"QuAM root class {path!r} is not 'module:Class' or 'module.Class'")
+    return module_name, attribute
+
+
+def _import_class(path: str, *, hint: str = "") -> Any:
+    module_name, attribute = _split_class_path(path)
     try:
         cls = getattr(importlib.import_module(module_name), attribute)
     except (ImportError, AttributeError) as e:
-        raise QuamStateError(f"Cannot import QuAM root class {path!r}: {e}") from e
+        raise QuamStateError(f"Cannot import QuAM root class {path!r}: {e}{hint}") from e
     if not isinstance(cls, type):
         raise QuamStateError(f"QuAM root class {path!r} is not a class")
     return cls
 
 
+def convert_int_keys(value: Any) -> Any:
+    """Return ``value`` with every mapping key that parses as an integer turned into an ``int``.
+
+    QuAM's JSON serialiser does this to every object it reads from a file (``object_hook=
+    convert_int_keys``), so integer-keyed mappings such as an MW-FEM port's ``upconverters``
+    (``{1: ...}``) round-trip. ``QuamRoot.load`` skips the serialiser when given a mapping, so
+    the backend applies the same conversion to the document it passes. Nested lists are walked
+    too, as ``json.load`` reaches every object in them.
+    """
+    if isinstance(value, Mapping):
+        converted: dict[Any, Any] = {}
+        for key, item in value.items():
+            new_key: Any = key
+            if isinstance(key, str):
+                try:
+                    new_key = int(key)
+                except ValueError:
+                    new_key = key
+            converted[new_key] = convert_int_keys(item)
+        return converted
+    if isinstance(value, list):
+        return [convert_int_keys(item) for item in value]
+    return value
+
+
 def load_quam_machine(options: QMBackendOptions, state: QuamState) -> Any:
     """Build the QuAM root from the merged state, with the configured or recorded class.
+
+    A state saved from a project's own QuAM subclass records it under ``__class__``, such as
+    ``quam_config.my_quam.Quam``, which the worker may not be able to import. Setting
+    ``quam_root_class`` (for example
+    ``quam_builder.architecture.superconducting.qpu:FixedFrequencyQuam``) loads the state
+    with that class instead, and the copy QuAM receives records it as its ``__class__``, so
+    QuAM does not try to import the recorded one. Integer-string keys are turned into ``int``
+    as QuAM's JSON loader would (see :func:`convert_int_keys`).
 
     Raises:
         QuamStateError: If no root class is known or it cannot be imported.
 
     """
-    class_path = options.quam_root_class or state.root_class
-    if class_path is None:
+    document: dict[str, Any] = convert_int_keys(copy.deepcopy(dict(state.document)))
+    if options.quam_root_class is not None:
+        root_class = _import_class(options.quam_root_class)
+        if "__class__" in document:
+            # The class's own path, as QuAM records it, not the re-exporting one configured.
+            document["__class__"] = f"{root_class.__module__}.{root_class.__qualname__}"
+        return root_class.load(document)
+    if state.root_class is None:
         raise QuamStateError(
             f"QuAM state {state.source} records no __class__; set "
             "backend_options.quam_root_class to the QuAM root class ('module:Class')"
         )
-    root_class = _import_class(class_path)
-    return root_class.load(copy.deepcopy(dict(state.document)))
+    root_class = _import_class(
+        state.root_class,
+        hint=(
+            "; set backend_options.quam_root_class to an importable QuAM root class, such as "
+            "'quam_builder.architecture.superconducting.qpu:FixedFrequencyQuam'"
+        ),
+    )
+    return root_class.load(document)
 
 
 def open_qm_runner(options: QMBackendOptions, state: QuamState) -> QMRuntimeRunner:
@@ -252,6 +349,7 @@ def open_qm_runner(options: QMBackendOptions, state: QuamState) -> QMRuntimeRunn
     """
     try:
         from qm import QuantumMachinesManager
+        from qm import exceptions as qm_exceptions
         from qm.exceptions import QmQuaException
     except ImportError as e:
         raise ImportError(MISSING_QM_MESSAGE) from e
@@ -267,4 +365,26 @@ def open_qm_runner(options: QMBackendOptions, state: QuamState) -> QMRuntimeRunn
         qua_config=machine.generate_config(),
         open_errors=(QmQuaException,),
         cluster_key=target.key,
+        fatal_open_errors=config_error_types(qm_exceptions),
     )
+
+
+# qm-qua exceptions that mean the QUA configuration itself is invalid; the set differs between
+# releases, so each is looked up by name and missing ones are skipped.
+_CONFIG_ERROR_NAMES: Final = (
+    "ConfigValidationException",
+    "ConfigSchemaError",
+    "InvalidConfigError",
+    "QopConfigValidationError",
+    "QmInvalidSchemaError",
+)
+
+
+def config_error_types(qm_exceptions: Any) -> tuple[type[BaseException], ...]:
+    """Return the config validation exception classes ``qm.exceptions`` defines."""
+    found: list[type[BaseException]] = []
+    for name in _CONFIG_ERROR_NAMES:
+        error = getattr(qm_exceptions, name, None)
+        if isinstance(error, type) and issubclass(error, BaseException):
+            found.append(error)
+    return tuple(found)
