@@ -20,6 +20,7 @@
     .qd-accent-head { fill: var(--qd-diag-accent, #3d4ab8); }
     .qd-accent-label { fill: var(--qd-diag-accent, #3d4ab8); font-size: 12px; font-weight: 600; }
     .qd-note { fill: var(--vp-c-text-2, #6b6b6b); font-size: 12px; font-style: italic; text-anchor: middle; }
+    .qd-canvas { fill: var(--qd-diag-canvas, #ffffff); }
   </style>
   <defs>
     <marker id="qd-overview-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -31,6 +32,7 @@
   </defs>
 
   <g class="qd-root">
+    <rect width="100%" height="100%" rx="12" class="qd-canvas"/>
     <!-- Interfaces -->
     <rect x="20" y="10" width="1000" height="112" rx="12" class="qd-frame"/>
     <text x="36" y="34" class="qd-section">INTERFACES</text>
