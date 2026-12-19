@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+import os
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
+import qdash.common.config.topology as topology_module
 import qdash.common.plugins as plugins_module
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.topology import clear_topology_cache, list_topologies, load_topology
@@ -318,3 +320,114 @@ def test_a_plugin_topology_symlink_loop_is_skipped(
     with pytest.raises(FileNotFoundError):
         load_topology("loop")
     assert "Skipping backend 'lab' topology" in caplog.text
+
+
+def _count_yaml_loads(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """Record every ``yaml.safe_load`` call made by the topology loader."""
+    calls: list[Any] = []
+    original = topology_module.yaml.safe_load
+
+    def counting_safe_load(stream: Any) -> Any:
+        calls.append(stream)
+        return original(stream)
+
+    monkeypatch.setattr(topology_module.yaml, "safe_load", counting_safe_load)
+    return calls
+
+
+def _touch(path: Path, mtime_ns: int) -> None:
+    """Give ``path`` a distinct modification time, whatever the filesystem's resolution."""
+    os.utime(path, ns=(mtime_ns, mtime_ns))
+
+
+def test_list_topologies_reuses_parsed_summaries(
+    monkeypatch: pytest.MonkeyPatch, core_dir: Path
+) -> None:
+    _write_topology(core_dir / "a.yaml", "a")
+    _write_topology(core_dir / "b.yaml", "b", num_qubits=4)
+    loads = _count_yaml_loads(monkeypatch)
+
+    first = list_topologies()
+    parsed = len(loads)
+    second = list_topologies()
+
+    assert parsed == 2
+    assert len(loads) == parsed
+    assert (
+        first
+        == second
+        == [
+            {"id": "a", "name": "Test Topology", "num_qubits": 2},
+            {"id": "b", "name": "Test Topology", "num_qubits": 4},
+        ]
+    )
+
+
+def test_list_topologies_returns_copies_of_cached_summaries(core_dir: Path) -> None:
+    _write_topology(core_dir / "a.yaml", "a")
+
+    list_topologies()[0]["name"] = "mutated"
+    list_topologies().clear()
+
+    assert list_topologies() == [{"id": "a", "name": "Test Topology", "num_qubits": 2}]
+
+
+def test_list_topologies_rereads_a_modified_file(
+    monkeypatch: pytest.MonkeyPatch, core_dir: Path
+) -> None:
+    path = core_dir / "a.yaml"
+    _write_topology(path, "a")
+    _touch(path, 1_000_000_000)
+    assert list_topologies() == [{"id": "a", "name": "Test Topology", "num_qubits": 2}]
+    loads = _count_yaml_loads(monkeypatch)
+
+    _write_topology(path, "a", num_qubits=8)
+    _touch(path, 2_000_000_000)
+
+    assert list_topologies() == [{"id": "a", "name": "Test Topology", "num_qubits": 8}]
+    assert len(loads) == 1
+
+
+def test_list_topologies_sees_added_and_removed_files(core_dir: Path) -> None:
+    _write_topology(core_dir / "a.yaml", "a")
+    assert [item["id"] for item in list_topologies()] == ["a"]
+
+    _write_topology(core_dir / "b.yml", "b")
+    assert [item["id"] for item in list_topologies()] == ["a", "b"]
+
+    (core_dir / "a.yaml").unlink()
+    assert [item["id"] for item in list_topologies()] == ["b"]
+
+
+def test_list_topologies_skips_invalid_files_and_filters_by_size_from_the_cache(
+    monkeypatch: pytest.MonkeyPatch, core_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _write_topology(core_dir / "two.yaml", "two")
+    _write_topology(core_dir / "four.yaml", "four", num_qubits=4)
+    (core_dir / "broken.yaml").write_text("id: [unclosed\n", encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING, logger="qdash.common.config.topology"):
+        assert [item["id"] for item in list_topologies()] == ["four", "two"]
+    assert "Skipping invalid topology file" in caplog.text
+    loads = _count_yaml_loads(monkeypatch)
+
+    assert list_topologies(size=4) == [{"id": "four", "name": "Test Topology", "num_qubits": 4}]
+    assert list_topologies(size=2) == [{"id": "two", "name": "Test Topology", "num_qubits": 2}]
+    assert list_topologies(size=3) == []
+    assert loads == []
+
+
+def test_list_topologies_skips_a_file_removed_while_listing_and_sees_it_return(
+    monkeypatch: pytest.MonkeyPatch, core_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _write_topology(core_dir / "a.yaml", "a")
+    gone = core_dir / "gone.yaml"
+    files_with_gone = {**topology_module._core_topology_files(), "gone": gone}
+    monkeypatch.setattr(topology_module, "_core_topology_files", lambda: files_with_gone)
+
+    with caplog.at_level(logging.WARNING, logger="qdash.common.config.topology"):
+        assert [item["id"] for item in list_topologies()] == ["a"]
+    assert "Skipping invalid topology file" in caplog.text
+
+    _write_topology(gone, "gone")
+    assert [item["id"] for item in list_topologies()] == ["a", "gone"]

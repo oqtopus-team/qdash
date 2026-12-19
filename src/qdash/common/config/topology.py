@@ -456,24 +456,66 @@ def load_topology(topology_id: str) -> TopologyDefinition:
 
 def clear_topology_cache() -> None:
     """Forget loaded topologies so core and plugin templates are read again."""
+    global _core_summary_cache
     load_topology.cache_clear()
     _plugin_topologies.cache_clear()
+    _core_summary_cache = None
 
 
-def list_topologies(size: int | None = None) -> list[dict[str, Any]]:
-    """List the core and plugin-contributed topology definitions, sorted by ID."""
-    topologies: dict[str, dict[str, Any]] = {}
-    for stem, path in _core_topology_files().items():
+_CoreSnapshot = tuple[tuple[str, str, int | None, int | None], ...]
+_core_summary_cache: tuple[_CoreSnapshot, dict[str, dict[str, Any]]] | None = None
+
+
+def _core_snapshot(files: dict[str, Path]) -> _CoreSnapshot:
+    """Identify the core topology files by path, modification time and size."""
+    snapshot: list[tuple[str, str, int | None, int | None]] = []
+    for stem, path in sorted(files.items()):
+        try:
+            stat = path.stat()
+        except OSError:
+            snapshot.append((stem, str(path), None, None))
+            continue
+        snapshot.append((stem, str(path), stat.st_mtime_ns, stat.st_size))
+    return tuple(snapshot)
+
+
+def _read_core_summaries(files: dict[str, Path]) -> dict[str, dict[str, Any]]:
+    """Parse the ``id``, ``name`` and ``num_qubits`` of each core topology file by stem."""
+    summaries: dict[str, dict[str, Any]] = {}
+    for stem, path in files.items():
         try:
             with path.open(encoding="utf-8") as f:
                 data = yaml.safe_load(f)
-            topologies[stem] = {
+            summaries[stem] = {
                 "id": data.get("id", stem),
                 "name": data.get("name", stem),
                 "num_qubits": data.get("num_qubits", 0),
             }
         except Exception:
             logger.warning("Skipping invalid topology file: %s", path)
+    return summaries
+
+
+def _core_summaries() -> dict[str, dict[str, Any]]:
+    """Return the core topology summaries, reparsed only when a file changes.
+
+    The cache is keyed by each file's path, modification time and size, so editing,
+    adding or removing a file reads the directory again.
+    """
+    global _core_summary_cache
+    files = _core_topology_files()
+    snapshot = _core_snapshot(files)
+    cached = _core_summary_cache
+    if cached is not None and cached[0] == snapshot:
+        return cached[1]
+    summaries = _read_core_summaries(files)
+    _core_summary_cache = (snapshot, summaries)
+    return summaries
+
+
+def list_topologies(size: int | None = None) -> list[dict[str, Any]]:
+    """List the core and plugin-contributed topology definitions, sorted by ID."""
+    topologies = {stem: dict(summary) for stem, summary in _core_summaries().items()}
     for topology_id, topology in _plugin_topologies().items():
         topologies.setdefault(
             topology_id,
