@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -14,7 +15,6 @@ from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendManifest, BackendSpe
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 pytestmark = pytest.mark.usefixtures("reset_topology_config_caches")
 
@@ -405,6 +405,7 @@ def test_list_topologies_skips_invalid_files_and_filters_by_size_from_the_cache(
     _write_topology(core_dir / "two.yaml", "two")
     _write_topology(core_dir / "four.yaml", "four", num_qubits=4)
     (core_dir / "broken.yaml").write_text("id: [unclosed\n", encoding="utf-8")
+    (core_dir / "list.yaml").write_text("- not a mapping\n", encoding="utf-8")
 
     with caplog.at_level(logging.WARNING, logger="qdash.common.config.topology"):
         assert [item["id"] for item in list_topologies()] == ["four", "two"]
@@ -427,7 +428,49 @@ def test_list_topologies_skips_a_file_removed_while_listing_and_sees_it_return(
 
     with caplog.at_level(logging.WARNING, logger="qdash.common.config.topology"):
         assert [item["id"] for item in list_topologies()] == ["a"]
-    assert "Skipping invalid topology file" in caplog.text
+    assert "Skipping unreadable topology file" in caplog.text
 
     _write_topology(gone, "gone")
     assert [item["id"] for item in list_topologies()] == ["a", "gone"]
+
+
+def test_list_topologies_rereads_a_file_that_could_not_be_opened(
+    monkeypatch: pytest.MonkeyPatch, core_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _write_topology(core_dir / "a.yaml", "a")
+    locked = core_dir / "locked.yaml"
+    _write_topology(locked, "locked")
+    original_open = Path.open
+
+    def denied_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self == locked:
+            raise PermissionError(13, "Permission denied", str(self))
+        return original_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", denied_open)
+    with caplog.at_level(logging.WARNING, logger="qdash.common.config.topology"):
+        assert [item["id"] for item in list_topologies()] == ["a"]
+    assert "Skipping unreadable topology file" in caplog.text
+
+    monkeypatch.setattr(Path, "open", original_open)
+    assert [item["id"] for item in list_topologies()] == ["a", "locked"]
+
+
+def test_a_listing_read_before_a_cache_clear_is_not_kept(
+    monkeypatch: pytest.MonkeyPatch, core_dir: Path
+) -> None:
+    _write_topology(core_dir / "a.yaml", "a")
+    original_read = topology_module._read_core_summaries
+
+    def read_then_clear(files: dict[str, Path]) -> tuple[dict[str, dict[str, Any]], bool]:
+        result = original_read(files)
+        clear_topology_cache()
+        return result
+
+    monkeypatch.setattr(topology_module, "_read_core_summaries", read_then_clear)
+    assert [item["id"] for item in list_topologies()] == ["a"]
+    monkeypatch.setattr(topology_module, "_read_core_summaries", original_read)
+    loads = _count_yaml_loads(monkeypatch)
+
+    assert [item["id"] for item in list_topologies()] == ["a"]
+    assert len(loads) == 1
