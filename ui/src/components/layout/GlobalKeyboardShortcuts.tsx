@@ -1,18 +1,76 @@
+import {
+  getHotkeyManager,
+  useFormatForDisplay,
+  useHotkey,
+  useHotkeyRegistrations,
+  useHotkeys,
+} from "@tanstack/react-hotkeys";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useProject } from "@/contexts/ProjectContext";
 import { useSidebar } from "@/contexts/SidebarContext";
-import { hasOpenModal, isEditableTarget } from "@/lib/utils/keyboard";
+import { appHotkeys } from "@/lib/appHotkeys";
+import { isCharacterShortcutBlocked } from "@/lib/utils/keyboard";
 
 import { KeyboardShortcutsDialog } from "./KeyboardShortcutsDialog";
 import {
-  CHORD_TIMEOUT_MS,
   getNavigationShortcuts,
+  getUnavailableNavigationIds,
   subscribeOpenKeyboardShortcutsHelp,
 } from "./keyboardShortcuts";
 
-const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
+const isAllowed = () => !isCharacterShortcutBlocked();
+
+function focusedElement(): HTMLElement | null {
+  return document.activeElement instanceof HTMLElement ? document.activeElement : null;
+}
+
+/**
+ * Shows which chord is waiting for its second key. It reads sequence progress from the hotkey
+ * manager, which clears it on a non-matching key, after the sequence timeout, and on a route
+ * change, so the pill never outlives the chord.
+ */
+function ChordPendingStatus() {
+  const registrations = useHotkeyRegistrations();
+  const formatForDisplay = useFormatForDisplay();
+  const pending = registrations.find(
+    (registration) =>
+      registration.kind === "sequence" &&
+      registration.matchedStepCount > 0 &&
+      registration.options.meta?.group === "Navigation",
+  );
+  const isPending = pending !== undefined;
+
+  // A blocked target skips the sequence instead of resetting it, so `g`, typing in a field, and
+  // then `c` would still navigate. Focus moving into a field or modal, or a key pressed while
+  // one owns the keyboard, ends the chord as the hand-written listener did.
+  useEffect(() => {
+    if (!isPending) return;
+    const cancelIfBlocked = () => {
+      if (isCharacterShortcutBlocked()) getHotkeyManager().resetSequenceProgress();
+    };
+    document.addEventListener("focusin", cancelIfBlocked, true);
+    document.addEventListener("keydown", cancelIfBlocked, true);
+    return () => {
+      document.removeEventListener("focusin", cancelIfBlocked, true);
+      document.removeEventListener("keydown", cancelIfBlocked, true);
+    };
+  }, [isPending]);
+
+  if (pending?.kind !== "sequence") return null;
+  return (
+    <div
+      role="status"
+      className="pointer-events-none fixed bottom-4 right-4 z-[1100] flex items-center gap-2 rounded-full border border-base-300 bg-base-200 px-3 py-1.5 text-sm text-base-content shadow-lg"
+    >
+      <kbd className="kbd kbd-sm">
+        {formatForDisplay(pending.hotkey.slice(0, pending.matchedStepCount))}
+      </kbd>
+      <span className="text-base-content/70">then key…</span>
+    </div>
+  );
+}
 
 /**
  * App-wide single-key shortcuts: `?` for help, `[` for the sidebar, and `g` chords for
@@ -25,28 +83,8 @@ export function GlobalKeyboardShortcuts() {
   const { toggleSidebar } = useSidebar();
   const [helpOpen, setHelpOpen] = useState(false);
   const [returnFocus, setReturnFocus] = useState<HTMLElement | null>(null);
-  const [chordPending, setChordPending] = useState(false);
-  // The keydown listener reads the chord through a ref so a second key pressed before React
-  // re-renders still completes it.
-  const chordPendingRef = useRef(false);
-  const chordTimerRef = useRef<number | null>(null);
   const navigationShortcuts = useMemo(() => getNavigationShortcuts(canEdit), [canEdit]);
-
-  const cancelChord = useCallback(() => {
-    if (chordTimerRef.current !== null) {
-      window.clearTimeout(chordTimerRef.current);
-      chordTimerRef.current = null;
-    }
-    chordPendingRef.current = false;
-    setChordPending(false);
-  }, []);
-
-  const startChord = useCallback(() => {
-    cancelChord();
-    chordPendingRef.current = true;
-    setChordPending(true);
-    chordTimerRef.current = window.setTimeout(cancelChord, CHORD_TIMEOUT_MS);
-  }, [cancelChord]);
+  const unavailableIds = useMemo(() => getUnavailableNavigationIds(canEdit), [canEdit]);
 
   const openHelp = useCallback((focusTarget: HTMLElement | null) => {
     setReturnFocus(focusTarget);
@@ -55,74 +93,38 @@ export function GlobalKeyboardShortcuts() {
 
   // A chord started on one page must not navigate from the next one.
   useEffect(() => {
-    cancelChord();
-  }, [cancelChord, pathname]);
-
-  useEffect(() => cancelChord, [cancelChord]);
+    getHotkeyManager().resetSequenceProgress();
+  }, [pathname]);
 
   useEffect(() => subscribeOpenKeyboardShortcutsHelp(openHelp), [openHelp]);
 
-  useEffect(() => {
-    const isBlocked = () => isEditableTarget(document.activeElement) || hasOpenModal();
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.repeat) return;
-      const hasModifier = event.ctrlKey || event.metaKey || event.altKey;
-
-      if (chordPendingRef.current) {
-        if (MODIFIER_KEYS.has(event.key)) return;
-        cancelChord();
-        if (event.key === "Escape" || hasModifier || isBlocked()) return;
-        const destination = navigationShortcuts.find((shortcut) => shortcut.key === event.key);
-        if (destination) {
-          event.preventDefault();
-          void navigate({ href: destination.href });
-        }
-        return;
-      }
-
-      if (hasModifier) return;
-      // `?` also dismisses its own dialog, which would otherwise count as a blocking modal.
-      if (event.key === "?" && helpOpen) {
-        event.preventDefault();
-        setHelpOpen(false);
-        return;
-      }
-      if (isBlocked()) return;
-
-      if (event.key === "?") {
-        event.preventDefault();
-        openHelp(document.activeElement instanceof HTMLElement ? document.activeElement : null);
-      } else if (event.key === "[") {
-        event.preventDefault();
-        toggleSidebar();
-      } else if (event.key === "g") {
-        event.preventDefault();
-        startChord();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [cancelChord, helpOpen, navigationShortcuts, openHelp, navigate, startChord, toggleSidebar]);
+  useHotkey(
+    appHotkeys["help.toggle"],
+    () => {
+      if (helpOpen) setHelpOpen(false);
+      else openHelp(focusedElement());
+    },
+    // `?` also dismisses its own dialog, which would otherwise count as a blocking modal.
+    { enabled: () => helpOpen || isAllowed() },
+  );
+  useHotkey(appHotkeys["sidebar.toggle"], toggleSidebar, { enabled: isAllowed });
+  useHotkeys(
+    navigationShortcuts.map((shortcut) => ({
+      hotkey: appHotkeys[shortcut.id],
+      callback: () => void navigate({ href: shortcut.href }),
+    })),
+    { enabled: isAllowed },
+  );
 
   return (
     <>
       <KeyboardShortcutsDialog
         open={helpOpen}
         onOpenChange={setHelpOpen}
-        navigationShortcuts={navigationShortcuts}
+        unavailableIds={unavailableIds}
         returnFocus={returnFocus}
       />
-      {chordPending && (
-        <div
-          role="status"
-          className="pointer-events-none fixed bottom-4 right-4 z-[1100] flex items-center gap-2 rounded-full border border-base-300 bg-base-200 px-3 py-1.5 text-sm text-base-content shadow-lg"
-        >
-          <kbd className="kbd kbd-sm">g</kbd>
-          <span className="text-base-content/70">then key…</span>
-        </div>
-      )}
+      <ChordPendingStatus />
     </>
   );
 }

@@ -723,10 +723,11 @@ print(json.dumps({
 }))
 """
 
+# The QDash server and its heavy dependencies. NumPy is not blocked: the example declares it
+# itself to build PreFitRawData, and test_plugin_sdk_isolation keeps the SDK free of it.
 STANDALONE_BLOCKED = (
     "fastapi",
     "matplotlib",
-    "numpy",
     "pendulum",
     "pint",
     "plotly",

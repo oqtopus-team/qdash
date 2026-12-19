@@ -7,9 +7,18 @@ from typing import Any
 import pytest
 
 from qdash.plugin_sdk import PNG_SIGNATURE, FigureArtifact, PostProcessResult, set_figure_role
-from qdash.plugin_sdk.figures import FIGURE_ROLE_META_KEY, figure_role_suffix, normalize_figure_role
+from qdash.plugin_sdk.figures import (
+    FIGURE_ROLE_META_KEY,
+    figure_image_problem,
+    figure_role_suffix,
+    normalize_figure_role,
+    normalize_image_format,
+)
 
 PNG = PNG_SIGNATURE + b"payload"
+SVG = '<?xml version="1.0"?>\n<!-- chart -->\n<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+WEBP = b"RIFF\x1a\x00\x00\x00WEBPVP8 payload"
+JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF"
 
 
 class _Layout:
@@ -209,3 +218,101 @@ def test_post_process_result_accepts_every_figure_type() -> None:
     figures = [_PlotlyLikeFigure(), FigureArtifact(png_bytes=PNG), {"data": []}, PNG]
     result = PostProcessResult(output_parameters={}, figures=figures)
     assert result.figures == figures
+
+
+def test_figure_artifact_keeps_the_v1_0_positional_fields() -> None:
+    artifact = FigureArtifact(PNG, {"data": []}, "raw")
+
+    assert (artifact.png_bytes, artifact.role) == (PNG, "raw")
+    assert artifact.image_bytes is None
+    assert artifact.image_format is None
+
+
+def test_from_png_and_from_plotly_json() -> None:
+    png = FigureArtifact.from_png(PNG, role="marked", plotly_json={"data": []})
+    plotly = FigureArtifact.from_plotly_json({"data": []}, role="raw")
+
+    assert png == FigureArtifact(png_bytes=PNG, plotly_json={"data": []}, role="marked")
+    assert (png.image_bytes, plotly.png_bytes, plotly.role) == (None, None, "raw")
+    with pytest.raises(ValueError, match="not PNG"):
+        FigureArtifact.from_png(JPEG)
+
+
+@pytest.mark.parametrize("svg", [SVG, SVG.encode(), "\ufeff  " + SVG])
+def test_from_svg_accepts_text_and_utf8_bytes(svg: str | bytes) -> None:
+    artifact = FigureArtifact.from_svg(svg, role="raw")
+
+    assert artifact.image_format == "svg"
+    assert isinstance(artifact.image_bytes, bytes)
+    assert b"<svg" in artifact.image_bytes
+    assert artifact.png_bytes is None
+
+
+@pytest.mark.parametrize(
+    ("data", "image_format", "expected"),
+    [
+        (WEBP, "webp", "webp"),
+        (JPEG, "jpeg", "jpg"),
+        (JPEG, " .JPG ", "jpg"),
+        (PNG, "PNG", "png"),
+        (SVG.encode(), "svg", "svg"),
+    ],
+)
+def test_from_image_normalizes_the_format(data: bytes, image_format: str, expected: str) -> None:
+    artifact = FigureArtifact.from_image(data, image_format, plotly_json={"data": []})
+
+    assert artifact.image_format == expected
+    assert artifact.image_bytes == data
+    assert artifact.plotly_json is not None
+
+
+@pytest.mark.parametrize(
+    ("data", "image_format", "message"),
+    [
+        (PNG, "gif", "unsupported image format 'gif'"),
+        (b"<html><script/></html>", "html", "unsupported image format"),
+        (JPEG, "png", "not PNG data"),
+        (PNG, "jpg", "not JPG data"),
+        (b"RIFF\x1a\x00\x00\x00AVI LIST", "webp", "not WEBP data"),
+        (b"RIFF", "webp", "not WEBP data"),
+        (b"<html></html>", "svg", "not SVG data"),
+        (b"plain <svg", "svg", "not SVG data"),
+        (b"\xff\xfe<\x00s\x00v\x00g\x00", "svg", "not SVG data"),
+    ],
+)
+def test_from_image_rejects_mismatched_or_unsafe_data(
+    data: bytes, image_format: str, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        FigureArtifact.from_image(data, image_format)
+
+
+def test_image_fields_must_come_together_and_not_with_png_bytes() -> None:
+    with pytest.raises(ValueError, match="image_bytes needs image_format"):
+        FigureArtifact(image_bytes=PNG)
+    with pytest.raises(ValueError, match="image_format needs image_bytes"):
+        FigureArtifact(png_bytes=PNG, image_format="png")
+    with pytest.raises(ValueError, match="png_bytes or image_bytes, not both"):
+        FigureArtifact(png_bytes=PNG, image_bytes=WEBP, image_format="webp")
+    with pytest.raises(TypeError, match="image_bytes must be bytes"):
+        FigureArtifact(image_bytes=bytearray(WEBP), image_format="webp")  # ty: ignore[invalid-argument-type]
+
+
+def test_set_figure_role_keeps_the_image() -> None:
+    artifact = set_figure_role(FigureArtifact.from_image(JPEG, "jpeg"), "marked")
+
+    assert (artifact.image_bytes, artifact.image_format, artifact.role) == (JPEG, "jpg", "marked")
+    assert figure_role_suffix(artifact) == "marked"
+
+
+@pytest.mark.parametrize(
+    ("image_format", "expected"),
+    [("jpeg", "jpg"), (".WebP", "webp"), ("svg", "svg"), ("gif", ""), (None, ""), (1, "")],
+)
+def test_normalize_image_format(image_format: object, expected: str) -> None:
+    assert normalize_image_format(image_format) == expected
+
+
+def test_figure_image_problem_reports_non_bytes() -> None:
+    assert figure_image_problem("<svg/>", "svg") == "has image data that is not bytes"
+    assert figure_image_problem(WEBP, "webp") is None

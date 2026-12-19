@@ -22,6 +22,7 @@ from typing_extensions import override
 
 from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.qubit import QubitModel
+from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import (
     BaseTask,
     InputParameterModel,
@@ -362,7 +363,9 @@ class TestBackendSaverPublication:
     @staticmethod
     def _save(output_parameters: dict[str, Any], *, mux: bool = False) -> SimpleNamespace:
         state_manager = MagicMock()
-        state_manager.get_task.return_value = SimpleNamespace(output_parameters=output_parameters)
+        state_manager.get_task.return_value = SimpleNamespace(
+            output_parameters=output_parameters, status=TaskStatusModel.RUNNING
+        )
         execution_record = cast(
             "ExecutionRecord",
             SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1"),

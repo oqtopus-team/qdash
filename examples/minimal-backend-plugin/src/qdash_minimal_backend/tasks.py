@@ -2,7 +2,9 @@
 
 ``CheckResonator`` needs no stored input; ``CheckRabi`` reads the stored readout frequency in
 its ``preprocess``. Both return their plot as a :class:`~qdash.plugin_sdk.FigureArtifact` built
-from Plotly JSON, so the plugin needs no plotting library.
+from Plotly JSON, so the plugin needs no plotting library. Both also return their sweep as
+:class:`~qdash.plugin_sdk.PreFitRawData` from ``extract_raw_data``, which QDash saves as a NetCDF
+file before ``postprocess`` runs, so the sweep is kept even when the fit is rejected.
 
 The plugin names :data:`TASK_CATALOG` as the backend's declared ``task_catalog``, so the QDash
 API lists the live task classes instead of parsing this file. The API imports this module only
@@ -14,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, ClassVar
 
+import numpy as np
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
@@ -23,6 +26,7 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    PreFitRawData,
     PreProcessResult,
     RunParameterSpec,
     RunResult,
@@ -43,6 +47,18 @@ def controller_of(backend: BaseBackend, task_name: str) -> MockController:
 def sweep(start: float, stop: float, points: int) -> list[float]:
     """Return ``points`` evenly spaced values from ``start`` to ``stop``, both included."""
     return [start + (stop - start) * i / (points - 1) for i in range(points)]
+
+
+def sweep_raw_data(
+    qid: str, source: str, axis: str, x: list[float], y: list[float]
+) -> PreFitRawData:
+    """Return one measured sweep as raw data QDash saves before postprocessing."""
+    return PreFitRawData(
+        target=f"Q{qid}",
+        data=np.asarray(y, dtype=float),
+        axes={axis: np.asarray(x, dtype=float)},
+        source_type=f"minimal_lab.{source}",
+    )
 
 
 def line_figure(
@@ -96,7 +112,14 @@ class CheckResonator(BaseTask):
             self.run_parameters["points"].get_value(),
         )
         signal = [controller.measure_reflection(qid, f) for f in frequencies]
-        return RunResult(raw_result={"frequency": frequencies, "signal": signal})
+        return RunResult(raw_result={"qid": qid, "frequency": frequencies, "signal": signal})
+
+    @override
+    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+        raw = run_result.raw_result
+        return [
+            sweep_raw_data(raw["qid"], self.name, "frequency_ghz", raw["frequency"], raw["signal"])
+        ]
 
     @override
     def postprocess(
@@ -159,7 +182,16 @@ class CheckRabi(BaseTask):
             self.run_value("points"),
         )
         population = [controller.measure_excited_population(qid, a, readout) for a in amplitudes]
-        return RunResult(raw_result={"amplitude": amplitudes, "population": population})
+        return RunResult(raw_result={"qid": qid, "amplitude": amplitudes, "population": population})
+
+    @override
+    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+        raw = run_result.raw_result
+        return [
+            sweep_raw_data(
+                raw["qid"], self.name, "amplitude_au", raw["amplitude"], raw["population"]
+            )
+        ]
 
     @override
     def postprocess(

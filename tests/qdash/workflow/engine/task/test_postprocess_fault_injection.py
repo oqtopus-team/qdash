@@ -1,0 +1,795 @@
+"""Fault injection: no unvalidated calibration output survives a failed task.
+
+These tests run the real ``TaskExecutor``, ``TaskStateManager``, ``ExecutionRecord``,
+``TaskHistoryRecorder`` with ``ProvenanceRecorder``, and the pre-push params sync,
+replacing only storage (figures, raw data, calibration database, history,
+provenance, params files) with recording fakes so a failure can be injected at
+each step of postprocessing.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
+
+import plotly.graph_objects as go
+import pytest
+from typing_extensions import override
+
+from qdash.common.mux_mapping import MuxMapping
+from qdash.common.plugins import clear_event_bus
+from qdash.datamodel.task import BaseTaskResultModel, CalibDataModel, TaskStatusModel
+from qdash.plugin_sdk import (
+    CalibrationNoteCapability,
+    ConfigPersistenceCapability,
+    OutputParameterModel,
+    ParameterModel,
+    PostProcessResult,
+    RunResult,
+    TaskWarning,
+)
+from qdash.repository.inmemory import InMemoryExecutionRepository
+from qdash.workflow.engine.execution.record import ExecutionRecord
+from qdash.workflow.engine.task.backend_saver import BackendSaver
+from qdash.workflow.engine.task.executor import TaskExecutor
+from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
+from qdash.workflow.engine.task.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash.workflow.engine.task.types import TaskExecutionError
+from qdash.workflow.service._internal.runtime.publication import (
+    PublicationContext,
+    sync_backend_params_before_push,
+)
+from qdash.workflow.service.github import GitHubPushConfig
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
+TASK = "CheckQubitFrequency"
+PARAM = "qubit_frequency"
+EXECUTION_ID = "exec-new"
+PRIOR = ParameterModel(
+    parameter_name=PARAM, value=4.9, unit="GHz", execution_id="exec-old", task_id="task-old"
+)
+
+
+class _RecordingHistoryRepo:
+    """Task result history that keeps a deep copy of every saved state."""
+
+    def __init__(self) -> None:
+        self.saved: list[BaseTaskResultModel] = []
+
+    def save(self, task: BaseTaskResultModel, execution_model: object) -> None:
+        self.saved.append(task.model_copy(deep=True))
+
+    def set_source_task_id(self, *, project_id: str | None, task_id: str, source_task_id: str):
+        return None
+
+    def update_progress(self, *, project_id: str | None, task_id: str, progress: object) -> None:
+        return None
+
+    def last(self, qid: str) -> BaseTaskResultModel:
+        return next(t for t in reversed(self.saved) if cast("Any", t).qid == qid)
+
+    def list_by_execution(self, **_kwargs: Any) -> list[BaseTaskResultModel]:
+        """Completed results as MongoDB keeps them: one upserted row per task ID."""
+        latest = {task.task_id: task for task in self.saved}
+        return [t for t in latest.values() if t.status == TaskStatusModel.COMPLETED]
+
+
+class _ProvenanceRepos:
+    """Parameter versions, relations and activities recorded by ``ProvenanceRecorder``."""
+
+    def __init__(self) -> None:
+        self.versions: list[dict[str, Any]] = []
+        self.relations: list[dict[str, Any]] = []
+        self.activities: list[dict[str, Any]] = []
+
+    def create_version(self, **kwargs: Any) -> SimpleNamespace:
+        self.versions.append(kwargs)
+        return SimpleNamespace(entity_id=f"{kwargs['parameter_name']}:{kwargs['task_id']}")
+
+    def get_current(self, **_kwargs: Any) -> None:
+        return None
+
+    def get_by_entity_id(self, _entity_id: str) -> None:
+        return None
+
+    def create_relation(self, **kwargs: Any) -> None:
+        self.relations.append(kwargs)
+
+    def create_activity(self, **kwargs: Any) -> None:
+        self.activities.append(kwargs)
+
+    def relation_types(self) -> set[str]:
+        return {str(r["relation_type"]) for r in self.relations}
+
+
+class _CalibrationDb:
+    """Qubit calibration repository whose write can be made to fail."""
+
+    def __init__(self) -> None:
+        self.data: dict[str, dict[str, Any]] = {}
+        self.fail_for: set[str] = set()
+
+    def get_calibration_data_for_update(self, *, qid: str, **_kwargs: Any) -> dict[str, Any]:
+        return dict(self.data.get(qid, {}))
+
+    def update_calib_data(self, *, qid: str, output_parameters: dict[str, Any], **_kw: Any):
+        if qid in self.fail_for:
+            raise RuntimeError(f"database unavailable for qid {qid}")
+        self.data.setdefault(qid, {}).update(output_parameters)
+
+
+class _Notes:
+    """Calibration note capability whose update can be made to fail."""
+
+    def __init__(self) -> None:
+        self.updates: list[str | None] = []
+        self.error: Exception | None = None
+
+    def update_note(self, *, qid: str | None, **_kwargs: Any) -> None:
+        if self.error is not None:
+            raise self.error
+        self.updates.append(qid)
+
+
+class _Backend:
+    name = "fault-injection"
+
+    def __init__(self, notes: _Notes) -> None:
+        self._notes = notes
+
+    def accepts_task(self, _task: object) -> bool:
+        return True
+
+    def get_capability(self, capability_type: type) -> object | None:
+        return self._notes if capability_type is CalibrationNoteCapability else None
+
+
+class _ParamsFiles:
+    """Backend params files written by the pre-push sync."""
+
+    def __init__(self) -> None:
+        self.synced: dict[str, dict[str, Any]] = {}
+
+    def target_files(self, params: dict[str, Any]) -> set[str]:
+        return {f"{name}.yaml" for name in params}
+
+    def update(self, qid: str, params: dict[str, Any]) -> set[str]:
+        self.synced[qid] = {name: _value(parameter) for name, parameter in params.items()}
+        return self.target_files(params)
+
+
+class _ParamsBackend:
+    """A backend that keeps params files, used only by the pre-push sync."""
+
+    name = "fault-injection-params"
+
+    def __init__(self, files: _ParamsFiles) -> None:
+        self._persistence = SimpleNamespace(create_params_updater=lambda _chip_id=None: files)
+
+    def get_capability(self, capability_type: type) -> object | None:
+        return self._persistence if capability_type is ConfigPersistenceCapability else None
+
+
+class _DataSaver:
+    """Figure and raw data storage whose figure save can be made to fail."""
+
+    def __init__(self) -> None:
+        self.figure_error: Exception | None = None
+        self.figure_error_qids: set[str] | None = None
+
+    def save_figures(
+        self, figures: list[Any], task_name: str, task_type: str, qid: str
+    ) -> tuple[list[str], list[str]]:
+        if self.figure_error is not None and (
+            self.figure_error_qids is None or qid in self.figure_error_qids
+        ):
+            raise self.figure_error
+        return [f"fig/{qid}.png"], [f"fig/{qid}.json"]
+
+    def save_raw_data(self, raw_data: list[Any], task_name: str, task_type: str, qid: str):
+        return [f"raw/{qid}.nc"]
+
+
+class _Task:
+    """A qubit task whose postprocess result is chosen per qid."""
+
+    persist_calibration_note = True
+    backend = "fault-injection"
+
+    def __init__(
+        self,
+        results: dict[str, PostProcessResult | Exception],
+        r2: dict[str, float] | None = None,
+        *,
+        is_mux_level: bool = False,
+    ) -> None:
+        self.name = TASK
+        self.r2_threshold = 0.7
+        self.is_mux_level = is_mux_level
+        self.input_parameters: dict[str, Any] = {}
+        self.input_parameters_from_snapshot = False
+        self.input_overrides: dict[str, Any] = {}
+        self.run_overrides: dict[str, Any] = {}
+        self.run_parameters: dict[str, Any] = {}
+        self._results = results
+        self._r2 = r2
+
+    def get_name(self) -> str:
+        return self.name
+
+    def get_task_type(self) -> str:
+        return "qubit"
+
+    def is_qubit_task(self) -> bool:
+        return True
+
+    def is_coupling_task(self) -> bool:
+        return False
+
+    def preprocess(self, _backend: object, _qid: str) -> None:
+        return None
+
+    def validate_run_snapshot(self, _parameters: object) -> None:
+        return None
+
+    def prepare_run(self, _backend: object, _qid: str) -> None:
+        return None
+
+    def resolve_run_parameters(self, _backend: object, _qid: str) -> None:
+        return None
+
+    def run(self, _backend: object, _qid: str) -> RunResult:
+        return RunResult(raw_result={}, r2=self._r2)
+
+    def batch_run(self, _backend: object, _qids: list[str]) -> RunResult:
+        return RunResult(raw_result={}, r2=self._r2)
+
+    def extract_raw_data(self, _run_result: RunResult) -> list[Any]:
+        return [[1.0, 2.0, 3.0]]
+
+    def extract_batch_raw_data(
+        self, _backend: object, _run_result: RunResult, qids: list[str]
+    ) -> dict[str, list[Any]]:
+        return {qid: [[1.0, 2.0, 3.0]] for qid in qids}
+
+    def postprocess(
+        self, _backend: object, _execution_id: str, _run_result: RunResult, qid: str
+    ) -> PostProcessResult:
+        result = self._results[qid]
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    def attach_task_id(self, _task_id: str) -> dict[str, OutputParameterModel]:
+        return {}
+
+
+class _DownstreamTask(_Task):
+    """A later task that reads its input from the execution's calib_data."""
+
+    def __init__(self, state: TaskStateManager, qids: list[str]) -> None:
+        super().__init__({qid: PostProcessResult(output_parameters={}) for qid in qids})
+        self.name = "CheckRabi"
+        self._state = state
+        self.seen: dict[str, object] = {}
+
+    @override
+    def preprocess(self, _backend: object, _qid: str) -> None:
+        self.seen[_qid] = _value(self._state.get_qubit_calib_data(_qid)[PARAM])
+
+
+def _value(stored: Any) -> object:
+    """The value of a parameter stored in the fake database as a model or dict."""
+    return stored["value"] if isinstance(stored, dict) else stored.value
+
+
+def _result(value: float = 5.1, **kwargs: Any) -> PostProcessResult:
+    return PostProcessResult(
+        output_parameters={PARAM: OutputParameterModel(value=value, unit="GHz")},
+        figures=[go.Figure()],
+        **kwargs,
+    )
+
+
+class _Harness:
+    """A TaskExecutor wired to real state with fake storage and a prior valid value."""
+
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        qids: list[str],
+        *,
+        update_calibration_parameters: bool = True,
+        mux_mapping: MuxMapping | None = None,
+    ) -> None:
+        self.qids = qids
+        self.db = _CalibrationDb()
+        self.notes = _Notes()
+        self.backend = _Backend(self.notes)
+        self.saver = _DataSaver()
+        self.history = _RecordingHistoryRepo()
+        self.provenance = _ProvenanceRepos()
+        self.result_processor = TaskResultProcessor()
+        monkeypatch.setattr("qdash.repository.MongoQubitCalibrationRepository", lambda: self.db)
+
+        self.state = TaskStateManager(qids=qids)
+        self.record = ExecutionRecord.create(
+            username="alice",
+            execution_id=EXECUTION_ID,
+            calib_data_path="/tmp/calib",
+            chip_id="chip-1",
+            project_id="project-1",
+            repository=InMemoryExecutionRepository(),
+        )
+        # A previous execution left a valid value in calib_data and the database.
+        prior = CalibDataModel(qubit={qid: {PARAM: PRIOR} for qid in qids})
+        self.state.calib_data = prior.model_copy(deep=True)
+        self.record.merge_calib_data(prior.model_copy(deep=True))
+        for qid in qids:
+            self.db.data[qid] = {PARAM: PRIOR.model_dump()}
+
+        recorder = TaskHistoryRecorder(
+            task_result_history_repo=self.history,
+            chip_history_repo=cast("Any", SimpleNamespace(create_history=lambda **_kw: None)),
+            provenance_recorder=ProvenanceRecorder(
+                parameter_version_repo=cast("Any", self.provenance),
+                provenance_relation_repo=cast("Any", self.provenance),
+                activity_repo=cast("Any", self.provenance),
+            ),
+        )
+        self.executor = TaskExecutor(
+            state_manager=self.state,
+            calib_dir="/tmp/calib",
+            execution_id=EXECUTION_ID,
+            task_manager_id="tm-1",
+            result_processor=self.result_processor,
+            history_recorder=recorder,
+            data_saver=cast("Any", self.saver),
+            update_calibration_parameters=update_calibration_parameters,
+            mux_mapping=mux_mapping,
+        )
+
+    def execute(self, task: _Task, qid: str) -> None:
+        self.executor.execute(
+            cast("Any", task), cast("Any", self.backend), qid, execution_record=self.record
+        )
+
+    def execute_batch(self, task: _Task) -> None:
+        self.executor.execute_batch(
+            cast("Any", task), cast("Any", self.backend), self.qids, execution_record=self.record
+        )
+
+    def task(self, qid: str) -> BaseTaskResultModel:
+        return self.state.get_task(TASK, "qubit", qid)
+
+    def downstream_inputs(self) -> dict[str, object]:
+        """The PARAM value each qid's next task resolves from calib_data."""
+        downstream = _DownstreamTask(self.state, self.qids)
+        for qid in self.qids:
+            self.execute(downstream, qid)
+        return downstream.seen
+
+    def sync_params_before_push(self, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+        """Run the pre-push params YAML sync and return the values it wrote per qid."""
+        monkeypatch.setattr(
+            "qdash.repository.task_result_history.MongoTaskResultHistoryRepository",
+            lambda: self.history,
+        )
+        files = _ParamsFiles()
+        context = PublicationContext(
+            record=self.record,
+            backend=cast("Any", _ParamsBackend(files)),
+            chip_id="chip-1",
+            project_id="project-1",
+            execution_id=EXECUTION_ID,
+            push_config=GitHubPushConfig(),
+            github_integration=None,
+        )
+        sync_backend_params_before_push(context, logging.getLogger(__name__))
+        return {qid: params.get(PARAM) for qid, params in files.synced.items()}
+
+    def assert_failed_without_outputs(self, qid: str) -> None:
+        """The qid failed and its unvalidated value reached nothing; the prior value stands."""
+        task = self.task(qid)
+        assert task.status == TaskStatusModel.FAILED
+        assert task.output_parameters == {}
+        assert task.output_parameter_names == []
+        assert self.state.calib_data.qubit[qid][PARAM] == PRIOR
+        assert self.record.calib_data.qubit[qid][PARAM] == PRIOR
+        assert self.state.get_published_parameter_names(TASK, "qubit", qid) == set()
+        assert _value(self.db.data[qid][PARAM]) == PRIOR.value
+        history = self.history.last(qid)
+        assert history.status == TaskStatusModel.FAILED
+        assert history.output_parameters == {}
+        assert history.output_parameter_names == []
+        task_ids = {v["task_id"] for v in self.provenance.versions}
+        assert task.task_id not in task_ids
+        generated = [
+            r
+            for r in self.provenance.relations
+            if r["relation_type"] != "used" and str(r["source_id"]).endswith(task.task_id)
+        ]
+        assert generated == []
+        # The failed run is still recorded as an activity.
+        assert task.task_id in {a["task_id"] for a in self.provenance.activities}
+
+    def assert_completed_with(self, qid: str, value: float) -> None:
+        task = self.task(qid)
+        assert task.status == TaskStatusModel.COMPLETED
+        assert task.output_parameters[PARAM]["value"] == value
+        assert task.output_parameter_names == [PARAM]
+        assert self.state.calib_data.qubit[qid][PARAM].value == value
+        assert self.record.calib_data.qubit[qid][PARAM].value == value
+        assert _value(self.db.data[qid][PARAM]) == value
+        assert task.task_id in {v["task_id"] for v in self.provenance.versions}
+
+
+@pytest.fixture(autouse=True)
+def _isolated_event_bus() -> Iterator[None]:
+    clear_event_bus()
+    yield
+    clear_event_bus()
+
+
+@pytest.mark.parametrize("validation_error", [None, "fit diverged"])
+def test_figure_save_error_fails_without_publishing(
+    monkeypatch: pytest.MonkeyPatch, validation_error: str | None
+) -> None:
+    harness = _Harness(monkeypatch, ["0"])
+    harness.saver.figure_error = OSError("disk full")
+    task = _Task({"0": _result(validation_error=validation_error)})
+
+    with pytest.raises(TaskExecutionError, match="disk full"):
+        harness.execute(task, "0")
+
+    harness.assert_failed_without_outputs("0")
+    # Raw data saved before postprocess is still referenced for diagnosis.
+    assert harness.task("0").raw_data_path == ["raw/0.nc"]
+    assert harness.notes.updates == []
+
+
+@pytest.mark.parametrize("step", ["validate_r2", "validate_fidelity", "validate_output_values"])
+def test_unexpected_validation_error_fails_without_publishing(
+    monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    harness = _Harness(monkeypatch, ["0"])
+
+    def explode(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError(f"{step} crashed")
+
+    monkeypatch.setattr(harness.result_processor, step, explode)
+    task = _Task({"0": _result()}, r2={"0": 0.99})
+
+    with pytest.raises(TaskExecutionError, match="crashed"):
+        harness.execute(task, "0")
+
+    harness.assert_failed_without_outputs("0")
+    # Diagnostics are saved before outputs are judged.
+    assert harness.task("0").figure_path == ["fig/0.png"]
+    assert harness.task("0").raw_data_path == ["raw/0.nc"]
+
+
+@pytest.mark.parametrize("failure", ["database", "note"])
+def test_backend_save_error_rolls_back_to_the_prior_value(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    harness = _Harness(monkeypatch, ["0"])
+    if failure == "database":
+        harness.db.fail_for = {"0"}
+    else:
+        harness.notes.error = RuntimeError("note store unavailable")
+    task = _Task({"0": _result()}, r2={"0": 0.99})
+
+    with pytest.raises(TaskExecutionError, match="unavailable"):
+        harness.execute(task, "0")
+
+    harness.assert_failed_without_outputs("0")
+    assert harness.task("0").figure_path == ["fig/0.png"]
+
+
+def test_failed_rerun_keeps_the_previous_valid_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch, ["0"])
+    task = _Task({"0": _result(value=6.5)}, r2={"0": 0.2})
+
+    with pytest.raises(ValueError, match="R² value too low"):
+        harness.execute(task, "0")
+
+    harness.assert_failed_without_outputs("0")
+    # The failed backend save still updates the calibration note.
+    assert harness.notes.updates == ["0"]
+    assert harness.downstream_inputs() == {"0": PRIOR.value}
+    assert harness.sync_params_before_push(monkeypatch) == {"0": PRIOR.value}
+
+
+def test_validation_error_keeps_the_previous_valid_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch, ["0"])
+    task = _Task({"0": _result(value=6.5, validation_error="out of range")}, r2={"0": 0.99})
+
+    with pytest.raises(ValueError, match="out of range"):
+        harness.execute(task, "0")
+
+    harness.assert_failed_without_outputs("0")
+    assert harness.notes.updates == ["0"]
+    assert harness.task("0").figure_path == ["fig/0.png"]
+
+
+def test_accepted_result_replaces_the_previous_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch, ["0"])
+
+    harness.execute(_Task({"0": _result(value=5.3)}, r2={"0": 0.99}), "0")
+
+    harness.assert_completed_with("0", 5.3)
+    assert harness.provenance.relation_types() >= {"wasGeneratedBy"}
+    assert harness.downstream_inputs() == {"0": 5.3}
+    assert harness.sync_params_before_push(monkeypatch) == {"0": 5.3}
+
+
+@pytest.mark.parametrize(
+    ("retry_r2", "retry_error"),
+    [
+        pytest.param({"0": 0.2}, "R² value too low", id="low_r2"),
+        pytest.param({"1": 0.99}, None, id="missing_r2"),
+    ],
+)
+def test_failed_retry_keeps_the_first_attempts_value(
+    monkeypatch: pytest.MonkeyPatch, retry_r2: dict[str, float], retry_error: str | None
+) -> None:
+    harness = _Harness(monkeypatch, ["0"])
+    harness.execute(_Task({"0": _result(value=5.3)}, r2={"0": 0.99}), "0")
+    harness.assert_completed_with("0", 5.3)
+    first_attempt = harness.history.last("0")
+    assert first_attempt.output_parameters[PARAM]["database_updated"] is True
+
+    retry = _Task({"0": _result(value=6.5)}, r2=retry_r2)
+    if retry_error is None:
+        # A missing R² saves nothing but does not raise.
+        harness.execute(retry, "0")
+    else:
+        with pytest.raises(ValueError, match=retry_error):
+            harness.execute(retry, "0")
+
+    task = harness.task("0")
+    assert task.output_parameters == {}
+    assert task.output_parameter_names == []
+    assert harness.state.get_published_parameter_names(TASK, "qubit", "0") == set()
+    retry_history = harness.history.last("0")
+    assert retry_history.output_parameters == {}
+    assert retry_history.output_parameter_names == []
+    # The retry neither republishes nor discards the first attempt's valid value.
+    assert harness.state.calib_data.qubit["0"][PARAM].value == 5.3
+    assert harness.record.calib_data.qubit["0"][PARAM].value == 5.3
+    assert _value(harness.db.data["0"][PARAM]) == 5.3
+    # The retry is its own result, so the first attempt's completed row survives.
+    assert retry_history.task_id != first_attempt.task_id
+    assert harness.history.list_by_execution()[0].task_id == first_attempt.task_id
+    assert harness.downstream_inputs() == {"0": 5.3}
+    assert harness.sync_params_before_push(monkeypatch) == {"0": 5.3}
+    assert harness.task("0").figure_path == ["fig/0.png"]
+
+
+def test_staged_result_stays_out_of_calib_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch, ["0"], update_calibration_parameters=False)
+
+    harness.execute(_Task({"0": _result(value=5.3)}, r2={"0": 0.99}), "0")
+
+    task = harness.task("0")
+    assert task.status == TaskStatusModel.COMPLETED
+    assert task.output_parameters[PARAM]["value"] == 5.3
+    assert task.output_parameters[PARAM]["database_updated"] is False
+    assert harness.state.calib_data.qubit["0"][PARAM] == PRIOR
+    assert harness.record.calib_data.qubit["0"][PARAM] == PRIOR
+    assert _value(harness.db.data["0"][PARAM]) == PRIOR.value
+    # A staged output is recorded in history but creates no parameter version.
+    assert harness.provenance.versions == []
+
+
+def test_batch_validation_failure_fails_only_its_qid(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch, ["0", "1"])
+    task = _Task({"0": _result(value=5.3), "1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.1})
+
+    harness.execute_batch(task)
+
+    harness.assert_completed_with("0", 5.3)
+    harness.assert_failed_without_outputs("1")
+
+
+@pytest.mark.parametrize(
+    "inject",
+    [
+        pytest.param(lambda h: h.db.fail_for.add("1"), id="database"),
+        pytest.param(
+            lambda h: (
+                setattr(h.saver, "figure_error_qids", {"1"})
+                or setattr(h.saver, "figure_error", OSError("disk full"))
+            ),
+            id="figure",
+        ),
+    ],
+)
+def test_batch_unexpected_error_rolls_back_its_qid(
+    monkeypatch: pytest.MonkeyPatch, inject: Callable[[_Harness], object]
+) -> None:
+    harness = _Harness(monkeypatch, ["0", "1"])
+    inject(harness)
+    task = _Task({"0": _result(value=5.3), "1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99})
+
+    with pytest.raises(TaskExecutionError):
+        harness.execute_batch(task)
+
+    harness.assert_completed_with("0", 5.3)
+    harness.assert_failed_without_outputs("1")
+
+
+@pytest.mark.parametrize(
+    "inject",
+    [
+        pytest.param(lambda h: h.db.fail_for.add("1"), id="database"),
+        pytest.param(
+            lambda h: (
+                setattr(h.saver, "figure_error_qids", {"1"})
+                or setattr(h.saver, "figure_error", OSError("disk full"))
+            ),
+            id="figure",
+        ),
+        pytest.param(lambda h: None, id="validation_error"),
+        pytest.param(lambda h: None, id="postprocess_crash"),
+    ],
+)
+def test_mux_distribution_failure_rolls_back_only_that_qid(
+    monkeypatch: pytest.MonkeyPatch,
+    inject: Callable[[_Harness], object],
+    request: pytest.FixtureRequest,
+) -> None:
+    harness = _Harness(
+        monkeypatch, ["0", "1", "2"], mux_mapping=MuxMapping.from_groups({0: ["0", "1", "2"]})
+    )
+    inject(harness)
+    case = request.node.callspec.id
+    member_result: PostProcessResult | Exception = _result(value=6.5)
+    if case == "validation_error":
+        member_result = _result(value=6.5, validation_error="out of range")
+    elif case == "postprocess_crash":
+        member_result = RuntimeError("postprocess crashed")
+    task = _Task(
+        {"0": _result(value=5.3), "1": member_result, "2": _result(value=5.7)},
+        r2={"0": 0.99, "1": 0.99, "2": 0.99},
+        is_mux_level=True,
+    )
+
+    harness.execute(task, "0")
+
+    harness.assert_completed_with("0", 5.3)
+    harness.assert_completed_with("2", 5.7)
+    harness.assert_failed_without_outputs("1")
+    if case in {"database", "validation_error"}:
+        # Diagnostics saved before the member was rejected stay referenced.
+        assert harness.task("1").figure_path == ["fig/1.png"]
+        assert harness.task("1").json_figure_path == ["fig/1.json"]
+
+
+@pytest.mark.parametrize(
+    ("member_r2", "message"),
+    [
+        pytest.param({"1": 0.1}, "R² value too low", id="low"),
+        pytest.param({}, "R² value is missing", id="missing"),
+        pytest.param({"1": math.nan}, "R² value is not finite", id="nan"),
+    ],
+)
+def test_mux_member_r2_failure_fails_only_that_member(
+    monkeypatch: pytest.MonkeyPatch, member_r2: dict[str, float], message: str
+) -> None:
+    harness = _Harness(
+        monkeypatch, ["0", "1", "2"], mux_mapping=MuxMapping.from_groups({0: ["0", "1", "2"]})
+    )
+    warning = TaskWarning(code="large_residuals", message="fit residuals are large")
+    task = _Task(
+        {
+            "0": _result(value=5.3),
+            "1": _result(value=6.5, warnings=[warning]),
+            "2": _result(value=5.7),
+        },
+        r2={"0": 0.99, "2": 0.99, **member_r2},
+        is_mux_level=True,
+    )
+
+    harness.execute(task, "0")
+
+    harness.assert_completed_with("0", 5.3)
+    harness.assert_completed_with("2", 5.7)
+    harness.assert_failed_without_outputs("1")
+    member = harness.task("1")
+    assert message in member.message
+    assert member.figure_path == ["fig/1.png"]
+    assert member.json_figure_path == ["fig/1.json"]
+    assert member.warnings == [warning]
+    assert harness.downstream_inputs() == {"0": 5.3, "1": PRIOR.value, "2": 5.7}
+    assert harness.sync_params_before_push(monkeypatch) == {
+        "0": 5.3,
+        "1": PRIOR.value,
+        "2": 5.7,
+    }
+
+
+def test_mux_member_cancelled_during_save_rolls_back_its_outputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(
+        monkeypatch, ["0", "1", "2"], mux_mapping=MuxMapping.from_groups({0: ["0", "1", "2"]})
+    )
+    original_save = BackendSaver.save_mux_qid
+
+    def cancel_for_member(self: BackendSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
+        if qid == "1":
+            # The member's outputs are already committed to calib_data at this point.
+            assert harness.state.calib_data.qubit["1"][PARAM].value == 6.5
+            raise asyncio.CancelledError
+        original_save(self, task, record, qid, *args)
+
+    monkeypatch.setattr(BackendSaver, "save_mux_qid", cancel_for_member)
+    task = _Task(
+        {"0": _result(value=5.3), "1": _result(value=6.5), "2": _result(value=5.7)},
+        r2={"0": 0.99, "1": 0.99, "2": 0.99},
+        is_mux_level=True,
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        harness.execute(task, "0")
+    # The caller fails the runs a cancellation left running and finalizes the record.
+    harness.executor.fail_running_tasks(
+        TASK, "qubit", ["0"], TimeoutError("task timed out"), harness.record
+    )
+
+    harness.assert_failed_without_outputs("1")
+    # The cancellation stopped the fan-out before the remaining member.
+    assert harness.state.calib_data.qubit["2"][PARAM] == PRIOR
+    assert harness.record.calib_data.qubit["2"][PARAM] == PRIOR
+
+
+def test_mux_member_history_error_does_not_mask_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(
+        monkeypatch, ["0", "1", "2"], mux_mapping=MuxMapping.from_groups({0: ["0", "1", "2"]})
+    )
+    original_save = BackendSaver.save_mux_qid
+    original_record = TaskHistoryRecorder.record_task_result
+
+    def cancel_for_member(self: BackendSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
+        if qid == "1":
+            raise asyncio.CancelledError
+        original_save(self, task, record, qid, *args)
+
+    def fail_for_member(self: TaskHistoryRecorder, task: Any, *args: Any) -> None:
+        if task.qid == "1":
+            raise TaskExecutionError("history store unavailable")
+        original_record(self, task, *args)
+
+    monkeypatch.setattr(BackendSaver, "save_mux_qid", cancel_for_member)
+    monkeypatch.setattr(TaskHistoryRecorder, "record_task_result", fail_for_member)
+    task = _Task(
+        {"0": _result(value=5.3), "1": _result(value=6.5), "2": _result(value=5.7)},
+        r2={"0": 0.99, "1": 0.99, "2": 0.99},
+        is_mux_level=True,
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        harness.execute(task, "0")
+    harness.executor.fail_running_tasks(
+        TASK, "qubit", ["0"], TimeoutError("task timed out"), harness.record
+    )
+
+    member = harness.task("1")
+    assert member.status == TaskStatusModel.FAILED
+    assert member.output_parameters == {}
+    assert member.output_parameter_names == []
+    assert harness.state.get_published_parameter_names(TASK, "qubit", "1") == set()
+    assert harness.state.calib_data.qubit["1"][PARAM] == PRIOR
+    assert harness.record.calib_data.qubit["1"][PARAM] == PRIOR
+    assert _value(harness.db.data["1"][PARAM]) == PRIOR.value

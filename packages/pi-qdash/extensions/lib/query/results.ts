@@ -1,3 +1,5 @@
+import { isVisionImageType } from "../connection/qdash-connection-checks.js";
+
 export function redact(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redact);
   if (value && typeof value === "object") {
@@ -33,7 +35,8 @@ export function toTextToolResult(text: string, data: unknown, details: Record<st
  * Result of a tool that fetched a figure: the text summary plus, for an image,
  * the image itself as model-visible content. Without the image block a
  * vision model only reads that a figure exists; with it, it can judge the
- * curve. Non-image figures (JSON) keep a text-only result.
+ * curve. Figures a model cannot take as an image (JSON, SVG) keep a text-only
+ * result.
  */
 export function toFigureToolResult<D extends Record<string, unknown>>(
   text: string,
@@ -46,7 +49,7 @@ export function toFigureToolResult<D extends Record<string, unknown>>(
     content: [{ type: "text" as const, text }],
     details: { ...details, data: redact(data) },
   };
-  if (!figure.base64 || !figure.mediaType.startsWith("image/")) return result;
+  if (!figure.base64 || !isVisionImageType(figure.mediaType)) return result;
   return {
     ...result,
     content: [...result.content, { type: "image" as const, data: figure.base64, mimeType: figure.mediaType }],
