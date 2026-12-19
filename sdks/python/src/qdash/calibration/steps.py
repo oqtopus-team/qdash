@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
 from qdash.calibration._task_call import CALL_ID_PATTERN, TaskCall
 
@@ -40,12 +40,21 @@ __all__ = [
 STEP_ID_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
 
 OneQubitExecutionMode = Literal[
-    "parallel_by_round", "parallel_by_mux", "simultaneous_spectroscopy", "sequential"
+    "parallel_by_round",
+    "parallel_by_mux",
+    "simultaneous_spectroscopy",
+    "sequential",
+    "parallel_batch",
 ]
 """Modes of ``BringUp``; it has no manual rounds."""
 
 OneQubitStepExecutionMode = Literal[
-    "parallel_by_round", "parallel_by_mux", "simultaneous_spectroscopy", "sequential", "manual"
+    "parallel_by_round",
+    "parallel_by_mux",
+    "simultaneous_spectroscopy",
+    "sequential",
+    "parallel_batch",
+    "manual",
 ]
 """Modes of ``OneQubit``."""
 
@@ -133,6 +142,10 @@ class BringUp(ExecutionStep):
     """Initial characterization: spectroscopy and chevron per MUX and qubit.
 
     ``tasks`` defaults to the bring-up task calls; ``execution_mode`` applies to MUX targets.
+    ``"parallel_batch"`` runs tasks with batch execution over box-atomic MUX chunks,
+    one worker process per chunk (a MUX-level task over the chunk's MUX
+    representatives, a qubit-level task over its qubits); ``max_parallel_workers`` (``parallel_batch``
+    only) caps those processes, and unset uses the server's limit.
     """
 
     type: ClassVar[str] = "BringUp"
@@ -141,8 +154,18 @@ class BringUp(ExecutionStep):
     tasks: list[TaskCall] | None = None
     execution_mode: OneQubitExecutionMode = "parallel_by_mux"
     continue_on_failure: bool = False
+    max_parallel_workers: StrictInt | None = Field(default=None, ge=1)
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
+
+    @model_validator(mode="after")
+    def _workers(self) -> BringUp:
+        if self.max_parallel_workers is not None and self.execution_mode != "parallel_batch":
+            raise ValueError(
+                f"{self.step_id or self.type}: max_parallel_workers applies only to "
+                f"execution_mode 'parallel_batch', not {self.execution_mode!r}"
+            )
+        return self
 
 
 class OneQubit(ExecutionStep):

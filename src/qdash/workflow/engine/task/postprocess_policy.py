@@ -26,6 +26,8 @@ from qdash.workflow.engine.task.state_manager.data import expand_published_param
 from qdash.workflow.engine.task.types import PostprocessValidationError
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from qdash.plugin_sdk import BaseBackend, OutputParameterModel, PostProcessResult, RunResult
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.artifacts import TaskArtifactSaver
@@ -333,12 +335,14 @@ class PostprocessApplier:
         postprocess_result: PostProcessResult,
         qid: str,
         execution_record: ExecutionRecord | None,
+        members: Collection[str] | None = None,
     ) -> dict[str, Any]:
         """Apply the representative qid's result, then fan a MUX-level result out.
 
         A MUX-level result is judged per qid: the representative's own
         validation error must not withhold the other members' results, so it is
-        raised only after the fan-out.
+        raised only after the fan-out. ``members`` limits the fan-out to those
+        MUX members; ``None`` fans out to every member.
         """
         is_mux = getattr(task, "is_mux_level", False)
         output_parameters: dict[str, Any] = {}
@@ -355,7 +359,9 @@ class PostprocessApplier:
         if execution_record is not None and is_mux:
             task_name = task.get_name()
             logger.debug("Starting MUX distribution for task=%s, qid=%s", task_name, qid)
-            self._mux_distributor.distribute(task, backend, execution_record, run_result, qid)
+            self._mux_distributor.distribute(
+                task, backend, execution_record, run_result, qid, members=members
+            )
             logger.debug("Finished MUX distribution for task=%s, qid=%s", task_name, qid)
 
         if representative_error is not None:

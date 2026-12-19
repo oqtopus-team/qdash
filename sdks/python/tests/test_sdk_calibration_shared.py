@@ -15,6 +15,7 @@ import pytest
 
 from qdash.calibration import (
     STEP_TYPES,
+    BringUp,
     CouplingTargets,
     MuxTargets,
     QubitTargets,
@@ -86,6 +87,23 @@ def test_the_fixture_lists_every_definition_field() -> None:
     assert {name: list(cls.model_fields) for name, cls in STEP_TYPES.items()} == CASES[
         "step_fields"
     ]
+
+
+def test_bring_up_omits_an_unset_worker_cap() -> None:
+    assert BringUp(execution_mode="parallel_batch").to_spec() == {
+        "type": "BringUp",
+        "execution_mode": "parallel_batch",
+    }
+    assert BringUp(execution_mode="parallel_batch", max_parallel_workers=4).to_spec() == {
+        "type": "BringUp",
+        "execution_mode": "parallel_batch",
+        "max_parallel_workers": 4,
+    }
+
+
+def test_bring_up_refuses_a_worker_cap_outside_parallel_batch() -> None:
+    with pytest.raises(ValueError, match="max_parallel_workers applies only"):
+        BringUp(max_parallel_workers=4)
 
 
 def test_every_step_type_has_a_valid_and_an_invalid_case() -> None:

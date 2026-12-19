@@ -304,10 +304,19 @@ def test_legacy_pinned_mux_task_fans_out_through_the_executor() -> None:
     resolve.assert_not_called()
 
 
-def _execute_batch(executor: TaskExecutor, task: _ProbeTask, qids: list[str]) -> Any:
+def _execute_batch(
+    executor: TaskExecutor,
+    task: _ProbeTask,
+    qids: list[str],
+    mux_fanout: dict[str, list[str]] | None = None,
+) -> Any:
     # The probe implements only what execute_batch() calls; the backend is never used.
     return executor.execute_batch(
-        cast("Any", task), cast("Any", SimpleNamespace()), qids, execution_record=MagicMock()
+        cast("Any", task),
+        cast("Any", SimpleNamespace()),
+        qids,
+        execution_record=MagicMock(),
+        mux_fanout=mux_fanout,
     )
 
 
@@ -368,6 +377,131 @@ def test_pinned_mux_batch_runs_once_and_postprocesses_each_qid() -> None:
     ]
     cast("MagicMock", executor.state_manager).update_task_status_to_failed.assert_not_called()
     resolve.assert_not_called()
+
+
+def _postprocessed(task: _ProbeTask) -> list[str]:
+    return [call.split(":", 1)[1] for call in task.calls if call.startswith("postprocess")]
+
+
+@pytest.mark.parametrize("qids", [["0"], ["0", "4"]])
+def test_mux_batch_without_fanout_publishes_only_its_own_qids(qids: list[str]) -> None:
+    """A simultaneous_spectroscopy batch never publishes members it did not select.
+
+    Regression: qubit 1 stopped after an earlier call, so the next MUX-level batch
+    runs over representative 0 alone. Qubit 1 and the unselected members 2 and 3
+    must not be postprocessed or published from it.
+    """
+    executor = _executor(MuxMapping.legacy())
+    task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
+    state_manager = cast("MagicMock", executor.state_manager)
+
+    _, results = _execute_batch(executor, task, qids)
+
+    assert all(result.success for result in results.values())
+    assert _postprocessed(task) == qids
+    started = {call.args[2] for call in state_manager.start_task.call_args_list}
+    assert started == set(qids)
+
+
+def test_mux_batch_fans_out_only_to_the_members_it_lists() -> None:
+    executor = _executor(MuxMapping.legacy())
+    task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
+
+    _, results = _execute_batch(executor, task, ["0", "4"], mux_fanout={"0": ["2", "3"], "4": []})
+
+    assert all(result.success for result in results.values())
+    # Member 1 (stopped) and MUX 1's members (none listed) receive nothing.
+    assert _postprocessed(task) == ["0", "2", "3", "4"]
+
+
+def test_mux_fanout_is_ignored_for_qids_that_cannot_represent_their_mux() -> None:
+    executor = _executor(MuxMapping.legacy())
+    task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
+
+    _execute_batch(
+        executor,
+        task,
+        ["0", "1", "5"],
+        mux_fanout={"0": ["2", "3"], "1": ["2"], "5": ["6"]},
+    )
+
+    # MUX 0 already has member 1 in the batch and 5 is no representative.
+    assert _postprocessed(task) == ["0", "1", "5"]
+
+
+def test_mux_fanout_skips_members_outside_the_representatives_mux() -> None:
+    executor = _executor(MuxMapping.legacy())
+    task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
+
+    _execute_batch(executor, task, ["0", "4"], mux_fanout={"0": ["1", "5"]})
+
+    assert _postprocessed(task) == ["0", "1", "4"]
+
+
+def test_non_mux_batch_never_fans_out() -> None:
+    executor = _executor(MuxMapping.legacy())
+    task = _ProbeTask("CheckQubitSpectroscopy", is_mux_level=False)
+
+    _execute_batch(executor, task, ["0", "4"], mux_fanout={"0": ["1"], "4": ["5"]})
+
+    assert [call for call in task.calls if call.startswith("postprocess")] == [
+        "postprocess:0",
+        "postprocess:4",
+    ]
+
+
+class _ParticipantProbeTask(_ProbeTask):
+    """Opts into the optional ``prepare_batch_mux_participants`` hook."""
+
+    def __init__(self, name: str, *, is_mux_level: bool) -> None:
+        super().__init__(name, is_mux_level=is_mux_level)
+        self.participants: list[dict[str, list[str]]] = []
+
+    def prepare_batch_mux_participants(self, participants_by_rep: dict[str, list[str]]) -> None:
+        self.participants.append(dict(participants_by_rep))
+        self.calls.append("prepare_batch_mux_participants")
+
+
+def test_a_fanned_out_batch_tells_the_task_which_members_still_run() -> None:
+    executor = _executor(MuxMapping.legacy())
+    task = _ParticipantProbeTask("CheckResonatorQubitMapping", is_mux_level=True)
+
+    _execute_batch(executor, task, ["0", "4"], mux_fanout={"0": ["2", "3"], "4": []})
+
+    # Member 1 stopped earlier, so MUX 0 offers only 0, 2 and 3 to drive.
+    assert task.participants == [{"0": ["0", "2", "3"], "4": ["4"]}]
+    assert task.calls.index("prepare_batch_mux_participants") < task.calls.index("batch_run:0,4")
+
+
+def test_a_batch_without_fanout_clears_the_participants() -> None:
+    executor = _executor(MuxMapping.legacy())
+    task = _ParticipantProbeTask("CheckResonatorQubitMapping", is_mux_level=True)
+
+    _execute_batch(executor, task, ["0", "4"])
+
+    assert task.participants == [{}]
+
+
+def test_a_task_without_the_hook_runs_unchanged() -> None:
+    executor = _executor(MuxMapping.legacy())
+    task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
+
+    _, results = _execute_batch(executor, task, ["0"], mux_fanout={"0": ["2"]})
+
+    assert all(result.success for result in results.values())
+    assert not hasattr(task, "prepare_batch_mux_participants")
+
+
+def test_batch_representatives_need_slot_zero_and_a_mux_of_their_own() -> None:
+    mapping = MuxMapping.from_groups(
+        {0: ["0", "1"], 1: ["4", "5"], 2: ["8", "9"]},
+        known_qids=["0", "1", "4", "5", "8", "9", "20"],
+    )
+    distributor = _distributor(mapping)
+
+    assert distributor.batch_representatives(["0", "4", "8"]) == {"0", "4", "8"}
+    assert distributor.batch_representatives(["0", "1", "4", "9", "20", "x"]) == {"4"}
+    assert _distributor(None).batch_representatives(["0", "4"]) == set()
 
 
 # ------------------------------------------------------------- per-qid validation
@@ -623,3 +757,63 @@ def test_each_distributed_sibling_emits_its_own_task_event(
     assert {(event.backend, event.task_name) for event in outcomes} == {
         ("lab", "CheckResonatorQubitMapping")
     }
+
+
+def _member_history_failure(kind: str) -> Exception:
+    from bson.errors import InvalidDocument
+    from pymongo.errors import AutoReconnect, DocumentTooLarge
+
+    if kind == "too_large":
+        return DocumentTooLarge("BSON document too large (16777217 bytes)")
+    if kind == "invalid":
+        return InvalidDocument("cannot encode object: <object object>")
+    return ExceptionGroup("history write failed", [AutoReconnect("connection lost")])
+
+
+@pytest.mark.parametrize("kind", ["too_large", "invalid", "group"])
+def test_a_member_history_failure_after_the_batch_measured_is_never_retried(kind: str) -> None:
+    from qdash.workflow.engine.task.types import TaskPersistenceError
+    from qdash.workflow.service._internal.call_runner import aborts_batch_retry
+
+    executor = _executor(MuxMapping.legacy())
+    tasks: dict[str, MagicMock] = {}
+
+    def task_of(_name: str, _kind: str, qid: str) -> MagicMock:
+        return tasks.setdefault(qid, MagicMock(qid=qid, warnings=[], invocation=None))
+
+    state_manager = cast("MagicMock", executor.state_manager)
+    state_manager.get_task.side_effect = task_of
+    state_manager.ensure_task_exists.side_effect = task_of
+    error = _member_history_failure(kind)
+    saved: list[str] = []
+
+    def record(task: Any, _model: Any) -> None:
+        saved.append(task.qid)
+        if task.qid == "1":
+            raise error
+
+    cast("MagicMock", executor.history_recorder).record_task_result.side_effect = record
+    task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
+
+    with pytest.raises(TaskPersistenceError, match="recording its") as raised:
+        _execute_batch(
+            executor, task, ["0", "4"], mux_fanout={"0": ["1", "2", "3"], "4": ["5", "6", "7"]}
+        )
+
+    assert [call for call in task.calls if call.startswith("batch_run")] == ["batch_run:0,4"]
+    assert "1" in saved
+    # The representatives' own history is still written after the member failure.
+    assert {"0", "4"} <= set(saved)
+    assert raised.value.abort_batch_retry is True
+    assert aborts_batch_retry(raised.value)
+    cause = raised.value.__cause__
+    assert cause is not None
+    assert error in {cause, cause.__cause__}
+
+
+@pytest.mark.parametrize("kind", ["too_large", "invalid", "group"])
+def test_bson_and_grouped_database_errors_are_persistence_failures(kind: str) -> None:
+    from qdash.workflow.engine.task.executor import _is_persistence_failure
+
+    assert _is_persistence_failure(_member_history_failure(kind))
+    assert not _is_persistence_failure(ExceptionGroup("other", [ValueError("bad fit")]))

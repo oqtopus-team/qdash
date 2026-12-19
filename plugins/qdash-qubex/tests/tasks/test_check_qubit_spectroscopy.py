@@ -9,6 +9,7 @@ import plotly.graph_objects as go
 import pytest
 
 from qdash.plugin_sdk import PostProcessResult, RunResult
+from qdash_qubex.tasks._runtime import batch_inputs
 from qdash_qubex.tasks.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy
 
 if TYPE_CHECKING:
@@ -201,6 +202,13 @@ def test_measurement_settings_are_forwarded_to_qubex(
         task, "_modified_qubit_readout_frequencies", lambda *args, **kwargs: nullcontext()
     )
     monkeypatch.setattr(task, "_recover_f01", lambda _exp, _qid, _label, result, **_kw: result)
+    # A batch reads each qubit's stored calibration and its explicit sweep.
+    stored = {
+        "readout_frequency": {"value": 6.0, "unit": "GHz"},
+        "readout_amplitude": {"value": 0.04, "unit": "a.u."},
+    }
+    monkeypatch.setattr(batch_inputs, "stored_calibration", lambda _backend, _qid: stored)
+    task.run_parameters["frequency_range"].value = (4.0, 4.1, 0.01)
 
     if simultaneous_drive is not None:
         task.run_parameters["simultaneous_drive"].value = simultaneous_drive

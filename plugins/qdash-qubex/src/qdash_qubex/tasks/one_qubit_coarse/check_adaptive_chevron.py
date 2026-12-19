@@ -27,6 +27,7 @@ from qdash_qubex.tasks._multiplexed.chevron import (
     temporary_readout_amplitudes,
 )
 from qdash_qubex.tasks._multiplexed.sweep import default_max_readout_span_ghz
+from qdash_qubex.tasks._runtime.quel3_workarounds import guard_quel3_execution
 from qdash_qubex.tasks.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -34,6 +35,7 @@ from qdash_qubex.tasks.base import (
 from qdash_qubex.tasks.cw.check_control_amplitude import retry_amplitudes
 from qdash_qubex.tasks.one_qubit_coarse._adaptive_chevron import (
     Attempt,
+    AttemptLog,
     ChevronInputs,
     adaptive_result_data,
     attempt_log_message,
@@ -324,17 +326,18 @@ class CheckAdaptiveChevron(QubexTask):
         qubit_frequency: float,
         control_amplitude: float,
     ) -> dict[str, Any]:
-        adaptive_result = estimate_qubit_frequency_from_chevron_adaptive(
-            exp=exp,
-            targets=[label],
-            frequencies={label: qubit_frequency},
-            amplitudes={label: control_amplitude},
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
-            target_amplitude_scale_bounds=target_amplitude_scale_bounds(control_amplitude),
-            plot=False,
-            save_image=False,
-        )
+        with guard_quel3_execution(f"adaptive chevron of {label}"):
+            adaptive_result = estimate_qubit_frequency_from_chevron_adaptive(
+                exp=exp,
+                targets=[label],
+                frequencies={label: qubit_frequency},
+                amplitudes={label: control_amplitude},
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+                target_amplitude_scale_bounds=target_amplitude_scale_bounds(control_amplitude),
+                plot=False,
+                save_image=False,
+            )
         result_data = adaptive_result_data(adaptive_result)
         result_data["figures"] = getattr(adaptive_result, "figures", {})
         return result_data
@@ -345,7 +348,8 @@ class CheckAdaptiveChevron(QubexTask):
 
         Each qubit's inputs come from its stored calibration, as ``run`` resolves
         them in preprocess. With ``multiplex_qubits`` the qubits of each MUX are
-        measured by ``multiplexed_adaptive_chevron``; otherwise each qubit runs the
+        measured by ``multiplexed_adaptive_chevron``, the same readout group of every
+        MUX at once; otherwise each qubit runs the
         Qubex adaptive chevron on its own. A drive-power retry
         (``retry_power_offsets_db``) reruns only the qubits whose every attempt so
         far failed. ``postprocess`` then reads each qubit from the merged result.
@@ -373,7 +377,10 @@ class CheckAdaptiveChevron(QubexTask):
             label: retry_amplitudes(values.control_amplitude, offsets)
             for label, values in inputs.items()
         }
-        attempts: dict[str, list[Attempt]] = {label: [] for label in inputs}
+        # Each round's result covers every measured qubit; a qubit keeps only a
+        # summary per attempt and its selected attempt's own payload, so the
+        # round's result is released before the next round runs.
+        attempts = {label: AttemptLog(label) for label in inputs}
         pending = list(inputs)
         round_index = 0
         while pending:
@@ -387,11 +394,12 @@ class CheckAdaptiveChevron(QubexTask):
             result = self._measure_units(exp, unit_labels, inputs, amplitudes, slots)
             for label, amplitude in amplitudes.items():
                 error = self._validation_error(result, label)
-                attempts[label].append((amplitude, result, error))
+                attempts[label].record(amplitude, result, error)
                 run_logger(logger).info(
                     attempt_log_message("batch_run", label, amplitude, result, error)
                 )
-            pending = [label for label in amplitudes if attempts[label][-1][2] is not None]
+            del result
+            pending = [label for label in amplitudes if attempts[label].last_error is not None]
             round_index += 1
 
         self.save_calibration(backend)
@@ -421,30 +429,40 @@ class CheckAdaptiveChevron(QubexTask):
         amplitudes: Mapping[str, float],
         slots: Mapping[str, int],
     ) -> dict[str, Any]:
-        """One attempt for the qubits in ``amplitudes``, merged into one result."""
+        """One attempt for the qubits in ``amplitudes``, merged into one result.
+
+        With ``multiplex_qubits`` the requested qubits of every MUX run in one
+        multiplexed call, so a retry round rescans the remaining qubits of every
+        MUX together; otherwise each qubit runs on its own.
+        """
         merged = empty_attempt_result()
-        for unit in units:
-            labels = [label for label in unit if label in amplitudes]
-            if not labels:
-                continue
-            if self._run_value("multiplex_qubits"):
-                result = self._run_multiplexed(exp, labels, inputs, amplitudes, slots)
+        active_units = [
+            active
+            for active in ([label for label in unit if label in amplitudes] for unit in units)
+            if active
+        ]
+        if self._run_value("multiplex_qubits"):
+            if active_units:
+                result = self._run_multiplexed(exp, active_units, inputs, amplitudes, slots)
                 merged["readout_groups"].extend(result["readout_groups"])
-            else:
-                result = self._run_single(exp, labels[0], inputs[labels[0]], amplitudes[labels[0]])
-                merged["readout_groups"].append(labels)
+                merge_unit_result(merged, result)
+            return merged
+        for labels in active_units:
+            result = self._run_single(exp, labels[0], inputs[labels[0]], amplitudes[labels[0]])
+            merged["readout_groups"].append(labels)
             merge_unit_result(merged, result)
         return merged
 
     def _run_multiplexed(
         self,
         exp: Any,
-        labels: list[str],
+        mux_units: list[list[str]],
         inputs: Mapping[str, ChevronInputs],
         amplitudes: Mapping[str, float],
         slots: Mapping[str, int],
     ) -> dict[str, Any]:
-        """Measure one MUX's qubits with the multiplexed shim, control carriers as in ``run``."""
+        """Measure every MUX's qubits in waves with the shim, control carriers as in ``run``."""
+        labels = [label for unit in mux_units for label in unit]
         with ExitStack() as stack:
             for label in labels:
                 stack.enter_context(
@@ -461,9 +479,8 @@ class CheckAdaptiveChevron(QubexTask):
                 amplitudes={label: amplitudes[label] for label in labels},
                 readout_frequencies={label: inputs[label].readout_frequency for label in labels},
                 readout_amplitudes={label: inputs[label].readout_amplitude for label in labels},
-                mux_slots=(
-                    {label: slots[label] for label in labels} if labels[0] in slots else None
-                ),
+                mux_slots={label: slots[label] for label in labels if label in slots} or None,
+                mux_units=mux_units,
                 max_readout_span_ghz=self._max_readout_span(exp),
                 allow_adjacent=bool(self._run_value("allow_adjacent_multiplex")),
                 n_shots=self.run_parameters["shots"].get_value(),

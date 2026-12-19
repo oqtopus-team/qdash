@@ -25,12 +25,17 @@ class BringUpStep(UniversalBaseModel):
 
     execution_mode: typing.Optional[BringUpStepExecutionMode] = pydantic.Field(default=None)
     """
-    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. Bring-up has no manual rounds.
+    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
     """
 
     continue_on_failure: typing.Optional[bool] = pydantic.Field(default=None)
     """
     Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
+    """
+
+    max_parallel_workers: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

@@ -22,13 +22,23 @@ class AbsolutePeriod(BaseModel):
 
 class BringUpStepExecutionMode(StrEnum):
     """
-    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. Bring-up has no manual rounds.
+    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
     """
 
     parallel_by_round = 'parallel_by_round'
     parallel_by_mux = 'parallel_by_mux'
     simultaneous_spectroscopy = 'simultaneous_spectroscopy'
     sequential = 'sequential'
+    parallel_batch = 'parallel_batch'
+
+
+BringUpStepMaxParallelWorkers = TypeAliasType(
+    "BringUpStepMaxParallelWorkers",
+    Annotated[int, Field(ge=1, title='Max Parallel Workers')],
+)
+"""
+parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
+"""
 
 
 class DashboardCreateRequestVisibility(StrEnum):
@@ -260,6 +270,7 @@ class OneQubitStepExecutionMode(StrEnum):
     parallel_by_mux = 'parallel_by_mux'
     simultaneous_spectroscopy = 'simultaneous_spectroscopy'
     sequential = 'sequential'
+    parallel_batch = 'parallel_batch'
     manual = 'manual'
 
 
@@ -501,11 +512,17 @@ class BringUpStep(BaseModel):
         BringUpStepExecutionMode, Field(title='Execution Mode')
     ] = BringUpStepExecutionMode.parallel_by_mux
     """
-    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. Bring-up has no manual rounds.
+    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
     """
     continue_on_failure: Annotated[bool, Field(title='Continue On Failure')] = False
     """
     Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
+    """
+    max_parallel_workers: Annotated[
+        BringUpStepMaxParallelWorkers | None, Field(title='Max Parallel Workers')
+    ] = None
+    """
+    parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
     """
 
 

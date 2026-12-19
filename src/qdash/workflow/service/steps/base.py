@@ -64,6 +64,12 @@ class Step(ABC):
         against the chip's wiring and couplings here. Default: no check.
         """
 
+    def preflight_targets(self, session: ExecutionRuntime, targets: Target) -> None:
+        """Reject pipeline targets the step can never run, before any step starts.
+
+        Runs after :meth:`preflight`, without hardware access. Default: no check.
+        """
+
     @abstractmethod
     def execute(
         self,

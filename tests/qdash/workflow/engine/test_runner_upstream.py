@@ -93,7 +93,12 @@ class FakeRun:
         return context
 
     def _run_batch(
-        self, task_instance: Any, context: "TaskContext", qids: list[str]
+        self,
+        task_instance: Any,
+        context: "TaskContext",
+        qids: list[str],
+        *,
+        mux_fanout: Any = None,
     ) -> "TaskContext":
         self._execute(task_instance, context, qids)
         return context

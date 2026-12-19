@@ -35,6 +35,7 @@ from qdash_qubex.tasks._runtime.parameter_overrides import (
     modified_qubit_readout_frequencies,
     overridden_control_params,
 )
+from qdash_qubex.tasks._runtime.quel3_workarounds import managed_modified_frequencies
 from qdash_qubex.tasks._runtime.raw_data import extract_qubex_raw_data
 
 if TYPE_CHECKING:
@@ -85,6 +86,10 @@ class QubexTask(BaseTask):
     """
 
     backend: str = "qubex"
+    # No Prefect task timeout: hardware runs such as a multi-MUX parallel_batch
+    # legitimately take hours, and a timeout cannot interrupt a blocking hardware
+    # call anyway; it only abandons the run while the hardware keeps measuring.
+    timeout = None
     # name is empty to prevent registration in BaseTask.registry
     # Only concrete subclasses with a name should be registered
 
@@ -590,7 +595,9 @@ class QubexTask(BaseTask):
 
         if self._is_frequency_overridden(backend, qid):
             override_freq = self._get_calibration_value("control_frequency")
-            with exp.modified_frequencies({label: override_freq}):
+            with managed_modified_frequencies(
+                exp, {label: override_freq}, context=f"a control frequency override of {label}"
+            ):
                 yield
         else:
             # No override: just execute normally

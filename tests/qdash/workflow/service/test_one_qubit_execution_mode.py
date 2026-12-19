@@ -48,6 +48,7 @@ def test_registry_maps_every_execution_mode_to_its_strategy() -> None:
         "parallel_by_mux": strategy_module.OneQubitParallelByMuxStrategy,
         "simultaneous_spectroscopy": strategy_module.OneQubitSimultaneousSpectroscopyStrategy,
         "sequential": strategy_module.OneQubitSequentialStrategy,
+        "parallel_batch": strategy_module.OneQubitParallelBatchStrategy,
     } == strategy_module.ONE_QUBIT_STRATEGIES
     assert set(strategy_module.ONE_QUBIT_STRATEGIES) == set(ONE_QUBIT_EXECUTION_MODES)
 
