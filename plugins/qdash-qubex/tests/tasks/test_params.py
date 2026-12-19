@@ -8,7 +8,7 @@ import yaml
 
 from qdash.api.lib.task_catalog import RABI_NORMALIZATION_INPUT_UNITS
 from qdash.common.units import convert_unit
-from qdash.plugin_sdk import BaseTask, ParameterDef, Unit, unit_family
+from qdash.plugin_sdk import CANONICAL_PARAMETERS, BaseTask, ParameterDef, Unit, unit_family
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks.base import RABI_CONTEXT_PARAMETERS
 
@@ -48,6 +48,14 @@ def test_registry_definitions_are_complete_and_named_after_their_attribute() -> 
             assert isinstance(definition.unit, Unit), attribute
         assert definition.description.strip(), attribute
         assert definition.value_type in {"float", "int"}, attribute
+
+
+def test_registry_reexports_the_canonical_definitions() -> None:
+    declared = _declared_parameters()
+
+    assert set(params.__all__) == {*declared, "ALL_PARAMS"}
+    for name, canonical in CANONICAL_PARAMETERS.items():
+        assert declared.get(name) is canonical, name
 
 
 def test_every_qubex_task_declares_registry_units() -> None:

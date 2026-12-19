@@ -181,6 +181,9 @@ _EXPERIMENTAL: Final = frozenset(
         "TaskCatalogEntry",
         "build_plugin_task_catalog",
         "task_catalog_entry_from_task",
+        # Canonical calibration parameters shared across backends.
+        "CANONICAL_PARAMETERS",
+        "canonical_params",
         # Reanalysis.
         "ReanalysisSpec",
         "TaskReanalyzer",
@@ -252,6 +255,7 @@ TESTING_API_STABILITY: Final[Mapping[str, StabilityLevel]] = _classify(
                 "ConformanceReport",
                 "assert_backend_conforms",
                 "assert_backend_thread_safe",
+                "assert_canonical_parameter_conformance",
                 "assert_knowledge_conforms",
                 "assert_manifest_conforms",
                 "assert_plugin_entry_point_isolation",

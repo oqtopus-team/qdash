@@ -44,7 +44,7 @@ from qdash.api.lib.task_catalog.expressions import (
     evaluate_expression,
     validate_value,
 )
-from qdash.api.lib.task_catalog.registry import unit_label
+from qdash.api.lib.task_catalog.registry import MODULE_DEFINITIONS, unit_label
 from qdash.plugin_sdk import InputOverrides, Unit
 
 if TYPE_CHECKING:
@@ -197,16 +197,20 @@ def extract_parameter_metadata(
         if keyword.arg is None:
             parameters.update(expand_rabi_normalization_inputs(keyword.value))
             continue
-        if _is_spec_factory_call(keyword.value) or _reference_chain(keyword.value)[0] is None:
+        reference = (
+            None
+            if _is_spec_factory_call(keyword.value)
+            else _definition_reference(keyword.value, definitions)
+        )
+        if reference is not None:
+            metadata = _input_from_definition(keyword.arg, reference, namespace)
+        elif not isinstance(_reference_chain(keyword.value)[0], ast.Attribute) or (
+            _is_spec_factory_call(keyword.value)
+        ):
             metadata = _parameter_entry(keyword.value, namespace)
         else:
             # An unresolved ``<alias>.<name>`` reference is skipped, not read as a spec call.
-            reference = _definition_reference(keyword.value, definitions)
-            metadata = (
-                None
-                if reference is None
-                else _input_from_definition(keyword.arg, reference, namespace)
-            )
+            metadata = None
         if metadata is not None:
             parameters[keyword.arg] = metadata
     return parameters
@@ -240,25 +244,33 @@ def _is_spec_factory_call(node: ast.expr) -> bool:
     return isinstance(owner, ast.Attribute) and owner.attr.endswith(SPEC_CLASS_SUFFIX)
 
 
-def _reference_chain(node: ast.expr) -> tuple[ast.Attribute | None, list[ast.Call]]:
-    """Split ``<alias>.<name>.<modifier>(...)...`` into its target and modifier calls."""
+def _reference_chain(
+    node: ast.expr,
+) -> tuple[ast.Attribute | ast.Name | None, list[ast.Call]]:
+    """Split ``[<alias>.]<name>.<modifier>(...)...`` into its target and modifier calls."""
     modifiers: list[ast.Call] = []
     while isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
         modifiers.append(node)
         node = node.func.value
-    if not isinstance(node, ast.Attribute) or not isinstance(node.value, ast.Name):
+    if not isinstance(node, ast.Name) and not (
+        isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+    ):
         return None, []
     modifiers.reverse()
     return node, modifiers
 
 
-def _lookup(target: ast.Attribute, namespaces: ParameterNamespaces) -> dict[str, object] | None:
+def _lookup(
+    target: ast.Attribute | ast.Name, namespaces: ParameterNamespaces
+) -> dict[str, object] | None:
+    if isinstance(target, ast.Name):
+        return namespaces.get(MODULE_DEFINITIONS, {}).get(target.id)
     alias = target.value.id if isinstance(target.value, ast.Name) else ""
     return namespaces.get(alias, {}).get(target.attr)
 
 
 def _definition_reference(node: ast.expr, namespaces: ParameterNamespaces) -> Reference | None:
-    """Return the definition ``<alias>.<name>`` names and the modifier calls applied to it."""
+    """Return the definition ``[<alias>.]<name>`` names and the modifier calls applied to it."""
     target, modifiers = _reference_chain(node)
     definition = None if target is None else _lookup(target, namespaces)
     return None if definition is None else (definition, modifiers)

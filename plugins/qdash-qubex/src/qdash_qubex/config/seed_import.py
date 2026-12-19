@@ -20,6 +20,7 @@ from typing import Final
 import yaml
 
 from qdash.plugin_sdk import (
+    CANONICAL_PARAMETERS,
     ChipSetupError,
     SeedImportSpec,
     SeedParameterFile,
@@ -35,6 +36,7 @@ _AGGREGATE_FILES: Final = frozenset({"params", "props"})
 # task and Qubex itself, which the API process that imports seeds does not install.
 _PARAMS_MODULE: Final = Path(__file__).resolve().parent.parent / "tasks" / "params.py"
 _PARAMETER_DEF: Final = "ParameterDef"
+_CANONICAL_PARAMS_MODULE: Final = "qdash.plugin_sdk.canonical_params"
 
 
 def _literal_unit(node: ast.expr) -> str | None:
@@ -51,25 +53,82 @@ def _literal_unit(node: ast.expr) -> str | None:
     return None
 
 
+def _bound_names(node: ast.stmt) -> set[str]:
+    """The module-level names a statement binds or deletes."""
+    if isinstance(node, ast.Import | ast.ImportFrom):
+        return {alias.asname or alias.name.partition(".")[0] for alias in node.names}
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        return {node.name}
+    targets: list[ast.expr] = []
+    if isinstance(node, ast.Assign | ast.Delete):
+        targets = list(node.targets)
+    elif isinstance(node, ast.AugAssign) or (
+        isinstance(node, ast.AnnAssign) and node.value is not None
+    ):
+        targets = [node.target]
+    return {
+        target.id
+        for root in targets
+        for target in ast.walk(root)
+        if isinstance(target, ast.Name) and isinstance(target.ctx, ast.Store | ast.Del)
+    }
+
+
+def _parameter_def(node: ast.stmt) -> tuple[str, str, str] | None:
+    """``(attribute, name, unit)`` of a ``<attribute> = ParameterDef(...)`` with literals."""
+    if isinstance(node, ast.Assign) and len(node.targets) == 1:
+        target, call = node.targets[0], node.value
+    elif isinstance(node, ast.AnnAssign):
+        target, call = node.target, node.value
+    else:
+        return None
+    if not (
+        isinstance(target, ast.Name)
+        and isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Name)
+        and call.func.id == _PARAMETER_DEF
+    ):
+        return None
+    arguments = {keyword.arg: keyword.value for keyword in call.keywords}
+    name = arguments.get("name")
+    unit = _literal_unit(arguments["unit"]) if "unit" in arguments else None
+    if isinstance(name, ast.Constant) and isinstance(name.value, str) and unit is not None:
+        return target.id, name.value, unit
+    return None
+
+
+def parameter_units_of(module: ast.Module) -> dict[str, str]:
+    """The unit each ``ParameterDef`` a registry module binds stores, by parameter name.
+
+    A definition imported with ``from qdash.plugin_sdk.canonical_params import <name>``
+    stores the SDK's unit. Statements run in order, so a later statement that binds the same
+    attribute to anything else removes the definition.
+    """
+    bindings: dict[str, tuple[str, str]] = {}
+    for node in module.body:
+        for bound in _bound_names(node):
+            bindings.pop(bound, None)
+        if isinstance(node, ast.ImportFrom):
+            if node.level == 0 and node.module == _CANONICAL_PARAMS_MODULE:
+                for alias in node.names:
+                    canonical = CANONICAL_PARAMETERS.get(alias.name)
+                    if canonical is not None:
+                        bindings[alias.asname or alias.name] = (
+                            canonical.name,
+                            str(canonical.unit),
+                        )
+            continue
+        definition = _parameter_def(node)
+        if definition is not None:
+            attribute, name, unit = definition
+            bindings[attribute] = (name, unit)
+    return dict(bindings.values())
+
+
 @functools.cache
 def registered_parameter_units() -> dict[str, str]:
     """The unit each ``ParameterDef`` in :mod:`qdash_qubex.tasks.params` stores, by name."""
-    module = ast.parse(_PARAMS_MODULE.read_text(encoding="utf-8"))
-    units: dict[str, str] = {}
-    for node in module.body:
-        call = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
-        if not (
-            isinstance(call, ast.Call)
-            and isinstance(call.func, ast.Name)
-            and call.func.id == _PARAMETER_DEF
-        ):
-            continue
-        arguments = {keyword.arg: keyword.value for keyword in call.keywords}
-        name = arguments.get("name")
-        unit = _literal_unit(arguments["unit"]) if "unit" in arguments else None
-        if isinstance(name, ast.Constant) and isinstance(name.value, str) and unit is not None:
-            units[name.value] = unit
-    return units
+    return parameter_units_of(ast.parse(_PARAMS_MODULE.read_text(encoding="utf-8")))
 
 
 def implied_file_unit(name: str) -> str:

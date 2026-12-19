@@ -5,6 +5,7 @@ needs only Pydantic at run time. QDash imports the same classes, so a plugin's t
 register with the QDash worker that loads them.
 """
 
+from qdash.plugin_sdk import canonical_params
 from qdash.plugin_sdk.agent_tools import (
     AgentToolContext,
     AgentToolFunction,
@@ -19,6 +20,7 @@ from qdash.plugin_sdk.backend import (
     TaskResultParameters,
     TaskResultProvider,
 )
+from qdash.plugin_sdk.canonical_params import CANONICAL_PARAMETERS
 from qdash.plugin_sdk.capabilities import (
     BeforeTaskRunHook,
     CalibrationNoteCapability,
@@ -192,6 +194,7 @@ from qdash.plugin_sdk.wiring import (
 
 __all__ = [
     "ALLOWED_FIGURE_ROLES",
+    "CANONICAL_PARAMETERS",
     "PLUGIN_SDK_API_VERSION",
     "PNG_SIGNATURE",
     "TASK_CATALOG_VERSION",
@@ -327,6 +330,7 @@ __all__ = [
     "WiringIR",
     "batch_run_stub",
     "build_plugin_task_catalog",
+    "canonical_params",
     "convert_unit",
     "get_services",
     "inputs",
