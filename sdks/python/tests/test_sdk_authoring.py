@@ -264,6 +264,7 @@ FULL_SPEC_JSON: dict[str, Any] = {
             "tasks": [{"name": "CheckT1", **_UNSET_CALL}],
             "execution_mode": "sequential",
             "continue_on_failure": True,
+            "max_parallel_workers": None,
         },
         {
             "type": "OneQubit",
@@ -596,6 +597,25 @@ def test_pipeline_spec_wire_format_is_unchanged() -> None:
         "GenerateCRScheduleStep",
         "ConfigureAllStep",
     ]
+
+
+def test_bring_up_sends_max_parallel_workers_only_when_set() -> None:
+    default = _authoring.BringUpStep.model_validate(
+        {"type": "BringUp", "execution_mode": "parallel_batch"}
+    )
+    capped = _authoring.BringUpStep.model_validate(
+        {"type": "BringUp", "execution_mode": "parallel_batch", "max_parallel_workers": 3}
+    )
+
+    assert default.model_dump(mode="json", exclude_unset=True) == {
+        "type": "BringUp",
+        "execution_mode": "parallel_batch",
+    }
+    assert capped.model_dump(mode="json", exclude_unset=True) == {
+        "type": "BringUp",
+        "execution_mode": "parallel_batch",
+        "max_parallel_workers": 3,
+    }
 
 
 @pytest.mark.parametrize(("name", "payload", "expected"), REQUEST_WIRE_CASES)

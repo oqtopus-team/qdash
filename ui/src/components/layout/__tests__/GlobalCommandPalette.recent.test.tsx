@@ -9,6 +9,7 @@ import {
   mockChips,
   mockProjectId,
   openPalette,
+  pressModK,
   resetCommandPaletteDoubles,
   type,
 } from "./commandPaletteTestUtils";
@@ -192,7 +193,7 @@ describe("GlobalCommandPalette recent pages and qubit jump", () => {
 
       openPalette();
       expect(recentGroup()).toBeNull();
-      fireEvent.keyDown(window, { key: "k", metaKey: true });
+      pressModK();
 
       mockProjectId.mockReturnValue("project-1");
       view.rerender(<GlobalCommandPalette />);

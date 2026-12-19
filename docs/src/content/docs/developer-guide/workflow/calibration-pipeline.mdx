@@ -140,8 +140,10 @@ into a JSON spec; the catalog lists the tasks a chip supports.
 ### Execution Modes
 
 `OneQubit` uses `parallel_by_round` by default, or `parallel_by_mux`, `sequential`,
-`simultaneous_spectroscopy`, or `manual`. `BringUp` uses `parallel_by_mux` by default and has no
-`manual` mode. `TwoQubit` uses `automatic` by default: it runs an earlier `GenerateCRSchedule`
+`simultaneous_spectroscopy`, `parallel_batch`, or `manual`. `BringUp` uses `parallel_by_mux` by
+default and has no `manual` mode. `parallel_batch` runs only tasks with batch support,
+in [box-atomic chunks](/developer-guide/architecture/one-qubit-scheduler/#schedule-forms);
+`BringUp` caps its worker processes with `max_parallel_workers`, which other modes reject. `TwoQubit` uses `automatic` by default: it runs an earlier `GenerateCRSchedule`
 schedule or groups the candidates itself, at most `max_parallel_ops` pairs (1 to 100, default 10)
 per group. `manual` runs the step's `rounds` exactly as written: qubit IDs for `OneQubit`,
 directed `[control, target]` pairs for `TwoQubit`. Manual mode requires rounds; rounds without

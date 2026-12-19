@@ -23,6 +23,7 @@ from qdash.api.schemas.task_result import (
     TimeSeriesData,
     TimeSeriesProjection,
 )
+from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup
 from qdash.common.config.metrics import get_metric_storage_unit
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
@@ -69,7 +70,9 @@ def _to_metric_unit(param: ParameterModel, target_unit: Unit | None) -> Paramete
     )
 
 
-def _document_to_task_result(doc: TaskResultHistoryRecord) -> TaskResult:
+def _document_to_task_result(
+    doc: TaskResultHistoryRecord, reanalyzable: ReanalyzabilityLookup
+) -> TaskResult:
     """Convert a stored task result to a TaskResult schema."""
     return TaskResult(
         task_id=doc.task_id,
@@ -91,6 +94,7 @@ def _document_to_task_result(doc: TaskResultHistoryRecord) -> TaskResult:
         task_type=doc.task_type,
         invocation=doc.invocation,
         warnings=list(doc.warnings),
+        reanalyzable=reanalyzable(doc.name, doc.backend),
     )
 
 
@@ -274,10 +278,11 @@ class TaskResultService:
         task_results = self._organize_by_qid(all_results)
 
         results = {}
+        reanalyzable = ReanalyzabilityLookup()
         for qid in qids:
             doc = task_results.get(qid)
             if doc is not None:
-                results[qid] = _document_to_task_result(doc)
+                results[qid] = _document_to_task_result(doc, reanalyzable)
             else:
                 results[qid] = (
                     TaskResult(name=task)
@@ -344,10 +349,11 @@ class TaskResultService:
         )
 
         results = {}
+        reanalyzable = ReanalyzabilityLookup()
         for qid in qids:
             doc = task_results.get(qid)
             if doc is not None:
-                results[qid] = _document_to_task_result(doc)
+                results[qid] = _document_to_task_result(doc, reanalyzable)
             else:
                 results[qid] = (
                     TaskResult(name=task)
@@ -396,9 +402,10 @@ class TaskResultService:
             sort=[("end_at", SortDirection.DESCENDING)],
         )
 
+        reanalyzable = ReanalyzabilityLookup()
         data = {}
         for result in all_results:
-            data[result.task_id] = _document_to_task_result(result)
+            data[result.task_id] = _document_to_task_result(result, reanalyzable)
 
         return TaskHistoryResponse(name=task, data=data)
 

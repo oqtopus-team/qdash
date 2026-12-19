@@ -6,33 +6,34 @@ from typing import TYPE_CHECKING
 
 from prefect import get_run_logger
 
-from qdash.workflow.service._internal.call_runner import (
-    batch_preflight_problems,
-    run_batch_calls,
+from qdash.workflow.service._internal.call_runner import run_batch_calls
+from qdash.workflow.service._internal.failure_reports import compact_stage_failure_reports
+from qdash.workflow.service._internal.memory_logging import (
+    log_memory_usage,
+    optional_run_logger,
 )
-from qdash.workflow.service._internal.scheduling_tasks import run_mux_calibrations_parallel
+from qdash.workflow.service._internal.mux_execution import (
+    batch_capable_tasks,
+    check_simultaneous_spectroscopy_plan,
+)
+from qdash.workflow.service._internal.scheduling_tasks import (
+    run_mux_calibrations_parallel,
+    run_mux_chunks_parallel,
+)
 
 if TYPE_CHECKING:
     from qdash.datamodel.task_call import StepCalls
     from qdash.workflow.engine.scheduler.one_qubit_types import (
         MuxBatchScheduleResult,
         OneQubitScheduleResult,
+        ParallelBatchScheduleResult,
     )
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service._internal.settings import WorkerSpec
     from qdash.workflow.service._internal.types import StageResultsMap
 
 
-def batch_capable_tasks(backend_name: str) -> dict[str, bool]:
-    """Task name -> whether the task implements ``batch_run`` on this backend."""
-    from qdash.plugin_sdk import BaseTask
-    from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
-
-    ensure_backend_tasks_loaded(backend_name)
-    return {
-        name: task_class.supports_batch_run()
-        for name, task_class in BaseTask.registry.get(backend_name, {}).items()
-    }
+__all__ = ["OneQubitStageRunner", "batch_capable_tasks", "filter_qids"]
 
 
 def filter_qids(qids: list[str], allowed_qids: list[str] | None) -> list[str]:
@@ -69,16 +70,12 @@ class OneQubitStageRunner:
         return list(dict.fromkeys(qids))
 
     def preflight_batch(self, plan: StepCalls) -> None:
-        """Raise before any hardware work when the batch path cannot run ``plan``."""
-        problems = batch_preflight_problems(
-            plan,
-            self.session.task_parameters,
-            batch_capable_tasks(self.session.backend_name),
-        )
-        if problems:
-            raise ValueError(
-                "simultaneous_spectroscopy cannot run this step: " + "; ".join(problems)
-            )
+        """Raise before any hardware work when ``simultaneous_spectroscopy`` cannot run ``plan``.
+
+        Steps run the same check in their pipeline preflight; this repeats it for
+        callers that reach the strategy directly.
+        """
+        check_simultaneous_spectroscopy_plan(self.session, plan)
 
     def execute_parallel_by_mux_schedule(
         self,
@@ -94,21 +91,85 @@ class OneQubitStageRunner:
         in schedule order. Results of stages with one box type share the
         ``Box_<type>`` key.
         """
+        logger = optional_run_logger()
         all_results: StageResultsMap = {}
-        for stage_info in schedule.stages:
+        for index, stage_info in enumerate(schedule.stages, 1):
             parallel_groups = [
                 filter_qids(group, allowed_qids) for group in stage_info.parallel_groups
             ]
             parallel_groups = [group for group in parallel_groups if group]
             if not parallel_groups:
                 continue
+            context = {
+                "mode": "parallel_by_mux",
+                "stage": f"{index}/{len(schedule.stages)}",
+                "box_type": stage_info.box_type,
+                "groups": len(parallel_groups),
+            }
+            log_memory_usage(logger, "stage_start", **context)
             mux_results = run_mux_calibrations_parallel(
                 mux_groups=parallel_groups,
                 plan=plan,
                 worker=worker,
             )
+            log_memory_usage(logger, "stage_end", **context)
             all_results.setdefault(f"Box_{stage_info.box_type}", {}).update(mux_results)
         return all_results
+
+    def execute_parallel_batch_schedule(
+        self,
+        schedule: ParallelBatchScheduleResult,
+        *,
+        plan: StepCalls,
+        worker: WorkerSpec,
+    ) -> StageResultsMap:
+        """Run a ``parallel_batch`` schedule under the current parent execution.
+
+        Stages run one after another; the chunks of a stage run in parallel,
+        one worker process and session each (see ``execute_mux_chunk_with_session``).
+        A chunk whose task raises an ordinary error fails only its own qubits; a
+        lost worker process or an error that left the hardware state unknown
+        aborts the stage (see ``_chunk_result``). Results of
+        stages with one box type share the ``Box_<type>`` key, and repeated failure
+        text is referenced within one byte budget (see ``compact_stage_failure_reports``).
+        """
+        logger = get_run_logger()
+        all_results: StageResultsMap = {}
+        for index, stage in enumerate(schedule.stages, 1):
+            chunks = [chunk for chunk in stage.chunks if chunk.parallel_groups]
+            if not chunks:
+                continue
+            logger.info(
+                "parallel_batch stage %s/%s (%s): %s chunks on up to %s workers",
+                index,
+                len(schedule.stages),
+                stage.box_type,
+                len(chunks),
+                schedule.max_workers,
+            )
+            for chunk_index, chunk in enumerate(chunks, 1):
+                logger.info(
+                    "  chunk %s: MUXes %s, boxes %s",
+                    chunk_index,
+                    chunk.mux_ids,
+                    chunk.boxes,
+                )
+            context = {
+                "mode": "parallel_batch",
+                "stage": f"{index}/{len(schedule.stages)}",
+                "box_type": stage.box_type,
+                "chunks": len(chunks),
+            }
+            log_memory_usage(logger, "stage_start", **context)
+            stage_results = run_mux_chunks_parallel(
+                mux_chunks=[chunk.parallel_groups for chunk in chunks],
+                plan=plan,
+                worker=worker,
+            )
+            log_memory_usage(logger, "stage_end", **context)
+            all_results.setdefault(f"Box_{stage.box_type}", {}).update(stage_results)
+        # Chunks compact their own reports; one budget bounds the whole step result.
+        return compact_stage_failure_reports(all_results)
 
     def execute_simultaneous_spectroscopy_schedule(
         self,

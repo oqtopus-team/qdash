@@ -1,10 +1,21 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { expectNoA11yViolations } from "@/test/a11y";
 
 import { TaskArtifactDownloads, hasTaskArtifactDownloads } from "../TaskArtifactDownloads";
 
+const { previewArtifactByPath } = vi.hoisted(() => ({
+  previewArtifactByPath: vi.fn(() => new Promise(() => {})),
+}));
+
+vi.mock("@/client/execution/execution", () => ({ previewArtifactByPath }));
+
 describe("TaskArtifactDownloads", () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    previewArtifactByPath.mockClear();
+  });
 
   it("offers preview and direct download for figure and raw data", () => {
     render(
@@ -28,6 +39,45 @@ describe("TaskArtifactDownloads", () => {
     );
     expect(screen.getByRole("link", { name: "Download all (.zip)" }).getAttribute("href")).toBe(
       "/api/executions/artifacts/archive?paths=%2Fdata%2Ffigure.json&paths=%2Fdata%2Fraw+data.nc",
+    );
+  });
+
+  it("offers non-NetCDF raw data as a download with its format, without a preview", async () => {
+    const { container } = render(
+      <TaskArtifactDownloads
+        rawDataPaths={["/data/CheckRabi_0_raw_0.nc", "/data/CheckRabi_0_raw_1.h5"]}
+      />,
+    );
+
+    expect(screen.getAllByRole("button", { name: /Preview/ })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: /raw_1\.h5/ })).toBeNull();
+    expect(screen.getByText("CheckRabi_0_raw_1.h5")).toBeTruthy();
+    expect(screen.getByText("h5")).toHaveClass("badge");
+    const download = screen.getByRole("link", { name: "Download CheckRabi_0_raw_1.h5" });
+    expect(download.getAttribute("href")).toBe(
+      "/api/executions/artifact?path=%2Fdata%2FCheckRabi_0_raw_1.h5",
+    );
+    expect(download.getAttribute("title")).toBe("Download raw data");
+    expect(
+      screen.getByRole("link", { name: "Download CheckRabi_0_raw_0.nc" }).getAttribute("title"),
+    ).toBe("Download NetCDF");
+    expect(screen.getByRole("link", { name: "Download all (.zip)" }).getAttribute("href")).toBe(
+      "/api/executions/artifacts/archive?paths=%2Fdata%2FCheckRabi_0_raw_0.nc&paths=%2Fdata%2FCheckRabi_0_raw_1.h5",
+    );
+    expect(previewArtifactByPath).not.toHaveBeenCalled();
+    await expectNoA11yViolations(container);
+  });
+
+  it("requests a table preview only for NetCDF raw data", () => {
+    render(<TaskArtifactDownloads rawDataPaths={["/data/raw.nc", "/data/raw.json"]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /raw\.nc.*Preview/ }));
+
+    expect(previewArtifactByPath).toHaveBeenCalledTimes(1);
+    expect(previewArtifactByPath).toHaveBeenCalledWith(
+      { path: "/data/raw.nc" },
+      undefined,
+      expect.any(AbortSignal),
     );
   });
 

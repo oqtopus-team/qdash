@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState, useCallback } from "react";
+import { useDebouncedCallback } from "@tanstack/react-pacer";
+import { useMemo, useState } from "react";
 
 import { ArrowRightLeft, GitBranch } from "lucide-react";
 
@@ -163,19 +164,16 @@ export function CouplingMetricsGrid({
 
   // LOD (Level of Detail) state for pan-zoom mode
   const [lodLevel, setLodLevel] = useState<"high" | "medium" | "low">("high");
-  const lodTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // Handle transform changes for LOD (debounced)
-  const handleTransform = useCallback((ref: { state: { scale: number } }) => {
-    if (lodTimeoutRef.current) {
-      clearTimeout(lodTimeoutRef.current);
-    }
-    lodTimeoutRef.current = setTimeout(() => {
+  const handleTransform = useDebouncedCallback(
+    (ref: { state: { scale: number } }) => {
       const scale = ref.state.scale;
       const newLod = scale >= 0.9 ? "high" : scale >= 0.6 ? "medium" : "low";
       setLodLevel((prev) => (prev !== newLod ? newLod : prev));
-    }, 100);
-  }, []);
+    },
+    { wait: 100 },
+  );
 
   // LOD-based visibility flags
   const showValues = lodLevel !== "low" || viewMode === "region";

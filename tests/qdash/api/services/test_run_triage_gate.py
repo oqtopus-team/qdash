@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from qdash.api.services.run_triage_gate import (
+    VISUALIZATION_WARNING_CODES,
     GateTaskResult,
     TriageReason,
     evaluate_triage_gate,
@@ -266,3 +267,24 @@ def test_a_clean_run_flags_nothing():
     assert gate.flagged_count == 0
     assert gate.flagged_qids == []
     assert gate.recoverable_qids == []
+
+
+def test_visualization_warnings_raise_no_flags_but_quality_warnings_do():
+    figure_warnings = tuple(
+        TaskWarning(code=code, message=f"{code} for a figure")
+        for code in sorted(VISUALIZATION_WARNING_CODES)
+    )
+    gate = evaluate_triage_gate(
+        [
+            _result("CheckRabi", "0", 0, warnings=figure_warnings),
+            _result("CheckQubitSpectroscopy", "1", 1, warnings=(*figure_warnings, LOW_QUALITY)),
+        ]
+    )
+
+    assert {
+        "figure_generation_failed",
+        "figure_save_failed",
+        "figure_png_export_failed",
+    } == VISUALIZATION_WARNING_CODES
+    assert [(flag.qid, flag.warning_code) for flag in gate.flags] == [("1", "low_quality_level")]
+    assert gate.recoverable_tasks_by_qid == {"1": ["CheckQubitSpectroscopy"]}

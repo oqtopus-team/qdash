@@ -76,6 +76,10 @@ class ExecutionModel(BaseModel):
     elapsed_time: ElapsedTime = Field(None, description="The elapsed time")
     message: str = Field(..., description="The message")
     system_info: SystemInfoModel = Field(..., description="The system information")
+    backend: str | None = Field(
+        None,
+        description="Backend the execution ran on; None for executions recorded before it was stored",
+    )
 
     @field_serializer("start_at", "end_at")
     @classmethod

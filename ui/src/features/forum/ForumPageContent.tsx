@@ -13,6 +13,7 @@ import { SelectedLabel } from "@/components/ui/SelectedLabel";
 import { ViewSwitch } from "@/components/ui/ViewSwitch";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { useAutoAnimate } from "@/hooks/useAutoAnimate";
 import { useForumLabels } from "@/hooks/useForumLabels";
 
 import { DEFAULT_FORUM_CATEGORIES, FORUM_STATUSES, toForumCategoryDefinition } from "./categories";
@@ -52,6 +53,7 @@ export function ForumPageContent() {
   const [showCategoryManager, setShowCategoryManager] = useState(false);
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
+  const threadListRef = useAutoAnimate<HTMLDivElement>();
 
   const { data, isLoading, isError, refetch } = useListForumPosts(params, {
     query: { staleTime: 30_000 },
@@ -284,7 +286,7 @@ export function ForumPageContent() {
         />
       ) : (
         <>
-          <div className="space-y-3">
+          <div ref={threadListRef} className="space-y-3">
             {posts.map((post) => (
               <ForumThreadCard
                 key={post.id}

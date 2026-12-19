@@ -69,6 +69,14 @@ to the display path. It reads only regular files inside those directories, never
 `already_migrated`, and `files_missing`. To import files made readable later, run
 `python -m qdash.dbmodel.migration import-user-flows --execute`.
 
+### Execution Backend
+
+`execution_history.backend` and `task_result_history.backend` name the backend an execution ran
+on, copied to each of its task results. Reanalysis uses it to pick the analyzer of the backend
+that measured the result, and task result responses report it as `reanalyzable`. Documents
+written before the field existed have no `backend` and read as `None`; no migration or backfill
+is required, and an update that does not know the backend keeps the stored value.
+
 ### Step Execution Metadata
 
 New step executions add optional fields to `execution_history.note`. Existing documents, IDs,

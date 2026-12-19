@@ -64,8 +64,11 @@ from typing import TYPE_CHECKING, Any
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk.wiring import channel_box_type
 from qdash.workflow.engine.scheduler.one_qubit_grouping import (
+    box_atomic_blocks,
+    build_mux_port_map,
     group_by_local_slot,
     mux_ids_of,
+    pack_blocks,
     partition_muxes_by_conflict_map,
     partition_muxes_by_module_conflict,
 )
@@ -81,6 +84,9 @@ from qdash.workflow.engine.scheduler.one_qubit_types import (
     OneQubitRoundScheduleResult,
     OneQubitScheduleResult,
     OneQubitStageInfo,
+    ParallelBatchChunk,
+    ParallelBatchScheduleResult,
+    ParallelBatchStage,
 )
 from qdash.workflow.engine.scheduler.wiring import WiringResourceCache
 
@@ -235,7 +241,7 @@ class OneQubitScheduler:
 
         return [mux_groups[mux_id] for mux_id in sorted(mux_groups)]
 
-    def _box_partitions(self, targets: Targets) -> list[BoxPartition]:
+    def _box_partitions(self, targets: Targets, *, port_level: bool = False) -> list[BoxPartition]:
         """MUX-qubit partitions (waves) in execution order.
 
         MUXes of one wave share no physical controller module (``ctrl``,
@@ -243,7 +249,11 @@ class OneQubitScheduler:
         and MIXED MUXes; see :func:`partition_muxes_by_module_conflict`. A wave
         is labeled ``A`` or ``B`` when all its MUXes use only that box, else
         ``MIXED``. Qubits keep their input order; qubits without a wired MUX
-        are in no partition. Without a wiring file, a backend ``WiringIR``
+        are in no partition. With ``port_level`` (``parallel_batch``), a
+        ``<box ID>:<port>`` channel conflicts only on its port, so MUXes on
+        different ports of one box share a wave (see
+        :func:`build_mux_port_map`); other channels still conflict by module.
+        Without a wiring file, a backend ``WiringIR``
         splits MUXes whose qubits claim a common resource (see
         :func:`partition_muxes_by_conflict_map`); without either no module is
         shared, so all MUXes form one ``MIXED`` wave.
@@ -254,9 +264,12 @@ class OneQubitScheduler:
             return []
         mux_ids = mux_ids_of(wired_qids, qid_to_mux)
         if targets.wired:
-            waves = partition_muxes_by_module_conflict(
-                mux_ids, self._targets.mux_module_map(targets.wiring_config)
+            resources = (
+                build_mux_port_map(targets.wiring_config)
+                if port_level
+                else self._targets.mux_module_map(targets.wiring_config)
             )
+            waves = partition_muxes_by_module_conflict(mux_ids, resources)
         elif targets.ir_mux_conflicts is not None:
             waves = partition_muxes_by_conflict_map(mux_ids, targets.ir_mux_conflicts)
         else:
@@ -268,7 +281,8 @@ class OneQubitScheduler:
             wave_qids = [qid for qid in wired_qids if qid_to_mux[qid] in wave_set]
             partitions.append((box_type, wave, wave_qids))
         logger.info(
-            "  Module-conflict waves: %s",
+            "  %s-conflict waves: %s",
+            "Port" if port_level else "Module",
             [f"{box_type}:{mux_ids}" for box_type, mux_ids, _ in partitions],
         )
         return partitions
@@ -393,6 +407,85 @@ class OneQubitScheduler:
         """
         qids = self._targets.mux_ids_to_qids(mux_ids, exclude_qids, standalone_qids)
         return self.generate(qids=qids, ordering_strategy=ordering_strategy)
+
+    def generate_parallel_batch(
+        self, qids: list[str], max_workers: int
+    ) -> ParallelBatchScheduleResult:
+        """Generate the stages and worker chunks of a ``parallel_batch`` schedule.
+
+        Stages are port-level conflict waves (see :meth:`_box_partitions` with
+        ``port_level``). Within a stage, MUXes sharing a physical box or module
+        form indivisible blocks (:func:`box_atomic_blocks`), so no box is driven
+        by two worker processes, and the blocks are packed into
+        ``min(blocks, max_workers)`` balanced chunks (:func:`pack_blocks`).
+        Each chunk lists one qubit group per MUX, in local slot order.
+        Standalone qubits follow in a ``STANDALONE`` stage of one chunk.
+
+        Raises:
+            FileNotFoundError: If wiring configuration not found
+            ValueError: If no valid qubits are provided or ``max_workers`` is below 1
+        """
+        if max_workers < 1:
+            msg = f"max_workers must be at least 1, got {max_workers}"
+            raise ValueError(msg)
+        targets = self._targets.prepare(qids)
+        qid_to_mux = targets.qid_to_mux
+        module_map = self._targets.mux_module_map(targets.wiring_config) if targets.wired else {}
+        stages: list[ParallelBatchStage] = []
+        for box_type, wave, wave_qids in self._box_partitions(targets, port_level=True):
+            groups = {
+                qid_to_mux[group[0]]: group
+                for group in self._group_qids_by_mux(wave_qids, qid_to_mux)
+            }
+            chunks = [
+                ParallelBatchChunk(
+                    mux_ids=chunk,
+                    boxes=sorted({box for mux_id in chunk for box in module_map.get(mux_id, ())}),
+                    parallel_groups=[groups[mux_id] for mux_id in chunk],
+                )
+                for chunk in pack_blocks(box_atomic_blocks(wave, module_map), max_workers)
+            ]
+            stages.append(ParallelBatchStage(box_type=box_type, chunks=chunks))
+        if targets.standalone:
+            chunk = ParallelBatchChunk(
+                mux_ids=[], boxes=[], parallel_groups=[list(targets.standalone)]
+            )
+            stages.append(ParallelBatchStage(box_type=BOX_STANDALONE, chunks=[chunk]))
+
+        metadata = targets.count_metadata(len(qids)) | {
+            "num_stages": len(stages),
+            "num_chunks": sum(len(stage.chunks) for stage in stages),
+            "max_workers": max_workers,
+            "chip_id": self.chip_id,
+        }
+        return ParallelBatchScheduleResult(
+            stages=stages, max_workers=max_workers, metadata=metadata, qid_to_mux=qid_to_mux
+        )
+
+    def generate_parallel_batch_from_mux(
+        self,
+        mux_ids: list[int],
+        max_workers: int,
+        exclude_qids: list[str] | None = None,
+        standalone_qids: list[str] | None = None,
+        allowed_qids: list[str] | None = None,
+    ) -> ParallelBatchScheduleResult:
+        """Generate a ``parallel_batch`` schedule from MUX IDs.
+
+        Converts MUX IDs to qubit IDs as :meth:`generate_from_mux` does, keeps
+        only ``allowed_qids`` when given, so chunks are packed for the qubits
+        that will run, and calls :meth:`generate_parallel_batch`. A filter that
+        leaves no qubit gives a schedule without stages.
+        """
+        qids = self._targets.mux_ids_to_qids(mux_ids, exclude_qids, standalone_qids)
+        if allowed_qids is not None:
+            allowed = set(allowed_qids)
+            qids = [qid for qid in qids if qid in allowed]
+            if not qids:
+                return ParallelBatchScheduleResult(
+                    stages=[], max_workers=max_workers, metadata={}, qid_to_mux={}
+                )
+        return self.generate_parallel_batch(qids=qids, max_workers=max_workers)
 
     def generate_rounds(
         self,

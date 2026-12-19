@@ -66,6 +66,27 @@ def test_task_result_document_preserves_quality_metrics(init_db) -> None:
     assert document.quality_metrics == {"r2": 0.95}
 
 
+def test_task_result_document_records_the_execution_backend(init_db) -> None:
+    """A task result stores the backend its execution ran on; an unknown one never erases it."""
+    task = _sample_task()
+    execution = _sample_execution_model().model_copy(update={"backend": "qubex_emulator"})
+
+    inserted = TaskResultHistoryDocument.upsert_document(task, execution)
+    assert inserted.backend == "qubex_emulator"
+
+    TaskResultHistoryDocument.upsert_document(task, _sample_execution_model())
+    stored = TaskResultHistoryDocument.find_one({"task_id": task.task_id}).run()
+    assert stored is not None
+    assert stored.backend == "qubex_emulator"
+
+
+def test_task_result_document_without_a_backend_reads_as_none(init_db) -> None:
+    """A result recorded before backends were stored names none."""
+    document = TaskResultHistoryDocument.from_datamodel(_sample_task(), _sample_execution_model())
+
+    assert document.backend is None
+
+
 def test_task_result_document_keeps_quality_warnings_on_insert_and_update(init_db) -> None:
     """Task warnings are stored with the result, and an update replaces them."""
     task = _sample_task()
@@ -587,3 +608,23 @@ def test_list_by_task_ids_stays_in_the_project(init_db) -> None:
     )
 
     assert [doc.task_id for doc in docs] == ["task-1"]
+
+
+def test_update_raw_data_path_sets_paths_without_touching_the_result(init_db) -> None:
+    """Raw data paths are stored before postprocess while the task is still running."""
+    task = _sample_task()
+    task.status = TaskStatusModel.RUNNING
+    execution = _sample_execution_model()
+    repository = MongoTaskResultHistoryRepository()
+    repository.save(task, execution)
+
+    repository.update_raw_data_path(
+        project_id=execution.project_id,
+        task_id=task.task_id,
+        raw_data_path=["/calib/raw_data/CheckQubitSpectroscopy_0_raw_0.nc"],
+    )
+
+    stored = TaskResultHistoryDocument.find_one({"task_id": task.task_id}).run()
+    assert stored is not None
+    assert stored.raw_data_path == ["/calib/raw_data/CheckQubitSpectroscopy_0_raw_0.nc"]
+    assert stored.status == TaskStatusModel.RUNNING

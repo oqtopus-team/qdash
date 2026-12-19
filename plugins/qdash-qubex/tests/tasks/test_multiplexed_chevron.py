@@ -496,3 +496,134 @@ def test_invalid_arguments_are_rejected(kwargs: dict[str, Any], match: str) -> N
         multiplexed_adaptive_chevron(exp, arguments.pop("targets"), **arguments)
 
     assert exp.measurement_service.sweeps == []
+
+
+# MUX1 mirrors MUX0 with its readout band 0.6 GHz higher, so each MUX centers on its own.
+MUX1_QUBITS = {"Q04": (4.800, 0.1), "Q05": (5.000, 0.1), "Q06": (5.200, 0.1), "Q07": (5.400, 0.1)}
+MUX1_READOUT = {"Q04": 10.70, "Q05": 10.80, "Q06": 10.90, "Q07": 11.00}
+MUX1_SLOTS = {"Q04": 0, "Q05": 1, "Q06": 2, "Q07": 3}
+ALL_QUBITS = {**QUBITS, **MUX1_QUBITS}
+ALL_READOUT = {**READOUT, **MUX1_READOUT}
+ALL_SLOTS = {**SLOTS, **MUX1_SLOTS}
+
+
+def _multi_mux_experiment() -> SimpleNamespace:
+    exp = SimpleNamespace(ctx=FakeContext(), params=SimpleNamespace(readout_amplitude={}))
+    exp.measurement_service = FakeMeasurementService(exp, ALL_QUBITS)
+    return exp
+
+
+def _run_multi_mux(
+    exp: SimpleNamespace, mux_units: list[list[str]] | None, targets: list[str] | None = None
+) -> dict[str, Any]:
+    labels = targets or [label for unit in mux_units or [] for label in unit]
+    return multiplexed_adaptive_chevron(
+        exp,
+        labels,
+        frequencies={label: ALL_QUBITS[label][0] + 0.03 for label in labels},
+        amplitudes=dict.fromkeys(labels, 0.1),
+        readout_frequencies={label: ALL_READOUT[label] for label in labels},
+        readout_amplitudes={label: 0.05 + 0.01 * int(label[1:]) for label in labels},
+        mux_slots={label: ALL_SLOTS[label] for label in labels},
+        n_shots=64,
+        shot_interval=1024.0,
+        mux_units=mux_units,
+    )
+
+
+MUX0 = ["Q00", "Q01", "Q02", "Q03"]
+MUX1 = ["Q04", "Q05", "Q06", "Q07"]
+
+
+def test_multi_mux_waves_measure_the_same_diagonal_pair_of_every_mux_together(
+    monkeypatch,
+) -> None:
+    _stub_analysis(monkeypatch, {})
+    exp = _multi_mux_experiment()
+
+    result = _run_multi_mux(exp, [MUX0, MUX1])
+
+    wave0 = ["Q00", "Q03", "Q04", "Q07"]
+    wave1 = ["Q01", "Q02", "Q05", "Q06"]
+    assert result["readout_groups"] == [
+        ["Q00", "Q03"],
+        ["Q04", "Q07"],
+        ["Q01", "Q02"],
+        ["Q05", "Q06"],
+    ]
+    sweeps = exp.measurement_service.sweeps
+    # Each wave runs one sweep_parameter per detuning (41 search + 41 final) for all four.
+    assert [sweep["labels"] for sweep in sweeps] == [wave0] * 82 + [wave1] * 82
+    # Each MUX's readout group is centered on its own band.
+    mux0_center = (10.10 + 10.40) / 2
+    mux1_center = (10.70 + 11.00) / 2
+    assert sweeps[0]["carriers"] == [
+        ("enter", ("RQ00", mux0_center)),
+        ("enter", ("RQ03", mux0_center)),
+        ("enter", ("RQ04", mux1_center)),
+        ("enter", ("RQ07", mux1_center)),
+    ]
+    assert sweeps[0]["readout_amplitudes"] == pytest.approx(
+        {"Q00": 0.05, "Q03": 0.08, "Q04": 0.09, "Q07": 0.12}
+    )
+    assert sweeps[0]["frequencies"]["RQ07"] == pytest.approx(11.00)
+    pair_centers = ((10.20 + 10.30) / 2, (10.80 + 10.90) / 2)
+    assert sweeps[82]["carriers"][-4:] == [
+        ("enter", ("RQ01", pair_centers[0])),
+        ("enter", ("RQ02", pair_centers[0])),
+        ("enter", ("RQ05", pair_centers[1])),
+        ("enter", ("RQ06", pair_centers[1])),
+    ]
+    assert exp.params.readout_amplitude == {}
+    assert set(result["resonant_frequencies"]) == set(MUX0 + MUX1)
+
+
+def test_multi_mux_side_bands_measure_only_the_weak_qubits_of_the_wave(monkeypatch) -> None:
+    seen = _stub_analysis(monkeypatch, {"Q03": 3.0, "Q04": 3.0})
+    exp = _multi_mux_experiment()
+
+    result = _run_multi_mux(exp, [["Q00", "Q03"], ["Q04", "Q07"]])
+
+    sweeps = exp.measurement_service.sweeps
+    assert len(sweeps) == 41 + 40 + 41
+    assert all(sweep["labels"] == ["Q00", "Q03", "Q04", "Q07"] for sweep in sweeps[:41])
+    assert all(sweep["labels"] == ["Q03", "Q04"] for sweep in sweeps[41:81])
+    assert all(sweep["labels"] == ["Q00", "Q03", "Q04", "Q07"] for sweep in sweeps[81:])
+    extended = {target for target, stage in seen if stage == "extended"}
+    assert extended == {"Q03", "Q04"}
+    assert result["search_results"]["Q07"]["extended"] is False
+
+
+def test_multi_mux_chevron_of_a_single_mux_matches_the_plain_call(monkeypatch) -> None:
+    _stub_analysis(monkeypatch, {"Q03": 3.0})
+    plain = _multi_mux_experiment()
+    single = _multi_mux_experiment()
+
+    plain_result = _run_multi_mux(plain, None, MUX0)
+    single_result = _run_multi_mux(single, [MUX0])
+
+    assert single_result["readout_groups"] == plain_result["readout_groups"]
+    assert single.ctx.system_manager.events == plain.ctx.system_manager.events
+    for single_sweep, plain_sweep in zip(
+        single.measurement_service.sweeps, plain.measurement_service.sweeps, strict=True
+    ):
+        assert single_sweep == plain_sweep
+    assert single_result["resonant_frequencies"] == plain_result["resonant_frequencies"]
+
+
+@pytest.mark.parametrize(
+    ("mux_units", "match"),
+    [
+        ([["Q00", "Q03"], ["Q03"]], "must not repeat"),
+        ([["Q00"]], r"missing \['Q03'\]"),
+        ([["Q00", "Q03"], ["Q04"]], r"extra \['Q04'\]"),
+    ],
+)
+def test_multi_mux_chevron_rejects_mux_units_not_covering_the_targets(
+    mux_units: list[list[str]], match: str
+) -> None:
+    exp = _multi_mux_experiment()
+
+    with pytest.raises(ValueError, match=match):
+        _run_multi_mux(exp, mux_units, ["Q00", "Q03"])
+    assert exp.measurement_service.sweeps == []

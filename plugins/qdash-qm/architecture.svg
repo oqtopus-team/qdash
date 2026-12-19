@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 460" role="img" aria-label="Inside qdash-qm. The QDash API image (Dockerfile.api) installs only the base package and reads the task source and flow template. The QDash worker image (Dockerfile) installs the backend extra, qm-qua and QuAM, with quam-builder optional, and runs the tasks through QMBackend with the backend options from plugins.yaml. QMBackend holds a cluster lease and submits the seven native QUA tasks through the QM job queue of the QOP server and OPX cluster. Its read-only QuamState loader reads QuAM state.json and wiring.json, converting integer-string keys and honoring quam_root_class. NumPy fits and Plotly JSON figures return outputs, figures, and raw data to the QDash database.">
+  <style>
+    .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
+    .qd-item { fill: var(--vp-c-text-1, #1f2328); font-size: 13px; font-weight: 600; text-anchor: middle; }
+    .qd-sub { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; text-anchor: middle; }
+    .qd-label { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; text-anchor: middle; }
+    .qd-edge { fill: none; stroke: var(--qd-diag-edge, #6b6b6b); stroke-width: 1.25; }
+    .qd-head { fill: var(--qd-diag-edge, #6b6b6b); }
+    .qd-box { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-lane { fill: var(--qd-diag-surface-muted, #fafafa); stroke: var(--qd-diag-border-subtle, #ebebeb); stroke-width: 1; stroke-dasharray: 5 4; }
+    .qd-lane-title { fill: var(--vp-c-text-1, #1f2328); font-size: 13px; font-weight: 600; }
+    .qd-accent { fill: var(--qd-diag-accent-fill, rgba(61, 74, 184, 0.07)); stroke: var(--qd-diag-accent-border, #9ca1cf); stroke-width: 1.25; }
+    .qd-canvas { fill: var(--qd-diag-canvas, #ffffff); }
+  </style>
+  <defs>
+    <marker id="qd-qmarch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="qd-head"/>
+    </marker>
+  </defs>
+
+  <g class="qd-root">
+    <rect width="100%" height="100%" rx="12" class="qd-canvas"/>
+    <!-- QDash side -->
+    <rect x="20" y="20" width="300" height="420" rx="10" class="qd-lane"/>
+    <text x="36" y="44" class="qd-lane-title">QDash</text>
+
+    <rect x="36" y="60" width="268" height="72" rx="8" class="qd-box"/>
+    <text x="170" y="83" class="qd-item">QDash API</text>
+    <text x="170" y="101" class="qd-sub">Dockerfile.api · base package only</text>
+    <text x="170" y="117" class="qd-sub">task catalog · flow template</text>
+
+    <rect x="36" y="150" width="268" height="72" rx="8" class="qd-box"/>
+    <text x="170" y="173" class="qd-item">QDash worker</text>
+    <text x="170" y="191" class="qd-sub">Dockerfile · [backend] extra</text>
+    <text x="170" y="207" class="qd-sub">qm-qua · QuAM · quam-builder (optional)</text>
+
+    <rect x="36" y="244" width="268" height="52" rx="8" class="qd-box"/>
+    <text x="170" y="266" class="qd-item">plugins.yaml</text>
+    <text x="170" y="284" class="qd-sub">backend options</text>
+
+    <rect x="36" y="318" width="268" height="60" rx="8" class="qd-box"/>
+    <text x="170" y="342" class="qd-item">QDash database</text>
+    <text x="170" y="360" class="qd-sub">outputs · figures · raw data</text>
+
+    <!-- The plugin -->
+    <rect x="360" y="20" width="320" height="420" rx="10" class="qd-lane"/>
+    <text x="376" y="44" class="qd-lane-title">qdash-qm · QMBackend</text>
+
+    <rect x="376" y="60" width="288" height="60" rx="8" class="qd-box"/>
+    <text x="520" y="84" class="qd-item">7 native QUA tasks</text>
+    <text x="520" y="102" class="qd-sub">spectroscopy · Rabi · T1 · T2 · readout</text>
+
+    <rect x="376" y="140" width="288" height="60" rx="8" class="qd-accent"/>
+    <text x="520" y="164" class="qd-item">Cluster lease · QM runtime</text>
+    <text x="520" y="182" class="qd-sub">lock · job queue · timeouts</text>
+
+    <rect x="376" y="220" width="288" height="60" rx="8" class="qd-box"/>
+    <text x="520" y="244" class="qd-item">QuamState loader (read-only)</text>
+    <text x="520" y="262" class="qd-sub">convert_int_keys · quam_root_class</text>
+
+    <rect x="376" y="300" width="288" height="60" rx="8" class="qd-box"/>
+    <text x="520" y="324" class="qd-item">Analysis</text>
+    <text x="520" y="342" class="qd-sub">NumPy fits · Plotly JSON figures</text>
+
+    <text x="520" y="410" class="qd-label">imports only qdash.plugin_sdk from QDash</text>
+
+    <line x1="520" y1="120" x2="520" y2="138" class="qd-edge" marker-end="url(#qd-qmarch-arrow)"/>
+
+    <!-- Quantum Machines side -->
+    <rect x="720" y="20" width="300" height="420" rx="10" class="qd-lane"/>
+    <text x="736" y="44" class="qd-lane-title">Quantum Machines</text>
+
+    <rect x="736" y="134" width="268" height="72" rx="8" class="qd-box"/>
+    <text x="870" y="157" class="qd-item">QOP server · OPX cluster</text>
+    <text x="870" y="175" class="qd-sub">shared with other users</text>
+    <text x="870" y="191" class="qd-sub">close_other_machines=False</text>
+
+    <rect x="736" y="214" width="268" height="72" rx="8" class="qd-box"/>
+    <text x="870" y="237" class="qd-item">QuAM state</text>
+    <text x="870" y="255" class="qd-sub">state.json · wiring.json</text>
+    <text x="870" y="271" class="qd-sub">read-only; never written back</text>
+
+    <!-- Edges between the lanes -->
+    <line x1="304" y1="90" x2="374" y2="90" class="qd-edge" marker-end="url(#qd-qmarch-arrow)"/>
+    <text x="340" y="82" class="qd-label">reads</text>
+
+    <line x1="304" y1="180" x2="374" y2="170" class="qd-edge" marker-end="url(#qd-qmarch-arrow)"/>
+    <text x="340" y="164" class="qd-label">runs</text>
+
+    <line x1="304" y1="268" x2="374" y2="262" class="qd-edge" marker-end="url(#qd-qmarch-arrow)"/>
+    <text x="340" y="256" class="qd-label">options</text>
+
+    <line x1="376" y1="345" x2="306" y2="345" class="qd-edge" marker-end="url(#qd-qmarch-arrow)"/>
+    <text x="340" y="337" class="qd-label">stores</text>
+
+    <line x1="666" y1="170" x2="734" y2="170" class="qd-edge" marker-start="url(#qd-qmarch-arrow)" marker-end="url(#qd-qmarch-arrow)"/>
+    <text x="700" y="162" class="qd-label">QUA</text>
+
+    <line x1="734" y1="250" x2="666" y2="250" class="qd-edge" marker-end="url(#qd-qmarch-arrow)"/>
+    <text x="700" y="242" class="qd-label">loads</text>
+  </g>
+</svg>

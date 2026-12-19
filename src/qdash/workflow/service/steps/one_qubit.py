@@ -194,6 +194,13 @@ class OneQubit(CalibrationStep):
                     self.resolved_step_id, OneQubitResult(step_id=self.resolved_step_id)
                 )
                 return ctx
+            if self.execution_mode == "parallel_batch":
+                # A filter may have dropped a MUX representative its members need.
+                from qdash.workflow.service._internal.mux_execution import (
+                    check_parallel_batch_targets,
+                )
+
+                check_parallel_batch_targets(session, plan, ctx.candidate_qids, step=self.name)
             raw_results = self._execute_scheduled(session, ctx.candidate_qids, plan)
         else:
             raw_results = self._execute_targets(session, targets, plan)
@@ -202,11 +209,36 @@ class OneQubit(CalibrationStep):
 
     @override
     def preflight(self, session: ExecutionRuntime) -> None:
-        """Check manual rounds against the chip before the pipeline starts."""
+        """Check manual rounds, or a batch mode's plan, before the pipeline starts."""
         if self._rounds is not None:
             from qdash.workflow.service._internal.manual_rounds import check_qubit_rounds
 
             check_qubit_rounds(session, self._rounds, step=self.name)
+        if self.execution_mode == "parallel_batch":
+            from qdash.workflow.service._internal.mux_execution import check_parallel_batch_plan
+
+            check_parallel_batch_plan(session, self.step_calls(session))
+        elif self.execution_mode == "simultaneous_spectroscopy":
+            from qdash.workflow.service._internal.mux_execution import (
+                check_simultaneous_spectroscopy_plan,
+            )
+
+            check_simultaneous_spectroscopy_plan(session, self.step_calls(session))
+
+    @override
+    def preflight_targets(self, session: ExecutionRuntime, targets: Target) -> None:
+        """Reject ``parallel_batch`` targets that drop a needed MUX representative.
+
+        Later steps run on a subset of the pipeline targets, so a selection
+        rejected here could never run either.
+        """
+        if self.execution_mode != "parallel_batch":
+            return
+        from qdash.workflow.service._internal.mux_execution import check_parallel_batch_targets
+
+        check_parallel_batch_targets(
+            session, self.step_calls(session), self._target_qids(session, targets), step=self.name
+        )
 
     @staticmethod
     def _target_qids(session: ExecutionRuntime, targets: Target) -> list[str]:

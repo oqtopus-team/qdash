@@ -145,6 +145,8 @@ from qdash.plugin_sdk.raw_data import (
     NetCDFArtifact,
     NetCDFDataModel,
     PreFitRawData,
+    RawDataArtifact,
+    RawDataFile,
 )
 from qdash.plugin_sdk.reanalysis import (
     ReanalysisInputError,
@@ -281,6 +283,8 @@ __all__ = [
     "ProgressPlan",
     "ProgressReporter",
     "QDashServices",
+    "RawDataArtifact",
+    "RawDataFile",
     "ReanalysisInputError",
     "ReanalysisOutput",
     "ReanalysisParameterError",

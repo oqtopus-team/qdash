@@ -133,6 +133,17 @@ class TaskExecutionError(Exception):
     """Exception raised when task execution fails."""
 
 
+class TaskPersistenceError(RuntimeError):
+    """Saving a batch task's state or history failed after its measurement completed.
+
+    The hardware already ran, so retrying the batch would measure again.
+    ``abort_batch_retry`` tells the call runner to stop instead of retrying the
+    batch MUX by MUX.
+    """
+
+    abort_batch_retry = True
+
+
 class PostprocessValidationError(ValueError):
     """A task's postprocess rejected the result for one qid (``validation_error``).
 

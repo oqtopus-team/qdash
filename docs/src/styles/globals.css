@@ -813,6 +813,7 @@ body:not(:has([data-mobile-sidebar])) [data-menu-btn] {
 	--vp-c-brand-soft: var(--nb-brand-wash);
 	--vp-font-family-base: var(--nb-font-sans);
 
+	--qd-diag-canvas: transparent;
 	--qd-diag-surface: var(--nb-card);
 	--qd-diag-surface-muted: var(--nb-muted);
 	--qd-diag-border: var(--nb-border-strong);

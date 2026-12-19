@@ -84,11 +84,13 @@ def build_step(step: PipelineStep) -> Step:
                 tasks=list(step.tasks),
                 execution_mode=step.execution_mode,
                 continue_on_failure=step.continue_on_failure,
+                max_parallel_workers=step.max_parallel_workers,
                 step_id=step.step_id,
             )
         return BringUp(
             execution_mode=step.execution_mode,
             continue_on_failure=step.continue_on_failure,
+            max_parallel_workers=step.max_parallel_workers,
             step_id=step.step_id,
         )
     if isinstance(step, OneQubitStep):

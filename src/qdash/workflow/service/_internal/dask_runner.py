@@ -42,6 +42,7 @@ except Exception as exc:
 
 MAX_PARALLEL_WORKERS_ENV = "QDASH_MAX_PARALLEL_WORKERS"
 _DEFAULT_DASK_WORKERS = 16
+DASK_WORKER_MEMORY_LIMIT_ENV = "QDASH_DASK_WORKER_MEMORY_LIMIT"
 
 
 def ensure_prefect_logging() -> None:
@@ -119,12 +120,27 @@ def resolve_max_parallel_workers() -> int:
     return value
 
 
+def resolve_dask_worker_memory_limit() -> str | None:
+    """Return the per-worker memory limit from ``QDASH_DASK_WORKER_MEMORY_LIMIT``.
+
+    The value is passed to Dask as is (for example ``2GiB``), so Dask pauses, spills or
+    restarts a worker that outgrows it instead of letting the host run out of memory.
+    An unset or blank variable keeps Dask's default limit.
+    """
+    raw = os.environ.get(DASK_WORKER_MEMORY_LIMIT_ENV, "").strip()
+    return raw or None
+
+
 def get_dask_task_runner(n_workers: int | None = None) -> Any:
     """Get DaskTaskRunner configured for multiprocess execution.
 
     Args:
         n_workers: Number of Dask workers (parallel processes). ``None`` uses
             ``QDASH_MAX_PARALLEL_WORKERS`` (default 16).
+
+    The scheduler allows no task failures: a hardware task whose worker
+    process dies fails with ``KilledWorker`` instead of being replayed on
+    another worker.
 
     Raises:
         ImportError: If prefect-dask is not installed
@@ -138,9 +154,18 @@ def get_dask_task_runner(n_workers: int | None = None) -> Any:
             "Install with: pip install prefect-dask"
         )
         raise ImportError(msg)
-    return DaskTaskRunner(
-        cluster_kwargs={"n_workers": n_workers, "threads_per_worker": 1, "processes": True}
-    )
+    cluster_kwargs: dict[str, Any] = {
+        "n_workers": n_workers,
+        "threads_per_worker": 1,
+        "processes": True,
+        # A task that was running when its worker died may have left the
+        # hardware mid-measurement, so the scheduler must never resubmit it.
+        "scheduler_kwargs": {"allowed_failures": 0},
+    }
+    memory_limit = resolve_dask_worker_memory_limit()
+    if memory_limit is not None:
+        cluster_kwargs["memory_limit"] = memory_limit
+    return DaskTaskRunner(cluster_kwargs=cluster_kwargs)
 
 
 def run_dask_flow(

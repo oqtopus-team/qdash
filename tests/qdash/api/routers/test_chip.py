@@ -951,6 +951,8 @@ class TestReanalyzeFigureFailures:
             qid="0",
             run_parameters={},
             json_figure_path=[str(malformed)],
+            # Recorded before results stored their backend: any installed analyzer applies.
+            backend=None,
         )
         monkeypatch.setattr(
             "qdash.api.services.reanalysis.source_loader.load_source_doc",

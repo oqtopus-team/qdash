@@ -155,7 +155,8 @@ def test_measures_every_pair_one_at_a_time_at_default_powers(monkeypatch) -> Non
         assert kwargs["simultaneous_drive"] is True
         stored = {values[0]: values[1] for values in STORED.values()}
         assert kwargs["readout_amplitude"] == stored[kwargs["readout_frequency"]]
-    exp.calib_note.save.assert_called_once()
+    # The calibration note is saved in postprocess, after the raw data.
+    exp.calib_note.save.assert_not_called()
     np.testing.assert_array_equal(run_result.raw_result["power_range"], [-15.0, 0.0])
 
 
@@ -424,7 +425,7 @@ def test_single_drive_power_figure_has_no_power_legend(monkeypatch) -> None:
     task, backend = _make_task(monkeypatch, exp)
     task.run_parameters["drive_power"].value = 0.0
 
-    figure = task.run(backend, "0").raw_result["fig"]
+    figure = task.postprocess(backend, "exec-1", task.run(backend, "0"), "0").figures[0]
 
     assert len(figure.data) == 16
     assert not any(trace.showlegend for trace in figure.data)
@@ -629,6 +630,7 @@ def test_crosstalk_ambiguity_retries_at_lower_power_until_resolved(monkeypatch) 
     raw = run_result.raw_result
     assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
     np.testing.assert_array_equal(raw["power_range"], [-25.0, -15.0, 0.0])
+    task.postprocess(backend, "exec-1", run_result, "0")
     assert figure_powers == [[-25.0, -15.0, 0.0]]
     assert len(raw["traces_by_power"]) == 3
     assert "Q01@C0@-25dB" in raw["spectroscopy"]
@@ -788,9 +790,9 @@ def test_task_is_registered_in_catalog_and_backend() -> None:
 # ------------------------------------------------------------------ review fixes
 
 
-def test_task_is_not_batch_capable() -> None:
-    assert CheckResonatorQubitMapping.batch_run is QubexTask.batch_run
-    assert batch_capable_tasks("qubex")["CheckResonatorQubitMapping"] is False
+def test_task_is_batch_capable() -> None:
+    assert CheckResonatorQubitMapping.batch_run is not QubexTask.batch_run
+    assert batch_capable_tasks("qubex")["CheckResonatorQubitMapping"] is True
 
 
 def test_representative_without_stored_readout_uses_other_candidates(monkeypatch) -> None:

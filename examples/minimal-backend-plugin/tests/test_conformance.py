@@ -33,6 +33,8 @@ def test_plugin_conforms() -> None:
             backend_factories={"minimal_lab": lambda: MinimalLabBackend({"chip_id": "lab-chip"})},
             extra_forbidden_prefixes=FORBIDDEN,
             check_references=True,
+            # Every task measures, so each must save its data before postprocessing.
+            require_raw_data=True,
         )
 
     assert report.manifests == ("minimal_lab",)

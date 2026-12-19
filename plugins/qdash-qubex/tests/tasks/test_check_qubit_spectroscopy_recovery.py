@@ -122,6 +122,15 @@ def _single_task(
         task.input_parameters["qubit_frequency_window_max"] = InputParameterModel(
             value=window[1], unit="GHz"
         )
+    # A batch reads each qubit's stored calibration, never the shared inputs above.
+    stored = {
+        "readout_frequency": {"value": 6.0, "unit": "GHz"},
+        "readout_amplitude": {"value": readout_amplitude, "unit": "a.u."},
+    }
+    if window is not None:
+        stored["qubit_frequency_window_min"] = {"value": window[0], "unit": "GHz"}
+        stored["qubit_frequency_window_max"] = {"value": window[1], "unit": "GHz"}
+    monkeypatch.setattr(batch_inputs, "stored_calibration", lambda _backend, _qid: stored)
     exp = _box_experiment(sweeps)
     monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, qid: f"Q{int(qid):02d}")

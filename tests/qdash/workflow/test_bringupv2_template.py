@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -169,7 +169,6 @@ def test_bringupv2_is_listed_as_an_experimental_template() -> None:
     assert entry["description"].startswith("Experimental: do not use in production.")
     assert "multiplex_readout" in entry["description"]
     assert "multiplex_qubits" in entry["description"]
-    assert "bringupv3" not in {template["id"] for template in templates}
 
 
 def test_bringupv2_documents_experimental_shim_and_batch_limits() -> None:
@@ -178,12 +177,35 @@ def test_bringupv2_documents_experimental_shim_and_batch_limits() -> None:
     capable = batch_capable_tasks("qubex")
     unsupported = [name for name in names(bringupv2_module.BRINGUPV2_TASKS) if not capable[name]]
 
-    assert unsupported == ["CheckResonatorQubitMapping"]
+    assert unsupported == []
+    mux_level = [
+        name for name in names(bringupv2_module.BRINGUPV2_TASKS) if is_mux_task(name, "qubex")
+    ]
+    assert mux_level == ["CheckResonatorSpectroscopy", "CheckResonatorQubitMapping"]
     docstring = bringupv2_module.bringupv2.__doc__ or ""
     batch_note = docstring.split('"simultaneous_spectroscopy"', 1)[1]
-    assert all(name in batch_note for name in unsupported)
+    assert all(name in batch_note for name in mux_level)
+    assert "rejected before any hardware work" in " ".join(batch_note.split())
     module_doc = bringupv2_module.__doc__ or ""
     assert "Experimental" in module_doc
     assert "Experimental" in docstring
     assert "qdash_qubex.tasks._multiplexed" in module_doc
     assert all(name in module_doc for name in ("``sweep``", "``cw``", "``chevron``"))
+
+
+def test_simultaneous_spectroscopy_preflight_rejects_the_bringupv2_tasks() -> None:
+    from types import SimpleNamespace
+
+    from qdash.datamodel.task_call import StepCalls, normalize_calls
+    from qdash.workflow.service._internal.one_qubit_stage_runner import OneQubitStageRunner
+
+    session = SimpleNamespace(backend_name="qubex", task_parameters={})
+    runner = OneQubitStageRunner(cast("Any", session))
+    plan = StepCalls(step_id="bringup", calls=normalize_calls(bringupv2_module.BRINGUPV2_TASKS))
+
+    with pytest.raises(ValueError, match="simultaneous_spectroscopy cannot run this step") as error:
+        runner.preflight_batch(plan)
+
+    message = str(error.value)
+    assert "(CheckResonatorQubitMapping): task is MUX-level" in message
+    assert "(CheckResonatorSpectroscopy): task is MUX-level" in message

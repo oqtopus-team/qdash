@@ -266,6 +266,13 @@ class MuxTask(BaseModel):
         default_factory=list,
         description="Borderline quality warnings the task reported; empty for clean or older results.",
     )
+    reanalyzable: bool = Field(
+        default=False,
+        description=(
+            "Whether the backend this result was measured on can re-analyze it "
+            "(previews under /reanalysis)"
+        ),
+    )
 
 
 class MuxDetailResponse(BaseModel):

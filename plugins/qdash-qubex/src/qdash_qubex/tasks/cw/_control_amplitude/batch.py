@@ -49,7 +49,7 @@ class ControlAmplitudeInputs:
 
 @dataclass(frozen=True)
 class MultiplexedResonance:
-    """Measures one retry round: each MUX's requested qubits with the multiplexed shim."""
+    """Measures one retry round: the requested qubits of every MUX in one multiplexed call."""
 
     exp: Any
     units: list[list[str]]
@@ -65,40 +65,37 @@ class MultiplexedResonance:
 
     def __call__(self, amplitudes: dict[str, float]) -> dict[str, Mapping[str, Any]]:
         """Each requested qubit's ``measure_qubit_resonance`` payload at its amplitude."""
-        measured: dict[str, Mapping[str, Any]] = {}
-        for unit in self.units:
-            active = [label for label in unit if label in amplitudes]
-            if not active:
-                continue
-            results = multiplexed_measure_qubit_resonance(
-                self.exp,
-                active,
-                frequency_ranges={label: self.sweeps[label] for label in active},
-                control_amplitudes={label: amplitudes[label] for label in active},
-                readout_amplitudes={
-                    label: self.inputs[label].readout_amplitude for label in active
-                },
-                readout_frequencies={
-                    label: self.inputs[label].readout_frequency for label in active
-                },
-                target_rabi_rate=self.target_rabi_rate,
-                simultaneous_drive=self.simultaneous_drive,
-                shots=self.shots,
-                interval=self.interval,
-                max_readout_span_ghz=self.max_readout_span_ghz,
-                allow_adjacent=self.allow_adjacent,
-                mux_slots=(
-                    {label: self.slots[label] for label in active}
-                    if active[0] in self.slots
-                    else None
-                ),
-                # Isolate each scanned set of drive ports on QuEL-3, as
-                # CheckQubitSpectroscopy does; a no-op on other backends.
-                drive_context=lambda targets: quel3_sweep_ports_workaround(self.exp, targets),
-            )
-            # The payload itself, so legacy figure keys are read without warnings.
-            measured.update({label: dict(result.data) for label, result in results.items()})
-        return measured
+        active_units = [
+            active
+            for active in ([label for label in unit if label in amplitudes] for unit in self.units)
+            if active
+        ]
+        if not active_units:
+            return {}
+        active = [label for unit in active_units for label in unit]
+        # One multiplexed call per round: the shim combines compatible qubits of
+        # every MUX into shared waves, so retries never serialize MUX by MUX.
+        results = multiplexed_measure_qubit_resonance(
+            self.exp,
+            active,
+            frequency_ranges={label: self.sweeps[label] for label in active},
+            control_amplitudes={label: amplitudes[label] for label in active},
+            readout_amplitudes={label: self.inputs[label].readout_amplitude for label in active},
+            readout_frequencies={label: self.inputs[label].readout_frequency for label in active},
+            target_rabi_rate=self.target_rabi_rate,
+            simultaneous_drive=self.simultaneous_drive,
+            shots=self.shots,
+            interval=self.interval,
+            max_readout_span_ghz=self.max_readout_span_ghz,
+            allow_adjacent=self.allow_adjacent,
+            mux_slots={label: self.slots[label] for label in active if label in self.slots} or None,
+            mux_units=active_units,
+            # Isolate each scanned set of drive ports on QuEL-3, as
+            # CheckQubitSpectroscopy does; a no-op on other backends.
+            drive_context=lambda targets: quel3_sweep_ports_workaround(self.exp, targets),
+        )
+        # The payload itself, so legacy figure keys are read without warnings.
+        return {label: dict(result.data) for label, result in results.items()}
 
 
 def run_retry_rounds(

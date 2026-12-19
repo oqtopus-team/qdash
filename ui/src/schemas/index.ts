@@ -301,6 +301,7 @@ export * from './bodyReExecuteTaskResultParameterOverridesAnyOf';
 export * from './bodyUploadForumImage';
 export * from './bringUpStep';
 export * from './bringUpStepExecutionMode';
+export * from './bringUpStepMaxParallelWorkers';
 export * from './bringUpStepStepId';
 export * from './bringUpStepTasks';
 export * from './bulkUserImportResponse';

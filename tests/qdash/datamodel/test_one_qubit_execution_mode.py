@@ -15,6 +15,7 @@ from qdash.datamodel.calibration_pipeline import (
 from qdash.datamodel.one_qubit_execution_mode import (
     ONE_QUBIT_EXECUTION_MODES,
     ONE_QUBIT_STEP_EXECUTION_MODES,
+    validate_max_parallel_workers,
     validate_one_qubit_execution_mode,
 )
 
@@ -28,6 +29,7 @@ def test_execution_modes_are_the_canonical_names() -> None:
         "parallel_by_mux",
         "sequential",
         "simultaneous_spectroscopy",
+        "parallel_batch",
     }
 
 
@@ -48,6 +50,20 @@ def test_scheduled_modes_exclude_manual_which_only_steps_accept() -> None:
 def test_validate_rejects_removed_and_unknown_values(value: object) -> None:
     with pytest.raises(ValueError, match=r"Unknown execution_mode .*Valid execution modes"):
         validate_one_qubit_execution_mode(value)
+
+
+@pytest.mark.parametrize("mode", [m for m in ONE_QUBIT_EXECUTION_MODES if m != "parallel_batch"])
+def test_max_parallel_workers_is_refused_outside_parallel_batch(mode: str) -> None:
+    with pytest.raises(ValueError, match="applies only to execution_mode 'parallel_batch'"):
+        validate_max_parallel_workers(mode, 4, step="bringup")
+    assert validate_max_parallel_workers(mode, None, step="bringup") is None
+
+
+@pytest.mark.parametrize("value", [0, -1, True, 1.5, "3"])
+def test_max_parallel_workers_must_be_a_positive_integer(value: object) -> None:
+    with pytest.raises(ValueError, match="at least 1"):
+        validate_max_parallel_workers("parallel_batch", value, step="bringup")
+    assert validate_max_parallel_workers("parallel_batch", 7, step="bringup") == 7
 
 
 # ---------------------------------------------------------------------------

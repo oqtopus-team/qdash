@@ -1,3 +1,5 @@
+import asyncio
+import concurrent.futures
 import copy
 import logging
 import math
@@ -38,8 +40,11 @@ from qdash_qubex.tasks._runtime.batch_inputs import (
     required,
     resolve_batch_inputs,
 )
+from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
-    Quel3PortRestoreError,
+    aborts_hardware_use,
+    guard_quel3_execution,
+    linked_errors,
     quel3_sweep_port_workaround,
     quel3_sweep_ports_workaround,
 )
@@ -287,14 +292,8 @@ class CheckQubitSpectroscopy(QubexTask):
         estimated_repr_db = estimate.repr_db
         estimated_quality_level = estimate.quality_level
 
-        # Return the marked figure first (annotated frequencies are the most
-        # useful for review), then the raw figure.
-        set_figure_role(raw_fig, "raw")
-        figures = []
-        if marked_fig is not None:
-            set_figure_role(marked_fig, "marked")
-            figures.append(marked_fig)
-        figures.append(raw_fig)
+        figure_warnings = list(estimate.figure_warnings)
+        coarse_marker: tuple[float, float] | None = None
 
         # Create a deep copy of output_parameters to avoid sharing state
         output_params_copy = copy.deepcopy(self.output_parameters)
@@ -305,10 +304,7 @@ class CheckQubitSpectroscopy(QubexTask):
                 self._compute_coarse_control_amplitude(estimated_repr_db)
             )
             output_params_copy["coarse_control_amplitude"].value = coarse_control_amplitude
-            if marked_fig is not None:
-                mark_coarse_control_amplitude(
-                    marked_fig, coarse_control_amplitude, coarse_control_marker_db
-                )
+            coarse_marker = (coarse_control_amplitude, coarse_control_marker_db)
             run_logger(logger).info(
                 f"Coarse control amplitude for qid={qid}: "
                 f"{coarse_control_amplitude:.6f} a.u. "
@@ -319,6 +315,21 @@ class CheckQubitSpectroscopy(QubexTask):
             output_params_copy["f01_quality_level"].value = estimated_quality_level
         for value in output_params_copy.values():
             value.execution_id = execution_id
+
+        # Return the marked figure first (annotated frequencies are the most
+        # useful for review), then the raw figure.
+        def marked_figures() -> "list[go.Figure]":
+            if marked_fig is None:
+                return []
+            if coarse_marker is not None:
+                mark_coarse_control_amplitude(marked_fig, *coarse_marker)
+            set_figure_role(marked_fig, "marked")
+            return [marked_fig]
+
+        figures, warnings = build_figures(marked_figures, task_name=self.name, qid=qid)
+        figure_warnings.extend(warnings)
+        set_figure_role(raw_fig, "raw")
+        figures.append(raw_fig)
 
         # Validate qubit frequency range.
         # We still return figures so they are saved before the task is marked failed.
@@ -333,12 +344,16 @@ class CheckQubitSpectroscopy(QubexTask):
                 output_parameters={},
                 figures=figures,
                 validation_error=error_msg,
+                warnings=figure_warnings,
             )
 
         return PostProcessResult(
             output_parameters=output_params_copy,
             figures=figures,
-            warnings=self._quality_warnings(qid, estimated_frequency, estimated_quality_level),
+            warnings=[
+                *self._quality_warnings(qid, estimated_frequency, estimated_quality_level),
+                *figure_warnings,
+            ],
         )
 
     def _estimate_f01(self, raw_fig: "go.Figure", qid: str) -> F01Estimate:
@@ -456,13 +471,13 @@ class CheckQubitSpectroscopy(QubexTask):
 
     @override
     def prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
-        """With ``multiplex_qubits``, resolve ``qid``'s stored inputs before its sweep is recorded.
+        """Resolve ``qid``'s stored inputs before its sweep is recorded.
 
         ``resolve_run_parameters`` then narrows ``qid``'s recorded
-        ``frequency_range`` to its own window, the sweep ``batch_run`` measures.
+        ``frequency_range`` to its own window, the sweep ``batch_run`` measures,
+        with or without ``multiplex_qubits``.
         """
-        if self._run_value("multiplex_qubits"):
-            self._resolve_qubit_inputs(backend, qid)
+        self._resolve_qubit_inputs(backend, qid)
 
     @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
@@ -493,6 +508,7 @@ class CheckQubitSpectroscopy(QubexTask):
             raise ValueError("readout_frequency input parameter is required")
 
         with (
+            guard_quel3_execution(f"qubit spectroscopy of {label}"),
             quel3_sweep_port_workaround(exp, label),
             self._modified_qubit_readout_frequencies(
                 exp,
@@ -538,35 +554,48 @@ class CheckQubitSpectroscopy(QubexTask):
 
         Note: batch_run does not support calibration input overrides.
         Use individual run() calls if you need per-qubit parameter customization.
+        Each qubit is measured with its own stored readout amplitude, readout
+        frequency and window sweep; a qubit whose inputs cannot be resolved is
+        not measured and fails alone in ``postprocess``.
         With ``multiplex_qubits``, see ``_run_multiplexed_batch``.
         """
         if self._run_value("multiplex_qubits"):
             return self._run_multiplexed_batch(backend, qids)
         exp = self.get_experiment(backend)
-        labels = [self.get_qubit_label(backend, qid) for qid in qids]
-        readout_amplitude = self._get_readout_amplitude_value()
         results = {}
-        for qid, label in zip(qids, labels, strict=True):
+        for qid, values in self._resolved_batch_inputs(backend, qids).items():
+            label = self.get_qubit_label(backend, qid)
 
-            def measure(amplitude: float, frequency_range: Any, label: str = label) -> Any:
-                with quel3_sweep_port_workaround(exp, label):
+            def measure(
+                amplitude: float, frequency_range: Any, label: str = label, values: Any = values
+            ) -> Any:
+                with (
+                    guard_quel3_execution(f"qubit spectroscopy of {label}"),
+                    quel3_sweep_port_workaround(exp, label),
+                    self._modified_qubit_readout_frequencies(
+                        exp,
+                        qubit_label=label,
+                        frequency_overrides={"R" + label: values.readout_frequency},
+                    ),
+                ):
                     return exp.qubit_spectroscopy(
                         label,
                         simultaneous_drive=self.run_parameters["simultaneous_drive"].get_value(),
                         frequency_range=frequency_range,
                         power_range=self.run_parameters["power_range"].get_value(),
                         readout_amplitude=amplitude,
+                        readout_frequency=values.readout_frequency,
                         n_shots=self.run_parameters["shots"].get_value(),
                         shot_interval=self.run_parameters["interval"].get_value(),
                     )
 
-            frequency_range = self._frequency_range_for(qid)
+            frequency_range = self._batch_frequency_range(exp, qid, label, values)
             recovered = self._recover_f01(
                 exp,
                 qid,
                 label,
-                measure(readout_amplitude, frequency_range),
-                readout_amplitude=readout_amplitude,
+                measure(values.readout_amplitude, frequency_range),
+                readout_amplitude=values.readout_amplitude,
                 frequency_range=frequency_range,
                 measure=measure,
             )
@@ -575,8 +604,19 @@ class CheckQubitSpectroscopy(QubexTask):
         self.save_calibration(backend)
         return RunResult(raw_result=results)
 
+    def _resolved_batch_inputs(
+        self, backend: QubexBackend, qids: list[str]
+    ) -> dict[str, SpectroscopyInputs]:
+        """Each qid's stored inputs; a qid whose inputs fail is left to fail in postprocess."""
+        for qid in qids:
+            if qid not in self._batch_qubit_inputs and qid not in self._batch_input_errors:
+                self._resolve_qubit_inputs(backend, qid)
+        return {
+            qid: self._batch_qubit_inputs[qid] for qid in qids if qid in self._batch_qubit_inputs
+        }
+
     def _run_multiplexed_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
-        """Measure each MUX's qubits together, a readout-band pair at a time.
+        """Measure every MUX's qubits together, a readout-band pair of each MUX at a time.
 
         Each qubit's inputs and frequency window come from its stored
         calibration, as ``run`` resolves them in preprocess, and its sweep is
@@ -586,12 +626,7 @@ class CheckQubitSpectroscopy(QubexTask):
         """
         exp = self.get_experiment(backend)
         labels = {qid: self.get_qubit_label(backend, qid) for qid in qids}
-        for qid in qids:
-            if qid not in self._batch_qubit_inputs and qid not in self._batch_input_errors:
-                self._resolve_qubit_inputs(backend, qid)
-        inputs = {
-            qid: self._batch_qubit_inputs[qid] for qid in qids if qid in self._batch_qubit_inputs
-        }
+        inputs = self._resolved_batch_inputs(backend, qids)
         frequency_ranges = {
             labels[qid]: self._batch_frequency_range(exp, qid, labels[qid], values)
             for qid, values in inputs.items()
@@ -604,6 +639,7 @@ class CheckQubitSpectroscopy(QubexTask):
             unit: list[str],
             amplitudes: dict[str, float],
             sweeps: dict[str, Any],
+            groups: list[list[str]] | None = None,
         ) -> dict[str, Any]:
             return multiplexed_multi_qubit_spectroscopy(
                 exp,
@@ -617,14 +653,17 @@ class CheckQubitSpectroscopy(QubexTask):
                 interval=float(self.run_parameters["interval"].get_value()),
                 max_readout_span_ghz=self._max_readout_span(exp),
                 allow_adjacent=bool(self._run_value("allow_adjacent_multiplex")),
-                mux_slots=({labels[qid]: slots[qid] for qid in unit} if unit[0] in slots else None),
+                mux_slots={labels[qid]: slots[qid] for qid in unit if qid in slots} or None,
                 drive_context=lambda targets: quel3_sweep_ports_workaround(exp, targets),
+                mux_units=None if groups is None else [[labels[q] for q in g] for g in groups],
             )
 
         initial_amplitudes = {qid: values.readout_amplitude for qid, values in inputs.items()}
         initial_sweeps = {qid: frequency_ranges[labels[qid]] for qid in inputs}
-        for unit in units:
-            results.update(measure_unit(unit, initial_amplitudes, initial_sweeps))
+        if units:
+            # One scan over every MUX: wave w measures readout pair w of each MUX.
+            flat = [qid for unit in units for qid in unit]
+            results.update(measure_unit(flat, initial_amplitudes, initial_sweeps, units))
 
         # Recovery re-measures a failing qubit alone, so passing qubits are not swept again.
         for qid, values in inputs.items():
@@ -664,7 +703,9 @@ class CheckQubitSpectroscopy(QubexTask):
         ``qid`` alone: it is recorded for ``postprocess``, so a batch keeps the other
         qubits' results and goes on measuring. The first sweep is still returned when it
         has a figure, for diagnosis; otherwise None is. A QuEL-3 port left unrestored
-        is not qubit-local, so ``Quel3PortRestoreError`` propagates and aborts the batch.
+        is not qubit-local, so ``Quel3PortRestoreError`` propagates and aborts the batch, as
+        does any error that left the hardware state unknown (``Quel3HardwareStateError``,
+        Qubex's ``Quel3ExecutionOutcomeUnknown``) and any cancellation.
         """
         self._full_band_qids.discard(qid)
         self._f01_estimates.pop(qid, None)
@@ -696,9 +737,9 @@ class CheckQubitSpectroscopy(QubexTask):
                 measure=measure,
                 estimate=estimate,
             )
-        except Quel3PortRestoreError:
-            raise
         except Exception as error:
+            if _ends_batch(error):
+                raise
             self._qubit_errors[qid] = f"CheckQubitSpectroscopy for {label}: {error}"
             logger.warning("f01 recovery failed for qid=%s", qid, exc_info=True)
             run_logger(logger).error(self._qubit_errors[qid])
@@ -805,3 +846,25 @@ def _spectroscopy_figure(result: Any) -> "go.Figure | None":
     if not isinstance(result, Mapping) or "fig" not in result:
         return None
     return cast("go.Figure", result["fig"])
+
+
+def _is_cancellation(error: BaseException) -> bool:
+    """Whether ``error``, an error it was raised from or during, or a group member cancels the run.
+
+    Prefect's ``CancelledRun`` is matched by class name, as QDash core matches it,
+    so the check needs no Prefect import and works when Prefect is stubbed.
+    """
+    return any(
+        isinstance(linked, (concurrent.futures.CancelledError, asyncio.CancelledError))
+        or any(cls.__name__ == "CancelledRun" for cls in type(linked).__mro__)
+        for linked in linked_errors(error)
+    )
+
+
+def _ends_batch(error: BaseException) -> bool:
+    """Whether ``error`` must propagate instead of failing one qubit's recovery.
+
+    A cancellation ends the run, and an error that left the hardware state
+    unknown makes every later measurement untrustworthy.
+    """
+    return aborts_hardware_use(error) or _is_cancellation(error)

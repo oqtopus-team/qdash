@@ -463,10 +463,13 @@ class ExecutionRuntime(ExecutionDataAccess):
         *,
         parameters: Mapping[str, Any] | None = None,
         invocation: TaskInvocation | None = None,
+        mux_fanout: Mapping[str, Sequence[str]] | None = None,
     ) -> BatchTaskRunResults:
         """Execute one calibration task with a single batch_run over qids.
 
         ``parameters`` and ``invocation`` behave as in ``execute_task``.
+        ``mux_fanout`` maps a MUX representative in ``qids`` to the members of its
+        MUX that receive its MUX-level result; without it only ``qids`` get results.
         """
         self._forget_distributed_runs(task_name, invocation, qids)
         settings, effective_settings = self._call_settings(task_name, parameters)
@@ -481,6 +484,7 @@ class ExecutionRuntime(ExecutionDataAccess):
             settings,
             upstream_id,
             invocation=_with_settings(invocation, effective_settings),
+            mux_fanout=mux_fanout,
         )
 
     def _publication_context(self) -> PublicationContext:

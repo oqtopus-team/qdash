@@ -1,3 +1,4 @@
+import { useFormatForDisplay, useHotkeys } from "@tanstack/react-hotkeys";
 import { useNavigate } from "@tanstack/react-router";
 import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 import { useCallback, useState, useEffect, useRef } from "react";
@@ -76,6 +77,7 @@ import {
   WorkflowEditorMobileActions,
 } from "@/features/workflow/editor/WorkflowEditorToolbar";
 import { WorkflowEditorPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
+import { appHotkeys } from "@/lib/appHotkeys";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { createRequestId } from "@/lib/utils/requestId";
 import {
@@ -372,45 +374,28 @@ export function WorkflowEditorPageContent({ name: routeName }: { name: string })
     setExecuteTarget(currentPane);
   };
 
-  // Global keyboard shortcuts
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Ctrl/Cmd + Shift + P → Command Palette
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === "p") {
-        e.preventDefault();
-        setShowCommandPalette(true);
-      }
-      // Ctrl/Cmd + = → Zoom In
-      if ((e.metaKey || e.ctrlKey) && (e.key === "=" || e.key === "+")) {
-        e.preventDefault();
-        zoomIn();
-      }
-      // Ctrl/Cmd + - → Zoom Out
-      if ((e.metaKey || e.ctrlKey) && e.key === "-") {
-        e.preventDefault();
-        zoomOut();
-      }
-      // Ctrl/Cmd + 0 → Reset Zoom
-      if ((e.metaKey || e.ctrlKey) && e.key === "0") {
-        e.preventDefault();
-        resetZoom();
-      }
-      // Ctrl/Cmd + ` → Toggle Bottom Panel
-      if ((e.metaKey || e.ctrlKey) && e.key === "`") {
-        e.preventDefault();
-        setIsBottomPanelOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [zoomIn, zoomOut, resetZoom]);
+  // Page shortcuts. Mod chords also fire from the Monaco editor and other fields.
+  useHotkeys([
+    {
+      hotkey: appHotkeys["workflow.commandPalette"],
+      callback: () => setShowCommandPalette(true),
+    },
+    { hotkey: appHotkeys["workflow.zoomIn"], callback: zoomIn },
+    { hotkey: appHotkeys["workflow.zoomOut"], callback: zoomOut },
+    { hotkey: appHotkeys["workflow.zoomReset"], callback: resetZoom },
+    {
+      hotkey: appHotkeys["workflow.togglePanel"],
+      callback: () => setIsBottomPanelOpen((prev) => !prev),
+    },
+  ]);
+  const formatForDisplay = useFormatForDisplay();
 
   // Command palette actions
   const commands: EditorCommand[] = [
     {
       id: "save",
       label: "Save Flow",
-      shortcut: "⌘S",
+      shortcut: formatForDisplay("Mod+S"),
       icon: Save,
       action: () => savePane(currentPane),
       enabled: !editorLocked && ready,
@@ -470,7 +455,7 @@ export function WorkflowEditorPageContent({ name: routeName }: { name: string })
     {
       id: "toggle-bottom",
       label: isBottomPanelOpen ? "Hide Panel" : "Show Panel",
-      shortcut: "⌘`",
+      shortcut: formatForDisplay(appHotkeys["workflow.togglePanel"].defaultHotkey),
       icon: PanelBottom,
       action: () => setIsBottomPanelOpen((prev) => !prev),
       enabled: true,
@@ -502,7 +487,7 @@ export function WorkflowEditorPageContent({ name: routeName }: { name: string })
     {
       id: "toggle-wordwrap",
       label: wordWrap === "on" ? "Disable Word Wrap" : "Enable Word Wrap",
-      shortcut: "⌥Z",
+      shortcut: formatForDisplay("Alt+Z"),
       icon: WrapText,
       action: toggleWordWrap,
       enabled: true,
@@ -510,7 +495,7 @@ export function WorkflowEditorPageContent({ name: routeName }: { name: string })
     {
       id: "zoom-in",
       label: "Zoom In",
-      shortcut: "⌘+",
+      shortcut: formatForDisplay(appHotkeys["workflow.zoomIn"].defaultHotkey),
       icon: ZoomIn,
       action: zoomIn,
       enabled: true,
@@ -518,7 +503,7 @@ export function WorkflowEditorPageContent({ name: routeName }: { name: string })
     {
       id: "zoom-out",
       label: "Zoom Out",
-      shortcut: "⌘-",
+      shortcut: formatForDisplay(appHotkeys["workflow.zoomOut"].defaultHotkey),
       icon: ZoomOut,
       action: zoomOut,
       enabled: true,
@@ -526,7 +511,7 @@ export function WorkflowEditorPageContent({ name: routeName }: { name: string })
     {
       id: "zoom-reset",
       label: "Reset Zoom",
-      shortcut: "⌘0",
+      shortcut: formatForDisplay(appHotkeys["workflow.zoomReset"].defaultHotkey),
       icon: Minus,
       action: resetZoom,
       enabled: true,
@@ -534,7 +519,7 @@ export function WorkflowEditorPageContent({ name: routeName }: { name: string })
     {
       id: "go-to-line",
       label: "Go to Line...",
-      shortcut: "⌘G",
+      shortcut: formatForDisplay("Control+G"),
       icon: ChevronRight,
       action: () => editor.runActiveEditorAction("editor.action.gotoLine"),
       enabled: true,
@@ -542,7 +527,7 @@ export function WorkflowEditorPageContent({ name: routeName }: { name: string })
     {
       id: "find",
       label: "Find and Replace",
-      shortcut: "⌘F",
+      shortcut: formatForDisplay("Mod+F"),
       icon: Search,
       action: () => editor.runActiveEditorAction("actions.find"),
       enabled: true,
@@ -550,7 +535,7 @@ export function WorkflowEditorPageContent({ name: routeName }: { name: string })
     {
       id: "format",
       label: "Format Document",
-      shortcut: "⇧⌥F",
+      shortcut: formatForDisplay("Alt+Shift+F"),
       icon: FileCode,
       action: () => editor.runActiveEditorAction(FORMAT_DOCUMENT_ACTION),
       enabled: !editorLocked && ready && !active.isSaving,

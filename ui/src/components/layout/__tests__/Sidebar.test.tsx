@@ -199,6 +199,16 @@ describe("Sidebar", () => {
     expect(indicator.getAttribute("data-motion")).toBe("fade");
   });
 
+  it("slides the indicator with a 200 ms ease-out", async () => {
+    const { container, setUrl } = renderSidebar();
+    await setUrl("/metrics");
+
+    const { indicator } = getSectionIndicator(getAsides(container).desktop, "/metrics");
+
+    expect(indicator).toHaveClass("ease-out", "duration-200");
+    expect(indicator.getAttribute("data-motion")).toBe("slide");
+  });
+
   it("slides the indicator when the route moves within a section", async () => {
     const { container, setUrl } = renderSidebar();
 

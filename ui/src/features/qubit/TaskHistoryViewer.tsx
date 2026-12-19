@@ -21,8 +21,6 @@ import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
 import { TaskWarningsBadge, TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import { formatDateTime } from "@/lib/utils/datetime";
 
-const REANALYZABLE_TASKS = new Set(["CheckResonatorSpectroscopy", "CheckQubitSpectroscopy"]);
-
 interface TaskHistoryViewerProps {
   chipId: string;
   qubitId: string;
@@ -470,7 +468,7 @@ export function TaskHistoryViewer({
                     )}
                   </div>
 
-                  {REANALYZABLE_TASKS.has(selectedTask.name ?? "") && (
+                  {selectedTask.reanalyzable && (
                     <ReanalysisPanel
                       chipId={chipId}
                       qubitId={qubitId}
