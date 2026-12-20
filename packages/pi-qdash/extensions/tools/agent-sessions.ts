@@ -19,7 +19,7 @@ import { chipScopedParams, connectionParams } from "../lib/query/tool-params.js"
 import { WAIT_AGENT_ACTION } from "../lib/session/waits.js";
 import { requireWriteApproval } from "../lib/approval/write-approval.js";
 
-export function registerAgentSessionTools(pi: ExtensionAPI): void {
+export function registerAgentSessionTools(pi: Pick<ExtensionAPI, "registerTool">): void {
   pi.registerTool({
     name: "qdash_create_agent_session",
     label: "QDash Create Agent Session",
@@ -404,7 +404,7 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
   });
 }
 
-export function registerAgentCandidateCommitTools(pi: ExtensionAPI): void {
+export function registerAgentCandidateCommitTools(pi: Pick<ExtensionAPI, "registerTool">): void {
   pi.registerTool({
     name: "qdash_commit_agent_candidate_set",
     label: "QDash Commit Agent Candidate Set",

@@ -95,7 +95,10 @@ async function recordEnd(
  * tool reports comes from QDash's own answer and a read of the session afterwards, never
  * from the model: a refused or unconfirmed end is reported as such.
  */
-export function registerAgentSessionEndTool(pi: ExtensionAPI, deps: AgentSessionEndDependencies): void {
+export function registerAgentSessionEndTool(
+  pi: Pick<ExtensionAPI, "registerTool">,
+  deps: AgentSessionEndDependencies,
+): void {
   pi.registerTool({
     name: END_AGENT_SESSION_TOOL,
     label: "QDash End Agent Session",

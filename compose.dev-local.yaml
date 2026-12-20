@@ -23,6 +23,8 @@ services:
     environment: !override
       QDASH_API_UPSTREAM: ${QDASH_DEV_HOST:-host.docker.internal}:${API_PORT:-5715}
       QDASH_UI_UPSTREAM: ${QDASH_DEV_HOST:-host.docker.internal}:${UI_DEV_PORT:-5713}
+      # The Agent Runtime stays in Compose and serves the remote MCP endpoint at /mcp.
+      QDASH_AGENT_RUNTIME_UPSTREAM: agent-runtime:${AGENT_RUNTIME_PORT:-8002}
       CLIENT_URL: ${CLIENT_URL:-}
     # Docker Engine on Linux defines host.docker.internal only with this entry.
     extra_hosts:

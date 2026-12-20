@@ -15,7 +15,7 @@ import { chipScopedParams, connectionParams, paginationParams } from "../lib/que
 import { wiringInsightLines } from "../lib/analysis/wiring-analysis.js";
 import { registerQueryTool } from "./query.js";
 
-export function registerChipAndWiringTools(pi: ExtensionAPI): void {
+export function registerChipAndWiringTools(pi: Pick<ExtensionAPI, "registerTool">): void {
   registerQueryTool(pi, {
     name: "qdash_list_chips",
     label: "QDash List Chips",

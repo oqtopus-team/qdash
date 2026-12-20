@@ -1,0 +1,29 @@
+{
+  "name": "@oqtopus-team/qdash-mcp",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Remote MCP (Streamable HTTP) server offering pi-qdash's read-only QDash tools and skills",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "scripts": {
+    "check": "tsgo --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@earendil-works/pi-schema": "1.10.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@oqtopus-team/pi-qdash": "workspace:*",
+    "@oqtopus-team/qdash-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@types/node": "^22.0.0",
+    "@typescript/native-preview": "7.0.0-dev.20260707.2"
+  }
+}

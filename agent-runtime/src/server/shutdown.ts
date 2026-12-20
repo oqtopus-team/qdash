@@ -3,7 +3,7 @@
  *
  * The server stops accepting connections and reports itself draining on
  * `/health`, then waits for every store hold to be released and every running
- * `/evaluate` request to answer. A chat turn, a fork, a deletion, or a stop
+ * `/evaluate` and remote MCP request to answer. A chat turn, a fork, a deletion, or a stop
  * releases its hold once it has closed its SQLite store; an evaluation holds no
  * store, so it is counted on its own. Turns are left to finish rather than
  * aborted, so a turn the user is waiting for is not reported as stopped by a
@@ -31,6 +31,8 @@ export interface ShutdownOptions {
   holds: { readonly size: number };
   /** The requests running without a store hold; `evaluating` is 0 once they have answered. */
   load?: { readonly evaluating: number };
+  /** The remote MCP endpoint; `active` is 0 once its requests have answered. */
+  remote?: { readonly active: number };
   graceMs: number;
   exit(code: number): void;
   log?(message: string): void;
@@ -57,7 +59,8 @@ export function gracefulShutdown(options: ShutdownOptions): GracefulShutdown {
   const setForceTimer = options.setForceTimer ?? unrefTimer;
   let running: Promise<void> | undefined;
   const evaluating = () => options.load?.evaluating ?? 0;
-  const busy = () => options.holds.size > 0 || evaluating() > 0;
+  const remote = () => options.remote?.active ?? 0;
+  const busy = () => options.holds.size > 0 || evaluating() > 0 || remote() > 0;
 
   async function drain(signal: string): Promise<void> {
     log(

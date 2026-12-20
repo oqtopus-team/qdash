@@ -127,3 +127,26 @@ test("shutdown waits for a running evaluation that holds no store", async () => 
 
   assert.deepEqual(events, ["close", "closeAllConnections", "exit 0"]);
 });
+
+test("shutdown waits for remote MCP requests still being answered", async () => {
+  const events = [];
+  const remote = { active: 2 };
+  const shutdown = gracefulShutdown({
+    server: fakeServer(events),
+    holds: new Map(),
+    remote,
+    graceMs: 5_000,
+    pollMs: 1,
+    exit: (code) => events.push(`exit ${code}`),
+    log: () => {},
+    setForceTimer: () => {},
+  });
+
+  const done = shutdown.shutdown("SIGTERM");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(events, ["close"]);
+  remote.active = 0;
+  await done;
+
+  assert.deepEqual(events, ["close", "closeAllConnections", "exit 0"]);
+});
