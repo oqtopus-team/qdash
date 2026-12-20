@@ -19,7 +19,7 @@ export interface ViewportSize {
   height: number;
 }
 
-export interface GridCell {
+interface GridCell {
   row: number;
   col: number;
 }
@@ -202,24 +202,6 @@ export function getCanvasLod(cellScreenSizePx: number): CanvasLod {
   return "overview";
 }
 
-/** The cell under a world point, or null outside the grid or in a gap between cells. */
-export function hitTestGridCell(
-  worldX: number,
-  worldY: number,
-  rows: number,
-  cols: number,
-  cellWorldSize: number,
-  gapWorldSize: number,
-): GridCell | null {
-  if (worldX < 0 || worldY < 0) return null;
-  const pitch = cellWorldSize + gapWorldSize;
-  const col = Math.floor(worldX / pitch);
-  const row = Math.floor(worldY / pitch);
-  if (row >= rows || col >= cols) return null;
-  if (worldX - col * pitch > cellWorldSize || worldY - row * pitch > cellWorldSize) return null;
-  return { row, col };
-}
-
 /** World-to-minimap placement: the whole grid, scaled to fit and centered in the minimap. */
 export interface MinimapLayout {
   width: number;
@@ -346,49 +328,131 @@ export function isArrowKey(key: string): key is ArrowKey {
   return key in ARROW_STEPS;
 }
 
-// Sideways distance costs more than forward distance, so the fallback prefers cells that lie
+// Sideways distance costs more than forward distance, so the fallback prefers items that lie
 // along the arrow's direction over ones far off to the side.
 const PERPENDICULAR_WEIGHT = 2;
+const ALIGN_EPSILON = 1e-6;
 
 /**
- * The next populated cell from `from` in the arrow's direction, or null when that side of the
- * grid holds none. The nearest populated cell in the same row or column wins, so a dense grid
- * moves predictably. Otherwise the nearest populated cell strictly on the arrow's side is
- * taken, so a sparse layout (populated `(0,0)` and `(1,1)`) never traps the selection.
+ * A selectable thing on a chip canvas: a qubit cell, or a coupling badge between two cells.
+ * `row` and `col` are its center in cell units (a coupling midpoint sits halfway between two
+ * cells), and its half sizes are fractions of a cell (0.5 covers a whole cell).
  */
-export function stepToNextCell(
-  from: GridCell,
-  key: ArrowKey,
-  rows: number,
-  cols: number,
-  isPopulated: (row: number, col: number) => boolean,
-): GridCell | null {
-  const step = ARROW_STEPS[key];
-  let row = from.row + step.row;
-  let col = from.col + step.col;
-  while (row >= 0 && row < rows && col >= 0 && col < cols) {
-    if (isPopulated(row, col)) return { row, col };
-    row += step.row;
-    col += step.col;
-  }
+export interface ChipCanvasItem {
+  id: string;
+  row: number;
+  col: number;
+  halfWidth: number;
+  halfHeight: number;
+}
 
-  let best: GridCell | null = null;
-  let bestCost = Infinity;
-  let bestPerpendicular = Infinity;
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const primary = (r - from.row) * step.row + (c - from.col) * step.col;
-      if (primary <= 0 || !isPopulated(r, c)) continue;
-      const perpendicular = step.row !== 0 ? Math.abs(c - from.col) : Math.abs(r - from.row);
-      const cost = primary + perpendicular * PERPENDICULAR_WEIGHT;
-      if (cost < bestCost || (cost === bestCost && perpendicular < bestPerpendicular)) {
-        best = { row: r, col: c };
-        bestCost = cost;
-        bestPerpendicular = perpendicular;
-      }
+/** The item's box in world units. */
+export function itemWorldRect(
+  item: ChipCanvasItem,
+  cellWorldSize: number,
+  gapWorldSize: number,
+): { x: number; y: number; width: number; height: number } {
+  const pitch = cellWorldSize + gapWorldSize;
+  const centerX = item.col * pitch + cellWorldSize / 2;
+  const centerY = item.row * pitch + cellWorldSize / 2;
+  const halfWidth = item.halfWidth * cellWorldSize;
+  const halfHeight = item.halfHeight * cellWorldSize;
+  return {
+    x: centerX - halfWidth,
+    y: centerY - halfHeight,
+    width: halfWidth * 2,
+    height: halfHeight * 2,
+  };
+}
+
+/**
+ * The item whose box contains the world point, or null. Where boxes overlap (a coupling badge
+ * over its qubits), the smaller box wins, then the one whose center is nearest.
+ */
+export function hitTestItems(
+  items: readonly ChipCanvasItem[],
+  worldX: number,
+  worldY: number,
+  cellWorldSize: number,
+  gapWorldSize: number,
+): ChipCanvasItem | null {
+  let best: ChipCanvasItem | null = null;
+  let bestArea = Infinity;
+  let bestDistance = Infinity;
+  for (const item of items) {
+    const rect = itemWorldRect(item, cellWorldSize, gapWorldSize);
+    if (
+      worldX < rect.x ||
+      worldY < rect.y ||
+      worldX > rect.x + rect.width ||
+      worldY > rect.y + rect.height
+    ) {
+      continue;
+    }
+    const area = rect.width * rect.height;
+    const distance = Math.hypot(
+      worldX - (rect.x + rect.width / 2),
+      worldY - (rect.y + rect.height / 2),
+    );
+    if (area < bestArea || (area === bestArea && distance < bestDistance)) {
+      best = item;
+      bestArea = area;
+      bestDistance = distance;
     }
   }
   return best;
+}
+
+/**
+ * The next item from `from` in the arrow's direction, or null when that side holds none. The
+ * nearest item on the same row (or column) wins, so a dense grid moves predictably. Otherwise
+ * the nearest item strictly on the arrow's side is taken, so a sparse layout (cells at `(0,0)`
+ * and `(1,1)`, or coupling midpoints off the row) never traps the selection.
+ */
+export function stepToNextItem(
+  items: readonly ChipCanvasItem[],
+  from: ChipCanvasItem,
+  key: ArrowKey,
+): ChipCanvasItem | null {
+  const step = ARROW_STEPS[key];
+  let aligned: ChipCanvasItem | null = null;
+  let alignedPrimary = Infinity;
+  let fallback: ChipCanvasItem | null = null;
+  let fallbackCost = Infinity;
+  let fallbackPerpendicular = Infinity;
+  for (const item of items) {
+    if (item.id === from.id) continue;
+    const dRow = item.row - from.row;
+    const dCol = item.col - from.col;
+    const primary = dRow * step.row + dCol * step.col;
+    if (primary <= ALIGN_EPSILON) continue;
+    const perpendicular = step.row !== 0 ? Math.abs(dCol) : Math.abs(dRow);
+    if (perpendicular < ALIGN_EPSILON) {
+      if (primary < alignedPrimary) {
+        aligned = item;
+        alignedPrimary = primary;
+      }
+      continue;
+    }
+    const cost = primary + perpendicular * PERPENDICULAR_WEIGHT;
+    if (cost < fallbackCost || (cost === fallbackCost && perpendicular < fallbackPerpendicular)) {
+      fallback = item;
+      fallbackCost = cost;
+      fallbackPerpendicular = perpendicular;
+    }
+  }
+  return aligned ?? fallback;
+}
+
+/** The top-left item (smallest row, then column), where keyboard navigation starts. */
+export function firstItem(items: readonly ChipCanvasItem[]): ChipCanvasItem | null {
+  let first: ChipCanvasItem | null = null;
+  for (const item of items) {
+    if (!first || item.row < first.row || (item.row === first.row && item.col < first.col)) {
+      first = item;
+    }
+  }
+  return first;
 }
 
 /**
@@ -409,18 +473,4 @@ export function pinchZoomPan(
     offsetX: zoomed.offsetX + (nextMid.x - prevMid.x),
     offsetY: zoomed.offsetY + (nextMid.y - prevMid.y),
   };
-}
-
-/** The first populated cell in row-major order, where keyboard navigation starts. */
-export function firstPopulatedCell(
-  rows: number,
-  cols: number,
-  isPopulated: (row: number, col: number) => boolean,
-): GridCell | null {
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      if (isPopulated(row, col)) return { row, col };
-    }
-  }
-  return null;
 }

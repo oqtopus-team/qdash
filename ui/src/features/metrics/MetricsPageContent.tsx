@@ -2,14 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { RefreshCw } from "lucide-react";
 
-import { CouplingMetricsGrid } from "./CouplingMetricsGrid";
 import { MetricsCdfChart } from "./MetricsCdfChart";
 import { MetricsPdfDownloadButton } from "./MetricsPdfDownloadButton";
 import { MetricsYamlDownloadButton } from "./MetricsYamlDownloadButton";
 import { MetricsStatsCards, useMetricStats } from "./MetricsStatsCards";
-import { QubitMetricsCanvas } from "./QubitMetricsCanvas";
-import { QubitMetricsGrid } from "./QubitMetricsGrid";
-import { useQubitMetricsRenderer } from "./useQubitMetricsRenderer";
+import { MetricsChipGrid } from "./MetricsChipGrid";
 import { ColorRangeSlider } from "@/components/ui/ColorRangeSlider";
 import { LinearGauge } from "@/components/ui/LinearGauge";
 
@@ -89,7 +86,6 @@ export function MetricsPageContent() {
     setQuickRange,
   } = useMetricsUrlState();
   const [gridSize, setGridSize] = useState<number>(8);
-  const [qubitRenderer, setQubitRenderer] = useQubitMetricsRenderer();
 
   // Load metrics configuration from backend
   const {
@@ -588,67 +584,21 @@ export function MetricsPageContent() {
             )}
 
             {/* Metric Grid */}
-            {metricType === "qubit" ? (
-              <>
-                <ViewSwitch
-                  ariaLabel="Qubit chip renderer"
-                  size="sm"
-                  className="mt-2"
-                  value={qubitRenderer}
-                  onValueChange={setQubitRenderer}
-                  items={[
-                    { value: "grid", label: "Grid" },
-                    { value: "canvas", label: "Canvas (Beta)" },
-                  ]}
-                />
-                {qubitRenderer === "canvas" ? (
-                  <QubitMetricsCanvas
-                    metricData={metricData}
-                    title={currentMetricConfig.title}
-                    metricKey={currentMetricConfig.key}
-                    unit={currentMetricConfig.unit}
-                    scale={currentMetricConfig.scale}
-                    colorScale={gridColorScale}
-                    gridSize={gridSize}
-                    chipId={selectedChip}
-                    topologyId={topologyId}
-                    selectedDate="latest"
-                    startAt={metricsQueryParams.start_at}
-                    endAt={metricsQueryParams.end_at}
-                  />
-                ) : (
-                  <QubitMetricsGrid
-                    metricData={metricData}
-                    title={currentMetricConfig.title}
-                    metricKey={currentMetricConfig.key}
-                    unit={currentMetricConfig.unit}
-                    scale={currentMetricConfig.scale}
-                    colorScale={gridColorScale}
-                    gridSize={gridSize}
-                    chipId={selectedChip}
-                    topologyId={topologyId}
-                    selectedDate="latest"
-                    startAt={metricsQueryParams.start_at}
-                    endAt={metricsQueryParams.end_at}
-                  />
-                )}
-              </>
-            ) : (
-              <CouplingMetricsGrid
-                metricData={metricData}
-                title={currentMetricConfig.title}
-                metricKey={currentMetricConfig.key}
-                unit={currentMetricConfig.unit}
-                scale={currentMetricConfig.scale}
-                colorScale={gridColorScale}
-                gridSize={gridSize}
-                chipId={selectedChip}
-                topologyId={topologyId}
-                selectedDate="latest"
-                startAt={metricsQueryParams.start_at}
-                endAt={metricsQueryParams.end_at}
-              />
-            )}
+            <MetricsChipGrid
+              metricType={metricType}
+              metricData={metricData}
+              title={currentMetricConfig.title}
+              metricKey={currentMetricConfig.key}
+              unit={currentMetricConfig.unit}
+              scale={currentMetricConfig.scale}
+              colorScale={gridColorScale}
+              gridSize={gridSize}
+              chipId={selectedChip}
+              topologyId={topologyId}
+              selectedDate="latest"
+              startAt={metricsQueryParams.start_at}
+              endAt={metricsQueryParams.end_at}
+            />
           </>
         ) : (
           <EmptyState

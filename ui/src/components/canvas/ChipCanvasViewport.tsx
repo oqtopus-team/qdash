@@ -1,6 +1,4 @@
 import {
-  useCallback,
-  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -17,27 +15,31 @@ import { useFullscreenPanel } from "@/hooks/useFullscreenPanel";
 import {
   centerOnWorldPoint,
   clampScale,
-  firstPopulatedCell,
+  firstItem,
   fitCellBoundsToViewport,
-  fitGridToViewport,
   focusCellInViewport,
   getCanvasLod,
   getVisibleCellBounds,
-  hitTestGridCell,
+  hitTestItems,
   isArrowKey,
   pinchZoomPan,
   screenToWorld,
-  stepToNextCell,
-  zoomAtPoint,
+  stepToNextItem,
   type CanvasLod,
   type CellBounds,
-  type GridCell,
+  type ChipCanvasItem,
   type ViewTransform,
   type ViewportSize,
 } from "./chipCanvasMath";
-import { prepareHiDpiCanvas, traceRoundedRect } from "./chipCanvasDraw";
+import { prepareHiDpiCanvas, strokeItemRing } from "./chipCanvasDraw";
 import { ChipCanvasMinimap } from "./ChipCanvasMinimap";
 import { ChipCanvasToolbar } from "./ChipCanvasToolbar";
+import {
+  CELL_WORLD_SIZE,
+  FIT_PADDING_PX,
+  GAP_WORLD_SIZE,
+  useChipCanvasCamera,
+} from "./useChipCanvasCamera";
 import { useCanvasThemeColors, type CanvasThemeColors } from "./useCanvasThemeColors";
 
 /** Everything a caller needs to draw one frame of the visible cells. */
@@ -51,51 +53,57 @@ export interface ChipCanvasFrame {
   /** Cell width on screen in CSS pixels. */
   cellPx: number;
   colors: CanvasThemeColors;
-  /** Screen position of a cell's top-left corner. */
+  /** Screen position of a cell's top-left corner; fractional cells are allowed. */
   cellOrigin: (row: number, col: number) => { x: number; y: number };
 }
 
-/** Where a search jump lands: one cell, or a block of cells with an optional selection. */
+/** Where a search jump lands: one item, or a block of cells with an optional selection. */
 export type ChipCanvasJumpTarget =
-  | { kind: "cell"; cell: GridCell }
-  | { kind: "region"; bounds: CellBounds; select: GridCell | null };
+  | { kind: "item"; id: string }
+  | { kind: "region"; bounds: CellBounds; select: string | null };
 
 interface ChipCanvasViewportProps {
   rows: number;
   cols: number;
   /** Accessible name of the focusable canvas. */
   ariaLabel: string;
-  /** Draws the cells; the viewport clears the frame and draws hover and selection rings. */
+  /** Draws the frame; the viewport clears it first and draws hover and selection rings after. */
   draw: (frame: ChipCanvasFrame) => void;
-  /** Minimap fill of a cell, or null for an empty position. */
-  getMinimapCellFill: (row: number, col: number, colors: CanvasThemeColors) => string | null;
-  /** Whether a cell holds something to select; empty positions are skipped by the keyboard. */
-  isCellPopulated: (row: number, col: number) => boolean;
-  selectedCell: GridCell | null;
-  onSelectedCellChange: (cell: GridCell | null) => void;
-  /** Hover tooltip content of a populated cell. */
-  renderTooltip?: (cell: GridCell) => ReactNode;
+  /** What can be hovered, selected, and stepped through with the arrow keys. */
+  items: readonly ChipCanvasItem[];
+  selectedId: string | null;
+  onSelectedIdChange: (id: string | null) => void;
+  /**
+   * A click (`pointer`), or Enter or Space on the selected item (`keyboard`). Return true to
+   * consume a click, for example to toggle a download selection, instead of selecting the item.
+   */
+  onItemActivate?: (id: string, source: "pointer" | "keyboard") => boolean;
+  /** Minimap fill of a grid cell, or null for an empty position. */
+  getMinimapCellFill?: (row: number, col: number, colors: CanvasThemeColors) => string | null;
+  /** Minimap fill of an item drawn over the cells, such as a coupling badge. */
+  getMinimapItemFill?: (id: string, colors: CanvasThemeColors) => string | null;
+  /** Hover tooltip content of an item. */
+  renderTooltip?: (id: string) => ReactNode;
   /** Text announced to screen readers when the selection changes. */
-  describeCell?: (cell: GridCell) => string;
+  describeItem?: (id: string) => string;
   /** Resolve a search query to a jump target, or null when nothing matches. */
   onSearch?: (query: string) => ChipCanvasJumpTarget | null;
   searchPlaceholder?: string;
   searchLabel?: string;
+  /** Feature controls in the toolbar, such as a direction toggle or download selection. */
+  toolbarExtra?: ReactNode;
+  /** Alerts above the toolbar, kept in fullscreen. */
+  banner?: ReactNode;
   /** Panel docked beside the canvas (below it on narrow screens), kept in fullscreen. */
   aside?: ReactNode;
+  /** Offer the fullscreen button; off where the viewport already sits in a dialog. */
+  allowFullscreen?: boolean;
 }
 
-const CELL_WORLD_SIZE = 60;
-const GAP_WORLD_SIZE = 6;
-const FIT_PADDING_PX = 24;
-/** The largest a cell may get on screen. */
-const MAX_CELL_PX = 220;
 /** Cell size a double click or search jump zooms to, so the detail level shows. */
 const READABLE_CELL_PX = 96;
 const ZOOM_STEP = 1.25;
 const DRAG_THRESHOLD_PX = 4;
-// happy-dom and a not-yet-laid-out container report no size; draw at a sensible default.
-const FALLBACK_VIEWPORT: ViewportSize = { width: 800, height: 560 };
 
 interface PointerPress {
   x: number;
@@ -104,37 +112,41 @@ interface PointerPress {
 }
 
 interface HoverState {
-  cell: GridCell;
+  id: string;
   x: number;
   y: number;
 }
 
-const sameCell = (a: GridCell | null, b: GridCell | null) =>
-  a === b || (a !== null && b !== null && a.row === b.row && a.col === b.col);
-
 /**
- * Pan/zoom Canvas 2D viewport for a chip's cell grid, for chips too large for a DOM grid.
+ * Pan/zoom Canvas 2D viewport for a chip, for chips too large for a DOM grid. It draws a grid of
+ * cells through the caller's `draw` and makes `items` (qubit cells or coupling badges)
+ * selectable.
  *
- * Drag pans, the wheel or a pinch zooms around the pointer, and a double click zooms into a
- * cell. With the canvas focused, arrow keys step the selection between populated cells and
- * pan to keep it on screen, `0` fits the grid, `+` and `-` zoom, and Escape clears the
- * selection. A minimap pans the view, and one shared tooltip follows the pointer.
+ * Drag pans, the wheel or a pinch zooms around the pointer, and a double click zooms into an
+ * item. With the canvas focused, arrow keys step the selection between items and pan to keep
+ * it on screen, Enter or Space activates it, `0` fits the grid, `+` and `-` zoom, and Escape
+ * clears the selection. A minimap pans the view, and one shared tooltip follows the pointer.
  */
 export function ChipCanvasViewport({
   rows,
   cols,
   ariaLabel,
   draw,
+  items,
+  selectedId,
+  onSelectedIdChange,
+  onItemActivate,
   getMinimapCellFill,
-  isCellPopulated,
-  selectedCell,
-  onSelectedCellChange,
+  getMinimapItemFill,
   renderTooltip,
-  describeCell,
+  describeItem,
   onSearch,
   searchPlaceholder,
   searchLabel,
+  toolbarExtra,
+  banner,
   aside,
+  allowFullscreen = true,
 }: ChipCanvasViewportProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -143,94 +155,17 @@ export function ChipCanvasViewport({
   const instructionsId = useId();
   const colors = useCanvasThemeColors();
   const { isFullscreen, toggleFullscreen } = useFullscreenPanel();
-
-  const [measured, setMeasured] = useState<ViewportSize>({ width: 0, height: 0 });
-  const viewport = measured.width > 0 && measured.height > 0 ? measured : FALLBACK_VIEWPORT;
+  const camera = useChipCanvasCamera(wrapperRef, rows, cols, isFullscreen);
+  const { viewport, transform, minScale, maxScale, updateTransform, setTransform, fit, zoomBy } =
+    camera;
   const [hover, setHover] = useState<HoverState | null>(null);
 
-  // The view the user moved to, tied to the grid shape; until then (or after the grid
-  // changes) the grid is fitted to the viewport, following resizes.
-  const gridKey = `${rows}x${cols}`;
-  const [view, setView] = useState<{ key: string; transform: ViewTransform } | null>(null);
-  const fitTransform = useMemo(
-    () =>
-      fitGridToViewport(
-        rows,
-        cols,
-        viewport.width,
-        viewport.height,
-        CELL_WORLD_SIZE,
-        GAP_WORLD_SIZE,
-        FIT_PADDING_PX,
-      ),
-    [rows, cols, viewport.width, viewport.height],
-  );
-  const transform = view?.key === gridKey ? view.transform : fitTransform;
-  const minScale = fitTransform.scale * 0.5;
-  const maxScale = Math.max(fitTransform.scale, MAX_CELL_PX / CELL_WORLD_SIZE);
-
-  const updateTransform = useCallback(
-    (next: (current: ViewTransform) => ViewTransform) => {
-      setView((prev) => ({
-        key: gridKey,
-        transform: next(prev?.key === gridKey ? prev.transform : fitTransform),
-      }));
-    },
-    [gridKey, fitTransform],
-  );
-  const fit = useCallback(() => setView(null), []);
-  const zoomBy = useCallback(
-    (factor: number) =>
-      updateTransform((current) =>
-        zoomAtPoint(current, factor, viewport.width / 2, viewport.height / 2, minScale, maxScale),
-      ),
-    [updateTransform, viewport.width, viewport.height, minScale, maxScale],
-  );
-
-  useLayoutEffect(() => {
-    const wrapper = wrapperRef.current;
-    if (!wrapper) return;
-    const measure = () =>
-      setMeasured((prev) =>
-        prev.width === wrapper.clientWidth && prev.height === wrapper.clientHeight
-          ? prev
-          : { width: wrapper.clientWidth, height: wrapper.clientHeight },
-      );
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(wrapper);
-    return () => observer.disconnect();
-  }, [isFullscreen]);
-
-  // React's wheel listener is passive; zooming must cancel the page scroll.
-  useEffect(() => {
-    const wrapper = wrapperRef.current;
-    if (!wrapper) return;
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      const bounds = wrapper.getBoundingClientRect();
-      const lines = event.deltaMode === 1 ? 16 : 1;
-      // A trackpad pinch arrives as ctrl+wheel with small deltas.
-      const sensitivity = event.ctrlKey ? 0.01 : 0.0015;
-      const factor = Math.exp(-event.deltaY * lines * sensitivity);
-      updateTransform((current) =>
-        zoomAtPoint(
-          current,
-          factor,
-          event.clientX - bounds.left,
-          event.clientY - bounds.top,
-          minScale,
-          maxScale,
-        ),
-      );
-    };
-    wrapper.addEventListener("wheel", onWheel, { passive: false });
-    return () => wrapper.removeEventListener("wheel", onWheel);
-  }, [updateTransform, minScale, maxScale]);
+  const itemsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+  const selectedItem = selectedId !== null ? (itemsById.get(selectedId) ?? null) : null;
+  const hoveredItem = hover ? (itemsById.get(hover.id) ?? null) : null;
 
   const cellPx = CELL_WORLD_SIZE * transform.scale;
   const pitchPx = (CELL_WORLD_SIZE + GAP_WORLD_SIZE) * transform.scale;
-  const hoveredCell = hover?.cell ?? null;
 
   useLayoutEffect(() => {
     const ctx = prepareHiDpiCanvas(canvasRef.current, viewport.width, viewport.height);
@@ -257,38 +192,35 @@ export function ChipCanvasViewport({
       cellOrigin,
     });
 
-    const ring = (cell: GridCell, color: string, width: number) => {
-      const { x, y } = cellOrigin(cell.row, cell.col);
-      const inset = width / 2;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
-      traceRoundedRect(
-        ctx,
-        x - inset,
-        y - inset,
-        cellPx + width,
-        cellPx + width,
-        cellPx * 0.14 + inset,
-      );
-      ctx.stroke();
-    };
-    if (hoveredCell && !sameCell(hoveredCell, selectedCell)) {
+    if (hoveredItem && hoveredItem !== selectedItem) {
       ctx.globalAlpha = 0.7;
-      ring(hoveredCell, colors.baseContent, 1.5);
+      strokeItemRing(ctx, hoveredItem, transform, colors.baseContent, 1.5);
       ctx.globalAlpha = 1;
     }
-    if (selectedCell) ring(selectedCell, colors.primary, Math.max(2, Math.min(4, cellPx * 0.06)));
-  }, [draw, transform, viewport, rows, cols, cellPx, pitchPx, colors, hoveredCell, selectedCell]);
+    if (selectedItem) {
+      strokeItemRing(
+        ctx,
+        selectedItem,
+        transform,
+        colors.primary,
+        Math.max(2, Math.min(4, cellPx * 0.06)),
+      );
+    }
+  }, [draw, transform, viewport, rows, cols, cellPx, pitchPx, colors, hoveredItem, selectedItem]);
 
   const localPoint = (event: { clientX: number; clientY: number }) => {
     const bounds = wrapperRef.current?.getBoundingClientRect();
     return { x: event.clientX - (bounds?.left ?? 0), y: event.clientY - (bounds?.top ?? 0) };
   };
 
-  const cellAt = (x: number, y: number): GridCell | null => {
+  const itemAt = (x: number, y: number): ChipCanvasItem | null => {
     const world = screenToWorld(transform, x, y);
-    const cell = hitTestGridCell(world.x, world.y, rows, cols, CELL_WORLD_SIZE, GAP_WORLD_SIZE);
-    return cell && isCellPopulated(cell.row, cell.col) ? cell : null;
+    return hitTestItems(items, world.x, world.y, CELL_WORLD_SIZE, GAP_WORLD_SIZE);
+  };
+
+  const activate = (id: string) => {
+    if (onItemActivate?.(id, "pointer")) return;
+    onSelectedIdChange(id);
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -305,8 +237,10 @@ export function ChipCanvasViewport({
     const pointers = pointersRef.current;
     const previous = pointers.get(event.pointerId);
     if (!previous) {
-      const cell = cellAt(point.x, point.y);
-      setHover((prev) => (cell ? { cell, x: point.x, y: point.y } : prev === null ? prev : null));
+      const item = itemAt(point.x, point.y);
+      setHover((prev) =>
+        item ? { id: item.id, x: point.x, y: point.y } : prev === null ? prev : null,
+      );
       return;
     }
 
@@ -347,34 +281,34 @@ export function ChipCanvasViewport({
     pressRef.current = null;
     if (!isClick || !press || press.moved) return;
     const point = localPoint(event);
-    onSelectedCellChange(cellAt(point.x, point.y));
+    const item = itemAt(point.x, point.y);
+    if (item) activate(item.id);
+    else onSelectedIdChange(null);
   };
 
   const handleDoubleClick = (event: { clientX: number; clientY: number }) => {
     const point = localPoint(event);
-    const cell = cellAt(point.x, point.y);
-    if (!cell) return;
-    onSelectedCellChange(cell);
+    const item = itemAt(point.x, point.y);
+    if (!item) return;
     const pitch = CELL_WORLD_SIZE + GAP_WORLD_SIZE;
     const scale = clampScale(
       Math.max(transform.scale * 2, READABLE_CELL_PX / CELL_WORLD_SIZE),
       minScale,
       maxScale,
     );
-    setView({
-      key: gridKey,
-      transform: centerOnWorldPoint(
+    setTransform(
+      centerOnWorldPoint(
         viewport,
-        cell.col * pitch + CELL_WORLD_SIZE / 2,
-        cell.row * pitch + CELL_WORLD_SIZE / 2,
+        item.col * pitch + CELL_WORLD_SIZE / 2,
+        item.row * pitch + CELL_WORLD_SIZE / 2,
         scale,
       ),
-    });
+    );
   };
 
-  const focusCell = (cell: GridCell, readable: boolean) =>
+  const focusItem = (item: ChipCanvasItem, readable: boolean) =>
     updateTransform((current) =>
-      focusCellInViewport(cell.row, cell.col, current, viewport, CELL_WORLD_SIZE, GAP_WORLD_SIZE, {
+      focusCellInViewport(item.row, item.col, current, viewport, CELL_WORLD_SIZE, GAP_WORLD_SIZE, {
         minCellScreenPx: readable ? READABLE_CELL_PX : 0,
         maxScale,
         center: readable,
@@ -387,12 +321,13 @@ export function ChipCanvasViewport({
     const { key } = event;
     if (isArrowKey(key)) {
       event.preventDefault();
-      const next = selectedCell
-        ? stepToNextCell(selectedCell, key, rows, cols, isCellPopulated)
-        : firstPopulatedCell(rows, cols, isCellPopulated);
+      const next = selectedItem ? stepToNextItem(items, selectedItem, key) : firstItem(items);
       if (!next) return;
-      onSelectedCellChange(next);
-      focusCell(next, false);
+      onSelectedIdChange(next.id);
+      focusItem(next, false);
+    } else if ((key === "Enter" || key === " ") && selectedItem) {
+      event.preventDefault();
+      onItemActivate?.(selectedItem.id, "keyboard");
     } else if (key === "0") {
       event.preventDefault();
       fit();
@@ -402,22 +337,23 @@ export function ChipCanvasViewport({
     } else if (key === "-" || key === "_") {
       event.preventDefault();
       zoomBy(1 / ZOOM_STEP);
-    } else if (key === "Escape" && selectedCell) {
-      onSelectedCellChange(null);
+    } else if (key === "Escape" && selectedItem) {
+      onSelectedIdChange(null);
     }
   };
 
   const handleSearch = (query: string): boolean => {
     const target = onSearch?.(query);
     if (!target) return false;
-    if (target.kind === "cell") {
-      onSelectedCellChange(target.cell);
-      focusCell(target.cell, true);
+    if (target.kind === "item") {
+      const item = itemsById.get(target.id);
+      if (!item) return false;
+      onSelectedIdChange(item.id);
+      focusItem(item, true);
     } else {
-      onSelectedCellChange(target.select);
-      setView({
-        key: gridKey,
-        transform: fitCellBoundsToViewport(
+      onSelectedIdChange(target.select);
+      setTransform(
+        fitCellBoundsToViewport(
           target.bounds,
           viewport,
           CELL_WORLD_SIZE,
@@ -425,32 +361,34 @@ export function ChipCanvasViewport({
           FIT_PADDING_PX * 2,
           Math.min(maxScale, (READABLE_CELL_PX * 1.5) / CELL_WORLD_SIZE),
         ),
-      });
+      );
     }
     wrapperRef.current?.focus();
     return true;
   };
 
   const toggleFullscreenAndRefit = () => {
-    setView(null);
+    fit();
     toggleFullscreen();
   };
 
-  const tooltip = hover && renderTooltip ? renderTooltip(hover.cell) : null;
+  const tooltip = hover && renderTooltip ? renderTooltip(hover.id) : null;
   const flipTooltip = hover !== null && hover.x > viewport.width * 0.6;
 
   return (
     <div className={isFullscreen ? gridFullscreenPanelClass : "flex w-full flex-col gap-2 mt-4"}>
+      {banner}
       <ChipCanvasToolbar
         zoomPercent={Math.round(transform.scale * 100)}
         onZoomIn={() => zoomBy(ZOOM_STEP)}
         onZoomOut={() => zoomBy(1 / ZOOM_STEP)}
         onFit={fit}
         isFullscreen={isFullscreen}
-        onToggleFullscreen={toggleFullscreenAndRefit}
+        onToggleFullscreen={allowFullscreen ? toggleFullscreenAndRefit : undefined}
         onSearch={onSearch ? handleSearch : undefined}
         searchPlaceholder={searchPlaceholder}
         searchLabel={searchLabel}
+        extra={toolbarExtra}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
         <div
@@ -485,7 +423,9 @@ export function ChipCanvasViewport({
             viewport={viewport}
             colors={colors}
             getCellFill={getMinimapCellFill}
-            onPan={(next) => setView({ key: gridKey, transform: next })}
+            items={items}
+            getItemFill={getMinimapItemFill}
+            onPan={setTransform}
           />
           {tooltip && hover && (
             <div
@@ -504,11 +444,11 @@ export function ChipCanvasViewport({
         {aside && <div className="w-full shrink-0 lg:w-80">{aside}</div>}
       </div>
       <p id={instructionsId} className="sr-only">
-        Arrow keys move the selection, plus and minus zoom, 0 fits the chip, Escape clears the
-        selection.
+        Arrow keys move the selection, Enter activates it, plus and minus zoom, 0 fits the chip,
+        Escape clears the selection.
       </p>
       <div aria-live="polite" className="sr-only">
-        {selectedCell && describeCell ? describeCell(selectedCell) : ""}
+        {selectedItem && describeItem ? describeItem(selectedItem.id) : ""}
       </div>
     </div>
   );

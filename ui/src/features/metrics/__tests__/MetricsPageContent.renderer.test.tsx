@@ -8,7 +8,10 @@ import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
 import { renderAtRoute } from "@/test/router";
 
 import { MetricsPageContent } from "../MetricsPageContent";
-import { QUBIT_RENDERER_STORAGE_KEY } from "../useQubitMetricsRenderer";
+import {
+  CHIP_GRID_RENDERER_STORAGE_KEY,
+  LEGACY_QUBIT_RENDERER_STORAGE_KEY,
+} from "@/hooks/useChipGridRenderer";
 
 vi.mock("@/client/chip/chip", () => ({
   useListChips: () => ({ data: { data: { chips: [{ chip_id: "64Qv1" }] } }, isLoading: false }),
@@ -19,7 +22,16 @@ vi.mock("@/components/selectors/CooldownSelector", () => ({ CooldownSelector: ()
 vi.mock("../MetricsCdfChart", () => ({ MetricsCdfChart: () => null }));
 vi.mock("../MetricsPdfDownloadButton", () => ({ MetricsPdfDownloadButton: () => null }));
 vi.mock("../MetricsYamlDownloadButton", () => ({ MetricsYamlDownloadButton: () => null }));
-vi.mock("../CouplingMetricsGrid", () => ({ CouplingMetricsGrid: () => null }));
+vi.mock("../CouplingMetricsGrid", () => ({
+  CouplingMetricsGrid: ({ title }: { title: string }) => (
+    <div data-testid="coupling-grid">{title}</div>
+  ),
+}));
+vi.mock("../CouplingMetricsCanvas", () => ({
+  CouplingMetricsCanvas: ({ title }: { title: string }) => (
+    <div data-testid="coupling-canvas">{title}</div>
+  ),
+}));
 vi.mock("../QubitMetricsGrid", () => ({
   QubitMetricsGrid: ({ title }: { title: string }) => <div data-testid="qubit-grid">{title}</div>,
 }));
@@ -33,14 +45,16 @@ const CONFIG = {
   qubit_metrics: {
     t1: { title: "T1", unit: "us", scale: 1, evaluation: { mode: "maximize" } },
   },
-  coupling_metrics: {},
+  coupling_metrics: {
+    zx90_gate_fidelity: { title: "ZX90", unit: "%", scale: 1, evaluation: { mode: "maximize" } },
+  },
   color_scale: { colors: [] },
 };
 
 const METRICS = {
   chip_id: "64Qv1",
   qubit_metrics: { t1: { Q00: { value: 10 } } },
-  coupling_metrics: {},
+  coupling_metrics: { zx90_gate_fidelity: { "0-1": { value: 99 } } },
 };
 
 const fakeAdapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => ({
@@ -90,26 +104,46 @@ describe("MetricsPageContent qubit renderer", () => {
     fireEvent.click(rendererTab("Canvas (Beta)"));
     expect(screen.getByTestId("qubit-canvas")).toHaveTextContent("T1");
     expect(screen.queryByTestId("qubit-grid")).toBeNull();
-    expect(localStorage.getItem(QUBIT_RENDERER_STORAGE_KEY)).toBe("canvas");
+    expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBe("canvas");
 
     fireEvent.click(rendererTab("Grid"));
     expect(screen.getByTestId("qubit-grid")).toBeInTheDocument();
     expect(screen.queryByTestId("qubit-canvas")).toBeNull();
-    expect(localStorage.getItem(QUBIT_RENDERER_STORAGE_KEY)).toBe("grid");
+    expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBe("grid");
   });
 
   it("restores the stored canvas choice", async () => {
-    localStorage.setItem(QUBIT_RENDERER_STORAGE_KEY, "canvas");
+    localStorage.setItem(CHIP_GRID_RENDERER_STORAGE_KEY, "canvas");
     await setup();
     expect(await screen.findByTestId("qubit-canvas")).toBeInTheDocument();
     expect(rendererTab("Canvas (Beta)")).toHaveAttribute("aria-selected", "true");
   });
 
-  it("hides the renderer switch for coupling metrics", async () => {
+  it("falls back to the legacy qubit renderer key", async () => {
+    localStorage.setItem(LEGACY_QUBIT_RENDERER_STORAGE_KEY, "canvas");
+    await setup();
+    expect(await screen.findByTestId("qubit-canvas")).toBeInTheDocument();
+
+    fireEvent.click(rendererTab("Grid"));
+    expect(screen.getByTestId("qubit-grid")).toBeInTheDocument();
+    expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBe("grid");
+    expect(localStorage.getItem(LEGACY_QUBIT_RENDERER_STORAGE_KEY)).toBeNull();
+  });
+
+  it("switches the coupling view between grid and canvas with the same choice", async () => {
     await setup();
     await screen.findByTestId("qubit-grid");
+    fireEvent.click(rendererTab("Canvas (Beta)"));
+    expect(screen.getByTestId("qubit-canvas")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: "Coupling" }));
+    expect(await screen.findByTestId("coupling-canvas")).toHaveTextContent("ZX90");
+    expect(screen.getByRole("tablist", { name: "Coupling chip renderer" })).toBeInTheDocument();
+    expect(screen.queryByTestId("coupling-grid")).toBeNull();
+
+    fireEvent.click(rendererTab("Grid"));
+    expect(screen.getByTestId("coupling-grid")).toHaveTextContent("ZX90");
+    expect(screen.queryByTestId("coupling-canvas")).toBeNull();
     await waitFor(() =>
       expect(screen.queryByRole("tablist", { name: "Qubit chip renderer" })).toBeNull(),
     );

@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { Maximize, Minimize, Minus, Plus, Scan, Search } from "lucide-react";
 
@@ -8,11 +8,14 @@ interface ChipCanvasToolbarProps {
   onZoomOut: () => void;
   onFit: () => void;
   isFullscreen: boolean;
-  onToggleFullscreen: () => void;
+  /** Omit to hide the fullscreen button. */
+  onToggleFullscreen?: () => void;
   /** Jump to the cell or group the query names; returns false when nothing matches. */
   onSearch?: (query: string) => boolean;
   searchPlaceholder?: string;
   searchLabel?: string;
+  /** Feature controls (direction toggle, download selection) placed before fullscreen. */
+  extra?: ReactNode;
 }
 
 const iconButtonClass = "btn btn-ghost btn-sm btn-square";
@@ -28,6 +31,7 @@ export function ChipCanvasToolbar({
   onSearch,
   searchPlaceholder = "Jump to…",
   searchLabel = "Jump to cell",
+  extra,
 }: ChipCanvasToolbarProps) {
   const [query, setQuery] = useState("");
   const [notFound, setNotFound] = useState(false);
@@ -103,20 +107,25 @@ export function ChipCanvasToolbar({
         </form>
       )}
 
-      <button
-        type="button"
-        className={`${iconButtonClass} ml-auto`}
-        aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-        aria-pressed={isFullscreen}
-        title={isFullscreen ? "Exit fullscreen (Esc)" : "Fullscreen"}
-        onClick={onToggleFullscreen}
-      >
-        {isFullscreen ? (
-          <Minimize className="size-4" aria-hidden="true" />
-        ) : (
-          <Maximize className="size-4" aria-hidden="true" />
+      <div className="ml-auto flex flex-wrap items-center gap-2">
+        {extra}
+        {onToggleFullscreen && (
+          <button
+            type="button"
+            className={iconButtonClass}
+            aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+            aria-pressed={isFullscreen}
+            title={isFullscreen ? "Exit fullscreen (Esc)" : "Fullscreen"}
+            onClick={onToggleFullscreen}
+          >
+            {isFullscreen ? (
+              <Minimize className="size-4" aria-hidden="true" />
+            ) : (
+              <Maximize className="size-4" aria-hidden="true" />
+            )}
+          </button>
         )}
-      </button>
+      </div>
     </div>
   );
 }

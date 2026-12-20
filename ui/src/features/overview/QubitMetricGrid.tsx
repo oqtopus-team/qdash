@@ -20,7 +20,7 @@ interface MetricValue {
   stddev?: number | null;
 }
 
-interface QubitMetricGridProps {
+export interface QubitMetricGridProps {
   metricData: { [key: string]: MetricValue } | null;
   unit: string;
   topologyId: string;

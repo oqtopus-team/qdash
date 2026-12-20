@@ -2,21 +2,23 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   computeMinimapLayout,
-  firstPopulatedCell,
+  firstItem,
   fitCellBoundsToViewport,
   fitGridToViewport,
   focusCellInViewport,
   getCanvasLod,
   getVisibleCellBounds,
   gridWorldSize,
-  hitTestGridCell,
+  hitTestItems,
+  itemWorldRect,
   minimapViewportRect,
   panToMinimapPoint,
   pinchZoomPan,
   screenToWorld,
-  stepToNextCell,
+  stepToNextItem,
   worldToScreen,
   zoomAtPoint,
+  type ChipCanvasItem,
   type ViewTransform,
 } from "../chipCanvasMath";
 
@@ -143,18 +145,60 @@ describe("getVisibleCellBounds", () => {
   });
 });
 
-describe("hitTestGridCell", () => {
+/** One full-cell item per populated cell, keyed "row,col". */
+function gridItems(
+  rows: number,
+  cols: number,
+  populated: (row: number, col: number) => boolean,
+): ChipCanvasItem[] {
+  const items: ChipCanvasItem[] = [];
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      if (populated(row, col))
+        items.push({ id: `${row},${col}`, row, col, halfWidth: 0.5, halfHeight: 0.5 });
+    }
+  }
+  return items;
+}
+
+const cellItem = (row: number, col: number): ChipCanvasItem => ({
+  id: `${row},${col}`,
+  row,
+  col,
+  halfWidth: 0.5,
+  halfHeight: 0.5,
+});
+
+describe("hitTestItems", () => {
+  const all = gridItems(32, 32, () => true);
+
   it("finds the cell under a world point", () => {
-    expect(hitTestGridCell(PITCH * 3 + 5, PITCH * 7 + 59, 32, 32, CELL, GAP)).toEqual({
-      row: 7,
-      col: 3,
-    });
+    expect(hitTestItems(all, PITCH * 3 + 5, PITCH * 7 + 59, CELL, GAP)?.id).toBe("7,3");
   });
 
   it("misses gaps and points outside the grid", () => {
-    expect(hitTestGridCell(CELL + 2, 10, 32, 32, CELL, GAP)).toBeNull();
-    expect(hitTestGridCell(-1, 10, 32, 32, CELL, GAP)).toBeNull();
-    expect(hitTestGridCell(32 * PITCH + 1, 10, 32, 32, CELL, GAP)).toBeNull();
+    expect(hitTestItems(all, CELL + 2, 10, CELL, GAP)).toBeNull();
+    expect(hitTestItems(all, -1, 10, CELL, GAP)).toBeNull();
+    expect(hitTestItems(all, 32 * PITCH + 1, 10, CELL, GAP)).toBeNull();
+  });
+
+  it("prefers a coupling badge over the cells it overlaps", () => {
+    const badge: ChipCanvasItem = {
+      id: "0-1",
+      row: 0,
+      col: 0.5,
+      halfWidth: 0.375,
+      halfHeight: 0.25,
+    };
+    const rect = itemWorldRect(badge, CELL, GAP);
+    expect(rect.x + rect.width / 2).toBeCloseTo(PITCH / 2 + CELL / 2);
+    const items = [cellItem(0, 0), cellItem(0, 1), badge];
+    // Inside cell (0,0) and the badge: the smaller badge wins.
+    expect(hitTestItems(items, CELL - 5, CELL / 2, CELL, GAP)?.id).toBe("0-1");
+    // In the gap between the cells, only the badge is hit.
+    expect(hitTestItems(items, CELL + GAP / 2, CELL / 2, CELL, GAP)?.id).toBe("0-1");
+    // Outside the badge, the cell is hit.
+    expect(hitTestItems(items, 5, 5, CELL, GAP)?.id).toBe("0,0");
   });
 });
 
@@ -250,53 +294,65 @@ describe("focusCellInViewport", () => {
 });
 
 describe("keyboard stepping", () => {
-  // A 4x4 grid with an empty column 1.
-  const populated = (_row: number, col: number) => col !== 1;
+  const step = (
+    items: ChipCanvasItem[],
+    from: ChipCanvasItem,
+    key: "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight",
+  ) => stepToNextItem(items, from, key)?.id ?? null;
 
   it("skips empty cells and stops at the edge", () => {
-    expect(stepToNextCell({ row: 2, col: 0 }, "ArrowRight", 4, 4, populated)).toEqual({
-      row: 2,
-      col: 2,
-    });
-    expect(stepToNextCell({ row: 0, col: 3 }, "ArrowRight", 4, 4, populated)).toBeNull();
-    expect(stepToNextCell({ row: 0, col: 3 }, "ArrowDown", 4, 4, populated)).toEqual({
-      row: 1,
-      col: 3,
-    });
-    expect(stepToNextCell({ row: 0, col: 0 }, "ArrowUp", 4, 4, populated)).toBeNull();
+    // A 4x4 grid with an empty column 1.
+    const items = gridItems(4, 4, (_row, col) => col !== 1);
+    expect(step(items, cellItem(2, 0), "ArrowRight")).toBe("2,2");
+    expect(step(items, cellItem(0, 3), "ArrowRight")).toBeNull();
+    expect(step(items, cellItem(0, 3), "ArrowDown")).toBe("1,3");
+    expect(step(items, cellItem(0, 0), "ArrowUp")).toBeNull();
   });
 
   it("reaches diagonal cells in a sparse layout and comes back", () => {
-    const sparse = (row: number, col: number) =>
-      (row === 0 && col === 0) || (row === 1 && col === 1);
-    const at = (row: number, col: number) => ({ row, col });
+    const items = [cellItem(0, 0), cellItem(1, 1)];
 
-    expect(stepToNextCell(at(0, 0), "ArrowRight", 2, 2, sparse)).toEqual(at(1, 1));
-    expect(stepToNextCell(at(0, 0), "ArrowDown", 2, 2, sparse)).toEqual(at(1, 1));
-    expect(stepToNextCell(at(1, 1), "ArrowLeft", 2, 2, sparse)).toEqual(at(0, 0));
-    expect(stepToNextCell(at(1, 1), "ArrowUp", 2, 2, sparse)).toEqual(at(0, 0));
+    expect(step(items, cellItem(0, 0), "ArrowRight")).toBe("1,1");
+    expect(step(items, cellItem(0, 0), "ArrowDown")).toBe("1,1");
+    expect(step(items, cellItem(1, 1), "ArrowLeft")).toBe("0,0");
+    expect(step(items, cellItem(1, 1), "ArrowUp")).toBe("0,0");
     // Nothing lies strictly on these sides.
-    expect(stepToNextCell(at(0, 0), "ArrowLeft", 2, 2, sparse)).toBeNull();
-    expect(stepToNextCell(at(1, 1), "ArrowRight", 2, 2, sparse)).toBeNull();
+    expect(step(items, cellItem(0, 0), "ArrowLeft")).toBeNull();
+    expect(step(items, cellItem(1, 1), "ArrowRight")).toBeNull();
   });
 
-  it("prefers the same row, then the nearest cell along the arrow", () => {
-    const cells = new Set(["0,5", "1,2", "3,1"]);
-    const populated = (row: number, col: number) => cells.has(`${row},${col}`);
+  it("prefers the same row, then the nearest item along the arrow", () => {
+    const items = [cellItem(0, 5), cellItem(1, 2), cellItem(3, 1)];
     // Same row wins even when a diagonal cell is closer.
-    expect(stepToNextCell({ row: 0, col: 0 }, "ArrowRight", 4, 6, populated)).toEqual({
-      row: 0,
-      col: 5,
-    });
+    expect(step(items, cellItem(0, 0), "ArrowRight")).toBe("0,5");
     // Without a same-column cell, the one less off to the side wins.
-    expect(stepToNextCell({ row: 0, col: 0 }, "ArrowDown", 4, 6, populated)).toEqual({
-      row: 3,
-      col: 1,
-    });
+    expect(step(items, cellItem(0, 0), "ArrowDown")).toBe("3,1");
   });
 
-  it("starts from the first populated cell", () => {
-    expect(firstPopulatedCell(4, 4, (row) => row > 1)).toEqual({ row: 2, col: 0 });
-    expect(firstPopulatedCell(4, 4, () => false)).toBeNull();
+  it("steps along coupling midpoints and reaches off-row ones", () => {
+    // Couplings of a 2x2 chip: 0-1 and 2-3 horizontal, 0-2 and 1-3 vertical.
+    const coupling = (id: string, row: number, col: number): ChipCanvasItem => ({
+      id,
+      row,
+      col,
+      halfWidth: 0.375,
+      halfHeight: 0.25,
+    });
+    const items = [
+      coupling("0-1", 0, 0.5),
+      coupling("2-3", 1, 0.5),
+      coupling("0-2", 0.5, 0),
+      coupling("1-3", 0.5, 1),
+    ];
+    expect(step(items, items[0], "ArrowDown")).toBe("2-3");
+    expect(step(items, items[2], "ArrowRight")).toBe("1-3");
+    // No coupling sits on row 0 to the right of 0-1; the nearest one on that side is 1-3.
+    expect(step(items, items[0], "ArrowRight")).toBe("1-3");
+    expect(step(items, items[3], "ArrowLeft")).toBe("0-2");
+  });
+
+  it("starts from the top-left item", () => {
+    expect(firstItem(gridItems(4, 4, (row) => row > 1))?.id).toBe("2,0");
+    expect(firstItem([])).toBeNull();
   });
 });

@@ -42,7 +42,7 @@ function getCouplingFontSizes(cellSize: number): {
   };
 }
 
-interface MetricValue {
+export interface MetricValue {
   value: number | null;
   task_id?: string | null;
   execution_id?: string | null;
@@ -50,7 +50,7 @@ interface MetricValue {
 
 const NO_MUX_GROUPS: MuxGroupBox[] = [];
 
-interface CouplingMetricsGridProps {
+export interface CouplingMetricsGridProps {
   metricData: { [key: string]: MetricValue } | null;
   title: string;
   metricKey: string;

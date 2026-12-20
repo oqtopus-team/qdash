@@ -45,7 +45,7 @@ import {
 
 const NO_MUX_GROUPS: MuxGroupBox[] = [];
 
-interface QubitGridProps {
+export interface QubitGridProps {
   chipId: string;
   topologyId: string;
   selectedTask: string;

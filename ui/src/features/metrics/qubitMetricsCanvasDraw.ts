@@ -1,5 +1,10 @@
 import type { ChipCanvasFrame } from "@/components/canvas/ChipCanvasViewport";
-import { canvasFont, traceRoundedRect } from "@/components/canvas/chipCanvasDraw";
+import {
+  canvasFont,
+  drawMuxLabels,
+  drawMuxOutlines,
+  traceRoundedRect,
+} from "@/components/canvas/chipCanvasDraw";
 
 import type { QubitCanvasModel } from "./qubitMetricsCanvasModel";
 
@@ -37,7 +42,7 @@ export function drawQubitMetricsFrame(
     }
   }
 
-  if (model.showMux) drawMuxOutlines(frame, model);
+  if (model.showMux) drawMuxOutlines(frame, model.muxGroups);
   if (lod === "overview") return;
 
   ctx.textBaseline = "middle";
@@ -84,74 +89,5 @@ export function drawQubitMetricsFrame(
   ctx.shadowColor = "transparent";
   ctx.shadowBlur = 0;
 
-  if (lod === "detail" && model.showMux) drawMuxLabels(frame, model);
-}
-
-function muxScreenRect(frame: ChipCanvasFrame, box: QubitCanvasModel["muxGroups"][number]) {
-  const topLeft = frame.cellOrigin(box.minRow, box.minCol);
-  const bottomRight = frame.cellOrigin(box.maxRow, box.maxCol);
-  return {
-    x: topLeft.x,
-    y: topLeft.y,
-    width: bottomRight.x + frame.cellPx - topLeft.x,
-    height: bottomRight.y + frame.cellPx - topLeft.y,
-  };
-}
-
-function isOnScreen(frame: ChipCanvasFrame, rect: ReturnType<typeof muxScreenRect>): boolean {
-  return (
-    rect.x + rect.width >= 0 &&
-    rect.y + rect.height >= 0 &&
-    rect.x <= frame.viewport.width &&
-    rect.y <= frame.viewport.height
-  );
-}
-
-function drawMuxOutlines(frame: ChipCanvasFrame, model: QubitCanvasModel): void {
-  const { ctx, cellPx, colors } = frame;
-  const outset = Math.max(1, cellPx * 0.05);
-  ctx.lineWidth = Math.max(1, Math.min(2, cellPx * 0.04));
-  ctx.globalAlpha = 0.45;
-  for (const box of model.muxGroups) {
-    const rect = muxScreenRect(frame, box);
-    if (!isOnScreen(frame, rect)) continue;
-    ctx.strokeStyle = box.isEven ? colors.primary : colors.secondary;
-    traceRoundedRect(
-      ctx,
-      rect.x - outset,
-      rect.y - outset,
-      rect.width + outset * 2,
-      rect.height + outset * 2,
-      cellPx * 0.18,
-    );
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-}
-
-function drawMuxLabels(frame: ChipCanvasFrame, model: QubitCanvasModel): void {
-  const { ctx, cellPx, colors } = frame;
-  const fontPx = Math.max(9, cellPx * 0.12);
-  ctx.font = canvasFont(fontPx);
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  for (const box of model.muxGroups) {
-    const rect = muxScreenRect(frame, box);
-    if (!isOnScreen(frame, rect)) continue;
-    const label = `MUX${box.muxId}`;
-    const singleCell = box.cells.length === 1;
-    const width = ctx.measureText(label).width + fontPx;
-    const height = fontPx * 1.5;
-    // A single-cell MUX labels its bottom-left corner so the value stays readable.
-    const cx = singleCell ? rect.x + width / 2 + 2 : rect.x + rect.width / 2;
-    const cy = singleCell ? rect.y + rect.height - height / 2 - 2 : rect.y + rect.height / 2;
-    ctx.globalAlpha = 0.85;
-    ctx.fillStyle = colors.base100;
-    traceRoundedRect(ctx, cx - width / 2, cy - height / 2, width, height, height / 3);
-    ctx.fill();
-    ctx.globalAlpha = 0.7;
-    ctx.fillStyle = colors.baseContent;
-    ctx.fillText(label, cx, cy);
-  }
-  ctx.globalAlpha = 1;
+  if (lod === "detail" && model.showMux) drawMuxLabels(frame, model.muxGroups);
 }

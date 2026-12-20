@@ -9,6 +9,16 @@ export interface CanvasThemeColors {
   primary: string;
   primaryContent: string;
   secondary: string;
+  success: string;
+  successContent: string;
+  error: string;
+  errorContent: string;
+  warning: string;
+  warningContent: string;
+  info: string;
+  infoContent: string;
+  neutral: string;
+  neutralContent: string;
 }
 
 const COLOR_VARIABLES: Record<keyof CanvasThemeColors, string> = {
@@ -19,6 +29,16 @@ const COLOR_VARIABLES: Record<keyof CanvasThemeColors, string> = {
   primary: "--color-primary",
   primaryContent: "--color-primary-content",
   secondary: "--color-secondary",
+  success: "--color-success",
+  successContent: "--color-success-content",
+  error: "--color-error",
+  errorContent: "--color-error-content",
+  warning: "--color-warning",
+  warningContent: "--color-warning-content",
+  info: "--color-info",
+  infoContent: "--color-info-content",
+  neutral: "--color-neutral",
+  neutralContent: "--color-neutral-content",
 };
 
 // Used before the stylesheet resolves a variable, and in tests where nothing does.
@@ -30,6 +50,16 @@ const FALLBACK_COLORS: CanvasThemeColors = {
   primary: "#605dff",
   primaryContent: "#ffffff",
   secondary: "#f43098",
+  success: "#00a96e",
+  successContent: "#ffffff",
+  error: "#ff6266",
+  errorContent: "#ffffff",
+  warning: "#fcb700",
+  warningContent: "#1f2937",
+  info: "#00bafe",
+  infoContent: "#ffffff",
+  neutral: "#09090b",
+  neutralContent: "#ffffff",
 };
 
 /**

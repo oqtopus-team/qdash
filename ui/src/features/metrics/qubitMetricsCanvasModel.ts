@@ -1,10 +1,10 @@
 import { useMemo } from "react";
 
+import { resolveChipCanvasSearch } from "@/components/canvas/chipCanvasCouplings";
+import type { ChipCanvasItem } from "@/components/canvas/chipCanvasMath";
 import type { ChipCanvasJumpTarget } from "@/components/canvas/ChipCanvasViewport";
-import { useTopologyConfig } from "@/hooks/useTopologyConfig";
+import { useChipCanvasLayout, type ChipCanvasLayout } from "@/hooks/useChipCanvasLayout";
 import { pickColor } from "@/lib/utils/color-scale";
-import { getQubitGridPosition, type TopologyLayoutParams } from "@/lib/utils/grid-position";
-import { buildQidToMux, type MuxGroupBox } from "@/lib/utils/mux-groups";
 
 import type { MetricValue, QubitMetricsGridProps } from "./QubitMetricsGrid";
 
@@ -18,19 +18,12 @@ interface QubitCanvasCell {
   fill: string | null;
 }
 
-export interface QubitCanvasModel {
-  rows: number;
-  cols: number;
+export interface QubitCanvasModel extends ChipCanvasLayout {
   /** Row-major cells; null for a position that holds no qubit. */
   cells: (QubitCanvasCell | null)[];
   byQid: Map<string, QubitCanvasCell>;
-  muxGroups: MuxGroupBox[];
-  /** Whether the topology asks for MUX boundaries and labels. */
-  showMux: boolean;
-  qidToMux: Map<number, number>;
+  items: ChipCanvasItem[];
 }
-
-const NO_MUX_GROUPS: MuxGroupBox[] = [];
 
 type ModelInput = Pick<
   QubitMetricsGridProps,
@@ -38,8 +31,8 @@ type ModelInput = Pick<
 >;
 
 /**
- * Lay the qubits out as `QubitMetricsGrid` does: topology positions when the topology lists
- * them, else the legacy row-major ids of a `gridSize` square, colored by the same scale.
+ * Lay the qubits out as `QubitMetricsGrid` does and color them by the same scale; every qubit
+ * cell is a selectable canvas item keyed by its qid.
  */
 export function useQubitCanvasModel({
   metricData,
@@ -47,113 +40,48 @@ export function useQubitCanvasModel({
   gridSize = 8,
   topologyId,
 }: ModelInput): QubitCanvasModel {
-  const {
-    muxSize = 2,
-    hasMux = false,
-    layoutType = "grid",
-    showMuxBoundaries = false,
-    qubits: topologyQubits,
-    gridSize: topologyGridSize,
-    muxGroups = NO_MUX_GROUPS,
-  } = useTopologyConfig(topologyId) ?? {};
+  const dataQids = useMemo(() => Object.keys(metricData ?? {}), [metricData]);
+  const layout = useChipCanvasLayout(topologyId, gridSize, dataQids);
 
   return useMemo(() => {
-    let rows: number;
-    let cols: number;
-    if (topologyQubits) {
-      let maxRow = 0;
-      let maxCol = 0;
-      for (const pos of Object.values(topologyQubits)) {
-        maxRow = Math.max(maxRow, pos.row);
-        maxCol = Math.max(maxCol, pos.col);
-      }
-      rows = maxRow + 1;
-      cols = maxCol + 1;
-    } else {
-      rows = cols = topologyGridSize ?? gridSize;
-    }
-
     const data = metricData ?? {};
-    const layoutParams: TopologyLayoutParams = {
-      muxEnabled: hasMux,
-      muxSize,
-      gridSize: Math.max(rows, cols),
-      layoutType,
-    };
-
-    // The first qid at a position wins, as in the grid.
-    const qidAt = new Map<number, string>();
-    const place = (qid: string, row: number, col: number) => {
-      if (row < 0 || col < 0 || row >= rows || col >= cols) return;
-      const index = row * cols + col;
-      if (!qidAt.has(index)) qidAt.set(index, qid);
-    };
-    if (topologyQubits) {
-      for (const [qid, pos] of Object.entries(topologyQubits)) place(qid, pos.row, pos.col);
-    } else {
-      for (const qid of Object.keys(data)) {
-        const pos = getQubitGridPosition(qid, layoutParams);
-        place(qid, pos.row, pos.col);
-      }
-      for (let index = 0; index < rows * cols && index < gridSize * gridSize; index++) {
-        if (!qidAt.has(index)) qidAt.set(index, String(index));
-      }
-    }
-
     const values = Object.values(data)
       .map((m) => m.value)
       .filter((v): v is number => v !== null && v !== undefined);
-    const autoMin = values.length > 0 ? Math.min(...values) : 0;
-    const autoMax = values.length > 0 ? Math.max(...values) : 0;
     // A zero min and max means "fit the data".
     const useAuto = colorScale.min === 0 && colorScale.max === 0;
-    const min = useAuto ? autoMin : colorScale.min;
-    const max = useAuto ? autoMax : colorScale.max;
+    const min = useAuto ? Math.min(...values) : colorScale.min;
+    const max = useAuto ? Math.max(...values) : colorScale.max;
 
-    const cells: (QubitCanvasCell | null)[] = Array.from({ length: rows * cols }, () => null);
+    const cells: (QubitCanvasCell | null)[] = [];
     const byQid = new Map<string, QubitCanvasCell>();
-    for (const [index, qid] of qidAt) {
+    const items: ChipCanvasItem[] = [];
+    layout.qidAt.forEach((qid, index) => {
+      if (qid === undefined) {
+        cells.push(null);
+        return;
+      }
       const metric = data[qid] ?? null;
       const value = metric?.value ?? null;
       const cell: QubitCanvasCell = {
         qid,
-        row: Math.floor(index / cols),
-        col: index % cols,
+        row: Math.floor(index / layout.cols),
+        col: index % layout.cols,
         metric,
         fill:
           value !== null && values.length > 0
             ? pickColor(value, min, max, colorScale.colors)
             : null,
       };
-      cells[index] = cell;
-      if (!byQid.has(qid)) byQid.set(qid, cell);
-    }
-
-    return {
-      rows,
-      cols,
-      cells,
-      byQid,
-      muxGroups,
-      showMux: hasMux && showMuxBoundaries,
-      qidToMux: buildQidToMux(muxGroups),
-    };
-  }, [
-    topologyQubits,
-    topologyGridSize,
-    gridSize,
-    metricData,
-    hasMux,
-    muxSize,
-    layoutType,
-    showMuxBoundaries,
-    muxGroups,
-    colorScale,
-  ]);
+      cells.push(cell);
+      if (!byQid.has(qid)) {
+        byQid.set(qid, cell);
+        items.push({ id: qid, row: cell.row, col: cell.col, halfWidth: 0.5, halfHeight: 0.5 });
+      }
+    });
+    return { ...layout, cells, byQid, items };
+  }, [layout, metricData, colorScale]);
 }
-
-const MUX_QUERY = /^m(?:ux)?\s*-?\s*(\d+)$/i;
-const QUBIT_QUERY = /^q?\s*-?\s*(\d+)$/i;
 
 /**
  * Resolve a jump query: `MUX 3` or `m3` frames that MUX, `Q00`, `Q12`, or `143` selects the
@@ -163,30 +91,13 @@ export function resolveQubitSearch(
   query: string,
   model: QubitCanvasModel,
 ): ChipCanvasJumpTarget | null {
-  const trimmed = query.trim();
-  const muxMatch = MUX_QUERY.exec(trimmed);
-  if (muxMatch) {
-    const muxId = Number(muxMatch[1]);
-    const box = model.muxGroups.find((group) => group.muxId === muxId);
-    if (!box) return null;
-    const members = box.qids
-      .map((qid) => model.byQid.get(String(qid)))
-      .filter((cell): cell is QubitCanvasCell => cell !== undefined);
-    return {
-      kind: "region",
-      bounds: {
-        rowStart: box.minRow,
-        rowEnd: box.maxRow,
-        colStart: box.minCol,
-        colEnd: box.maxCol,
-      },
-      select: members.length === 1 ? { row: members[0].row, col: members[0].col } : null,
-    };
-  }
-  const qubitMatch = QUBIT_QUERY.exec(trimmed);
-  if (qubitMatch) {
-    const cell = model.byQid.get(String(Number(qubitMatch[1])));
-    return cell ? { kind: "cell", cell: { row: cell.row, col: cell.col } } : null;
-  }
-  return null;
+  return resolveChipCanvasSearch(query, {
+    muxGroups: model.muxGroups,
+    qubitItem: (qid) => (model.byQid.has(String(qid)) ? String(qid) : null),
+    qubitCell: () => null,
+    muxSelection: (box) => {
+      const members = box.qids.filter((qid) => model.byQid.has(String(qid)));
+      return members.length === 1 ? String(members[0]) : null;
+    },
+  });
 }

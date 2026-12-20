@@ -1,8 +1,13 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { buildMuxGroupBoxes, buildQidToMux } from "@/lib/utils/mux-groups";
 import { expectNoA11yViolations } from "@/test/a11y";
+import {
+  canvasJumpTo,
+  installCanvasContextStub,
+  lastCanvasFrame as lastFrame,
+  squareChipTopology as squareTopology,
+} from "@/test/chipCanvas";
 import { renderWithRouter } from "@/test/router";
 
 import { QubitMetricsCanvas } from "../QubitMetricsCanvas";
@@ -17,31 +22,6 @@ vi.mock("../QubitMetricHistoryModal", () => ({
   QubitMetricHistoryModal: ({ qid }: { qid: string }) => <p>History of {qid}</p>,
 }));
 
-/** A square chip with 2x2 MUXes, numbered row-major. */
-function squareTopology(size: number) {
-  const qubits: Record<number, { row: number; col: number }> = {};
-  for (let qid = 0; qid < size * size; qid++) {
-    qubits[qid] = { row: Math.floor(qid / size), col: qid % size };
-  }
-  const muxes: Record<string, number[]> = {};
-  for (let qid = 0; qid < size * size; qid++) {
-    const { row, col } = qubits[qid];
-    const mux = Math.floor(row / 2) * (size / 2) + Math.floor(col / 2);
-    (muxes[mux] ??= []).push(qid);
-  }
-  const muxGroups = buildMuxGroupBoxes(muxes, qubits);
-  return {
-    muxSize: 2,
-    hasMux: true,
-    layoutType: "grid",
-    showMuxBoundaries: true,
-    qubits,
-    gridSize: size,
-    muxGroups,
-    qidToMux: buildQidToMux(muxGroups),
-  };
-}
-
 function metricsFor(count: number) {
   return Object.fromEntries(
     Array.from({ length: count }, (_, qid) => [
@@ -49,50 +29,6 @@ function metricsFor(count: number) {
       { value: qid === 5 ? null : 20 + (qid % 50), stddev: 0.5 },
     ]),
   );
-}
-
-interface Frame {
-  fills: number;
-  texts: string[];
-}
-
-// Each canvas gets a recording 2D context: a frame starts at clearRect and counts the tile
-// fills and the text drawn into it.
-const framesByCanvas = new WeakMap<HTMLCanvasElement, Frame[]>();
-const originalGetContext = Object.getOwnPropertyDescriptor(
-  HTMLCanvasElement.prototype,
-  "getContext",
-);
-
-function createContextStub(frames: Frame[]) {
-  const current = () => frames[frames.length - 1] ?? { fills: 0, texts: [] };
-  const recorded: Record<string | symbol, unknown> = {
-    clearRect: () => frames.push({ fills: 0, texts: [] }),
-    fill: () => {
-      current().fills += 1;
-    },
-    fillText: (text: string) => {
-      current().texts.push(text);
-    },
-    measureText: (text: string) => ({ width: text.length * 6 }),
-  };
-  return new Proxy(recorded, {
-    get(target, prop) {
-      if (!(prop in target)) target[prop] = vi.fn();
-      return target[prop];
-    },
-    set(target, prop, value) {
-      target[prop] = value;
-      return true;
-    },
-  });
-}
-
-function lastFrame(): Frame {
-  const frames = framesByCanvas.get(screen.getByTestId("chip-canvas")) ?? [];
-  const frame = frames[frames.length - 1];
-  expect(frame).toBeDefined();
-  return frame;
 }
 
 const baseProps = {
@@ -112,33 +48,19 @@ function renderCanvas(size: number) {
   );
 }
 
-function jumpTo(query: string) {
-  const input = screen.getByRole("searchbox", { name: "Jump to qubit or MUX" });
-  fireEvent.change(input, { target: { value: query } });
-  fireEvent.submit(input.closest("form")!);
-}
+const jumpTo = (query: string) => canvasJumpTo("Jump to qubit or MUX", query);
 
 const inspector = () => screen.queryByRole("complementary", { name: /inspector/ });
 
+let restoreCanvas: () => void;
+
 beforeEach(() => {
-  Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
-    configurable: true,
-    value: function getContext(this: HTMLCanvasElement) {
-      let frames = framesByCanvas.get(this);
-      if (!frames) {
-        frames = [];
-        framesByCanvas.set(this, frames);
-      }
-      return createContextStub(frames);
-    },
-  });
+  restoreCanvas = installCanvasContextStub();
 });
 
 afterEach(() => {
   cleanup();
-  if (originalGetContext) {
-    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", originalGetContext);
-  }
+  restoreCanvas();
 });
 
 describe("QubitMetricsCanvas", () => {

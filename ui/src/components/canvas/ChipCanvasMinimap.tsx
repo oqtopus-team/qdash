@@ -3,8 +3,10 @@ import { useEffect, useMemo, useRef, type PointerEvent } from "react";
 import {
   computeMinimapLayout,
   gridWorldSize,
+  itemWorldRect,
   minimapViewportRect,
   panToMinimapPoint,
+  type ChipCanvasItem,
   type ViewTransform,
   type ViewportSize,
 } from "./chipCanvasMath";
@@ -23,8 +25,11 @@ interface ChipCanvasMinimapProps {
   transform: ViewTransform;
   viewport: ViewportSize;
   colors: CanvasThemeColors;
-  /** Fill of the cell, or null for an empty position. Called once per cell per redraw. */
-  getCellFill: (row: number, col: number, colors: CanvasThemeColors) => string | null;
+  /** Fill of a grid cell, or null for an empty position. Called once per cell per redraw. */
+  getCellFill?: (row: number, col: number, colors: CanvasThemeColors) => string | null;
+  /** Items drawn over the cells with `getItemFill`, such as coupling badges. */
+  items?: readonly ChipCanvasItem[];
+  getItemFill?: (id: string, colors: CanvasThemeColors) => string | null;
   onPan: (transform: ViewTransform) => void;
 }
 
@@ -42,6 +47,8 @@ export function ChipCanvasMinimap({
   viewport,
   colors,
   getCellFill,
+  items,
+  getItemFill,
   onPan,
 }: ChipCanvasMinimapProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -72,12 +79,28 @@ export function ChipCanvasMinimap({
 
     const pitch = (cellWorldSize + gapWorldSize) * layout.scale;
     const cellPx = Math.max(1, cellWorldSize * layout.scale);
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < cols; col++) {
-        const fill = getCellFill(row, col, colors);
+    if (getCellFill) {
+      for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < cols; col++) {
+          const fill = getCellFill(row, col, colors);
+          if (!fill) continue;
+          ctx.fillStyle = fill;
+          ctx.fillRect(layout.offsetX + col * pitch, layout.offsetY + row * pitch, cellPx, cellPx);
+        }
+      }
+    }
+    if (items && getItemFill) {
+      for (const item of items) {
+        const fill = getItemFill(item.id, colors);
         if (!fill) continue;
+        const rect = itemWorldRect(item, cellWorldSize, gapWorldSize);
         ctx.fillStyle = fill;
-        ctx.fillRect(layout.offsetX + col * pitch, layout.offsetY + row * pitch, cellPx, cellPx);
+        ctx.fillRect(
+          layout.offsetX + rect.x * layout.scale,
+          layout.offsetY + rect.y * layout.scale,
+          Math.max(1, rect.width * layout.scale),
+          Math.max(1, rect.height * layout.scale),
+        );
       }
     }
 
@@ -94,7 +117,19 @@ export function ChipCanvasMinimap({
     ctx.lineWidth = 1.5;
     ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
     ctx.restore();
-  }, [layout, rows, cols, cellWorldSize, gapWorldSize, getCellFill, transform, viewport, colors]);
+  }, [
+    layout,
+    rows,
+    cols,
+    cellWorldSize,
+    gapWorldSize,
+    getCellFill,
+    items,
+    getItemFill,
+    transform,
+    viewport,
+    colors,
+  ]);
 
   const panTo = (event: PointerEvent<HTMLCanvasElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
