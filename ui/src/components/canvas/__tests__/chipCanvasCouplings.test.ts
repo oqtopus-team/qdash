@@ -21,9 +21,11 @@ const positionOf = (qid: number) => positions[qid] ?? null;
 describe("coupling placement", () => {
   it("keys both directions alike and dedupes data IDs into pairs", () => {
     expect(couplingPairKey(3, 1)).toBe("1-3");
-    expect(pairsFromCouplingIds(["1-0", "0-1", "2-3", "bad"])).toEqual([
-      [0, 1],
+    // One pair per qubit pair, in the direction first seen.
+    expect(pairsFromCouplingIds(["1-0", "0-1", "2-3", "bad", "4-1"])).toEqual([
+      [1, 0],
       [2, 3],
+      [4, 1],
     ]);
   });
 
@@ -82,6 +84,19 @@ describe("resolveChipCanvasSearch", () => {
     expect(resolveChipCanvasSearch("MUX 7", options)).toBeNull();
     expect(resolveChipCanvasSearch("Q99", options)).toBeNull();
     expect(resolveChipCanvasSearch("hello", options)).toBeNull();
+  });
+
+  it("accepts spaced queries and rejects long whitespace runs quickly", () => {
+    for (const query of ["  1   0 ", "Q0 _ Q1", "q0->q1", "0→1"]) {
+      expect(resolveChipCanvasSearch(query, options)).toEqual({ kind: "item", id: "1-0" });
+    }
+    expect(resolveChipCanvasSearch("MUX   0", options)?.kind).toBe("region");
+
+    const started = performance.now();
+    for (const query of ["1" + " ".repeat(1600) + "x", "q" + " \t".repeat(5000) + "1-"]) {
+      expect(resolveChipCanvasSearch(query, options)).toBeNull();
+    }
+    expect(performance.now() - started).toBeLessThan(50);
   });
 
   it("selects a qubit item when the canvas has one", () => {

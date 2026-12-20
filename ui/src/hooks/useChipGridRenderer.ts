@@ -55,15 +55,14 @@ function writeRenderer(renderer: ChipGridRenderer): void {
   inMemoryRenderer = renderer;
   try {
     localStorage.setItem(CHIP_GRID_RENDERER_STORAGE_KEY, renderer);
-    if (readStorage(CHIP_GRID_RENDERER_STORAGE_KEY) === renderer) inMemoryRenderer = null;
+    if (readStorage(CHIP_GRID_RENDERER_STORAGE_KEY) === renderer) {
+      inMemoryRenderer = null;
+      // The shared key now decides; drop the legacy one so it cannot disagree. Until the shared
+      // key is saved, the legacy one stays as the last saved preference.
+      localStorage.removeItem(LEGACY_QUBIT_RENDERER_STORAGE_KEY);
+    }
   } catch (error) {
     console.warn("Failed to save to localStorage:", CHIP_GRID_RENDERER_STORAGE_KEY, error);
-  }
-  try {
-    // The shared key now decides; drop the legacy one so it cannot disagree.
-    localStorage.removeItem(LEGACY_QUBIT_RENDERER_STORAGE_KEY);
-  } catch {
-    // The in-memory choice still holds for this tab.
   }
   listeners.forEach((listener) => listener());
 }

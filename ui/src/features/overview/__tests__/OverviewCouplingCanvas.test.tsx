@@ -208,6 +208,18 @@ describe("OverviewCouplingCanvas", () => {
     expect(onCouplingClick).toHaveBeenLastCalledWith("1-0");
   });
 
+  it("keeps the data's direction when only the reverse ID is reported", () => {
+    topology.current = { ...squareChipTopology(SIZE), couplings: [] };
+    const onCouplingClick = vi.fn();
+    renderCanvas({ metricData: { "1-0": { value: 0.82 } }, onCouplingClick });
+
+    expect(frame().texts).toContain("0.82");
+    fireEvent.pointerMove(heatmap(), between(0, 1));
+    expect(screen.getByRole("tooltip").textContent).toContain("Q1 → Q0: 0.8200 %");
+    fireEvent.click(heatmap(), between(0, 1));
+    expect(onCouplingClick).toHaveBeenCalledWith("1-0");
+  });
+
   it("reports No match in the explorer for a qubit the topology does not have", () => {
     renderCanvas();
     fireEvent.click(screen.getByRole("button", { name: "Explore ZX90" }));

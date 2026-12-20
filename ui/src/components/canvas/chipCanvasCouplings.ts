@@ -19,14 +19,18 @@ export function couplingPairKey(a: number, b: number): string {
   return a < b ? `${a}-${b}` : `${b}-${a}`;
 }
 
-/** Coupling pairs found in `source-target` IDs, one per unordered pair, in first-seen order. */
+/**
+ * Coupling pairs found in `source-target` IDs, one per unordered pair, in first-seen order.
+ * Each keeps the direction it was first seen in, so data holding only `4-1` shows `4-1` in the
+ * forward direction.
+ */
 export function pairsFromCouplingIds(ids: Iterable<string>): [number, number][] {
   const pairs = new Map<string, [number, number]>();
   for (const id of ids) {
     const [a, b] = id.split("-").map(Number);
     if (!Number.isInteger(a) || !Number.isInteger(b)) continue;
     const key = couplingPairKey(a, b);
-    if (!pairs.has(key)) pairs.set(key, a < b ? [a, b] : [b, a]);
+    if (!pairs.has(key)) pairs.set(key, [a, b]);
   }
   return [...pairs.values()];
 }
@@ -69,9 +73,13 @@ export function couplingItems(
   return couplings.map(({ id, row, col }) => ({ id, row, col, halfWidth, halfHeight }));
 }
 
-const MUX_QUERY = /^m(?:ux)?\s*-?\s*(\d+)$/i;
-const QUBIT_QUERY = /^q?\s*-?\s*(\d+)$/i;
-const COUPLING_QUERY = /^q?\s*(\d+)\s*(?:-|_|→|->|\s)\s*q?\s*(\d+)$/i;
+/** Longer queries name nothing on a chip; dropping them keeps matching cheap. */
+const MAX_QUERY_LENGTH = 32;
+// Queries are matched after whitespace is collapsed to single spaces, so every optional space
+// is one character and the patterns cannot backtrack over long runs of whitespace.
+const MUX_QUERY = /^m(?:ux)? ?-? ?(\d+)$/i;
+const QUBIT_QUERY = /^q? ?-? ?(\d+)$/i;
+const COUPLING_QUERY = /^q? ?(\d+) ?(?:-|_|→|->| ) ?q? ?(\d+)$/i;
 
 interface ChipSearchOptions {
   muxGroups: readonly MuxGroupBox[];
@@ -93,7 +101,8 @@ export function resolveChipCanvasSearch(
   query: string,
   { muxGroups, qubitItem, qubitCell, couplingItem, muxSelection }: ChipSearchOptions,
 ): ChipCanvasJumpTarget | null {
-  const trimmed = query.trim();
+  const trimmed = query.trim().replace(/\s+/g, " ");
+  if (trimmed.length > MAX_QUERY_LENGTH) return null;
   const mux = MUX_QUERY.exec(trimmed);
   if (mux) {
     const box = muxGroups.find((group) => group.muxId === Number(mux[1]));

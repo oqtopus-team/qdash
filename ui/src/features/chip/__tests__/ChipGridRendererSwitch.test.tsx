@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { expectNoA11yViolations } from "@/test/a11y";
+
 import { CHIP_GRID_RENDERER_STORAGE_KEY } from "@/hooks/useChipGridRenderer";
 
 import { ChipGridRendererSwitch } from "../ChipGridRendererSwitch";
@@ -24,14 +26,16 @@ afterEach(() => {
 });
 
 describe("ChipGridRendererSwitch", () => {
-  it("defaults to the grids and applies one choice to qubit and coupling views", () => {
+  it("defaults to the grids and applies one choice to qubit and coupling views", async () => {
     const { rerender } = render(<ChipGridRendererSwitch target="1q" {...props} />);
     expect(screen.getByText("qubit grid")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Grid" })).toHaveAttribute("aria-selected", "true");
+    await expectNoA11yViolations();
 
     fireEvent.click(screen.getByRole("tab", { name: "Canvas (Beta)" }));
     expect(screen.getByText("qubit canvas")).toBeInTheDocument();
     expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBe("canvas");
+    await expectNoA11yViolations();
 
     rerender(<ChipGridRendererSwitch target="2q" {...props} />);
     expect(screen.getByText("coupling canvas")).toBeInTheDocument();

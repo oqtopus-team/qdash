@@ -153,7 +153,20 @@ describe("QubitMetricsCanvas", () => {
     expect(zoomReadout()).toBe(fitted);
   });
 
-  it("opens the qubit history from the inspector", () => {
+  it("drops the hover tooltip when the keyboard moves the camera under a resting pointer", () => {
+    renderCanvas(12);
+    const canvas = screen.getByRole("application", { name: "T1 chip canvas" });
+    const hoverTooltip = () => canvas.querySelector("div.pointer-events-none");
+    // Q0's center in the fitted view: scale 512/786, offset (144, 24).
+    const scale = 512 / 786;
+    fireEvent.pointerMove(canvas, { clientX: 144 + 30 * scale, clientY: 24 + 30 * scale });
+    expect(hoverTooltip()).not.toBeNull();
+
+    fireEvent.keyDown(canvas, { key: "+" });
+    expect(hoverTooltip()).toBeNull();
+  });
+
+  it("opens the qubit history from the inspector", async () => {
     renderCanvas(12);
     jumpTo("Q7");
 
@@ -162,6 +175,7 @@ describe("QubitMetricsCanvas", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("7 - T1");
     expect(within(dialog).getByText("History of 7")).toBeInTheDocument();
+    await expectNoA11yViolations(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Close history" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(inspector()).toHaveAccessibleName("Qubit 7 inspector");

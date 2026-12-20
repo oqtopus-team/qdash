@@ -12,9 +12,8 @@ const STATUS_BADGE: Record<string, string> = {
   running: "badge-warning",
 };
 
-/** First figure of a task result, or null without one. */
-function taskFigurePath(task: Task | null): string | null {
-  const path = task?.figure_path;
+/** First entry of a figure path list (or the single path), or null without one. */
+function firstPath(path: string | string[] | null | undefined): string | null {
   if (!path) return null;
   return Array.isArray(path) ? (path[0] ?? null) : path;
 }
@@ -52,7 +51,9 @@ export function TaskInspectorPanel({
   onClose,
   actions,
 }: TaskInspectorPanelProps) {
-  const figurePath = taskFigurePath(task);
+  const figurePath = firstPath(task?.figure_path);
+  // The interactive figure at the same index as the image shown.
+  const jsonFigurePath = firstPath(task?.json_figure_path);
   const status = task?.status ?? null;
 
   return (
@@ -90,7 +91,13 @@ export function TaskInspectorPanel({
 
       {figurePath ? (
         <div className="h-56 overflow-hidden rounded-field border border-base-300 bg-base-100">
-          <TaskFigure path={figurePath} qid={figureId} className="h-full w-full" fit />
+          <TaskFigure
+            path={figurePath}
+            jsonFigurePath={jsonFigurePath}
+            qid={figureId}
+            className="h-full w-full"
+            fit
+          />
         </div>
       ) : (
         <p className="rounded-field border border-dashed border-base-300 px-3 py-6 text-center text-xs text-base-content/60">

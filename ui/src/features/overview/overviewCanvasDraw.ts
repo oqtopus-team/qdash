@@ -7,10 +7,11 @@ import {
   traceRoundedRect,
 } from "@/components/canvas/chipCanvasDraw";
 
-import type {
-  OverviewCanvasMarkers,
-  OverviewCouplingModel,
-  OverviewQubitModel,
+import {
+  SUMMARY_BAR_HALF_ALONG,
+  type OverviewCanvasMarkers,
+  type OverviewCouplingModel,
+  type OverviewQubitModel,
 } from "./overviewCanvasModel";
 
 // Text over a color-scale fill is white with a soft shadow, as on the DOM grid's cells.
@@ -220,18 +221,15 @@ export function drawOverviewCouplingFrame(
     if (box.x > viewport.width || box.y > viewport.height) return;
 
     if (model.summary) {
+      // A bar along the coupling, rotated for diagonal (e.g. heavy-hex) couplings.
       const thickness = Math.max(4, cellPx * 0.12);
-      const vertical = coupling.dirX === 0;
-      const barWidth = vertical ? thickness : width;
-      const barHeight = vertical ? height : thickness;
-      traceRoundedRect(
-        ctx,
-        cx - barWidth / 2,
-        cy - barHeight / 2,
-        barWidth,
-        barHeight,
-        thickness / 2,
-      );
+      const length = SUMMARY_BAR_HALF_ALONG * 2 * cellPx;
+      const angle = Math.atan2(coupling.dirY, coupling.dirX);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      traceRoundedRect(ctx, -length / 2, -thickness / 2, length, thickness, thickness / 2);
+      ctx.restore();
       const accent = coupling.hasTargetNote
         ? colors.warning
         : coupling.hasForumDiscussion
@@ -241,6 +239,10 @@ export function drawOverviewCouplingFrame(
       ctx.fillStyle = accent ?? colors.baseContent;
       ctx.fill();
       ctx.globalAlpha = 1;
+      const cos = Math.abs(Math.cos(angle));
+      const sin = Math.abs(Math.sin(angle));
+      const barWidth = length * cos + thickness * sin;
+      const barHeight = length * sin + thickness * cos;
       drawMarkers(
         frame,
         { x: cx - barWidth / 2, y: cy - barHeight / 2, width: barWidth, height: barHeight },

@@ -133,7 +133,7 @@ describe("CouplingMetricsCanvas", () => {
     expect(inspector()).toBeNull();
   });
 
-  it("opens the coupling history from the inspector", () => {
+  it("opens the coupling history from the inspector", async () => {
     renderCanvas(12);
     jumpTo("2-3");
 
@@ -142,6 +142,7 @@ describe("CouplingMetricsCanvas", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("2-3 - ZX90");
     expect(within(dialog).getByText("History of 2-3")).toBeInTheDocument();
+    await expectNoA11yViolations(dialog);
   });
 
   it("has no accessibility violations with the inspector open", async () => {

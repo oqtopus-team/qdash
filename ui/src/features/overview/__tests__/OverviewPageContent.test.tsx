@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { expectNoA11yViolations } from "@/test/a11y";
+
 import { OverviewPageContent } from "@/features/overview/OverviewPageContent";
 import { toIsoSeconds } from "@/lib/utils/datetime";
 
@@ -611,10 +613,11 @@ describe("OverviewPageContent", () => {
     beforeEach(() => localStorage.clear());
     afterEach(() => localStorage.clear());
 
-    it("switches the summary and metric topologies to Canvas (Beta) and keeps their clicks", () => {
+    it("switches the summary and metric topologies to Canvas (Beta) and keeps their clicks", async () => {
       render(<OverviewPageContent />);
       fireEvent.click(screen.getByRole("button", { name: /Target Summaries/ }));
       expect(rendererTab("Grid").getAttribute("aria-selected")).toBe("true");
+      await expectNoA11yViolations();
       expect(screen.getAllByRole("button", { name: "Open qubit" }).length).toBeGreaterThan(0);
 
       fireEvent.click(rendererTab("Canvas (Beta)"));
@@ -623,6 +626,7 @@ describe("OverviewPageContent", () => {
       expect(screen.queryByRole("button", { name: "Open qubit" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Open coupling" })).toBeNull();
       expect(screen.getByRole("button", { name: "Canvas coupling summary" })).toBeTruthy();
+      await expectNoA11yViolations();
 
       fireEvent.click(screen.getByRole("button", { name: "Canvas qubit summary" }));
       expect(screen.getByTestId("target-note-modal").textContent).toContain("0");

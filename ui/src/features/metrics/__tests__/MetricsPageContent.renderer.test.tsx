@@ -3,6 +3,8 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { expectNoA11yViolations } from "@/test/a11y";
+
 import { METRICS_SEARCH_DEFAULTS, metricsSearchSchema } from "@/hooks/url-state";
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
 import { renderAtRoute } from "@/test/router";
@@ -100,11 +102,13 @@ describe("MetricsPageContent qubit renderer", () => {
     expect(screen.queryByTestId("qubit-canvas")).toBeNull();
     expect(rendererTab("Grid")).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tablist", { name: "Qubit chip renderer" })).toBeInTheDocument();
+    await expectNoA11yViolations();
 
     fireEvent.click(rendererTab("Canvas (Beta)"));
     expect(screen.getByTestId("qubit-canvas")).toHaveTextContent("T1");
     expect(screen.queryByTestId("qubit-grid")).toBeNull();
     expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBe("canvas");
+    await expectNoA11yViolations();
 
     fireEvent.click(rendererTab("Grid"));
     expect(screen.getByTestId("qubit-grid")).toBeInTheDocument();

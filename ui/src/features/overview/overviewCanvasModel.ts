@@ -25,7 +25,7 @@ const DEFAULT_GRID_SIZE = 8;
 const METRIC_BADGE_HALF_ALONG = 0.36;
 const METRIC_BADGE_HALF_ACROSS = 0.25;
 /** Summary bars are thin; their hit box is wider than the bar so they stay easy to point at. */
-const SUMMARY_BAR_HALF_ALONG = 0.37;
+export const SUMMARY_BAR_HALF_ALONG = 0.37;
 const SUMMARY_BAR_HALF_ACROSS = 0.14;
 const NO_QIDS: string[] = [];
 
@@ -48,7 +48,7 @@ interface OverviewQubitCell extends OverviewCanvasMarkers {
 interface OverviewCouplingBadge extends CanvasCoupling, OverviewCanvasMarkers {
   value: number | null;
   fill: string | null;
-  /** Unit step from source to target qubit, for the direction arrow. */
+  /** Cell offset from source to target qubit, giving the coupling's true slope. */
   dirX: number;
   dirY: number;
 }
@@ -303,8 +303,8 @@ export function useOverviewCouplingModel({
       const to = positionOf(placed.target);
       if (!from || !to) continue;
       const value = metricData?.[placed.id]?.value ?? null;
-      const dirX = Math.sign(to.col - from.col);
-      const dirY = Math.sign(to.row - from.row);
+      const dirX = to.col - from.col;
+      const dirY = to.row - from.row;
       const badge: OverviewCouplingBadge = {
         ...placed,
         value,
@@ -314,9 +314,12 @@ export function useOverviewCouplingModel({
         ...markersFor(placed.id, sources),
       };
       // Summary bars lie along the coupling; metric badges stay upright, as on the DOM grid.
-      const vertical = summary && dirX === 0;
+      // A rotated bar is hit inside its axis-aligned bounding box.
+      const angle = summary ? Math.atan2(dirY, dirX) : 0;
       const along = summary ? SUMMARY_BAR_HALF_ALONG : METRIC_BADGE_HALF_ALONG;
       const across = summary ? SUMMARY_BAR_HALF_ACROSS : METRIC_BADGE_HALF_ACROSS;
+      const cos = Math.abs(Math.cos(angle));
+      const sin = Math.abs(Math.sin(angle));
       couplings.push(badge);
       couplingById.set(placed.id, badge);
       idByPair.set(pairKey, placed.id);
@@ -324,8 +327,8 @@ export function useOverviewCouplingModel({
         id: placed.id,
         row: placed.row,
         col: placed.col,
-        halfWidth: vertical ? across : along,
-        halfHeight: vertical ? along : across,
+        halfWidth: along * cos + across * sin,
+        halfHeight: along * sin + across * cos,
       });
     }
 

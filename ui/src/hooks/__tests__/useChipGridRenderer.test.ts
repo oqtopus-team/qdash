@@ -58,6 +58,18 @@ describe("useChipGridRenderer", () => {
     expect(first.result.current[0]).toBe("grid");
     expect(second.result.current[0]).toBe("grid");
     expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBeNull();
+    // The last saved preference survives the failed save.
+    expect(localStorage.getItem(LEGACY_QUBIT_RENDERER_STORAGE_KEY)).toBe("canvas");
+  });
+
+  it("drops the legacy preference once the shared key is saved", () => {
+    localStorage.setItem(LEGACY_QUBIT_RENDERER_STORAGE_KEY, "canvas");
+    const { result } = renderHook(() => useChipGridRenderer());
+
+    act(() => result.current[1]("grid"));
+
+    expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBe("grid");
+    expect(localStorage.getItem(LEGACY_QUBIT_RENDERER_STORAGE_KEY)).toBeNull();
   });
 
   it("follows another tab's saved choice after a failed write", () => {

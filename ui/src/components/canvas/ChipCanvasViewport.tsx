@@ -115,6 +115,8 @@ interface HoverState {
   id: string;
   x: number;
   y: number;
+  /** The camera the hit test ran under; any other camera puts another item under the pointer. */
+  transform: ViewTransform;
 }
 
 /**
@@ -158,10 +160,13 @@ export function ChipCanvasViewport({
   const camera = useChipCanvasCamera(wrapperRef, rows, cols, isFullscreen);
   const { viewport, transform, minScale, maxScale, updateTransform, setTransform, fit, zoomBy } =
     camera;
-  const [hover, setHover] = useState<HoverState | null>(null);
+  const [hoverState, setHover] = useState<HoverState | null>(null);
 
   const itemsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const selectedItem = selectedId !== null ? (itemsById.get(selectedId) ?? null) : null;
+  // A keyboard zoom, pan, or search jump moves the item away from a resting pointer; drop the
+  // hover until the pointer moves again rather than ringing or describing the old item.
+  const hover = hoverState?.transform === transform ? hoverState : null;
   const hoveredItem = hover ? (itemsById.get(hover.id) ?? null) : null;
 
   const cellPx = CELL_WORLD_SIZE * transform.scale;
@@ -239,7 +244,7 @@ export function ChipCanvasViewport({
     if (!previous) {
       const item = itemAt(point.x, point.y);
       setHover((prev) =>
-        item ? { id: item.id, x: point.x, y: point.y } : prev === null ? prev : null,
+        item ? { id: item.id, x: point.x, y: point.y, transform } : prev === null ? prev : null,
       );
       return;
     }

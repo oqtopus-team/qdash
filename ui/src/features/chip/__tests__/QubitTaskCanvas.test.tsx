@@ -34,7 +34,11 @@ vi.mock("@/hooks/useQubitTaskResults", () => ({
 vi.mock("@/client/task-result/task-result", () => ({ downloadFiguresAsZip: vi.fn() }));
 vi.mock("@/components/ui/Toast", () => ({ useToast: () => ({ error: vi.fn() }) }));
 vi.mock("@/components/charts/TaskFigure", () => ({
-  TaskFigure: ({ path }: { path: string }) => <p data-testid="task-figure">{path}</p>,
+  TaskFigure: ({ path, jsonFigurePath }: { path: string; jsonFigurePath?: string | null }) => (
+    <p data-testid="task-figure" data-json-figure={jsonFigurePath ?? ""}>
+      {path}
+    </p>
+  ),
 }));
 vi.mock("@/features/chip/modals/TaskHistoryModal", () => ({
   TaskHistoryModal: ({ isOpen, qid }: { isOpen: boolean; qid: string }) =>
@@ -50,6 +54,7 @@ function results() {
         name: "CheckRabi",
         status: qid === 5 ? "failed" : qid === 7 ? "running" : "completed",
         figure_path: qid === 9 ? null : `/figures/${qid}.png`,
+        json_figure_path: qid === 5 ? [`/figures/${qid}.json`, "/figures/other.json"] : null,
         end_at: "2026-12-01T00:00:00+00:00",
       },
     ]),
@@ -123,6 +128,10 @@ describe("QubitTaskCanvas", () => {
     expect(panel).toHaveAccessibleName("Qubit 5 inspector");
     expect(within(panel).getByText("failed")).toBeInTheDocument();
     expect(within(panel).getByTestId("task-figure")).toHaveTextContent("/figures/5.png");
+    expect(within(panel).getByTestId("task-figure")).toHaveAttribute(
+      "data-json-figure",
+      "/figures/5.json",
+    );
     expect(within(panel).getByRole("link", { name: "Details" })).toHaveAttribute(
       "href",
       "/chip/chip-1/qubit/5",
