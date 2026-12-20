@@ -13,7 +13,7 @@ services:
   caddy:
     # Plain Caddy with Caddyfile.dev, which proxies the UI to Vite: `task dev-local` never
     # builds the production UI image. Keep the image aligned with ui/Dockerfile.
-    image: caddy:2.10.2-alpine
+    image: caddy:2.11.9-alpine
     build: !reset null
     pull_policy: missing
     volumes:

@@ -18,7 +18,11 @@
 		root * /srv
 		@hashedFile file
 		header @hashedFile Cache-Control "public, max-age=31536000, immutable"
-		file_server
+		# ui/Dockerfile writes .zst and .gz files beside compressible assets; a browser that
+		# accepts one gets it as is. Other assets fall back to the encode of Caddyfile.common.
+		file_server {
+			precompressed zstd gzip
+		}
 	}
 
 	# Every other path is a file of the build, or a page of the app: index.html, whose
