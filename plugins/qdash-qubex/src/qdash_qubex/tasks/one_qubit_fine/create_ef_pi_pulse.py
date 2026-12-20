@@ -112,15 +112,16 @@ class CreateEFPIPulse(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         require_ef_configuration(exp, label)
-        exp.params.control_amplitude[label] = self._get_calibration_value("control_amplitude")
-        exp.params.readout_amplitude[label] = self._get_calibration_value("readout_amplitude")
         ef_label = exp.ctx.resolve_ef_label(label)
-        with exp.modified_frequencies(
-            {
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            control_amplitude={label: self._get_calibration_value("control_amplitude")},
+            frequencies={
                 exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
                 ef_label: self._get_calibration_value("control_frequency_ef"),
                 exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
-            }
+            },
         ):
             result = exp.calibrate_ef_pi_pulse(
                 targets=label,
@@ -132,7 +133,7 @@ class CreateEFPIPulse(QubexTask):
             )
         measured_r2 = float(result.data[ef_label].r2)
         r2 = measured_r2 if math.isfinite(measured_r2) else None
-        if r2 is not None and r2 > self.r2_threshold:
+        if not self.r2_is_lower_than_threshold(measured_r2):
             self.save_calibration(backend)
         return RunResult(raw_result=result, r2={qid: r2})
 
@@ -149,7 +150,7 @@ class CreateEFPIPulse(QubexTask):
         self.output_parameters["ef_pi_duration"].value = duration
         r2 = float(data.r2)
         r2_error = finite_value_error(r2, f"EF pi R² for {ef_label}", maximum=1.0)
-        if r2_error is None and r2 <= self.r2_threshold:
+        if r2_error is None and self.r2_is_lower_than_threshold(r2):
             r2_error = f"EF pi R² must exceed {self.r2_threshold}: {r2}"
         return PostProcessResult(
             output_parameters=self.attach_execution_id(execution_id),

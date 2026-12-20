@@ -23,7 +23,10 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
-from qdash_qubex.tasks._multiplexed.sweep import default_max_readout_span_ghz
+from qdash_qubex.tasks._multiplexed.sweep import (
+    max_readout_span_ghz,
+    record_default_max_readout_span,
+)
 from qdash_qubex.tasks._runtime.batch_inputs import mux_units, resolve_batch_inputs
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     guard_quel3_execution,
@@ -358,26 +361,6 @@ class CheckControlAmplitude(QubexTask):
             ),
         )
 
-    def _run_value(self, name: str) -> Any:
-        """A run parameter's value, or its declared default when the snapshot lacks it."""
-        parameter = self.run_parameters.get(name)
-        if parameter is None:
-            parameter = self.run_spec[name].create_model()
-        return None if parameter.value is None else parameter.get_value()
-
-    def _max_readout_span(self, exp: Any) -> float:
-        """The explicit readout span override, or the backend default when it is blank."""
-        span = self._run_value("max_readout_span_ghz")
-        return default_max_readout_span_ghz(exp) if span is None else float(span)
-
-    def _resolve_max_readout_span(self, backend: QubexBackend) -> None:
-        """Record the backend's default readout span when multiplexing leaves it blank."""
-        parameter = self.run_parameters.get("max_readout_span_ghz")
-        if parameter is None or parameter.value is not None:
-            return
-        if self._run_value("multiplex_qubits"):
-            parameter.value = default_max_readout_span_ghz(self.get_experiment(backend))
-
     @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
         """Restore missing run parameters and record the backend's default readout span."""
@@ -385,7 +368,11 @@ class CheckControlAmplitude(QubexTask):
         for name in SNAPSHOT_DEFAULTED_RUN_PARAMETERS:
             if name not in self.run_parameters:
                 self.run_parameters[name] = self.run_spec[name].create_model()
-        self._resolve_max_readout_span(backend)
+        record_default_max_readout_span(
+            self.run_parameters,
+            multiplexed=bool(self._run_value("multiplex_qubits")),
+            get_exp=lambda: self.get_experiment(backend),
+        )
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
@@ -545,7 +532,7 @@ class CheckControlAmplitude(QubexTask):
             simultaneous_drive=bool(self.run_parameters["simultaneous_drive"].get_value()),
             shots=int(self.run_parameters["shots"].get_value()),
             interval=float(self.run_parameters["interval"].get_value()),
-            max_readout_span_ghz=self._max_readout_span(exp),
+            max_readout_span_ghz=max_readout_span_ghz(self._run_value("max_readout_span_ghz"), exp),
             allow_adjacent=bool(self._run_value("allow_adjacent_multiplex")),
         )
 

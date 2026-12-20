@@ -102,7 +102,6 @@ class CreateDRAGHPIPulse(QubexTask):
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
         self.output_parameters["drag_hpi_beta"].value = result["beta"][label]
@@ -133,21 +132,22 @@ class CreateDRAGHPIPulse(QubexTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
-        labels = [exp.get_qubit_label(int(qid))]
-        readout_amp_param = self.input_parameters["readout_amplitude"]
-        exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
-        control_amp_param = self.input_parameters["control_amplitude"]
-        exp.params.control_amplitude[labels[0]] = control_amp_param.value
-        self._restore_rabi_context(backend, qid)
-        result = exp.calibrate_drag_hpi_pulse(
-            targets=labels,
-            n_rotations=4,
-            n_turns=1,
-            n_iterations=2,
-            duration=self.run_parameters["drag_hpi_duration"].get_value(),
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
-        )
+        label = self.get_qubit_label(backend, qid)
+        labels = [label]
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            control_amplitude={label: self._get_calibration_value("control_amplitude")},
+        ):
+            result = exp.calibrate_drag_hpi_pulse(
+                targets=labels,
+                n_rotations=4,
+                n_turns=1,
+                n_iterations=2,
+                duration=self.run_parameters["drag_hpi_duration"].get_value(),
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+            )
         self.save_calibration(backend)
-        r2 = result["amplitude"][exp.get_qubit_label(int(qid))]["r2"]
+        r2 = result["amplitude"][label]["r2"]
         return RunResult(raw_result=result, r2={qid: r2})

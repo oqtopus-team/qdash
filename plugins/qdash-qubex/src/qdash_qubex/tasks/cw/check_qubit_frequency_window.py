@@ -222,7 +222,9 @@ class CheckQubitFrequencyWindow(QubexTask):
         with self._modified_qubit_readout_frequencies(
             exp,
             qubit_label=label,
-            frequency_overrides={"R" + label: float(readout_freq_param.value)},
+            frequency_overrides={
+                self.get_resonator_label(backend, qid): float(readout_freq_param.value)
+            },
         ):
             raw = exp.qubit_spectroscopy(
                 label,

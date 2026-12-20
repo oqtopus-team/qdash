@@ -99,7 +99,7 @@ class CheckJAZZ(QubexTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
-        measured, spectator = (exp.get_qubit_label(int(q)) for q in qid.split("-"))
+        measured, spectator = self.get_coupling_labels(backend, qid)
         result = exp.jazz_experiment(
             target_qubit=measured,
             spectator_qubit=spectator,

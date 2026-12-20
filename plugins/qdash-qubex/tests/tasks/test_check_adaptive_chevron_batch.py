@@ -31,6 +31,9 @@ class FakeExperiment:
     def get_qubit_label(self, qid: int) -> str:
         return f"Q{qid:02d}"
 
+    def get_resonator_label(self, qid: int) -> str:
+        return f"RQ{qid:02d}"
+
     def modified_frequencies(self, frequencies: dict[str, float]) -> Any:
         self.modified_frequency_calls.append(dict(frequencies))
         return nullcontext()
@@ -231,6 +234,28 @@ def test_postprocess_reads_each_qubit_from_the_batch_result(monkeypatch) -> None
     assert failed.validation_error is not None
     assert "peak/background RMS ratio for Q01 is below minimum 5.0" in failed.validation_error
     assert failed.output_parameters["qubit_frequency"].value == pytest.approx(4.101)
+
+
+def test_postprocess_builds_separate_outputs_for_each_batch_qid(monkeypatch) -> None:
+    task, _ = _task(monkeypatch, retry_power_offsets_db=[])
+    _calls, fake = _fake_chevron({("Q01", 0.05): 2.0})
+    monkeypatch.setattr(check_adaptive_chevron, "multiplexed_adaptive_chevron", fake)
+    backend = cast("QubexBackend", FakeBackend(FakeExperiment()))
+    run_result = task.batch_run(backend, ["0", "1"])
+    shared_before = task.output_parameters["qubit_frequency"].model_copy()
+
+    first = task.postprocess(backend, "exec-1", run_result, "0")
+    second = task.postprocess(backend, "exec-1", run_result, "1")
+
+    # The executor may keep qid 0's result while qid 1 is postprocessed.
+    assert first.output_parameters["qubit_frequency"].value == pytest.approx(4.001)
+    assert second.output_parameters["qubit_frequency"].value == pytest.approx(4.101)
+    assert (
+        first.output_parameters["qubit_frequency"]
+        is not (second.output_parameters["qubit_frequency"])
+    )
+    assert task.output_parameters["qubit_frequency"].value == shared_before.value
+    assert task.output_parameters["qubit_frequency"].execution_id == shared_before.execution_id
 
 
 def test_qubit_without_inputs_fails_alone(monkeypatch) -> None:

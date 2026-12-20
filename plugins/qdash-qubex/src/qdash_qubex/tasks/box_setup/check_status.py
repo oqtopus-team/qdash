@@ -32,5 +32,4 @@ class CheckStatus(QubexTask):
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         result = exp.check_status()
-        self.save_calibration(backend)
         return RunResult(raw_result=result)

@@ -18,13 +18,6 @@ if TYPE_CHECKING:
 class RBTask(QubexTask):
     """Base for tasks that run Qubex randomized benchmarking on one target."""
 
-    def _apply_readout_amplitude(self, exp: Any, label: str) -> None:
-        """Set the resolved readout amplitude on the experiment for ``label``.
-
-        ``exp`` is ``Any`` like ``QubexTask.get_experiment``; the value is written unchanged.
-        """
-        exp.params.readout_amplitude[label] = self.input_parameters["readout_amplitude"].value
-
     def _rb_sampling_kwargs(self) -> dict[str, Any]:
         """Return the trial, shot, and interval arguments shared by every RB call."""
         return {

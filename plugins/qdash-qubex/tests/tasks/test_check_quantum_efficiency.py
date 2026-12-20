@@ -4,7 +4,7 @@ import inspect
 from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import DEFAULT, MagicMock
 
 import numpy as np
 import plotly.graph_objects as go
@@ -127,6 +127,10 @@ def test_run_passes_only_supported_measurement_options(
     task.run_parameters["amplitude_range"].value = [0.01, 0.05, 0.1]
     exp = _experiment()
     measure = MagicMock(return_value=_result())
+    seen: list[dict[str, float]] = []
+    measure.side_effect = lambda *_args, **_kwargs: (
+        seen.append(dict(exp.params.readout_amplitude)) or DEFAULT
+    )
     monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
     monkeypatch.setattr(task, "get_resonator_label", lambda _backend, _qid: "RQ00")
@@ -135,7 +139,8 @@ def test_run_passes_only_supported_measurement_options(
     run_result = task.run(cast("Any", object()), "0")
 
     assert run_result.raw_result is measure.return_value
-    assert exp.params.readout_amplitude["Q00"] == 0.2
+    assert seen == [{"Q00": 0.2}]
+    assert exp.params.readout_amplitude == {"Q00": 0.01}
     assert exp.applied_frequencies == [{"Q00": 5.0, "RQ00": 6.1}]
     kwargs = measure.call_args.kwargs
     assert kwargs["targets"] == "Q00"

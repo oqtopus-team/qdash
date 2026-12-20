@@ -25,6 +25,7 @@ from qdash.plugin_sdk import (
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.figures import build_figures, figure_generation_warning
+from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -168,13 +169,9 @@ class CheckRamsey(QubexTask):
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
         """Process the results of the task."""
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
 
-        # Check if results contain the expected label
-        from prefect import get_run_logger
-
-        logger = get_run_logger()
+        logger = run_logger(module_logger)
 
         # Debug: Check what labels are actually in the data
         x_labels = (
@@ -296,7 +293,7 @@ class CheckRamsey(QubexTask):
         if selected_fit is not None:
             ramsey_frequency = selected_fit["f"]
             ramsey_frequency_error = selected_fit["f_err"] * 1000  # convert to MHz
-            t2_star_error = selected_fit["tau_err"] * 0.001  # convert to μs
+            t2_star_error = from_ns(selected_fit["tau_err"], Unit.us)
         else:
             # The re-fit only adds uncertainties and figures; the run already fitted
             # the fringe, so its values are published without uncertainties.
@@ -306,7 +303,7 @@ class CheckRamsey(QubexTask):
         self.output_parameters["ramsey_frequency"].value = ramsey_frequency * 1000  # MHz
         self.output_parameters["ramsey_frequency"].error = ramsey_frequency_error
         self.output_parameters["qubit_frequency"].value = selected_result.bare_freq
-        self.output_parameters["t2_star"].value = selected_result.t2 * 0.001  # convert to μs
+        self.output_parameters["t2_star"].value = from_ns(selected_result.t2, Unit.us)
         self.output_parameters["t2_star"].error = t2_star_error
         output_parameters = self.attach_execution_id(execution_id)
 
@@ -354,11 +351,11 @@ class CheckRamsey(QubexTask):
         """Run the task."""
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        readout_amp_param = self.input_parameters["readout_amplitude"]
-        exp.params.readout_amplitude[label] = readout_amp_param.value
-
-        # Apply frequency override if qubit_frequency was explicitly provided
-        with self._apply_frequency_override(backend, qid):
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            frequencies=self._control_frequency_override(backend, qid),
+        ):
             result_y = exp.ramsey_experiment(
                 time_range=self.run_parameters["time_range"].get_value(),
                 n_shots=self.run_parameters["shots"].get_value(),
@@ -381,10 +378,7 @@ class CheckRamsey(QubexTask):
         self.save_calibration(backend)
         result = {"x": result_x, "y": result_y}
 
-        # Debug: Log what data was returned
-        from prefect import get_run_logger
-
-        logger = get_run_logger()
+        logger = run_logger(module_logger)
         logger.info("Ramsey experiment completed for Q%s", qid)
         logger.info("  X-axis result type: %s", type(result_x))
         logger.info("  Y-axis result type: %s", type(result_y))

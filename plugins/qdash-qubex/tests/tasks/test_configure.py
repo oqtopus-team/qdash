@@ -108,7 +108,7 @@ def test_configure_ef_then_configure_uses_cr_mode_and_preserves_readout_isolatio
         parallel=False,
         target_labels=["Q00_ge", "R00"],
     )
-    assert exp.calib_note.save.call_count == 2
+    exp.calib_note.save.assert_not_called()
 
 
 def test_configure_can_explicitly_restore_cr_mode() -> None:
@@ -173,7 +173,7 @@ def test_configuration_does_not_require_ef_measurement_channels(
         parallel=False,
         target_labels=["Q00_ge", "R00"],
     )
-    exp.calib_note.save.assert_called_once_with()
+    exp.calib_note.save.assert_not_called()
     assert exp.configuration_mode == "ge-cr-cr"
 
 

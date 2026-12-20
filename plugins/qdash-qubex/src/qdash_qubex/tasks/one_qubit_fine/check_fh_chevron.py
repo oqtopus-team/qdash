@@ -223,14 +223,15 @@ class CheckFHChevron(QubexTask):
         ef_label = exp.ctx.resolve_ef_label(label)
         with (
             fixed_chevron_inputs(self, backend, qid, label, control_amplitude, ef_label=ef_label),
-            exp.modified_frequencies(
-                {
+            self.session_overrides(
+                backend,
+                frequencies={
                     exp.ctx.resolve_ge_label(label): ge_frequency,
                     ef_label: ef_frequency,
                     exp.ctx.resolve_read_label(label): self._get_calibration_value(
                         "readout_frequency"
                     ),
-                }
+                },
             ),
         ):
             result = run_fixed_chevron_sweep(
@@ -242,7 +243,3 @@ class CheckFHChevron(QubexTask):
                 control_amplitude / math.sqrt(3),
             )
         return RunResult(raw_result=result)
-
-    @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
-        raise NotImplementedError(f"{self.name} does not support batch execution")

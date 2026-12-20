@@ -76,7 +76,7 @@ class Configure(QubexTask):
         run_logger(logger).info(
             f"[{self.name}] Loading system_manager for {label} (qid={qid}, mode={mode})"
         )
-        resonator_label = exp.get_resonator_label(int(qid))
+        resonator_label = self.get_resonator_label(backend, qid)
         port = exp.targets[resonator_label].channel.port
         labels = [
             t.label
@@ -109,7 +109,6 @@ class Configure(QubexTask):
             target_labels=target_labels,
         )
         run_logger(logger).info(f"[{self.name}] Done for {label}")
-        self.save_calibration(backend)
         return RunResult(raw_result=None)
 
 

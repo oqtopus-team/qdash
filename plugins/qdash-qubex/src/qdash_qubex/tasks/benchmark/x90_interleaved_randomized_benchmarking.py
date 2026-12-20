@@ -86,7 +86,6 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         return self._postprocess_interleaved_rb(
             execution_id,
@@ -101,14 +100,17 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
         """Run the X90 interleaved randomized benchmarking task with timeout."""
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        self._apply_readout_amplitude(exp, label)
-        x90 = {label: exp.drag_hpi_pulse[label]}
-        return self._run_interleaved_rb(
+        with self.session_overrides(
             backend,
-            exp,
-            qid,
-            label,
-            interleaved_clifford="X90",
-            interleaved_waveform=x90,
-            x90=x90,
-        )
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+        ):
+            x90 = {label: exp.drag_hpi_pulse[label]}
+            return self._run_interleaved_rb(
+                backend,
+                exp,
+                qid,
+                label,
+                interleaved_clifford="X90",
+                interleaved_waveform=x90,
+                x90=x90,
+            )

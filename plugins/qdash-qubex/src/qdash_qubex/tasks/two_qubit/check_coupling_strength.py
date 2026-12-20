@@ -18,6 +18,7 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
     outputs,
+    resolve_qid,
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
@@ -25,6 +26,7 @@ from qdash_qubex.tasks._runtime.output_units import from_ghz, to_ghz
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
     first_validation_error,
+    validate_shots_interval,
 )
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -169,12 +171,9 @@ class CheckCouplingStrength(QubexTask):
         if time_range.size > 1 and np.any(np.diff(time_range) <= 0):
             raise ValueError("time_range must be strictly increasing")
 
-        shots = int(self.run_parameters["shots"].get_value())
-        interval = float(self.run_parameters["interval"].get_value())
-        if shots <= 0:
-            raise ValueError("shots must be positive")
-        if not math.isfinite(interval) or interval <= 0:
-            raise ValueError("interval must be finite and positive")
+        shots, interval = validate_shots_interval(
+            self.run_parameters["shots"].get_value(), self.run_parameters["interval"].get_value()
+        )
         return {
             "time_range": time_range,
             "n_shots": shots,
@@ -229,28 +228,25 @@ class CheckCouplingStrength(QubexTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
-        control_qid, target_qid = qid.split("-", maxsplit=1)
-        measured = self.get_qubit_label(backend, control_qid)
-        spectator = self.get_qubit_label(backend, target_qid)
-        measured_resonator = self.get_resonator_label(backend, control_qid)
-        spectator_resonator = self.get_resonator_label(backend, target_qid)
+        measured, spectator = self.get_coupling_labels(backend, qid)
+        measured_resonator = self.get_resonator_label(backend, resolve_qid(qid, "control"))
+        spectator_resonator = self.get_resonator_label(backend, resolve_qid(qid, "target"))
 
         control_frequency = self._get_calibration_value("control_qubit_frequency")
         target_frequency = self._get_calibration_value("target_qubit_frequency")
-        exp.params.readout_amplitude[measured] = self._get_calibration_value(
-            "control_readout_amplitude"
-        )
-        exp.params.readout_amplitude[spectator] = self._get_calibration_value(
-            "target_readout_amplitude"
-        )
 
-        with exp.modified_frequencies(
-            {
+        with self.session_overrides(
+            backend,
+            readout_amplitude={
+                measured: self._get_calibration_value("control_readout_amplitude"),
+                spectator: self._get_calibration_value("target_readout_amplitude"),
+            },
+            frequencies={
                 measured: control_frequency,
                 spectator: target_frequency,
                 measured_resonator: self._get_calibration_value("control_readout_frequency"),
                 spectator_resonator: self._get_calibration_value("target_readout_frequency"),
-            }
+            },
         ):
             result = exp.jazz_experiment(
                 target_qubit=measured,

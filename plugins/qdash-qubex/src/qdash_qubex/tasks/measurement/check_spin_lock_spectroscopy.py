@@ -233,38 +233,42 @@ class CheckSpinLockSpectroscopy(QubexTask):
 
         # ``calc_control_amplitude`` derives the spin-lock drive from both the
         # restored Rabi fit and Qubex's current reference control amplitude.
-        # Keep that reference aligned with the QDash calibration snapshot.
-        exp.params.control_amplitude[label] = self._get_calibration_value("control_amplitude")
-        exp.params.readout_amplitude[label] = self._get_calibration_value("readout_amplitude")
-
-        requested = self._requested_frequencies()
-        accepted, rejected = self._filter_reachable_frequencies(exp, label, requested)
-        if rejected.size:
-            logger.warning(
-                "Excluding unreachable spin-lock frequencies for %s: %s GHz",
-                label,
-                rejected.tolist(),
-            )
-        duration_range, t1_ns, t2_echo_ns = self._duration_inputs()
-
-        with exp.modified_frequencies(
-            {
-                label: self._get_calibration_value("control_frequency"),
-                resonator_label: self._get_calibration_value("readout_frequency"),
-            }
+        # Keep that reference aligned with the QDash calibration snapshot while
+        # both the reachability filter and the sweep read it.
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            control_amplitude={label: self._get_calibration_value("control_amplitude")},
         ):
-            result = spin_lock_relaxation_spectroscopy(
-                exp,
-                targets=[label],
-                spin_lock_frequency_range=accepted,
-                duration_range=duration_range,
-                t1=t1_ns,
-                t2_echo=t2_echo_ns,
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                plot=False,
-                save_image=False,
-            )
+            requested = self._requested_frequencies()
+            accepted, rejected = self._filter_reachable_frequencies(exp, label, requested)
+            if rejected.size:
+                logger.warning(
+                    "Excluding unreachable spin-lock frequencies for %s: %s GHz",
+                    label,
+                    rejected.tolist(),
+                )
+            duration_range, t1_ns, t2_echo_ns = self._duration_inputs()
+
+            with self.session_overrides(
+                backend,
+                frequencies={
+                    label: self._get_calibration_value("control_frequency"),
+                    resonator_label: self._get_calibration_value("readout_frequency"),
+                },
+            ):
+                result = spin_lock_relaxation_spectroscopy(
+                    exp,
+                    targets=[label],
+                    spin_lock_frequency_range=accepted,
+                    duration_range=duration_range,
+                    t1=t1_ns,
+                    t2_echo=t2_echo_ns,
+                    n_shots=self.run_parameters["shots"].get_value(),
+                    shot_interval=self.run_parameters["interval"].get_value(),
+                    plot=False,
+                    save_image=False,
+                )
         return RunResult(
             raw_result=_SpinLockRunPayload(
                 result=result,

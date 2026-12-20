@@ -56,6 +56,9 @@ class _FakeExperiment:
     def get_qubit_label(self, qid: int) -> str:
         return f"Q{qid:02d}"
 
+    def get_resonator_label(self, qid: int) -> str:
+        return "R" + self.get_qubit_label(qid)
+
     def modified_frequencies(self, _overrides: dict[str, float]):
         from contextlib import nullcontext
 
@@ -86,6 +89,9 @@ class _FakeBackend:
 
     def get_qubit_label(self, qid: str) -> str:
         return f"Q{int(qid):02d}"
+
+    def get_resonator_label(self, qid: str) -> str:
+        return "R" + self.get_qubit_label(qid)
 
 
 def _fake_backend(exp: _FakeExperiment) -> QubexBackend:

@@ -1,3 +1,4 @@
+import copy
 import math
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
@@ -9,6 +10,7 @@ from qdash.plugin_sdk import (
     BaseTask,
     InputParameterModel,
     InputParameterSpec,
+    OutputParameterModel,
     ParameterModel,
     PreProcessResult,
     RunParameterSpec,
@@ -34,8 +36,8 @@ from qdash_qubex.tasks._runtime.input_loading import (
 from qdash_qubex.tasks._runtime.parameter_overrides import (
     modified_qubit_readout_frequencies,
     overridden_control_params,
+    session_parameter_overrides,
 )
-from qdash_qubex.tasks._runtime.quel3_workarounds import managed_modified_frequencies
 from qdash_qubex.tasks._runtime.raw_data import extract_qubex_raw_data
 
 if TYPE_CHECKING:
@@ -263,14 +265,9 @@ class QubexTask(BaseTask):
         if values is None:
             return
         exp = self.get_experiment(backend)
-        control_qid, target_qid = qid.split("-", maxsplit=1)
-        label = "-".join(
-            (
-                self.get_qubit_label(backend, control_qid),
-                self.get_qubit_label(backend, target_qid),
-            )
+        context_restore.restore_cr_param(
+            exp.calib_note, self.get_coupling_label(backend, qid), values
         )
-        context_restore.restore_cr_param(exp.calib_note, label, values)
 
     def _restore_calibration_context(self, backend: "QubexBackend", qid: str) -> None:
         """Synchronize resolved task inputs into the Qubex in-memory context."""
@@ -441,6 +438,20 @@ class QubexTask(BaseTask):
         exp = self.get_experiment(backend)
         return str(exp.get_resonator_label(int(qid)))
 
+    def get_coupling_labels(self, backend: "QubexBackend", qid: str) -> tuple[str, str]:
+        """Return the ``(control, target)`` qubit labels of a coupling ID such as ``"0-1"``."""
+        control_qid, separator, target_qid = qid.partition("-")
+        if not separator or not control_qid or not target_qid or "-" in target_qid:
+            raise ValueError(f"Coupling ID must look like 'control-target', got {qid!r}")
+        return (
+            self.get_qubit_label(backend, control_qid),
+            self.get_qubit_label(backend, target_qid),
+        )
+
+    def get_coupling_label(self, backend: "QubexBackend", qid: str) -> str:
+        """Return the Qubex coupling label, such as ``"Q00-Q01"``, of a coupling ID."""
+        return "-".join(self.get_coupling_labels(backend, qid))
+
     def save_calibration(self, backend: "QubexBackend") -> None:
         """Save calibration notes after task execution.
 
@@ -479,6 +490,32 @@ class QubexTask(BaseTask):
             return float(input_param.value)
 
         raise ValueError("readout_amplitude input parameter is required")
+
+    def _run_value(self, name: str) -> Any:
+        """A run parameter's value, or its declared default when the snapshot lacks it.
+
+        Re-executions replay snapshots recorded before a run parameter existed, so a
+        missing key falls back to the ``run_spec`` default. A blank value is ``None``.
+        """
+        parameter = self.run_parameters.get(name)
+        if parameter is None:
+            parameter = self.run_spec[name].create_model()
+        return None if parameter.value is None else parameter.get_value()
+
+    def build_output_parameters(
+        self, execution_id: str, values: Mapping[str, Any] | None = None
+    ) -> dict[str, OutputParameterModel]:
+        """Return a copy of ``output_parameters`` with ``values`` and ``execution_id`` set.
+
+        ``self.output_parameters`` is left unchanged, so a batch task can build each
+        qid's outputs without one qid's values leaking into the next.
+        """
+        output_parameters = copy.deepcopy(self.output_parameters)
+        for name, value in (values or {}).items():
+            output_parameters[name].value = value
+        for parameter in output_parameters.values():
+            parameter.execution_id = execution_id
+        return output_parameters
 
     def _is_frequency_overridden(self, backend: "QubexBackend", qid: str) -> bool:
         """Check if control_frequency was explicitly overridden from default.
@@ -561,44 +598,51 @@ class QubexTask(BaseTask):
         ):
             yield
 
+    def _control_frequency_override(self, backend: "QubexBackend", qid: str) -> dict[str, float]:
+        """Return ``{label: control_frequency}`` when the input differs from Qubex, else ``{}``.
+
+        Pass the result as ``frequencies`` to :meth:`session_overrides`.
+        """
+        if not self._is_frequency_overridden(backend, qid):
+            return {}
+        return {
+            self.get_qubit_label(backend, qid): self._get_calibration_value("control_frequency")
+        }
+
     @contextmanager
-    def _apply_frequency_override(
-        self, backend: "QubexBackend", qid: str
+    def session_overrides(
+        self,
+        backend: "QubexBackend",
+        *,
+        readout_amplitude: Mapping[str, float] | None = None,
+        control_amplitude: Mapping[str, float] | None = None,
+        frequencies: Mapping[str, float] | None = None,
     ) -> Generator[None, None, None]:
-        """Context manager to apply frequency override if needed.
+        """Apply per-label Qubex session parameters for one block, then restore them.
 
-        DEPRECATED: Use _apply_parameter_overrides() instead for better flexibility.
-
-        This method checks if the control_frequency was explicitly overridden
-        through a calibration input override. If so, it uses exp.modified_frequencies() to
-        temporarily modify the qubit frequency during task execution.
-
-        Args:
-        ----
-            backend: Qubex backend object
-            qid: Qubit ID
-
-        Yields:
-        ------
-            Context with modified frequencies (or no-op if not overridden)
+        ``readout_amplitude`` and ``control_amplitude`` map Qubex labels to the
+        amplitudes written into ``exp.params``; ``frequencies`` map target labels to
+        frequencies (GHz) applied through Qubex ``modified_frequencies``. Every change
+        is undone on exit, also when the block raises, and a label the session did not
+        have before is removed again.
 
         Example:
         -------
             ```python
-            with self._apply_frequency_override(session, qid):
-                result = exp.obtain_rabi_params(...)
+            with self.session_overrides(
+                backend,
+                readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+                frequencies={ef_label: ef_frequency},
+            ):
+                result = exp.ef_rabi_experiment(...)
             ```
 
         """
-        exp = self.get_experiment(backend)
-        label = self.get_qubit_label(backend, qid)
-
-        if self._is_frequency_overridden(backend, qid):
-            override_freq = self._get_calibration_value("control_frequency")
-            with managed_modified_frequencies(
-                exp, {label: override_freq}, context=f"a control frequency override of {label}"
-            ):
-                yield
-        else:
-            # No override: just execute normally
+        with session_parameter_overrides(
+            self.get_experiment(backend),
+            readout_amplitude=readout_amplitude,
+            control_amplitude=control_amplitude,
+            frequencies=frequencies,
+            context=f"the {self.name} session overrides",
+        ):
             yield

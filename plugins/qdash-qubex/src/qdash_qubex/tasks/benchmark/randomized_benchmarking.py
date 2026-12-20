@@ -90,7 +90,6 @@ class RandomizedBenchmarking(RBTask):
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
         self.output_parameters["average_gate_fidelity"].value = result[label]["avg_gate_fidelity"]
@@ -106,13 +105,15 @@ class RandomizedBenchmarking(RBTask):
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        self._apply_readout_amplitude(exp, label)
-        x90 = {label: exp.drag_hpi_pulse[label]}
-        result = exp.randomized_benchmarking(
-            targets=label,
-            x90=x90,
-            **self._rb_sampling_kwargs(),
-        )
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+        ):
+            result = exp.randomized_benchmarking(
+                targets=label,
+                x90={label: exp.drag_hpi_pulse[label]},
+                **self._rb_sampling_kwargs(),
+            )
         self.save_calibration(backend)
         r2 = result[label]["r2"]
         return RunResult(raw_result=result, r2={qid: r2})
