@@ -1,5 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
+import { createQDashMcpHandler, isMcpRequestTarget } from "@oqtopus-team/qdash-mcp";
+
 import {
   ensureRuntimeTokenFile,
   hasBearerToken,
@@ -36,6 +38,20 @@ const RUNTIME_TOKEN = runtimeToken();
 
 const runtime = await SharedRuntime.create();
 console.log(`[agent-runtime] tools: ${runtime.listToolNames().join(", ")}`);
+
+// The remote MCP endpoint (packages/qdash-mcp). Its callers are QDash users: each request
+// carries the user's own QDash bearer token, which QDash at QDASH_BASE_URL checks. The
+// runtime bearer secret is neither required nor accepted there.
+const QDASH_BASE_URL = process.env.QDASH_BASE_URL?.trim();
+// QDASH_WEB_URL, the browser-facing address, is read once here for links in tool results;
+// tools inside a remote call never read the environment themselves.
+const QDASH_WEB_URL = process.env.QDASH_WEB_URL?.trim();
+const mcp = QDASH_BASE_URL
+  ? createQDashMcpHandler({
+      baseUrl: QDASH_BASE_URL,
+      ...(QDASH_WEB_URL ? { webUrl: QDASH_WEB_URL } : {}),
+    })
+  : undefined;
 
 /**
  * What holds each store, by owner and store session (see StoreHold): one open
@@ -151,11 +167,29 @@ function protectedRouteFor(req: IncomingMessage): ProtectedRoute | undefined {
   return PROTECTED_ROUTES.find((route) => route.method === req.method && route.url === req.url);
 }
 
-// Health is the only route open without the runtime bearer. Every other route is
-// refused before its body is read when the bearer is missing or wrong.
+/** Answer the remote MCP endpoint, which authenticates its callers itself. */
+function handleMcp(req: IncomingMessage, res: ServerResponse): void {
+  if (shutdown.draining) {
+    sendJson(res, 503, { error: "draining" });
+    return;
+  }
+  if (!mcp) {
+    sendJson(res, 503, { error: "remote MCP is not configured: QDASH_BASE_URL is not set" });
+    return;
+  }
+  mcp.handle(req, res).catch((error: unknown) => handleRouteError(res, error, "mcp"));
+}
+
+// Health and the remote MCP endpoint are the only routes open without the runtime
+// bearer; /mcp requires the caller's own QDash bearer instead. Every other route is
+// refused before its body is read when the runtime bearer is missing or wrong.
 const server = createServer((req, res) => {
   if (req.method === "GET" && req.url === "/health") {
     sendHealth(res);
+    return;
+  }
+  if (isMcpRequestTarget(req.url)) {
+    handleMcp(req, res);
     return;
   }
   const route = protectedRouteFor(req);
@@ -192,6 +226,7 @@ const shutdown = gracefulShutdown({
   server,
   holds: stores,
   load: ctx.load,
+  ...(mcp ? { remote: mcp } : {}),
   graceMs: shutdownGraceMs(process.env.AGENT_RUNTIME_SHUTDOWN_GRACE_MS),
   exit: (code) => process.exit(code),
 });

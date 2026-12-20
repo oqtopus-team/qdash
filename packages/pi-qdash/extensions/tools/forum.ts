@@ -13,7 +13,7 @@ import { toTextToolResult, toToolResult } from "../lib/query/results.js";
 import { connectionParams } from "../lib/query/tool-params.js";
 import { requireWriteApproval } from "../lib/approval/write-approval.js";
 
-export function registerForumTools(pi: ExtensionAPI): void {
+export function registerForumTools(pi: Pick<ExtensionAPI, "registerTool">): void {
   pi.registerTool({
     name: "qdash_list_forum_posts",
     label: "QDash List Forum Posts",

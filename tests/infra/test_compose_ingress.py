@@ -213,6 +213,7 @@ def test_dev_overlay_points_caddy_at_the_development_servers(
     assert environment(caddy) == {
         "QDASH_API_UPSTREAM": f"{dev_host}:5730",
         "QDASH_UI_UPSTREAM": f"{dev_host}:{ui_dev_port}",
+        "QDASH_AGENT_RUNTIME_UPSTREAM": "agent-runtime:8002",
         "CLIENT_URL": "http://localhost:5714",
     }
     # Linux Docker Engine resolves host.docker.internal only with this entry.
@@ -844,6 +845,7 @@ def test_custom_ports_follow_env(tmp_path: Path) -> None:
     assert published(compose)["caddy"] == {("", "8080", 80)}
     assert environment(services["caddy"]) == {
         "QDASH_API_UPSTREAM": "api:5730",
+        "QDASH_AGENT_RUNTIME_UPSTREAM": "agent-runtime:8002",
         "CLIENT_URL": "http://localhost:8080",
         "ENV": "dev-fake",
         "DEFAULT_THEME": "light",

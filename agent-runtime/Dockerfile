@@ -12,12 +12,14 @@ ENV AGENT_RUNTIME_TOKEN_FILE=/run/agent-runtime-auth/token
 # The Agent workspace (agent-sandbox). Set it empty in .env to offer no workspace.
 ENV AGENT_SANDBOX_SOCKET=/run/agent-sandbox/sandbox.sock
 
-# The runtime, pi packages, agent UI spec, TypeScript client, and TypeScript SDK share the
-# repository lockfile.
+# The runtime, pi packages, remote MCP server, agent UI spec, TypeScript client, and
+# TypeScript SDK share the repository lockfile.
 COPY package.json bun.lock ./
 COPY agent-runtime/package.json ./agent-runtime/package.json
 COPY packages/pi-qdash ./packages/pi-qdash
 COPY packages/pi-qcaleval ./packages/pi-qcaleval
+# The remote MCP server mounted at /mcp; it runs pi-qdash's read-only tools as the caller.
+COPY packages/qdash-mcp ./packages/qdash-mcp
 # The render_ui catalog and validation, shared with the chat UI (src/tools/ui-tool.ts).
 COPY packages/agent-ui-spec ./packages/agent-ui-spec
 COPY clients/typescript ./clients/typescript

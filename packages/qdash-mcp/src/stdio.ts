@@ -1,0 +1,230 @@
+/**
+ * The local MCP server over stdio: the same read-only, fail-closed tools and skill resources
+ * as the remote endpoint, connected with the user's own QDash client configuration. The
+ * connection is chosen once, at startup, by the command line: a profile of
+ * `~/.config/qdash/config.toml` (else the legacy `config.ini`), another config file, or the
+ * `QDASH_*` environment, with pi-qdash's rules for each (Cloudflare Access service tokens and
+ * `api_token_env` included). Tool calls cannot change it: their `profile`, `configPath`, and
+ * `useEnv` are removed as on the remote endpoint.
+ *
+ * Standard output carries MCP JSON-RPC frames only; usage, errors, and logs go to standard
+ * error. Everything printed or returned has the credentials of the environment and the
+ * selected profile replaced, and the bearer tokens the session signs in with as well.
+ */
+import type { Readable, Writable } from "node:stream";
+
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { QDash, QDashConfigError, type QDashConfig } from "@oqtopus-team/qdash-sdk";
+import {
+  connectionConfig,
+  connectionSource,
+  type ConnectionParams,
+} from "@oqtopus-team/pi-qdash/extensions/lib/connection/connection.ts";
+import { errorText } from "@oqtopus-team/pi-qdash/extensions/lib/connection/errors.ts";
+import { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connection/qdash-connection.ts";
+
+import { scrubSecrets } from "./auth.ts";
+import { environmentSecrets, secretTrackingFetch, StdioDiagnostics } from "./diagnostics.ts";
+import { createQDashMcpServer } from "./mcp-server.ts";
+import { loadSkillResources } from "./resources.ts";
+import { remoteToolCatalog } from "./tools.ts";
+
+type Environment = Readonly<Record<string, string | undefined>>;
+
+export const STDIO_USAGE = `Usage: qdash-mcp [--profile <name>] [--config <path>] [--use-env]
+
+Serve QDash's read-only MCP tools and skills over stdio, connected with your QDash
+client configuration.
+
+  --profile <name>  Profile of the config file (default: its default_profile, else "default")
+  --config <path>   Config file: a .toml file shared with the QDash SDKs, or a legacy INI
+                    config.ini (default: ~/.config/qdash/config.toml, else config.ini)
+  --use-env         Connect with the QDASH_* environment variables instead of a config file
+  --help            Show this help
+
+Without options, QDASH_BASE_URL in the environment selects the environment; otherwise the
+default config file and profile are used.
+`;
+
+export type StdioArgs =
+  | { kind: "run"; params: ConnectionParams }
+  | { kind: "help" }
+  | { kind: "error"; message: string };
+
+/** The command line of `qdash-mcp`; an unknown, repeated, or conflicting option is an error. */
+export function parseStdioArgs(argv: readonly string[]): StdioArgs {
+  const params: { profile?: string; configPath?: string; useEnv?: boolean } = {};
+  const seen = new Set<string>();
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index] ?? "";
+    const equals = arg.startsWith("--") ? arg.indexOf("=") : -1;
+    const flag = equals === -1 ? arg : arg.slice(0, equals);
+    const inline = equals === -1 ? undefined : arg.slice(equals + 1);
+    if (flag === "--help" || flag === "-h") return { kind: "help" };
+    if (flag !== "--profile" && flag !== "--config" && flag !== "--use-env") {
+      return { kind: "error", message: `unknown option: ${flag}` };
+    }
+    if (seen.has(flag)) return { kind: "error", message: `${flag} is given more than once` };
+    seen.add(flag);
+    if (flag === "--use-env") {
+      if (inline !== undefined) return { kind: "error", message: "--use-env takes no value" };
+      params.useEnv = true;
+      continue;
+    }
+    const value = inline ?? argv[index + 1];
+    if (inline === undefined) index += 1;
+    if (value === undefined || value === "" || (inline === undefined && value.startsWith("--"))) {
+      return { kind: "error", message: `${flag} needs a value` };
+    }
+    if (flag === "--profile") params.profile = value;
+    else params.configPath = value;
+  }
+  if (params.useEnv && (params.profile !== undefined || params.configPath !== undefined)) {
+    return { kind: "error", message: "--use-env cannot be combined with --profile or --config" };
+  }
+  // An explicit file or profile is used even when QDASH_BASE_URL is set.
+  if (!params.useEnv && (params.profile !== undefined || params.configPath !== undefined)) {
+    params.useEnv = false;
+  }
+  return { kind: "run", params };
+}
+
+/** The QDash connection a stdio server uses, and the values that must never be printed. */
+export interface LocalQDash {
+  connect(): Promise<QDashConnection>;
+  /**
+   * The values output must never show: the selected profile's token, Cloudflare Access secret,
+   * and password, the environment's credentials, and every bearer token the connection has
+   * sent or been issued so far. It grows while the server runs; read it at each use.
+   */
+  readonly secrets: ReadonlySet<string>;
+  /** Where it connects, such as `profile:staging` or `env`; no values. */
+  readonly source: string;
+  readonly webUrl?: string;
+}
+
+/** The credentials of `config` that output must never show. */
+export function configSecrets(config: QDashConfig, env: Environment): string[] {
+  const password = config.username && config.passwordEnv ? env[config.passwordEnv] : undefined;
+  return [config.apiToken, config.cfAccessClientSecret, password].filter(
+    (secret): secret is string => typeof secret === "string" && secret.length > 0,
+  );
+}
+
+/**
+ * Resolve the connection of `params` with pi-qdash's loader, as pi CLI would. `fetch` is for
+ * tests and custom transports; the built-in one is used otherwise. Either way, requests go
+ * through a wrapper that records the bearer tokens they carry in `secrets`.
+ */
+export async function resolveLocalQDash(
+  params: ConnectionParams,
+  env: Environment = process.env,
+  options: { fetch?: typeof fetch } = {},
+): Promise<LocalQDash> {
+  const config = await connectionConfig(params, env);
+  try {
+    new URL(config.baseUrl);
+  } catch (cause) {
+    throw new QDashConfigError("baseUrl must be a valid URL", { cause });
+  }
+  // The SDK refuses these without a custom fetch that applies them; the tracking wrapper below
+  // is a custom fetch to the SDK but applies neither, so the refusal is made here instead.
+  if (!options.fetch && (config.proxy || !config.verifyTls)) {
+    throw new QDashConfigError(
+      "proxy and verifyTls=false need a custom fetch that applies them; qdash-mcp uses the " +
+        "built-in fetch, which cannot, and does not ignore them.",
+    );
+  }
+  const secrets = new Set([...configSecrets(config, env), ...environmentSecrets(env)]);
+  const base: typeof fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+  const sessionOptions = { env, fetch: secretTrackingFetch(base, secrets) };
+  const webUrl = env.QDASH_WEB_URL?.trim();
+  return {
+    // A connection built from the resolved config: inside the tools' connection scope,
+    // pi-qdash's own loader returns the scope's connection, so it cannot be called here.
+    connect: async () => new QDashConnection(new QDash(config, sessionOptions)),
+    secrets,
+    source: connectionSource(params, env),
+    ...(webUrl ? { webUrl } : {}),
+  };
+}
+
+/** A QDash MCP server for `local`; connect it to stdio or to any other MCP transport. */
+export function createQDashStdioServer(
+  local: LocalQDash,
+  options: {
+    skillsDir?: string;
+    log?: (message: string) => void;
+    /** Replaces secrets in responses and logs; defaults to removing `local.secrets`. */
+    scrub?: (text: string) => string;
+  } = {},
+): McpServer {
+  const scrub = options.scrub ?? ((text: string) => scrubSecrets(text, local.secrets));
+  const log = options.log ?? (() => undefined);
+  return createQDashMcpServer(remoteToolCatalog(), loadSkillResources(options.skillsDir), {
+    connect: local.connect,
+    scrub,
+    ...(local.webUrl ? { webUrl: local.webUrl } : {}),
+    log: (message) => log(scrub(message)),
+  });
+}
+
+export interface StdioIo {
+  env: Environment;
+  stdin: Readable;
+  stdout: Writable;
+  stderr: Writable;
+  /** For tests: the fetch QDash requests go through. */
+  fetch?: typeof fetch;
+  /**
+   * Where usage, errors, and logs are written, scrubbed. The CLI passes the one its console
+   * is redirected to, so it learns the profile's secrets too; one on `stderr` otherwise.
+   */
+  diagnostics?: StdioDiagnostics;
+}
+
+/**
+ * Run `qdash-mcp` with `argv` until the client closes standard input. Returns the exit code:
+ * 0 after a normal end or `--help`, 2 for a usage error, 1 when the configuration cannot be
+ * used.
+ */
+export async function runStdio(argv: readonly string[], io: StdioIo): Promise<number> {
+  const diagnostics = io.diagnostics ?? new StdioDiagnostics(io.stderr, io.env);
+  const error = (message: string) => diagnostics.write(`qdash-mcp: ${message}\n`);
+  const args = parseStdioArgs(argv);
+  if (args.kind === "help") {
+    diagnostics.write(STDIO_USAGE);
+    return 0;
+  }
+  if (args.kind === "error") {
+    error(args.message);
+    diagnostics.write("Run qdash-mcp --help for usage.\n");
+    return 2;
+  }
+  let local: LocalQDash;
+  try {
+    local = await resolveLocalQDash(args.params, io.env, io.fetch ? { fetch: io.fetch } : {});
+  } catch (cause) {
+    // pi-qdash's loader names files, profiles, and fields in its messages, not values; the
+    // environment's credentials are scrubbed in case a parser quotes one anyway.
+    error(errorText(cause));
+    return 1;
+  }
+  diagnostics.watch(local.secrets);
+  const server = createQDashStdioServer(local, {
+    scrub: (text) => diagnostics.scrub(text),
+    log: (message) => diagnostics.write(`${message}\n`),
+  });
+  const transport = new StdioServerTransport(io.stdin, io.stdout);
+  const closed = new Promise<void>((resolve) => {
+    server.server.onclose = () => resolve();
+  });
+  // Without this, a client that closes stdin would leave the server waiting.
+  io.stdin.once("end", () => void server.close());
+  transport.onerror = (cause) => error(`transport error: ${cause.name}`);
+  await server.connect(transport);
+  error(`serving QDash read-only tools over stdio (${local.source})`);
+  await closed;
+  return 0;
+}

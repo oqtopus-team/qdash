@@ -52,6 +52,8 @@ services:
     restart: always
     environment:
       QDASH_API_UPSTREAM: api:${API_PORT:-5715}
+      # The Agent Runtime serves the remote MCP endpoint at /mcp.
+      QDASH_AGENT_RUNTIME_UPSTREAM: agent-runtime:${AGENT_RUNTIME_PORT:-8002}
       # Its scheme and host tell Caddy which browser requests use HTTPS.
       CLIENT_URL: ${CLIENT_URL:-}
       # Written to /runtime-config.js at start, so a change needs only `docker compose up -d caddy`.

@@ -117,7 +117,7 @@ function qcalEvidenceText(
   });
 }
 
-export function registerFigureAndEvidenceTools(pi: ExtensionAPI): void {
+export function registerFigureAndEvidenceTools(pi: Pick<ExtensionAPI, "registerTool">): void {
   pi.registerTool({
     name: "qdash_recent_calibration_figure",
     label: "QDash Recent Calibration Figure",

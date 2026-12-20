@@ -33,7 +33,7 @@ type RawGetParams = {
 
 /** Register a dedicated read-only tool for one `qdash_query` action. */
 export function registerQueryTool(
-  pi: ExtensionAPI,
+  pi: Pick<ExtensionAPI, "registerTool">,
   tool: {
     name: string;
     label: string;
@@ -67,7 +67,7 @@ export function registerQueryTool(
   });
 }
 
-export function registerQueryTools(pi: ExtensionAPI): void {
+export function registerQueryTools(pi: Pick<ExtensionAPI, "registerTool">): void {
   pi.registerTool({
     name: "qdash_config_info",
     label: "QDash Config Info",
@@ -120,7 +120,7 @@ export function registerQueryTools(pi: ExtensionAPI): void {
   });
 }
 
-export function registerRawGetTool(pi: ExtensionAPI): void {
+export function registerRawGetTool(pi: Pick<ExtensionAPI, "registerTool">): void {
   pi.registerTool({
     name: "qdash_raw_get",
     label: "QDash Raw GET",

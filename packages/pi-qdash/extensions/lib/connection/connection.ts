@@ -29,6 +29,7 @@ import {
 } from "@oqtopus-team/qdash-sdk";
 import { parse as parseToml, TomlError } from "smol-toml";
 
+import { activeQDashConnectionScope } from "./connection-scope.js";
 import { QDashConnection } from "./qdash-connection.js";
 import { errorText } from "./errors.js";
 
@@ -199,12 +200,17 @@ export async function connectionConfig(params: ConnectionParams, env: Environmen
  * The connection a tool call uses: one SDK session for the call's config. `options` reach the
  * session (a host's own fetch for a proxy or custom TLS, test responses); the password of a
  * username/password profile is read from `env`.
+ *
+ * Inside a connection scope (connection-scope.ts) the scope's connection is used instead, and
+ * `params`, `env`, and the config files are not read.
  */
 export async function connectClient(
   params: ConnectionParams,
   env: Environment = process.env,
   options: Omit<QDashSessionOptions, "env"> = {},
 ): Promise<QDashConnection> {
+  const scope = activeQDashConnectionScope();
+  if (scope) return scope.connect();
   const config = await connectionConfig(params, env);
   try {
     // The SDK parses the URL on the first request; pi-qdash refuses it before any request.
