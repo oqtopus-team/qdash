@@ -104,3 +104,21 @@ export function squareChipTopology(size: number) {
     qidToMux: buildQidToMux(muxGroups),
   };
 }
+
+/**
+ * Assert the screen-reader-only text around a canvas (`application`) is anchored inside the
+ * canvas's own positioned root. Absolutely positioned `sr-only` text with no positioned
+ * ancestor is placed against <html> and grows the page past the app shell.
+ */
+export function expectSrOnlyAnchoredToCanvas(canvas: HTMLElement): void {
+  const root = canvas.parentElement?.closest<HTMLElement>(".relative");
+  expect(root).toBeTruthy();
+  const srOnly = [...root!.querySelectorAll<HTMLElement>(".sr-only")].filter(
+    (element) => !canvas.contains(element),
+  );
+  expect(srOnly.length).toBeGreaterThanOrEqual(2);
+  for (const element of srOnly) {
+    expect(element.classList.contains("top-0") && element.classList.contains("left-0")).toBe(true);
+    expect(element.parentElement?.closest(".relative")).toBe(root);
+  }
+}

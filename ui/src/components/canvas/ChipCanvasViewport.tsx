@@ -381,7 +381,13 @@ export function ChipCanvasViewport({
   const flipTooltip = hover !== null && hover.x > viewport.width * 0.6;
 
   return (
-    <div className={isFullscreen ? gridFullscreenPanelClass : "flex w-full flex-col gap-2 mt-4"}>
+    // Positioned in both modes (`fixed` in fullscreen) so the absolutely positioned sr-only
+    // text below stays inside it instead of sizing <html> past the app shell.
+    <div
+      className={
+        isFullscreen ? gridFullscreenPanelClass : "relative flex w-full flex-col gap-2 mt-4"
+      }
+    >
       {banner}
       <ChipCanvasToolbar
         zoomPercent={Math.round(transform.scale * 100)}
@@ -448,11 +454,11 @@ export function ChipCanvasViewport({
         </div>
         {aside && <div className="w-full shrink-0 lg:w-80">{aside}</div>}
       </div>
-      <p id={instructionsId} className="sr-only">
+      <p id={instructionsId} className="sr-only top-0 left-0">
         Arrow keys move the selection, Enter activates it, plus and minus zoom, 0 fits the chip,
         Escape clears the selection.
       </p>
-      <div aria-live="polite" className="sr-only">
+      <div aria-live="polite" className="sr-only top-0 left-0">
         {selectedItem && describeItem ? describeItem(selectedItem.id) : ""}
       </div>
     </div>
