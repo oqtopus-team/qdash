@@ -3,6 +3,7 @@ import { GitBranch, History, Keyboard, X } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
 import { LineageButton } from "@/features/provenance/ParameterLineageDialog";
 
+import { MetricInspectorFigure } from "./MetricInspectorFigure";
 import type { MetricValue } from "./QubitMetricsGrid";
 
 interface QubitMetricsInspectorProps {
@@ -73,6 +74,8 @@ export function QubitMetricsInspector({
           {formatMetricValue(metric, unit)}
         </p>
       </div>
+
+      <MetricInspectorFigure metric={metric} figureId={qid} />
 
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn btn-sm" onClick={onOpenHistory}>

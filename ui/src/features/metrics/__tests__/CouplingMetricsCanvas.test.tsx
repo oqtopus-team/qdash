@@ -8,11 +8,15 @@ import {
   lastCanvasFrame,
   squareChipTopology,
 } from "@/test/chipCanvas";
+import { executionFigureUrl } from "@/lib/utils/executionFiles";
 import { renderWithRouter } from "@/test/router";
 
 import { CouplingMetricsCanvas } from "../CouplingMetricsCanvas";
 
 const topology = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+const useGetTaskResult = vi.hoisted(() => vi.fn());
+
+vi.mock("@/client/task/task", () => ({ useGetTaskResult }));
 
 vi.mock("@/hooks/useTopologyConfig", () => ({
   useTopologyConfig: () => topology.current,
@@ -24,12 +28,15 @@ vi.mock("../CouplingMetricHistoryModal", () => ({
   ),
 }));
 
-// Forward-direction values only, with 0-12 missing.
+// Forward-direction values only, with 0-12 missing and 2-3 not linked to a task result.
 function couplingMetrics(couplings: [number, number][]) {
   return Object.fromEntries(
     couplings
       .filter(([a, b]) => !(a === 0 && b === 12))
-      .map(([a, b]) => [`${a}-${b}`, { value: 90 + ((a + b) % 10) }]),
+      .map(([a, b]) => [
+        `${a}-${b}`,
+        { value: 90 + ((a + b) % 10), task_id: a === 2 && b === 3 ? null : `task-${a}-${b}` },
+      ]),
   );
 }
 
@@ -59,11 +66,17 @@ let restoreCanvas: () => void;
 
 beforeEach(() => {
   restoreCanvas = installCanvasContextStub();
+  useGetTaskResult.mockImplementation((taskId: string) => ({
+    data: { data: { figure_path: [`/figures/${taskId}.png`], json_figure_path: null } },
+    isLoading: false,
+    error: null,
+  }));
 });
 
 afterEach(() => {
   cleanup();
   restoreCanvas();
+  vi.clearAllMocks();
 });
 
 describe("CouplingMetricsCanvas", () => {
@@ -143,6 +156,41 @@ describe("CouplingMetricsCanvas", () => {
     expect(dialog).toHaveTextContent("2-3 - ZX90");
     expect(within(dialog).getByText("History of 2-3")).toBeInTheDocument();
     await expectNoA11yViolations(dialog);
+  });
+
+  it("shows the figure of the task result behind the inspected value", async () => {
+    renderCanvas(12);
+    jumpTo("0-1");
+
+    expect(useGetTaskResult).toHaveBeenLastCalledWith("task-0-1");
+    expect(within(inspector()!).getByRole("img", { name: "Result for QID 0-1" })).toHaveAttribute(
+      "src",
+      executionFigureUrl("/figures/task-0-1.png"),
+    );
+    expect(within(inspector()!).getByRole("button", { name: "Expand figure" })).toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole("application", { name: "ZX90 coupling canvas" }), {
+      key: "ArrowRight",
+    });
+    expect(inspector()).toHaveAccessibleName("Coupling 1-2 inspector");
+    expect(useGetTaskResult).toHaveBeenLastCalledWith("task-1-2");
+    expect(within(inspector()!).getByRole("img", { name: "Result for QID 1-2" })).toHaveAttribute(
+      "src",
+      executionFigureUrl("/figures/task-1-2.png"),
+    );
+    await expectNoA11yViolations();
+  });
+
+  it("explains a missing figure without fetching a task result", async () => {
+    renderCanvas(12);
+
+    jumpTo("2-3");
+    expect(within(inspector()!).getByText("No figure for this result")).toBeInTheDocument();
+    jumpTo("0-12");
+    expect(within(inspector()!).getByText("No data for this metric")).toBeInTheDocument();
+    expect(within(inspector()!).queryByRole("img")).toBeNull();
+    expect(useGetTaskResult).not.toHaveBeenCalled();
+    await expectNoA11yViolations();
   });
 
   it("has no accessibility violations with the inspector open", async () => {
