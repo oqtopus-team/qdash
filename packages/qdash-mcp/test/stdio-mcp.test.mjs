@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { Writable } from "node:stream";
+import { PassThrough, Writable } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -23,6 +23,7 @@ import {
   parseStdioArgs,
   redirectConsole,
   resolveLocalQDash,
+  runStdio,
   StdioDiagnostics,
 } from "../src/index.ts";
 
@@ -162,13 +163,52 @@ function runCli(args, lines = [], env = cliEnv()) {
     const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
-    child.stdout.on("data", (chunk) => (stdout += chunk));
+    // Hang up once every request has its response, however slow the runner.
+    const pending = new Set(lines.filter((line) => line.id !== undefined).map((line) => line.id));
+    const hangUpWhenAnswered = () => {
+      for (const frame of stdout.split("\n")) {
+        try {
+          pending.delete(JSON.parse(frame).id);
+        } catch {
+          // A partial line: its response is still arriving.
+        }
+      }
+      if (pending.size === 0) child.stdin.end();
+    };
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+      hangUpWhenAnswered();
+    });
     child.stderr.on("data", (chunk) => (stderr += chunk));
     child.on("close", (code) => resolve({ code, stdout, stderr }));
     for (const line of lines) child.stdin.write(`${JSON.stringify(line)}\n`);
-    // Give the server time to answer before the client hangs up.
-    setTimeout(() => child.stdin.end(), lines.length > 0 ? 1500 : 0);
+    hangUpWhenAnswered();
   });
+}
+
+/** A Writable that keeps what is written to it. */
+function capture() {
+  const chunks = [];
+  const stream = new Writable({
+    write(chunk, _encoding, done) {
+      chunks.push(chunk.toString());
+      done();
+    },
+  });
+  return { stream, text: () => chunks.join("") };
+}
+
+/**
+ * Run `runStdio` in this process, as cli.ts does but without spawning Bun: for runs that end
+ * before serving (help, usage and configuration errors). Standard input is already closed.
+ */
+async function runInProcess(args, env = cliEnv()) {
+  const stdout = capture();
+  const stderr = capture();
+  const stdin = new PassThrough();
+  stdin.end();
+  const code = await runStdio(args, { env, stdin, stdout: stdout.stream, stderr: stderr.stream });
+  return { code, stdout: stdout.text(), stderr: stderr.text() };
 }
 
 const INITIALIZE = {
@@ -212,17 +252,20 @@ test("parseStdioArgs: --profile, --config, --use-env, --help, and refused option
 });
 
 test("the CLI prints help and usage errors on stderr only, with their exit codes", async () => {
-  const help = await runCli(["--help"]);
+  // Separate processes, run at once: each Bun start-up takes a while on a slow CI runner.
+  const [help, unknown, missing] = await Promise.all([
+    runCli(["--help"]),
+    runCli(["--bogus"]),
+    runCli(["--profile", "nope"]),
+  ]);
   assert.equal(help.code, 0);
   assert.equal(help.stdout, "");
   assert.match(help.stderr, /Usage: qdash-mcp/);
 
-  const unknown = await runCli(["--bogus"]);
   assert.equal(unknown.code, 2);
   assert.equal(unknown.stdout, "");
   assert.match(unknown.stderr, /unknown option: --bogus/);
 
-  const missing = await runCli(["--profile", "nope"]);
   assert.equal(missing.code, 1);
   assert.equal(missing.stdout, "");
   assert.match(missing.stderr, /nope/);
@@ -436,29 +479,47 @@ test("a password sign-in's password and issued token are scrubbed from tool erro
   assert.deepEqual(leaked(stderr.join("")), []);
 });
 
-test("usage and configuration errors on stderr have the environment's secrets scrubbed", async () => {
-  const secrets = {
-    QDASH_TOKEN: "envsecret-qdash-token",
-    QDASH_API_TOKEN: "envsecret-api-token",
-    QDASH_PASSWORD: "envsecret-password",
-    QDASH_CF_ACCESS_CLIENT_SECRET: "envsecret-cf",
-    QDASH_PASSWORD_ENV: "OTHER_PASSWORD",
-    OTHER_PASSWORD: "envsecret-other",
-  };
-  const env = cliEnv(secrets);
-  const values = Object.entries(secrets)
-    .filter(([name]) => name !== "QDASH_PASSWORD_ENV")
-    .map(([, value]) => value);
-  for (const value of values) {
-    const usage = await runCli([`--${value}`], [], env);
-    assert.equal(usage.code, 2);
+const ENV_SECRETS = {
+  QDASH_TOKEN: "envsecret-qdash-token",
+  QDASH_API_TOKEN: "envsecret-api-token",
+  QDASH_PASSWORD: "envsecret-password",
+  QDASH_CF_ACCESS_CLIENT_SECRET: "envsecret-cf",
+  QDASH_PASSWORD_ENV: "OTHER_PASSWORD",
+  OTHER_PASSWORD: "envsecret-other",
+};
+const ENV_SECRET_VALUES = Object.entries(ENV_SECRETS)
+  .filter(([name]) => name !== "QDASH_PASSWORD_ENV")
+  .map(([, value]) => value);
+
+test("usage and configuration errors have every environment secret scrubbed", async () => {
+  const env = cliEnv(ENV_SECRETS);
+  for (const value of ENV_SECRET_VALUES) {
+    const usage = await runInProcess([`--${value}`], env);
+    assert.equal(usage.code, 2, value);
+    assert.equal(usage.stdout, "");
     assert.match(usage.stderr, /unknown option: --\[redacted\]/);
     assert.ok(!usage.stderr.includes(value), value);
 
-    const config = await runCli(["--config", join(home, `${value}.toml`)], [], env);
-    assert.equal(config.code, 1);
+    const config = await runInProcess(["--config", join(home, `${value}.toml`)], env);
+    assert.equal(config.code, 1, value);
     assert.equal(config.stdout, "");
+    assert.match(config.stderr, /\[redacted\]/);
     assert.ok(!config.stderr.includes(value), config.stderr);
+  }
+});
+
+test("the CLI process scrubs environment secrets from usage and configuration errors", async () => {
+  const env = cliEnv(ENV_SECRETS);
+  const [usage, config] = await Promise.all([
+    runCli([`--${ENV_SECRETS.QDASH_API_TOKEN}`], [], env),
+    runCli(["--config", join(home, `${ENV_SECRETS.OTHER_PASSWORD}.toml`)], [], env),
+  ]);
+  assert.equal(usage.code, 2);
+  assert.match(usage.stderr, /unknown option: --\[redacted\]/);
+  assert.equal(config.code, 1);
+  for (const run of [usage, config]) {
+    assert.equal(run.stdout, "");
+    for (const value of ENV_SECRET_VALUES) assert.ok(!run.stderr.includes(value), run.stderr);
   }
 });
 
@@ -507,7 +568,8 @@ test("proxy and verify_tls = false are refused without a custom fetch, as the SD
     ].join("\n"),
     { mode: 0o600 },
   );
-  for (const profile of ["proxied", "insecure"]) {
+  const profiles = ["proxied", "insecure"];
+  for (const profile of profiles) {
     await assert.rejects(
       resolveLocalQDash({ profile, configPath: unsafe }, { HOME: home }),
       (error) => {
@@ -516,11 +578,6 @@ test("proxy and verify_tls = false are refused without a custom fetch, as the SD
         return true;
       },
     );
-    const run = await runCli(["--config", unsafe, "--profile", profile]);
-    assert.equal(run.code, 1, profile);
-    assert.equal(run.stdout, "");
-    assert.match(run.stderr, /proxy and verifyTls=false need a custom fetch/);
-    assert.ok(!run.stderr.includes(DEFAULT.token));
     // A caller's own fetch is trusted to apply them, as with the SDK.
     const local = await resolveLocalQDash(
       { profile, configPath: unsafe },
@@ -528,5 +585,15 @@ test("proxy and verify_tls = false are refused without a custom fetch, as the SD
       { fetch: (input, init) => globalThis.fetch(input, init) },
     );
     assert.equal(local.source, `profile:${profile}`);
+  }
+  // The CLI, which passes no fetch, refuses both; the processes run at once.
+  const runs = await Promise.all(
+    profiles.map((profile) => runCli(["--config", unsafe, "--profile", profile])),
+  );
+  for (const run of runs) {
+    assert.equal(run.code, 1);
+    assert.equal(run.stdout, "");
+    assert.match(run.stderr, /proxy and verifyTls=false need a custom fetch/);
+    assert.ok(!run.stderr.includes(DEFAULT.token));
   }
 });
