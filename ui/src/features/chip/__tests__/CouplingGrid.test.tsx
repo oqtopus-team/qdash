@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { expectNoA11yViolations } from "@/test/a11y";
+
 import { CouplingGrid } from "../CouplingGrid";
 
 const { taskResults, downloadFiguresAsZip, toastError } = vi.hoisted(() => ({
@@ -57,7 +59,7 @@ vi.mock("@/components/ui/Toast", () => ({
 }));
 
 vi.mock("@/components/charts/TaskFigure", () => ({
-  TaskFigure: () => null,
+  TaskFigure: ({ qid }: { qid: string }) => <img alt={`Result for QID ${qid}`} />,
 }));
 
 vi.mock("@/features/chip/modals/CouplingTaskHistoryModal", () => ({
@@ -155,5 +157,41 @@ describe("CouplingGrid artifact download", () => {
     expect(click).toHaveBeenCalled();
     click.mockRestore();
     alertSpy.mockRestore();
+  });
+});
+
+describe("CouplingGrid display mode", () => {
+  it("shows figures by default on small cells and switches to status dots", async () => {
+    taskResults.current = {
+      "0-1": { status: "failed", figure_path: ["/fig/0-1.png"] },
+    };
+    const { container } = render(
+      <CouplingGrid
+        chipId="chip"
+        topologyId="wide"
+        selectedTask="CheckZX90"
+        selectedDate="latest"
+        gridSize={12}
+      />,
+    );
+
+    // The mocked layout gives 40px cells, below the old 50px figure threshold.
+    const switcher = screen.getByRole("tablist", { name: "Grid display" });
+    expect(within(switcher).getByRole("tab", { name: "Figures" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("img", { name: "Result for QID 0-1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "0-1: failed" })).not.toHaveClass("bg-error");
+    await expectNoA11yViolations(container);
+
+    fireEvent.click(within(switcher).getByRole("tab", { name: "Status" }));
+
+    expect(screen.queryByRole("img", { name: /Result for QID/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "0-1: failed" })).toHaveClass("bg-error");
+    await expectNoA11yViolations(container);
+
+    fireEvent.click(within(switcher).getByRole("tab", { name: "Figures" }));
+    expect(screen.getByRole("img", { name: "Result for QID 0-1" })).toBeInTheDocument();
   });
 });

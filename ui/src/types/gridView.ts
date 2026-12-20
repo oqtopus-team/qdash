@@ -6,3 +6,6 @@ export interface GridRegion {
   row: number;
   col: number;
 }
+
+/** `figures` draws each cell's result figure; `status` draws a status-colored tile instead. */
+export type GridDisplayMode = "figures" | "status";

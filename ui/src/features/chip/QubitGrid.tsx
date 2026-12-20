@@ -16,6 +16,7 @@ import { TaskFigure } from "@/components/charts/TaskFigure";
 import { TaskHistoryModal } from "@/features/chip/modals/TaskHistoryModal";
 import { gridFullscreenPanelClass } from "@/components/ui/GridFullscreenButton";
 import {
+  GridDisplayModeSwitch,
   GridRegionBackBar,
   GridTemplateRegionOverlay,
   GridViewModeSwitch,
@@ -42,6 +43,7 @@ import {
   muxLabelAreaClass,
   type MuxGroupBox,
 } from "@/lib/utils/mux-groups";
+import type { GridDisplayMode } from "@/types/gridView";
 
 const NO_MUX_GROUPS: MuxGroupBox[] = [];
 
@@ -74,6 +76,8 @@ interface GridCellProps {
   muxBgClass: string;
   showLabels: boolean;
   showFigures: boolean;
+  /** Figure tile below 50px: thinner chrome so the overlays leave the figure visible. */
+  compact: boolean;
   zoomMode: "full" | "region";
   isDownloadMode: boolean;
   isSelectedForDownload: boolean;
@@ -89,6 +93,7 @@ const GridCell = memo(function GridCell({
   muxBgClass,
   showLabels,
   showFigures,
+  compact,
   zoomMode,
   isDownloadMode,
   isSelectedForDownload,
@@ -117,7 +122,7 @@ const GridCell = memo(function GridCell({
   const accessibleName = `${label}${downloadState}`;
   const isUnavailable = isDownloadMode && !canBeDownloaded;
 
-  // Zoomed-out: show status-colored tile (heatmap style)
+  // Status mode: status-colored tile (heatmap style)
   if (!showFigures) {
     return (
       <Tooltip>
@@ -157,7 +162,6 @@ const GridCell = memo(function GridCell({
     );
   }
 
-  // Zoomed-in: show full figure
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -175,12 +179,14 @@ const GridCell = memo(function GridCell({
           onKeyDown={handleKeyDown}
           aria-label={accessibleName}
           aria-disabled={isUnavailable || undefined}
-          className={`aspect-square rounded-xl bg-white shadow-xs border border-base-300/60 overflow-hidden transition-colors duration-200 hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary relative w-full ${muxBgClass} ${
-            isDownloadMode && isSelectedForDownload ? "ring-2 ring-primary ring-offset-2" : ""
+          className={`aspect-square ${compact ? "rounded-lg" : "rounded-xl"} bg-white shadow-xs border border-base-300/60 overflow-hidden transition-colors duration-200 hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary relative w-full ${muxBgClass} ${
+            isDownloadMode && isSelectedForDownload
+              ? `ring-2 ring-primary ${compact ? "ring-offset-1" : "ring-offset-2"}`
+              : ""
           } ${isUnavailable ? "opacity-40 cursor-not-allowed" : ""}`}
         >
           {task.figure_path && figurePath && (
-            <div className="absolute inset-1">
+            <div className={`absolute ${compact ? "inset-0.5" : "inset-1"}`}>
               <TaskFigure
                 path={figurePath}
                 qid={qid}
@@ -191,9 +197,11 @@ const GridCell = memo(function GridCell({
           )}
           {showLabels && (
             <div
-              className={`absolute top-1 left-1 bg-base-100/80 px-1.5 py-0.5 rounded text-xs font-medium ${
-                zoomMode === "full" ? "hidden md:block" : ""
-              }`}
+              className={`absolute bg-base-100/80 rounded font-medium ${
+                compact
+                  ? "top-0.5 left-0.5 px-0.5 py-px text-[0.5rem] leading-none"
+                  : "top-1 left-1 px-1.5 py-0.5 text-xs"
+              } ${zoomMode === "full" ? "hidden md:block" : ""}`}
             >
               {qid}
             </div>
@@ -201,7 +209,11 @@ const GridCell = memo(function GridCell({
           <TaskTileStatusMark
             status={task.status}
             variant="figure"
-            className="absolute bottom-1 right-1"
+            className={
+              compact
+                ? "absolute bottom-0.5 right-0.5 scale-75 origin-bottom-right"
+                : "absolute bottom-1 right-1"
+            }
           />
           {/* Download selection overlay */}
           {isDownloadMode && canBeDownloaded && (
@@ -211,8 +223,10 @@ const GridCell = memo(function GridCell({
               }`}
             >
               {isSelectedForDownload && (
-                <div className="bg-primary text-primary-content rounded-full p-1">
-                  <Check size={16} />
+                <div
+                  className={`bg-primary text-primary-content rounded-full ${compact ? "p-0.5" : "p-1"}`}
+                >
+                  <Check size={compact ? 10 : 16} />
                 </div>
               )}
             </div>
@@ -285,6 +299,7 @@ export function QubitGrid({
   );
 
   const [selectedTaskInfo, setSelectedTaskInfo] = useState<SelectedTaskInfo | null>(null);
+  const [displayMode, setDisplayMode] = useState<GridDisplayMode>("figures");
 
   // Fetch task results
   const {
@@ -436,7 +451,8 @@ export function QubitGrid({
   const activeScale = currentScale ?? initialScale;
   const effectiveCellSize = displayCellSize * (viewMode === "pan-zoom" ? activeScale : 1);
   const showLabels = effectiveCellSize >= 20 || zoomMode === "region";
-  const showFigures = effectiveCellSize >= 50 || zoomMode === "region";
+  const showFigures = displayMode === "figures";
+  const compactFigures = effectiveCellSize < 50;
 
   // Grid content (extracted for reuse in both view modes)
   const gridContent = (
@@ -491,6 +507,7 @@ export function QubitGrid({
             muxBgClass={muxBgClass}
             showLabels={showLabels}
             showFigures={showFigures}
+            compact={compactFigures}
             zoomMode={zoomMode}
             isDownloadMode={download.isSelecting}
             isSelectedForDownload={isSelectedForDownload}
@@ -568,8 +585,9 @@ export function QubitGrid({
       />
       {/* View Mode Toggle and Download Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg py-2">
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <GridViewModeSwitch value={viewMode} onValueChange={changeViewMode} />
+          <GridDisplayModeSwitch value={displayMode} onValueChange={setDisplayMode} />
 
           <div
             className={
