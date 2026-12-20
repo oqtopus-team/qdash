@@ -162,11 +162,12 @@ describe("QubitGrid artifact download", () => {
   });
 });
 
-describe("QubitGrid display mode", () => {
-  it("shows figures by default on small cells and switches to status tiles", async () => {
+describe("QubitGrid figures", () => {
+  it("shows figures without a toggle and a status tile for results without one", async () => {
     taskResults.current = {
       "0": { status: "completed", figure_path: ["/fig/0.png"] },
-      "1": { status: "failed", figure_path: ["/fig/1.png"] },
+      "1": { status: "failed", figure_path: "/fig/1.png" },
+      "2": { status: "failed", figure_path: null },
     };
     const { container } = render(
       <QubitGrid
@@ -179,24 +180,13 @@ describe("QubitGrid display mode", () => {
     );
 
     // The mocked layout gives 40px cells, below the old 50px figure threshold.
-    const switcher = screen.getByRole("tablist", { name: "Grid display" });
-    expect(within(switcher).getByRole("tab", { name: "Figures" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(screen.queryByRole("tablist", { name: "Grid display" })).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Result for QID 0" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Result for QID 1" })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Result for QID 2" })).not.toBeInTheDocument();
+    const statusTile = screen.getByRole("button", { name: "Qubit 2: failed" });
+    expect(statusTile.tagName).toBe("BUTTON");
+    expect(statusTile).toHaveClass("bg-error");
     await expectNoA11yViolations(container);
-
-    fireEvent.click(within(switcher).getByRole("tab", { name: "Status" }));
-
-    expect(screen.queryByRole("img", { name: /Result for QID/ })).not.toBeInTheDocument();
-    const failedTile = screen.getByRole("button", { name: "Qubit 1: failed" });
-    expect(failedTile.tagName).toBe("BUTTON");
-    expect(failedTile).toHaveClass("bg-error");
-    await expectNoA11yViolations(container);
-
-    fireEvent.click(within(switcher).getByRole("tab", { name: "Figures" }));
-    expect(screen.getByRole("img", { name: "Result for QID 1" })).toBeInTheDocument();
   });
 });

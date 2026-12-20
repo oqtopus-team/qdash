@@ -1,5 +1,7 @@
 import { canvasFont, drawCheckBadge, traceRoundedRect } from "@/components/canvas/chipCanvasDraw";
 import type { CanvasThemeColors } from "@/components/canvas/useCanvasThemeColors";
+import { firstFigurePath } from "@/lib/utils/executionFiles";
+import type { Task } from "@/schemas";
 
 type TaskStatusKind = "completed" | "failed" | "running" | "waiting";
 
@@ -78,4 +80,137 @@ export function drawDownloadSelection(
     colors.primary,
     colors.primaryContent,
   );
+}
+
+/**
+ * Smallest on-screen card side, in CSS pixels, at which a figure is fetched and drawn. A
+ * 144-qubit chip's coupling cards (about 20px tall in an 800x560 view) clear it; a fully
+ * zoomed-out large chip does not, so it never loads every figure at once.
+ */
+const FIGURE_MIN_PX = 16;
+
+/** Where a draw gets task figures: a figure cache, started once per drawn frame. */
+export interface TaskFigureSource {
+  /** Called once at the start of every drawn frame, before any `getImage`. */
+  beginFrame: () => void;
+  /** Loaded figure of a stored figure path, or null while it loads or after it failed. */
+  getImage: (path: string) => HTMLImageElement | null;
+}
+
+/**
+ * Loaded figure to draw for a task on a card whose shorter side is `sidePx`, or null to draw
+ * the status tile. Smaller cards neither fetch nor draw figures.
+ */
+export function loadedTaskFigure(
+  task: Task | null,
+  sidePx: number,
+  figures: TaskFigureSource | undefined,
+): HTMLImageElement | null {
+  if (!task || !figures || sidePx < FIGURE_MIN_PX) return null;
+  const path = firstFigurePath(task.figure_path);
+  return path !== null ? figures.getImage(path) : null;
+}
+
+// Figures are plots on white, so the card stays white in every theme, like the DOM grid.
+const FIGURE_CARD_FILL = "#ffffff";
+
+interface FigureCardRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  radius: number;
+}
+
+/**
+ * Draw a loaded figure fitted inside a white rounded card (`object-contain`), with a thin
+ * inset so the figure fills nearly the whole card. The caller's `globalAlpha` applies.
+ */
+export function drawFigureCard(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement,
+  rect: FigureCardRect,
+  colors: CanvasThemeColors,
+): void {
+  const { x, y, width, height, radius } = rect;
+  traceRoundedRect(ctx, x, y, width, height, radius);
+  ctx.fillStyle = FIGURE_CARD_FILL;
+  ctx.fill();
+
+  const inset = Math.min(width, height) * 0.02;
+  const boxWidth = width - inset * 2;
+  const boxHeight = height - inset * 2;
+  const scale = Math.min(boxWidth / image.naturalWidth, boxHeight / image.naturalHeight);
+  const drawWidth = image.naturalWidth * scale;
+  const drawHeight = image.naturalHeight * scale;
+  ctx.save();
+  ctx.clip();
+  ctx.drawImage(
+    image,
+    x + (width - drawWidth) / 2,
+    y + (height - drawHeight) / 2,
+    drawWidth,
+    drawHeight,
+  );
+  ctx.restore();
+
+  traceRoundedRect(ctx, x, y, width, height, radius);
+  ctx.strokeStyle = colors.base300;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+/** Small translucent label pill at a figure card's top-left corner. */
+export function drawFigureLabel(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  left: number,
+  top: number,
+  fontPx: number,
+  colors: CanvasThemeColors,
+): void {
+  const alpha = ctx.globalAlpha;
+  const padX = fontPx * 0.35;
+  const padY = fontPx * 0.2;
+  ctx.font = canvasFont(fontPx);
+  const width = ctx.measureText(text).width + padX * 2;
+  const height = fontPx + padY * 2;
+  traceRoundedRect(ctx, left, top, width, height, height * 0.3);
+  ctx.globalAlpha = alpha * 0.75;
+  ctx.fillStyle = colors.base100;
+  ctx.fill();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = colors.baseContent;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, left + padX, top + height / 2);
+}
+
+/**
+ * Status marker at a figure card's bottom-right corner: a status-colored disc holding the
+ * status glyph, or a small dot for completed results, as on the DOM grid.
+ */
+export function drawFigureStatusMark(
+  ctx: CanvasRenderingContext2D,
+  status: string | undefined,
+  right: number,
+  bottom: number,
+  sizePx: number,
+  colors: CanvasThemeColors,
+): void {
+  const { fill, content } = taskStatusColors(status, colors);
+  const glyph = STATUS_GLYPHS[statusKind(status)];
+  const radius = glyph ? sizePx / 2 : sizePx * 0.28;
+  const cx = right - radius;
+  const cy = bottom - radius;
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fill();
+  if (!glyph) return;
+  ctx.fillStyle = content;
+  ctx.font = canvasFont(sizePx * 0.7, 700);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(glyph, cx, cy);
 }

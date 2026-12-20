@@ -1,11 +1,15 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { executionFigureUrl } from "@/lib/utils/executionFiles";
 import { expectNoA11yViolations } from "@/test/a11y";
 import {
   canvasJumpTo,
+  figureImages,
   installCanvasContextStub,
+  installFigureImageStub,
   lastCanvasFrame,
+  loadAllFigures,
   squareChipTopology,
 } from "@/test/chipCanvas";
 import { renderWithRouter } from "@/test/router";
@@ -85,15 +89,18 @@ const selectionCount = () =>
   ).textContent;
 
 let restoreCanvas: () => void;
+let restoreImages: () => void;
 
 beforeEach(() => {
   restoreCanvas = installCanvasContextStub();
+  restoreImages = installFigureImageStub();
   taskResults.current = results();
 });
 
 afterEach(() => {
   cleanup();
   restoreCanvas();
+  restoreImages();
 });
 
 describe("CouplingTaskCanvas", () => {
@@ -104,6 +111,63 @@ describe("CouplingTaskCanvas", () => {
     expect(frame.fills).toBeGreaterThanOrEqual(144 + 264);
     expect(frame.texts).toContain("✕");
     expect(frame.texts).toContain("143");
+  });
+
+  it("draws every coupling figure of a fitted 144-qubit chip on first load", () => {
+    renderCanvas();
+    expect(screen.queryByRole("tablist", { name: "Grid display" })).toBeNull();
+    // Fitted to 800x560, the cards are about 20px tall, above the 16px figure gate.
+    expect(figureImages()).toHaveLength(264);
+    expect(lastCanvasFrame().images).toHaveLength(0);
+
+    loadAllFigures();
+
+    const frame = lastCanvasFrame();
+    expect(frame.images).toHaveLength(264);
+    expect(frame.images).toContain(executionFigureUrl("/figures/0-1.png"));
+    // The failed 0-1 keeps its status mark on the figure.
+    expect(frame.texts).toContain("✕");
+  });
+
+  it("falls back to status badges once zoomed out below 16px cards", () => {
+    renderCanvas();
+    loadAllFigures();
+    const requested = figureImages().length;
+
+    // Two steps of 1.25 take the ~20px cards to ~13px.
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+
+    expect(lastCanvasFrame().images).toHaveLength(0);
+    expect(figureImages()).toHaveLength(requested);
+  });
+
+  it("draws coupling figures with their ID and status once zoomed in", () => {
+    renderCanvas();
+    jumpTo("0-1");
+    expect(figureImages().length).toBeGreaterThan(0);
+
+    loadAllFigures();
+
+    const frame = lastCanvasFrame();
+    expect(frame.images).toContain(executionFigureUrl("/figures/0-1.png"));
+    expect(frame.images).toContain(executionFigureUrl("/figures/1-2.png"));
+    expect(frame.texts).toContain("0→1");
+    expect(frame.texts).toContain("✕");
+  });
+
+  it("selects a coupling anywhere on its landscape figure card", () => {
+    renderCanvas();
+    // The jump centers 0-1 in the 800x560 fallback viewport at 96px cells.
+    jumpTo("0-1");
+    fireEvent.keyDown(canvas(), { key: "ArrowRight" });
+    expect(inspector()).toHaveAccessibleName("Coupling 1-2 inspector");
+
+    // 30px right of center: inside the 0.36-cell half width, outside the 0.26 half height.
+    const point = { clientX: 430, clientY: 280, pointerId: 1, button: 0 };
+    fireEvent.pointerDown(canvas(), point);
+    fireEvent.pointerUp(canvas(), point);
+    expect(inspector()).toHaveAccessibleName("Coupling 0-1 inspector");
   });
 
   it("inspects a coupling's live figure and steps between couplings", () => {
@@ -166,9 +230,10 @@ describe("CouplingTaskCanvas", () => {
     expect(screen.getByText("History of coupling 2-3")).toBeInTheDocument();
   });
 
-  it("has no accessibility violations with the inspector open", async () => {
+  it("has no accessibility violations with figures and the inspector open", async () => {
     renderCanvas();
     jumpTo("0-1");
+    loadAllFigures();
     expect(inspector()).not.toBeNull();
 
     await expectNoA11yViolations();

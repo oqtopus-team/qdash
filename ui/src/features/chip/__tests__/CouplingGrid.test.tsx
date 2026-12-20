@@ -160,12 +160,9 @@ describe("CouplingGrid artifact download", () => {
   });
 });
 
-describe("CouplingGrid display mode", () => {
-  it("shows figures by default on small cells and switches to status dots", async () => {
-    taskResults.current = {
-      "0-1": { status: "failed", figure_path: ["/fig/0-1.png"] },
-    };
-    const { container } = render(
+describe("CouplingGrid figures", () => {
+  const renderGrid = () =>
+    render(
       <CouplingGrid
         chipId="chip"
         topologyId="wide"
@@ -175,23 +172,27 @@ describe("CouplingGrid display mode", () => {
       />,
     );
 
-    // The mocked layout gives 40px cells, below the old 50px figure threshold.
-    const switcher = screen.getByRole("tablist", { name: "Grid display" });
-    expect(within(switcher).getByRole("tab", { name: "Figures" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    expect(screen.getByRole("img", { name: "Result for QID 0-1" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "0-1: failed" })).not.toHaveClass("bg-error");
-    await expectNoA11yViolations(container);
+  it("shows figures without a toggle on landscape cards", async () => {
+    taskResults.current = { "0-1": { status: "failed", figure_path: ["/fig/0-1.png"] } };
+    const { container } = renderGrid();
 
-    fireEvent.click(within(switcher).getByRole("tab", { name: "Status" }));
+    // The mocked layout gives 40px cells, below the old 50px figure threshold.
+    expect(screen.queryByRole("tablist", { name: "Grid display" })).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Result for QID 0-1" })).toBeInTheDocument();
+    const figureCard = screen.getByRole("button", { name: "0-1: failed" });
+    expect(figureCard).not.toHaveClass("bg-error");
+    // No taller than half the 48px pitch, so it clears the perpendicular couplings.
+    expect(figureCard.style.height).toBe("22px");
+    expect(parseFloat(figureCard.style.width)).toBeGreaterThan(22);
+    await expectNoA11yViolations(container);
+  });
+
+  it("shows a status dot for a result without a figure", async () => {
+    taskResults.current = { "0-1": { status: "failed", figure_path: [] } };
+    const { container } = renderGrid();
 
     expect(screen.queryByRole("img", { name: /Result for QID/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "0-1: failed" })).toHaveClass("bg-error");
     await expectNoA11yViolations(container);
-
-    fireEvent.click(within(switcher).getByRole("tab", { name: "Figures" }));
-    expect(screen.getByRole("img", { name: "Result for QID 0-1" })).toBeInTheDocument();
   });
 });

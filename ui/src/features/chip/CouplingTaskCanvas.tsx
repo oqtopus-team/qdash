@@ -16,20 +16,26 @@ import { useCouplingTaskResults } from "@/hooks/useCouplingTaskResults";
 import type { Task } from "@/schemas";
 
 import type { CouplingGridProps } from "./CouplingGrid";
-import { COUPLING_TASK_HALF_SIZE, drawCouplingTaskFrame } from "./couplingTaskCanvasDraw";
+import {
+  COUPLING_TASK_HALF_HEIGHT,
+  COUPLING_TASK_HALF_WIDTH,
+  drawCouplingTaskFrame,
+} from "./couplingTaskCanvasDraw";
 import { CouplingTaskInspector } from "./CouplingTaskInspector";
 import { GridDownloadConfirmModal, GridDownloadControls } from "./GridDownloadControls";
 import { GridLoadingPanel, GridTaskRequestAlerts } from "./GridTaskStatus";
 import { CouplingTaskHistoryModal } from "./modals/CouplingTaskHistoryModal";
 import { taskStatusColors } from "./taskCanvasDraw";
+import { useCanvasFigureCache } from "./useCanvasFigureCache";
 import { hasDownloadableArtifacts, useGridArtifactDownload } from "./useGridArtifactDownload";
 
 const NO_QIDS: string[] = [];
 
 /**
  * Canvas renderer of a chip's coupling task results, a drop-in alternative to `CouplingGrid`.
- * Like the grid it shows the couplings that have a result in the chosen direction; selecting
- * one shows its live result figure in a side panel, and in download mode a click toggles its
+ * Like the grid it shows the couplings that have a result in the chosen direction, each as
+ * its result figure once zoomed in enough to read it; selecting one shows its live result
+ * figure in a side panel, and in download mode a click toggles its
  * download selection instead.
  */
 export function CouplingTaskCanvas({
@@ -63,7 +69,7 @@ export function CouplingTaskCanvas({
     [layout, taskResultMap, reversed],
   );
   const items = useMemo(
-    () => couplingItems(couplings, COUPLING_TASK_HALF_SIZE, COUPLING_TASK_HALF_SIZE),
+    () => couplingItems(couplings, COUPLING_TASK_HALF_WIDTH, COUPLING_TASK_HALF_HEIGHT),
     [couplings],
   );
   const idByPair = useMemo(
@@ -91,6 +97,7 @@ export function CouplingTaskCanvas({
     [taskResultMap],
   );
   const { isSelecting, selectedIds } = download;
+  const figures = useCanvasFigureCache();
   const draw = useCallback(
     (frame: ChipCanvasFrame) =>
       drawCouplingTaskFrame(frame, {
@@ -100,8 +107,9 @@ export function CouplingTaskCanvas({
         isDownloadMode: isSelecting,
         isSelectedForDownload: (id) => selectedIds.has(id),
         canBeDownloaded: (id) => hasDownloadableArtifacts(taskOf(id)),
+        figures,
       }),
-    [layout, couplings, taskOf, isSelecting, selectedIds],
+    [layout, couplings, taskOf, isSelecting, selectedIds, figures],
   );
   const getMinimapCellFill = useCallback(
     (row: number, col: number, colors: CanvasThemeColors) =>

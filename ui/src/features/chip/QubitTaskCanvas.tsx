@@ -16,14 +16,16 @@ import type { QubitGridProps } from "./QubitGrid";
 import { drawQubitTaskFrame } from "./qubitTaskCanvasDraw";
 import { QubitTaskInspector } from "./QubitTaskInspector";
 import { taskStatusColors } from "./taskCanvasDraw";
+import { useCanvasFigureCache } from "./useCanvasFigureCache";
 import { hasDownloadableArtifacts, useGridArtifactDownload } from "./useGridArtifactDownload";
 
 const numericId = (qid: string) => parseInt(qid.replace(/\D/g, ""), 10);
 
 /**
  * Canvas renderer of a chip's per-qubit task results, a drop-in alternative to `QubitGrid`.
- * Selecting a qubit (click or arrow keys) shows its live result figure in a side panel; in
- * download mode a click toggles the qubit's download selection instead.
+ * Each qubit shows its result figure once zoomed in enough to read it. Selecting a qubit
+ * (click or arrow keys) shows its live result figure in a side panel; in download mode a
+ * click toggles the qubit's download selection instead.
  */
 export function QubitTaskCanvas({
   chipId,
@@ -97,6 +99,7 @@ export function QubitTaskCanvas({
   const activeQid = selected ? selectedQid : null;
 
   const { isSelecting, selectedIds } = download;
+  const figures = useCanvasFigureCache();
   const draw = useCallback(
     (frame: ChipCanvasFrame) =>
       drawQubitTaskFrame(frame, {
@@ -108,8 +111,9 @@ export function QubitTaskCanvas({
           return key !== null && selectedIds.has(key);
         },
         canBeDownloaded: (qid) => hasDownloadableArtifacts(taskOf(qid)),
+        figures,
       }),
-    [layout, taskOf, resultKeyOf, isSelecting, selectedIds],
+    [layout, taskOf, resultKeyOf, isSelecting, selectedIds, figures],
   );
   const getMinimapCellFill = useCallback(
     (row: number, col: number, colors: CanvasThemeColors) => {
