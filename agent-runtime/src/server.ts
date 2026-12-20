@@ -178,7 +178,8 @@ function protectedRouteFor(req: IncomingMessage): ProtectedRoute | undefined {
 
 /** Answer the remote MCP endpoint, which authenticates its callers itself. */
 function handleMcp(req: IncomingMessage, res: ServerResponse): void {
-  if (shutdown.draining) {
+  // Draining, the endpoint itself admits only the answers its running calls wait for.
+  if (shutdown.draining && !mcp) {
     sendJson(res, 503, { error: "draining" });
     return;
   }
@@ -206,6 +207,11 @@ const server = createServer((req, res) => {
     res.writeHead(404).end();
     return;
   }
+  // Draining, the server keeps listening for the remote MCP endpoint only: no new work starts.
+  if (shutdown.draining) {
+    sendJson(res, 503, { error: "draining" });
+    return;
+  }
   if (!authorized(req)) {
     sendJson(res, 401, { error: "unauthorized" });
     return;
@@ -228,7 +234,7 @@ function handleRouteError(res: ServerResponse, error: unknown, route: string): v
   }
 }
 
-// On SIGTERM (container stop) or SIGINT, stop accepting requests and let open
+// On SIGTERM (container stop) or SIGINT, refuse new work (503) and let open
 // stores close and running evaluations finish before exiting, within
 // AGENT_RUNTIME_SHUTDOWN_GRACE_MS.
 const shutdown = gracefulShutdown({

@@ -185,7 +185,7 @@ decides what is offered, with these MCP annotations:
 | --- | --- | --- | --- | --- |
 | Read | `REMOTE_READ_TOOL_NAMES` | true | false | true |
 | Wait | `REMOTE_WAIT_TOOL_NAMES` (`qdash_wait_execution`, ...) | true | false | true |
-| Proposal | `qdash_create_pipeline_plan` | false | false | true |
+| Proposal | `qdash_create_pipeline_plan` | false | false | false |
 | Session-granted write | `SESSION_GRANTED_WRITE_TOOL_NAMES` | false | false | false |
 | Reviewed write | `REVIEWED_WRITE_TOOL_NAMES` | false | true | false |
 
@@ -225,6 +225,9 @@ Agent Runtime. Read-only, the remote endpoint is stateless (see
   so it stays in the session's memory (never logged or stored) until the session closes. At
   most 64 sessions are open; one idle for 30 minutes is closed, and a shutdown closes them all.
   Every request of a session is checked with QDash again, like a stateless request.
+  While the Agent Runtime drains for a shutdown, `/mcp` starts no new work and answers `503`,
+  except that a session's owner can still send JSON-RPC responses (an approval answer) and
+  `notifications/cancelled` for calls already running, and `DELETE` the session.
 
 Approval messages, progress messages, and errors are scrubbed like tool results.
 

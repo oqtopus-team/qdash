@@ -51,11 +51,12 @@ export const READ_ONLY_ANNOTATIONS = {
 export const REMOTE_TOOL_ANNOTATIONS: Readonly<Record<RemoteToolKind, ToolAnnotations>> = {
   read: READ_ONLY_ANNOTATIONS,
   wait: READ_ONLY_ANNOTATIONS,
-  // Stores a plan to review later; a repeated call returns the plan it stored.
+  // Stores a plan to review later and changes nothing else. Each MCP call gets a fresh tool
+  // call ID, so the same arguments sent twice store two plans: not idempotent.
   proposal: {
     readOnlyHint: false,
     destructiveHint: false,
-    idempotentHint: true,
+    idempotentHint: false,
     openWorldHint: false,
   },
   session_granted_write: {

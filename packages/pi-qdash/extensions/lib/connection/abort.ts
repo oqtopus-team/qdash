@@ -25,3 +25,21 @@ export function withAbort<T>(promise: Promise<T>, signal: AbortSignal | undefine
     promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
 }
+
+/**
+ * A reviewed write whose call was cancelled after approval and before its
+ * request went out. Approval and the preflight reads that follow it await the
+ * network, so the host may cancel the call in between; the write must then not
+ * be sent at all.
+ */
+export class WriteCancelled extends Error {
+  override readonly name = "AbortError";
+  constructor(what: string) {
+    super(`${what} was cancelled before it was sent; nothing was written to QDash.`);
+  }
+}
+
+/** Refuse to send a write once the call is cancelled; call it right before the write. */
+export function throwIfWriteCancelled(signal: AbortSignal | undefined, what: string): void {
+  if (signal?.aborted) throw new WriteCancelled(what);
+}

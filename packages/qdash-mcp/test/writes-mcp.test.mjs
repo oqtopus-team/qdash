@@ -232,6 +232,8 @@ test("by default: the listing with writes, its annotations, and the tools that s
     expect(SESSION_GRANTED_WRITE_TOOL_NAMES, "session_granted_write");
     expect(REVIEWED_WRITE_TOOL_NAMES, "reviewed_write");
     assert.equal(byName.get("qdash_run_pipeline").annotations.destructiveHint, true);
+    // Each call stores a new plan under a fresh tool call ID, so a repeat is not a no-op.
+    assert.equal(byName.get("qdash_create_pipeline_plan").annotations.idempotentHint, false);
     for (const name of ["qdash_raw_get", "qdash_config_info", ...REMOTE_REFUSED_WRITE_TOOL_NAMES]) {
       assert.equal(byName.has(name), false, name);
     }
@@ -656,6 +658,77 @@ test("remote: sessions are bounded, idle ones expire, and close() ends them all"
     assert.ok(remote.handler.sessions <= 2);
     await assert.rejects(first.client.listTools());
     await remote.handler.close();
+    assert.equal(remote.handler.sessions, 0);
+  } finally {
+    await remote.close();
+  }
+});
+
+test("remote, draining: a running call still gets its approval; nothing new is admitted", async () => {
+  const remote = await remoteServer();
+  const statuses = {};
+  const initialize = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "x", version: "0" },
+    },
+  };
+  let session;
+  // The shutdown starts while the user is being asked: the answer must still get through.
+  const approval = elicitations(async () => {
+    remote.handler.drain();
+    const list = { jsonrpc: "2.0", id: 9, method: "tools/list" };
+    const cancelled = {
+      jsonrpc: "2.0",
+      method: "notifications/cancelled",
+      params: { requestId: 12345, reason: "test" },
+    };
+    statuses.initialize = await raw(remote.url, "POST", alice, initialize);
+    statuses.list = await raw(remote.url, "POST", { ...alice, ...session }, list);
+    statuses.mixed = await raw(remote.url, "POST", { ...alice, ...session }, [cancelled, list]);
+    statuses.stream = await raw(remote.url, "GET", { ...alice, ...session });
+    statuses.unknown = await raw(
+      remote.url,
+      "POST",
+      { ...alice, "Mcp-Session-Id": "nope" },
+      cancelled,
+    );
+    statuses.otherCaller = await raw(
+      remote.url,
+      "POST",
+      { Authorization: "Bearer token-bob", "X-Project-Id": "p-b", ...session },
+      cancelled,
+    );
+    statuses.cancelled = await raw(remote.url, "POST", { ...alice, ...session }, cancelled);
+    return ACCEPT();
+  });
+  try {
+    const { client, transport } = await connectRemote(remote.url, alice, approval);
+    session = { "Mcp-Session-Id": transport.sessionId, "Mcp-Protocol-Version": "2025-06-18" };
+    const before = writes().length;
+    const result = await client.callTool({
+      name: "qdash_create_forum_post",
+      arguments: { request: { title: "t", content: "c" } },
+    });
+    assert.equal(result.isError, undefined, textOf(result));
+    assert.equal(writes().length, before + 1);
+    assert.deepEqual(statuses, {
+      initialize: 503,
+      list: 503,
+      mixed: 503,
+      stream: 503,
+      unknown: 503,
+      otherCaller: 503,
+      cancelled: 202,
+    });
+    // After the running call, the session takes no new call either.
+    await assert.rejects(client.listTools());
+    assert.equal(writes().length, before + 1);
+    assert.equal(await raw(remote.url, "DELETE", { ...alice, ...session }), 200);
     assert.equal(remote.handler.sessions, 0);
   } finally {
     await remote.close();

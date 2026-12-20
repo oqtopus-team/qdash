@@ -18,6 +18,7 @@ import { Type } from "typebox";
 import { hostModelIdentity, type HostModelContext } from "../lib/connection/host-model.js";
 import { toTextToolResult } from "../lib/query/results.js";
 import { requireWriteApproval } from "../lib/approval/write-approval.js";
+import { throwIfWriteCancelled } from "../lib/connection/abort.js";
 import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
 
 /**
@@ -438,7 +439,7 @@ export function registerCalibrationSessionTools(
     async execute(
       toolCallId,
       params: ConnectionParams & { chipId?: string; objective: string; trackedParameters?: string[] },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -452,6 +453,7 @@ export function registerCalibrationSessionTools(
         title: "Create QDash calibration session?",
         message: `This records the objective "${objectiveLine(objective)}" on chip ${chipId}${trackedParameters.length ? `, tracking ${trackedParameters.join(", ")}` : ""}. It starts nothing and grants nothing; each run started in it is still approved on its own.`,
       });
+      throwIfWriteCancelled(signal, "qdash_create_calibration_session");
       const created = (await client.createCalibrationSession({
         chip_id: chipId,
         objective,

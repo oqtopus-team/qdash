@@ -24,9 +24,10 @@ import {
   type RemoteCaller,
 } from "./auth.ts";
 import { callerConnection, verifyCaller, type QDashUpstream } from "./connection.ts";
+import { admittedWhileDraining, readJsonBody } from "./draining.ts";
 import { createQDashMcpServer } from "./mcp-server.ts";
 import { loadSkillResources } from "./resources.ts";
-import { McpSessionStore } from "./sessions.ts";
+import { McpSessionStore, type McpSession } from "./sessions.ts";
 import { remoteToolCatalog } from "./tools.ts";
 
 export const MCP_PATH = "/mcp";
@@ -76,6 +77,11 @@ export interface QDashMcpHandler {
   readonly active: number;
   /** Sessions open (always 0 read-only). */
   readonly sessions: number;
+  /**
+   * Start no new work, for a shutdown: from now on only a session's answers to its running
+   * calls (an approval, a cancellation) and its DELETE are admitted (draining.ts).
+   */
+  drain(): void;
   /** End every session and stop the idle sweep, for a shutdown. */
   close(): Promise<void>;
 }
@@ -145,6 +151,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
   const maxBody = options.maxRequestBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const log = options.log ?? ((message: string) => console.log(message));
   let active = 0;
+  let draining = false;
   const store = new McpSessionStore({
     ...(options.maxSessions !== undefined ? { maxSessions: options.maxSessions } : {}),
     ...(options.sessionIdleTtlMs !== undefined ? { idleTtlMs: options.sessionIdleTtlMs } : {}),
@@ -165,6 +172,48 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
     });
   }
 
+  async function answerOwned(
+    session: McpSession,
+    req: IncomingMessage,
+    res: ServerResponse,
+    parsedBody?: unknown,
+  ): Promise<void> {
+    // A GET stream only carries notifications: it keeps the session alive for its idle TTL
+    // from when it opened, not forever.
+    const done = store.begin(session, req.method !== "GET");
+    res.once("close", done);
+    await session.transport.handleRequest(req, res, parsedBody);
+  }
+
+  /** Answer a request while draining: only what finishes a running call (draining.ts). */
+  async function answerWhileDraining(
+    req: IncomingMessage,
+    res: ServerResponse,
+    caller: RemoteCaller,
+  ): Promise<void> {
+    const refuse = () =>
+      sendRpcError(res, 503, -32000, "The server is shutting down; reconnect when it is back.", {
+        "Retry-After": "5",
+      });
+    const header = req.headers[SESSION_HEADER];
+    const session =
+      enableWrites && typeof header === "string" ? store.owned(header, caller) : undefined;
+    if (!session || (req.method !== "POST" && req.method !== "DELETE")) {
+      refuse();
+      return;
+    }
+    if (req.method === "DELETE") {
+      await answerOwned(session, req, res);
+      return;
+    }
+    const read = await readJsonBody(req, maxBody);
+    if (!read || !admittedWhileDraining(read.body)) {
+      refuse();
+      return;
+    }
+    await answerOwned(session, req, res, read.body);
+  }
+
   /** Answer a request with writes enabled: within its session, or creating one. */
   async function answerInSession(
     req: IncomingMessage,
@@ -180,11 +229,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
         sendRpcError(res, 404, -32001, "Session not found");
         return;
       }
-      // A GET stream only carries notifications: it keeps the session alive for its idle TTL
-      // from when it opened, not forever.
-      const done = store.begin(session, req.method !== "GET");
-      res.once("close", done);
-      await session.transport.handleRequest(req, res);
+      await answerOwned(session, req, res);
       return;
     }
     if (req.method !== "POST") {
@@ -265,6 +310,10 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       }
     }
     const caller = auth.caller;
+    if (draining) {
+      await answerWhileDraining(req, res, caller);
+      return;
+    }
     if (enableWrites) {
       await answerInSession(req, res, caller);
       return;
@@ -289,6 +338,9 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
     },
     get sessions() {
       return store.size;
+    },
+    drain() {
+      draining = true;
     },
     async close() {
       if (sweeper) clearInterval(sweeper);

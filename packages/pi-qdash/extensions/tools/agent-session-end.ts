@@ -6,7 +6,7 @@ import type {
 } from "../lib/connection/qdash-connection.js";
 import { Type } from "typebox";
 
-import { withAbort } from "../lib/connection/abort.js";
+import { throwIfWriteCancelled, withAbort } from "../lib/connection/abort.js";
 import { callIdempotencyKey } from "../lib/session/agent-loop.js";
 import { hostModelIdentity } from "../lib/connection/host-model.js";
 import { qdashWebUrl } from "../lib/render/links.js";
@@ -141,6 +141,7 @@ export function registerAgentSessionEndTool(
         `Agent session ${params.sessionId}`,
       );
 
+      throwIfWriteCancelled(signal, "qdash_end_agent_session");
       let stop: StopAgentSessionResponse | undefined;
       try {
         if (params.outcome === "stopped") {

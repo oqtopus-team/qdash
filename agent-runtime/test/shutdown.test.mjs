@@ -32,7 +32,8 @@ test("shutdown waits for open stores to close, then exits cleanly", async () => 
   const done = shutdown.shutdown("SIGTERM");
   assert.equal(shutdown.draining, true);
   await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.deepEqual(events, ["close"]);
+  // Still listening while the work drains.
+  assert.deepEqual(events, []);
   holds.delete("a");
   await done;
 
@@ -94,7 +95,7 @@ test("the force-exit timer exits with an error when the drain hangs", () => {
 
   force();
 
-  assert.deepEqual(events, ["close", "exit 1"]);
+  assert.deepEqual(events, ["exit 1"]);
 });
 
 test("the grace period falls back to the default when unset or invalid", () => {
@@ -121,7 +122,8 @@ test("shutdown waits for a running evaluation that holds no store", async () => 
 
   const done = shutdown.shutdown("SIGTERM");
   await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.deepEqual(events, ["close"]);
+  // Still listening while the work drains.
+  assert.deepEqual(events, []);
   load.evaluating = 0;
   await done;
 
@@ -144,17 +146,21 @@ test("shutdown waits for remote MCP requests still being answered", async () => 
 
   const done = shutdown.shutdown("SIGTERM");
   await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.deepEqual(events, ["close"]);
+  // Still listening while the work drains.
+  assert.deepEqual(events, []);
   remote.active = 0;
   await done;
 
   assert.deepEqual(events, ["close", "closeAllConnections", "exit 0"]);
 });
 
-test("shutdown ends remote MCP sessions before closing connections", async () => {
+test("shutdown drains remote MCP at once, stops listening after the drain, and ends sessions last", async () => {
   const events = [];
   const remote = {
     active: 0,
+    drain: () => {
+      events.push("remote.drain");
+    },
     close: async () => {
       events.push("remote.close");
     },
@@ -172,7 +178,13 @@ test("shutdown ends remote MCP sessions before closing connections", async () =>
 
   await shutdown.shutdown("SIGTERM");
 
-  assert.deepEqual(events, ["close", "remote.close", "closeAllConnections", "exit 0"]);
+  assert.deepEqual(events, [
+    "remote.drain",
+    "close",
+    "remote.close",
+    "closeAllConnections",
+    "exit 0",
+  ]);
 });
 
 test("a failing remote MCP close does not stop the shutdown", async () => {

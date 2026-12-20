@@ -12,6 +12,7 @@ import { textComponent } from "../lib/render/render.js";
 import { toTextToolResult, toToolResult } from "../lib/query/results.js";
 import { connectionParams } from "../lib/query/tool-params.js";
 import { requireWriteApproval } from "../lib/approval/write-approval.js";
+import { throwIfWriteCancelled } from "../lib/connection/abort.js";
 
 export function registerForumTools(pi: Pick<ExtensionAPI, "registerTool">): void {
   pi.registerTool({
@@ -140,7 +141,7 @@ export function registerForumTools(pi: Pick<ExtensionAPI, "registerTool">): void
     async execute(
       toolCallId,
       params: { profile?: string; configPath?: string; useEnv?: boolean; request: unknown },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -149,6 +150,7 @@ export function registerForumTools(pi: Pick<ExtensionAPI, "registerTool">): void
         message: "This will create a forum post in QDash.",
       });
       const client = await makeClient(params);
+      throwIfWriteCancelled(signal, "qdash_create_forum_post");
       return toToolResult(await client.createForumPost(params.request as never), { tool: "qdash_create_forum_post" });
     },
   });
@@ -273,7 +275,7 @@ export function registerForumTools(pi: Pick<ExtensionAPI, "registerTool">): void
         interpretation: string;
         title?: string;
       },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -283,6 +285,7 @@ export function registerForumTools(pi: Pick<ExtensionAPI, "registerTool">): void
         title: "Upload images and create QDash forum reply?",
         message: prepared.preview,
       });
+      throwIfWriteCancelled(signal, "qdash_create_forum_image_reply");
       const created = await createForumImageReply(client, params, prepared);
       const postId = created.reply.id;
       const parentUrl = qdashWebUrl(client, `/forum/posts/${encodeURIComponent(params.parentPostId)}`);
@@ -333,7 +336,7 @@ export function registerForumTools(pi: Pick<ExtensionAPI, "registerTool">): void
         includeHistory?: boolean;
         historyLimit?: number;
       },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -343,6 +346,7 @@ export function registerForumTools(pi: Pick<ExtensionAPI, "registerTool">): void
         title: "Create QDash forum evidence reply?",
         message: built.preview,
       });
+      throwIfWriteCancelled(signal, "qdash_create_forum_evidence_reply");
       const data = await client.createForumPost(built.request as never);
       const postId = data.id;
       const parentUrl = qdashWebUrl(client, `/forum/posts/${encodeURIComponent(params.parentPostId)}`);
@@ -374,7 +378,7 @@ export function registerForumTools(pi: Pick<ExtensionAPI, "registerTool">): void
     async execute(
       toolCallId,
       params: { profile?: string; configPath?: string; useEnv?: boolean; postId: string; request: unknown },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -383,6 +387,7 @@ export function registerForumTools(pi: Pick<ExtensionAPI, "registerTool">): void
         message: `Update forum post '${params.postId}'?`,
       });
       const client = await makeClient(params);
+      throwIfWriteCancelled(signal, "qdash_update_forum_post");
       return toToolResult(await client.updateForumPost(params.postId, params.request as never), {
         tool: "qdash_update_forum_post",
       });
