@@ -468,22 +468,29 @@ def clear_topology_cache() -> None:
         _core_summary_cache = None
 
 
-_CoreSnapshot = tuple[tuple[str, str, int | None, int | None], ...]
+_FileStamp = tuple[int, int, int, int] | None
+"""``(inode, mtime_ns, ctime_ns, size)`` of a file, or ``None`` when it cannot be stat'ed."""
+_CoreSnapshot = tuple[tuple[str, str, _FileStamp], ...]
 _core_summary_cache: tuple[_CoreSnapshot, dict[str, dict[str, Any]]] | None = None
 _core_summary_generation = 0
 _core_summary_lock = threading.Lock()
 
 
 def _core_snapshot(files: dict[str, Path]) -> _CoreSnapshot:
-    """Identify the core topology files by path, modification time and size."""
-    snapshot: list[tuple[str, str, int | None, int | None]] = []
+    """Identify the core topology files by path, inode, modification times and size.
+
+    ``ctime_ns`` changes on every write or replacement and cannot be set back, so a
+    rewrite is seen even when it keeps the size and ``mtime_ns``.
+    """
+    snapshot: list[tuple[str, str, _FileStamp]] = []
     for stem, path in sorted(files.items()):
         try:
             stat = path.stat()
         except OSError:
-            snapshot.append((stem, str(path), None, None))
+            snapshot.append((stem, str(path), None))
             continue
-        snapshot.append((stem, str(path), stat.st_mtime_ns, stat.st_size))
+        stamp = (stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+        snapshot.append((stem, str(path), stamp))
     return tuple(snapshot)
 
 
@@ -520,9 +527,10 @@ def _read_core_summaries(files: dict[str, Path]) -> tuple[dict[str, dict[str, An
 def _core_summaries() -> dict[str, dict[str, Any]]:
     """Return the core topology summaries, reparsed only when a file changes.
 
-    The cache is keyed by each file's path, modification time and size, so editing,
-    adding or removing a file reads the directory again. A result that misses an
-    unreadable file, or that was read before :func:`clear_topology_cache`, is not kept.
+    The cache is keyed by each file's path, inode, modification times and size, so
+    editing, adding or removing a file reads the directory again. A result is not kept
+    when it misses an unreadable file, when a file changed while it was read, or when
+    it was read before :func:`clear_topology_cache`.
     """
     global _core_summary_cache
     with _core_summary_lock:
@@ -533,7 +541,7 @@ def _core_summaries() -> dict[str, dict[str, Any]]:
     if cached is not None and cached[0] == snapshot:
         return cached[1]
     summaries, cacheable = _read_core_summaries(files)
-    if cacheable:
+    if cacheable and _core_snapshot(files) == snapshot:
         with _core_summary_lock:
             if generation == _core_summary_generation:
                 _core_summary_cache = (snapshot, summaries)

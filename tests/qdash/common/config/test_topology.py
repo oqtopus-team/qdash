@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -474,3 +475,41 @@ def test_a_listing_read_before_a_cache_clear_is_not_kept(
 
     assert [item["id"] for item in list_topologies()] == ["a"]
     assert len(loads) == 1
+
+
+def test_list_topologies_rereads_a_rewrite_that_keeps_size_and_mtime(core_dir: Path) -> None:
+    path = core_dir / "a.yaml"
+    _write_topology(path, "a", num_qubits=2)
+    _touch(path, 1_000_000_000)
+    assert list_topologies() == [{"id": "a", "name": "Test Topology", "num_qubits": 2}]
+    size = path.stat().st_size
+    ctime_ns = path.stat().st_ctime_ns
+
+    _write_topology(path, "a", num_qubits=4)
+    _touch(path, 1_000_000_000)
+    for _ in range(100):
+        if path.stat().st_ctime_ns != ctime_ns:
+            break
+        time.sleep(0.01)
+        _touch(path, 1_000_000_000)
+
+    assert path.stat().st_size == size
+    assert list_topologies() == [{"id": "a", "name": "Test Topology", "num_qubits": 4}]
+
+
+def test_a_listing_whose_file_changed_while_reading_is_not_kept(
+    monkeypatch: pytest.MonkeyPatch, core_dir: Path
+) -> None:
+    path = core_dir / "a.yaml"
+    _write_topology(path, "a", num_qubits=2)
+    original_read = topology_module._read_core_summaries
+
+    def read_then_rewrite(files: dict[str, Path]) -> tuple[dict[str, dict[str, Any]], bool]:
+        result = original_read(files)
+        _write_topology(path, "a", num_qubits=4)
+        return result
+
+    monkeypatch.setattr(topology_module, "_read_core_summaries", read_then_rewrite)
+    assert list_topologies() == [{"id": "a", "name": "Test Topology", "num_qubits": 2}]
+
+    assert topology_module._core_summary_cache is None
