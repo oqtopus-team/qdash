@@ -201,7 +201,8 @@ export function OverviewChipCanvas({
     tooltipContent && hasFocus ? `${instructionsId} ${tooltipId}` : instructionsId;
 
   return (
-    <div ref={containerRef} className="w-full">
+    // Positioned so the absolutely positioned sr-only text below stays inside it.
+    <div ref={containerRef} className="relative w-full">
       <div className="mb-1 flex justify-end">
         <button
           ref={exploreButtonRef}
@@ -255,12 +256,12 @@ export function OverviewChipCanvas({
           setFocusId(null);
         }}
       />
-      <p id={instructionsId} className="sr-only">
+      <p id={instructionsId} className="sr-only top-0 left-0">
         Arrow keys move between targets
         {onActivate ? ", Enter opens the focused target" : ""}, Escape clears the focus. Open the
         explorer to zoom and search.
       </p>
-      <div aria-live="polite" className="sr-only">
+      <div aria-live="polite" className="sr-only top-0 left-0">
         {hasFocus && focusedItem ? describe(focusedItem.id) : ""}
       </div>
       <OverviewCanvasExplorerDialog

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { expectNoA11yViolations } from "@/test/a11y";
 import {
   canvasJumpTo,
+  expectSrOnlyAnchoredToCanvas,
   installCanvasContextStub,
   lastCanvasFrame as lastFrame,
   squareChipTopology as squareTopology,
@@ -179,6 +180,11 @@ describe("QubitMetricsCanvas", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Close history" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(inspector()).toHaveAccessibleName("Qubit 7 inspector");
+  });
+
+  it("keeps its screen-reader text inside the positioned canvas root", () => {
+    renderCanvas(12);
+    expectSrOnlyAnchoredToCanvas(screen.getByRole("application", { name: "T1 chip canvas" }));
   });
 
   it("has no accessibility violations with the inspector open", async () => {

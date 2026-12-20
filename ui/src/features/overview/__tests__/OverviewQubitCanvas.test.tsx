@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { expectNoA11yViolations } from "@/test/a11y";
 import {
   canvasJumpTo,
+  expectSrOnlyAnchoredToCanvas,
   installCanvasContextStub,
   lastCanvasFrame,
   squareChipTopology,
@@ -234,6 +235,14 @@ describe("OverviewQubitCanvas", () => {
     fireEvent.click(screen.getByRole("button", { name: "Explore Qubit summaries" }));
     canvasJumpTo("Jump to qubit or MUX", "Q3");
     expect(screen.getByRole("button", { name: "Edit pinned summary" })).toBeTruthy();
+  });
+
+  it("keeps its screen-reader text inside the positioned heatmap and explorer roots", () => {
+    renderCanvas({ onQubitClick: vi.fn() });
+    expectSrOnlyAnchoredToCanvas(heatmap());
+
+    fireEvent.click(screen.getByRole("button", { name: "Explore T1" }));
+    expectSrOnlyAnchoredToCanvas(screen.getByRole("application", { name: "T1 explorer" }));
   });
 
   it("has no detectable accessibility violations, closed and with the explorer open", async () => {
