@@ -292,18 +292,6 @@ def _sandbox_settings(tmp_path: Path, compose_file: Path, extra_env: str) -> tup
 
 
 @pytest.mark.parametrize("compose_file", ["compose.yaml", "deploy/compose.yaml"])
-def test_remote_mcp_writes_stay_off_unless_the_env_opts_in(
-    tmp_path: Path, compose_file: str
-) -> None:
-    """The runtime's /mcp is read-only by default; QDASH_MCP_ENABLE_WRITES reaches it as set."""
-    files = (REPO_ROOT / compose_file,)
-    default = render(tmp_path, LEGACY_ENV, "agent", files=files)["services"]
-    assert environment(default["agent-runtime"])["QDASH_MCP_ENABLE_WRITES"] in ("", None)
-    opted = render(tmp_path, LEGACY_ENV + "QDASH_MCP_ENABLE_WRITES=1\n", "agent", files=files)
-    assert environment(opted["services"]["agent-runtime"])["QDASH_MCP_ENABLE_WRITES"] == "1"
-
-
-@pytest.mark.parametrize("compose_file", ["compose.yaml", "deploy/compose.yaml"])
 def test_agent_sandbox_settings_still_read_their_agent_exec_names(
     tmp_path: Path, compose_file: str
 ) -> None:

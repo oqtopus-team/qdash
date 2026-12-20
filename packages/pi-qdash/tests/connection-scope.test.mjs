@@ -122,8 +122,8 @@ test("remote tool kinds: read-only by default; writes, waits, and the proposal o
     if (!isRemoteAllowedTool(name, on)) continue;
     assert.ok(remoteToolKind(name, on), name);
   }
-  assert.match(remoteRefusalMessage("qdash_run_pipeline"), /writes are opt-in/);
-  assert.match(remoteRefusalMessage("qdash_wait_execution"), /writes are opt-in/);
+  assert.match(remoteRefusalMessage("qdash_run_pipeline"), /started read-only/);
+  assert.match(remoteRefusalMessage("qdash_wait_execution"), /started read-only/);
   assert.match(remoteRefusalMessage("qdash_create_forum_image_reply", on), /server's own disk/);
   assert.match(remoteRefusalMessage("qdash_config_info", on), /server's own configuration/);
   assert.match(remoteRefusalMessage("qdash_unknown", on), /audited tools only/);

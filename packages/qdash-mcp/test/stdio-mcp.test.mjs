@@ -223,26 +223,26 @@ const INITIALIZE = {
 };
 
 test("parseStdioArgs: --profile, --config, --use-env, --help, and refused options", () => {
-  assert.deepEqual(parseStdioArgs([]), { kind: "run", params: {}, enableWrites: false });
+  assert.deepEqual(parseStdioArgs([]), { kind: "run", params: {}, readOnly: false });
   assert.deepEqual(parseStdioArgs(["--profile", "staging"]), {
     kind: "run",
     params: { profile: "staging", useEnv: false },
-    enableWrites: false,
+    readOnly: false,
   });
   assert.deepEqual(parseStdioArgs(["--profile=lab", "--config", "/x/config.toml"]), {
     kind: "run",
     params: { profile: "lab", configPath: "/x/config.toml", useEnv: false },
-    enableWrites: false,
+    readOnly: false,
   });
   assert.deepEqual(parseStdioArgs(["--use-env"]), {
     kind: "run",
     params: { useEnv: true },
-    enableWrites: false,
+    readOnly: false,
   });
-  assert.deepEqual(parseStdioArgs(["--enable-writes", "--profile", "lab"]), {
+  assert.deepEqual(parseStdioArgs(["--read-only", "--profile", "lab"]), {
     kind: "run",
     params: { profile: "lab", useEnv: false },
-    enableWrites: true,
+    readOnly: true,
   });
   assert.deepEqual(parseStdioArgs(["--help"]), { kind: "help" });
   assert.deepEqual(parseStdioArgs(["-h", "--bogus"]), { kind: "help" });
@@ -254,8 +254,9 @@ test("parseStdioArgs: --profile, --config, --use-env, --help, and refused option
     [["--config="], /--config needs a value/],
     [["--profile", "a", "--profile", "b"], /more than once/],
     [["--use-env=1"], /takes no value/],
-    [["--enable-writes=1"], /takes no value/],
-    [["--enable-writes", "--enable-writes"], /more than once/],
+    [["--read-only=1"], /takes no value/],
+    [["--read-only", "--read-only"], /more than once/],
+    [["--enable-writes"], /unknown option: --enable-writes/],
     [["--use-env", "--profile", "a"], /cannot be combined/],
   ]) {
     const parsed = parseStdioArgs(argv);
@@ -290,9 +291,14 @@ test("default config.toml: tools, calls with the profile's bearer and Cloudflare
   try {
     assert.equal(client.getServerVersion().name, "qdash");
     const { tools } = await client.listTools();
-    assert.deepEqual(new Set(tools.map((tool) => tool.name)), new Set(REMOTE_READ_TOOL_NAMES));
+    // Writes are offered by default; every read is there, annotated read-only.
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    for (const name of REMOTE_READ_TOOL_NAMES) {
+      assert.equal(byName.get(name)?.annotations.readOnlyHint, true, name);
+    }
+    assert.equal(byName.get("qdash_run_pipeline")?.annotations.destructiveHint, true);
+    assert.equal(byName.has("qdash_raw_get"), false);
     for (const tool of tools) {
-      assert.equal(tool.annotations.readOnlyHint, true, tool.name);
       for (const hidden of CONNECTION_ARGUMENT_NAMES)
         assert.ok(!(hidden in (tool.inputSchema.properties ?? {})));
     }
@@ -436,7 +442,7 @@ test("stdout carries only JSON-RPC frames", async () => {
       ["2.0", 4],
     ],
   );
-  assert.match(run.stderr, /serving QDash read-only tools/);
+  assert.match(run.stderr, /serving QDash tools with writes/);
 });
 
 test("the stdio server factory works over any MCP transport", async () => {
@@ -608,5 +614,24 @@ test("proxy and verify_tls = false are refused without a custom fetch, as the SD
     assert.equal(run.stdout, "");
     assert.match(run.stderr, /proxy and verifyTls=false need a custom fetch/);
     assert.ok(!run.stderr.includes(DEFAULT.token));
+  }
+});
+
+test("--read-only and QDASH_MCP_READ_ONLY serve the read-only tools only", async () => {
+  const runs = await Promise.all([
+    connectCli(["--read-only"]),
+    connectCli([], cliEnv({ QDASH_MCP_READ_ONLY: "true" })),
+  ]);
+  try {
+    for (const { client, stderr } of runs) {
+      const { tools } = await client.listTools();
+      assert.deepEqual(new Set(tools.map((tool) => tool.name)), new Set(REMOTE_READ_TOOL_NAMES));
+      for (const tool of tools) assert.equal(tool.annotations.readOnlyHint, true, tool.name);
+      const refused = await client.callTool({ name: "qdash_run_pipeline", arguments: {} });
+      assert.match(textOf(refused), /started read-only/);
+      assert.match(stderr.join(""), /serving QDash read-only tools/);
+    }
+  } finally {
+    await Promise.all(runs.map(({ client }) => client.close()));
   }
 });

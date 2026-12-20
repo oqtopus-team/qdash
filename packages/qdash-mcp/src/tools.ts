@@ -1,9 +1,9 @@
 /**
  * The pi-qdash tools a remote MCP client may list and call. The definitions and handlers are
  * pi-qdash's own (`collectQDashTools`); which of them are offered is pi-qdash's tool policy
- * (`remoteToolKind`): the audited reads by default, and with `enableWrites` also the waits, the
- * pipeline plan proposal, the session-granted writes, and the reviewed writes, each of which
- * runs only after its user approved that call (approval.ts). The server keeps no copy of either.
+ * (`remoteToolKind`): the audited reads, the waits, the pipeline plan proposal, the
+ * session-granted writes, and the reviewed writes, each of which runs only after its user
+ * approved that call (approval.ts); with `enableWrites: false`, the audited reads only. The server keeps no copy of either.
  * Every other tool name is refused when called, whatever the client sends.
  */
 import { randomUUID } from "node:crypto";
@@ -221,7 +221,7 @@ function argumentPath(pointer: string): string {
 }
 
 export interface RemoteCatalogOptions {
-  /** Offer the waits, the proposal, and the writes as well (default false: read-only). */
+  /** Offer the waits, the proposal, and the writes as well (default true; false: read-only). */
   readonly enableWrites?: boolean;
 }
 
@@ -298,7 +298,7 @@ export function remoteToolCatalog(
   definitions: ReadonlyMap<string, QDashToolDefinition> = collectQDashTools(),
   options: RemoteCatalogOptions = {},
 ): RemoteToolCatalog {
-  const policy = { enableWrites: options.enableWrites === true };
+  const policy = { enableWrites: options.enableWrites !== false };
   for (const name of expectedTools(policy)) {
     if (!definitions.has(name))
       throw new Error(`pi-qdash does not register the remote tool ${name}`);

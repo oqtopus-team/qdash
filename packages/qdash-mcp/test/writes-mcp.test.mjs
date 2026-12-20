@@ -20,8 +20,8 @@ import { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connectio
 import {
   createQDashMcpHandler,
   createQDashStdioServer,
+  readOnlyByEnv,
   REMOTE_TOOL_ANNOTATIONS,
-  writesEnabledByEnv,
 } from "../src/index.ts";
 
 const USERS = { "token-alice": "alice", "token-bob": "bob" };
@@ -151,8 +151,11 @@ function elicitations(respond) {
 
 const ACCEPT = () => ({ action: "accept", content: { approve: true } });
 
-/** A writes-enabled server connected in memory as alice, with a client that may elicit. */
-async function connectInMemory({ elicit, enableWrites = true, waitProgressMs } = {}) {
+/**
+ * A server connected in memory as alice, with a client that may elicit. Writes are the
+ * server's own default unless `enableWrites` is given.
+ */
+async function connectInMemory({ elicit, enableWrites, waitProgressMs, approvalTimeoutMs } = {}) {
   const config = new QDashConfig({ baseUrl, apiToken: "token-alice" });
   const local = {
     connect: async () => new QDashConnection(new QDash(config)),
@@ -160,8 +163,9 @@ async function connectInMemory({ elicit, enableWrites = true, waitProgressMs } =
     source: "test",
   };
   const server = createQDashStdioServer(local, {
-    enableWrites,
+    ...(enableWrites !== undefined ? { enableWrites } : {}),
     ...(waitProgressMs ? { waitProgressMs } : {}),
+    ...(approvalTimeoutMs ? { approvalTimeoutMs } : {}),
   });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
@@ -180,16 +184,16 @@ async function connectInMemory({ elicit, enableWrites = true, waitProgressMs } =
   };
 }
 
-test("QDASH_MCP_ENABLE_WRITES opts in with 1 or true only", () => {
+test("QDASH_MCP_READ_ONLY opts out of writes with 1 or true only", () => {
   for (const value of ["1", "true", "TRUE", " True "]) {
-    assert.equal(writesEnabledByEnv({ QDASH_MCP_ENABLE_WRITES: value }), true, value);
+    assert.equal(readOnlyByEnv({ QDASH_MCP_READ_ONLY: value }), true, value);
   }
   for (const value of [undefined, "", "0", "false", "yes", "on", "2"]) {
-    assert.equal(writesEnabledByEnv({ QDASH_MCP_ENABLE_WRITES: value }), false, String(value));
+    assert.equal(readOnlyByEnv({ QDASH_MCP_READ_ONLY: value }), false, String(value));
   }
 });
 
-test("read-only by default: no write, wait, or proposal is listed or runs", async () => {
+test("read-only when asked: no write, wait, or proposal is listed or runs", async () => {
   const elicit = elicitations(ACCEPT);
   const { client, close } = await connectInMemory({ elicit, enableWrites: false });
   try {
@@ -202,7 +206,7 @@ test("read-only by default: no write, wait, or proposal is listed or runs", asyn
       arguments: { request: { title: "t", content: "c" } },
     });
     assert.equal(result.isError, true);
-    assert.match(textOf(result), /writes are opt-in/);
+    assert.match(textOf(result), /started read-only/);
     assert.equal(elicit.asked.length, 0);
     assert.equal(writes().length, before);
   } finally {
@@ -210,7 +214,7 @@ test("read-only by default: no write, wait, or proposal is listed or runs", asyn
   }
 });
 
-test("with writes enabled: the listing, its annotations, and the tools that stay refused", async () => {
+test("by default: the listing with writes, its annotations, and the tools that stay refused", async () => {
   const { client, close } = await connectInMemory({ elicit: elicitations(ACCEPT) });
   try {
     const { tools } = await client.listTools();
@@ -242,7 +246,7 @@ test("with writes enabled: the listing, its annotations, and the tools that stay
       assert.equal(result.isError, true, name);
     }
     assert.equal(requests.length, before);
-    assert.match(client.getInstructions(), /Writes are enabled/);
+    assert.match(client.getInstructions(), /Writes are available/);
     assert.match(client.getInstructions(), /`qdash_run_pipeline`/);
   } finally {
     await close();
@@ -302,6 +306,26 @@ test("a declined, cancelled, unchecked, failed, or timed-out approval sends no w
     } finally {
       await close();
     }
+  }
+});
+
+test("an approval the user does not answer in time refuses the write", async () => {
+  const elicit = elicitations(() => new Promise(() => undefined));
+  const { client, close } = await connectInMemory({ elicit, approvalTimeoutMs: 50 });
+  try {
+    const before = writes().length;
+    const started = Date.now();
+    const result = await client.callTool({
+      name: "qdash_create_forum_post",
+      arguments: { request: { title: "t", content: "c" } },
+    });
+    assert.equal(result.isError, true);
+    assert.match(textOf(result), /did not approve it .*timed out/);
+    assert.equal(elicit.asked.length, 1);
+    assert.ok(Date.now() - started < 1000);
+    assert.equal(writes().length, before);
+  } finally {
+    await close();
   }
 });
 
@@ -466,9 +490,9 @@ test("the caller's token is scrubbed from the approval message, progress, and er
 /** The remote endpoint with writes enabled, on its own HTTP server. */
 async function remoteServer(options = {}) {
   const logs = [];
+  // Writes and sessions are the handler's default; `options` may turn them off.
   const handler = createQDashMcpHandler({
     baseUrl,
-    enableWrites: true,
     waitProgressMs: 20,
     log: (message) => logs.push(message),
     ...options,

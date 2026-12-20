@@ -34,7 +34,7 @@ export function elicitationApprover(
   server: Server,
   requestId: RequestId,
   scrub: (text: string) => string,
-  timeoutMs: number = APPROVAL_TIMEOUT_MS,
+  timeoutMs: number | undefined = APPROVAL_TIMEOUT_MS,
 ): WriteApprover | undefined {
   if (!server.getClientCapabilities()?.elicitation?.form) return undefined;
   return async ({ message, signal }) => {

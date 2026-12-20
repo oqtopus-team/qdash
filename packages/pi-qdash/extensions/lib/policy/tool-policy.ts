@@ -423,7 +423,7 @@ export function remoteRefusalMessage(name: string, options: RemoteToolOptions = 
     NESTED_PROPOSAL_TOOLS.has(name) ||
     REMOTE_WAIT_TOOLS.has(name);
   if (writes && options.enableWrites !== true) {
-    return `${name} writes to QDash or waits on a write and is not available over remote MCP: this server offers QDash's read-only tools only, and writes are opt-in for the server. Use the QDash web Agent or pi CLI, where the user approves each write.`;
+    return `${name} writes to QDash or waits on a write and is not available over remote MCP: this server was started read-only and offers QDash's read-only tools only. Use the QDash web Agent or pi CLI, where the user approves each write.`;
   }
   return options.enableWrites === true
     ? `${name} is not available over remote MCP, which offers QDash's audited tools only.`

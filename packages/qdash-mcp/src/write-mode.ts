@@ -1,13 +1,14 @@
 /**
- * The opt-in to writes. Both transports are read-only unless their operator opts in: the
- * remote endpoint with `QDASH_MCP_ENABLE_WRITES` in the server's environment, the local stdio
- * server with `--enable-writes` or the same variable. Only `1` and `true` (any case) opt in;
- * anything else, including an unset or empty variable, keeps the server read-only.
+ * The opt-out from writes. Both transports offer writes by default: a reviewed write runs only
+ * after its user approves that exact call through MCP elicitation, and a client without form
+ * elicitation cannot run one at all. An operator who wants a read-only server sets
+ * `QDASH_MCP_READ_ONLY` (or passes `--read-only` to the stdio server). Only `1` and `true`
+ * (any case) opt out; anything else, including an unset or empty variable, keeps writes.
  */
-export const ENABLE_WRITES_ENV = "QDASH_MCP_ENABLE_WRITES";
+export const READ_ONLY_ENV = "QDASH_MCP_READ_ONLY";
 
-/** Whether `env` opts in to writes. */
-export function writesEnabledByEnv(env: Readonly<Record<string, string | undefined>>): boolean {
-  const value = env[ENABLE_WRITES_ENV]?.trim().toLowerCase();
+/** Whether `env` asks for a read-only server. */
+export function readOnlyByEnv(env: Readonly<Record<string, string | undefined>>): boolean {
+  const value = env[READ_ONLY_ENV]?.trim().toLowerCase();
   return value === "1" || value === "true";
 }

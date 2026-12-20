@@ -2,14 +2,14 @@
  * The remote MCP endpoint over Streamable HTTP. Every request carries the caller's QDash bearer
  * token and is checked against QDash; its tools connect as that caller only.
  *
- * Read-only (the default), the endpoint is stateless: each POST is answered by its own MCP
- * server instance, so no state, token, or project is shared between requests, and GET and
- * DELETE are answered 405, as the transport specification allows.
+ * By default the endpoint offers writes and keeps sessions (`Mcp-Session-Id`, sessions.ts),
+ * because a reviewed write must ask its user through elicitation and a wait reports progress
+ * while the call runs. Each session belongs to the token and project that created it; GET
+ * opens its stream and DELETE ends it.
  *
- * With `enableWrites`, the endpoint keeps sessions (`Mcp-Session-Id`, sessions.ts), because a
- * reviewed write must ask its user through elicitation and a wait reports progress while the
- * call runs. Each session belongs to the token and project that created it; GET opens its
- * stream and DELETE ends it.
+ * Read-only (`enableWrites: false`), the endpoint is stateless: each POST is answered by its
+ * own MCP server instance, so no state, token, or project is shared between requests, and GET
+ * and DELETE are answered 405, as the transport specification allows.
  */
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -53,7 +53,7 @@ export interface QDashMcpOptions extends QDashUpstream {
   readonly log?: (message: string) => void;
   /**
    * Offer writes, each reviewed write approved by its user through elicitation, over
-   * sessions (default false: read-only and stateless).
+   * sessions (default true). False serves the read-only tools, stateless.
    */
   readonly enableWrites?: boolean;
   /** Most sessions open at once with writes enabled (default 64). */
@@ -62,6 +62,8 @@ export interface QDashMcpOptions extends QDashUpstream {
   readonly sessionIdleTtlMs?: number;
   /** How often a wait reports that it still waits (default 15 s). */
   readonly waitProgressMs?: number;
+  /** How long a user has to answer an approval before the write is refused (default 10 min). */
+  readonly approvalTimeoutMs?: number;
 }
 
 export interface QDashMcpHandler {
@@ -134,7 +136,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
     baseUrl: new URL(options.baseUrl).href.replace(/\/+$/, ""),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   };
-  const enableWrites = options.enableWrites === true;
+  const enableWrites = options.enableWrites !== false;
   const catalog = remoteToolCatalog(undefined, { enableWrites });
   const skills = loadSkillResources(options.skillsDir);
   const allowedOrigins = new Set(options.allowedOrigins ?? []);
@@ -159,6 +161,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       ...(webUrl ? { webUrl } : {}),
       log,
       ...(options.waitProgressMs ? { waitProgressMs: options.waitProgressMs } : {}),
+      ...(options.approvalTimeoutMs ? { approvalTimeoutMs: options.approvalTimeoutMs } : {}),
     });
   }
 

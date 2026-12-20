@@ -64,4 +64,4 @@ export {
   McpSessionStore,
   tokenDigest,
 } from "./sessions.ts";
-export { ENABLE_WRITES_ENV, writesEnabledByEnv } from "./write-mode.ts";
+export { READ_ONLY_ENV, readOnlyByEnv } from "./write-mode.ts";

@@ -1,7 +1,7 @@
 /**
- * The MCP server both transports answer with: the fail-closed tool catalog (read-only unless
- * writes were enabled), the skill resources and tool routing guide, and the diagnostic prompts.
- * The remote endpoint builds one per HTTP request, or per session when writes are enabled,
+ * The MCP server both transports answer with: the fail-closed tool catalog (with writes unless
+ * built read-only), the skill resources and tool routing guide, and the diagnostic prompts.
+ * The remote endpoint builds one per session, or per HTTP request when read-only,
  * acting as its caller; the local stdio server builds one for the profile it was started with.
  * Either way the instance works with any MCP transport, so tests can connect it in memory.
  */
@@ -33,7 +33,7 @@ const DATA =
 const READ_ONLY =
   "Every tool only reads. Writes (running pipelines or flows, sessions, commits, forum posts) are not available here; use the QDash web Agent or pi CLI, where the user approves each write.";
 const WRITES = [
-  "Writes are enabled. Each reviewed write (tools annotated destructiveHint: true, such as qdash_run_pipeline or qdash_create_forum_post) runs only after the user approves that exact call in a form this server sends through MCP elicitation; a client without form elicitation cannot run them, and no argument approves one.",
+  "Writes are available. Each reviewed write (tools annotated destructiveHint: true, such as qdash_run_pipeline or qdash_create_forum_post) runs only after the user approves that exact call in a form this server sends through MCP elicitation; a client without form elicitation cannot run them, and no argument approves one.",
   "qdash_create_pipeline_plan stores a plan to review; running it is a reviewed qdash_run_pipeline call that shows the stored plan.",
   "Session-granted writes act only inside an agent session the user approved once; QDash checks each call.",
   "Wait tools report progress when the request carries a progressToken, and stop when the call is cancelled.",
@@ -46,7 +46,7 @@ export function serverInstructions(
   toolNames: Iterable<string>,
   options: { enableWrites?: boolean } = {},
 ): string {
-  const overview = [DATA, options.enableWrites ? WRITES : READ_ONLY, RESOURCES].join(" ");
+  const overview = [DATA, options.enableWrites !== false ? WRITES : READ_ONLY, RESOURCES].join(" ");
   const guide = toolRoutingGuide(toolNames);
   if (!guide) return overview;
   return `${overview}\n\nTool routing (also at ${TOOL_ROUTING_GUIDE_URI}):\n${guide}`;
@@ -64,6 +64,8 @@ export interface McpToolBinding {
   log(message: string): void;
   /** How often a wait reports that it still waits (default 15 s). */
   readonly waitProgressMs?: number;
+  /** How long the user has to answer an approval (default 10 minutes). */
+  readonly approvalTimeoutMs?: number;
 }
 
 /** Offer `catalog`'s tools on `mcp`, run as `binding`; every other name is refused. */
@@ -91,7 +93,7 @@ export function registerMcpTools(
               .catch(() => undefined);
           };
     const approve = catalog.enableWrites
-      ? elicitationApprover(mcp.server, extra.requestId, binding.scrub)
+      ? elicitationApprover(mcp.server, extra.requestId, binding.scrub, binding.approvalTimeoutMs)
       : undefined;
     const result = await catalog.call(request.params.name, request.params.arguments, {
       connect: binding.connect,

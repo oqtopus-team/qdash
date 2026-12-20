@@ -250,8 +250,6 @@ services:
       - AGENT_SANDBOX_SOCKET=${AGENT_SANDBOX_SOCKET-${AGENT_EXEC_SOCKET-/run/agent-sandbox/sandbox.sock}}
       # Browser-facing address for links in Agent answers.
       - QDASH_WEB_URL=${CLIENT_URL:-http://localhost:${UI_PORT:-5714}}
-      # Remote MCP (/mcp) is read-only unless set to 1 or true; writes then need MCP elicitation.
-      - QDASH_MCP_ENABLE_WRITES=${QDASH_MCP_ENABLE_WRITES:-}
       # Pi hides models without a credential; the placeholder keeps keyless endpoints usable.
       - OPENAI_COMPATIBLE_API_KEY_CHAT=${OPENAI_COMPATIBLE_API_KEY_CHAT:-openai-compatible}
       - OPENAI_COMPATIBLE_API_KEY_EVALUATION=${OPENAI_COMPATIBLE_API_KEY_EVALUATION:-openai-compatible}

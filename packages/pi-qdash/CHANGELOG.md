@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Let a remote MCP server opt in to writes: the tool policy adds `REMOTE_WAIT_TOOL_NAMES`, `REMOTE_REFUSED_WRITE_TOOL_NAMES`, `remoteToolKind`, and `isRemoteAllowedTool` (read-only stays the default), and `runHeadlessQDashTool` accepts a host write approval and an update callback.
+- Let a remote MCP server offer writes: the tool policy adds `REMOTE_WAIT_TOOL_NAMES`, `REMOTE_REFUSED_WRITE_TOOL_NAMES`, `remoteToolKind`, and `isRemoteAllowedTool` (writes only with `enableWrites: true`, so a caller that passes nothing gets the read-only set), and `runHeadlessQDashTool` accepts a host write approval and an update callback.
 
 - Let other hosts run the pi-qdash tools without pi: `collectQDashTools` and `runHeadlessQDashTool` (`extensions/tools/register-tools.ts`) return the same definitions the extension registers, with their `promptGuidelines`, and `runInQDashConnectionScope` (`extensions/lib/connection/connection-scope.ts`) gives each call its own connection and QDash context. The tool policy adds `REMOTE_READ_TOOL_NAMES`, the read-only tools a remote MCP server may offer.
 

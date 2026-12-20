@@ -29,21 +29,21 @@ import { environmentSecrets, secretTrackingFetch, StdioDiagnostics } from "./dia
 import { createQDashMcpServer } from "./mcp-server.ts";
 import { loadSkillResources } from "./resources.ts";
 import { remoteToolCatalog } from "./tools.ts";
-import { writesEnabledByEnv } from "./write-mode.ts";
+import { readOnlyByEnv } from "./write-mode.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-export const STDIO_USAGE = `Usage: qdash-mcp [--profile <name>] [--config <path>] [--use-env] [--enable-writes]
+export const STDIO_USAGE = `Usage: qdash-mcp [--profile <name>] [--config <path>] [--use-env] [--read-only]
 
 Serve QDash's MCP tools and skills over stdio, connected with your QDash client
-configuration. The tools only read unless writes are enabled.
+configuration. Each reviewed write runs only after you approve it in your MCP client
+(form elicitation); a client without elicitation cannot run one.
 
   --profile <name>  Profile of the config file (default: its default_profile, else "default")
   --config <path>   Config file: a .toml file shared with the QDash SDKs, or a legacy INI
                     config.ini (default: ~/.config/qdash/config.toml, else config.ini)
   --use-env         Connect with the QDASH_* environment variables instead of a config file
-  --enable-writes   Also offer QDash writes; each reviewed write asks you to approve it
-                    through MCP elicitation (also QDASH_MCP_ENABLE_WRITES=1 or true)
+  --read-only       Offer the read-only tools only (also QDASH_MCP_READ_ONLY=1 or true)
   --help            Show this help
 
 Without options, QDASH_BASE_URL in the environment selects the environment; otherwise the
@@ -51,7 +51,7 @@ default config file and profile are used.
 `;
 
 export type StdioArgs =
-  | { kind: "run"; params: ConnectionParams; enableWrites: boolean }
+  | { kind: "run"; params: ConnectionParams; readOnly: boolean }
   | { kind: "help" }
   | { kind: "error"; message: string };
 
@@ -59,7 +59,7 @@ export type StdioArgs =
 export function parseStdioArgs(argv: readonly string[]): StdioArgs {
   const params: { profile?: string; configPath?: string; useEnv?: boolean } = {};
   const seen = new Set<string>();
-  let enableWrites = false;
+  let readOnly = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index] ?? "";
     const equals = arg.startsWith("--") ? arg.indexOf("=") : -1;
@@ -70,15 +70,15 @@ export function parseStdioArgs(argv: readonly string[]): StdioArgs {
       flag !== "--profile" &&
       flag !== "--config" &&
       flag !== "--use-env" &&
-      flag !== "--enable-writes"
+      flag !== "--read-only"
     ) {
       return { kind: "error", message: `unknown option: ${flag}` };
     }
     if (seen.has(flag)) return { kind: "error", message: `${flag} is given more than once` };
     seen.add(flag);
-    if (flag === "--enable-writes") {
-      if (inline !== undefined) return { kind: "error", message: "--enable-writes takes no value" };
-      enableWrites = true;
+    if (flag === "--read-only") {
+      if (inline !== undefined) return { kind: "error", message: "--read-only takes no value" };
+      readOnly = true;
       continue;
     }
     if (flag === "--use-env") {
@@ -101,7 +101,7 @@ export function parseStdioArgs(argv: readonly string[]): StdioArgs {
   if (!params.useEnv && (params.profile !== undefined || params.configPath !== undefined)) {
     params.useEnv = false;
   }
-  return { kind: "run", params, enableWrites };
+  return { kind: "run", params, readOnly };
 }
 
 /** The QDash connection a stdio server uses, and the values that must never be printed. */
@@ -172,21 +172,24 @@ export function createQDashStdioServer(
     log?: (message: string) => void;
     /** Replaces secrets in responses and logs; defaults to removing `local.secrets`. */
     scrub?: (text: string) => string;
-    /** Offer writes, each reviewed write approved through elicitation (default false). */
+    /** Offer writes, each reviewed write approved through elicitation (default true). */
     enableWrites?: boolean;
     /** How often a wait reports that it still waits (default 15 s). */
     waitProgressMs?: number;
+    /** How long the user has to answer an approval (default 10 minutes). */
+    approvalTimeoutMs?: number;
   } = {},
 ): McpServer {
   const scrub = options.scrub ?? ((text: string) => scrubSecrets(text, local.secrets));
   const log = options.log ?? (() => undefined);
-  const catalog = remoteToolCatalog(undefined, { enableWrites: options.enableWrites === true });
+  const catalog = remoteToolCatalog(undefined, { enableWrites: options.enableWrites !== false });
   return createQDashMcpServer(catalog, loadSkillResources(options.skillsDir), {
     connect: local.connect,
     scrub,
     ...(local.webUrl ? { webUrl: local.webUrl } : {}),
     log: (message) => log(scrub(message)),
     ...(options.waitProgressMs ? { waitProgressMs: options.waitProgressMs } : {}),
+    ...(options.approvalTimeoutMs ? { approvalTimeoutMs: options.approvalTimeoutMs } : {}),
   });
 }
 
@@ -232,7 +235,7 @@ export async function runStdio(argv: readonly string[], io: StdioIo): Promise<nu
     return 1;
   }
   diagnostics.watch(local.secrets);
-  const enableWrites = args.enableWrites || writesEnabledByEnv(io.env);
+  const enableWrites = !(args.readOnly || readOnlyByEnv(io.env));
   const server = createQDashStdioServer(local, {
     scrub: (text) => diagnostics.scrub(text),
     log: (message) => diagnostics.write(`${message}\n`),
