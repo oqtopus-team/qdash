@@ -197,19 +197,13 @@ export function summaryToSession(s: ServerSessionSummary): AgentChatSession {
   };
 }
 
-/** Whether a result payload carries answer blocks, each an object with a string `type`. */
+/** Whether a result payload carries an answer `blocks` array (its entries are not inspected). */
 export function isAgentBlocksResult(payload: unknown): payload is AgentBlocksResult {
-  if (payload === null || typeof payload !== "object" || !("blocks" in payload)) return false;
-  const { blocks } = payload;
   return (
-    Array.isArray(blocks) &&
-    blocks.every(
-      (block: unknown) =>
-        block !== null &&
-        typeof block === "object" &&
-        "type" in block &&
-        typeof block.type === "string",
-    )
+    payload !== null &&
+    typeof payload === "object" &&
+    "blocks" in payload &&
+    Array.isArray(payload.blocks)
   );
 }
 

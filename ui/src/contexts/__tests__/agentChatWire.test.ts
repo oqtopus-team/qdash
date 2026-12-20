@@ -2,15 +2,19 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { isAgentBlocksResult, resultToBlocks } from "@/contexts/agentChat/wire";
 
+// Entries are not inspected, matching the server transcript's `_result_blocks`.
+const unvalidatedBlocks: [string, unknown[]][] = [
+  ["no blocks", []],
+  ["a block with a string type", [{ type: "text", content: "Done", chart: null }]],
+  ["a non-object block", ["text"]],
+  ["a null block", [null]],
+  ["a block without a type", [{ content: "text" }]],
+  ["a block whose type is not a string", [{ type: 1 }]],
+];
+
 describe("isAgentBlocksResult", () => {
-  it("accepts a payload whose blocks each carry a string type", () => {
-    expect(
-      isAgentBlocksResult({
-        blocks: [{ type: "text", content: "Done", chart: null }],
-        assessment: null,
-      }),
-    ).toBe(true);
-    expect(isAgentBlocksResult({ blocks: [], assessment: null })).toBe(true);
+  it.each(unvalidatedBlocks)("accepts a blocks array with %s", (_label, blocks) => {
+    expect(isAgentBlocksResult({ blocks, assessment: null })).toBe(true);
   });
 
   it.each([
@@ -18,21 +22,14 @@ describe("isAgentBlocksResult", () => {
     ["a string", "blocks"],
     ["a payload without blocks", { explanation: "text" }],
     ["blocks that are not an array", { blocks: "text" }],
-    ["a block that is not an object", { blocks: ["text"] }],
-    ["a null block", { blocks: [null] }],
-    ["a block without a type", { blocks: [{ content: "text" }] }],
-    ["a block whose type is not a string", { blocks: [{ type: 1 }] }],
   ])("rejects %s", (_label, payload) => {
     expect(isAgentBlocksResult(payload)).toBe(false);
   });
 });
 
 describe("resultToBlocks", () => {
-  it("returns a blocks payload as it is", () => {
-    const payload = {
-      blocks: [{ type: "text", content: "Done", chart: null }],
-      assessment: "good",
-    };
+  it.each(unvalidatedBlocks)("returns a payload with %s as it is", (_label, blocks) => {
+    const payload = { blocks, assessment: "good" };
 
     expect(resultToBlocks(payload)).toBe(payload);
   });
@@ -44,8 +41,8 @@ describe("resultToBlocks", () => {
     });
   });
 
-  it("wraps a payload with malformed blocks as JSON text", () => {
-    const payload = { blocks: ["not a block"] };
+  it("wraps a payload whose blocks are not an array as JSON text", () => {
+    const payload = { blocks: "not blocks" };
 
     expect(resultToBlocks(payload)).toEqual({
       blocks: [{ type: "text", content: JSON.stringify(payload), chart: null }],
