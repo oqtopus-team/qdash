@@ -97,9 +97,10 @@ export function TaskArtifactDownloads({
   const archiveLimitExceeded = archivePaths.length > ARCHIVE_PATH_LIMIT;
 
   return (
-    <div className="space-y-3">
+    // Columns follow the component's own width, so a narrow side panel keeps one column.
+    <div className="@container space-y-3">
       {artifacts.length > 0 && (
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-2 @sm:grid-cols-2">
           {artifacts.map(({ path, label, type }) => (
             <div
               key={`${type}-${path}`}
