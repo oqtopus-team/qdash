@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  GridDisplayModeSwitch,
   GridRegionBackBar,
   GridTemplateRegionOverlay,
   GridViewModeSwitch,
@@ -20,6 +21,19 @@ describe("GridViewModeSwitch", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Lock" }));
     expect(onValueChange).toHaveBeenCalledWith("region");
+  });
+});
+
+describe("GridDisplayModeSwitch", () => {
+  it("offers named Figures and Status displays and reports the chosen one", () => {
+    const onValueChange = vi.fn();
+    render(<GridDisplayModeSwitch value="figures" onValueChange={onValueChange} />);
+
+    expect(screen.getByRole("tablist", { name: "Grid display" })).not.toBeNull();
+    expect(screen.getByRole("tab", { name: "Figures" }).getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Status" }));
+    expect(onValueChange).toHaveBeenCalledWith("status");
   });
 });
 
