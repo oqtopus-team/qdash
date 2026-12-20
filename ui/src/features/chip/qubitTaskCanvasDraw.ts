@@ -8,7 +8,16 @@ import {
 import type { ChipCanvasLayout } from "@/hooks/useChipCanvasLayout";
 import type { Task } from "@/schemas";
 
-import { drawDownloadSelection, drawStatusGlyph, taskStatusColors } from "./taskCanvasDraw";
+import {
+  drawDownloadSelection,
+  drawFigureCard,
+  drawFigureLabel,
+  drawFigureStatusMark,
+  drawStatusGlyph,
+  loadedTaskFigure,
+  taskStatusColors,
+  type TaskFigureSource,
+} from "./taskCanvasDraw";
 
 export interface QubitTaskDrawState {
   layout: ChipCanvasLayout;
@@ -17,17 +26,22 @@ export interface QubitTaskDrawState {
   isDownloadMode: boolean;
   isSelectedForDownload: (qid: string) => boolean;
   canBeDownloaded: (qid: string) => boolean;
+  /** Source of the qubits' result figures; without one, every qubit is a status tile. */
+  figures?: TaskFigureSource;
 }
 
 /**
- * Draw status-colored qubit tiles: plain tiles in `overview`, plus QID and a status glyph in
- * `compact`, plus the status word and MUX labels in `detail`. In download mode, qubits without
- * artifacts are dimmed and selected ones carry a primary ring and check mark.
+ * Draw each qubit's result figure on a white card with a status mark, plus a QID pill from
+ * `compact` up, once a cell is large enough to show one. Until the figure has loaded, or when there is none, the
+ * qubit is a status-colored tile: plain in `overview`, plus QID and a status glyph in
+ * `compact`, plus the status word in `detail`. MUX labels join in `detail`. In download mode,
+ * qubits without artifacts are dimmed and selected ones carry a primary ring and check mark.
  */
 export function drawQubitTaskFrame(frame: ChipCanvasFrame, state: QubitTaskDrawState): void {
   const { ctx, visible, lod, cellPx, colors, cellOrigin } = frame;
   const { layout } = state;
   if (!visible) return;
+  state.figures?.beginFrame();
   const radius = cellPx * 0.14;
 
   for (let row = visible.rowStart; row <= visible.rowEnd; row++) {
@@ -56,10 +70,29 @@ export function drawQubitTaskFrame(frame: ChipCanvasFrame, state: QubitTaskDrawS
       const unavailable = qid !== undefined && state.isDownloadMode && !state.canBeDownloaded(qid);
       const status = taskStatusColors(task.status, colors);
       ctx.globalAlpha = unavailable ? 0.35 : 1;
-      ctx.fillStyle = status.fill;
-      ctx.fill();
+      const figure = loadedTaskFigure(task, cellPx, state.figures);
 
-      if (lod !== "overview" && qid !== undefined) {
+      if (figure && qid !== undefined) {
+        // Overlays stop growing past readable sizes so a zoomed-in figure stays unobstructed.
+        const inset = Math.min(cellPx * 0.04, 4);
+        drawFigureCard(ctx, figure, { x, y, width: cellPx, height: cellPx, radius }, colors);
+        if (lod !== "overview") {
+          drawFigureLabel(ctx, qid, x + inset, y + inset, Math.min(cellPx * 0.15, 12), colors);
+        }
+        drawFigureStatusMark(
+          ctx,
+          task.status,
+          x + cellPx - inset,
+          y + cellPx - inset,
+          Math.min(cellPx * 0.16, 14),
+          colors,
+        );
+      } else {
+        ctx.fillStyle = status.fill;
+        ctx.fill();
+      }
+
+      if (!figure && lod !== "overview" && qid !== undefined) {
         const pad = cellPx * 0.08;
         ctx.fillStyle = status.content;
         ctx.font = canvasFont(cellPx * 0.17);

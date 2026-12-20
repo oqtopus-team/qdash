@@ -16,7 +16,6 @@ import { TaskFigure } from "@/components/charts/TaskFigure";
 import { TaskHistoryModal } from "@/features/chip/modals/TaskHistoryModal";
 import { gridFullscreenPanelClass } from "@/components/ui/GridFullscreenButton";
 import {
-  GridDisplayModeSwitch,
   GridRegionBackBar,
   GridTemplateRegionOverlay,
   GridViewModeSwitch,
@@ -36,6 +35,7 @@ import { usePanClickGuard } from "@/hooks/usePanClickGuard";
 import { useQubitTaskResults } from "@/hooks/useQubitTaskResults";
 import { useTopologyConfig } from "@/hooks/useTopologyConfig";
 import { getQubitGridPosition, type TopologyLayoutParams } from "@/lib/utils/grid-position";
+import { firstFigurePath } from "@/lib/utils/executionFiles";
 import { calculateGridContainerWidth } from "@/lib/utils/grid-layout";
 import {
   buildMuxCellMap,
@@ -43,7 +43,6 @@ import {
   muxLabelAreaClass,
   type MuxGroupBox,
 } from "@/lib/utils/mux-groups";
-import type { GridDisplayMode } from "@/types/gridView";
 
 const NO_MUX_GROUPS: MuxGroupBox[] = [];
 
@@ -75,7 +74,6 @@ interface GridCellProps {
   figurePath: string | null;
   muxBgClass: string;
   showLabels: boolean;
-  showFigures: boolean;
   /** Figure tile below 50px: thinner chrome so the overlays leave the figure visible. */
   compact: boolean;
   zoomMode: "full" | "region";
@@ -92,7 +90,6 @@ const GridCell = memo(function GridCell({
   figurePath,
   muxBgClass,
   showLabels,
-  showFigures,
   compact,
   zoomMode,
   isDownloadMode,
@@ -122,8 +119,8 @@ const GridCell = memo(function GridCell({
   const accessibleName = `${label}${downloadState}`;
   const isUnavailable = isDownloadMode && !canBeDownloaded;
 
-  // Status mode: status-colored tile (heatmap style)
-  if (!showFigures) {
+  // Without a figure: status-colored tile (heatmap style)
+  if (!figurePath) {
     return (
       <Tooltip>
         <TooltipTrigger asChild>
@@ -185,22 +182,18 @@ const GridCell = memo(function GridCell({
               : ""
           } ${isUnavailable ? "opacity-40 cursor-not-allowed" : ""}`}
         >
-          {task.figure_path && figurePath && (
-            <div className={`absolute ${compact ? "inset-0.5" : "inset-1"}`}>
-              <TaskFigure
-                path={figurePath}
-                qid={qid}
-                className="w-full h-full object-contain"
-                hideExpandButton
-              />
-            </div>
-          )}
+          <div className={`absolute ${compact ? "inset-px" : "inset-0.5"}`}>
+            <TaskFigure
+              path={figurePath}
+              qid={qid}
+              className="w-full h-full object-contain"
+              hideExpandButton
+            />
+          </div>
           {showLabels && (
             <div
-              className={`absolute bg-base-100/80 rounded font-medium ${
-                compact
-                  ? "top-0.5 left-0.5 px-0.5 py-px text-[0.5rem] leading-none"
-                  : "top-1 left-1 px-1.5 py-0.5 text-xs"
+              className={`absolute top-0.5 left-0.5 bg-base-100/75 rounded font-medium leading-none ${
+                compact ? "px-0.5 py-px text-[0.5rem]" : "px-1 py-0.5 text-[0.625rem]"
               } ${zoomMode === "full" ? "hidden md:block" : ""}`}
             >
               {qid}
@@ -211,8 +204,8 @@ const GridCell = memo(function GridCell({
             variant="figure"
             className={
               compact
-                ? "absolute bottom-0.5 right-0.5 scale-75 origin-bottom-right"
-                : "absolute bottom-1 right-1"
+                ? "absolute bottom-px right-px scale-75 origin-bottom-right"
+                : "absolute bottom-0.5 right-0.5"
             }
           />
           {/* Download selection overlay */}
@@ -299,7 +292,6 @@ export function QubitGrid({
   );
 
   const [selectedTaskInfo, setSelectedTaskInfo] = useState<SelectedTaskInfo | null>(null);
-  const [displayMode, setDisplayMode] = useState<GridDisplayMode>("figures");
 
   // Fetch task results
   const {
@@ -451,7 +443,6 @@ export function QubitGrid({
   const activeScale = currentScale ?? initialScale;
   const effectiveCellSize = displayCellSize * (viewMode === "pan-zoom" ? activeScale : 1);
   const showLabels = effectiveCellSize >= 20 || zoomMode === "region";
-  const showFigures = displayMode === "figures";
   const compactFigures = effectiveCellSize < 50;
 
   // Grid content (extracted for reuse in both view modes)
@@ -490,11 +481,7 @@ export function QubitGrid({
         }
 
         const task = getTaskResult(qid);
-        const figurePath = task
-          ? Array.isArray(task.figure_path)
-            ? task.figure_path[0]
-            : task.figure_path || null
-          : null;
+        const figurePath = task ? firstFigurePath(task.figure_path) : null;
         const isSelectedForDownload = download.selectedIds.has(qid);
         const canBeDownloaded = hasDownloadableArtifacts(task);
 
@@ -506,7 +493,6 @@ export function QubitGrid({
             figurePath={figurePath}
             muxBgClass={muxBgClass}
             showLabels={showLabels}
-            showFigures={showFigures}
             compact={compactFigures}
             zoomMode={zoomMode}
             isDownloadMode={download.isSelecting}
@@ -587,7 +573,6 @@ export function QubitGrid({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg py-2">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <GridViewModeSwitch value={viewMode} onValueChange={changeViewMode} />
-          <GridDisplayModeSwitch value={displayMode} onValueChange={setDisplayMode} />
 
           <div
             className={

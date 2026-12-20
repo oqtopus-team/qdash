@@ -1,24 +1,29 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { executionFigureUrl } from "@/lib/utils/executionFiles";
 import { expectNoA11yViolations } from "@/test/a11y";
 import {
   canvasJumpTo,
+  figureImages,
   installCanvasContextStub,
+  installFigureImageStub,
   lastCanvasFrame,
+  loadAllFigures,
   squareChipTopology,
 } from "@/test/chipCanvas";
 import { renderWithRouter } from "@/test/router";
 
 import { QubitTaskCanvas } from "../QubitTaskCanvas";
 
-const { taskResults, loading } = vi.hoisted(() => ({
+const { taskResults, loading, chipSize } = vi.hoisted(() => ({
   taskResults: { current: {} as Record<string, unknown> },
   loading: { current: false },
+  chipSize: { current: 12 },
 }));
 
 vi.mock("@/hooks/useTopologyConfig", () => ({
-  useTopologyConfig: () => squareChipTopology(12),
+  useTopologyConfig: () => squareChipTopology(chipSize.current),
 }));
 
 vi.mock("@/hooks/useQubitTaskResults", () => ({
@@ -46,9 +51,9 @@ vi.mock("@/features/chip/modals/TaskHistoryModal", () => ({
 }));
 
 /** Completed results with figures, except a failed Q5, a running Q7, and Q9 without files. */
-function results() {
+function results(count = 144) {
   return Object.fromEntries(
-    Array.from({ length: 144 }, (_, qid) => [
+    Array.from({ length: count }, (_, qid) => [
       String(qid),
       {
         name: "CheckRabi",
@@ -68,7 +73,7 @@ function renderCanvas() {
       topologyId="square"
       selectedTask="CheckRabi"
       selectedDate="latest"
-      gridSize={12}
+      gridSize={chipSize.current}
     />,
   );
 }
@@ -97,9 +102,12 @@ function clickCell(row: number, col: number) {
 }
 
 let restoreCanvas: () => void;
+let restoreImages: () => void;
 
 beforeEach(() => {
   restoreCanvas = installCanvasContextStub();
+  restoreImages = installFigureImageStub();
+  chipSize.current = 12;
   taskResults.current = results();
   loading.current = false;
 });
@@ -107,17 +115,61 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   restoreCanvas();
+  restoreImages();
 });
 
 describe("QubitTaskCanvas", () => {
-  it("draws status tiles with QIDs and status marks", () => {
+  it("draws status tiles with QIDs and status marks until figures load", () => {
     renderCanvas();
 
     const frame = lastCanvasFrame();
     expect(frame.fills).toBeGreaterThanOrEqual(144);
+    expect(frame.images).toHaveLength(0);
     expect(frame.texts).toContain("143");
     expect(frame.texts).toContain("✕");
     expect(frame.texts).toContain("↻");
+  });
+
+  it("draws every qubit's figure without a display toggle once loaded", () => {
+    renderCanvas();
+    expect(screen.queryByRole("tablist", { name: "Grid display" })).toBeNull();
+    // Q9 has no figure, so it is never requested.
+    expect(figureImages()).toHaveLength(143);
+
+    loadAllFigures();
+
+    const frame = lastCanvasFrame();
+    expect(frame.images).toHaveLength(143);
+    expect(frame.images).toContain(executionFigureUrl("/figures/0.png"));
+    expect(frame.images).not.toContain(executionFigureUrl("/figures/9.png"));
+    // Overlays keep the QID and status readable on the figures.
+    expect(frame.texts).toContain("143");
+    expect(frame.texts).toContain("✕");
+    expect(frame.texts).toContain("↻");
+  });
+
+  it("keeps the status tile of a qubit whose figure failed to load", () => {
+    renderCanvas();
+    const broken = figureImages().find((image) => image.src.includes("%2F3.png"))!;
+
+    broken.fail();
+    loadAllFigures();
+
+    const frame = lastCanvasFrame();
+    expect(frame.images).toHaveLength(142);
+    expect(frame.images).not.toContain(executionFigureUrl("/figures/3.png"));
+  });
+
+  it("fetches no figures for cells under 16px, as on a fitted 1024-qubit chip", () => {
+    chipSize.current = 32;
+    taskResults.current = results(1024);
+    renderCanvas();
+    loadAllFigures();
+
+    // Fitted to 800x560, a 32x32 chip's cells are about 14.6px.
+    expect(figureImages()).toHaveLength(0);
+    expect(lastCanvasFrame().images).toHaveLength(0);
+    expect(lastCanvasFrame().fills).toBeGreaterThanOrEqual(1024);
   });
 
   it("shows the selected qubit's live figure and steps it with the arrow keys", () => {
@@ -188,8 +240,9 @@ describe("QubitTaskCanvas", () => {
     expect(document.querySelector(".loading-spinner")).not.toBeNull();
   });
 
-  it("has no accessibility violations with the inspector open", async () => {
+  it("has no accessibility violations with figures and the inspector open", async () => {
     renderCanvas();
+    loadAllFigures();
     jumpTo("Q3");
     expect(inspector()).not.toBeNull();
 

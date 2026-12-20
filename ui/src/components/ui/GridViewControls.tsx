@@ -1,6 +1,6 @@
 import type { CSSProperties, HTMLAttributes, ReactNode, Ref } from "react";
 
-import { Image, LayoutGrid, Lock, ZoomIn } from "lucide-react";
+import { Lock, ZoomIn } from "lucide-react";
 import {
   TransformComponent,
   TransformWrapper,
@@ -11,7 +11,7 @@ import { GridFullscreenButton } from "@/components/ui/GridFullscreenButton";
 import { GridZoomControls } from "@/components/ui/GridZoomControls";
 import { LockedGridScroller } from "@/components/ui/LockedGridScroller";
 import { ViewSwitch, type ViewSwitchItem } from "@/components/ui/ViewSwitch";
-import type { GridDisplayMode, GridRegion, GridViewMode } from "@/types/gridView";
+import type { GridRegion, GridViewMode } from "@/types/gridView";
 
 const GRID_VIEW_ITEMS: readonly ViewSwitchItem<GridViewMode>[] = [
   {
@@ -44,41 +44,6 @@ export function GridViewModeSwitch({ value, onValueChange }: GridViewModeSwitchP
       value={value}
       onValueChange={onValueChange}
       items={GRID_VIEW_ITEMS}
-    />
-  );
-}
-
-const GRID_DISPLAY_ITEMS: readonly ViewSwitchItem<GridDisplayMode>[] = [
-  {
-    value: "figures",
-    label: <span className="hidden sm:inline">Figures</span>,
-    icon: <Image aria-hidden="true" />,
-    ariaLabel: "Figures",
-    title: "Show result figures",
-  },
-  {
-    value: "status",
-    label: <span className="hidden sm:inline">Status</span>,
-    icon: <LayoutGrid aria-hidden="true" />,
-    ariaLabel: "Status",
-    title: "Show status tiles",
-  },
-];
-
-interface GridDisplayModeSwitchProps {
-  value: GridDisplayMode;
-  onValueChange: (mode: GridDisplayMode) => void;
-}
-
-/** Figures/Status switch of a chip task grid: result figures or status-colored tiles. */
-export function GridDisplayModeSwitch({ value, onValueChange }: GridDisplayModeSwitchProps) {
-  return (
-    <ViewSwitch
-      ariaLabel="Grid display"
-      size="sm"
-      value={value}
-      onValueChange={onValueChange}
-      items={GRID_DISPLAY_ITEMS}
     />
   );
 }
