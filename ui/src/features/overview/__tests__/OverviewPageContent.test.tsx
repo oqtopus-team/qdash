@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { expectNoA11yViolations } from "@/test/a11y";
+
 import { OverviewPageContent } from "@/features/overview/OverviewPageContent";
 import { toIsoSeconds } from "@/lib/utils/datetime";
 
@@ -293,6 +295,35 @@ vi.mock("@/features/overview/CouplingMetricGrid", () => ({
   ),
 }));
 
+// Canvas (Beta) stand-ins: they report which presentation the page chose and forward clicks.
+vi.mock("@/features/overview/OverviewQubitCanvas", () => ({
+  OverviewQubitCanvas: ({
+    presentation,
+    onQubitClick,
+  }: {
+    presentation?: string;
+    onQubitClick?: (qid: string) => void;
+  }) => (
+    <button type="button" onClick={() => onQubitClick?.("0")}>
+      {`Canvas qubit ${presentation ?? "metric"}`}
+    </button>
+  ),
+}));
+
+vi.mock("@/features/overview/OverviewCouplingCanvas", () => ({
+  OverviewCouplingCanvas: ({
+    presentation,
+    onCouplingClick,
+  }: {
+    presentation?: string;
+    onCouplingClick?: (couplingId: string) => void;
+  }) => (
+    <button type="button" onClick={() => onCouplingClick?.("0-1")}>
+      {`Canvas coupling ${presentation ?? "metric"}`}
+    </button>
+  ),
+}));
+
 describe("OverviewPageContent", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -571,5 +602,53 @@ describe("OverviewPageContent", () => {
 
     fireEvent.click(metric.getByRole("button", { name: "Open qubit" }));
     expect(screen.getByTestId("metric-note-modal").textContent).toBe("0:readout_amplitude");
+  });
+
+  describe("chip renderer", () => {
+    const rendererTab = (name: string) =>
+      within(screen.getByRole("tablist", { name: "Overview chip renderer" })).getByRole("tab", {
+        name,
+      });
+
+    beforeEach(() => localStorage.clear());
+    afterEach(() => localStorage.clear());
+
+    it("switches the summary and metric topologies to Canvas (Beta) and keeps their clicks", async () => {
+      render(<OverviewPageContent />);
+      fireEvent.click(screen.getByRole("button", { name: /Target Summaries/ }));
+      expect(rendererTab("Grid").getAttribute("aria-selected")).toBe("true");
+      await expectNoA11yViolations();
+      expect(screen.getAllByRole("button", { name: "Open qubit" }).length).toBeGreaterThan(0);
+
+      fireEvent.click(rendererTab("Canvas (Beta)"));
+
+      expect(localStorage.getItem("qdash:chip-grid:renderer")).toBe("canvas");
+      expect(screen.queryByRole("button", { name: "Open qubit" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Open coupling" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Canvas coupling summary" })).toBeTruthy();
+      await expectNoA11yViolations();
+
+      fireEvent.click(screen.getByRole("button", { name: "Canvas qubit summary" }));
+      expect(screen.getByTestId("target-note-modal").textContent).toContain("0");
+
+      fireEvent.click(screen.getByRole("button", { name: /1 qubit metric without data/ }));
+      fireEvent.click(screen.getAllByText("Show topology")[0]);
+      fireEvent.click(screen.getByRole("button", { name: "Canvas qubit metric" }));
+      expect(screen.getByTestId("metric-note-modal").textContent).toContain("0:t1");
+    });
+
+    it("starts with the stored Canvas (Beta) choice and switches back to the grids", () => {
+      localStorage.setItem("qdash:chip-grid:renderer", "canvas");
+      render(<OverviewPageContent />);
+      fireEvent.click(screen.getByRole("button", { name: /Target Summaries/ }));
+      expect(rendererTab("Canvas (Beta)").getAttribute("aria-selected")).toBe("true");
+      expect(screen.getByRole("button", { name: "Canvas qubit summary" })).toBeTruthy();
+
+      fireEvent.click(rendererTab("Grid"));
+
+      expect(localStorage.getItem("qdash:chip-grid:renderer")).toBe("grid");
+      expect(screen.queryByRole("button", { name: "Canvas qubit summary" })).toBeNull();
+      expect(screen.getAllByRole("button", { name: "Open qubit" }).length).toBeGreaterThan(0);
+    });
   });
 });

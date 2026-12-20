@@ -7,8 +7,7 @@ import { Bot, Plus } from "lucide-react";
 
 import { dateToDateTimeLocal, formatDateTime, toIsoSeconds } from "@/lib/utils/datetime";
 
-import { CouplingGrid } from "./CouplingGrid";
-import { QubitGrid } from "./QubitGrid";
+import { ChipGridRendererSwitch } from "./ChipGridRendererSwitch";
 import { ChipManageModal } from "./ChipManageModal";
 import { CreateChipModal } from "./modals/CreateChipModal";
 
@@ -557,19 +556,9 @@ export function ChipPageContent() {
             <div className="w-full flex justify-center py-12">
               <QuantumLoader size="lg" />
             </div>
-          ) : activeViewMode === "1q" ? (
-            <QubitGrid
-              chipId={selectedChip}
-              topologyId={topologyId}
-              selectedTask={selectedTask}
-              selectedDate={selectedDate}
-              startAt={taskResultStartAt}
-              endAt={taskResultEndAt}
-              gridSize={gridSize}
-              onDateChange={setSelectedDate}
-            />
-          ) : activeViewMode === "2q" ? (
-            <CouplingGrid
+          ) : activeViewMode === "1q" || activeViewMode === "2q" ? (
+            <ChipGridRendererSwitch
+              target={activeViewMode}
               chipId={selectedChip}
               topologyId={topologyId}
               selectedTask={selectedTask}

@@ -40,7 +40,7 @@ import { calculateGridDimension } from "@/lib/utils/grid-layout";
 
 const NO_MUX_GROUPS: MuxGroupBox[] = [];
 
-interface CouplingGridProps {
+export interface CouplingGridProps {
   chipId: string;
   topologyId: string;
   selectedTask: string;
