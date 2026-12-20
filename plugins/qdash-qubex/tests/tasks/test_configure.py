@@ -1,5 +1,6 @@
 """Configuration tasks preserve readout isolation and select usable EF channels."""
 
+import math
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
@@ -12,6 +13,7 @@ from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._runtime.validation import require_ef_configuration
 from qdash_qubex.tasks.box_setup.configure import Configure, ConfigureEF
 from qdash_qubex.tasks.box_setup.configure_all import ConfigureAll
+from qdash_qubex.tasks.box_setup.readout_configure import ReadoutConfigure
 
 
 class ConfigurationExperiment:
@@ -253,3 +255,23 @@ def test_configure_all_rejects_invalid_configuration_mode_before_connecting() ->
         task.run(cast("Any", backend), "")
 
     experiment.assert_not_called()
+
+
+@pytest.mark.parametrize("qubits", [[0], [0.0], ["0"]])
+def test_readout_configure_accepts_integral_qubit_ids(qubits: list[Any]) -> None:
+    exp = ConfigurationExperiment()
+    resonators = [
+        SimpleNamespace(qubit="Q00", frequency=10.0),
+        SimpleNamespace(qubit="Q01", frequency=10.1),
+    ]
+    system = SimpleNamespace(resonators=resonators)
+    cast("Any", exp).config_loader = SimpleNamespace(get_experiment_system=lambda **_kw: system)
+    task = ReadoutConfigure()
+    task.run_parameters["qubits"].value = qubits
+
+    task.run(_backend(exp), "")
+
+    assert resonators[0].frequency == 10.0
+    assert math.isnan(resonators[1].frequency)
+    exp.system_manager.set_experiment_system.assert_called_once_with(system)
+    exp.system_manager.push.assert_called_once_with(["box-1"], confirm=False)

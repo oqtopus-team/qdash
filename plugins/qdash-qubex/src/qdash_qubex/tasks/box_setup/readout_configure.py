@@ -47,7 +47,7 @@ class ReadoutConfigure(QubexTask):
             qubits = self.run_parameters["qubits"].get_value()
             if len(qubits) == 0:
                 return RunResult(raw_result=None)
-            qubits = [self.get_qubit_label(backend, str(qubit)) for qubit in qubits]
+            qubits = [self.get_qubit_label(backend, str(int(qubit))) for qubit in qubits]
             for r in sys.resonators:
                 if r.qubit not in qubits:
                     r.frequency = np.nan  # Update readout only

@@ -494,15 +494,15 @@ class CheckQubitSpectroscopy(QubexTask):
         if readout_freq_param is None or readout_freq_param.value is None:
             raise ValueError("readout_frequency input parameter is required")
 
+        resonator_label = self.get_resonator_label(backend, qid)
         with (
             guard_quel3_execution(f"qubit spectroscopy of {label}"),
             quel3_sweep_port_workaround(exp, label),
             self._modified_qubit_readout_frequencies(
                 exp,
                 qubit_label=label,
-                frequency_overrides={
-                    self.get_resonator_label(backend, qid): float(readout_freq_param.value)
-                },
+                resonator_label=resonator_label,
+                frequency_overrides={resonator_label: float(readout_freq_param.value)},
             ),
         ):
 
@@ -569,6 +569,7 @@ class CheckQubitSpectroscopy(QubexTask):
                     self._modified_qubit_readout_frequencies(
                         exp,
                         qubit_label=label,
+                        resonator_label=resonator_label,
                         frequency_overrides={resonator_label: values.readout_frequency},
                     ),
                 ):

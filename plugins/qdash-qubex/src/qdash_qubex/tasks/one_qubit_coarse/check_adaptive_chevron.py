@@ -263,6 +263,7 @@ class CheckAdaptiveChevron(QubexTask):
             self._modified_qubit_readout_frequencies(
                 exp,
                 qubit_label=label,
+                resonator_label=resonator_label,
                 frequency_overrides={label: control_freq, resonator_label: readout_freq},
             ),
         ):
@@ -507,6 +508,7 @@ class CheckAdaptiveChevron(QubexTask):
             self._modified_qubit_readout_frequencies(
                 exp,
                 qubit_label=label,
+                resonator_label=resonator_label,
                 frequency_overrides={
                     label: inputs.control_frequency,
                     resonator_label: inputs.readout_frequency,
