@@ -60,6 +60,42 @@ export interface RemoteCallOptions {
   scrub(text: string): string;
 }
 
+// A tool name as pi-qdash's guidance writes one: pi-qdash's own, or another pi package's.
+const TOOL_REFERENCE = /\b(?:qdash|qcal)_[a-z0-9_]+\b/g;
+// pi CLI wording that means nothing to an MCP client.
+const PI_ONLY = /\bpi\b|\btool_search\b|\bcode mode\b/i;
+
+/**
+ * The `promptGuidelines` of a tool an MCP client can follow: those naming only offered tools
+ * and no pi CLI feature. A guideline that sends the model to a refused or another package's
+ * tool would only produce failed calls here.
+ */
+export function remoteGuidelines(
+  guidelines: readonly string[] | undefined,
+  offered: (name: string) => boolean = isRemoteReadTool,
+): string[] {
+  return (guidelines ?? [])
+    .map((guideline) => guideline.trim())
+    .filter(
+      (guideline) =>
+        guideline.length > 0 &&
+        !PI_ONLY.test(guideline) &&
+        [...guideline.matchAll(TOOL_REFERENCE)].every(([name]) => offered(name)),
+    );
+}
+
+/** `description` with the tool's usable guidelines appended as a "Guidance:" list. */
+export function describeRemoteTool(definition: QDashToolDefinition): string {
+  const guidelines = remoteGuidelines(definition.promptGuidelines);
+  if (guidelines.length === 0) return definition.description;
+  return [
+    definition.description.trimEnd(),
+    "",
+    "Guidance:",
+    ...guidelines.map((guideline) => `- ${guideline}`),
+  ].join("\n");
+}
+
 /** A JSON copy of `schema` without the connection arguments a remote caller never sets. */
 export function remoteInputSchema(schema: unknown): Tool["inputSchema"] {
   // A JSON round trip drops TypeBox's symbol keys and gives the listing its own object.
@@ -145,7 +181,7 @@ export function remoteToolCatalog(
       listing: {
         name,
         title: definition.label,
-        description: definition.description,
+        description: describeRemoteTool(definition),
         inputSchema: remoteInputSchema(definition.parameters),
         annotations: { title: definition.label, ...READ_ONLY_ANNOTATIONS },
       },

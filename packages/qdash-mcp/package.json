@@ -5,8 +5,12 @@
   "description": "Remote MCP (Streamable HTTP) server offering pi-qdash's read-only QDash tools and skills",
   "license": "Apache-2.0",
   "type": "module",
+  "bin": {
+    "qdash-mcp": "./src/cli.ts"
+  },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./stdio": "./src/stdio.ts"
   },
   "engines": {
     "bun": ">=1.4.0"

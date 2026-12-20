@@ -7,38 +7,16 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import {
-  CallToolRequestSchema,
-  McpError,
-  ListResourcesRequestSchema,
-  ListToolsRequestSchema,
-  ReadResourceRequestSchema,
-} from "@modelcontextprotocol/sdk/types.js";
 
-import {
-  callerFromHeaders,
-  withoutSecret,
-  wwwAuthenticate,
-  type AuthFailure,
-  type RemoteCaller,
-} from "./auth.ts";
+import { callerFromHeaders, withoutSecret, wwwAuthenticate, type AuthFailure } from "./auth.ts";
 import { callerConnection, verifyCaller, type QDashUpstream } from "./connection.ts";
-import { loadSkillResources, type SkillResources } from "./resources.ts";
-import { remoteToolCatalog, type RemoteToolCatalog } from "./tools.ts";
+import { createQDashMcpServer } from "./mcp-server.ts";
+import { loadSkillResources } from "./resources.ts";
+import { remoteToolCatalog } from "./tools.ts";
 
 export const MCP_PATH = "/mcp";
-const SERVER_NAME = "qdash";
-const SERVER_VERSION = "0.1.0";
 const DEFAULT_MAX_BODY_BYTES = 4 * 1024 * 1024;
-const RESOURCE_NOT_FOUND = -32002;
-
-const INSTRUCTIONS = [
-  "QDash calibration data, read as the user whose QDash token this connection carries: chips, qubits, couplings, executions, task results, metrics, time series, figures, flows, and forum posts.",
-  "Every tool only reads. Writes (running pipelines or flows, sessions, commits, forum posts) are not available here; use the QDash web Agent or pi CLI, where the user approves each write.",
-  "Workflow guidance for QDash calibration is offered as resources under qdash://skills/; read qdash://skills/qdash first.",
-].join(" ");
 
 export interface QDashMcpOptions extends QDashUpstream {
   /** Skill documents to offer as resources (default: pi-qdash's skills directory). */
@@ -116,49 +94,6 @@ function sendRpcError(
   sendJson(res, status, { jsonrpc: "2.0", error: { code, message }, id: null }, headers);
 }
 
-/** One MCP server instance for one request, acting as `caller`. */
-function requestServer(
-  catalog: RemoteToolCatalog,
-  skills: SkillResources,
-  upstream: QDashUpstream,
-  caller: RemoteCaller,
-  webUrl: string | undefined,
-  log: (message: string) => void,
-): McpServer {
-  const mcp = new McpServer(
-    { name: SERVER_NAME, version: SERVER_VERSION },
-    { capabilities: { tools: {}, resources: {} }, instructions: INSTRUCTIONS },
-  );
-  const connect = callerConnection(upstream, caller);
-  const scrub = (text: string) => withoutSecret(text, caller);
-  mcp.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [...catalog.tools] }));
-  mcp.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-    const started = Date.now();
-    const result = await catalog.call(request.params.name, request.params.arguments, {
-      connect,
-      signal: extra.signal,
-      ...(webUrl ? { webUrl } : {}),
-      scrub,
-    });
-    // Tool names are the server's own or refused; arguments and results are never logged.
-    const name = catalog.has(request.params.name) ? request.params.name : "(refused)";
-    log(
-      `[qdash-mcp] tools/call ${name} ${result.isError ? "error" : "ok"} ${Date.now() - started}ms`,
-    );
-    return result;
-  });
-  mcp.server.setRequestHandler(ListResourcesRequestSchema, () => ({
-    resources: [...skills.resources],
-  }));
-  mcp.server.setRequestHandler(ReadResourceRequestSchema, (request) => {
-    const result = skills.read(request.params.uri);
-    // -32002 is the MCP code for an unknown resource.
-    if (!result) throw new McpError(RESOURCE_NOT_FOUND, "Resource not found");
-    return result;
-  });
-  return mcp;
-}
-
 /** Build the handler of the MCP endpoint; the tools and skills are indexed once, here. */
 export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler {
   const upstream: QDashUpstream = {
@@ -209,7 +144,13 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
         return;
       }
     }
-    const mcp = requestServer(catalog, skills, upstream, auth.caller, webUrl, log);
+    const caller = auth.caller;
+    const mcp = createQDashMcpServer(catalog, skills, {
+      connect: callerConnection(upstream, caller),
+      scrub: (text) => withoutSecret(text, caller),
+      ...(webUrl ? { webUrl } : {}),
+      log,
+    });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

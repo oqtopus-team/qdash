@@ -49,13 +49,14 @@ export type QDashToolRegistrar = Pick<ExtensionAPI, "registerTool">;
 
 /**
  * The host-neutral part of a pi-qdash tool definition: what a host other than
- * pi offers and runs. Rendering, prompt guidance, and pi's exposure settings
- * stay with pi.
+ * pi offers and runs. Rendering and pi's exposure settings stay with pi.
  */
 export interface QDashToolDefinition {
   readonly name: string;
   readonly label: string;
   readonly description: string;
+  /** How to use the tool, as pi adds it to the system prompt; another host may show it too. */
+  readonly promptGuidelines?: readonly string[];
   readonly parameters: TSchema;
   readonly outputSchema?: TSchema;
   readonly annotations?: ToolAnnotations;

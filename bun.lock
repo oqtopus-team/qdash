@@ -94,6 +94,9 @@
     "packages/qdash-mcp": {
       "name": "@oqtopus-team/qdash-mcp",
       "version": "0.0.0",
+      "bin": {
+        "qdash-mcp": "./src/cli.ts",
+      },
       "dependencies": {
         "@earendil-works/pi-schema": "1.10.0",
         "@modelcontextprotocol/sdk": "1.32.3",

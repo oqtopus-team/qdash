@@ -20,9 +20,14 @@ import { collectQDashTools } from "@oqtopus-team/pi-qdash/extensions/tools/regis
 
 import {
   createQDashMcpHandler,
+  describeRemoteTool,
   isMcpRequestTarget,
   loadSkillResources,
+  markdownDescription,
   piQdashSkillsDir,
+  promptTexts,
+  remoteGuidelines,
+  TOOL_ROUTING_GUIDE_URI,
 } from "../src/index.ts";
 
 // A 1x1 PNG: the figure tools return it as image content.
@@ -301,14 +306,15 @@ test("tool parity: the offered tools are pi-qdash's own definitions, selected by
   const client = await connect(alice);
   try {
     const { tools } = await client.listTools();
-    // pi-qdash's registration order, and its descriptions.
+    // pi-qdash's registration order, and its descriptions with their usable guidance.
     assert.deepEqual(
       tools.map((tool) => tool.name),
       expected,
     );
     for (const tool of tools) {
       const definition = definitions.get(tool.name);
-      assert.equal(tool.description, definition.description, tool.name);
+      assert.equal(tool.description, describeRemoteTool(definition), tool.name);
+      assert.ok(tool.description.startsWith(definition.description.trimEnd()), tool.name);
       assert.equal(tool.title, definition.label, tool.name);
       const own = Object.keys(definition.parameters.properties ?? {}).filter(
         (key) => !CONNECTION_ARGUMENT_NAMES.includes(key),
@@ -499,7 +505,7 @@ test("the skill index skips symlinks, loose files, and unsafe names", () => {
     skills.resources.map((resource) => [resource.uri, resource.name, resource.description]),
     [
       ["qdash://skills/good", "good", "A good skill"],
-      ["qdash://skills/good/references/notes.md", "good/references/notes.md", undefined],
+      ["qdash://skills/good/references/notes.md", "good/references/notes.md", "notes"],
     ],
   );
   assert.equal(skills.read("qdash://skills/good/linked.md"), undefined);
@@ -547,5 +553,208 @@ test("links in remote results use the configured web URL; QDASH_WEB_URL is never
     await client.close();
     if (saved === undefined) delete process.env.QDASH_WEB_URL;
     else process.env.QDASH_WEB_URL = saved;
+  }
+});
+
+const OFFERED = new Set(REMOTE_READ_TOOL_NAMES);
+const toolReferences = (text) =>
+  [...text.matchAll(/\b(?:qdash|qcal)_[a-z0-9_]+\b/g)].map(([name]) => name);
+
+test("initialize instructions carry the tool routing guide for the offered tools only", async () => {
+  const client = await connect(alice);
+  try {
+    const instructions = client.getInstructions();
+    assert.match(instructions, /Tool routing/);
+    assert.match(instructions, /Stored values/);
+    assert.match(instructions, /Diagnosis/);
+    assert.match(instructions, /`qdash_build_execution_triage_context`/);
+    assert.ok(instructions.includes(TOOL_ROUTING_GUIDE_URI));
+    // No write request type, no pi-only search advice, no tool the server refuses.
+    assert.doesNotMatch(instructions, /^- Writes |tool_search/m);
+    for (const name of toolReferences(instructions)) assert.ok(OFFERED.has(name), name);
+
+    const { resources } = await client.listResources();
+    assert.equal(resources[0].uri, TOOL_ROUTING_GUIDE_URI);
+    const guide = await client.readResource({ uri: TOOL_ROUTING_GUIDE_URI });
+    assert.equal(guide.contents[0].mimeType, "text/markdown");
+    assert.match(guide.contents[0].text, /^# QDash tool routing\n/);
+    assert.match(guide.contents[0].text, /`qdash_get_chip_metrics`/);
+  } finally {
+    await client.close();
+  }
+});
+
+test("tool descriptions carry pi-qdash's promptGuidelines that an MCP client can follow", async () => {
+  const definitions = collectQDashTools();
+  const client = await connect(alice);
+  try {
+    const { tools } = await client.listTools();
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    const evidence = byName.get("qdash_get_task_result_evidence").description;
+    assert.match(evidence, /\n\nGuidance:\n- Use qdash_get_task_result_evidence when diagnosing/);
+    // The triage guideline that sends the model to qcal_evaluate (another package) is left out;
+    // the others stay.
+    const triage = byName.get("qdash_build_execution_triage_context").description;
+    assert.doesNotMatch(triage, /qcal_evaluate/);
+    assert.match(triage, /Guidance:\n- Its provenance history is limited/);
+    assert.ok(tools.filter((tool) => tool.description.includes("\nGuidance:\n")).length >= 30);
+    for (const tool of tools) {
+      const guidance = tool.description.split("\nGuidance:\n")[1] ?? "";
+      for (const name of toolReferences(guidance))
+        assert.ok(OFFERED.has(name), `${tool.name}: ${name}`);
+      assert.doesNotMatch(guidance, /\bpi\b|tool_search/, tool.name);
+      if (!definitions.get(tool.name).promptGuidelines?.length) {
+        assert.equal(tool.description, definitions.get(tool.name).description, tool.name);
+      }
+    }
+  } finally {
+    await client.close();
+  }
+  assert.deepEqual(
+    remoteGuidelines(
+      [
+        "Use qdash_list_chips.",
+        "",
+        "  ",
+        "Then qcal_evaluate.",
+        "After pi restarted.",
+        "Prefer it to qdash_raw_get.",
+      ],
+      (name) => name === "qdash_list_chips",
+    ),
+    ["Use qdash_list_chips."],
+  );
+});
+
+test("prompts: listed with typed arguments, expanded by prompts/get, unknown names refused", async () => {
+  const client = await connect(alice);
+  try {
+    assert.ok(client.getServerCapabilities().prompts);
+    const { prompts } = await client.listPrompts();
+    assert.deepEqual(
+      prompts.map((prompt) => prompt.name),
+      ["chip-health", "triage-execution", "investigate-target", "calibration-guide"],
+    );
+    for (const prompt of prompts) assert.ok(prompt.description, prompt.name);
+    const investigate = prompts.find((prompt) => prompt.name === "investigate-target");
+    assert.deepEqual(
+      investigate.arguments.map((argument) => [argument.name, argument.required === true]),
+      [
+        ["target", true],
+        ["chipId", false],
+      ],
+    );
+
+    const health = await client.getPrompt({ name: "chip-health", arguments: { chipId: "64Q" } });
+    assert.equal(health.messages.length, 1);
+    assert.equal(health.messages[0].role, "user");
+    assert.match(health.messages[0].content.text, /chip `64Q`/);
+    assert.match(health.messages[0].content.text, /`qdash_get_chip_metrics`/);
+
+    const fallback = await client.getPrompt({ name: "triage-execution" });
+    assert.match(fallback.messages[0].content.text, /`qdash_list_executions`/);
+    assert.match(fallback.messages[0].content.text, /`qdash_get_default_chip`/);
+    const triage = await client.getPrompt({
+      name: "triage-execution",
+      arguments: { executionId: "20260101-001" },
+    });
+    assert.match(triage.messages[0].content.text, /execution `20260101-001`/);
+
+    for (const [request, message] of [
+      [{ name: "no-such-prompt" }, /Unknown prompt: no-such-prompt/],
+      [{ name: "investigate-target" }, /needs the argument target/],
+      [{ name: "investigate-target", arguments: { target: "  " } }, /needs the argument target/],
+      [{ name: "chip-health", arguments: { other: "x" } }, /has no argument other/],
+      [{ name: "chip-health", arguments: { chipId: "a\nb" } }, /one line/],
+      [{ name: "chip-health", arguments: { chipId: "x".repeat(201) } }, /one line/],
+    ]) {
+      await assert.rejects(client.getPrompt(request), (error) => {
+        assert.equal(error.code, -32602, JSON.stringify(request));
+        assert.match(error.message, message);
+        return true;
+      });
+    }
+
+    // Every tool and resource a prompt names is one this server offers.
+    const { resources } = await client.listResources();
+    const uris = new Set(resources.map((resource) => resource.uri));
+    for (const text of [
+      ...promptTexts(),
+      ...promptTexts({ chipId: "c", executionId: "e", target: "1", goal: "g" }),
+    ]) {
+      const tools = toolReferences(text);
+      assert.ok(tools.length > 0);
+      for (const name of tools) assert.ok(OFFERED.has(name), name);
+      for (const [uri] of text.matchAll(/qdash:\/\/[a-z-]+\/[A-Za-z0-9._/-]*[A-Za-z0-9]/g)) {
+        assert.ok(uris.has(uri), uri);
+      }
+    }
+  } finally {
+    await client.close();
+  }
+});
+
+test("every skill sub-document resource has a description from its heading and first sentence", async () => {
+  const client = await connect(alice);
+  try {
+    const { resources } = await client.listResources();
+    const documents = resources.filter((resource) =>
+      /^qdash:\/\/skills\/[^/]+\/.+/.test(resource.uri),
+    );
+    assert.ok(documents.length > 0);
+    for (const resource of documents) {
+      assert.ok(resource.description?.trim(), resource.uri);
+      assert.ok(resource.description.length <= 200, resource.uri);
+    }
+    const api = documents.find((resource) => resource.uri.endsWith("/references/api.md"));
+    assert.equal(
+      api.description,
+      "The `qdash_metrics` API: Metric scripts import from `qdash_metrics` only.",
+    );
+  } finally {
+    await client.close();
+  }
+  assert.equal(
+    markdownDescription(
+      "---\nname: x\n---\n<!-- note -->\n# Title #\n\n```\n# not a heading\n```\n\nFirst line\ncontinues. Second.\n",
+    ),
+    "Title: First line continues.",
+  );
+  assert.equal(markdownDescription("- only\n- a list\n"), undefined);
+  // Indented code (four spaces or a tab) and indented fences are not prose.
+  assert.equal(
+    markdownDescription(
+      "# T\n\n    code line.\n\tmore code.\n\n   ```\n   fenced.\n   ```\n\nProse here.",
+    ),
+    "T: Prose here.",
+  );
+  assert.equal(markdownDescription("    only code.\n"), undefined);
+  assert.equal(markdownDescription(`# T\n\n${"word ".repeat(80)}`).length, 200);
+});
+
+test("prompts/get scrubs the caller's token from prompt text and invalid-params errors", async () => {
+  const client = await connect(alice);
+  try {
+    const result = await client.getPrompt({
+      name: "chip-health",
+      arguments: { chipId: "token-alice" },
+    });
+    assert.match(result.messages[0].content.text, /chip `\[redacted\]`/);
+    assert.doesNotMatch(JSON.stringify(result), /token-alice/);
+    for (const request of [
+      { name: "token-alice" },
+      { name: "chip-health", arguments: { "token-alice": "x" } },
+      { name: "investigate-target", arguments: { "token-alice": "1" } },
+    ]) {
+      await assert.rejects(client.getPrompt(request), (error) => {
+        assert.equal(error.code, -32602);
+        assert.match(error.message, /\[redacted\]/);
+        assert.doesNotMatch(error.message, /token-alice/);
+        assert.doesNotMatch(JSON.stringify(error.data ?? null), /token-alice/);
+        return true;
+      });
+    }
+  } finally {
+    await client.close();
   }
 });

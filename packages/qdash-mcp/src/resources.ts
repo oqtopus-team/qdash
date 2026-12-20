@@ -49,6 +49,47 @@ function frontMatter(text: string): { name?: string; description?: string } {
   return { ...(name ? { name } : {}), ...(description ? { description } : {}) };
 }
 
+// Long enough for a heading and a sentence; a listing entry, not the document.
+const MAX_DESCRIPTION_LENGTH = 200;
+
+function clipped(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length <= MAX_DESCRIPTION_LENGTH
+    ? flat
+    : `${flat.slice(0, MAX_DESCRIPTION_LENGTH - 1).trimEnd()}…`;
+}
+
+/**
+ * A listing description of a Markdown document without front matter: its first `#` heading,
+ * then the first sentence of its first prose paragraph. Front matter, comments, code, lists,
+ * tables, and quotes are skipped.
+ */
+export function markdownDescription(text: string): string | undefined {
+  const body = text
+    .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "")
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
+    .replace(/^ {0,3}(```|~~~)[\s\S]*?(?:^ {0,3}\1.*$|(?![\s\S]))/gm, "");
+  const lines = body.split(/\r?\n/);
+  const heading = lines
+    .map((line) => /^#\s+(.+?)\s*#*\s*$/.exec(line)?.[1])
+    .find((title) => title !== undefined);
+  const paragraph: string[] = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    // An indented code block (four spaces or a tab) is code, not prose.
+    const prose =
+      trimmed.length > 0 &&
+      !/^( {4}|\t)/.test(line) &&
+      !/^(#|[-*+]\s|\d+[.)]\s|\||>|<)/.test(trimmed);
+    if (prose) paragraph.push(trimmed);
+    else if (paragraph.length > 0) break;
+  }
+  const first = paragraph.join(" ");
+  const sentence = /^(.+?[.!?])(?:\s|$)/.exec(first)?.[1] ?? first;
+  const parts = [heading, sentence].filter((part): part is string => Boolean(part?.trim()));
+  return parts.length > 0 ? clipped(parts.join(": ")) : undefined;
+}
+
 /** Regular Markdown files under `directory`, as paths relative to `root`; symlinks are skipped. */
 function markdownFiles(root: string, directory: string, depth: number): string[] {
   if (depth > MAX_DEPTH) return [];
@@ -93,6 +134,7 @@ export function loadSkillResources(skillsDir: string = piQdashSkillsDir()): Skil
       : `${SKILL_URI_PREFIX}${segments.join("/")}`;
     const text = readFileSync(join(root, path), "utf8");
     const meta = isSkill ? frontMatter(text) : {};
+    const description = isSkill ? meta.description : markdownDescription(text);
     documents.set(uri, {
       text,
       resource: {
@@ -101,7 +143,7 @@ export function loadSkillResources(skillsDir: string = piQdashSkillsDir()): Skil
         title: isSkill
           ? `QDash skill: ${meta.name ?? skill}`
           : `QDash skill ${skill}: ${rest.join("/")}`,
-        ...(meta.description ? { description: meta.description } : {}),
+        ...(description ? { description } : {}),
         mimeType: MARKDOWN,
       },
     });

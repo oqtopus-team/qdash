@@ -1,15 +1,18 @@
 # @oqtopus-team/qdash-mcp
 
-A remote [Model Context Protocol](https://modelcontextprotocol.io/) server that gives MCP
-clients such as Claude Code and Codex read-only access to QDash. It speaks Streamable HTTP
-at `/mcp`, runs inside the QDash Agent Runtime, and is published through Caddy at
-`<QDash URL>/mcp`.
+A [Model Context Protocol](https://modelcontextprotocol.io/) server that gives MCP clients
+such as Claude Code and Codex read-only access to QDash. It runs in two modes:
+
+- **Remote** (Streamable HTTP at `/mcp`): runs inside the QDash Agent Runtime and is
+  published through Caddy at `<QDash URL>/mcp`. Each request carries the user's QDash token.
+- **Local** (stdio, the `qdash-mcp` command): runs on your machine with your QDash client
+  configuration, the same `~/.config/qdash/config.toml` profiles pi CLI and the SDKs use.
 
 The server keeps no tool code of its own. It offers the tools of
 [`@oqtopus-team/pi-qdash`](../pi-qdash/), the same definitions and handlers that pi CLI and
 the QDash web Agent run, and serves the pi-qdash skills as MCP resources.
 
-## Connect a client
+## Connect a client to the remote endpoint
 
 You need a QDash API token from **Settings → API Token**. Every request sends it as
 `Authorization: Bearer <token>`; add `X-Project-Id: <project ID>` to read a project other
@@ -34,6 +37,113 @@ http_headers = { "X-Project-Id" = "<project ID>" }
 
 Any other client that supports Streamable HTTP and custom headers connects the same way.
 
+### Behind Cloudflare Access
+
+Cloudflare Access signs browsers in interactively: an unauthenticated request is answered
+with a `302` redirect to the Access login page. MCP clients do not follow that flow. On a
+redirect or a non-MCP answer they start MCP's own OAuth discovery
+(`/.well-known/oauth-protected-resource`), which Access does not serve, so the connection
+fails. A deployment behind Access has two options:
+
+- **Service token** (recommended): create a Cloudflare Access service token, allow it in a
+  Service Auth policy of the QDash application, and send it with every request in
+  `CF-Access-Client-Id` and `CF-Access-Client-Secret`, next to the QDash bearer token.
+  Access checks the service token; QDash still checks the user's token.
+- **Bypass Access on `/mcp`**: add a Bypass policy for the `/mcp` path and rely on QDash's
+  own authentication, which every request already passes (see
+  [Security boundary](#security-boundary)).
+
+Claude Code with a service token, in the project's `.mcp.json`. Claude Code expands
+`${VAR}` (and `${VAR:-default}`) in `headers` each time it starts the server, so the file holds
+only the variable names:
+
+```json
+{
+  "mcpServers": {
+    "qdash": {
+      "type": "http",
+      "url": "https://qdash.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${QDASH_API_TOKEN}",
+        "CF-Access-Client-Id": "${CF_ACCESS_CLIENT_ID}",
+        "CF-Access-Client-Secret": "${CF_ACCESS_CLIENT_SECRET}"
+      }
+    }
+  }
+}
+```
+
+`claude mcp add --header` does not keep variables: in
+`--header "Authorization: Bearer $QDASH_API_TOKEN"` your shell replaces `$QDASH_API_TOKEN`
+before Claude Code runs, and Claude Code stores the resulting secret in its configuration.
+Use the command only for a token you are willing to keep in that file, or write the
+`.mcp.json` entry above instead.
+
+Codex, reading all three values from the environment:
+
+```toml
+[mcp_servers.qdash]
+url = "https://qdash.example.com/mcp"
+bearer_token_env_var = "QDASH_API_TOKEN"
+env_http_headers = { "CF-Access-Client-Id" = "CF_ACCESS_CLIENT_ID", "CF-Access-Client-Secret" = "CF_ACCESS_CLIENT_SECRET" }
+```
+
+Codex reads the variables when it connects, so its configuration holds names only.
+
+## Run it locally over stdio
+
+The `qdash-mcp` command serves the same tools and skills over stdio, connected with a profile
+of your QDash client configuration instead of a per-request token. It needs Bun and a checkout
+of this repository with dependencies installed (`bun install` at the repository root).
+
+```text
+qdash-mcp [--profile <name>] [--config <path>] [--use-env]
+```
+
+- No option: the `QDASH_*` environment when `QDASH_BASE_URL` is set, else
+  `~/.config/qdash/config.toml` (or `$XDG_CONFIG_HOME/qdash/config.toml`) with its
+  `default_profile`, else the legacy `config.ini` next to it.
+- `--profile <name>`: that profile of the config file.
+- `--config <path>`: another config file, `.toml` or legacy INI.
+- `--use-env`: the `QDASH_*` variables (`QDASH_BASE_URL`, `QDASH_API_TOKEN`,
+  `QDASH_CF_ACCESS_CLIENT_ID`, `QDASH_CF_ACCESS_CLIENT_SECRET`, ...).
+
+The profile is fixed when the server starts. Tool calls cannot switch it: `profile`,
+`configPath`, and `useEnv` are removed from the tools as on the remote endpoint. A profile's
+`cf_access_client_id` and `cf_access_client_secret` are sent on every request, so a QDash
+behind Cloudflare Access works with the service token already in `config.toml`:
+
+```toml
+default_profile = "lab"
+
+[lab]
+base_url = "https://qdash.example.com/api"
+api_token_env = "QDASH_LAB_TOKEN"
+cf_access_client_id = "<client ID>.access"
+cf_access_client_secret = "<client secret>"
+```
+
+Claude Code:
+
+```sh
+claude mcp add qdash -- bun /path/to/qdash/packages/qdash-mcp/src/cli.ts --profile lab
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.qdash]
+command = "bun"
+args = ["/path/to/qdash/packages/qdash-mcp/src/cli.ts", "--profile", "lab"]
+```
+
+Standard output carries only MCP messages. Usage, errors, a one-line log per tool call, and
+anything printed with `console` go to standard error. There, and in tool results and refusals,
+these values are replaced by `[redacted]`: the profile's token, Cloudflare Access secret, and
+password; the bearer token a username/password sign-in obtains; and the values of
+`QDASH_TOKEN`, `QDASH_API_TOKEN`, `QDASH_PASSWORD`, `QDASH_CF_ACCESS_CLIENT_SECRET`, and the
+variable `QDASH_PASSWORD_ENV` names.
+
 ## What it offers (Phase 1)
 
 - **Tools**: the pi-qdash tools that
@@ -41,12 +151,30 @@ Any other client that supports Streamable HTTP and custom headers connects the s
   `REMOTE_READ_TOOL_NAMES`: the audited read-only tools that code mode scripts may call, and
   the figure tools, which return figures as image content. Each is annotated
   `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`,
-  `openWorldHint: false`, and returns pi-qdash's redacted text and image blocks.
+  `openWorldHint: false`, and returns pi-qdash's redacted text and image blocks. A tool's
+  description ends with a `Guidance:` list of its pi-qdash `promptGuidelines`, leaving out
+  any guideline that names a tool this server does not offer or a pi CLI feature.
 - **Resources**: each skill under `packages/pi-qdash/skills/` as `qdash://skills/<skill>`
-  (its `SKILL.md`), and its other Markdown documents as `qdash://skills/<skill>/<path>`.
-  Read `qdash://skills/qdash` first.
+  (its `SKILL.md`), and its other Markdown documents as `qdash://skills/<skill>/<path>`, each
+  described by its first heading and sentence. Read `qdash://skills/qdash` first.
+  `qdash://guide/tool-routing` names the tools to start with per request type (stored values,
+  diagnosis, measurement preparation), from pi-qdash's `tool-intents.ts`; the `initialize`
+  instructions include the same guide.
+- **Prompts**: read-only starting points a client can offer as commands. Each names only
+  offered tools and `qdash://` resources; every argument is optional except `target`.
+
+  | Prompt | Arguments | Does |
+  | --- | --- | --- |
+  | `chip-health` | `chipId` | Current state, degraded targets, and next checks of a chip |
+  | `triage-execution` | `executionId`, `chipId` | Diagnose an execution's failed or warned tasks |
+  | `investigate-target` | `target`, `chipId` | Recent behavior and drift of a qubit or coupling |
+  | `calibration-guide` | `chipId`, `target`, `goal` | Plan calibration steps without running them |
 
 ## Security boundary
+
+These rules describe the remote endpoint. The local stdio server keeps the same read-only,
+fail-closed tool set, schemas, and output scrubbing, but connects as the profile it was
+started with.
 
 - **Read-only, fail-closed.** Only tools in `REMOTE_READ_TOOL_NAMES` are listed or run. A
   direct `tools/call` of any other name returns `isError: true` with a refusal, and nothing
@@ -87,4 +215,5 @@ bun run --filter '@oqtopus-team/qdash-mcp' test
 ```
 
 `task ci-pi-packages` runs both. The tests start a fake QDash API and talk to the server
-with the MCP SDK's own client; no QDash or hardware is needed.
+with the MCP SDK's own client, over HTTP, over stdio against a temporary `config.toml`, and
+in memory; no QDash or hardware is needed.
