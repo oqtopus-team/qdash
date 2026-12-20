@@ -124,10 +124,12 @@ before(async () => {
   upstream = createServer(fakeQDash);
   const upstreamUrl = await listen(upstream);
   logs = [];
+  // This suite covers the read-only, stateless endpoint (writes-mcp.test.mjs the default).
   const handler = createQDashMcpHandler({
     baseUrl: upstreamUrl,
     webUrl: WEB_URL,
     log: (message) => logs.push(message),
+    enableWrites: false,
   });
   mcpServer = createServer((req, res) => {
     if (isMcpRequestTarget(req.url)) return void handler.handle(req, res);

@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
-import { createQDashMcpHandler, isMcpRequestTarget } from "@oqtopus-team/qdash-mcp";
+import { createQDashMcpHandler, isMcpRequestTarget, readOnlyByEnv } from "@oqtopus-team/qdash-mcp";
 
 import {
   ensureRuntimeTokenFile,
@@ -46,12 +46,21 @@ const QDASH_BASE_URL = process.env.QDASH_BASE_URL?.trim();
 // QDASH_WEB_URL, the browser-facing address, is read once here for links in tool results;
 // tools inside a remote call never read the environment themselves.
 const QDASH_WEB_URL = process.env.QDASH_WEB_URL?.trim();
+// Writes are offered over sessions, each reviewed write approved by its user through MCP
+// elicitation (a client without it cannot run one); QDASH_MCP_READ_ONLY=1 or true opts out.
+const MCP_ENABLE_WRITES = !readOnlyByEnv(process.env);
 const mcp = QDASH_BASE_URL
   ? createQDashMcpHandler({
       baseUrl: QDASH_BASE_URL,
       ...(QDASH_WEB_URL ? { webUrl: QDASH_WEB_URL } : {}),
+      enableWrites: MCP_ENABLE_WRITES,
     })
   : undefined;
+if (mcp) {
+  console.log(
+    `[agent-runtime] remote MCP at /mcp: ${MCP_ENABLE_WRITES ? "writes enabled (elicitation approval)" : "read-only"}`,
+  );
+}
 
 /**
  * What holds each store, by owner and store session (see StoreHold): one open
@@ -169,7 +178,8 @@ function protectedRouteFor(req: IncomingMessage): ProtectedRoute | undefined {
 
 /** Answer the remote MCP endpoint, which authenticates its callers itself. */
 function handleMcp(req: IncomingMessage, res: ServerResponse): void {
-  if (shutdown.draining) {
+  // Draining, the endpoint itself admits only the answers its running calls wait for.
+  if (shutdown.draining && !mcp) {
     sendJson(res, 503, { error: "draining" });
     return;
   }
@@ -197,6 +207,11 @@ const server = createServer((req, res) => {
     res.writeHead(404).end();
     return;
   }
+  // Draining, the server keeps listening for the remote MCP endpoint only: no new work starts.
+  if (shutdown.draining) {
+    sendJson(res, 503, { error: "draining" });
+    return;
+  }
   if (!authorized(req)) {
     sendJson(res, 401, { error: "unauthorized" });
     return;
@@ -219,7 +234,7 @@ function handleRouteError(res: ServerResponse, error: unknown, route: string): v
   }
 }
 
-// On SIGTERM (container stop) or SIGINT, stop accepting requests and let open
+// On SIGTERM (container stop) or SIGINT, refuse new work (503) and let open
 // stores close and running evaluations finish before exiting, within
 // AGENT_RUNTIME_SHUTDOWN_GRACE_MS.
 const shutdown = gracefulShutdown({
