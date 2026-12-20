@@ -9,6 +9,7 @@
 
 import type {
   AgentToolResult,
+  AgentToolUpdateCallback,
   ExtensionAPI,
   ExtensionToolContext,
   ToolAnnotations,
@@ -16,6 +17,7 @@ import type {
 import type { TSchema } from "typebox";
 
 import { usesContextConnection } from "../lib/connection/connection.js";
+import { HOST_WRITE_APPROVAL_KEY, type HostWriteApproval } from "../lib/approval/write-approval.js";
 import { HOST_NAME_KEY } from "../lib/connection/host-model.js";
 import { defaultChipId, makeClient } from "../lib/connection/qdash-client.js";
 import type { QDashConnection } from "../lib/connection/qdash-connection.js";
@@ -64,7 +66,7 @@ export interface QDashToolDefinition {
     toolCallId: string,
     params: Record<string, unknown>,
     signal: AbortSignal | undefined,
-    onUpdate: undefined,
+    onUpdate: AgentToolUpdateCallback<unknown> | undefined,
     ctx: ExtensionToolContext,
   ): Promise<AgentToolResult<unknown>>;
 }
@@ -138,16 +140,29 @@ export function registerQDashTools(pi: QDashToolRegistrar): void {
  * (`HOST_NAME_KEY`, reported by tools that name their host). Only tools that
  * read nothing else from the context may run this way; a host checks that with
  * the tool policy before it offers a tool.
+ *
+ * `hostWriteApproval` passes an approval the host's own UI collected for this
+ * one reviewed write (`HOST_WRITE_APPROVAL_KEY`); only host code sets it, never
+ * a tool argument. `onUpdate` receives the partial results a tool reports while
+ * it runs.
  */
 export function runHeadlessQDashTool(
   tool: QDashToolDefinition,
   toolCallId: string,
   params: Record<string, unknown>,
-  options: { signal?: AbortSignal; hostName: string },
+  options: {
+    signal?: AbortSignal;
+    hostName: string;
+    hostWriteApproval?: HostWriteApproval;
+    onUpdate?: AgentToolUpdateCallback<unknown>;
+  },
 ): Promise<AgentToolResult<unknown>> {
   const context: Partial<ExtensionToolContext> = { hasUI: false, mode: "json", signal: options.signal };
-  Object.assign(context, { [HOST_NAME_KEY]: options.hostName });
-  return tool.execute(toolCallId, params, options.signal, undefined, context as ExtensionToolContext);
+  Object.assign(context, {
+    [HOST_NAME_KEY]: options.hostName,
+    ...(options.hostWriteApproval ? { [HOST_WRITE_APPROVAL_KEY]: options.hostWriteApproval } : {}),
+  });
+  return tool.execute(toolCallId, params, options.signal, options.onUpdate, context as ExtensionToolContext);
 }
 
 /**

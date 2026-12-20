@@ -1,8 +1,9 @@
 /**
- * The MCP server both transports answer with: the read-only, fail-closed tool catalog, the
- * skill resources and tool routing guide, and the diagnostic prompts. The remote endpoint builds one per HTTP request, acting as that request's
- * caller; the local stdio server builds one for the profile it was started with. Either way
- * the instance works with any MCP transport, so tests can connect it in memory.
+ * The MCP server both transports answer with: the fail-closed tool catalog (read-only unless
+ * writes were enabled), the skill resources and tool routing guide, and the diagnostic prompts.
+ * The remote endpoint builds one per HTTP request, or per session when writes are enabled,
+ * acting as its caller; the local stdio server builds one for the profile it was started with.
+ * Either way the instance works with any MCP transport, so tests can connect it in memory.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
@@ -19,6 +20,7 @@ import type { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/conn
 import { TOOL_ROUTING_GUIDE_URI, toolRoutingGuide, withToolRoutingGuide } from "./guide.ts";
 import { getQDashPrompt, QDASH_PROMPTS } from "./prompts.ts";
 import type { SkillResources } from "./resources.ts";
+import { elicitationApprover } from "./elicitation.ts";
 import type { RemoteToolCatalog } from "./tools.ts";
 
 const SERVER_NAME = "qdash";
@@ -26,17 +28,28 @@ const SERVER_VERSION = "0.1.0";
 // The MCP code for an unknown resource.
 const RESOURCE_NOT_FOUND = -32002;
 
-const OVERVIEW = [
-  "QDash calibration data, read as the QDash user whose credentials this server connects with: chips, qubits, couplings, executions, task results, metrics, time series, figures, flows, and forum posts.",
-  "Every tool only reads. Writes (running pipelines or flows, sessions, commits, forum posts) are not available here; use the QDash web Agent or pi CLI, where the user approves each write.",
-  "Workflow guidance for QDash calibration is offered as resources under qdash://skills/; read qdash://skills/qdash first. Prompts (prompts/list) start common read-only diagnoses.",
+const DATA =
+  "QDash calibration data, read as the QDash user whose credentials this server connects with: chips, qubits, couplings, executions, task results, metrics, time series, figures, flows, and forum posts.";
+const READ_ONLY =
+  "Every tool only reads. Writes (running pipelines or flows, sessions, commits, forum posts) are not available here; use the QDash web Agent or pi CLI, where the user approves each write.";
+const WRITES = [
+  "Writes are enabled. Each reviewed write (tools annotated destructiveHint: true, such as qdash_run_pipeline or qdash_create_forum_post) runs only after the user approves that exact call in a form this server sends through MCP elicitation; a client without form elicitation cannot run them, and no argument approves one.",
+  "qdash_create_pipeline_plan stores a plan to review; running it is a reviewed qdash_run_pipeline call that shows the stored plan.",
+  "Session-granted writes act only inside an agent session the user approved once; QDash checks each call.",
+  "Wait tools report progress when the request carries a progressToken, and stop when the call is cancelled.",
 ].join(" ");
+const RESOURCES =
+  "Workflow guidance for QDash calibration is offered as resources under qdash://skills/; read qdash://skills/qdash first. Prompts (prompts/list) start common read-only diagnoses.";
 
 /** The `initialize` instructions: what the server is, then which tools to start with. */
-export function serverInstructions(toolNames: Iterable<string>): string {
+export function serverInstructions(
+  toolNames: Iterable<string>,
+  options: { enableWrites?: boolean } = {},
+): string {
+  const overview = [DATA, options.enableWrites ? WRITES : READ_ONLY, RESOURCES].join(" ");
   const guide = toolRoutingGuide(toolNames);
-  if (!guide) return OVERVIEW;
-  return `${OVERVIEW}\n\nTool routing (also at ${TOOL_ROUTING_GUIDE_URI}):\n${guide}`;
+  if (!guide) return overview;
+  return `${overview}\n\nTool routing (also at ${TOOL_ROUTING_GUIDE_URI}):\n${guide}`;
 }
 
 /** How the tools of one server instance reach QDash. */
@@ -49,6 +62,8 @@ export interface McpToolBinding {
   readonly webUrl?: string;
   /** Where call outcomes are logged: the tool name and outcome only. */
   log(message: string): void;
+  /** How often a wait reports that it still waits (default 15 s). */
+  readonly waitProgressMs?: number;
 }
 
 /** Offer `catalog`'s tools on `mcp`, run as `binding`; every other name is refused. */
@@ -60,11 +75,32 @@ export function registerMcpTools(
   mcp.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [...catalog.tools] }));
   mcp.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const started = Date.now();
+    const progressToken = request.params._meta?.progressToken;
+    let progress = 0;
+    const onProgress =
+      progressToken === undefined
+        ? undefined
+        : (message: string) => {
+            progress += 1;
+            // Scrubbed by the catalog already; a client that went away must not fail the call.
+            extra
+              .sendNotification({
+                method: "notifications/progress",
+                params: { progressToken, progress, message: binding.scrub(message) },
+              })
+              .catch(() => undefined);
+          };
+    const approve = catalog.enableWrites
+      ? elicitationApprover(mcp.server, extra.requestId, binding.scrub)
+      : undefined;
     const result = await catalog.call(request.params.name, request.params.arguments, {
       connect: binding.connect,
       signal: extra.signal,
       ...(binding.webUrl ? { webUrl: binding.webUrl } : {}),
       scrub: binding.scrub,
+      ...(approve ? { approve } : {}),
+      ...(onProgress ? { onProgress } : {}),
+      ...(binding.waitProgressMs ? { waitProgressMs: binding.waitProgressMs } : {}),
     });
     // Tool names are the server's own or refused; arguments and results are never logged.
     const name = catalog.has(request.params.name) ? request.params.name : "(refused)";
@@ -112,7 +148,7 @@ export function createQDashMcpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
     {
       capabilities: { tools: {}, resources: {}, prompts: {} },
-      instructions: serverInstructions(toolNames),
+      instructions: serverInstructions(toolNames, { enableWrites: catalog.enableWrites }),
     },
   );
   registerMcpTools(mcp, catalog, binding);

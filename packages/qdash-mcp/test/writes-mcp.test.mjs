@@ -1,0 +1,655 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { after, before, test } from "node:test";
+
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  NESTED_PROPOSAL_TOOL_NAMES,
+  REMOTE_READ_TOOL_NAMES,
+  REMOTE_REFUSED_WRITE_TOOL_NAMES,
+  REMOTE_WAIT_TOOL_NAMES,
+  REVIEWED_WRITE_TOOL_NAMES,
+  SESSION_GRANTED_WRITE_TOOL_NAMES,
+} from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
+import { QDash, QDashConfig } from "@oqtopus-team/qdash-sdk";
+import { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connection/qdash-connection.ts";
+
+import {
+  createQDashMcpHandler,
+  createQDashStdioServer,
+  REMOTE_TOOL_ANNOTATIONS,
+  writesEnabledByEnv,
+} from "../src/index.ts";
+
+const USERS = { "token-alice": "alice", "token-bob": "bob" };
+const PROJECTS = { "p-a": ["alice"], "p-b": ["alice", "bob"] };
+const PLAN = "plan-ok";
+
+/** Every request the fake QDash received. */
+const requests = [];
+const writes = () => requests.filter((request) => request.method !== "GET");
+let upstream;
+let baseUrl;
+
+function planBody() {
+  return {
+    plan_id: PLAN,
+    review_digest: "digest-1",
+    chip_id: "C1",
+    backend_name: "qubex",
+    expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+    target_qids: ["0", "1"],
+    steps: [{ index: 1, type: "OneQubit", calls: [{ name: "CheckRabi", on_failure: "stop" }] }],
+    spec: {
+      name: "rabi-check",
+      spec_version: 3,
+      steps: [{ type: "OneQubit", tasks: ["CheckRabi"] }],
+    },
+  };
+}
+
+async function fakeQDash(req, res) {
+  const url = new URL(req.url, "http://qdash.test");
+  const authorization = req.headers.authorization ?? null;
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  requests.push({ method: req.method, path: url.pathname, authorization, body });
+  const json = (status, value) => {
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(value));
+  };
+  const user = USERS[(authorization ?? "").replace(/^Bearer /, "")];
+  if (!user) return json(401, { detail: "Not authenticated" });
+  const path = url.pathname;
+  if (path === "/auth/me") return json(200, { username: user });
+  const project = /^\/projects\/([^/]+)$/.exec(path);
+  if (project) {
+    const members = PROJECTS[project[1]];
+    if (!members) return json(404, { detail: "not found" });
+    if (!members.includes(user)) return json(403, { detail: "forbidden" });
+    return json(200, { project_id: project[1], name: project[1] });
+  }
+  if (path === "/forum/posts" && req.method === "POST") {
+    const post = JSON.parse(body);
+    // A QDash error that quotes the caller's credential back.
+    if (post.title === "echo") return json(500, { detail: `rejected ${authorization}` });
+    return json(200, { post_id: "post-1", ...post });
+  }
+  if (path === "/calibration-pipelines/plans" && req.method === "POST")
+    return json(200, planBody());
+  if (path.startsWith("/calibration-pipelines") && req.method === "POST") {
+    return json(200, {
+      execution_id: "exec-1",
+      chip_id: "C1",
+      status: "scheduled",
+      pipeline_run_id: "run-1",
+      calibration_session_id: "cs-1",
+      plan_id: PLAN,
+      review_digest: "digest-1",
+    });
+  }
+  if (path === `/calibration-pipelines/plans/${PLAN}`) return json(200, planBody());
+  if (path.startsWith("/calibration-pipelines/plans/"))
+    return json(404, { detail: "Plan not found" });
+  if (path === "/agent-sessions") return json(200, { items: [] });
+  if (path === "/agent-sessions/s1") {
+    return json(200, { session_id: "s1", created_by: user, chip_id: "C1", status: "active" });
+  }
+  if (path === "/agent-sessions/s1/decisions" && req.method === "GET")
+    return json(200, { items: [] });
+  if (path === "/agent-sessions/s1/decisions") {
+    return json(200, {
+      decision_id: "d1",
+      session_id: "s1",
+      next_action: "next_task",
+      evidence_snapshot: { actions: [], evaluations: [] },
+    });
+  }
+  if (path === "/executions/e-done")
+    return json(200, { execution_id: "e-done", status: "completed" });
+  if (path === "/executions/e-running")
+    return json(200, { execution_id: "e-running", status: "running" });
+  return json(404, { detail: "Not Found" });
+}
+
+before(async () => {
+  upstream = createServer((req, res) => void fakeQDash(req, res));
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  baseUrl = `http://127.0.0.1:${upstream.address().port}`;
+});
+
+after(async () => {
+  upstream.closeAllConnections();
+  await new Promise((resolve) => upstream.close(resolve));
+});
+
+const textOf = (result) =>
+  result.content
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("\n");
+
+/**
+ * An elicitation answer for the next approval: `respond(request)` returns the client's result.
+ * Every request asked is recorded.
+ */
+function elicitations(respond) {
+  const asked = [];
+  return {
+    asked,
+    install(client) {
+      client.setRequestHandler(ElicitRequestSchema, async (request, extra) => {
+        asked.push(request.params);
+        return respond(request.params, extra);
+      });
+    },
+  };
+}
+
+const ACCEPT = () => ({ action: "accept", content: { approve: true } });
+
+/** A writes-enabled server connected in memory as alice, with a client that may elicit. */
+async function connectInMemory({ elicit, enableWrites = true, waitProgressMs } = {}) {
+  const config = new QDashConfig({ baseUrl, apiToken: "token-alice" });
+  const local = {
+    connect: async () => new QDashConnection(new QDash(config)),
+    secrets: new Set(["token-alice"]),
+    source: "test",
+  };
+  const server = createQDashStdioServer(local, {
+    enableWrites,
+    ...(waitProgressMs ? { waitProgressMs } : {}),
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client(
+    { name: "writes-test", version: "0" },
+    elicit ? { capabilities: { elicitation: { form: {} } } } : {},
+  );
+  elicit?.install(client);
+  await client.connect(clientTransport);
+  return {
+    client,
+    async close() {
+      await client.close();
+      await server.close();
+    },
+  };
+}
+
+test("QDASH_MCP_ENABLE_WRITES opts in with 1 or true only", () => {
+  for (const value of ["1", "true", "TRUE", " True "]) {
+    assert.equal(writesEnabledByEnv({ QDASH_MCP_ENABLE_WRITES: value }), true, value);
+  }
+  for (const value of [undefined, "", "0", "false", "yes", "on", "2"]) {
+    assert.equal(writesEnabledByEnv({ QDASH_MCP_ENABLE_WRITES: value }), false, String(value));
+  }
+});
+
+test("read-only by default: no write, wait, or proposal is listed or runs", async () => {
+  const elicit = elicitations(ACCEPT);
+  const { client, close } = await connectInMemory({ elicit, enableWrites: false });
+  try {
+    const { tools } = await client.listTools();
+    assert.deepEqual(new Set(tools.map((tool) => tool.name)), new Set(REMOTE_READ_TOOL_NAMES));
+    for (const tool of tools) assert.equal(tool.annotations.readOnlyHint, true, tool.name);
+    const before = writes().length;
+    const result = await client.callTool({
+      name: "qdash_create_forum_post",
+      arguments: { request: { title: "t", content: "c" } },
+    });
+    assert.equal(result.isError, true);
+    assert.match(textOf(result), /writes are opt-in/);
+    assert.equal(elicit.asked.length, 0);
+    assert.equal(writes().length, before);
+  } finally {
+    await close();
+  }
+});
+
+test("with writes enabled: the listing, its annotations, and the tools that stay refused", async () => {
+  const { client, close } = await connectInMemory({ elicit: elicitations(ACCEPT) });
+  try {
+    const { tools } = await client.listTools();
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    const expect = (names, kind) => {
+      for (const name of names) {
+        if (REMOTE_REFUSED_WRITE_TOOL_NAMES.includes(name)) continue;
+        const { title: _title, ...hints } = byName.get(name)?.annotations ?? {};
+        assert.deepEqual(hints, REMOTE_TOOL_ANNOTATIONS[kind], name);
+      }
+    };
+    expect(REMOTE_READ_TOOL_NAMES, "read");
+    expect(REMOTE_WAIT_TOOL_NAMES, "wait");
+    expect(NESTED_PROPOSAL_TOOL_NAMES, "proposal");
+    expect(SESSION_GRANTED_WRITE_TOOL_NAMES, "session_granted_write");
+    expect(REVIEWED_WRITE_TOOL_NAMES, "reviewed_write");
+    assert.equal(byName.get("qdash_run_pipeline").annotations.destructiveHint, true);
+    for (const name of ["qdash_raw_get", "qdash_config_info", ...REMOTE_REFUSED_WRITE_TOOL_NAMES]) {
+      assert.equal(byName.has(name), false, name);
+    }
+    const before = requests.length;
+    for (const name of [
+      "qdash_raw_get",
+      "qdash_config_info",
+      "qdash_create_forum_image_reply",
+      "x",
+    ]) {
+      const result = await client.callTool({ name, arguments: { path: "/auth/me" } });
+      assert.equal(result.isError, true, name);
+    }
+    assert.equal(requests.length, before);
+    assert.match(client.getInstructions(), /Writes are enabled/);
+    assert.match(client.getInstructions(), /`qdash_run_pipeline`/);
+  } finally {
+    await close();
+  }
+});
+
+test("a reviewed write runs once, only after the user approves it through elicitation", async () => {
+  const elicit = elicitations(ACCEPT);
+  const { client, close } = await connectInMemory({ elicit });
+  try {
+    const before = writes().length;
+    const result = await client.callTool({
+      name: "qdash_create_forum_post",
+      arguments: { request: { title: "Rabi drift", content: "Q0 drifted" } },
+    });
+    assert.equal(result.isError, undefined, textOf(result));
+    assert.equal(elicit.asked.length, 1);
+    const [asked] = elicit.asked;
+    assert.match(asked.message, /qdash_create_forum_post will create or modify data in QDash/);
+    assert.match(asked.message, /"title": "Rabi drift"/);
+    assert.deepEqual(asked.requestedSchema.required, ["approve"]);
+    assert.equal(asked.requestedSchema.properties.approve.default, false);
+    const sent = writes().slice(before);
+    assert.deepEqual(
+      sent.map((request) => [request.method, request.path]),
+      [["POST", "/forum/posts"]],
+    );
+    assert.deepEqual(JSON.parse(sent[0].body), { title: "Rabi drift", content: "Q0 drifted" });
+  } finally {
+    await close();
+  }
+});
+
+test("a declined, cancelled, unchecked, failed, or timed-out approval sends no write", async () => {
+  const answers = [
+    () => ({ action: "decline" }),
+    () => ({ action: "cancel" }),
+    () => ({ action: "accept", content: { approve: false } }),
+    () => ({ action: "accept", content: {} }),
+    () => {
+      throw new Error("client UI crashed");
+    },
+  ];
+  for (const answer of answers) {
+    const elicit = elicitations(answer);
+    const { client, close } = await connectInMemory({ elicit });
+    try {
+      const before = writes().length;
+      const result = await client.callTool({
+        name: "qdash_create_forum_post",
+        arguments: { request: { title: "t", content: "c" } },
+      });
+      assert.equal(result.isError, true, String(answer));
+      assert.match(textOf(result), /was not run/);
+      assert.equal(elicit.asked.length, 1);
+      assert.equal(writes().length, before, String(answer));
+    } finally {
+      await close();
+    }
+  }
+});
+
+test("a client without form elicitation cannot run a reviewed write; no argument approves one", async () => {
+  const { client, close } = await connectInMemory({});
+  try {
+    const before = requests.length;
+    for (const args of [
+      { request: { title: "t", content: "c" } },
+      { request: { title: "t", content: "c" }, confirmWrite: true, approve: true },
+    ]) {
+      const result = await client.callTool({ name: "qdash_create_forum_post", arguments: args });
+      assert.equal(result.isError, true);
+      assert.match(textOf(result), /does not support form elicitation/);
+    }
+    // Refused before any QDash request: not even a stored plan is fetched.
+    const run = await client.callTool({
+      name: "qdash_run_pipeline",
+      arguments: { chipId: "C1", planId: PLAN },
+    });
+    assert.equal(run.isError, true);
+    assert.equal(requests.length, before);
+  } finally {
+    await close();
+  }
+});
+
+test("qdash_run_pipeline shows the stored plan it runs; problems or an unreadable plan ask nothing", async () => {
+  const elicit = elicitations(ACCEPT);
+  const { client, close } = await connectInMemory({ elicit });
+  try {
+    let before = writes().length;
+    const run = await client.callTool({
+      name: "qdash_run_pipeline",
+      arguments: { chipId: "C1", planId: PLAN },
+    });
+    assert.equal(run.isError, undefined, textOf(run));
+    assert.equal(elicit.asked.length, 1);
+    assert.match(elicit.asked[0].message, /Stored pipeline plan plan-ok 'rabi-check' on chip C1/);
+    assert.match(elicit.asked[0].message, /Review digest digest-1/);
+    const started = writes().slice(before);
+    assert.equal(started.length, 1);
+    assert.match(started[0].path, /^\/calibration-pipelines/);
+    assert.match(started[0].body, /digest-1/);
+
+    for (const [args, message] of [
+      [{ chipId: "C1", planId: "plan-missing" }, /plan-missing|not found/i],
+      [{ chipId: "C2", planId: PLAN }, /is for chip C1, not C2/],
+      [{ chipId: "C1", planId: PLAN, spec: { steps: [] } }, /exactly one of spec and planId/],
+    ]) {
+      before = writes().length;
+      const refused = await client.callTool({ name: "qdash_run_pipeline", arguments: args });
+      assert.equal(refused.isError, true, JSON.stringify(args));
+      assert.match(textOf(refused), message);
+      assert.equal(writes().length, before);
+    }
+    assert.equal(elicit.asked.length, 1, "no approval was asked for a call that cannot run");
+  } finally {
+    await close();
+  }
+});
+
+test("the proposal and a session-granted write run without per-call approval", async () => {
+  const elicit = elicitations(ACCEPT);
+  const { client, close } = await connectInMemory({ elicit });
+  try {
+    let before = writes().length;
+    const plan = await client.callTool({
+      name: "qdash_create_pipeline_plan",
+      arguments: { chipId: "C1", spec: { spec_version: 3, steps: [] } },
+    });
+    assert.equal(plan.isError, undefined, textOf(plan));
+    assert.match(textOf(plan), /plan-ok/);
+    assert.deepEqual(
+      writes()
+        .slice(before)
+        .map((request) => [request.method, request.path]),
+      [["POST", "/calibration-pipelines/plans"]],
+    );
+
+    before = writes().length;
+    const decision = await client.callTool({
+      name: "qdash_record_agent_decision",
+      arguments: { sessionId: "s1", interpretation: "Rabi fit is clean", nextAction: "next_task" },
+    });
+    assert.equal(decision.isError, undefined, textOf(decision));
+    assert.deepEqual(
+      writes()
+        .slice(before)
+        .map((request) => [request.method, request.path]),
+      [["POST", "/agent-sessions/s1/decisions"]],
+    );
+    assert.equal(elicit.asked.length, 0);
+  } finally {
+    await close();
+  }
+});
+
+test("a wait reports progress while it waits and stops when the call is cancelled", async () => {
+  const { client, close } = await connectInMemory({
+    elicit: elicitations(ACCEPT),
+    waitProgressMs: 20,
+  });
+  try {
+    const progress = [];
+    const controller = new AbortController();
+    const waiting = client.callTool(
+      {
+        name: "qdash_wait_execution",
+        arguments: { executionId: "e-running", pollIntervalSeconds: 0.05 },
+      },
+      undefined,
+      {
+        signal: controller.signal,
+        onprogress: (update) => {
+          progress.push(update);
+          if (progress.length === 3) controller.abort();
+        },
+      },
+    );
+    await assert.rejects(waiting, /abort/i);
+    assert.ok(progress.length >= 3);
+    assert.match(progress[0].message, /qdash_wait_execution: still waiting/);
+    assert.ok(progress[1].progress > progress[0].progress);
+    // The server stops polling once the cancellation arrives.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const polls = requests.filter((request) => request.path === "/executions/e-running").length;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(
+      requests.filter((request) => request.path === "/executions/e-running").length,
+      polls,
+    );
+
+    const done = await client.callTool({
+      name: "qdash_wait_execution",
+      arguments: { executionId: "e-done" },
+    });
+    assert.match(textOf(done), /completed/);
+  } finally {
+    await close();
+  }
+});
+
+test("the caller's token is scrubbed from the approval message, progress, and errors", async () => {
+  const elicit = elicitations(ACCEPT);
+  const { client, close } = await connectInMemory({ elicit });
+  try {
+    const result = await client.callTool({
+      name: "qdash_create_forum_post",
+      arguments: { request: { title: "echo", content: "token-alice" } },
+    });
+    assert.equal(elicit.asked.length, 1);
+    assert.doesNotMatch(elicit.asked[0].message, /token-alice/);
+    assert.match(elicit.asked[0].message, /\[redacted\]/);
+    assert.equal(result.isError, true);
+    assert.doesNotMatch(textOf(result), /token-alice/);
+  } finally {
+    await close();
+  }
+});
+
+/** The remote endpoint with writes enabled, on its own HTTP server. */
+async function remoteServer(options = {}) {
+  const logs = [];
+  const handler = createQDashMcpHandler({
+    baseUrl,
+    enableWrites: true,
+    waitProgressMs: 20,
+    log: (message) => logs.push(message),
+    ...options,
+  });
+  const server = createServer((req, res) => void handler.handle(req, res));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = new URL(`http://127.0.0.1:${server.address().port}/mcp`);
+  return {
+    handler,
+    url,
+    logs,
+    async close() {
+      await handler.close();
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    },
+  };
+}
+
+async function connectRemote(url, headers, elicit) {
+  const transport = new StreamableHTTPClientTransport(url, { requestInit: { headers } });
+  const client = new Client(
+    { name: "remote-writes", version: "0" },
+    elicit ? { capabilities: { elicitation: { form: {} } } } : {},
+  );
+  elicit?.install(client);
+  await client.connect(transport);
+  return { client, transport };
+}
+
+const alice = { Authorization: "Bearer token-alice", "X-Project-Id": "p-b" };
+
+test("remote: sessions carry elicitation; a reviewed write runs only when approved", async () => {
+  const remote = await remoteServer();
+  const accept = elicitations(ACCEPT);
+  const decline = elicitations(() => ({ action: "decline" }));
+  try {
+    const approved = await connectRemote(remote.url, alice, accept);
+    assert.ok(approved.transport.sessionId);
+    assert.equal(remote.handler.sessions, 1);
+    let before = writes().length;
+    const ok = await approved.client.callTool({
+      name: "qdash_run_pipeline",
+      arguments: { chipId: "C1", planId: PLAN },
+    });
+    assert.equal(ok.isError, undefined, textOf(ok));
+    assert.match(accept.asked[0].message, /Stored pipeline plan plan-ok/);
+    assert.doesNotMatch(accept.asked[0].message, /token-alice/);
+    assert.equal(writes().slice(before).length, 1);
+
+    const declined = await connectRemote(remote.url, alice, decline);
+    before = writes().length;
+    const refused = await declined.client.callTool({
+      name: "qdash_create_forum_post",
+      arguments: { request: { title: "t", content: "c" } },
+    });
+    assert.equal(refused.isError, true);
+    assert.equal(writes().length, before);
+
+    const plain = await connectRemote(remote.url, alice);
+    const noElicitation = await plain.client.callTool({
+      name: "qdash_create_forum_post",
+      arguments: { request: { title: "t", content: "c" } },
+    });
+    assert.match(textOf(noElicitation), /does not support form elicitation/);
+    assert.equal(writes().length, before);
+
+    // Progress reaches a remote client over the session's stream.
+    const progress = [];
+    const controller = new AbortController();
+    await assert.rejects(
+      approved.client.callTool(
+        {
+          name: "qdash_wait_execution",
+          arguments: { executionId: "e-running", pollIntervalSeconds: 0.05 },
+        },
+        undefined,
+        {
+          signal: controller.signal,
+          onprogress: (update) => {
+            progress.push(update.message);
+            if (progress.length === 2) controller.abort();
+          },
+        },
+      ),
+      /abort/i,
+    );
+    assert.match(progress[0], /still waiting/);
+    for (const { client } of [approved, declined, plain]) await client.close();
+    assert.ok(remote.logs.every((line) => !line.includes("token-alice")));
+  } finally {
+    await remote.close();
+  }
+});
+
+/** A raw request to the endpoint, as a client that is not the MCP SDK would send it. */
+async function raw(url, method, headers, body) {
+  const response = await fetch(url, {
+    method,
+    headers: {
+      Accept: "application/json, text/event-stream",
+      "Content-Type": "application/json",
+      ...headers,
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  await response.body?.cancel();
+  return response.status;
+}
+
+test("remote: a session answers only its creator's token and project, and DELETE ends it", async () => {
+  const remote = await remoteServer();
+  try {
+    const { client, transport } = await connectRemote(remote.url, alice, elicitations(ACCEPT));
+    const sessionId = transport.sessionId;
+    const list = { jsonrpc: "2.0", id: 9, method: "tools/list" };
+    const session = { "Mcp-Session-Id": sessionId, "Mcp-Protocol-Version": "2025-06-18" };
+    // Another user, the same user in another project, or no project: as if there were none.
+    for (const headers of [
+      { Authorization: "Bearer token-bob", "X-Project-Id": "p-b" },
+      { Authorization: "Bearer token-alice", "X-Project-Id": "p-a" },
+      { Authorization: "Bearer token-alice" },
+    ]) {
+      assert.equal(await raw(remote.url, "POST", { ...headers, ...session }, list), 404);
+      assert.equal(await raw(remote.url, "DELETE", { ...headers, ...session }), 404);
+    }
+    assert.equal(await raw(remote.url, "POST", { ...alice, "Mcp-Session-Id": "nope" }, list), 404);
+    assert.equal(await raw(remote.url, "GET", alice), 400);
+    assert.equal(remote.handler.sessions, 1);
+    // The creator still works, then ends the session.
+    assert.ok((await client.listTools()).tools.length > 0);
+    assert.equal(await raw(remote.url, "DELETE", { ...alice, ...session }), 200);
+    assert.equal(remote.handler.sessions, 0);
+    assert.equal(await raw(remote.url, "POST", { ...alice, ...session }, list), 404);
+    await client.close();
+  } finally {
+    await remote.close();
+  }
+});
+
+test("remote: sessions are bounded, idle ones expire, and close() ends them all", async () => {
+  const remote = await remoteServer({ maxSessions: 2, sessionIdleTtlMs: 50 });
+  try {
+    const first = await connectRemote(remote.url, alice);
+    await connectRemote(remote.url, alice);
+    assert.equal(remote.handler.sessions, 2);
+    const initialize = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "x", version: "0" },
+      },
+    };
+    // Full until the two are idle past the TTL; then they make room.
+    assert.equal(await raw(remote.url, "POST", alice, initialize), 503);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(await raw(remote.url, "POST", alice, initialize), 200);
+    assert.ok(remote.handler.sessions <= 2);
+    await assert.rejects(first.client.listTools());
+    await remote.handler.close();
+    assert.equal(remote.handler.sessions, 0);
+  } finally {
+    await remote.close();
+  }
+});
+
+test("remote read-only stays stateless: GET and DELETE are 405 and no session is kept", async () => {
+  const remote = await remoteServer({ enableWrites: false });
+  try {
+    assert.equal(await raw(remote.url, "GET", alice), 405);
+    assert.equal(await raw(remote.url, "DELETE", alice), 405);
+    const { client, transport } = await connectRemote(remote.url, alice);
+    assert.equal(transport.sessionId, undefined);
+    const { tools } = await client.listTools();
+    assert.ok(tools.every((tool) => tool.annotations.readOnlyHint === true));
+    assert.equal(remote.handler.sessions, 0);
+    await client.close();
+  } finally {
+    await remote.close();
+  }
+});

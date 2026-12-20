@@ -150,3 +150,45 @@ test("shutdown waits for remote MCP requests still being answered", async () => 
 
   assert.deepEqual(events, ["close", "closeAllConnections", "exit 0"]);
 });
+
+test("shutdown ends remote MCP sessions before closing connections", async () => {
+  const events = [];
+  const remote = {
+    active: 0,
+    close: async () => {
+      events.push("remote.close");
+    },
+  };
+  const shutdown = gracefulShutdown({
+    server: fakeServer(events),
+    holds: new Map(),
+    remote,
+    graceMs: 5_000,
+    pollMs: 1,
+    exit: (code) => events.push(`exit ${code}`),
+    log: () => {},
+    setForceTimer: () => {},
+  });
+
+  await shutdown.shutdown("SIGTERM");
+
+  assert.deepEqual(events, ["close", "remote.close", "closeAllConnections", "exit 0"]);
+});
+
+test("a failing remote MCP close does not stop the shutdown", async () => {
+  const events = [];
+  const shutdown = gracefulShutdown({
+    server: fakeServer(events),
+    holds: new Map(),
+    remote: { active: 0, close: async () => Promise.reject(new Error("boom")) },
+    graceMs: 5_000,
+    pollMs: 1,
+    exit: (code) => events.push(`exit ${code}`),
+    log: () => {},
+    setForceTimer: () => {},
+  });
+
+  await shutdown.shutdown("SIGTERM");
+
+  assert.deepEqual(events, ["close", "closeAllConnections", "exit 0"]);
+});

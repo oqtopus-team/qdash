@@ -54,6 +54,8 @@ test(
     process.env.AGENT_RUNTIME_TOKEN = "test-runtime-token";
     delete process.env.AGENT_RUNTIME_TOKEN_FILE;
     process.env.QDASH_BASE_URL = "http://127.0.0.1:" + upstream.address().port;
+    // The default: read-only and stateless unless the operator opts in.
+    delete process.env.QDASH_MCP_ENABLE_WRITES;
     await import("../src/server.ts");
     if (!server.listening) await once(server, "listening");
     const base = "http://127.0.0.1:" + server.address().port;

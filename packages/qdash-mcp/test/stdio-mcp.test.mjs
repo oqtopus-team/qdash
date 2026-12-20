@@ -223,16 +223,27 @@ const INITIALIZE = {
 };
 
 test("parseStdioArgs: --profile, --config, --use-env, --help, and refused options", () => {
-  assert.deepEqual(parseStdioArgs([]), { kind: "run", params: {} });
+  assert.deepEqual(parseStdioArgs([]), { kind: "run", params: {}, enableWrites: false });
   assert.deepEqual(parseStdioArgs(["--profile", "staging"]), {
     kind: "run",
     params: { profile: "staging", useEnv: false },
+    enableWrites: false,
   });
   assert.deepEqual(parseStdioArgs(["--profile=lab", "--config", "/x/config.toml"]), {
     kind: "run",
     params: { profile: "lab", configPath: "/x/config.toml", useEnv: false },
+    enableWrites: false,
   });
-  assert.deepEqual(parseStdioArgs(["--use-env"]), { kind: "run", params: { useEnv: true } });
+  assert.deepEqual(parseStdioArgs(["--use-env"]), {
+    kind: "run",
+    params: { useEnv: true },
+    enableWrites: false,
+  });
+  assert.deepEqual(parseStdioArgs(["--enable-writes", "--profile", "lab"]), {
+    kind: "run",
+    params: { profile: "lab", useEnv: false },
+    enableWrites: true,
+  });
   assert.deepEqual(parseStdioArgs(["--help"]), { kind: "help" });
   assert.deepEqual(parseStdioArgs(["-h", "--bogus"]), { kind: "help" });
   for (const [argv, message] of [
@@ -243,6 +254,8 @@ test("parseStdioArgs: --profile, --config, --use-env, --help, and refused option
     [["--config="], /--config needs a value/],
     [["--profile", "a", "--profile", "b"], /more than once/],
     [["--use-env=1"], /takes no value/],
+    [["--enable-writes=1"], /takes no value/],
+    [["--enable-writes", "--enable-writes"], /more than once/],
     [["--use-env", "--profile", "a"], /cannot be combined/],
   ]) {
     const parsed = parseStdioArgs(argv);

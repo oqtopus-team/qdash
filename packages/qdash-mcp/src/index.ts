@@ -18,6 +18,7 @@ export {
 export {
   describeRemoteTool,
   READ_ONLY_ANNOTATIONS,
+  REMOTE_TOOL_ANNOTATIONS,
   remoteArguments,
   remoteGuidelines,
   remoteInputSchema,
@@ -48,3 +49,19 @@ export {
   secretTrackingFetch,
   StdioDiagnostics,
 } from "./diagnostics.ts";
+export {
+  approveReviewedWrite,
+  elicitationRequiredMessage,
+  type ReviewedWrite,
+  type WriteApprovalDecision,
+  type WriteApprovalRequest,
+  type WriteApprover,
+} from "./approval.ts";
+export { APPROVAL_SCHEMA, APPROVAL_TIMEOUT_MS, elicitationApprover } from "./elicitation.ts";
+export {
+  DEFAULT_MAX_SESSIONS,
+  DEFAULT_SESSION_IDLE_TTL_MS,
+  McpSessionStore,
+  tokenDigest,
+} from "./sessions.ts";
+export { ENABLE_WRITES_ENV, writesEnabledByEnv } from "./write-mode.ts";

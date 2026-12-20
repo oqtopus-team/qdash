@@ -1,7 +1,8 @@
 # @oqtopus-team/qdash-mcp
 
 A [Model Context Protocol](https://modelcontextprotocol.io/) server that gives MCP clients
-such as Claude Code and Codex read-only access to QDash. It runs in two modes:
+such as Claude Code and Codex access to QDash: read-only by default, and with writes when the
+operator opts in (see [Writes](#writes-opt-in)). It runs in two modes:
 
 - **Remote** (Streamable HTTP at `/mcp`): runs inside the QDash Agent Runtime and is
   published through Caddy at `<QDash URL>/mcp`. Each request carries the user's QDash token.
@@ -97,7 +98,7 @@ of your QDash client configuration instead of a per-request token. It needs Bun 
 of this repository with dependencies installed (`bun install` at the repository root).
 
 ```text
-qdash-mcp [--profile <name>] [--config <path>] [--use-env]
+qdash-mcp [--profile <name>] [--config <path>] [--use-env] [--enable-writes]
 ```
 
 - No option: the `QDASH_*` environment when `QDASH_BASE_URL` is set, else
@@ -107,6 +108,8 @@ qdash-mcp [--profile <name>] [--config <path>] [--use-env]
 - `--config <path>`: another config file, `.toml` or legacy INI.
 - `--use-env`: the `QDASH_*` variables (`QDASH_BASE_URL`, `QDASH_API_TOKEN`,
   `QDASH_CF_ACCESS_CLIENT_ID`, `QDASH_CF_ACCESS_CLIENT_SECRET`, ...).
+- `--enable-writes`: also offer writes, each reviewed write approved in your MCP client
+  through elicitation (see [Writes](#writes-opt-in)).
 
 The profile is fixed when the server starts. Tool calls cannot switch it: `profile`,
 `configPath`, and `useEnv` are removed from the tools as on the remote endpoint. A profile's
@@ -144,7 +147,7 @@ password; the bearer token a username/password sign-in obtains; and the values o
 `QDASH_TOKEN`, `QDASH_API_TOKEN`, `QDASH_PASSWORD`, `QDASH_CF_ACCESS_CLIENT_SECRET`, and the
 variable `QDASH_PASSWORD_ENV` names.
 
-## What it offers (Phase 1)
+## What it offers
 
 - **Tools**: the pi-qdash tools that
   [`tool-policy.ts`](../pi-qdash/extensions/lib/policy/tool-policy.ts) lists in
@@ -170,9 +173,60 @@ variable `QDASH_PASSWORD_ENV` names.
   | `investigate-target` | `target`, `chipId` | Recent behavior and drift of a qubit or coupling |
   | `calibration-guide` | `chipId`, `target`, `goal` | Plan calibration steps without running them |
 
+## Writes (opt-in)
+
+Both modes are read-only unless their operator opts in:
+
+- Remote: set `QDASH_MCP_ENABLE_WRITES=1` (or `true`, any case) for the Agent Runtime; the
+  compose files pass it through. Any other value, or none, keeps `/mcp` read-only.
+- Local: `qdash-mcp --enable-writes`, or the same variable in its environment.
+
+With writes enabled, pi-qdash's
+[`tool-policy.ts`](../pi-qdash/extensions/lib/policy/tool-policy.ts) (`remoteToolKind`)
+decides what is offered, with these MCP annotations:
+
+| Kind | Tools | `readOnlyHint` | `destructiveHint` | `idempotentHint` |
+| --- | --- | --- | --- | --- |
+| Read | `REMOTE_READ_TOOL_NAMES` | true | false | true |
+| Wait | `REMOTE_WAIT_TOOL_NAMES` (`qdash_wait_execution`, ...) | true | false | true |
+| Proposal | `qdash_create_pipeline_plan` | false | false | true |
+| Session-granted write | `SESSION_GRANTED_WRITE_TOOL_NAMES` | false | false | false |
+| Reviewed write | `REVIEWED_WRITE_TOOL_NAMES` | false | true | false |
+
+Every tool has `openWorldHint: false`. `qdash_raw_get`, `qdash_config_info`,
+`qdash_create_forum_image_reply` (it uploads files from the server's own disk), and every
+unlisted tool stay refused.
+
+- **Reviewed writes ask the user through MCP elicitation.** Before a reviewed write runs, the
+  server snapshots its validated arguments (`canonicalArgs`), refuses a call QDash would refuse
+  (`preApprovalProblems`), fetches the stored plan a `qdash_run_pipeline` call names as the
+  caller, and sends the client a form with pi-qdash's review text (`gateDialogMessage`) and one
+  `approve` checkbox, unchecked by default. The write runs once, with exactly the approved
+  arguments and plan, only when the user accepts with `approve: true`. A decline, a cancel,
+  an unchecked box, a timeout (10 minutes), or a cancelled call sends nothing to QDash.
+- **No elicitation, no reviewed writes.** A client that does not declare form elicitation
+  gets `isError: true` for every reviewed write, and nothing is sent to QDash. No argument,
+  such as `confirmWrite`, approves a write.
+- **Session-granted writes** (`qdash_run_agent_session_step`, `qdash_record_agent_decision`,
+  ...) run without a per-call form: they act only inside an agent session the user approved
+  once with a reviewed `qdash_create_agent_session`, and QDash checks each call.
+- **Progress.** A call whose request carries `_meta.progressToken` gets
+  `notifications/progress`: a tool's partial results, and for a wait, a note every 15 s that
+  it still waits. Cancelling the request aborts the wait.
+- **Sessions on the remote endpoint.** Elicitation and progress need a stream to the client,
+  so with writes enabled `/mcp` keeps Streamable HTTP sessions (`Mcp-Session-Id`): `POST`
+  creates one with `initialize`, `GET` opens its stream, and `DELETE` ends it. A session
+  belongs to the token (kept as a SHA-256 digest, compared in constant time) and
+  `X-Project-Id` that created it; any other token or project gets `404`, as if the session did
+  not exist. At most 64 sessions are open; one idle for 30 minutes is closed, and a shutdown
+  closes them all.
+
+Approval messages, progress messages, and errors are scrubbed like tool results.
+
 ## Security boundary
 
-These rules describe the remote endpoint. The local stdio server keeps the same read-only,
+These rules describe the remote endpoint in its default, read-only mode; [Writes](#writes-opt-in)
+describes what changes when writes are enabled. The local stdio server keeps the same
 fail-closed tool set, schemas, and output scrubbing, but connects as the profile it was
 started with.
 
@@ -199,7 +253,7 @@ started with.
 - **No secrets in output.** Tokens are never logged; logs name only the tool and outcome.
   Tool output keeps pi-qdash's redaction, and any text that quotes the caller's token,
   including a refusal that echoes a requested tool name, has it replaced.
-- **Stateless transport.** The server issues no session ID. `POST /mcp` answers each request
+- **Stateless transport** (read-only). The server issues no session ID. `POST /mcp` answers each request
   with JSON; `GET /mcp` and `DELETE /mcp` answer `405`, as the Streamable HTTP
   specification allows for a server without server-initiated streams or sessions. Requests
   with an `Origin` header are refused unless the origin is configured.

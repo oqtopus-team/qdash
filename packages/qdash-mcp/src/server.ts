@@ -1,18 +1,32 @@
 /**
- * The remote MCP endpoint: Streamable HTTP, stateless. Each POST carries the caller's QDash
- * bearer token, is checked against QDash, and is answered by its own MCP server instance whose
- * tools connect as that caller only, so no state, token, or project is shared between
- * requests. Without sessions there is no server-initiated stream to open with GET and no
- * session to end with DELETE; both are answered 405, as the transport specification allows.
+ * The remote MCP endpoint over Streamable HTTP. Every request carries the caller's QDash bearer
+ * token and is checked against QDash; its tools connect as that caller only.
+ *
+ * Read-only (the default), the endpoint is stateless: each POST is answered by its own MCP
+ * server instance, so no state, token, or project is shared between requests, and GET and
+ * DELETE are answered 405, as the transport specification allows.
+ *
+ * With `enableWrites`, the endpoint keeps sessions (`Mcp-Session-Id`, sessions.ts), because a
+ * reviewed write must ask its user through elicitation and a wait reports progress while the
+ * call runs. Each session belongs to the token and project that created it; GET opens its
+ * stream and DELETE ends it.
  */
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
-import { callerFromHeaders, withoutSecret, wwwAuthenticate, type AuthFailure } from "./auth.ts";
+import {
+  callerFromHeaders,
+  withoutSecret,
+  wwwAuthenticate,
+  type AuthFailure,
+  type RemoteCaller,
+} from "./auth.ts";
 import { callerConnection, verifyCaller, type QDashUpstream } from "./connection.ts";
 import { createQDashMcpServer } from "./mcp-server.ts";
 import { loadSkillResources } from "./resources.ts";
+import { McpSessionStore } from "./sessions.ts";
 import { remoteToolCatalog } from "./tools.ts";
 
 export const MCP_PATH = "/mcp";
@@ -37,14 +51,34 @@ export interface QDashMcpOptions extends QDashUpstream {
   readonly maxRequestBodyBytes?: number;
   /** Where request outcomes are logged; never with a token, header, or argument. */
   readonly log?: (message: string) => void;
+  /**
+   * Offer writes, each reviewed write approved by its user through elicitation, over
+   * sessions (default false: read-only and stateless).
+   */
+  readonly enableWrites?: boolean;
+  /** Most sessions open at once with writes enabled (default 64). */
+  readonly maxSessions?: number;
+  /** A session with no request for this long is closed (default 30 minutes). */
+  readonly sessionIdleTtlMs?: number;
+  /** How often a wait reports that it still waits (default 15 s). */
+  readonly waitProgressMs?: number;
 }
 
 export interface QDashMcpHandler {
   /** Answer one request to the MCP endpoint (any method). */
   handle(req: IncomingMessage, res: ServerResponse): Promise<void>;
-  /** Requests being answered, for a graceful shutdown to wait on. */
+  /**
+   * Requests being answered, for a graceful shutdown to wait on. A session's open GET stream
+   * only carries notifications and is not counted.
+   */
   readonly active: number;
+  /** Sessions open (always 0 read-only). */
+  readonly sessions: number;
+  /** End every session and stop the idle sweep, for a shutdown. */
+  close(): Promise<void>;
 }
+
+const SESSION_HEADER = "mcp-session-id";
 
 /** Whether `url` (a request target) names the MCP endpoint; a query string is allowed. */
 export function isMcpRequestTarget(url: string | undefined): boolean {
@@ -100,7 +134,8 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
     baseUrl: new URL(options.baseUrl).href.replace(/\/+$/, ""),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   };
-  const catalog = remoteToolCatalog();
+  const enableWrites = options.enableWrites === true;
+  const catalog = remoteToolCatalog(undefined, { enableWrites });
   const skills = loadSkillResources(options.skillsDir);
   const allowedOrigins = new Set(options.allowedOrigins ?? []);
   const verify = options.verifyCaller ?? true;
@@ -108,6 +143,88 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
   const maxBody = options.maxRequestBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const log = options.log ?? ((message: string) => console.log(message));
   let active = 0;
+  const store = new McpSessionStore({
+    ...(options.maxSessions !== undefined ? { maxSessions: options.maxSessions } : {}),
+    ...(options.sessionIdleTtlMs !== undefined ? { idleTtlMs: options.sessionIdleTtlMs } : {}),
+  });
+  const sweeper = enableWrites
+    ? setInterval(() => store.sweep(), Math.min(store.idleTtlMs, 60_000))
+    : undefined;
+  sweeper?.unref?.();
+
+  function serverFor(caller: RemoteCaller) {
+    return createQDashMcpServer(catalog, skills, {
+      connect: callerConnection(upstream, caller),
+      scrub: (text) => withoutSecret(text, caller),
+      ...(webUrl ? { webUrl } : {}),
+      log,
+      ...(options.waitProgressMs ? { waitProgressMs: options.waitProgressMs } : {}),
+    });
+  }
+
+  /** Answer a request with writes enabled: within its session, or creating one. */
+  async function answerInSession(
+    req: IncomingMessage,
+    res: ServerResponse,
+    caller: RemoteCaller,
+  ): Promise<void> {
+    const header = req.headers[SESSION_HEADER];
+    const sessionId = typeof header === "string" ? header : undefined;
+    if (sessionId !== undefined) {
+      // Unknown and another caller's session are the same answer: nothing to probe.
+      const session = store.owned(sessionId, caller);
+      if (!session) {
+        sendRpcError(res, 404, -32001, "Session not found");
+        return;
+      }
+      // A GET stream only carries notifications: it keeps the session alive for its idle TTL
+      // from when it opened, not forever.
+      const done = store.begin(session, req.method !== "GET");
+      res.once("close", done);
+      await session.transport.handleRequest(req, res);
+      return;
+    }
+    if (req.method !== "POST") {
+      sendRpcError(res, 400, -32000, "Bad Request: Mcp-Session-Id header is required");
+      return;
+    }
+    if (!store.reserve()) {
+      sendRpcError(res, 503, -32000, "Too many MCP sessions; try again later.", {
+        "Retry-After": "60",
+      });
+      return;
+    }
+    const mcp = serverFor(caller);
+    let reserved = true;
+    const release = () => {
+      if (reserved) store.release();
+      reserved = false;
+    };
+    const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+      // Streams, so elicitation and progress reach the client while a call runs.
+      enableJsonResponse: false,
+      maxRequestBodySize: maxBody,
+      onsessioninitialized: (id) => {
+        release();
+        store.add(id, transport, mcp, caller);
+      },
+    });
+    transport.onclose = () => {
+      store.remove(transport.sessionId);
+      void mcp.close();
+    };
+    res.once("close", () => {
+      release();
+      // Not an initialize request, or it failed: no session was made.
+      if (transport.sessionId === undefined) {
+        void transport.close();
+        void mcp.close();
+      }
+    });
+    await mcp.connect(transport);
+    await transport.handleRequest(req, res);
+  }
 
   async function answer(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const origin = req.headers.origin;
@@ -120,7 +237,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       sendAuthFailure(res, auth.failure);
       return;
     }
-    if (req.method !== "POST") {
+    if (!enableWrites && req.method !== "POST") {
       sendRpcError(
         res,
         405,
@@ -145,12 +262,11 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       }
     }
     const caller = auth.caller;
-    const mcp = createQDashMcpServer(catalog, skills, {
-      connect: callerConnection(upstream, caller),
-      scrub: (text) => withoutSecret(text, caller),
-      ...(webUrl ? { webUrl } : {}),
-      log,
-    });
+    if (enableWrites) {
+      await answerInSession(req, res, caller);
+      return;
+    }
+    const mcp = serverFor(caller);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -168,9 +284,17 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
     get active() {
       return active;
     },
+    get sessions() {
+      return store.size;
+    },
+    async close() {
+      if (sweeper) clearInterval(sweeper);
+      await store.closeAll();
+    },
     async handle(req, res) {
-      active += 1;
-      let counted = true;
+      // A GET stream stays open for the session's notifications: it holds no work to drain.
+      let counted = req.method !== "GET";
+      if (counted) active += 1;
       const release = () => {
         if (counted) active -= 1;
         counted = false;

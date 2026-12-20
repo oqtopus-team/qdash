@@ -31,8 +31,11 @@ export interface ShutdownOptions {
   holds: { readonly size: number };
   /** The requests running without a store hold; `evaluating` is 0 once they have answered. */
   load?: { readonly evaluating: number };
-  /** The remote MCP endpoint; `active` is 0 once its requests have answered. */
-  remote?: { readonly active: number };
+  /**
+   * The remote MCP endpoint; `active` is 0 once its requests have answered, and `close` ends
+   * its sessions before the process exits.
+   */
+  remote?: { readonly active: number; close?(): Promise<void> };
   graceMs: number;
   exit(code: number): void;
   log?(message: string): void;
@@ -83,6 +86,8 @@ export function gracefulShutdown(options: ShutdownOptions): GracefulShutdown {
           "recover on the next start",
       );
     }
+    // Sessions (writes enabled) hold open streams; end them before the connections close.
+    await options.remote?.close?.().catch(() => undefined);
     options.server.closeAllConnections();
     options.exit(0);
   }

@@ -19,11 +19,16 @@ import {
   REMOTE_FIGURE_READ_TOOL_NAMES,
   REMOTE_READ_TOOL_NAMES,
   REMOTE_REFUSED_READ_TOOL_NAMES,
+  REMOTE_REFUSED_WRITE_TOOL_NAMES,
+  REMOTE_WAIT_TOOL_NAMES,
   REVIEWED_WRITE_TOOL_NAMES,
   SESSION_GRANTED_WRITE_TOOL_NAMES,
+  isRemoteAllowedTool,
   isRemoteReadTool,
   remoteRefusalMessage,
+  remoteToolKind,
 } from "../.test-dist/lib/policy/tool-policy.js";
+import { HOST_WRITE_APPROVAL_KEY } from "../.test-dist/lib/approval/write-approval.js";
 import { collectQDashTools, runHeadlessQDashTool } from "../.test-dist/tools/register-tools.js";
 
 /** A connection whose requests are answered by `answer` and recorded with their auth headers. */
@@ -85,6 +90,76 @@ test("the remote read list holds no write, session-granted write, proposal, or r
   assert.match(remoteRefusalMessage("qdash_create_pipeline_plan"), /writes to QDash/);
   assert.match(remoteRefusalMessage("qdash_raw_get"), /arbitrary QDash API paths/);
   assert.match(remoteRefusalMessage("qdash_unknown"), /audited read-only tools only/);
+});
+
+test("remote tool kinds: read-only by default; writes, waits, and the proposal only when enabled", () => {
+  const tools = collectQDashTools();
+  for (const name of tools.keys()) {
+    // Without the opt-in, exactly the Phase 1 read set.
+    assert.equal(isRemoteAllowedTool(name), isRemoteReadTool(name), name);
+    assert.equal(remoteToolKind(name, { enableWrites: false }), isRemoteReadTool(name) ? "read" : undefined, name);
+  }
+  const on = { enableWrites: true };
+  for (const name of REMOTE_READ_TOOL_NAMES) assert.equal(remoteToolKind(name, on), "read", name);
+  for (const name of REMOTE_WAIT_TOOL_NAMES) {
+    assert.ok(tools.has(name), name);
+    assert.equal(remoteToolKind(name, on), "wait", name);
+    assert.equal(remoteToolKind(name), undefined, name);
+  }
+  for (const name of NESTED_PROPOSAL_TOOL_NAMES) assert.equal(remoteToolKind(name, on), "proposal", name);
+  for (const name of SESSION_GRANTED_WRITE_TOOL_NAMES) {
+    assert.equal(remoteToolKind(name, on), "session_granted_write", name);
+  }
+  for (const name of REVIEWED_WRITE_TOOL_NAMES) {
+    const refused = REMOTE_REFUSED_WRITE_TOOL_NAMES.includes(name);
+    assert.equal(remoteToolKind(name, on), refused ? undefined : "reviewed_write", name);
+  }
+  for (const name of [...REMOTE_REFUSED_READ_TOOL_NAMES, ...REMOTE_REFUSED_WRITE_TOOL_NAMES, "qdash_not_a_tool"]) {
+    assert.equal(isRemoteAllowedTool(name, on), false, name);
+  }
+  // Every tool pi-qdash registers that a writes-enabled server offers is classified once.
+  for (const name of tools.keys()) {
+    if (!isRemoteAllowedTool(name, on)) continue;
+    assert.ok(remoteToolKind(name, on), name);
+  }
+  assert.match(remoteRefusalMessage("qdash_run_pipeline"), /writes are opt-in/);
+  assert.match(remoteRefusalMessage("qdash_wait_execution"), /writes are opt-in/);
+  assert.match(remoteRefusalMessage("qdash_create_forum_image_reply", on), /server's own disk/);
+  assert.match(remoteRefusalMessage("qdash_config_info", on), /server's own configuration/);
+  assert.match(remoteRefusalMessage("qdash_unknown", on), /audited tools only/);
+});
+
+test("runHeadlessQDashTool passes a host write approval and update callback, never by default", async () => {
+  const seen = [];
+  const tool = {
+    name: "fake_write",
+    label: "Fake",
+    description: "",
+    parameters: { type: "object", properties: {} },
+    async execute(toolCallId, params, signal, onUpdate, ctx) {
+      seen.push({ toolCallId, onUpdate, approval: ctx[HOST_WRITE_APPROVAL_KEY], hasUI: ctx.hasUI });
+      onUpdate?.({ content: [{ type: "text", text: "half" }], details: {} });
+      return { content: [{ type: "text", text: "done" }], details: {} };
+    },
+  };
+  await runHeadlessQDashTool(tool, "c1", {}, { hostName: "test" });
+  const updates = [];
+  const approval = { toolCallId: "c2", toolName: "fake_write" };
+  await runHeadlessQDashTool(
+    tool,
+    "c2",
+    {},
+    {
+      hostName: "test",
+      hostWriteApproval: approval,
+      onUpdate: (partial) => updates.push(partial.content[0].text),
+    },
+  );
+  assert.equal(seen[0].approval, undefined);
+  assert.equal(seen[0].onUpdate, undefined);
+  assert.equal(seen[0].hasUI, false);
+  assert.deepEqual(seen[1].approval, approval);
+  assert.deepEqual(updates, ["half"]);
 });
 
 test("inside a scope, tools connect as the scope and never read profiles, config files, or the environment", async () => {

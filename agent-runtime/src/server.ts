@@ -1,6 +1,10 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
-import { createQDashMcpHandler, isMcpRequestTarget } from "@oqtopus-team/qdash-mcp";
+import {
+  createQDashMcpHandler,
+  isMcpRequestTarget,
+  writesEnabledByEnv,
+} from "@oqtopus-team/qdash-mcp";
 
 import {
   ensureRuntimeTokenFile,
@@ -46,12 +50,21 @@ const QDASH_BASE_URL = process.env.QDASH_BASE_URL?.trim();
 // QDASH_WEB_URL, the browser-facing address, is read once here for links in tool results;
 // tools inside a remote call never read the environment themselves.
 const QDASH_WEB_URL = process.env.QDASH_WEB_URL?.trim();
+// Read-only unless the operator opts in (QDASH_MCP_ENABLE_WRITES=1 or true); then each
+// reviewed write asks its user through MCP elicitation, over sessions.
+const QDASH_MCP_ENABLE_WRITES = writesEnabledByEnv(process.env);
 const mcp = QDASH_BASE_URL
   ? createQDashMcpHandler({
       baseUrl: QDASH_BASE_URL,
       ...(QDASH_WEB_URL ? { webUrl: QDASH_WEB_URL } : {}),
+      enableWrites: QDASH_MCP_ENABLE_WRITES,
     })
   : undefined;
+if (mcp) {
+  console.log(
+    `[agent-runtime] remote MCP at /mcp: ${QDASH_MCP_ENABLE_WRITES ? "writes enabled (elicitation approval)" : "read-only"}`,
+  );
+}
 
 /**
  * What holds each store, by owner and store session (see StoreHold): one open

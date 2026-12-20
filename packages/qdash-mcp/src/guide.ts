@@ -29,7 +29,7 @@ export function withToolRoutingGuide(
     uri: TOOL_ROUTING_GUIDE_URI,
     name: "tool-routing",
     title: "QDash tool routing guide",
-    description: "Which QDash tools to start with for stored values, diagnosis, and planning.",
+    description: "Which offered QDash tools to start with for each request type.",
     mimeType: MARKDOWN,
   };
   return {
