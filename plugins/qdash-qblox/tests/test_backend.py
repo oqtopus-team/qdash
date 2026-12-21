@@ -235,7 +235,7 @@ def test_disconnect_never_stops_a_cluster_another_execution_holds(make_backend, 
     backend = make_backend("hardware", lock_timeout_s=0.05)
     backend.connect()
     [agent] = fake_qblox.FakeHardwareAgent.instances
-    cluster = fake_qblox.REGISTRY["cluster0"]
+    cluster = agent.clusters["cluster0"]
     other = InstrumentLease("ip-192.0.2.10", timeout_s=1.0, poll_interval_s=0.01)
     other.acquire()
     try:

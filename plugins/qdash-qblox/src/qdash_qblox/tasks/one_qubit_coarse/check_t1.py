@@ -114,7 +114,11 @@ class CheckT1(QbloxTask):
             ),
             axes={"delay_ns": np.asarray(delays_ns, dtype=np.float64)},
             parameters={"repetitions": repetitions},
-            inputs={"readout_frequency_hz": readout or self.element_hz(config, element, "readout")},
+            inputs={
+                "readout_frequency_hz": self.frequency_hz(
+                    "readout_frequency", config, element, "readout"
+                )
+            },
         )
 
     @override

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib
 import json
 from dataclasses import dataclass
@@ -118,6 +119,21 @@ def test_the_template_index_marks_both_templates_experimental() -> None:
         assert entry["name"].endswith("(Experimental)")
         assert entry["description"].startswith("Experimental:")
         assert (FLOW_TEMPLATES_DIR / entry["filename"]).is_file()
+
+
+def test_the_templates_say_dummy_schedules_run_only_with_a_dummy_cluster() -> None:
+    """A replay-only deployment (``dummy_cluster: false``) must not read as executing schedules."""
+    entries = json.loads((FLOW_TEMPLATES_DIR / "templates.json").read_text(encoding="utf-8"))
+    for entry in entries:
+        assert "dummy_cluster set to true" in entry["description"]
+        docstring = ast.get_docstring(
+            ast.parse((FLOW_TEMPLATES_DIR / entry["filename"]).read_text(encoding="utf-8"))
+        )
+        assert docstring is not None
+        assert "``dummy_cluster: true``" in docstring
+        assert "``dummy_cluster: false``" in docstring
+    calibration = next(entry for entry in entries if entry["id"] == "qblox_calibration")
+    assert "the schedules run on dummy Clusters and" not in calibration["description"]
 
 
 def test_the_default_targets_are_not_shared_between_runs() -> None:

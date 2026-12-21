@@ -22,11 +22,14 @@ from qdash_qblox.backend import (
     NativeConfigError,
     ScheduleRequest,
 )
+from qdash_qblox.backend.config import NativeConfig, preflight_problems
 from qdash_qblox.backend.runtime import (
     MISSING_QBLOX_MESSAGE,
     call_with_timeout,
     extract_signal,
+    session_hardware_config,
 )
+from qdash_qblox.backend.session import abandoned_call
 from qdash_qblox.tasks import CheckRabi, CheckT1
 
 if TYPE_CHECKING:
@@ -38,7 +41,11 @@ def test_hardware_mode_connects_live_clusters_with_the_native_documents(make_bac
     backend.connect()
     [agent] = fake_qblox.FakeHardwareAgent.instances
     assert agent.create_dummy_connections is False
-    assert agent.hardware_configuration["hardware_description"]["cluster0"]["ip"] == "192.0.2.10"
+    [(name, description)] = agent.hardware_configuration["hardware_description"].items()
+    # The connection's own instrument name, at the configured address.
+    assert name.startswith("cluster0_qdash_")
+    assert description["ip"] == "192.0.2.10"
+    assert backend.native_config.clusters()[0].name == "cluster0"
     assert {name: c.is_dummy for name, c in agent.clusters.items()} == {"cluster0": False}
     assert "hardware mode" in backend.version()
     assert "qblox-scheduler" in backend.version()
@@ -55,7 +62,7 @@ def test_hardware_mode_never_falls_back_to_a_dummy_cluster(make_backend, fake_qb
     [agent] = fake_qblox.FakeHardwareAgent.instances
     assert agent.runs == []
     assert agent.clusters["cluster0"].closed
-    assert "cluster0" not in fake_qblox.REGISTRY
+    assert fake_qblox.REGISTRY == {}
     assert agent.instrument_coordinator.closed
 
 
@@ -96,7 +103,7 @@ def test_cancellation_stops_the_instruments_and_disconnect_closes_them(make_back
     assert agent.instrument_coordinator.stops == 1
     backend.disconnect()
     assert agent.clusters["cluster0"].closed
-    assert agent._clusters["cluster0"].closed
+    assert agent.components["cluster0"].closed
     assert fake_qblox.REGISTRY == {}
     assert agent.instrument_coordinator.closed
     assert not backend.is_connected
@@ -121,7 +128,10 @@ def test_a_hung_connection_times_out_and_is_closed(make_backend, fake_qblox):
     with pytest.raises(TimeoutError, match="connect the Qblox Clusters"):
         backend.connect()
     assert time.monotonic() - start < 0.4
-    assert fake_qblox.FakeHardwareAgent.instances[0].instrument_coordinator.closed
+    [agent] = fake_qblox.FakeHardwareAgent.instances
+    # The cleanup runs on the connection's own thread once it returns, not on the caller's.
+    assert agent.instrument_coordinator.closed is False
+    assert _wait_for(lambda: agent.instrument_coordinator.closed)
 
 
 def _wait_for(predicate: Callable[[], object], timeout_s: float = 3.0) -> bool:
@@ -146,11 +156,10 @@ def test_a_connection_that_finishes_after_the_timeout_is_closed_when_it_does(
     cluster = agent.clusters["cluster0"]
     assert _wait_for(lambda: cluster.closed)
     assert cluster.closed is True
-    assert agent._clusters["cluster0"].closed is True
+    assert agent.components["cluster0"].closed is True
     assert _wait_for(lambda: fake_qblox.REGISTRY == {})
     assert agent.instrument_coordinator.closed is True
-    # Only the timeout's own cleanup stopped the coordinator, while the lease was held; the
-    # late cleanup runs without the lease and must not stop anyone's sequencers.
+    # One cleanup, on the abandoned thread while the lease is still held.
     assert agent.instrument_coordinator.stops == 1
     assert not backend.is_connected
 
@@ -198,7 +207,8 @@ def test_an_abandoned_connection_keeps_the_cluster_claimed_until_it_is_cleaned_u
         abandoned.connect()
     assert not _lease_is_free()
     [old] = fake_qblox.FakeHardwareAgent.instances
-    assert old.instrument_coordinator.closed is True  # the timeout's own cleanup
+    # Nothing is torn down under the still-running connector; its thread does that.
+    assert old.instrument_coordinator.closed is False
 
     gate.set()
     assert finished.wait(5)
@@ -208,7 +218,7 @@ def test_an_abandoned_connection_keeps_the_cluster_claimed_until_it_is_cleaned_u
         assert old.clusters == {}
     else:
         assert old.clusters["cluster0"].closed is True
-        assert old._clusters["cluster0"].closed is True
+        assert old.components["cluster0"].closed is True
     assert fake_qblox.REGISTRY == {}
     assert old.instrument_coordinator.stops == 1
 
@@ -217,7 +227,7 @@ def test_an_abandoned_connection_keeps_the_cluster_claimed_until_it_is_cleaned_u
     held_cluster = live.clusters["cluster0"]
     time.sleep(0.05)
     assert held_cluster.closed is False
-    assert fake_qblox.REGISTRY["cluster0"] is held_cluster
+    assert held_cluster in fake_qblox.REGISTRY.values()
     assert not _lease_is_free()
     other.disconnect()
     assert held_cluster.closed is True
@@ -359,3 +369,192 @@ def test_call_with_timeout_returns_and_reraises():
     assert call_with_timeout(lambda: 3, 1.0, "add") == 3
     with pytest.raises(ValueError, match="boom"):
         call_with_timeout(lambda: (_ for _ in ()).throw(ValueError("boom")), 1.0, "fail")
+
+
+def _interrupt_qblox_joins(monkeypatch, *, after_finish: bool = False) -> None:
+    """Make waiting on the plugin's connection thread raise KeyboardInterrupt."""
+    original = threading.Thread.join
+
+    def join(self, timeout=None):
+        if not self.name.startswith("qdash-qblox-"):
+            return original(self, timeout)
+        if after_finish:
+            original(self, 5)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(threading.Thread, "join", join)
+
+
+def test_an_interrupted_wait_abandons_the_call_and_defers_the_release(monkeypatch):
+    events = []
+    gate = threading.Event()
+    _interrupt_qblox_joins(monkeypatch)
+    with pytest.raises(KeyboardInterrupt) as raised:
+        call_with_timeout(gate.wait, 5.0, "wait", on_late=lambda: events.append("cleanup"))
+    monkeypatch.undo()
+    abandoned = abandoned_call(raised.value)
+    assert isinstance(abandoned, AbandonedCallError)
+    assert "Interrupted" in str(abandoned)
+    abandoned.hand_off(lambda: events.append("release"))
+    assert events == []
+    gate.set()
+    assert _wait_for(lambda: events == ["cleanup", "release"])
+
+
+def test_an_interrupt_after_the_call_finished_is_a_plain_interrupt(monkeypatch):
+    late = []
+    _interrupt_qblox_joins(monkeypatch, after_finish=True)
+    with pytest.raises(KeyboardInterrupt) as raised:
+        call_with_timeout(lambda: 1, 5.0, "add", on_late=lambda: late.append(True))
+    monkeypatch.undo()
+    assert abandoned_call(raised.value) is None
+    time.sleep(0.02)
+    assert late == []
+
+
+def test_an_interrupted_connect_keeps_the_cluster_claimed_until_cleanup(
+    make_backend, fake_qblox, monkeypatch
+):
+    gate = threading.Event()
+    fake_qblox.FakeHardwareAgent.connect_hook = lambda agent: gate.wait(5)
+    backend = make_backend("hardware", lock_timeout_s=0.05)
+    _interrupt_qblox_joins(monkeypatch)
+    with pytest.raises(KeyboardInterrupt):
+        backend.connect()
+    monkeypatch.undo()
+    assert not backend.is_connected
+    [agent] = fake_qblox.FakeHardwareAgent.instances
+    assert not _lease_is_free()
+    assert agent.instrument_coordinator.closed is False
+    gate.set()
+    assert _wait_for(_lease_is_free)
+    assert agent.instrument_coordinator.closed is True
+    assert agent.clusters["cluster0"].closed is True
+
+
+def test_a_blocking_teardown_of_an_abandoned_connect_never_delays_the_caller(
+    make_backend, fake_qblox
+):
+    connected = threading.Event()
+    stop_released = threading.Event()
+    fake_qblox.FakeHardwareAgent.connect_hook = lambda agent: connected.wait(5)
+    fake_qblox.FakeCoordinator.stop_hook = lambda: stop_released.wait(5)
+    backend = make_backend("hardware", connect_timeout_s=0.05, lock_timeout_s=0.05)
+    start = time.monotonic()
+    with pytest.raises(AbandonedCallError):
+        backend.connect()
+    assert time.monotonic() - start < 0.4
+    [agent] = fake_qblox.FakeHardwareAgent.instances
+
+    connected.set()
+    # The connector returned and its cleanup is stuck in stop(): the lease stays held.
+    time.sleep(0.05)
+    assert agent.instrument_coordinator.stops == 0
+    assert not _lease_is_free()
+    stop_released.set()
+    assert _wait_for(_lease_is_free)
+    assert agent.instrument_coordinator.stops == 1
+    assert agent.instrument_coordinator.closed is True
+
+
+def test_two_backends_naming_their_clusters_alike_never_replace_each_other(
+    make_backend, fake_qblox
+):
+    # Two labs both call their Cluster "cluster0": different addresses, so different locks.
+    lab_a = make_backend("hardware", lock_scope="session")
+    lab_b_hardware, _ = hardware_documents(ip="192.0.2.20")
+    lab_b = make_backend("hardware", hardware_config=lab_b_hardware, lock_scope="session")
+    for backend in (lab_a, lab_b):
+        backend.bind_calibration_data_provider(StoredCalibration())
+    lab_a.connect()
+    lab_b.connect()
+    agent_a, agent_b = fake_qblox.FakeHardwareAgent.instances
+    cluster_a, cluster_b = agent_a.clusters["cluster0"], agent_b.clusters["cluster0"]
+
+    # Interleaved runs: the coordinator resolves components by their global names.
+    execute(CheckT1(), lab_a)
+    execute(CheckT1(), lab_b)
+    execute(CheckRabi(), lab_a)
+
+    assert cluster_a.closed is False
+    assert cluster_b.closed is False
+    assert [run["dispatched_to"] for run in agent_a.runs] == [[cluster_a], [cluster_a]]
+    assert [run["dispatched_to"] for run in agent_b.runs] == [[cluster_b]]
+    assert cluster_a.ip == "192.0.2.10"
+    assert cluster_b.ip == "192.0.2.20"
+    lab_b.disconnect()
+    assert cluster_b.closed is True
+    assert cluster_a.closed is False
+    execute(CheckT1(), lab_a)
+    assert agent_a.runs[-1]["dispatched_to"] == [cluster_a]
+    lab_a.disconnect()
+
+
+def _strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from _strings(key)
+            yield from _strings(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _strings(item)
+
+
+def test_a_connection_renames_tuple_edges_and_tuple_fan_outs():
+    hardware, device = hardware_documents()
+    # An inline configuration may give edges, and fan-out targets, as tuples.
+    hardware["connectivity"]["graph"] = [
+        (source, tuple(targets) if isinstance(targets, list) else targets)
+        for source, targets in hardware["connectivity"]["graph"]
+    ]
+    graph = hardware["connectivity"]["graph"]
+    assert any(isinstance(targets, tuple) for _, targets in graph), "needs a tuple fan-out"
+    config = NativeConfig(hardware_config=hardware, quantum_device=device)
+    assert preflight_problems(config, "hardware") == []
+
+    renamed, _ = session_hardware_config(config, suffix="abc")
+    renamed_config = NativeConfig(hardware_config=renamed, quantum_device=device)
+
+    assert preflight_problems(renamed_config, "hardware") == []
+    assert not [text for text in _strings(renamed) if text.startswith("cluster0.")]
+    for (source, targets), (old_source, old_targets) in zip(
+        renamed["connectivity"]["graph"], graph, strict=True
+    ):
+        assert source == old_source.replace("cluster0.", "cluster0_qdash_abc.", 1)
+        assert type(targets) is type(old_targets)
+        assert targets == old_targets
+
+
+def test_a_connection_renames_its_clusters_everywhere_the_configuration_names_them():
+    hardware, device = hardware_documents()
+    hardware["hardware_options"]["digitization_thresholds"] = {
+        "cluster0.module4.complex_input_0": {"in_threshold_primary": 0.5}
+    }
+    config = NativeConfig(hardware_config=hardware, quantum_device=device)
+    renamed, names = session_hardware_config(config, suffix="abc")
+
+    assert names == {"cluster0": "cluster0_qdash_abc"}
+    assert list(renamed["hardware_description"]) == ["cluster0_qdash_abc"]
+    assert (
+        renamed["hardware_description"]["cluster0_qdash_abc"]
+        == (hardware["hardware_description"]["cluster0"])
+    )
+    endpoints = [edge[0] for edge in renamed["connectivity"]["graph"]]
+    assert endpoints and all(e.startswith("cluster0_qdash_abc.module") for e in endpoints)
+    assert list(renamed["hardware_options"]["digitization_thresholds"]) == [
+        "cluster0_qdash_abc.module4.complex_input_0"
+    ]
+    # Port-clock keys and device ports never name a Cluster and stay as they are.
+    assert (
+        renamed["hardware_options"]["modulation_frequencies"]
+        == (hardware["hardware_options"]["modulation_frequencies"])
+    )
+    assert renamed["connectivity"]["graph"][0][1] == hardware["connectivity"]["graph"][0][1]
+    # The backend's own view keeps the configured names.
+    assert list(config.hardware_config["hardware_description"]) == ["cluster0"]
+    assert (
+        session_hardware_config(config)[1]["cluster0"]
+        != session_hardware_config(config)[1]["cluster0"]
+    )

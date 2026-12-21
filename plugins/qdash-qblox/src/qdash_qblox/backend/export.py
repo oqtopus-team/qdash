@@ -32,6 +32,7 @@ import os
 import tempfile
 import threading
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -275,10 +276,12 @@ class QuantumDeviceExporter:
             self._write(data)
             try:
                 self._check_round_trip(document)
+                # An export without its audit record is not an export: if the history cannot
+                # be written, the file goes back to what it was.
+                self._audit(qid, element, changes, before, data)
             except BaseException:
                 self._restore_bytes(before)
                 raise
-            self._audit(qid, element, changes, before, data)
         return {self.file_key}
 
     def _write(self, data: bytes) -> None:
@@ -316,11 +319,44 @@ class QuantumDeviceExporter:
         after: bytes,
     ) -> None:
         now = self.clock()
-        self.history_dir.mkdir(parents=True, exist_ok=True)
         stamp = now.strftime("%Y%m%dT%H%M%S%fZ")
         digest_after = hashlib.sha256(after).hexdigest()
         version = self.history_dir / f"{stamp}-{digest_after[:12]}.json"
-        version.write_bytes(after)
+        audit = self.history_dir / _AUDIT_FILE
+        created_dir = not self.history_dir.exists()
+        # The audit file's size before this export, -1 if it did not exist, None if unread.
+        audit_size: int | None = None
+        try:
+            self.history_dir.mkdir(parents=True, exist_ok=True)
+            version.write_bytes(after)
+            audit_size = audit.stat().st_size if audit.exists() else -1
+            self._append_audit(audit, now, qid, element, changes, before, version, digest_after)
+        except BaseException:
+            # Leave the history as it was: no version file and no partial audit line.
+            with suppress(OSError):
+                version.unlink(missing_ok=True)
+            if audit_size is not None:
+                with suppress(OSError):
+                    if audit_size < 0:
+                        audit.unlink(missing_ok=True)
+                    else:
+                        os.truncate(audit, audit_size)
+            if created_dir:
+                with suppress(OSError):
+                    self.history_dir.rmdir()
+            raise
+
+    def _append_audit(
+        self,
+        audit: Path,
+        now: datetime,
+        qid: str,
+        element: str,
+        changes: list[dict[str, Any]],
+        before: bytes | None,
+        version: Path,
+        digest_after: str,
+    ) -> None:
         entry = {
             "exported_at": now.isoformat(),
             "qid": qid,
@@ -332,7 +368,7 @@ class QuantumDeviceExporter:
             "sha256_after": digest_after,
             "changes": changes,
         }
-        with (self.history_dir / _AUDIT_FILE).open("a", encoding="utf-8") as handle:
+        with audit.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(entry, allow_nan=True) + "\n")
 
     def verify(self, qid: str, output_parameters: dict[str, Any]) -> set[str]:
@@ -368,7 +404,9 @@ class QuantumDeviceExporter:
                     continue
                 _set(document, element, spec.path, field_undo.previous)
                 restored.append(str(key))
-            if not undo.existed and not conflicts:
+            # The export created the file; remove it only when nothing else changed it since,
+            # so a concurrent export's fields are never deleted with it.
+            if not undo.existed and not conflicts and _dump(document) == _dump(undo.previous_data):
                 self.target.unlink()
                 return ParamsRollbackResult(removed_files=(self.file_key,))
             if restored:

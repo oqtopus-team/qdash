@@ -284,17 +284,34 @@ class ClusterDescription:
         behind it; it is named after the configuration's instrument name.
         """
         if mode == "hardware" and self.ip is not None and self.ip.strip():
-            return f"ip-{canonical_address(self.ip)}"
+            return canonical_address(self.ip)
         return f"{mode}-{self.name}"
 
 
+_SLOT_SUFFIX: Final = re.compile(r"/[0-9]+$")
+
+
 def canonical_address(address: str) -> str:
-    """Return one spelling of a Cluster address: IP addresses normalized, names lowercased."""
-    text = address.strip()
+    """Return the lock key of the Cluster an address names, the same for every spelling of it.
+
+    It follows the identifier forms ``qblox_instruments.resolve`` accepts,
+    ``[ip://|pnp://]<address>[/<slot>]``, without touching the network. A ``/<slot>`` suffix
+    restricts a connection to one module of the same Cluster, and the ``ip://`` or
+    ``pnp://`` hint only chooses how the same identifier is looked up, so both are dropped.
+    An IP address is normalized (``ip-192.0.2.10``, IPv6 compressed and lowercased); any
+    other identifier, a host name or a plug-and-play device name or serial number, is
+    lowercased without a trailing dot (``host-cluster-a.lab``). A host name and the IP
+    address it resolves to are still different keys; name each Cluster the same way in every
+    configuration.
+    """
+    text = _SLOT_SUFFIX.sub("", address.strip())
+    hint, separator, rest = text.partition("://")
+    if separator and hint.lower() in ("ip", "pnp"):
+        text = rest.strip()
     try:
-        return str(ipaddress.ip_address(text))
+        return f"ip-{ipaddress.ip_address(text)}"
     except ValueError:
-        return text.rstrip(".").lower()
+        return f"host-{text.rstrip('.').lower()}"
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -447,13 +464,44 @@ class NativeConfig:
         )
 
     def connected_ports(self) -> frozenset[str]:
-        """Every device port (such as ``q0:mw``) the connectivity graph wires to an output."""
-        ports: set[str] = set()
+        """Every device port (such as ``q0:mw``) the connectivity graph wires to a module.
+
+        Qblox Scheduler reads the connectivity graph as undirected, and an edge may pass
+        through other instruments (an IQ mixer's ``if`` and ``rf``, a local oscillator), whose
+        ports belong to one node. A device port counts as wired only when it is connected,
+        through any such path, to a port of a module the hardware description declares; an
+        edge between two device ports, or to an undeclared module, wires nothing.
+        """
+        try:
+            declared = {(c.name, slot) for c in self.clusters() for slot in c.modules}
+        except NativeConfigError:
+            declared = set()
+        parent: dict[str, str] = {}
+
+        def root(node: str) -> str:
+            parent.setdefault(node, node)
+            while parent[node] != node:
+                parent[node] = parent[parent[node]]
+                node = parent[node]
+            return node
+
+        def join(a: str, b: str) -> None:
+            parent[root(a)] = root(b)
+
         for edge in _graph_edges(self.hardware_config):
-            for endpoint in edge:
-                if not _MODULE_PORT.match(endpoint) and ":" in endpoint:
-                    ports.add(endpoint)
-        return frozenset(ports)
+            nodes = [_graph_node(endpoint) for endpoint in edge]
+            for node in nodes[1:]:
+                join(nodes[0], node)
+        modules = {
+            root(f"module:{cluster}.{slot}")
+            for cluster, slot in declared
+            if f"module:{cluster}.{slot}" in parent
+        }
+        return frozenset(
+            node.removeprefix("port:")
+            for node in list(parent)
+            if node.startswith("port:") and root(node) in modules
+        )
 
     def element_ports(self, name: str) -> tuple[str, str]:
         """Return the drive and readout ports of element ``name``."""
@@ -476,6 +524,21 @@ class NativeConfig:
         if isinstance(node, bool) or not isinstance(node, (int, float)):
             return None
         return float(node) if math.isfinite(node) else None
+
+
+def _graph_node(endpoint: str) -> str:
+    """The node of the connectivity graph an endpoint belongs to.
+
+    A module port (``cluster0.module4.complex_output_0``) is its module, a device port
+    (``q0:res``) is itself, and another instrument's port (``iq_mixer_lo.rf``) is that
+    instrument, so the paths through it connect.
+    """
+    match = _MODULE_PORT.match(endpoint)
+    if match:
+        return f"module:{match['cluster']}.{int(match['slot'])}"
+    if ":" in endpoint:
+        return f"port:{endpoint}"
+    return f"instrument:{endpoint.rsplit('.', 1)[0]}"
 
 
 def _graph_edges(hardware_config: Mapping[str, Any]) -> list[tuple[str, ...]]:
@@ -589,6 +652,14 @@ def _cluster_problems(config: NativeConfig, mode: Mode) -> list[str]:
                 problems.append(
                     f"{where}.ip {cluster.ip!r} is a template placeholder; set the lab's Cluster "
                     "address"
+                )
+            elif "://" in cluster.ip and cluster.ip.strip().split("://", 1)[0] not in (
+                "ip",
+                "pnp",
+            ):
+                problems.append(
+                    f"{where}.ip {cluster.ip!r} has a protocol prefix qblox-instruments does not "
+                    "accept; use ip://, pnp://, or none"
                 )
     declared = {(cluster.name, slot) for cluster in clusters for slot in cluster.modules}
     for edge in _graph_edges(config.hardware_config):

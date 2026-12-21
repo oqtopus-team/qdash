@@ -40,6 +40,7 @@ from qdash.plugin_sdk import (
 )
 from qdash.plugin_sdk.input_resolution import resolve_database_inputs
 from qdash_qblox.backend import MeasurementResult, QbloxBackend, ScheduleRequest
+from qdash_qblox.tasks.provenance import ProvenanceArtifact
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -242,9 +243,26 @@ class QbloxTask(BaseTask):
         return float(value)
 
     def input_hz(self, key: str) -> float | None:
-        """Return frequency input ``key``, declared in GHz, in Hz, or ``None`` when not set."""
+        """Return frequency input ``key``, declared in GHz, in Hz, or ``None`` when not set.
+
+        ``None`` lets the schedule use the device element's clock; a supplied value must be a
+        positive frequency, so a ``0`` is refused rather than mistaken for "not set".
+
+        Raises:
+            ValueError: If the supplied frequency is not positive.
+
+        """
         value = self.input_value(key)
-        return None if value is None else value * _HZ_PER_GHZ
+        if value is None:
+            return None
+        if value <= 0:
+            raise ValueError(f"{self.name} input {key!r} must be a positive frequency: {value!r}")
+        return value * _HZ_PER_GHZ
+
+    def frequency_hz(self, key: str, config: NativeConfig, element: str, clock: str) -> float:
+        """Return frequency input ``key`` in Hz, or the element's ``clock`` when it is not set."""
+        value = self.input_hz(key)
+        return self.element_hz(config, element, clock) if value is None else value
 
     @staticmethod
     def element_hz(config: NativeConfig, element: str, clock: str) -> float:
@@ -318,7 +336,11 @@ class QbloxTask(BaseTask):
 
     @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
-        """Return the averaged complex signal and its axes, labeled live or replay."""
+        """Return the averaged complex signal and its axes, labeled live or replay.
+
+        A JSON provenance record goes with it, so the replay digest, the recorded inputs, and
+        the execution metadata are kept even when the analysis later fails.
+        """
         result = self.measurement(run_result)
         return [
             PreFitRawData(
@@ -326,7 +348,8 @@ class QbloxTask(BaseTask):
                 data=result.signal,
                 axes=self.raw_axes(result),
                 source_type=f"{result.request.name}:{result.origin}",
-            )
+            ),
+            ProvenanceArtifact.of(result),
         ]
 
     @staticmethod

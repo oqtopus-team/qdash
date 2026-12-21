@@ -177,7 +177,9 @@ class CheckQubitSpectroscopy(QbloxTask):
             },
             inputs={
                 "qubit_frequency_hz": center,
-                "readout_frequency_hz": readout or self.element_hz(config, element, "readout"),
+                "readout_frequency_hz": self.frequency_hz(
+                    "readout_frequency", config, element, "readout"
+                ),
             },
         )
 

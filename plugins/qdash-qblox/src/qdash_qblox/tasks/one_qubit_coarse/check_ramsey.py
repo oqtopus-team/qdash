@@ -137,7 +137,7 @@ class CheckRamsey(QbloxTask):
                 "Nyquist frequency of the delay step"
             )
         repetitions = check_count("repetitions", self.run_int("repetitions"))
-        qubit = self.input_hz("qubit_frequency") or self.element_hz(config, element, "f01")
+        qubit = self.frequency_hz("qubit_frequency", config, element, "f01")
         readout = self.input_hz("readout_frequency")
         return ScheduleRequest(
             name=PROGRAM_NAME,
@@ -152,7 +152,9 @@ class CheckRamsey(QbloxTask):
             parameters={"repetitions": repetitions, "detuning_hz": detuning},
             inputs={
                 "qubit_frequency_hz": qubit,
-                "readout_frequency_hz": readout or self.element_hz(config, element, "readout"),
+                "readout_frequency_hz": self.frequency_hz(
+                    "readout_frequency", config, element, "readout"
+                ),
             },
         )
 

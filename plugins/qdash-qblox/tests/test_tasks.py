@@ -7,6 +7,8 @@ hardware mode answers from FakeLab, whose true values differ, and carries no rep
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pytest
 from fake_qblox import (
@@ -28,6 +30,7 @@ from qdash_qblox.tasks import (
     CheckResonatorSpectroscopy,
     CheckT1,
 )
+from qdash_qblox.tasks.provenance import PROVENANCE_FORMAT, ProvenanceArtifact
 
 Q0 = MODELS["q0"]
 F01_HZ = 5.1e9
@@ -58,9 +61,11 @@ def test_dummy_results_are_labeled_replay_everywhere(dummy, fake_qblox, task_cls
 
     assert post.validation_error is None, post.validation_error
     assert post.output_parameters
-    [artifact] = raw
+    [artifact, record] = raw
     assert isinstance(artifact, PreFitRawData)
     assert artifact.source_type.endswith(":replay")
+    assert isinstance(record, ProvenanceArtifact)
+    assert record.document["origin"] == "replay"
     [figure] = post.figures
     assert isinstance(figure, FigureArtifact)
     assert figure.plotly_json["layout"]["title"]["text"].startswith("[REPLAY]")
@@ -258,3 +263,91 @@ def test_non_finite_live_data_are_rejected_not_coerced(live, fake_qblox, monkeyp
     _, _, post = execute(CheckT1(), live)
     assert post.validation_error is not None
     assert post.output_parameters == {}
+
+
+def test_the_provenance_record_keeps_the_full_replay_digest_and_inputs(dummy, tmp_path):
+    task = CheckT1()
+    task.preprocess(dummy, "0")
+    run = task.run(dummy, "0")
+    [_, record] = task.extract_raw_data(run)
+    provenance = run.raw_result.provenance
+
+    path = record.write(tmp_path / f"provenance.{record.extension}")
+    document = json.loads(path.read_text(encoding="utf-8"))
+
+    assert record.media_type == "application/json"
+    assert document["format"] == PROVENANCE_FORMAT
+    assert document["program"] == "qblox.t1"
+    assert document["element"] == "q0"
+    assert document["provenance"]["replay_sha256"] == provenance["replay_sha256"]
+    assert len(document["provenance"]["replay_sha256"]) == 64
+    assert document["provenance"]["schedule_executed"] is True
+    assert document["provenance"]["replay_recorded_inputs"] == dict(
+        provenance["replay_recorded_inputs"]
+    )
+    assert document["inputs"] == dict(run.raw_result.request.inputs)
+    assert document["parameters"]["repetitions"] == run.raw_result.request.parameters["repetitions"]
+    assert len(document["axes"]["delay_ns"]) == len(run.raw_result.signal)
+
+
+def test_the_provenance_record_is_kept_when_the_fit_fails(live, tmp_path):
+    task = CheckRabi(
+        {"run": {"amplitude_range": {"value": [0.0, 0.1, 41], "value_type": "np.linspace"}}}
+    )
+    _, raw, post = execute(task, live)
+
+    assert post.validation_error is not None
+    [_, record] = raw
+    document = json.loads(record.write(tmp_path / "provenance.json").read_text(encoding="utf-8"))
+    assert document["origin"] == "live"
+    assert document["provenance"]["schedule_executed"] is True
+
+
+def test_a_non_finite_provenance_value_is_written_as_its_name_not_a_number(tmp_path):
+    record = ProvenanceArtifact({"value": float("nan"), "values": np.array([1.0, np.inf])})
+    document = json.loads(record.write(tmp_path / "provenance.json").read_text(encoding="utf-8"))
+    assert document == {"value": "nan", "values": [1.0, "inf"]}
+
+
+FREQUENCY_INPUTS = [
+    (CheckRabi, "qubit_frequency"),
+    (CheckRabi, "readout_frequency"),
+    (CheckRamsey, "qubit_frequency"),
+    (CheckRamsey, "readout_frequency"),
+    (CheckQubitSpectroscopy, "readout_frequency"),
+    (CheckT1, "readout_frequency"),
+]
+
+
+@pytest.mark.parametrize(("task_cls", "key"), FREQUENCY_INPUTS)
+@pytest.mark.parametrize("ghz", [0.0, -5.0])
+def test_a_non_positive_frequency_input_is_refused_before_anything_runs(
+    make_backend, fake_qblox, task_cls, key, ghz
+):
+    backend = make_backend("hardware")
+    backend.bind_calibration_data_provider(
+        StoredCalibration({"0": {key: {"value": ghz, "unit": "GHz"}}})
+    )
+    backend.connect()
+    try:
+        task = task_cls()
+        task.preprocess(backend, "0")
+        with pytest.raises(ValueError, match=f"{key}.*positive frequency"):
+            task.prepare_run(backend, "0")
+        with pytest.raises(ValueError, match="positive frequency"):
+            task.run(backend, "0")
+        assert fake_qblox.FakeHardwareAgent.instances[0].runs == []
+    finally:
+        backend.disconnect()
+
+
+@pytest.mark.parametrize(("task_cls", "key"), FREQUENCY_INPUTS)
+def test_an_unset_frequency_input_falls_back_to_the_native_clock(live, task_cls, key):
+    task = task_cls()
+    task.preprocess(live, "0")
+    task.input_parameters[key].value = None
+    request = task.schedule_request("q0", live.native_config)
+
+    clock = "f01" if key == "qubit_frequency" else "readout"
+    native = task.element_hz(live.native_config, "q0", clock)
+    assert request.inputs[f"{key}_hz"] == pytest.approx(native)

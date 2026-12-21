@@ -230,22 +230,28 @@ Start from `src/qdash_qblox/configs/hardware/`, a Cluster with a QCM-RF in slot 
 
 Before it connects, the backend runs a preflight over both files and reports every problem it
 finds at once: the configuration type, module types and slots, a real Cluster address in
-hardware mode, connectivity that names only declared modules, and, for each element the
-deployment uses (the `qubit_map` targets, or every element without one), that its clock
-frequencies and pulse settings are finite and positive and its `mw` and `res` ports are wired.
+hardware mode (an `ip` with no protocol prefix, or `ip://` or `pnp://`), connectivity that
+names only declared modules, and, for each element the deployment uses (the `qubit_map`
+targets, or every element without one), that its clock frequencies and pulse settings are
+finite and positive and its `mw` and `res` ports are wired. A port counts as wired only when
+the connectivity graph connects it, directly or through IQ mixers and local oscillators, to an
+output of a declared module; an edge between two element ports wires neither.
 A failed preflight never touches the instrument. Before each task, the backend checks the
 task's element again.
 
 ## Dummy mode and replay data
 
-`mode: dummy` is for development and demonstrations; it never touches an instrument. With
-`dummy_cluster: true` (the default) the backend asks the `HardwareAgent` for dummy Clusters
+`mode: dummy` is for development and demonstrations; it never touches an instrument, and every
+result is replay data. Schedules run only with `dummy_cluster: true` (the option's default;
+the Compose demo sets `false`): the backend asks the `HardwareAgent` for dummy Clusters
 (`create_dummy_connections`) and runs each schedule on them, which checks that the schedule
 compiles against the hardware configuration; the dummy Cluster acquires no physics, so the
 backend then serves the replay dataset for that schedule. A Cluster that connects to a real
 instrument in dummy mode is refused, and so is a dummy Cluster in hardware mode (the
 `HardwareAgent` creates one by itself when a Cluster has no `ip`): the backend checks each
-Cluster's `is_dummy` flag after connecting.
+Cluster's `is_dummy` flag after connecting. With `dummy_cluster: false` no schedule runs:
+the backend serves the replay dataset directly, and the result records
+`schedule_executed: false`.
 
 A replay dataset (`qdash-qblox-replay/1`) records the program, the element, the sweep axes,
 the run settings, and the calibration inputs the schedule used, with the signal and its
@@ -296,7 +302,8 @@ Each schedule repeats its sweep `repetitions` times (1024 by default) in a `Sche
 over a `linspace` loop of the swept value, so every sweep must be uniform; the `HardwareAgent`
 averages the acquisitions. A stored `readout_frequency` or `qubit_frequency` sets the readout or drive clock
 for the schedule with `SetClockFrequency`; without one, the element's clock frequencies are
-used. The output names, units, and descriptions match the Qubex and `qm` tasks, so results
+used. A supplied frequency must be positive; a `0` or a negative value is refused before the
+schedule is built rather than replaced by the element's clock. The output names, units, and descriptions match the Qubex and `qm` tasks, so results
 from any backend land on the same metrics. `CheckRamsey` does not correct `qubit_frequency`.
 
 Run parameters are checked in `prepare_run()`, before the instruments are claimed: sweeps
@@ -323,8 +330,12 @@ converted is refused, and so is one that overflows in conversion (such as `1e308
 is infinite in Hz). Each export is atomic, keeps a copy of the new version and appends an
 audit record (who, which fields, before and after, digests) to `audit.jsonl` under
 `<export>.history/`, and reads the file back; if the round trip differs, the previous file is
-restored and the export fails. A rollback restores only the fields that still hold what the
-export wrote and reports the others as conflicts.
+restored and the export fails. The same holds when the version copy or the audit record
+cannot be written: the previous file is restored, the partial version file and audit line are
+removed, and a history directory the export created is removed again, so a failed export
+leaves no trace. A rollback restores only the fields that still hold what the export wrote and
+reports the others as conflicts. Rolling back the export that created the file removes it only
+when nothing else changed it since; otherwise the file is kept with the restored fields.
 
 The running `HardwareAgent` keeps the device it loaded. To use the exported values, review
 the file and point `quantum_device` at it (or copy it over) before the next connection.
@@ -332,9 +343,13 @@ the file and point `quantum_device` at it (or copy it over) before the next conn
 ## Share the instruments
 
 The backend claims the Clusters with a lease that holds one lock per physical Cluster. In
-hardware mode a Cluster's lock is named after its address (`ip-192.0.2.10`; IP addresses are
-normalized and host names lowercased), not its name, so two configurations that call one
-Cluster `cluster0` and `alias` still exclude each other. In dummy mode it is named after the
+hardware mode a Cluster's lock is named after its address, not its name, so two
+configurations that call one Cluster `cluster0` and `alias` still exclude each other. The
+address is canonicalized first: an `ip://` or `pnp://` prefix and a `/<slot>` suffix are
+dropped, IP addresses are normalized (`ip-192.0.2.10`, `ip-2001:db8::1`), and host names are
+lowercased without a trailing dot (`host-cluster-a.lab`). A host name and the IP address it
+resolves to still get different locks, so name each Cluster the same way in every
+configuration. In dummy mode it is named after the
 instrument name, since no hardware is behind it. The lease claims its Clusters one by one in
 sorted order and gives back the ones it took if a later one stays busy, so configurations
 that share any Cluster (`{A}` and `{A, B}`) wait for each other and never deadlock.
@@ -352,9 +367,20 @@ instead of stopping the Cluster under it; if the claim times out, it raises
 threads run one at a time, and an interrupted or timed-out schedule stops the instrument
 coordinator.
 
+Each connection gives its Clusters instrument names of their own (`cluster0` becomes
+`cluster0_qdash_<10 hex digits>`, everywhere the hardware configuration names it), because
+QCoDeS instrument names are global to a process and the `HardwareAgent` recreates an
+instrument that already exists under its name. Two backends in one worker whose
+configurations both call a Cluster `cluster0` therefore never replace or close each other's
+instrument, and each schedule is dispatched to its own Cluster. Datasets and snapshots in
+`output_dir` carry the session names.
+
 A connection that outlives `connect_timeout_s` raises `AbandonedCallError` (a
-`TimeoutError`), but its thread cannot be stopped and may still finish, and the
-`HardwareAgent` recreates a Cluster that already exists under its name. So the backend keeps
+`TimeoutError`), but its thread cannot be stopped and may still finish. An interrupt, such as
+`KeyboardInterrupt`, while the backend waits for a connection that is still running is treated
+the same way: the interrupt propagates, chained to an `AbandonedCallError`. The caller never
+blocks on teardown: stopping the instrument coordinator and closing the Clusters run on the
+abandoned thread once it returns. So the backend keeps
 the instrument lock while the abandoned connection runs: until it finishes, successfully or
 not, and its own Clusters are closed, every other connection to those Clusters, including a
 retry, waits and then fails with `InstrumentBusyError`. The lock is released once, right
@@ -365,10 +391,17 @@ the lock file's `flock`. Every cleanup closes only the instrument objects its ow
 
 ## Data integrity
 
-Each task hands QDash the averaged complex signal and its sweep axes as a `PreFitRawData`
-NetCDF artifact from `extract_raw_data()`, which QDash saves before `postprocess()` runs, so
-the measurement is kept even if the analysis fails. Its `source_type` is the program and the
-data origin, such as `qblox.t1:live` or `qblox.t1:replay`.
+Each task hands QDash two raw-data artifacts from `extract_raw_data()`, which QDash saves
+before `postprocess()` runs, so they are kept even if the analysis fails:
+
+- The averaged complex signal and its sweep axes as a `PreFitRawData` NetCDF artifact. Its
+  `source_type` is the program and the data origin, such as `qblox.t1:live` or
+  `qblox.t1:replay`.
+- A JSON provenance record (`qdash-qblox-provenance/1`): the program, element, origin, axes,
+  run parameters, and calibration inputs of the request, and the complete result provenance,
+  including the software versions, `schedule_executed`, and for replay data the dataset path,
+  its full SHA-256 digest, and the inputs it was recorded with. A non-finite number is written
+  as its name (`"nan"`), never as a number.
 
 A task rejects its result with `validation_error`, and stores no output, when the data contain
 NaN or infinite values or have no variation, when the fit's R² is at or below the task's
@@ -386,10 +419,6 @@ zero. The figure, a Plotly JSON `FigureArtifact`, is still saved.
 - `CheckRamsey` reports `t2_star` and `ramsey_frequency` but does not update `qubit_frequency`.
 - Tasks run one qubit at a time; batch execution is not supported.
 - `lock_dir` needs POSIX file locks, so the cross-process lock is unavailable on Windows.
-- QCoDeS instrument names are global to a process, and the `HardwareAgent` recreates a Cluster
-  that already exists under its name, so two sessions in one worker process cannot hold
-  different Clusters (different addresses, hence different locks) under the same name. Give
-  each Cluster a unique name across the configurations one worker serves.
 - QDash publishes no images of this plugin.
 
 ## Develop

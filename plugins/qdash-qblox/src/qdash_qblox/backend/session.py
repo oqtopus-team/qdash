@@ -99,6 +99,23 @@ class AbandonedCallError(TimeoutError):
         self._hand_off(release)
 
 
+def abandoned_call(error: BaseException) -> AbandonedCallError | None:
+    """Return the :class:`AbandonedCallError` behind ``error``, if a call was abandoned.
+
+    An interrupt (``KeyboardInterrupt``) that arrives while a call runs is re-raised as
+    itself, with the abandoned call as its cause, so it stays an interrupt and still tells
+    the lease holder to hand the release off.
+    """
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        if isinstance(current, AbandonedCallError):
+            return current
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return None
+
+
 ScheduleBuilder = Callable[[Any], Any]
 """Builds a task's native schedule from the device element it drives.
 
@@ -473,14 +490,15 @@ class InstrumentSession:
             lease.acquire()
             try:
                 runner = self._runner_factory()
-            except AbandonedCallError as e:
-                # The connection is still running in the background; keep the instruments
-                # claimed until it finishes and closes what it opened, so no other session
-                # connects to the Clusters it may still create or replace.
-                e.hand_off(lease.release)
-                raise
-            except BaseException:
-                lease.release()
+            except BaseException as e:
+                abandoned = abandoned_call(e)
+                if abandoned is None:
+                    lease.release()
+                else:
+                    # The connection is still running in the background; keep the
+                    # instruments claimed until it finishes and closes what it opened, so
+                    # no other session connects to the Clusters it may still replace.
+                    abandoned.hand_off(lease.release)
                 raise
             if self.lock_scope == "session":
                 self._runner, self._session_lease = runner, lease
@@ -570,5 +588,6 @@ __all__ = [
     "ScheduleBuilder",
     "ScheduleRequest",
     "ScheduleRunner",
+    "abandoned_call",
     "lock_file_path",
 ]

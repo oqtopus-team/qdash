@@ -9,7 +9,9 @@ clock, attenuation, or acquisition problem shows up before a full calibration:
     - CheckRabi: the X gate rotates the qubit
 
 Every result records whether it was acquired live or replayed: on a backend in ``hardware``
-mode the results are live, and in ``dummy`` mode they are replayed and marked so. Nothing is
+mode the results are live, and in ``dummy`` mode they are replayed and marked so. A dummy run
+executes its schedules on a dummy Cluster only when the backend sets ``dummy_cluster: true``;
+with ``dummy_cluster: false`` it serves the replay data without running a schedule. Nothing is
 written to the native quantum device unless the deployment set ``quantum_device_export``.
 
 Example:

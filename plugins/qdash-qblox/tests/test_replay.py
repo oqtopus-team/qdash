@@ -116,3 +116,27 @@ def test_malformed_datasets_are_rejected(tmp_path, document):
     path.write_text(document, encoding="utf-8")
     with pytest.raises(ReplayError):
         load_replay_dataset(path)
+
+
+@pytest.mark.parametrize(
+    ("real", "imag"),
+    [
+        ([1.0], [0.0, 0.0, 0.0]),
+        ([1.0, 2.0, 3.0], [0.0]),
+        ([[1.0, 2.0, 3.0]], [[0.0, 0.0, 0.0]]),
+        ([1.0, 2.0], [0.0, 0.0, 0.0]),
+    ],
+)
+def test_signal_parts_that_would_broadcast_are_rejected(tmp_path, real, imag):
+    path = tmp_path / "bad.json"
+    document = {
+        "format": REPLAY_FORMAT,
+        "program": "p",
+        "element": "q0",
+        "origin": "x",
+        "axes": {"a": [1, 2, 3]},
+        "signal": {"real": real, "imag": imag},
+    }
+    path.write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(ReplayError, match="same length"):
+        load_replay_dataset(path)

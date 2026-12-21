@@ -30,6 +30,10 @@ _REFINE_PASSES: Final = 4
 _OSCILLATION_OVERSAMPLE: Final = 8
 _DECAY_GRID_POINTS: Final = 48
 _REFINE_POINTS: Final = 33
+# Largest number of float64 values one grid-search temporary may hold (8 MiB). The grids
+# scale with the square of the sample count (Ramsey: 8n frequencies x 48 decays x n points),
+# so the candidates are scored in batches of rows instead of all at once.
+_MAX_GRID_ELEMENTS: Final = 1 << 20
 
 
 class FitError(ValueError):
@@ -170,6 +174,26 @@ def _sorted_distinct(x: np.ndarray, y: np.ndarray, what: str) -> tuple[np.ndarra
     return x, y
 
 
+def _row_batches(rows: int, row_size: int, budget: int | None = None) -> list[slice]:
+    """Split ``rows`` grid rows of ``row_size`` values each into batches within ``budget``.
+
+    A batch holds at least one row, so a single row larger than the budget is still scored.
+    """
+    limit = _MAX_GRID_ELEMENTS if budget is None else budget
+    step = max(1, limit // max(1, row_size))
+    return [slice(start, min(start + step, rows)) for start in range(0, rows, step)]
+
+
+def _batched_rss(rows: int, row_size: int, score: Callable[[slice], np.ndarray]) -> np.ndarray:
+    """Return the residual grid ``score`` gives for every batch of rows, concatenated.
+
+    Only the residuals (one per candidate) are kept whole; the bases ``score`` builds exist
+    for one batch at a time. The concatenated grid is the one a single call would return, so
+    its ``argmin``, ties included, is unchanged.
+    """
+    return np.concatenate([score(rows_slice) for rows_slice in _row_batches(rows, row_size)])
+
+
 def _narrow(grid: np.ndarray, index: int, *, log: bool) -> np.ndarray:
     lo, hi = grid[max(index - 1, 0)], grid[min(index + 1, grid.size - 1)]
     return (np.geomspace if log else np.linspace)(lo, hi, _REFINE_POINTS)
@@ -246,8 +270,14 @@ def fit_lorentzian(f: np.ndarray, y: np.ndarray) -> FitResult:
     widths = np.geomspace(w_low, w_high, _LORENTZ_WIDTH_POINTS)
     center, width = float(centers[0]), float(widths[0])
     for _ in range(_REFINE_PASSES):
-        basis = _lorentzian(f[None, None, :], centers[:, None, None], widths[None, :, None])
-        _, _, rss = _project(basis, y)
+
+        def score(
+            rows: slice, centers: np.ndarray = centers, widths: np.ndarray = widths
+        ) -> np.ndarray:
+            basis = _lorentzian(f[None, None, :], centers[rows, None, None], widths[None, :, None])
+            return _project(basis, y)[2]
+
+        rss = _batched_rss(centers.size, widths.size * f.size, score)
         i, j = np.unravel_index(int(np.argmin(rss)), rss.shape)
         center, width = float(centers[i]), float(widths[j])
         c_lo, c_hi = centers[max(i - 1, 0)], centers[min(i + 1, centers.size - 1)]
@@ -316,9 +346,13 @@ def fit_cosine_rabi(x: np.ndarray, y: np.ndarray) -> FitResult:
     frequencies = np.linspace(low, high, _OSCILLATION_OVERSAMPLE * x.size)
     frequency = float(frequencies[0])
     for _ in range(_REFINE_PASSES):
-        phase = 2 * np.pi * frequencies[:, None] * x[None, :]
-        basis = np.stack([np.ones_like(phase), np.cos(phase), np.sin(phase)], axis=-2)
-        _, rss_grid = _solve_linear(basis, y)
+
+        def score(rows: slice, frequencies: np.ndarray = frequencies) -> np.ndarray:
+            phase = 2 * np.pi * frequencies[rows, None] * x[None, :]
+            basis = np.stack([np.ones_like(phase), np.cos(phase), np.sin(phase)], axis=-2)
+            return _solve_linear(basis, y)[1]
+
+        rss_grid = _batched_rss(frequencies.size, 3 * x.size, score)
         best = int(np.argmin(rss_grid))
         frequency = float(frequencies[best])
         frequencies = _narrow(frequencies, best, log=False)
@@ -383,11 +417,17 @@ def fit_damped_cosine(t: np.ndarray, y: np.ndarray) -> FitResult:
     taus = np.geomspace(tau_low, tau_high, _DECAY_GRID_POINTS)
     frequency, tau = float(frequencies[0]), float(taus[0])
     for _ in range(_REFINE_PASSES):
-        phase = 2 * np.pi * frequencies[:, None, None] * t[None, None, :]
         envelope = np.exp(-t[None, None, :] / taus[None, :, None])
-        cos, sin = envelope * np.cos(phase), envelope * np.sin(phase)
-        basis = np.stack([np.ones_like(cos), cos, sin], axis=-2)
-        _, rss_grid = _solve_linear(basis, y)
+
+        def score(
+            rows: slice, frequencies: np.ndarray = frequencies, envelope: np.ndarray = envelope
+        ) -> np.ndarray:
+            phase = 2 * np.pi * frequencies[rows, None, None] * t[None, None, :]
+            cos, sin = envelope * np.cos(phase), envelope * np.sin(phase)
+            basis = np.stack([np.ones_like(cos), cos, sin], axis=-2)
+            return _solve_linear(basis, y)[1]
+
+        rss_grid = _batched_rss(frequencies.size, 3 * taus.size * t.size, score)
         i, j = np.unravel_index(int(np.argmin(rss_grid)), rss_grid.shape)
         frequency, tau = float(frequencies[i]), float(taus[j])
         frequencies = _narrow(frequencies, int(i), log=False)

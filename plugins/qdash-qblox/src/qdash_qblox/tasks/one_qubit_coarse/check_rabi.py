@@ -146,8 +146,10 @@ class CheckRabi(QbloxTask):
             axes={"amplitude": np.asarray(amplitudes)},
             parameters={"repetitions": repetitions},
             inputs={
-                "qubit_frequency_hz": qubit or self.element_hz(config, element, "f01"),
-                "readout_frequency_hz": readout or self.element_hz(config, element, "readout"),
+                "qubit_frequency_hz": self.frequency_hz("qubit_frequency", config, element, "f01"),
+                "readout_frequency_hz": self.frequency_hz(
+                    "readout_frequency", config, element, "readout"
+                ),
             },
         )
 

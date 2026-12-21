@@ -11,6 +11,7 @@ from qdash_qblox.backend.config import (
     NativeConfig,
     NativeConfigError,
     QbloxBackendOptions,
+    canonical_address,
     load_native_config,
     preflight_problems,
     read_json_document,
@@ -234,3 +235,75 @@ def test_the_shipped_files_are_native_json_without_qdash_fields():
         }
         device = read_json_document(directory / "quantum_device.json")
         assert {e["element_type"] for e in device["elements"].values()} == {"BasicTransmonElement"}
+
+
+@pytest.mark.parametrize(
+    ("spellings", "key"),
+    [
+        (
+            ["192.0.2.10", " 192.0.2.10 ", "ip://192.0.2.10", "192.0.2.10/4", "ip://192.0.2.10/12"],
+            "ip-192.0.2.10",
+        ),
+        (
+            ["2001:DB8::0:1", "ip://2001:db8:0:0:0:0:0:1", "2001:db8::1/3"],
+            "ip-2001:db8::1",
+        ),
+        (
+            ["Cluster-A.lab.", "cluster-a.lab", "ip://cluster-a.lab", "pnp://Cluster-A.lab/2"],
+            "host-cluster-a.lab",
+        ),
+    ],
+)
+def test_every_spelling_of_a_cluster_address_is_one_lock_key(spellings, key):
+    assert {canonical_address(spelling) for spelling in spellings} == {key}
+
+
+@pytest.mark.parametrize("ip", ["ip://192.0.2.10", "192.0.2.10/4", "ip://192.0.2.10/2"])
+def test_configurations_naming_one_cluster_differently_share_its_lock(ip):
+    plain = native("hardware", ip="192.0.2.10")
+    other = native("hardware", ip=ip)
+    assert other.lock_keys("hardware") == plain.lock_keys("hardware") == ("ip-192.0.2.10",)
+
+
+def test_an_address_with_an_unknown_protocol_prefix_fails_the_preflight():
+    problems = preflight_problems(native("hardware", ip="tcp://192.0.2.10"), "hardware", ())
+    assert any("protocol prefix" in problem for problem in problems), problems
+    assert not any(
+        "protocol prefix" in problem
+        for problem in preflight_problems(native("hardware", ip="ip://192.0.2.10"), "hardware", ())
+    )
+
+
+def test_an_edge_between_device_ports_wires_neither_to_a_module():
+    def rewire(hardware, device):
+        graph = hardware["connectivity"]["graph"]
+        graph[:] = [edge for edge in graph if edge[1] != "q0:mw"]
+        graph.append(["unwired:port", "q0:mw"])
+
+    config = _mutated(rewire)
+    assert "q0:mw" not in config.connected_ports()
+    problems = preflight_problems(config, "hardware", ["q0"])
+    assert any("'q0:mw'" in problem for problem in problems), problems
+
+
+def test_a_port_wired_only_to_an_undeclared_module_is_not_wired():
+    def rewire(hardware, device):
+        graph = hardware["connectivity"]["graph"]
+        graph[:] = [edge for edge in graph if edge[1] != "q0:mw"]
+        graph.append(["cluster0.module9.complex_output_0", "q0:mw"])
+
+    assert "q0:mw" not in _mutated(rewire).connected_ports()
+
+
+def test_shared_readout_fan_out_and_paths_through_other_instruments_are_wired():
+    def rewire(hardware, device):
+        graph = hardware["connectivity"]["graph"]
+        graph[:] = [edge for edge in graph if edge[1] != "q1:mw"]
+        # An IQ mixer between the module and the port, written in either direction.
+        graph.append(["cluster0.module2.complex_output_1", "iq_mixer_lo1.if"])
+        graph.append(["lo1.output", "iq_mixer_lo1.lo"])
+        graph.append(["q1:mw", "iq_mixer_lo1.rf"])
+
+    config = _mutated(rewire)
+    assert {"q0:mw", "q1:mw", "q0:res", "q1:res"} <= config.connected_ports()
+    assert preflight_problems(config, "hardware", ["q0", "q1"]) == []

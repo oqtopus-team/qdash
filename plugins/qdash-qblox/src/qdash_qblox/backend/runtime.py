@@ -24,6 +24,7 @@ import copy
 import importlib
 import math
 import threading
+import uuid
 from collections.abc import Mapping
 from contextlib import suppress
 from importlib import metadata
@@ -39,6 +40,7 @@ from qdash_qblox.backend.session import (
     MeasurementResult,
     ScheduleRequest,
     ScheduleRunner,
+    abandoned_call,
 )
 
 if TYPE_CHECKING:
@@ -88,6 +90,10 @@ def call_with_timeout(
     one side decides under one lock: either the caller sees the result, or the call is
     abandoned, ``on_late`` runs once, and every handed-off callback runs once.
 
+    An interrupt that stops the wait (``KeyboardInterrupt``) abandons the call the same way
+    and is re-raised as itself, its cause the :class:`AbandonedCallError` (see
+    ``abandoned_call``), so the instruments stay claimed until the thread is done.
+
     Raises:
         AbandonedCallError: If the call does not finish in time.
 
@@ -127,17 +133,29 @@ def call_with_timeout(
                 return
         callback()
 
+    def abandon(reason: str) -> AbandonedCallError | None:
+        with guard:
+            if finished.is_set():
+                return None
+            abandoned.set()
+        return AbandonedCallError(
+            f"{reason} waiting to {what}; the instruments stay claimed until the abandoned "
+            "attempt finishes and is cleaned up",
+            hand_off,
+        )
+
     thread = threading.Thread(target=target, name=f"qdash-qblox-{what}", daemon=True)
     thread.start()
-    thread.join(timeout_s)
-    with guard:
-        if not finished.is_set():
-            abandoned.set()
-            raise AbandonedCallError(
-                f"Timed out after {timeout_s:.1f} s waiting to {what}; the instruments stay "
-                "claimed until the abandoned attempt finishes and is cleaned up",
-                hand_off,
-            )
+    try:
+        thread.join(timeout_s)
+    except BaseException as interrupt:
+        error = abandon("Interrupted")
+        if error is None:
+            raise
+        raise interrupt from error
+    error = abandon(f"Timed out after {timeout_s:.1f} s")
+    if error is not None:
+        raise error
     if "error" in outcome:
         raise outcome["error"]
     return outcome.get("value")
@@ -323,18 +341,16 @@ def owned_instruments(agent: Any) -> list[Any]:
     return owned
 
 
-def close_agent(agent: Any, *, stop: bool = True) -> None:
+def close_agent(agent: Any) -> None:
     """Stop the sequencers, close the agent's Clusters and its coordinator; never raises.
 
     Only the instruments ``agent`` created are closed (:func:`owned_instruments`), so
     closing an abandoned or failed attempt never reaches a Cluster another connection
-    holds under the same name. ``stop=False`` only closes the connections, for an agent
-    that never ran a schedule and no longer holds the instrument lease: stopping would
-    reach sequencers that another holder of the Cluster may be running.
+    holds under the same name. Every caller holds the instrument lease, so stopping the
+    agent's own coordinator never interrupts another holder's schedule.
     """
-    if stop:
-        with suppress(Exception):
-            agent.instrument_coordinator.stop()
+    with suppress(Exception):
+        agent.instrument_coordinator.stop()
     for instrument in owned_instruments(agent):
         with suppress(Exception):
             instrument.close()
@@ -361,15 +377,69 @@ def import_element_modules(options: QbloxBackendOptions) -> None:
             ) from e
 
 
-def check_cluster_kinds(agent: Any, options: QbloxBackendOptions) -> dict[str, bool]:
+def session_hardware_config(
+    config: NativeConfig, suffix: str | None = None
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Return a copy of the hardware configuration whose Clusters have connection-unique names.
+
+    QCoDeS keeps one instrument per name in a process, the ``HardwareAgent`` recreates (closes
+    and replaces) a Cluster that already exists under its name, and the instrument
+    coordinator dispatches to components by name. Two connections in one worker that both
+    call a Cluster ``cluster0``, at different addresses, would therefore replace each other's
+    instruments although they hold different locks. Each connection renames its Clusters to
+    ``<name>_qdash_<suffix>``: the ``hardware_description`` keys, every ``<name>.…`` endpoint
+    of the connectivity, and every ``<name>.module…`` reference elsewhere. The native file
+    and the backend's own view keep the configured names; returns the copy and the map from
+    each configured name to its connection name.
+    """
+    unique = suffix if suffix is not None else uuid.uuid4().hex[:10]
+    names = {cluster.name: f"{cluster.name}_qdash_{unique}" for cluster in config.clusters()}
+
+    def rename(value: Any, prefixes: tuple[str, ...]) -> Any:
+        if isinstance(value, str):
+            for old, new in names.items():
+                for prefix in prefixes:
+                    if value.startswith(f"{old}{prefix}"):
+                        return f"{new}{value[len(old) :]}"
+            return value
+        if isinstance(value, Mapping):
+            return {rename(key, prefixes): rename(item, prefixes) for key, item in value.items()}
+        # Inline configurations may give edges and fan-out targets as tuples.
+        if isinstance(value, tuple):
+            return tuple(rename(item, prefixes) for item in value)
+        if isinstance(value, list):
+            return [rename(item, prefixes) for item in value]
+        return value
+
+    document = copy.deepcopy(dict(config.hardware_config))
+    for section, value in list(document.items()):
+        if section == "hardware_description" and isinstance(value, Mapping):
+            document[section] = {names.get(key, key): item for key, item in value.items()}
+        elif section == "connectivity":
+            document[section] = rename(value, (".",))
+        elif section != "config_type":
+            document[section] = rename(value, (".module",))
+    return document, names
+
+
+def check_cluster_kinds(
+    agent: Any, options: QbloxBackendOptions, names: Mapping[str, str] | None = None
+) -> dict[str, bool]:
     """Return each Cluster's ``is_dummy`` flag after checking it suits the mode.
+
+    ``names`` maps configured Cluster names to the connection's (see
+    :func:`session_hardware_config`); the result and the errors use the configured names.
 
     Raises:
         HardwareModeError: In hardware mode, if any Cluster is a dummy.
         DummyModeError: In dummy mode, if any Cluster is connected to an instrument.
 
     """
-    kinds = {str(name): bool(cluster.is_dummy) for name, cluster in agent.get_clusters().items()}
+    configured = {new: old for old, new in (names or {}).items()}
+    kinds = {
+        configured.get(str(name), str(name)): bool(cluster.is_dummy)
+        for name, cluster in agent.get_clusters().items()
+    }
     if options.mode == "hardware":
         dummies = sorted(name for name, is_dummy in kinds.items() if is_dummy)
         if dummies:
@@ -394,7 +464,8 @@ def build_hardware_agent(
     """Construct and connect a ``HardwareAgent`` for ``options.mode``, checking the Clusters.
 
     The native documents are passed as deep copies, so the agent never changes the backend's
-    view of them.
+    view of them, and the Clusters get connection-unique instrument names
+    (:func:`session_hardware_config`), so no other connection in the worker can replace them.
 
     Raises:
         TimeoutError: If the Clusters do not connect within ``connect_timeout_s``.
@@ -403,8 +474,9 @@ def build_hardware_agent(
         NativeConfigError: If an element of the configuration is missing from the agent.
 
     """
+    hardware, names = session_hardware_config(config)
     agent = agent_class(
-        copy.deepcopy(dict(config.hardware_config)),
+        hardware,
         copy.deepcopy(dict(config.quantum_device)),
         create_dummy_connections=options.mode == "dummy",
         output_dir=options.output_dir,
@@ -414,13 +486,13 @@ def build_hardware_agent(
             agent.connect_clusters,
             options.connect_timeout_s,
             "connect the Qblox Clusters",
-            # A connection that completes after the timeout registers its Clusters after
-            # the cleanup below ran; close them again then, so none is left open. The
-            # session keeps the instrument lease until this has run (AbandonedCallError),
-            # so no other connection overlaps; the agent ran nothing, so nothing is stopped.
-            on_late=lambda: close_agent(agent, stop=False),
+            # An abandoned connection is cleaned up on its own thread once it returns, not
+            # here: stop() and close() may block as long as the connection did, and the
+            # caller must get control back within connect_timeout_s. The session keeps the
+            # instrument lease until this cleanup has run (AbandonedCallError).
+            on_late=lambda: close_agent(agent),
         )
-        check_cluster_kinds(agent, options)
+        check_cluster_kinds(agent, options, names)
         for name in config.element_names:
             try:
                 agent.quantum_device.get_element(name)
@@ -428,8 +500,9 @@ def build_hardware_agent(
                 raise NativeConfigError(
                     f"The HardwareAgent's quantum device has no element {name!r}"
                 ) from e
-    except BaseException:
-        close_agent(agent)
+    except BaseException as e:
+        if abandoned_call(e) is None:
+            close_agent(agent)
         raise
     return agent
 
@@ -482,4 +555,5 @@ __all__ = [
     "owned_instruments",
     "package_version",
     "replay_store",
+    "session_hardware_config",
 ]

@@ -192,3 +192,60 @@ def test_an_overflowing_conversion_leaves_an_existing_export_untouched(tmp_path)
         exporter(target).update("0", {"qubit_frequency": {"value": 1e308, "unit": "GHz"}})
     assert target.read_bytes() == before
     assert b"Infinity" not in target.read_bytes()
+
+
+def test_a_failed_audit_restores_a_previous_export_and_leaves_no_history(tmp_path, monkeypatch):
+    target = tmp_path / "quantum_device.json"
+    export = exporter(target)
+    export.update("0", outputs(qubit_frequency=5.2))
+    before = target.read_bytes()
+    history = sorted(path.name for path in export.history_dir.iterdir())
+    audit_before = (export.history_dir / "audit.jsonl").read_bytes()
+
+    def broken_append(*args, **kwargs):
+        (export.history_dir / "audit.jsonl").open("a").write('{"partial": ')
+        raise OSError("disk full")
+
+    monkeypatch.setattr(export, "_append_audit", broken_append)
+    with pytest.raises(OSError, match="disk full"):
+        export.update("0", outputs(qubit_frequency=5.3))
+    assert target.read_bytes() == before
+    assert sorted(path.name for path in export.history_dir.iterdir()) == history
+    assert (export.history_dir / "audit.jsonl").read_bytes() == audit_before
+
+
+def test_a_history_path_that_is_a_file_fails_the_export_and_removes_the_new_target(tmp_path):
+    target = tmp_path / "quantum_device.json"
+    export = exporter(target)
+    export.history_dir.write_text("not a directory")
+    with pytest.raises(FileExistsError):
+        export.update("0", outputs(qubit_frequency=5.2))
+    assert not target.exists()
+    assert export.history_dir.read_text() == "not a directory"
+
+
+def test_rolling_back_a_created_file_keeps_a_concurrent_exports_fields(tmp_path):
+    target = tmp_path / "quantum_device.json"
+    first, second = exporter(target), exporter(target)
+    record_a = ParamsApplyRecord()
+    first.apply("0", outputs(pi_amplitude=0.118), record_a)
+    second.apply("1", outputs(qubit_frequency=5.25), ParamsApplyRecord())
+
+    result = first.rollback(record_a)
+
+    assert target.exists()
+    assert result.removed_files == ()
+    assert result.restored == ("pi_amplitude@q0",)
+    document = read_json_document(target)
+    source = read_json_document(SOURCE)
+    assert document["elements"]["q0"]["rxy"]["amp180"] == source["elements"]["q0"]["rxy"]["amp180"]
+    assert document["elements"]["q1"]["clock_freqs"]["f01"] == pytest.approx(5.25e9)
+
+
+def test_rolling_back_a_created_file_nobody_else_changed_removes_it(tmp_path):
+    target = tmp_path / "quantum_device.json"
+    record = ParamsApplyRecord()
+    exporter(target).apply("0", outputs(pi_amplitude=0.118), record)
+    result = exporter(target).rollback(record)
+    assert result.removed_files == (str(target),)
+    assert not target.exists()

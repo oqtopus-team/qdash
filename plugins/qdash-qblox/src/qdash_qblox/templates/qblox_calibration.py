@@ -13,9 +13,11 @@ Default task order (each task reads the frequencies the ones before it stored):
     - CheckT1: energy relaxation time
     - CheckRamsey: T2* and the fringe frequency
 
-In ``dummy`` mode the schedules run on dummy Clusters and every result is replayed data,
-marked ``[REPLAY]`` with a ``replay_data`` warning; a changed sweep is refused rather than
-replayed. Targets run one at a time (``execution_mode="sequential"``): the backend runs one
+In ``dummy`` mode every result is replayed data, marked ``[REPLAY]`` with a ``replay_data``
+warning, and a changed sweep is refused rather than replayed. Only with the backend option
+``dummy_cluster: true`` does each schedule first run on a dummy Cluster; with
+``dummy_cluster: false`` (the bundled Compose demo's default) no schedule runs, the bundled
+replay data are served directly, and each result records ``schedule_executed: false``. Targets run one at a time (``execution_mode="sequential"``): the backend runs one
 schedule at a time under its instrument lock. ``mux_ids`` selects MUXes, otherwise ``qids``
 selects qubits; with neither, the flow calibrates ``QIDS``.
 

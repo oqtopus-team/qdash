@@ -217,11 +217,18 @@ def load_replay_dataset(path: Path) -> ReplayDataset:
         raise ReplayError(f"{path} is not a {REPLAY_FORMAT} replay dataset")
     signal = _require(document, "signal", dict, path)
     try:
-        values = np.asarray(signal["real"], dtype=np.float64) + 1j * np.asarray(
-            signal["imag"], dtype=np.float64
-        )
+        real = np.asarray(signal["real"], dtype=np.float64)
+        imag = np.asarray(signal["imag"], dtype=np.float64)
     except (KeyError, TypeError, ValueError) as e:
         raise ReplayError(f"Replay dataset {path} has no valid complex signal") from e
+    # Adding them would broadcast mismatched parts, such as one real value against three
+    # imaginary ones, into a signal nobody recorded.
+    if real.ndim != 1 or imag.ndim != 1 or real.shape != imag.shape:
+        raise ReplayError(
+            f"Replay dataset {path} has signal parts of shapes {real.shape} and {imag.shape}; "
+            "real and imag must be one-dimensional and the same length"
+        )
+    values = real + 1j * imag
     return ReplayDataset(
         program=_require(document, "program", str, path),
         element=_require(document, "element", str, path),

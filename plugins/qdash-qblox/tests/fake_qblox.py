@@ -153,6 +153,7 @@ class FakeCluster:
     name: str
     is_dummy: bool
     closed: bool = False
+    ip: str | None = None
 
     def close(self) -> None:
         self.closed = True
@@ -176,11 +177,17 @@ class FakeClusterComponent:
 
 
 class FakeCoordinator:
+    # Called at the start of stop(), to make a driver's stop block.
+    stop_hook: ClassVar[Callable[[], None] | None] = None
+
     def __init__(self) -> None:
         self.stops = 0
         self.closed = False
 
     def stop(self) -> None:
+        hook = type(self).stop_hook
+        if hook is not None:
+            hook()
         self.stops += 1
 
     def close(self) -> None:
@@ -247,8 +254,17 @@ class FakeHardwareAgent:
         FakeHardwareAgent.instances.append(self)
 
     @property
+    def components(self) -> dict[str, FakeClusterComponent]:
+        """The agent's own Cluster components, keyed by the configured name."""
+        return {name.split("_qdash_", 1)[0]: c for name, c in self._clusters.items()}
+
+    @property
     def clusters(self) -> dict[str, FakeCluster]:
-        return {name: component.cluster for name, component in self._clusters.items()}
+        """The agent's own Clusters, keyed by the configured name (without the session suffix)."""
+        return {
+            name.split("_qdash_", 1)[0]: component.cluster
+            for name, component in self._clusters.items()
+        }
 
     def connect_clusters(self) -> None:
         hook = type(self).connect_hook
@@ -275,7 +291,7 @@ class FakeHardwareAgent:
                 existing = REGISTRY.get(registered_name)
                 if existing is not None:
                     existing.close()
-            cluster = FakeCluster(name, dummy)
+            cluster = FakeCluster(name, dummy, ip=description.get("ip"))
             component = FakeClusterComponent(cluster)
             self._clusters[name] = component
             REGISTRY[name] = cluster
@@ -292,12 +308,29 @@ class FakeHardwareAgent:
         save_to_experiment: bool = True,
         save_snapshot: bool = True,
     ) -> dict[str, Any]:
-        self.runs.append({"schedule": schedule, "timeout": timeout, "save": save_to_experiment})
+        # Like InstrumentCoordinator.get_component(): the component is found by its global
+        # QCoDeS name, whoever registered it last.
+        components = []
+        for name, description in self.hardware_configuration["hardware_description"].items():
+            if description.get("instrument_type") != "Cluster":
+                continue
+            component = REGISTRY.get(f"ic_{name}")
+            if not isinstance(component, FakeClusterComponent) or component.closed:
+                raise KeyError(f"'{name}' was not added as a component to the coordinator")
+            components.append(component)
+        self.runs.append(
+            {
+                "schedule": schedule,
+                "timeout": timeout,
+                "save": save_to_experiment,
+                "dispatched_to": [component.cluster for component in components],
+            }
+        )
         if self.fail_run is not None:
             raise self.fail_run
         [measure] = schedule.ops("Measure")
         element = self.quantum_device.get_element(measure.args[0])
-        if any(cluster.is_dummy for cluster in self.clusters.values()):
+        if any(component.cluster.is_dummy for component in components):
             values = np.zeros(schedule.sweep.num, dtype=complex)
         else:
             values = self.lab.signal(schedule, element)
@@ -343,6 +376,7 @@ def reset() -> None:
     FakeHardwareAgent.instances = []
     FakeHardwareAgent.connect_delay_s = 0.0
     FakeHardwareAgent.connect_hook = None
+    FakeCoordinator.stop_hook = None
     FakeHardwareAgent.fail_connect = None
     FakeHardwareAgent.fail_run = None
     FakeHardwareAgent.force_dummy = False
