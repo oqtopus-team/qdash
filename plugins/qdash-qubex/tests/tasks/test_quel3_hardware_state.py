@@ -105,6 +105,46 @@ def test_an_interrupt_stays_the_error_raised_when_the_restore_fails() -> None:
         sweep()
 
 
+class SuppressingManager:
+    """A Qubex system manager whose restore swallows the error that ended the sweep."""
+
+    def __init__(self) -> None:
+        self.exits: list[type[BaseException] | None] = []
+
+    def modified_sweep_configuration(self, configuration: Any) -> SuppressingManager:
+        return self
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, kind: type[BaseException] | None, *_: object) -> bool:
+        self.exits.append(kind)
+        return True
+
+
+def test_a_restore_may_suppress_an_ordinary_sweep_error() -> None:
+    manager = SuppressingManager()
+
+    def sweep() -> None:
+        with managed_sweep_configuration(manager, "cfg"):
+            raise ValueError("fit exploded")
+
+    sweep()
+    assert manager.exits == [ValueError]
+
+
+def test_an_interrupt_stays_the_error_raised_when_the_restore_suppresses_it() -> None:
+    manager = SuppressingManager()
+
+    def sweep() -> None:
+        with managed_sweep_configuration(manager, "cfg"):
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        sweep()
+    assert manager.exits == [KeyboardInterrupt]
+
+
 def test_a_restored_sweep_keeps_its_own_error() -> None:
     manager = RestoreFailingManager(restore_fails=False)
 
@@ -130,11 +170,12 @@ def test_centering_a_readout_group_that_cannot_be_restored_aborts() -> None:
 
 
 def test_an_unknown_execution_outcome_becomes_a_hardware_state_error() -> None:
-    with (
-        pytest.raises(Quel3HardwareStateError, match="outcome unknown during a test") as raised,
-        guard_quel3_execution("a test"),
-    ):
-        raise _outcome_unknown()
+    def fail() -> None:
+        with guard_quel3_execution("a test"):
+            raise _outcome_unknown()
+
+    with pytest.raises(Quel3HardwareStateError, match="outcome unknown during a test") as raised:
+        fail()
 
     assert isinstance(raised.value.__cause__, Quel3ExecutionOutcomeUnknown)
     assert aborts_batch_retry(raised.value)

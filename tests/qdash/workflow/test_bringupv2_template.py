@@ -103,7 +103,8 @@ def test_bringupv2_differs_from_bringup_only_in_mapping_and_multiplexing() -> No
         dumped = call.model_dump()
         parameter = MULTIPLEX_PARAMETERS.get(call.name)
         if parameter is not None:
-            assert dumped["run"].pop(parameter) is True
+            multiplexed = dumped["run"].pop(parameter)
+            assert multiplexed is True
         v2_calls.append(dumped)
 
     assert v2_calls == [call.model_dump() for call in bringup_module.BRINGUP_TASKS]

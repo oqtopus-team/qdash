@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import signal
 import subprocess
 import sys
@@ -146,6 +147,22 @@ def test_system_exit_on_a_worker_fails_the_check_and_disconnects() -> None:
         AssertionError, match=r"connect\(\) raised SystemExit\('backend initialization failed'\)"
     ):
         assert_backend_thread_safe(factory)
+
+    assert len(created) == 2
+    assert all(not backend.is_connected for backend in created)
+
+
+@pytest.mark.parametrize("interrupt", [KeyboardInterrupt, asyncio.CancelledError])
+def test_an_interrupt_on_a_worker_fails_the_check_and_disconnects(
+    interrupt: type[BaseException],
+) -> None:
+    created: list[ThreadSafeBackend] = []
+
+    def exercise(backend: BaseBackend) -> None:
+        raise interrupt
+
+    with pytest.raises(AssertionError, match=rf"exercise raised {interrupt.__name__}\(\)"):
+        assert_backend_thread_safe(_recording(created), exercise=exercise)
 
     assert len(created) == 2
     assert all(not backend.is_connected for backend in created)

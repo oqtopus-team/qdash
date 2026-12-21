@@ -178,8 +178,9 @@ def test_a_mux_batch_task_runs_its_batches_through_a_runner(
 
     assert task_class.__bases__ == (base,)
     assert task_class.supports_batch_run()
-    assert isinstance(task.batch_runner, CallableBatchRunner)
-    assert task.batch_runner is task.batch_runner
+    runner = task.batch_runner
+    assert isinstance(runner, CallableBatchRunner)
+    assert task.batch_runner is runner
     assert _own_legacy_hooks(task_class) == []
 
 

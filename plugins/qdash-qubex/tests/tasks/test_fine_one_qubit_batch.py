@@ -376,7 +376,8 @@ class TestReadoutOptimization:
             backend, "exec", _runner(batch_task).run(backend, ["0", "4"]), "4"
         )
 
-        assert batched.validation_error == single.validation_error is None
+        assert batched.validation_error is None
+        assert single.validation_error is None
         assert _outputs(batched) == _outputs(single)
 
 
@@ -421,7 +422,8 @@ class TestReadoutClassification:
 
         batched = task.postprocess(backend, "exec", task.batch_runner.run(backend, ["0", "4"]), "4")
 
-        assert batched.validation_error == single.validation_error is None
+        assert batched.validation_error is None
+        assert single.validation_error is None
         assert _outputs(batched) == _outputs(single)
         assert len(batched.figures) == len(single.figures) == 3
         assert batched.warnings == single.warnings == []
@@ -608,7 +610,8 @@ class TestRandomizedBenchmarking:
 
         batched = task.postprocess(backend, "exec", _runner(task).run(backend, ["0", "4"]), "4")
 
-        assert batched.validation_error == single.validation_error is None
+        assert batched.validation_error is None
+        assert single.validation_error is None
         assert _outputs(batched) == _outputs(single)
 
 
