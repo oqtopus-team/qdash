@@ -16,7 +16,9 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+from qdash.datamodel.quality_metrics import QUALITY_METRIC_R2
 from qdash.workflow.engine.task.backend_saver import PublishTargets, resolve_publish_targets
+from qdash.workflow.engine.task.errors import is_qid_validation_failure
 from qdash.workflow.engine.task.result_processor import (
     R2ValidationError,
     TaskResultProcessingError,
@@ -58,6 +60,20 @@ class R2Evaluation:
 
 
 R2_PASSED = R2Evaluation(passed=True)
+
+
+def record_r2_metric(
+    state_manager: TaskStateManager,
+    task_name: str,
+    task_type: str,
+    qid: str,
+    r2_value: float | None,
+) -> None:
+    """Store a qid's R² as a task quality metric when the run reported one."""
+    if r2_value is None:
+        return
+    task_model = state_manager.get_task(task_name, task_type, qid)
+    task_model.quality_metrics[QUALITY_METRIC_R2] = float(r2_value)
 
 
 def evaluate_r2(
@@ -266,6 +282,8 @@ class PostprocessApplier:
         postprocess_result: PostProcessResult,
         qid: str,
         execution_record: ExecutionRecord | None,
+        *,
+        require_r2: bool = False,
     ) -> dict[str, Any]:
         """Validate, persist and save one qid's postprocess result.
 
@@ -276,6 +294,10 @@ class PostprocessApplier:
         the backend save runs with ``success=False`` on a validation error or
         failed R² before the error is raised, so the calibration note is
         updated. If the backend save fails, committed outputs are rolled back.
+
+        A run that reports R² for other qids but not for ``qid`` commits nothing.
+        It raises only with ``require_r2``, which a MUX member sets: the member
+        never ran itself, so a missing R² means its result was never judged.
 
         Returns
         -------
@@ -324,6 +346,8 @@ class PostprocessApplier:
                 self._state_manager.clear_output_parameters(task_name, task_type, qid)
             raise
         r2_evaluation.raise_if_failed()
+        if require_r2 and not r2_evaluation.passed:
+            raise ValueError(f"{task_name} R² value is missing for qid {qid}")
 
         return dict(self._state_manager.get_task(task_name, task_type, qid).output_parameters)
 
@@ -340,28 +364,48 @@ class PostprocessApplier:
         """Apply the representative qid's result, then fan a MUX-level result out.
 
         A MUX-level result is judged per qid: the representative's own
-        validation error must not withhold the other members' results, so it is
-        raised only after the fan-out. ``members`` limits the fan-out to those
-        MUX members; ``None`` fans out to every member.
+        validation failure (a postprocess ``validation_error``, a failed R² or
+        fidelity check, or a non-finite output) must not withhold the other
+        members' results, so it is raised only after the fan-out. A cancellation,
+        or an error that ends the batch, is raised at once. ``members`` limits the
+        fan-out to those MUX members; ``None`` fans out to every member.
+
+        Each member goes through :meth:`apply` like the representative, so it is
+        judged on its own R², saves its artifacts, and reaches the backend saver.
         """
         is_mux = getattr(task, "is_mux_level", False)
         output_parameters: dict[str, Any] = {}
-        representative_error: PostprocessValidationError | None = None
+        representative_error: Exception | None = None
         try:
             output_parameters = self.apply(
                 task, backend, run_result, postprocess_result, qid, execution_record
             )
-        except PostprocessValidationError as e:
-            if execution_record is None or not is_mux:
+        except Exception as e:
+            if execution_record is None or not is_mux or not is_qid_validation_failure(e):
                 raise
             representative_error = e
 
         if execution_record is not None and is_mux:
             task_name = task.get_name()
             logger.debug("Starting MUX distribution for task=%s, qid=%s", task_name, qid)
-            self._mux_distributor.distribute(
-                task, backend, execution_record, run_result, qid, members=members
-            )
+            try:
+                self._mux_distributor.distribute(
+                    task,
+                    backend,
+                    execution_record,
+                    run_result,
+                    qid,
+                    apply=self.apply,
+                    members=members,
+                )
+            except Exception as distribution_error:
+                if representative_error is not None:
+                    # The fan-out error wins (it may stop a retry), but the
+                    # representative's own rejection stays visible on it.
+                    distribution_error.add_note(
+                        f"Representative qid {qid} also failed validation: {representative_error}"
+                    )
+                raise
             logger.debug("Finished MUX distribution for task=%s, qid=%s", task_name, qid)
 
         if representative_error is not None:

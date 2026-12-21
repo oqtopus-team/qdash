@@ -6,14 +6,11 @@ input resolution to ``TaskInputResolver``, plugin events to ``TaskEventEmitter``
 ``TaskHistoryRecorder``.
 """
 
-import asyncio
-import concurrent.futures
 import logging
 import traceback
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any
 
-from qdash.datamodel.quality_metrics import QUALITY_METRIC_R2
 from qdash.datamodel.task import BaseTaskResultModel, TaskStatusModel
 from qdash.plugin_sdk import PostProcessResult, PreProcessResult, RunResult
 from qdash.repository import FilesystemCalibDataSaver
@@ -25,12 +22,19 @@ from qdash.workflow.engine.task.artifacts import (
     extract_raw_data,
 )
 from qdash.workflow.engine.task.backend_saver import BackendSaver
+from qdash.workflow.engine.task.errors import (
+    QID_VALIDATION_ERRORS,
+    ends_batch,
+    is_persistence_failure,
+    is_qid_validation_failure,
+    persistence_error,
+)
 from qdash.workflow.engine.task.events import TaskEventEmitter
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
 from qdash.workflow.engine.task.mux_distributor import MuxDistributor
 from qdash.workflow.engine.task.plugin_overrides import apply_task_overrides
-from qdash.workflow.engine.task.postprocess_policy import PostprocessApplier
+from qdash.workflow.engine.task.postprocess_policy import PostprocessApplier, record_r2_metric
 from qdash.workflow.engine.task.result_processor import (
     FidelityValidationError,
     R2ValidationError,
@@ -114,14 +118,11 @@ class TaskExecutor:
         self._mux_distributor = MuxDistributor(
             state_manager=state_manager,
             execution_id=execution_id,
-            result_processor=self.result_processor,
-            data_saver=self.data_saver,
             history_recorder=self.history_recorder,
-            backend_saver=self._backend_saver,
             mux_mapping=mux_mapping,
             input_resolver=self._input_resolver,
             on_outcome=self._events.emit_distributed,
-            publish_outputs=update_calibration_parameters,
+            source_task_id=source_task_id,
         )
         self._postprocess = PostprocessApplier(
             state_manager=state_manager,
@@ -185,6 +186,8 @@ class TaskExecutor:
         self._events.set_scope(backend, execution_record)
 
         result = TaskExecutionResult(task_name=task_name, task_type=task_type, qid=qid)
+        # The error propagating out of the try block, which cleanup must never replace.
+        active_error: BaseException | None = None
 
         try:
             self._start_task(task_name, task_type, qid)
@@ -200,7 +203,9 @@ class TaskExecutor:
             )
             result.r2 = run_result.r2 if run_result else None
             if run_result is not None and run_result.r2 is not None:
-                self._record_r2_metric(task_name, task_type, qid, run_result.r2.get(qid))
+                record_r2_metric(
+                    self.state_manager, task_name, task_type, qid, run_result.r2.get(qid)
+                )
 
             if run_result is None:
                 self._mark_completed(result, "No run result", "Completed without run result")
@@ -226,18 +231,25 @@ class TaskExecutor:
                 execution_record = self._update_execution(execution_record)
 
         except (R2ValidationError, FidelityValidationError, ValueError) as e:
+            active_error = e
             self._record_failure(result, e)
             raise
 
         except Exception as e:
+            active_error = e
             self._record_failure(result, e)
             raise TaskExecutionError(f"Task {task_name} failed: {e}") from e
 
+        except BaseException as e:
+            active_error = e
+            raise
+
         finally:
-            self.state_manager.end_task(task_name, task_type, qid)
-            if execution_record is not None:
-                self._record_task_history(task_name, task_type, qid, execution_record)
-                execution_record = self._finalize_execution(execution_record)
+            execution_record, recording_errors = self._end_and_record(
+                task_name, task_type, [qid], execution_record
+            )
+            if recording_errors:
+                _raise_unless_active(task_name, recording_errors[0], active_error)
 
         result.calib_data_delta = self.state_manager.calib_data
 
@@ -276,6 +288,8 @@ class TaskExecutor:
         # Set once the batch run returns: the hardware has been measured, so a later
         # persistence failure must not make the caller measure again.
         acquired = False
+        # The error propagating out of the try block, which cleanup must never replace.
+        active_error: BaseException | None = None
         self._reject_batch_input_overrides(task)
         runner = batch_runner_of(task)
 
@@ -339,6 +353,7 @@ class TaskExecutor:
                 execution_record = self._update_execution(execution_record)
 
         except Exception as e:
+            active_error = e
             # A qid whose own outcome is already recorded and emitted keeps it; only the
             # others take this batch error.
             for qid, result in results.items():
@@ -346,34 +361,26 @@ class TaskExecutor:
                     self._record_failure(result, e)
             if isinstance(e, TaskPersistenceError):
                 raise
-            if acquired and _is_persistence_failure(e):
-                raise _persistence_error(task_name, qids, e) from e
-            if isinstance(e, (R2ValidationError, FidelityValidationError, ValueError)):
+            if acquired and is_persistence_failure(e):
+                raise persistence_error(task_name, qids, e) from e
+            if isinstance(e, QID_VALIDATION_ERRORS):
                 raise
             raise TaskExecutionError(f"Task {task_name} batch failed: {e}") from e
 
+        except BaseException as e:
+            active_error = e
+            raise
+
         finally:
-            # Every qid's history is attempted even when one write fails.
-            recording_errors: list[Exception] = []
-            for qid in started_qids:
-                self.state_manager.end_task(task_name, task_type, qid)
-                if execution_record is not None:
-                    try:
-                        self._record_task_history(task_name, task_type, qid, execution_record)
-                    except Exception as error:
-                        logger.exception("Failed to record %s history for qid=%s", task_name, qid)
-                        recording_errors.append(error)
-            try:
-                if execution_record is not None:
-                    execution_record = self._finalize_execution(execution_record)
-            except Exception as error:
-                recording_errors.append(error)
+            execution_record, recording_errors = self._end_and_record(
+                task_name, task_type, started_qids, execution_record
+            )
             if recording_errors:
-                error = recording_errors[0]
-                # The measurement already ran; a retry of the batch would repeat it.
-                if acquired and getattr(error, "abort_batch_retry", False) is not True:
-                    raise _persistence_error(task_name, qids, error) from error
-                raise error
+                _raise_unless_active(
+                    task_name,
+                    self._batch_recording_error(task_name, qids, recording_errors[0], acquired),
+                    active_error,
+                )
 
         for result in results.values():
             result.calib_data_delta = self.state_manager.calib_data
@@ -574,7 +581,7 @@ class TaskExecutor:
         for qid, result in results.items():
             r2_value = run_result.r2.get(qid) if run_result and run_result.r2 is not None else None
             result.r2 = {qid: r2_value} if r2_value is not None else None
-            self._record_r2_metric(result.task_name, result.task_type, qid, r2_value)
+            record_r2_metric(self.state_manager, result.task_name, result.task_type, qid, r2_value)
 
     def _save_run_raw_data(
         self,
@@ -677,10 +684,17 @@ class TaskExecutor:
         ):
             eligible = self._mux_distributor.batch_representatives(list(results))
             fanout = {qid: members for qid, members in mux_fanout.items() if qid in eligible}
+        # The batch already measured every qid, so one qid's unexpected error fails
+        # that qid and the others are still postprocessed; it is raised afterwards so
+        # the batch still reports it, as a single run would. A persistence failure
+        # outranks an earlier ordinary error, so the measured batch is never retried.
+        unexpected_error: Exception | None = None
         for qid, result in results.items():
             try:
                 postprocess_result = self._run_postprocess(task, backend, run_result, qid)
-                if qid in fanout:
+                # A task that returns no postprocess result completes without outputs,
+                # as in a single run.
+                if postprocess_result and qid in fanout:
                     result.output_parameters = self._postprocess.apply_and_distribute(
                         task,
                         backend,
@@ -690,17 +704,21 @@ class TaskExecutor:
                         execution_record,
                         members=fanout[qid],
                     )
-                else:
+                elif postprocess_result:
                     result.output_parameters = self._postprocess.apply(
                         task, backend, run_result, postprocess_result, qid, execution_record
                     )
                 self._mark_completed(result, f"{result.task_name} is completed", "Completed")
                 terminal_qids.add(qid)
-            except (R2ValidationError, FidelityValidationError, ValueError) as e:
-                if _ends_batch(e):
+            except Exception as e:
+                if ends_batch(e):
                     raise
                 self._record_failure(result, e)
                 terminal_qids.add(qid)
+                if not is_qid_validation_failure(e):
+                    unexpected_error = _more_severe(unexpected_error, e)
+        if unexpected_error is not None:
+            raise unexpected_error
 
     def _start_task(self, task_name: str, task_type: str, qid: str) -> None:
         """Create the task record if needed and mark it as running."""
@@ -852,6 +870,50 @@ class TaskExecutor:
             execution_record.to_datamodel(),
         )
 
+    @staticmethod
+    def _batch_recording_error(
+        task_name: str, qids: list[str], error: Exception, acquired: bool
+    ) -> Exception:
+        """The error a batch's failed cleanup surfaces as.
+
+        After the measurement ran, a retry of the batch would repeat it, so the
+        error becomes a ``TaskPersistenceError`` unless it already stops retries.
+        """
+        if not acquired or getattr(error, "abort_batch_retry", False) is True:
+            return error
+        wrapped = persistence_error(task_name, qids, error)
+        wrapped.__cause__ = error
+        return wrapped
+
+    def _end_and_record(
+        self,
+        task_name: str,
+        task_type: str,
+        qids: "Sequence[str]",
+        execution_record: "ExecutionRecord | None",
+    ) -> tuple["ExecutionRecord | None", list[Exception]]:
+        """End each qid's run, record its history, and finalize the execution once.
+
+        A storage error never skips the remaining qids or the finalization: every
+        step is attempted, and the errors are returned for the caller to raise.
+        """
+        errors: list[Exception] = []
+        for qid in qids:
+            try:
+                self.state_manager.end_task(task_name, task_type, qid)
+                if execution_record is not None:
+                    self._record_task_history(task_name, task_type, qid, execution_record)
+            except Exception as error:
+                logger.exception("Failed to record %s history for qid=%s", task_name, qid)
+                errors.append(error)
+        if execution_record is not None:
+            try:
+                execution_record = self._finalize_execution(execution_record)
+            except Exception as error:
+                logger.exception("Failed to finalize the execution after %s", task_name)
+                errors.append(error)
+        return execution_record, errors
+
     def _finalize_execution(self, execution_record: "ExecutionRecord") -> "ExecutionRecord":
         """Snapshot chip history and merge the final calibration data."""
         self.history_recorder.create_chip_history_snapshot(
@@ -860,15 +922,6 @@ class TaskExecutor:
             project_id=execution_record.project_id,
         )
         return self._update_execution(execution_record)
-
-    def _record_r2_metric(
-        self, task_name: str, task_type: str, qid: str, r2_value: float | None
-    ) -> None:
-        """Store a qid's R² as a task quality metric when the run reported one."""
-        if r2_value is None:
-            return
-        task_model = self.state_manager.get_task(task_name, task_type, qid)
-        task_model.quality_metrics[QUALITY_METRIC_R2] = float(r2_value)
 
     def _save_to_backend(
         self,
@@ -889,69 +942,36 @@ class TaskExecutor:
         )
 
 
-# Base errors of pymongo and of its BSON encoder (``DocumentTooLarge``,
-# ``InvalidDocument``), matched by name so the executor needs no pymongo import.
-_PERSISTENCE_ERROR_NAMES = frozenset({"PyMongoError", "BSONError"})
+def _raise_unless_active(
+    task_name: str, recording_error: Exception, active_error: BaseException | None
+) -> None:
+    """Raise a cleanup ``recording_error`` only when no other error is propagating.
 
-
-def _linked_errors(error: BaseException) -> list[BaseException]:
-    """``error``, the errors it was raised from or during, and exception group members."""
-    seen: set[int] = set()
-    pending: list[BaseException] = [error]
-    found: list[BaseException] = []
-    while pending:
-        current = pending.pop()
-        if id(current) in seen:
-            continue
-        seen.add(id(current))
-        found.append(current)
-        pending.extend(
-            linked for linked in (current.__cause__, current.__context__) if linked is not None
-        )
-        if isinstance(current, BaseExceptionGroup):
-            pending.extend(current.exceptions)
-    return found
-
-
-def _is_persistence_failure(error: BaseException) -> bool:
-    """Whether ``error``, an error it was raised from or during, or a group member is a
-    database or BSON encoding error."""
-    return any(
-        isinstance(linked, TaskPersistenceError)
-        or any(cls.__name__ in _PERSISTENCE_ERROR_NAMES for cls in type(linked).__mro__)
-        for linked in _linked_errors(error)
-    )
-
-
-# Prefect's run cancellation and termination signals, matched by class name, as
-# ``lifecycle`` matches them, so the engine needs no Prefect import.
-_RUN_ENDING_ERROR_NAMES = frozenset({"CancelledRun", "TerminationSignal", "ExternalSignal"})
-
-
-def _ends_batch(error: BaseException) -> bool:
-    """Whether ``error`` must end the batch instead of failing one qid.
-
-    A cancellation or termination, or an error a plugin marks ``abort_batch_retry``
-    (the hardware state is unknown), counts wherever it is linked: a task often
-    raises an ordinary ``ValueError`` while handling one.
+    A cancellation or a task failure already on its way to the caller is what the
+    caller must see; the recording error is logged and attached to it as a note.
     """
-    return any(
-        isinstance(linked, (asyncio.CancelledError, concurrent.futures.CancelledError))
-        or getattr(linked, "abort_batch_retry", False) is True
-        or any(cls.__name__ in _RUN_ENDING_ERROR_NAMES for cls in type(linked).__mro__)
-        for linked in _linked_errors(error)
-    )
-
-
-def _persistence_error(
-    task_name: str, qids: list[str], error: BaseException
-) -> TaskPersistenceError:
-    """The error a persistence failure after a batch's measurement surfaces as."""
+    if active_error is None:
+        raise recording_error
     logger.error(
-        "Task %s measured %s but recording its results failed; not retrying the batch",
+        "Recording %s failed while %s was propagating: %s",
         task_name,
-        qids,
+        type(active_error).__name__,
+        recording_error,
     )
-    return TaskPersistenceError(
-        f"Task {task_name} measured {qids} but recording its results failed: {error}"
-    )
+    active_error.add_note(f"Recording {task_name} afterwards also failed: {recording_error}")
+
+
+def _more_severe(kept: Exception | None, error: Exception) -> Exception:
+    """The error a batch reports of ``kept`` and a later ``error``.
+
+    The first error is kept unless only the later one is a persistence failure,
+    which must surface so the caller does not measure the batch again; the other
+    error stays visible as a note.
+    """
+    if kept is None:
+        return error
+    if is_persistence_failure(error) and not is_persistence_failure(kept):
+        error.add_note(f"An earlier qid of the batch also failed: {kept!r}")
+        return error
+    kept.add_note(f"A later qid of the batch also failed: {error!r}")
+    return kept

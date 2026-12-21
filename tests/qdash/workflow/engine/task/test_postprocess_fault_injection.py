@@ -757,7 +757,7 @@ def test_mux_member_cancelled_during_save_rolls_back_its_outputs(
     harness = _Harness(
         monkeypatch, ["0", "1", "2"], mux_mapping=MuxMapping.from_groups({0: ["0", "1", "2"]})
     )
-    original_save = BackendSaver.save_mux_qid
+    original_save = BackendSaver.save
 
     def cancel_for_member(self: BackendSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
         if qid == "1":
@@ -766,7 +766,7 @@ def test_mux_member_cancelled_during_save_rolls_back_its_outputs(
             raise asyncio.CancelledError
         original_save(self, task, record, qid, *args)
 
-    monkeypatch.setattr(BackendSaver, "save_mux_qid", cancel_for_member)
+    monkeypatch.setattr(BackendSaver, "save", cancel_for_member)
     task = _Task(
         {"0": _result(value=5.3), "1": _result(value=6.5), "2": _result(value=5.7)},
         r2={"0": 0.99, "1": 0.99, "2": 0.99},
@@ -792,7 +792,7 @@ def test_mux_member_history_error_does_not_mask_cancellation(
     harness = _Harness(
         monkeypatch, ["0", "1", "2"], mux_mapping=MuxMapping.from_groups({0: ["0", "1", "2"]})
     )
-    original_save = BackendSaver.save_mux_qid
+    original_save = BackendSaver.save
     original_record = TaskHistoryRecorder.record_task_result
 
     def cancel_for_member(self: BackendSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
@@ -805,7 +805,7 @@ def test_mux_member_history_error_does_not_mask_cancellation(
             raise TaskExecutionError("history store unavailable")
         original_record(self, task, *args)
 
-    monkeypatch.setattr(BackendSaver, "save_mux_qid", cancel_for_member)
+    monkeypatch.setattr(BackendSaver, "save", cancel_for_member)
     monkeypatch.setattr(TaskHistoryRecorder, "record_task_result", fail_for_member)
     task = _Task(
         {"0": _result(value=5.3), "1": _result(value=6.5), "2": _result(value=5.7)},

@@ -270,22 +270,39 @@ class TaskInputResolver:
             runner.record_run_parameters(qid)
             return run_params
         prepare_batch_inputs = getattr(task, "prepare_batch_inputs", None)
-        if callable(prepare_batch_inputs):
+        prepared = callable(prepare_batch_inputs)
+        if prepared:
             prepare_batch_inputs(backend, qid)
-        self.record_batch_input_parameters(task, qid)
+        self.record_batch_input_parameters(task, qid, prepared=prepared)
         return self.resolve_and_record_run_parameters(task, backend, qid)
 
-    def record_batch_input_parameters(self, task: "TaskProtocol", qid: str) -> None:
+    def record_batch_input_parameters(
+        self, task: "TaskProtocol", qid: str, *, prepared: bool = False
+    ) -> None:
         """Record the inputs a batch task resolved for ``qid`` on ``qid``'s result.
 
-        Only a task implementing ``batch_input_parameters`` records any, so the
-        qid's record names the calibration it ran with, as a single run's does,
-        and a re-execution can replay it from the snapshot.
+        A task implementing ``batch_input_parameters`` records what it returns. A
+        task that only resolves its inputs in ``prepare_batch_inputs`` (``prepared``)
+        records the resolved values that hook left in its ``input_parameters``.
+        Either way the qid's record names the calibration it ran with, as a single
+        run's does, so provenance gets its USED edges and a re-execution can replay
+        it from the snapshot.
         """
-        if not isinstance(task, BatchInputParametersTask):
-            return
-        parameters = task.batch_input_parameters(qid)
-        if parameters is None:
+        from qdash.plugin_sdk import ParameterModel
+
+        if isinstance(task, BatchInputParametersTask):
+            parameters = task.batch_input_parameters(qid)
+            if parameters is None:
+                return
+        elif prepared:
+            parameters = {
+                name: parameter
+                for name, parameter in task.input_parameters.items()
+                if isinstance(parameter, ParameterModel) and parameter.value is not None
+            }
+            if not parameters:
+                return
+        else:
             return
         self.state_manager.put_input_parameters(
             task.get_name(), dict(parameters), task.get_task_type(), qid
