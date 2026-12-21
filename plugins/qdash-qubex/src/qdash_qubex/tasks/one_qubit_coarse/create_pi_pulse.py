@@ -1,12 +1,11 @@
 from functools import cached_property
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS, PI_DURATION
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
-    InputParameterModel,
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
@@ -132,33 +131,11 @@ class CreatePIPulse(QubexTask):
         return RunResult(raw_result=result, r2={qid: r2})
 
     @cached_property
+    @override
     def batch_runner(self) -> OneQubitBatchRunner:
-        """Runs ``batch_run``, each qubit of a group on its own.
+        """Runs every batch, each qubit of a group on its own.
 
         Qubex's pulse calibration calibrates its targets one after another and
         updates the calibration note as it goes, so a group gains nothing from one call.
         """
         return OneQubitBatchRunner(self)
-
-    @override
-    def prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
-        self.batch_runner.prepare_inputs(backend, qid)
-
-    def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
-        return self.batch_runner.prepared_inputs(qid)
-
-    @override
-    def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
-        super().resolve_run_parameters(backend, qid)
-        self.batch_runner.record_run_parameters(qid)
-
-    @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
-        return self.batch_runner.run(backend, qids)
-
-    @override
-    def extract_batch_raw_data(
-        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]]:
-        raw = self.batch_runner.raw_data(run_result, qids)
-        return super().extract_batch_raw_data(backend, run_result, qids) if raw is None else raw

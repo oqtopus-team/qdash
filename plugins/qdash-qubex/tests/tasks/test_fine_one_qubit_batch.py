@@ -12,9 +12,12 @@ import pytest
 from qubex.experiment.models.result import Result
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.plugin_sdk import inputs
+from qdash.plugin_sdk import BaseTask, inputs
 from qdash_qubex.tasks import params
-from qdash_qubex.tasks._multiplexed.one_qubit import LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
+    OneQubitBatchRunner,
+)
 from qdash_qubex.tasks._runtime.quel3_workarounds import Quel3HardwareStateError
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.benchmark.randomized_benchmarking import RandomizedBenchmarking
@@ -40,6 +43,13 @@ if TYPE_CHECKING:
 
 QIDS = [str(qid) for qid in range(12)]
 GROUPS = [["0", "4", "8"], ["1", "5", "9"], ["2", "6", "10"], ["3", "7", "11"]]
+
+
+def _runner(task: BaseTask) -> OneQubitBatchRunner:
+    """``task``'s one-qubit batch runner, which every task under test here has."""
+    runner = task.batch_runner
+    assert isinstance(runner, OneQubitBatchRunner)
+    return runner
 
 
 class Quel3ExecutionOutcomeUnknown(RuntimeError):
@@ -270,7 +280,7 @@ class TestReadoutOptimization:
     ) -> None:
         backend = _backend(task_class)
 
-        run_result = task_class().batch_run(backend, QIDS)
+        run_result = _runner(task_class()).run(backend, QIDS)
 
         order = [qid for group in GROUPS for qid in group]
         assert _calls(backend) == [(call, [_label(qid)]) for qid in order]
@@ -281,7 +291,7 @@ class TestReadoutOptimization:
         backend = _backend(CheckOptimalReadoutFrequency, ["0", "4"])
         backend.stored["4"]["readout_amplitude"]["value"] = 0.123
 
-        CheckOptimalReadoutFrequency().batch_run(backend, ["0", "4"])
+        CheckOptimalReadoutFrequency().batch_runner.run(backend, ["0", "4"])
 
         amplitudes = [kwargs["readout_amplitude"] for _, _, kwargs in backend.exp.calls]
         assert amplitudes == [pytest.approx(0.01), pytest.approx(0.123)]
@@ -291,9 +301,9 @@ class TestReadoutOptimization:
         task = CheckOptimalReadoutFrequency()
 
         for qid in ["0", "4"]:
-            task.prepare_batch_inputs(backend, qid)
+            task.batch_runner.prepare_inputs(backend, qid)
 
-        recorded = [task.batch_input_parameters(qid) for qid in ["0", "4"]]
+        recorded = [task.batch_runner.input_parameters(qid) for qid in ["0", "4"]]
         assert [inputs and inputs["readout_amplitude"].value for inputs in recorded] == [
             pytest.approx(0.01),
             pytest.approx(0.05),
@@ -324,8 +334,8 @@ class TestReadoutOptimization:
             task.input_parameters = {"readout_amplitude": amplitude}
         backend.get_qubit_calibration_data = _unexpected_read
 
-        task.prepare_batch_inputs(backend, "4")
-        batch = task.batch_run(backend, ["4"]).raw_result
+        task.batch_runner.prepare_inputs(backend, "4")
+        batch = task.batch_runner.run(backend, ["4"]).raw_result
 
         assert list(batch.results) == ["4"]
         ((_, _, kwargs),) = backend.exp.calls
@@ -335,7 +345,7 @@ class TestReadoutOptimization:
         backend = _backend(CheckOptimalReadoutFrequency, ["0"])
         backend.stored["0"] = {}
 
-        CheckOptimalReadoutFrequency().batch_run(backend, ["0"])
+        CheckOptimalReadoutFrequency().batch_runner.run(backend, ["0"])
 
         ((_, _, kwargs),) = backend.exp.calls
         assert kwargs["readout_amplitude"] is None
@@ -347,7 +357,7 @@ class TestReadoutOptimization:
         backend = _backend(task_class)
         backend.exp.fail_target = "Q04"
 
-        batch = task_class().batch_run(backend, ["0", "4", "8"]).raw_result
+        batch = _runner(task_class()).run(backend, ["0", "4", "8"]).raw_result
 
         assert sorted(batch.results) == ["0", "8"]
         assert "fit failed for Q04" in batch.errors["4"]
@@ -363,7 +373,7 @@ class TestReadoutOptimization:
         batch_task = task_class()
 
         batched = batch_task.postprocess(
-            backend, "exec", batch_task.batch_run(backend, ["0", "4"]), "4"
+            backend, "exec", _runner(batch_task).run(backend, ["0", "4"]), "4"
         )
 
         assert batched.validation_error == single.validation_error is None
@@ -374,7 +384,7 @@ class TestReadoutClassification:
     def test_each_group_trains_its_classifiers_in_one_simultaneous_call(self) -> None:
         backend = _backend(ReadoutClassification)
 
-        ReadoutClassification().batch_run(backend, QIDS)
+        ReadoutClassification().batch_runner.run(backend, QIDS)
 
         assert _calls(backend) == [
             ("build_classifier", [_label(qid) for qid in group]) for group in GROUPS
@@ -409,7 +419,7 @@ class TestReadoutClassification:
         backend = _backend(ReadoutClassification, ["0", "4"])
         task = ReadoutClassification()
 
-        batched = task.postprocess(backend, "exec", task.batch_run(backend, ["0", "4"]), "4")
+        batched = task.postprocess(backend, "exec", task.batch_runner.run(backend, ["0", "4"]), "4")
 
         assert batched.validation_error == single.validation_error is None
         assert _outputs(batched) == _outputs(single)
@@ -419,7 +429,7 @@ class TestReadoutClassification:
     def test_a_qubit_qubex_left_out_fails_alone(self) -> None:
         backend = _backend(ReadoutClassification, drop={"Q04"})
 
-        batch = ReadoutClassification().batch_run(backend, ["0", "4", "8"]).raw_result
+        batch = ReadoutClassification().batch_runner.run(backend, ["0", "4", "8"]).raw_result
 
         assert sorted(batch.results) == ["0", "8"]
         assert "no classifiers for Q04" in batch.errors["4"]
@@ -429,7 +439,7 @@ class TestReadoutClassification:
         saved = Path(backend.exp.classifier_dir) / "stub"
         (saved / "Q04.pkl").mkdir(parents=True)
 
-        batch = ReadoutClassification().batch_run(backend, ["0", "4"]).raw_result
+        batch = ReadoutClassification().batch_runner.run(backend, ["0", "4"]).raw_result
 
         assert _calls(backend) == [("build_classifier", ["Q00", "Q04"])]
         assert list(batch.results) == ["0"]
@@ -451,7 +461,7 @@ class TestReadoutClassification:
 
         monkeypatch.setattr(FakeClassifier, "save", disk_full)
 
-        batch = ReadoutClassification().batch_run(backend, ["0", "4"]).raw_result
+        batch = ReadoutClassification().batch_runner.run(backend, ["0", "4"]).raw_result
 
         assert list(batch.results) == ["0"]
         assert "No space left" in batch.errors["4"]
@@ -473,7 +483,7 @@ class TestReadoutClassification:
 
         backend.exp.build_classifier = lacking_q04
 
-        batch = ReadoutClassification().batch_run(backend, ["0", "4", "8"]).raw_result
+        batch = ReadoutClassification().batch_runner.run(backend, ["0", "4", "8"]).raw_result
 
         assert _calls(backend) == [
             ("build_classifier", ["Q00", "Q04", "Q08"]),
@@ -493,9 +503,9 @@ class TestReadoutClassification:
         )
         backend = _backend(ReadoutClassification, ["0", "4"])
         task = ReadoutClassification()
-        run_result = task.batch_run(backend, ["0", "4"])
+        run_result = task.batch_runner.run(backend, ["0", "4"])
 
-        raw = task.extract_batch_raw_data(backend, run_result, ["0", "4", "8"])
+        raw = task.batch_runner.extract_raw_data(backend, run_result, ["0", "4", "8"])
 
         assert raw == {"0": ["Q00"], "4": ["Q04"], "8": []}
 
@@ -507,7 +517,7 @@ class TestRandomizedBenchmarking:
     ) -> None:
         backend = _backend(task_class)
 
-        run_result = task_class().batch_run(backend, QIDS)
+        run_result = _runner(task_class()).run(backend, QIDS)
 
         assert _calls(backend) == [(call, [_label(qid) for qid in group]) for group in GROUPS]
         for _, labels, kwargs in backend.exp.calls:
@@ -520,7 +530,7 @@ class TestRandomizedBenchmarking:
     def test_interleaved_rb_pairs_each_qubits_reference_and_interleaved_gate(self) -> None:
         backend = _backend(X90InterleavedRandomizedBenchmarking, ["0", "4"])
 
-        X90InterleavedRandomizedBenchmarking().batch_run(backend, ["0", "4"])
+        X90InterleavedRandomizedBenchmarking().batch_runner.run(backend, ["0", "4"])
 
         ((_, _, kwargs),) = backend.exp.calls
         assert kwargs["interleaved_clifford"] == "X90"
@@ -540,7 +550,7 @@ class TestRandomizedBenchmarking:
         backend = _backend(task_class)
         del backend.exp.drag_hpi_pulse["Q04"]
 
-        batch = task_class().batch_run(backend, ["0", "4", "8"]).raw_result
+        batch = _runner(task_class()).run(backend, ["0", "4", "8"]).raw_result
 
         assert _calls(backend) == [(call, ["Q00", "Q08"])]
         assert "no DRAG HPI pulse for Q04" in batch.errors["4"]
@@ -553,7 +563,7 @@ class TestRandomizedBenchmarking:
         backend = _backend(task_class, drop={"Q04"})
         task = task_class()
 
-        run_result = task.batch_run(backend, ["0", "4", "8"])
+        run_result = _runner(task).run(backend, ["0", "4", "8"])
 
         assert sorted(run_result.raw_result.results) == ["0", "8"]
         assert run_result.r2 is not None
@@ -572,7 +582,7 @@ class TestRandomizedBenchmarking:
 
         backend.exp.randomized_benchmarking = without_r2
 
-        batch = RandomizedBenchmarking().batch_run(backend, ["0", "4"]).raw_result
+        batch = RandomizedBenchmarking().batch_runner.run(backend, ["0", "4"]).raw_result
 
         assert list(batch.results) == ["0"]
         assert "'r2'" in batch.errors["4"]
@@ -581,7 +591,7 @@ class TestRandomizedBenchmarking:
         qids = [str(4 * mux) for mux in range(16)]
         backend = _backend(RandomizedBenchmarking, qids)
 
-        RandomizedBenchmarking().batch_run(backend, qids)
+        RandomizedBenchmarking().batch_runner.run(backend, qids)
 
         sizes = [len(labels) for _, labels, _ in backend.exp.calls]
         assert sizes == [LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION] * 2
@@ -596,7 +606,7 @@ class TestRandomizedBenchmarking:
         single = single_task.postprocess(backend, "exec", single_task.run(backend, "4"), "4")
         task = task_class()
 
-        batched = task.postprocess(backend, "exec", task.batch_run(backend, ["0", "4"]), "4")
+        batched = task.postprocess(backend, "exec", _runner(task).run(backend, ["0", "4"]), "4")
 
         assert batched.validation_error == single.validation_error is None
         assert _outputs(batched) == _outputs(single)
@@ -608,7 +618,7 @@ def test_an_unknown_hardware_outcome_ends_the_batch(task_class: type[QubexTask],
     backend.exp.raise_on_call = Quel3ExecutionOutcomeUnknown("trigger state unknown")
 
     with pytest.raises(Quel3HardwareStateError) as raised:
-        task_class().batch_run(backend, QIDS)
+        _runner(task_class()).run(backend, QIDS)
 
     assert raised.value.abort_batch_retry is True
     assert len(backend.exp.calls) == 1

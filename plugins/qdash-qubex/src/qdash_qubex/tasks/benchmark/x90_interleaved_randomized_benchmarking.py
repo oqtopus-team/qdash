@@ -6,7 +6,6 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
-    InputParameterModel,
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
@@ -127,8 +126,9 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
         )
 
     @cached_property
+    @override
     def batch_runner(self) -> OneQubitBatchRunner:
-        """Runs ``batch_run``, benchmarking each group in one Qubex call.
+        """Runs every batch, benchmarking each group in one Qubex call.
 
         The group runs in parallel; ``_irb_common`` explains what its qubits share.
         """
@@ -159,26 +159,3 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
 
     def _group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
         return optional_r2(result[self.get_qubit_label(backend, qid)]["rb_fit_result"]["r2"])
-
-    @override
-    def prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
-        self.batch_runner.prepare_inputs(backend, qid)
-
-    def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
-        return self.batch_runner.prepared_inputs(qid)
-
-    @override
-    def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
-        super().resolve_run_parameters(backend, qid)
-        self.batch_runner.record_run_parameters(qid)
-
-    @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
-        return self.batch_runner.run(backend, qids)
-
-    @override
-    def extract_batch_raw_data(
-        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]]:
-        raw = self.batch_runner.raw_data(run_result, qids)
-        return super().extract_batch_raw_data(backend, run_result, qids) if raw is None else raw

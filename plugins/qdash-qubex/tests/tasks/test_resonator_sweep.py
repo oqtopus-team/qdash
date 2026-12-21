@@ -118,7 +118,7 @@ def test_run_centers_each_power_row_before_taking_the_absolute_value(
     backend = cast("QubexBackend", MagicMock())
 
     result = (
-        task.batch_run(backend, ["32", "33"]) if batch else task.run(backend, "32")
+        task.batch_runner.run(backend, ["32", "33"]) if batch else task.run(backend, "32")
     ).raw_result
 
     assert exp.delay_calls == [

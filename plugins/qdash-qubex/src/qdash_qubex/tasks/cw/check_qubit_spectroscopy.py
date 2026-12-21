@@ -2,6 +2,7 @@ import copy
 import logging
 import math
 from collections.abc import Callable, Mapping
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
@@ -39,6 +40,7 @@ from qdash_qubex.tasks._runtime.batch_inputs import (
     required,
     resolve_batch_inputs,
 )
+from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     guard_quel3_execution,
@@ -466,12 +468,11 @@ class CheckQubitSpectroscopy(QubexTask):
             return None
         return value if math.isfinite(value) else None
 
-    @override
-    def prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
+    def _prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
         """Resolve ``qid``'s stored inputs before its sweep is recorded.
 
         ``resolve_run_parameters`` then narrows ``qid``'s recorded
-        ``frequency_range`` to its own window, the sweep ``batch_run`` measures,
+        ``frequency_range`` to its own window, the sweep :meth:`_run_batch` measures,
         with or without ``multiplex_qubits``.
         """
         self._resolve_qubit_inputs(backend, qid)
@@ -545,11 +546,20 @@ class CheckQubitSpectroscopy(QubexTask):
 
         return RunResult(raw_result={} if result is None else {label: result})
 
+    @cached_property
     @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
+    def batch_runner(self) -> CallableBatchRunner:
+        """Measures a batch with :meth:`_run_batch`, each qid in its own resolved window."""
+        return CallableBatchRunner(
+            self._run_batch,
+            post_run_parameters=self._post_batch_run_parameters,
+            prepare_inputs=self._prepare_batch_inputs,
+        )
+
+    def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits.
 
-        Note: batch_run does not support calibration input overrides.
+        Note: batch execution does not support calibration input overrides.
         Use individual run() calls if you need per-qubit parameter customization.
         Each qubit is measured with its own stored readout amplitude, readout
         frequency and window sweep; a qubit whose inputs cannot be resolved is
@@ -748,10 +758,10 @@ class CheckQubitSpectroscopy(QubexTask):
             self._full_band_qids.add(qid)
         return recovery.result
 
-    def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
+    def _post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
         """``qid``'s run parameters with the full band it was re-measured on, if it was.
 
-        The executor recorded every qid's narrowed sweep before ``batch_run``; only a qubit
+        The executor recorded every qid's narrowed sweep before the batch run; only a qubit
         a full-band retry recovered is recorded again, with the sweep that found its f01.
         """
         resolved = self._resolved_frequency_ranges.get(qid)
@@ -806,7 +816,7 @@ class CheckQubitSpectroscopy(QubexTask):
         """``qid``'s sweep: an explicit override, else its window snapped to the box grid.
 
         The auto-resolved sweep is the one ``resolve_run_parameters`` recorded
-        for ``qid`` after ``prepare_batch_inputs``: both come from ``inputs``.
+        for ``qid`` after :meth:`_prepare_batch_inputs`: both come from ``inputs``.
         """
         explicit = self.run_parameters["frequency_range"]
         if explicit.value is not None and not self._auto_resolved_frequency_range:

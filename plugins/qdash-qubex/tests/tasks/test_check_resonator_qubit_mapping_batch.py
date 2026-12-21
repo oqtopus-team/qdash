@@ -212,7 +212,7 @@ def _resolve_batch(
     """Resolve each qid as the executor does and return what it records per qid."""
     recorded: dict[str, dict[str, Any]] = {}
     for qid in qids:
-        task.prepare_batch_inputs(backend, qid)
+        task.batch_runner.prepare_inputs(backend, qid)
         task.resolve_run_parameters(backend, qid)
         recorded[qid] = {name: p.value for name, p in task.run_parameters.items()}
     return recorded
@@ -233,7 +233,7 @@ def test_multi_mux_batch_sweeps_every_mux_in_one_execute_per_point(monkeypatch) 
     task, backend = _make_task(monkeypatch, exp)
     _resolve_batch(task, backend, ["0", "4"])
 
-    run_result = task.batch_run(backend, ["0", "4"])
+    run_result = task.batch_runner.run(backend, ["0", "4"])
 
     raw = run_result.raw_result
     assert raw[MUX_TARGETS_KEY] == {"0": "Q00", "1": "Q04"}
@@ -297,7 +297,7 @@ def test_quel3_ports_of_each_slot_are_isolated_during_the_joint_sweep(monkeypatc
     monkeypatch.setattr(mapping_batch, "quel3_sweep_ports_workaround", fake_workaround)
     _resolve_batch(task, backend, ["0", "4"])
 
-    task.batch_run(backend, ["0", "4"])
+    task.batch_runner.run(backend, ["0", "4"])
 
     assert isolated == [("Q00", "Q04"), ("Q01", "Q05"), ("Q02", "Q06"), ("Q03", "Q07")]
     joint = [e for e in exp.executions if len(e["drives"]) == 2]
@@ -317,7 +317,7 @@ def test_port_restore_error_aborts_the_batch(monkeypatch) -> None:
     _resolve_batch(task, backend, ["0", "4"])
 
     with pytest.raises(Quel3PortRestoreError) as excinfo:
-        task.batch_run(backend, ["0", "4"])
+        task.batch_runner.run(backend, ["0", "4"])
     assert excinfo.value.abort_batch_retry is True
 
 
@@ -326,7 +326,7 @@ def test_without_multiplexed_readout_each_mux_is_measured_pair_by_pair(monkeypat
     task, backend = _make_task(monkeypatch, exp, multiplex=False)
     _resolve_batch(task, backend, ["0", "4"])
 
-    run_result = task.batch_run(backend, ["0", "4"])
+    run_result = task.batch_runner.run(backend, ["0", "4"])
 
     assert exp.executions == []
     assert {label for label, _ in exp.pair_calls} == set(TRUE_RESONATOR)
@@ -340,7 +340,7 @@ def test_misaligned_drive_plans_measure_each_mux_on_its_own(monkeypatch) -> None
     task, backend = _make_task(monkeypatch, exp)
     _resolve_batch(task, backend, ["0", "4"])
 
-    run_result = task.batch_run(backend, ["0", "4"])
+    run_result = task.batch_runner.run(backend, ["0", "4"])
 
     assert exp.executions
     assert all(len(e["drives"]) == 1 for e in exp.executions)
@@ -361,7 +361,7 @@ def test_single_mux_batch_runs_as_a_single_run(monkeypatch) -> None:
     task, backend = _make_task(monkeypatch, exp)
     _resolve_batch(task, backend, ["0"])
 
-    run_result = task.batch_run(backend, ["0"])
+    run_result = task.batch_runner.run(backend, ["0"])
 
     assert MUX_TARGETS_KEY not in run_result.raw_result
     assert run_result.raw_result["mapping"].mapped_qids == ("0", "1", "2", "3")
@@ -374,13 +374,14 @@ def test_mux_without_enough_candidates_fails_only_its_own_qubits(monkeypatch) ->
     task, backend = _make_task(monkeypatch, exp, stored=stored)
     _resolve_batch(task, backend, ["0", "4"])
 
-    run_result = task.batch_run(backend, ["0", "4"])
+    run_result = task.batch_runner.run(backend, ["0", "4"])
 
     assert "1" in run_result.raw_result[MUX_ERRORS_KEY]
     assert _published(task, backend, run_result, "0") == pytest.approx(10.20)
     with pytest.raises(ValueError, match="at least 2 resonator candidates"):
         task.postprocess(backend, "exec-1", run_result, "5")
-    artifacts = task.extract_batch_raw_data(backend, run_result, ["0", "4"])
+    artifacts = task.batch_runner.extract_raw_data(backend, run_result, ["0", "4"])
+    assert artifacts is not None
     assert artifacts["0"]
     assert artifacts["4"] == []
 
@@ -389,9 +390,10 @@ def test_raw_data_is_saved_under_each_mux_representative(monkeypatch) -> None:
     exp = FakeQubexExperiment()
     task, backend = _make_task(monkeypatch, exp)
     _resolve_batch(task, backend, ["0", "4"])
-    run_result = task.batch_run(backend, ["0", "4"])
+    run_result = task.batch_runner.run(backend, ["0", "4"])
 
-    artifacts = task.extract_batch_raw_data(backend, run_result, ["0", "4"])
+    artifacts = task.batch_runner.extract_raw_data(backend, run_result, ["0", "4"])
+    assert artifacts is not None
 
     assert len(artifacts["0"]) == 16
     assert len(artifacts["4"]) == 16
@@ -416,9 +418,9 @@ def test_a_stopped_mux_member_is_not_driven_and_keeps_its_resonator(monkeypatch)
 
     exp = SingleMuxExperiment()
     task, backend = make_single_mux_task(monkeypatch, exp)
-    task.prepare_batch_mux_participants({"0": ["0", "2", "3"]})
+    task.batch_runner.prepare_mux_participants({"0": ["0", "2", "3"]})
 
-    run_result = task.batch_run(backend, ["0"])
+    run_result = task.batch_runner.run(backend, ["0"])
 
     assert {target for target, _kwargs in exp.calls} == {"Q00", "Q02", "Q03"}
     raw = run_result.raw_result
@@ -441,6 +443,6 @@ def test_without_participants_every_loaded_member_is_driven(monkeypatch) -> None
     exp = SingleMuxExperiment()
     task, backend = make_single_mux_task(monkeypatch, exp)
 
-    task.batch_run(backend, ["0"])
+    task.batch_runner.run(backend, ["0"])
 
     assert {target for target, _kwargs in exp.calls} == {"Q00", "Q01", "Q02", "Q03"}

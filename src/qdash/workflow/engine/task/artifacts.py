@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from qdash.plugin_sdk import TaskWarning
 from qdash.repository.filesystem import FIGURE_SAVE_FAILED, RAW_DATA_SAVE_FAILED
 from qdash.workflow.calibtasks.raw_data import to_raw_data_artifacts
+from qdash.workflow.engine.task.types import batch_runner_of
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -76,7 +77,16 @@ def extract_batch_raw_data(
     run_result: RunResult,
     qids: list[str],
 ) -> dict[str, list[Any]]:
-    """Extract raw artifacts grouped by qid before batch postprocessing."""
+    """Extract raw artifacts grouped by qid before batch postprocessing.
+
+    The task's ``batch_runner`` extracts them first; when it has none, or its
+    extraction returns ``None``, the task's ``extract_batch_raw_data`` does.
+    """
+    runner = batch_runner_of(task)
+    if runner is not None:
+        extracted = runner.extract_raw_data(backend, run_result, qids)
+        if extracted is not None:
+            return {qid: list(extracted.get(qid, [])) for qid in qids}
     extractor = getattr(task, "extract_batch_raw_data", None)
     if extractor is None:
         return {qid: [] for qid in qids}
