@@ -1,14 +1,17 @@
 # Routes shared by the production Caddyfile and Caddyfile.dev, imported inside their
 # site block: compression, the browser scheme, the QDash API at /api, Prefect at /prefect,
-# and the redirects of renamed pages. Each importing file adds the UI as its last handle.
+# the remote MCP endpoint at /mcp, and the redirects of renamed pages. Each importing file
+# adds the UI as its last handle.
 # QDASH_API_UPSTREAM names the API server: the api service of compose.yaml, or the
-# `task dev-local` process in compose.dev-local.yaml.
+# `task dev-local` process in compose.dev-local.yaml. QDASH_AGENT_RUNTIME_UPSTREAM names
+# the Agent Runtime, which serves /mcp (default agent-runtime:8002).
 # Caddy trusts no client: the X-Forwarded-* headers it sends upstream are its own.
 
-# Compresses API JSON and UI assets, but not the API's SSE streams: the encoder holds
-# the response headers until the first body write, which would delay a stream until
-# its first event. The streams also send `Cache-Control: no-transform`.
-@compressible not path /api/agent/chat/stream /api/forum/posts/*/ai-reply/stream
+# Compresses API JSON and UI assets, but not the API's SSE streams or the MCP endpoint's
+# Streamable HTTP responses: the encoder holds the response headers until the first body
+# write, which would delay a stream until its first event. The streams also send
+# `Cache-Control: no-transform`.
+@compressible not path /api/agent/chat/stream /api/forum/posts/*/ai-reply/stream /mcp /mcp/*
 encode @compressible zstd gzip
 
 # The scheme browsers use, sent upstream as X-Forwarded-Proto: https for requests
@@ -42,6 +45,17 @@ handle @api {
 	# The API keeps the /api prefix: its root_path removes it for routing and
 	# adds it to the URLs it builds, such as trailing-slash redirects.
 	reverse_proxy {$QDASH_API_UPSTREAM} {
+		header_up X-Forwarded-Proto {public_scheme}
+	}
+}
+
+# Remote MCP (Streamable HTTP) of the Agent Runtime. Each request carries the caller's own
+# QDash bearer token, which the runtime checks with the API; the runtime's internal
+# credential is never needed or accepted here. Responses are flushed as written.
+@mcp path /mcp /mcp/*
+handle @mcp {
+	reverse_proxy {$QDASH_AGENT_RUNTIME_UPSTREAM:agent-runtime:8002} {
+		flush_interval -1
 		header_up X-Forwarded-Proto {public_scheme}
 	}
 }

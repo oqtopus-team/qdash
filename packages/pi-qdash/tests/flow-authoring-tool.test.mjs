@@ -515,3 +515,27 @@ test("a flow does not run when QDash cannot show that no agent session is paused
     assert.deepEqual(calls, [], String(status));
   }
 });
+
+test("a flow run cancelled during the paused-session check never starts the flow", async () => {
+  const controller = new AbortController();
+  const { run, calls } = registeredTools(
+    async () => ({ name: "my_check", file_path: "x.py", message: "ok" }),
+    "64Qv3",
+    async () => {
+      throw new Error("must not be called");
+    },
+    "project-1",
+    () => {
+      controller.abort();
+      return [];
+    },
+  );
+  await assert.rejects(
+    run.execute("t", { name: "my_check", parameters: { qids: ["0"] } }, controller.signal, undefined, approved("t")),
+    (error) => error.name === "AbortError" && /nothing was written to QDash/.test(error.message),
+  );
+  assert.deepEqual(
+    calls.filter((call) => typeof call === "object" && "execute" in call),
+    [],
+  );
+});

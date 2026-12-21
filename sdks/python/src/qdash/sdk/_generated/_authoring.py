@@ -274,6 +274,15 @@ class OneQubitStepExecutionMode(StrEnum):
     manual = 'manual'
 
 
+OneQubitStepMaxParallelWorkers = TypeAliasType(
+    "OneQubitStepMaxParallelWorkers",
+    Annotated[int, Field(ge=1, title='Max Parallel Workers')],
+)
+"""
+parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
+"""
+
+
 class PanelLayoutModel(BaseModel):
     """
     Position and size of a panel on the 12-column grid.
@@ -727,6 +736,12 @@ class OneQubitStep(BaseModel):
     continue_on_failure: Annotated[bool, Field(title='Continue On Failure')] = False
     """
     Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
+    """
+    max_parallel_workers: Annotated[
+        OneQubitStepMaxParallelWorkers | None, Field(title='Max Parallel Workers')
+    ] = None
+    """
+    parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
     """
 
 

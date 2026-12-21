@@ -256,7 +256,7 @@ def test_batch_over_several_muxes_sweeps_them_together(monkeypatch: pytest.Monke
     exp = MultiMuxExperiment()
     task = _task(monkeypatch, exp)
 
-    raw = task.batch_run(cast("QubexBackend", MagicMock()), ["0", "4", "5"]).raw_result
+    raw = task.batch_runner.run(cast("QubexBackend", MagicMock()), ["0", "4", "5"]).raw_result
 
     assert isolated == [["RQ00", "RQ04"]]
     assert raw[MUX_TARGETS_KEY] == {"0": "Q00", "1": "Q04"}
@@ -273,7 +273,7 @@ def test_batch_of_one_mux_keeps_the_single_sweep(monkeypatch: pytest.MonkeyPatch
     exp = MultiMuxExperiment()
     task = _task(monkeypatch, exp)
 
-    raw = task.batch_run(cast("QubexBackend", MagicMock()), ["4", "5"]).raw_result
+    raw = task.batch_runner.run(cast("QubexBackend", MagicMock()), ["4", "5"]).raw_result
 
     assert MUX_TARGETS_KEY not in raw
     assert exp.scan_calls == ["Q04", "Q04"]
@@ -288,7 +288,7 @@ def test_plain_experiment_sweeps_each_mux_in_turn(monkeypatch: pytest.MonkeyPatc
     exp = PlainExperiment()
     task = _task(monkeypatch, exp)
 
-    raw = task.batch_run(cast("QubexBackend", MagicMock()), ["0", "4"]).raw_result
+    raw = task.batch_runner.run(cast("QubexBackend", MagicMock()), ["0", "4"]).raw_result
 
     assert [c.kwargs["target"] for c in exp.resonator_spectroscopy.call_args_list] == [
         "Q00",
@@ -305,7 +305,7 @@ def test_postprocess_reads_the_qid_mux_sweep(monkeypatch: pytest.MonkeyPatch) ->
     exp = MultiMuxExperiment()
     task = _task(monkeypatch, exp)
     backend = cast("QubexBackend", MagicMock())
-    run_result = task.batch_run(backend, ["0", "4"])
+    run_result = task.batch_runner.run(backend, ["0", "4"])
     seen: list[Any] = []
     monkeypatch.setattr(task, "_prepare_analysis_figure", lambda fig: seen.append(fig) or fig)
 

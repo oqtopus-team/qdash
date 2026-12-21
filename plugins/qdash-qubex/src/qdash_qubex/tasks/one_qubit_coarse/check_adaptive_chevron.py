@@ -1,6 +1,7 @@
 import logging
 from collections.abc import Mapping
 from contextlib import ExitStack
+from functools import cached_property
 from typing import Any, ClassVar
 
 from qubex.contrib.experiment import estimate_qubit_frequency_from_chevron_adaptive
@@ -30,6 +31,7 @@ from qdash_qubex.tasks._multiplexed.sweep import (
     max_readout_span_ghz,
     record_default_max_readout_span,
 )
+from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
 from qdash_qubex.tasks._runtime.quel3_workarounds import guard_quel3_execution
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -338,8 +340,13 @@ class CheckAdaptiveChevron(QubexTask):
         result_data["figures"] = getattr(adaptive_result, "figures", {})
         return result_data
 
+    @cached_property
     @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
+    def batch_runner(self) -> CallableBatchRunner:
+        """Measures a batch together with :meth:`_run_batch`."""
+        return CallableBatchRunner(self._run_batch)
+
+    def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Measure ``qids`` together, retrying only the qubits that fail validation.
 
         Each qubit's inputs come from its stored calibration, as ``run`` resolves

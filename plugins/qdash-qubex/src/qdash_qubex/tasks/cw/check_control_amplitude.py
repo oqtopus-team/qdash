@@ -2,6 +2,7 @@ import copy
 import logging
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
@@ -28,6 +29,7 @@ from qdash_qubex.tasks._multiplexed.sweep import (
     record_default_max_readout_span,
 )
 from qdash_qubex.tasks._runtime.batch_inputs import mux_units, resolve_batch_inputs
+from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     guard_quel3_execution,
     quel3_sweep_port_workaround,
@@ -458,8 +460,13 @@ class CheckControlAmplitude(QubexTask):
         self.save_calibration(backend)
         return RunResult(raw_result={label: result})
 
+    @cached_property
     @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
+    def batch_runner(self) -> CallableBatchRunner:
+        """Measures a batch with :meth:`_run_batch`."""
+        return CallableBatchRunner(self._run_batch)
+
+    def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Run ``qids`` as one batch, each from its own stored calibration inputs.
 
         Without ``multiplex_qubits`` each qubit runs ``run`` in turn. With it, the

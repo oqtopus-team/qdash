@@ -40,6 +40,7 @@ from qdash_qubex.tasks._multiplexed.sweep import (
     max_readout_span_ghz,
     record_default_max_readout_span,
 )
+from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.cw._mapping.batch import (
@@ -394,10 +395,10 @@ class CheckResonatorQubitMapping(QubexTask):
         # before a chunked batch; absent means every loaded member runs.
         self._batch_mux_participants: dict[str, list[str]] = {}
 
-    def prepare_batch_mux_participants(self, participants_by_rep: Mapping[str, list[str]]) -> None:
+    def _prepare_batch_mux_participants(self, participants_by_rep: Mapping[str, list[str]]) -> None:
         """Record, per representative, the MUX members the next batch may drive.
 
-        QDash's executor calls this optional hook before ``batch_run`` when a
+        QDash's executor calls this before the batch run when a
         chunked batch fans results out; a member left out stopped after an earlier
         failure, so it is neither driven nor published. It still holds its stored
         resonator, which ``_prepare_mux`` keeps withheld from the other qubits.
@@ -436,8 +437,7 @@ class CheckResonatorQubitMapping(QubexTask):
             name: self.run_parameters[name].model_copy(deep=True) for name in PER_MUX_RUN_PARAMETERS
         }
 
-    @override
-    def prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
+    def _prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
         """Clear the per-MUX run parameters the previous batch qid resolved.
 
         Every representative of a batch resolves on this instance, so without
@@ -644,8 +644,18 @@ class CheckResonatorQubitMapping(QubexTask):
         """Measure every (qubit, candidate) pair of the MUX and solve the mapping."""
         return RunResult(raw_result=self._measure_mux(self._prepare_mux(backend, qid)))
 
+    @functools.cached_property
     @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
+    def batch_runner(self) -> CallableBatchRunner:
+        """Maps every MUX of a batch with :meth:`_run_batch`."""
+        return CallableBatchRunner(
+            self._run_batch,
+            extract_raw_data=self._extract_batch_raw_data,
+            prepare_inputs=self._prepare_batch_inputs,
+            prepare_mux_participants=self._prepare_batch_mux_participants,
+        )
+
+    def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Map the MUX of every qid, sweeping the MUXes together where possible.
 
         Qids of one MUX run as :meth:`run` on the first. Several MUXes, such as
@@ -843,8 +853,7 @@ class CheckResonatorQubitMapping(QubexTask):
             for artifact in spectroscopy_artifacts(mux_raw)
         ]
 
-    @override
-    def extract_batch_raw_data(
+    def _extract_batch_raw_data(
         self, backend: QubexBackend, run_result: RunResult, qids: list[str]
     ) -> dict[str, list[Any]]:
         """Each MUX's pair spectroscopy under the first batch qid of that MUX."""

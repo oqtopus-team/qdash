@@ -94,7 +94,9 @@ def _spectroscopy_batch(task: QubexTask, backend: "QubexBackend") -> None:
     task_any = cast("Any", task)
     task_any._resolved_batch_inputs = lambda _backend, _qids: {"0": values}
     task_any._batch_frequency_range = lambda *_args: None
-    task.batch_run(backend, ["0"])
+    runner = task.batch_runner
+    assert runner is not None
+    runner.run(backend, ["0"])
 
 
 @pytest.mark.parametrize(

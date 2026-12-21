@@ -1,4 +1,5 @@
-from typing import ClassVar
+from functools import cached_property
+from typing import Any, ClassVar
 
 import numpy as np
 from qubex.measurement.measurement_defaults import (
@@ -20,6 +21,11 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
+    OneQubitBatchRunner,
+    per_qubit_postprocess,
+)
 from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -90,6 +96,7 @@ class CheckT1(QubexTask):
     )
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -118,3 +125,27 @@ class CheckT1(QubexTask):
 
         r2 = result.data[label].r2
         return RunResult(raw_result=result, r2={qid: r2})
+
+    @cached_property
+    @override
+    def batch_runner(self) -> OneQubitBatchRunner:
+        """Runs every batch, one T1 call per group.
+
+        One long delay sweep per target; fewer targets a call keep its waveforms in memory.
+        """
+        return OneQubitBatchRunner(
+            self,
+            measure_group=self._measure_group,
+            max_targets_per_acquisition=LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
+        )
+
+    def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
+        """Measure every group qubit's T1 in one Qubex call, as ``run`` does for one."""
+        with self.batch_runner.readout_amplitudes(backend, qids) as labels:
+            result = self.get_experiment(backend).t1_experiment(
+                time_range=self.run_parameters["time_range"].get_value(),
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+                targets=labels,
+            )
+        return dict.fromkeys(qids, result)

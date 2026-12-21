@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 from contextlib import suppress
@@ -22,6 +23,9 @@ _WORKER_THREAD_HINT: Final = (
     "signal.signal(); guard them with threading.current_thread() is "
     "threading.main_thread(), or move them out of construction and connect()"
 )
+# Everything that ends one worker: SystemExit, an interrupt, or a cancellation raised on a
+# worker ends only that thread, so it is recorded as a failed check instead of escaping it.
+_WORKER_FAILURES: Final = (Exception, SystemExit, KeyboardInterrupt, asyncio.CancelledError)
 
 
 def _drive_on_worker(
@@ -78,10 +82,13 @@ def _drive_on_worker(
     except AssertionError:
         _release(backend)
         raise
-    except BaseException as err:
-        # SystemExit and similar end only this thread; record them as a failed check too.
+    except _WORKER_FAILURES as err:
         _release(backend)
         _fail(f"Backend {step} raised {err!r} on worker thread {worker!r}. {_WORKER_THREAD_HINT}")
+    except BaseException:
+        # Anything else still propagates, but never leaves a backend connected.
+        _release(backend)
+        raise
 
 
 def _release(backend: BaseBackend | None) -> None:
@@ -125,8 +132,8 @@ def assert_backend_thread_safe(
 
     Raises:
         AssertionError: A worker fails to build, connect, use, or disconnect its backend,
-            raises any exception, ``SystemExit`` included, or does not finish within
-            ``timeout``.
+            raises any exception, ``SystemExit``, ``KeyboardInterrupt``, and
+            ``asyncio.CancelledError`` included, or does not finish within ``timeout``.
     """
     _check(isinstance(workers, int) and workers >= 1, f"workers must be >= 1, got {workers!r}")
     start = threading.Barrier(workers, timeout=timeout)
@@ -138,7 +145,9 @@ def assert_backend_thread_safe(
     def run(index: int) -> None:
         try:
             _drive_on_worker(backend_factory, expected_name, exercise, start)
-        except BaseException as err:  # The thread boundary reports every failure.
+        # The thread boundary reports every failure; any other abnormal exit leaves the
+        # worker out of ``completed`` and is reported below.
+        except _WORKER_FAILURES as err:
             with lock:
                 failures[index] = str(err) or repr(err)
         else:

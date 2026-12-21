@@ -1,5 +1,6 @@
 """Tests for TaskInputResolver."""
 
+from typing import Any
 from unittest.mock import MagicMock
 
 from qdash.plugin_sdk import InputParameterModel, RunParameterModel
@@ -95,3 +96,72 @@ def test_post_batch_run_parameters_skip_tasks_without_the_hook() -> None:
     TaskInputResolver(state_manager).record_post_batch_run_parameters(MockTask(), ["0", "4"])
 
     state_manager.put_run_parameters.assert_not_called()
+
+
+def test_an_empty_required_snapshot_replaces_the_previous_qids_inputs() -> None:
+    """A batch applies each qid's snapshot in turn; an empty one must not inherit the last."""
+    state_manager = MagicMock()
+    loader = MagicMock()
+    loader.requires_snapshot.return_value = True
+    loader.get_snapshot.side_effect = [
+        ({"readout_amplitude": {"value": 0.42, "task_id": "source0"}}, {}),
+        ({}, {}),
+    ]
+    task = MockTask()
+    task.input_parameters = {}
+    resolver = TaskInputResolver(state_manager, loader)
+
+    resolver.apply_snapshot_if_configured(task, "0")
+    assert task.input_parameters["readout_amplitude"].value == 0.42
+    resolver.apply_snapshot_if_configured(task, "4")
+
+    assert task.input_parameters == {}
+    assert task.input_parameters_from_snapshot is True
+    name, recorded, task_type, qid = state_manager.put_input_parameters.call_args.args
+    assert (name, recorded, task_type, qid) == ("CheckRabi", {}, "qubit", "4")
+
+
+def _shots_snapshot_loader(shots: dict[str, int | None]) -> MagicMock:
+    """A required snapshot per qid; ``None`` shots record no run parameters."""
+    loader = MagicMock()
+    loader.requires_snapshot.return_value = True
+
+    def snapshot(
+        _name: str, qid: str, _invocation: object
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        count = shots[qid]
+        runs = {} if count is None else {"shots": {"value": count, "value_type": "int"}}
+        return {}, runs
+
+    loader.get_snapshot.side_effect = snapshot
+    return loader
+
+
+def _replayed_shots(order: list[str], shots: dict[str, int | None]) -> dict[str, Any]:
+    """Each qid's shots after its snapshot is applied, as a batch applies them in turn."""
+    resolver = TaskInputResolver(MagicMock(), _shots_snapshot_loader(shots))
+    task = MockTask()
+    task.run_parameters = {"shots": RunParameterModel(value=1024, value_type="int")}
+    baseline = resolver.snapshot_baseline_run_parameters(task)
+    replayed: dict[str, Any] = {}
+    for qid in order:
+        resolver.apply_snapshot_if_configured(task, qid, baseline_run_parameters=baseline)
+        replayed[qid] = task.run_parameters["shots"].value
+    return replayed
+
+
+def test_a_qid_whose_snapshot_recorded_no_run_parameters_gets_the_tasks_own() -> None:
+    shots: dict[str, int | None] = {"0": 64, "4": None}
+
+    after_another = _replayed_shots(["0", "4"], shots)
+    alone = _replayed_shots(["4"], shots)
+
+    assert after_another == {"0": 64, "4": 1024}
+    assert alone == {"4": 1024}
+
+
+def test_without_a_snapshot_loader_there_is_no_baseline() -> None:
+    task = MockTask()
+    task.run_parameters = {"shots": RunParameterModel(value=1024, value_type="int")}
+
+    assert TaskInputResolver(MagicMock()).snapshot_baseline_run_parameters(task) is None

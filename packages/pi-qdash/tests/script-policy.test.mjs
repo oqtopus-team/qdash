@@ -123,6 +123,11 @@ test("the shared lists name real pi-qdash tools and agree with each other", () =
       "qdash_get_chip_metrics",
       "qdash_get_timeseries",
       "qdash_summarize_task_results",
+      "qdash_list_chips",
+      "qdash_list_chip_qubits",
+      "qdash_list_executions",
+      "qdash_get_execution",
+      "qdash_get_task_result",
     ].includes(name);
     assert.equal(
       definition.outputSchema !== undefined && (definition.outputSchema === SCRIPT_DATA_SCHEMA) !== contracted,

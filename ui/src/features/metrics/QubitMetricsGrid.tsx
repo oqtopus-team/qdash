@@ -31,7 +31,7 @@ import { calculateGridContainerWidth, cellFontSize } from "@/lib/utils/grid-layo
 
 import { QubitMetricHistoryModal } from "./QubitMetricHistoryModal";
 
-interface MetricValue {
+export interface MetricValue {
   value: number | null;
   task_id?: string | null;
   execution_id?: string | null;
@@ -40,7 +40,7 @@ interface MetricValue {
 
 const NO_MUX_GROUPS: MuxGroupBox[] = [];
 
-interface QubitMetricsGridProps {
+export interface QubitMetricsGridProps {
   metricData: { [key: string]: MetricValue } | null;
   title: string;
   metricKey: string;

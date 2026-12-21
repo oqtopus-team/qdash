@@ -37,7 +37,7 @@ def test_batch_run_calls_qubex_check_waveform_for_targets() -> None:
     backend = _make_backend()
     backend.experiment.check_waveform.return_value = {"ok": True}
 
-    result = task.batch_run(backend, ["0", "1"])
+    result = task.batch_runner.run(backend, ["0", "1"])
 
     backend.experiment.check_waveform.assert_called_once_with(
         targets=["Q00", "Q01"],

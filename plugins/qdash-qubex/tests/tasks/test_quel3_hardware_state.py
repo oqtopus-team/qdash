@@ -105,6 +105,46 @@ def test_an_interrupt_stays_the_error_raised_when_the_restore_fails() -> None:
         sweep()
 
 
+class SuppressingManager:
+    """A Qubex system manager whose restore swallows the error that ended the sweep."""
+
+    def __init__(self) -> None:
+        self.exits: list[type[BaseException] | None] = []
+
+    def modified_sweep_configuration(self, configuration: Any) -> SuppressingManager:
+        return self
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, kind: type[BaseException] | None, *_: object) -> bool:
+        self.exits.append(kind)
+        return True
+
+
+def test_a_restore_may_suppress_an_ordinary_sweep_error() -> None:
+    manager = SuppressingManager()
+
+    def sweep() -> None:
+        with managed_sweep_configuration(manager, "cfg"):
+            raise ValueError("fit exploded")
+
+    sweep()
+    assert manager.exits == [ValueError]
+
+
+def test_an_interrupt_stays_the_error_raised_when_the_restore_suppresses_it() -> None:
+    manager = SuppressingManager()
+
+    def sweep() -> None:
+        with managed_sweep_configuration(manager, "cfg"):
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        sweep()
+    assert manager.exits == [KeyboardInterrupt]
+
+
 def test_a_restored_sweep_keeps_its_own_error() -> None:
     manager = RestoreFailingManager(restore_fails=False)
 
@@ -130,11 +170,12 @@ def test_centering_a_readout_group_that_cannot_be_restored_aborts() -> None:
 
 
 def test_an_unknown_execution_outcome_becomes_a_hardware_state_error() -> None:
-    with (
-        pytest.raises(Quel3HardwareStateError, match="outcome unknown during a test") as raised,
-        guard_quel3_execution("a test"),
-    ):
-        raise _outcome_unknown()
+    def fail() -> None:
+        with guard_quel3_execution("a test"):
+            raise _outcome_unknown()
+
+    with pytest.raises(Quel3HardwareStateError, match="outcome unknown during a test") as raised:
+        fail()
 
     assert isinstance(raised.value.__cause__, Quel3ExecutionOutcomeUnknown)
     assert aborts_batch_retry(raised.value)
@@ -204,7 +245,7 @@ def test_recovery_propagates_errors_that_end_the_batch(
     task, backend = _three_qubit_batch(monkeypatch, sweeps)
 
     with pytest.raises(expected):
-        task.batch_run(backend, ["0", "1", "2"])
+        task.batch_runner.run(backend, ["0", "1", "2"])
 
     # Q01's first retry raised; Q02 was never measured on the untrusted hardware.
     assert [call.label for call in sweeps.calls] == ["Q00", "Q01", "Q01"]
@@ -349,3 +390,63 @@ def test_a_restore_qubex_could_not_finish_while_measuring_the_delay_aborts() -> 
     wrapped = RuntimeError("batch failed")
     wrapped.__cause__ = raised.value
     assert aborts_batch_retry(wrapped)
+
+
+class AliasController:
+    """A QuEL-3 controller cache of instrument specs, which a failed restore may empty."""
+
+    def __init__(self, *aliases: str) -> None:
+        self.instruments = tuple(SimpleNamespace(alias=alias) for alias in aliases)
+
+    def get_instrument_configuration(self) -> SimpleNamespace:
+        return SimpleNamespace(instruments=self.instruments)
+
+
+def _fail_after(controller: AliasController, left: tuple[Any, ...], error: Exception) -> None:
+    """Leave only ``left`` deployed, then fail as the restore did."""
+    controller.instruments = left
+    raise error
+
+
+def _alias_owner(controller: AliasController, backend_kind: str = "quel3") -> SimpleNamespace:
+    return SimpleNamespace(
+        system_manager=SimpleNamespace(backend_kind=backend_kind, backend_controller=controller)
+    )
+
+
+@pytest.mark.parametrize("error_type", [RuntimeError, ValueError, KeyError, OSError])
+def test_an_error_after_which_deployed_instruments_are_gone_aborts(
+    error_type: type[Exception],
+) -> None:
+    # Qubex redeployed the original frequencies on exit and the deployment failed
+    # with an unprefixed controller error, leaving the cache without the aliases.
+    controller = AliasController("RQ00", "RQ04")
+
+    with (
+        pytest.raises(Quel3PortRestoreError, match=r"no longer deployed: \['RQ00'\]") as raised,
+        guard_quel3_execution("a test", owner=_alias_owner(controller)),
+    ):
+        _fail_after(controller, controller.instruments[1:], error_type("restore redeploy failed"))
+
+    assert aborts_batch_retry(raised.value)
+    assert isinstance(raised.value.__cause__, error_type)
+
+
+def test_an_error_that_left_every_instrument_deployed_stays_ordinary() -> None:
+    controller = AliasController("RQ00", "RQ04")
+
+    with (
+        pytest.raises(ValueError, match="fit failed"),
+        guard_quel3_execution("a test", owner=_alias_owner(controller)),
+    ):
+        raise ValueError("fit failed")
+
+
+def test_instrument_aliases_are_not_checked_off_quel3() -> None:
+    controller = AliasController("RQ00")
+
+    with (
+        pytest.raises(ValueError, match="fit failed"),
+        guard_quel3_execution("a test", owner=_alias_owner(controller, backend_kind="quel1")),
+    ):
+        _fail_after(controller, (), ValueError("fit failed"))

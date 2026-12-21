@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { withAbort } from "../lib/connection/abort.js";
+import { throwIfWriteCancelled, withAbort } from "../lib/connection/abort.js";
 import { agentSessionApprovalText, pausedSessionConflict } from "../lib/session/agent-loop.js";
 import {
   agentSessionPolicyProblems,
@@ -19,7 +19,7 @@ import { chipScopedParams, connectionParams } from "../lib/query/tool-params.js"
 import { WAIT_AGENT_ACTION } from "../lib/session/waits.js";
 import { requireWriteApproval } from "../lib/approval/write-approval.js";
 
-export function registerAgentSessionTools(pi: ExtensionAPI): void {
+export function registerAgentSessionTools(pi: Pick<ExtensionAPI, "registerTool">): void {
   pi.registerTool({
     name: "qdash_create_agent_session",
     label: "QDash Create Agent Session",
@@ -62,7 +62,7 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
         skillHash?: string;
         calibrationSessionId?: string;
       },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -75,7 +75,7 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
       const qids = Array.isArray(policy.qids) ? policy.qids.map(String) : undefined;
       // A new session must not start what a paused session of the user waits on a person for.
       const autonomous = (policy as { autonomy?: unknown }).autonomy === "auto";
-      const conflict = autonomous ? await pausedSessionConflict(client, chipId, qids) : null;
+      const conflict = autonomous ? await pausedSessionConflict(client, chipId, qids, signal) : null;
       if (conflict)
         throw new Error(
           conflict
@@ -89,6 +89,7 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
         title: "Create QDash agent session?",
         message: `${agentSessionApprovalText(chipId, params.policy, params.expiresInSeconds)}${recordedIn}`,
       });
+      throwIfWriteCancelled(signal, "qdash_create_agent_session");
       const data = await client.createAgentSession({
         chipId,
         policy: { ...params.policy, evaluation: params.policy.evaluation ?? "off" } as never,
@@ -163,7 +164,7 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
         parameterOverrides?: Record<string, number>;
         diagnosis?: string;
       },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -172,6 +173,7 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
         message: `Submit action '${params.actionType}' to session '${params.sessionId}'?`,
       });
       const client = await makeClient(params);
+      throwIfWriteCancelled(signal, "qdash_submit_agent_action");
       const data = await client.submitAgentAction(params.sessionId, {
         idempotencyKey: params.idempotencyKey ?? randomUUID(),
         expectedStateVersion: params.expectedStateVersion,
@@ -335,7 +337,7 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
         updateParams?: boolean;
         reconfigure?: boolean;
       },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -344,6 +346,7 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
         message: `Run action '${params.actionId}' on the current calibration state? Outputs stay staged until a candidate is committed.`,
       });
       const client = await makeClient(params);
+      throwIfWriteCancelled(signal, "qdash_execute_agent_action");
       return toToolResult(
         await client.executeAgentAction(params.sessionId, params.actionId, {
           sourceExecutionId: params.sourceExecutionId,
@@ -385,7 +388,7 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
         idempotencyKey?: string;
         expectedStateVersion: number;
       },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -394,6 +397,7 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
         message: `Commit candidate '${params.parameterName}' for task '${params.taskId}'?`,
       });
       const client = await makeClient(params);
+      throwIfWriteCancelled(signal, "qdash_commit_agent_candidate");
       const data = await client.commitAgentActionCandidate(params.sessionId, params.actionId, params.parameterName, {
         idempotencyKey: params.idempotencyKey ?? randomUUID(),
         expectedStateVersion: params.expectedStateVersion,
@@ -404,7 +408,7 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
   });
 }
 
-export function registerAgentCandidateCommitTools(pi: ExtensionAPI): void {
+export function registerAgentCandidateCommitTools(pi: Pick<ExtensionAPI, "registerTool">): void {
   pi.registerTool({
     name: "qdash_commit_agent_candidate_set",
     label: "QDash Commit Agent Candidate Set",
@@ -432,7 +436,7 @@ export function registerAgentCandidateCommitTools(pi: ExtensionAPI): void {
         idempotencyKey?: string;
         expectedStateVersion: number;
       },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -441,6 +445,7 @@ export function registerAgentCandidateCommitTools(pi: ExtensionAPI): void {
         message: `Commit ${params.candidates.length} candidate(s)?`,
       });
       const client = await makeClient(params);
+      throwIfWriteCancelled(signal, "qdash_commit_agent_candidate_set");
       return toToolResult(
         await client.commitAgentCandidateSet(params.sessionId, params.candidates as never, {
           idempotencyKey: params.idempotencyKey ?? randomUUID(),
@@ -498,7 +503,7 @@ export function registerAgentCandidateCommitTools(pi: ExtensionAPI): void {
         expectedStateVersion: number;
         pushToGithub?: boolean;
       },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -507,6 +512,7 @@ export function registerAgentCandidateCommitTools(pi: ExtensionAPI): void {
         message: `Apply commit '${params.commitId}' to backend configuration?`,
       });
       const client = await makeClient(params);
+      throwIfWriteCancelled(signal, "qdash_apply_agent_candidate_commit");
       return toToolResult(
         await client.applyAgentCandidateCommit(params.sessionId, params.commitId, {
           idempotencyKey: params.idempotencyKey ?? randomUUID(),

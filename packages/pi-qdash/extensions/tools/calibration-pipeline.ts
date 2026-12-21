@@ -11,6 +11,7 @@ import {
 } from "../lib/approval/pipeline-plan-preview.js";
 import { toTextToolResult } from "../lib/query/results.js";
 import { requireWriteApproval } from "../lib/approval/write-approval.js";
+import { throwIfWriteCancelled } from "../lib/connection/abort.js";
 import {
   isResultUnknown,
   resultUnknownToolError,
@@ -618,7 +619,7 @@ export function registerCalibrationPipelineTools(
         calibrationSessionId?: string;
         decisionId?: string;
       },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -635,13 +636,13 @@ export function registerCalibrationPipelineTools(
         message: `This starts a calibration execution on chip ${params.chipId}. Completed tasks update calibrated parameters in QDash directly.${recordedIn}`,
       };
       if (params.planId !== undefined) {
-        return runStoredPlan(deps, toolCallId, { ...params, planId: params.planId }, ctx, dialog);
+        return runStoredPlan(deps, toolCallId, { ...params, planId: params.planId }, ctx, dialog, signal);
       }
       const spec = params.spec as Record<string, unknown>;
       await requireWriteApproval("qdash_run_pipeline", toolCallId, params, ctx, dialog);
       const client = await deps.makeClient(params);
       // A paused agent session's targets must not be measured around its pause.
-      const conflict = await pausedSessionConflict(client, params.chipId, specQids(spec));
+      const conflict = await pausedSessionConflict(client, params.chipId, specQids(spec), signal);
       if (conflict) {
         return toTextToolResult(
           conflict,
@@ -650,6 +651,7 @@ export function registerCalibrationPipelineTools(
         );
       }
       const qdash = (deps.sdk ?? sdkSession)(client);
+      throwIfWriteCancelled(signal, "qdash_run_pipeline");
       try {
         // Dispatch only: the run handle's wait() is deliberately not called here.
         // Every run is recorded before it starts, in the named calibration session if any.
@@ -734,6 +736,7 @@ async function runStoredPlan(
   params: RunPlanParams,
   ctx: Parameters<typeof requireWriteApproval>[3],
   dialog: { title: string; message: string },
+  signal: AbortSignal | undefined,
 ) {
   const client = await deps.makeClient(params);
   const qdash = (deps.sdk ?? sdkSession)(client);
@@ -749,6 +752,7 @@ async function runStoredPlan(
     client,
     params.chipId,
     preview.targetQids.length ? preview.targetQids : undefined,
+    signal,
   );
   if (conflict) {
     return toTextToolResult(
@@ -763,6 +767,7 @@ async function runStoredPlan(
       },
     );
   }
+  throwIfWriteCancelled(signal, "qdash_run_pipeline");
   try {
     const recording = {
       idempotencyKey: pipelineRunKey(toolCallId),

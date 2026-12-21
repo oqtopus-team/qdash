@@ -124,7 +124,8 @@ def test_overlay_worker_matches_the_main_worker(overlay: str) -> None:
     own = {volume["target"]: volume["source"] for volume in emulator["volumes"]}
     assert own.keys() == targets.keys()
     # Its own logs; everything else is the main worker's data and configuration.
-    assert own.pop("/app/logs") == f"{worker}-logs"
+    own_logs = own.pop("/app/logs")
+    assert own_logs == f"{worker}-logs"
     targets.pop("/app/logs")
     assert own == targets
 

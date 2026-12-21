@@ -217,7 +217,6 @@ def test_optional_run_logger_is_none_outside_a_prefect_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import sys
-    import types
 
     class MissingContextError(RuntimeError):
         pass
@@ -226,11 +225,11 @@ def test_optional_run_logger_is_none_outside_a_prefect_run(
         raise MissingContextError("no run")
 
     # tests/conftest.py replaces prefect with a MagicMock; install real-shaped stand-ins.
-    monkeypatch.setitem(sys.modules, "prefect", types.SimpleNamespace(get_run_logger=no_context))
+    monkeypatch.setitem(sys.modules, "prefect", SimpleNamespace(get_run_logger=no_context))
     monkeypatch.setitem(
         sys.modules,
         "prefect.exceptions",
-        types.SimpleNamespace(MissingContextError=MissingContextError),
+        SimpleNamespace(MissingContextError=MissingContextError),
     )
 
     assert memory_logging.optional_run_logger() is None

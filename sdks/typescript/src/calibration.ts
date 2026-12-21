@@ -503,9 +503,18 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
         execution_mode: { check: oneOf(ONE_QUBIT_STEP_MODES) },
         rounds: qubitRounds,
         continue_on_failure: flag,
+        max_parallel_workers: { check: integer(1), nullable: true },
       },
-      check: (owner, fields) =>
-        checkRounds(owner, label("OneQubit", fields), fields, "parallel_by_round"),
+      check: (owner, fields) => {
+        checkRounds(owner, label("OneQubit", fields), fields, "parallel_by_round");
+        const mode = (fields.execution_mode as string | undefined) ?? "parallel_by_round";
+        if ((fields.max_parallel_workers ?? null) !== null && mode !== "parallel_batch") {
+          fail(
+            owner,
+            `${label("OneQubit", fields)}: max_parallel_workers applies only to execution_mode "parallel_batch", not ${show(mode)}`,
+          );
+        }
+      },
     },
     FilterByStatus: reference(),
     FilterByMetric: reference({

@@ -57,6 +57,7 @@ function replaceInPlace(target: Record<string, unknown>, source: Record<string, 
   Object.assign(target, source);
 }
 
+/** Fill the model's evaluation calls from the session's figures and QDash task knowledge. */
 export function installQcalHydration(pi: ExtensionAPI, deps: QcalHydrationDependencies): void {
   const summaries = new Map<string, HydrationSummary>();
 
@@ -77,7 +78,7 @@ export function installQcalHydration(pi: ExtensionAPI, deps: QcalHydrationDepend
       { ...input },
       {
         parameters,
-        messages: () => branchMessagesNewestFirst(ctx.sessionManager as unknown as SessionLike),
+        messages: () => branchMessagesNewestFirst(ctx.sessionManager),
         loadKnowledge: deps.loadTaskKnowledge,
         ...(ctx.signal ? { signal: ctx.signal } : {}),
       },

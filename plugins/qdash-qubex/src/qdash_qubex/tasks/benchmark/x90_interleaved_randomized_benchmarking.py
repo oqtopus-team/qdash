@@ -1,4 +1,5 @@
-from typing import ClassVar
+from functools import cached_property, partial
+from typing import Any, ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
@@ -17,11 +18,21 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    OneQubitBatchRunner,
+    optional_r2,
+    per_qubit_postprocess,
+)
 from qdash_qubex.tasks.base import (
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
-from qdash_qubex.tasks.benchmark._irb_common import InterleavedRBTask
+from qdash_qubex.tasks.benchmark._irb_common import (
+    GROUP_RB_MAX_TARGETS_PER_ACQUISITION,
+    InterleavedRBTask,
+    check_drag_hpi_pulse,
+    group_x90,
+)
 
 
 class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
@@ -83,6 +94,7 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
     )
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -114,3 +126,38 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
                 interleaved_waveform=x90,
                 x90=x90,
             )
+
+    @cached_property
+    @override
+    def batch_runner(self) -> OneQubitBatchRunner:
+        """Runs every batch, benchmarking each group in one Qubex call.
+
+        The group runs in parallel; ``_irb_common`` explains what its qubits share.
+        """
+        return OneQubitBatchRunner(
+            self,
+            measure_group=self._measure_group,
+            max_targets_per_acquisition=GROUP_RB_MAX_TARGETS_PER_ACQUISITION,
+            check_qubit=partial(check_drag_hpi_pulse, self),
+            group_r2=self._group_r2,
+        )
+
+    def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
+        """Benchmark every group qubit at once, in parallel, as ``run`` does for one.
+
+        Each qubit's reference and interleaved sequences stay paired as in ``run``:
+        its own X90 waveform is both its Clifford generator and its interleaved gate.
+        """
+        with group_x90(self.batch_runner, backend, qids) as (labels, x90):
+            result = self.get_experiment(backend).interleaved_randomized_benchmarking(
+                targets=labels,
+                interleaved_clifford="X90",
+                interleaved_waveform=x90,
+                x90=x90,
+                in_parallel=True,
+                **self._rb_sampling_kwargs(),
+            )
+        return dict.fromkeys(qids, result)
+
+    def _group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        return optional_r2(result[self.get_qubit_label(backend, qid)]["rb_fit_result"]["r2"])

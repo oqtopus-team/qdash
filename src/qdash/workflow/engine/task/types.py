@@ -15,6 +15,8 @@ from pydantic import BaseModel, Field
 
 from qdash.datamodel.task import CalibDataModel
 from qdash.plugin_sdk import (
+    BatchRunner,
+    InputParameterModel,
     OutputParameterModel,
     PostProcessResult,
     PreProcessResult,
@@ -84,7 +86,7 @@ class TaskProtocol(Protocol):
         ...
 
     def batch_run(self, backend: Any, qids: list[str]) -> RunResult | None:
-        """Run the task for a batch of qubits."""
+        """Run the task for a batch of qubits when it has no ``batch_runner``."""
         ...
 
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
@@ -108,6 +110,16 @@ class TaskProtocol(Protocol):
         ...
 
 
+def batch_runner_of(task: object) -> BatchRunner | None:
+    """The ``BatchRunner`` that runs ``task``'s batches, or ``None`` for a legacy task.
+
+    A task without a runner runs its batches with ``batch_run`` and the optional
+    legacy hooks below, as plugins built for contract 1.0 do.
+    """
+    runner = getattr(task, "batch_runner", None)
+    return runner if isinstance(runner, BatchRunner) else None
+
+
 @runtime_checkable
 class PostBatchRunParametersTask(Protocol):
     """A batch task that can report a qid's run parameters as ``batch_run`` measured them.
@@ -119,6 +131,20 @@ class PostBatchRunParametersTask(Protocol):
 
     def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
         """``qid``'s own run parameters when ``batch_run`` changed them, else ``None``."""
+        ...
+
+
+@runtime_checkable
+class BatchInputParametersTask(Protocol):
+    """A batch task that resolves each qid's own calibration inputs before ``batch_run``.
+
+    Batch execution runs no ``preprocess``, so without this optional hook a batch
+    qid's record carries no inputs, and a re-execution could not replay them. The
+    executor calls it after ``prepare_batch_inputs`` and records what it returns.
+    """
+
+    def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
+        """``qid``'s resolved inputs, or ``None`` when the task resolved none for it."""
         ...
 
 

@@ -25,6 +25,7 @@ import type {
 } from "../connection/qdash-connection.js";
 
 import { compareServerTimestamps, parseServerTimestamp, serverTimestampText } from "../connection/server-time.js";
+import { WriteCancelled, withAbort } from "../connection/abort.js";
 import { errorText } from "../connection/errors.js";
 
 /** Action execution statuses after which nothing more happens to the run. */
@@ -894,17 +895,24 @@ export async function pausedSessionConflict(
   client: PausedSessionLister,
   chipId: string | undefined,
   qids: readonly string[] | undefined,
+  signal?: AbortSignal,
 ): Promise<string | null> {
   const where = chipId ? `chip ${chipId}` : "any chip";
   let paused: AgentSessionResponse[];
   try {
-    paused = await client.listAgentSessions({
-      chipId,
-      statuses: ["waiting_for_human"],
-      mine: true,
-      limit: PAUSED_SESSION_LIST_LIMIT,
-    });
+    paused = await withAbort(
+      client.listAgentSessions({
+        chipId,
+        statuses: ["waiting_for_human"],
+        mine: true,
+        limit: PAUSED_SESSION_LIST_LIMIT,
+      }),
+      signal,
+      "The paused agent session check",
+    );
   } catch (error) {
+    // A cancelled call ends here, not as a "could not tell" refusal the model would retry.
+    if (signal?.aborted) throw new WriteCancelled("The call");
     const status = statusOf(error);
     if (status === 404 || status === 405) {
       return `Nothing was started: this QDash server cannot list agent sessions (HTTP ${status}; it predates GET /agent-sessions), so pi cannot tell whether one of your agent sessions on ${where} is paused for an expert. A flow or pipeline could bypass such a pause and the session's candidate gate. Upgrade QDash to a release with the agent session list, or start the run from QDash itself.`;

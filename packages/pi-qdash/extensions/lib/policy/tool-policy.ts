@@ -12,6 +12,9 @@
  * - whether it is deferred: not offered to the model until it is loaded with
  *   `tool_search`, because it covers a narrower workflow.
  *
+ * It also lists the read-only tools a remote MCP server (packages/qdash-mcp)
+ * may offer to callers outside both hosts.
+ *
  * How each host enforces the policy differs (pi's `tool_call` hooks and
  * exposure, pi-durable's callers and hooks), so only the lists, bounds, and
  * messages live here. The module has no runtime dependencies so either host
@@ -261,6 +264,72 @@ export const DEFERRED_TOOL_NAMES = [
   "qdash_config_info",
 ] as const;
 
+/**
+ * Read-only figure tools a remote MCP client may call besides the script
+ * callable reads. Each only reads a figure of a task result through the QDash
+ * API as the signed-in user and returns it as text plus image content; scripts
+ * may not call them only because a script receives JSON, not images.
+ */
+export const REMOTE_FIGURE_READ_TOOL_NAMES = [
+  "qdash_get_figure",
+  "qdash_get_task_figures",
+  "qdash_recent_calibration_figure",
+] as const;
+
+/**
+ * The pi-qdash tools a remote MCP server offers (Phase 1: read-only). Each
+ * reads the QDash API only as the caller whose token the request carries, reads
+ * no file or environment of the server, and needs nothing from a pi session but
+ * the call's signal. Every other tool, including any tool added later, is
+ * refused until it is audited and listed here.
+ */
+export const REMOTE_READ_TOOL_NAMES = [...NESTED_READ_TOOL_NAMES, ...REMOTE_FIGURE_READ_TOOL_NAMES] as const;
+
+/**
+ * Read tools a remote MCP server refuses although they only read: arbitrary
+ * API access and the server's own client configuration and profiles.
+ */
+export const REMOTE_REFUSED_READ_TOOL_NAMES = ["qdash_raw_get", "qdash_config_info"] as const;
+
+/**
+ * Long-polling read tools a remote MCP server offers once writes are enabled:
+ * each only reads the state of a run, action, intervention, or apply the
+ * caller started, until it ends or the call is cancelled. They stay out of
+ * the read-only set because a waiting call holds its request open.
+ */
+export const REMOTE_WAIT_TOOL_NAMES = [
+  "qdash_wait_execution",
+  "qdash_wait_agent_action",
+  "qdash_wait_agent_intervention",
+  "qdash_wait_agent_candidate_apply",
+] as const;
+
+/**
+ * Reviewed writes a remote MCP server refuses even with writes enabled:
+ * `qdash_create_forum_image_reply` uploads image files it reads from the
+ * host's own disk, which a remote caller must never name.
+ */
+export const REMOTE_REFUSED_WRITE_TOOL_NAMES = ["qdash_create_forum_image_reply"] as const;
+
+/**
+ * How a remote MCP server treats a tool it offers: a read, a wait, a proposal
+ * it stores, a write the caller's approved agent session covers, or a write
+ * the user approves call by call.
+ */
+export type RemoteToolKind = "read" | "wait" | "proposal" | "session_granted_write" | "reviewed_write";
+
+export interface RemoteToolOptions {
+  /** Whether the server opted in to writes; read-only (false) by default. */
+  enableWrites?: boolean;
+}
+
+/**
+ * Tool arguments that choose the server-side connection (a profile, a config
+ * file, or the environment). A remote caller never supplies them: they are
+ * left out of the offered schemas and dropped from every call.
+ */
+export const CONNECTION_ARGUMENT_NAMES = ["profile", "configPath", "useEnv"] as const;
+
 /** Evaluation tools (pi-qcaleval) whose figures and reference the host fills. */
 export const EVALUATION_TOOL_NAMES = ["qcal_evaluate"] as const;
 
@@ -270,6 +339,9 @@ const NESTED_READ_TOOLS = new Set<string>(NESTED_READ_TOOL_NAMES);
 const NESTED_PROPOSAL_TOOLS = new Set<string>(NESTED_PROPOSAL_TOOL_NAMES);
 const DEFERRED_TOOLS = new Set<string>(DEFERRED_TOOL_NAMES);
 const EVALUATION_TOOLS = new Set<string>(EVALUATION_TOOL_NAMES);
+const REMOTE_READ_TOOLS = new Set<string>(REMOTE_READ_TOOL_NAMES);
+const REMOTE_WAIT_TOOLS = new Set<string>(REMOTE_WAIT_TOOL_NAMES);
+const REMOTE_REFUSED_TOOLS = new Set<string>([...REMOTE_REFUSED_READ_TOOL_NAMES, ...REMOTE_REFUSED_WRITE_TOOL_NAMES]);
 
 export function isReviewedWriteTool(name: string): boolean {
   return WRITE_TOOLS.has(name);
@@ -299,6 +371,63 @@ export function isDeferredTool(name: string): boolean {
 
 export function isEvaluationTool(name: string): boolean {
   return EVALUATION_TOOLS.has(name);
+}
+
+/**
+ * Whether a remote MCP server may offer and run `name`: listed in
+ * `REMOTE_READ_TOOL_NAMES` and not a write, a session-granted write, or a
+ * proposal tool, so a list edit alone can never expose a write.
+ */
+export function isRemoteReadTool(name: string): boolean {
+  return (
+    REMOTE_READ_TOOLS.has(name) &&
+    !WRITE_TOOLS.has(name) &&
+    !SESSION_GRANTED_WRITE_TOOLS.has(name) &&
+    !NESTED_PROPOSAL_TOOLS.has(name)
+  );
+}
+
+/**
+ * How a remote MCP server may offer `name`, or undefined when it refuses it.
+ * Without `enableWrites` only the audited reads (`isRemoteReadTool`); with it
+ * also the waits, the proposal, the session-granted writes, and the reviewed
+ * writes, which the server runs only after the user approved each call. Raw
+ * API access, the server's configuration, the server-file image upload, and
+ * every unlisted tool stay refused either way.
+ */
+export function remoteToolKind(name: string, options: RemoteToolOptions = {}): RemoteToolKind | undefined {
+  if (isRemoteReadTool(name)) return "read";
+  if (options.enableWrites !== true || REMOTE_REFUSED_TOOLS.has(name)) return undefined;
+  if (WRITE_TOOLS.has(name)) return "reviewed_write";
+  if (SESSION_GRANTED_WRITE_TOOLS.has(name)) return "session_granted_write";
+  if (NESTED_PROPOSAL_TOOLS.has(name)) return "proposal";
+  if (REMOTE_WAIT_TOOLS.has(name)) return "wait";
+  return undefined;
+}
+
+/** Whether a remote MCP server with `options` may offer and run `name`. */
+export function isRemoteAllowedTool(name: string, options: RemoteToolOptions = {}): boolean {
+  return remoteToolKind(name, options) !== undefined;
+}
+
+/** What a remote MCP caller reads when it calls a tool the server does not offer. */
+export function remoteRefusalMessage(name: string, options: RemoteToolOptions = {}): string {
+  if (REMOTE_REFUSED_TOOLS.has(name)) {
+    return (REMOTE_REFUSED_WRITE_TOOL_NAMES as readonly string[]).includes(name)
+      ? `${name} is not available over remote MCP: it uploads files from the server's own disk. Use the QDash web UI or pi CLI to attach images.`
+      : `${name} is not available over remote MCP: it would reach arbitrary QDash API paths or the server's own configuration. Use a dedicated read-only QDash tool instead.`;
+  }
+  const writes =
+    WRITE_TOOLS.has(name) ||
+    SESSION_GRANTED_WRITE_TOOLS.has(name) ||
+    NESTED_PROPOSAL_TOOLS.has(name) ||
+    REMOTE_WAIT_TOOLS.has(name);
+  if (writes && options.enableWrites !== true) {
+    return `${name} writes to QDash or waits on a write and is not available over remote MCP: this server was started read-only and offers QDash's read-only tools only. Use the QDash web Agent or pi CLI, where the user approves each write.`;
+  }
+  return options.enableWrites === true
+    ? `${name} is not available over remote MCP, which offers QDash's audited tools only.`
+    : `${name} is not available over remote MCP, which offers QDash's audited read-only tools only.`;
 }
 
 /**

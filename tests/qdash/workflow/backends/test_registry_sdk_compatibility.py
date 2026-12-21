@@ -130,8 +130,9 @@ def test_workspace_plugins_declare_a_compatible_sdk_api_version_once(
 ) -> None:
     # The spec pins the contract it was built against as a literal, so a later compatible
     # SDK release keeps loading it unchanged; its backend and manifest inherit the version.
+    # The Qubex tasks run batches through ``BatchRunner``, added in contract 1.2.0.
     required = plugin_module.REQUIRED_SDK_API_VERSION
-    assert plugin_module.PLUGIN.sdk_api_version == required == "1.0.0"
+    assert plugin_module.PLUGIN.sdk_api_version == required == "1.2.0"
     assert is_sdk_api_compatible(required, current=PLUGIN_SDK_API_VERSION)
     assert backend_cls.sdk_api_version is None
     [backend] = plugin_module.PLUGIN.backends

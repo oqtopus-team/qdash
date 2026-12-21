@@ -163,6 +163,7 @@ def test_one_qubit_steps_schedule_explicit_qids_with_their_mode(monkeypatch, ste
             "qids": ["1", "4"],
             "plan": plan,
             "execution_mode": step.execution_mode,
+            "max_parallel_workers": None,
         }
     ]
 

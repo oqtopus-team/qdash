@@ -19,3 +19,9 @@ export function artifactExtension(path: string): string {
 export function isNetcdfArtifact(path: string): boolean {
   return artifactExtension(path) === "nc";
 }
+
+/** First stored figure path of a task result, which may hold one path or a list. */
+export function firstFigurePath(figurePath: string | string[] | null | undefined): string | null {
+  if (Array.isArray(figurePath)) return figurePath[0] || null;
+  return figurePath || null;
+}

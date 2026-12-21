@@ -1,3 +1,4 @@
+from functools import cached_property
 from typing import TYPE_CHECKING, ClassVar
 
 from typing_extensions import override
@@ -21,6 +22,10 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    OneQubitBatchRunner,
+    per_qubit_postprocess,
+)
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
     first_validation_error,
@@ -99,6 +104,7 @@ class CreateDRAGHPIPulse(QubexTask):
         return ProgressPlan(4, 4)
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -151,3 +157,13 @@ class CreateDRAGHPIPulse(QubexTask):
         self.save_calibration(backend)
         r2 = result["amplitude"][label]["r2"]
         return RunResult(raw_result=result, r2={qid: r2})
+
+    @cached_property
+    @override
+    def batch_runner(self) -> OneQubitBatchRunner:
+        """Runs every batch, each qubit of a group on its own.
+
+        Qubex's pulse calibration calibrates its targets one after another and
+        updates the calibration note as it goes, so a group gains nothing from one call.
+        """
+        return OneQubitBatchRunner(self)
