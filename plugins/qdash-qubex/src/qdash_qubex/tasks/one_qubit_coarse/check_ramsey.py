@@ -1,4 +1,5 @@
 import logging
+from functools import cached_property
 from typing import Any, ClassVar
 
 import plotly.graph_objects as go
@@ -9,6 +10,7 @@ from qubex.measurement.measurement_defaults import (
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
+    InputParameterModel,
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
@@ -24,6 +26,12 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
+    OneQubitBatchRunner,
+    has_label,
+    per_qubit_postprocess,
+)
 from qdash_qubex.tasks._runtime.figures import build_figures, figure_generation_warning
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -164,6 +172,7 @@ class CheckRamsey(QubexTask):
         return fig
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -413,3 +422,77 @@ class CheckRamsey(QubexTask):
             r2 = None
 
         return RunResult(raw_result=result, r2={qid: r2})
+
+    @cached_property
+    def batch_runner(self) -> OneQubitBatchRunner:
+        """Runs ``batch_run``, one Y and one X Ramsey call per group.
+
+        One long delay sweep per target; fewer targets a call keep its waveforms in memory.
+        """
+        return OneQubitBatchRunner(
+            self,
+            measure_group=self._measure_group,
+            max_targets_per_acquisition=LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
+            group_r2=self._group_r2,
+            missing_result=self._missing_result,
+        )
+
+    def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
+        """Measure every group qubit's Y and X fringes together, as ``run`` does for one."""
+        exp = self.get_experiment(backend)
+        runner = self.batch_runner
+        labels = runner.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
+        results: dict[str, Any] = {}
+        with runner.group_frequency_overrides(backend, qids):
+            for axis in ("Y", "X"):
+                results[axis.lower()] = exp.ramsey_experiment(
+                    time_range=self.run_parameters["time_range"].get_value(),
+                    n_shots=self.run_parameters["shots"].get_value(),
+                    shot_interval=self.run_parameters["interval"].get_value(),
+                    detuning=self.run_parameters["detuning"].get_value(),
+                    second_rotation_axis=axis,
+                    spectator_state="0",
+                    targets=labels,
+                )
+        result = {"x": results["x"], "y": results["y"]}
+        return dict.fromkeys(qids, result)
+
+    def _missing_result(self, backend: QubexBackend, qid: str, result: Any) -> str | None:
+        """As ``postprocess``, a qubit fails only when neither fringe holds it."""
+        label = self.get_qubit_label(backend, qid)
+        if has_label(result["x"], label) or has_label(result["y"], label):
+            return None
+        return f"Qubex returned neither a Y nor an X fringe for {label}"
+
+    def _group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The higher of the X and Y fringe R², as ``run`` reports it."""
+        label = self.get_qubit_label(backend, qid)
+        values = [
+            float(data.r2)
+            for data in (result["x"].data.get(label), result["y"].data.get(label))
+            if data is not None and getattr(data, "r2", None) is not None
+        ]
+        return max(values) if values else None
+
+    @override
+    def prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
+        self.batch_runner.prepare_inputs(backend, qid)
+
+    def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
+        return self.batch_runner.prepared_inputs(qid)
+
+    @override
+    def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
+        super().resolve_run_parameters(backend, qid)
+        self.batch_runner.record_run_parameters(qid)
+
+    @override
+    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
+        return self.batch_runner.run(backend, qids)
+
+    @override
+    def extract_batch_raw_data(
+        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
+    ) -> dict[str, list[Any]]:
+        raw = self.batch_runner.raw_data(run_result, qids)
+        return super().extract_batch_raw_data(backend, run_result, qids) if raw is None else raw

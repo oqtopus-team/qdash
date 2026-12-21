@@ -45,6 +45,7 @@ from tests.qdash.workflow.service.test_mux_chunk_execution import (
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from qdash.datamodel.one_qubit_execution_mode import OneQubitStepExecutionMode
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 
@@ -316,3 +317,65 @@ def test_a_filter_that_drops_a_representative_stops_a_mux_level_batch_step(
 
     # No MUX-level batch ran for the orphaned members.
     assert session.events == events_before
+
+
+@pytest.mark.parametrize("target_kind", ["mux", "qubit"])
+@pytest.mark.parametrize(
+    ("requested", "expected_chunks"),
+    [(None, [[MUX0, MUX1], [MUX2]]), (1, [[MUX0, MUX1, MUX2]])],
+)
+def test_a_one_qubit_step_caps_its_parallel_batch_workers(
+    monkeypatch: pytest.MonkeyPatch,
+    chunk_calls: list[Any],
+    target_kind: str,
+    requested: int | None,
+    expected_chunks: list[list[list[str]]],
+) -> None:
+    from qdash.workflow.service.steps import one_qubit
+
+    monkeypatch.setattr(one_qubit, "get_run_logger", FakeLogger)
+    monkeypatch.setenv("QDASH_MAX_PARALLEL_WORKERS", "2")
+    session = PipelineSession()
+    qids = MUX0 + MUX1 + MUX2
+    targets = MuxTargets(mux_ids=[0, 1, 2]) if target_kind == "mux" else QubitTargets(qids)
+    step = one_qubit.OneQubit(
+        tasks=[TaskCall(name=QSPEC)],
+        execution_mode="parallel_batch",
+        max_parallel_workers=requested,
+    )
+
+    ctx = step.execute(cast("ExecutionRuntime", session), targets, StepContext(candidate_qids=qids))
+
+    assert chunk_calls == [expected_chunks]
+    result = ctx.get_step_result("one_qubit")
+    assert isinstance(result, OneQubitResult)
+    assert sorted(result.successful_qids(), key=int) == qids
+
+
+@pytest.mark.parametrize("mode", ["parallel_by_round", "parallel_by_mux", "sequential"])
+def test_a_one_qubit_worker_cap_needs_parallel_batch(mode: OneQubitStepExecutionMode) -> None:
+    from qdash.workflow.service.steps.one_qubit import OneQubit
+
+    with pytest.raises(ValueError, match="applies only to execution_mode 'parallel_batch'"):
+        OneQubit(tasks=[TaskCall(name=QSPEC)], execution_mode=mode, max_parallel_workers=2)
+    assert OneQubit(tasks=[TaskCall(name=QSPEC)], execution_mode=mode).max_parallel_workers is None
+
+
+def test_a_one_qubit_spec_step_keeps_its_worker_cap() -> None:
+    from qdash.datamodel.calibration_pipeline import OneQubitStep
+    from qdash.workflow.service._internal.spec_builder import build_step
+    from qdash.workflow.service.steps.one_qubit import OneQubit
+
+    spec = OneQubitStep.model_validate(
+        {
+            "type": "OneQubit",
+            "tasks": [{"name": QSPEC}],
+            "execution_mode": "parallel_batch",
+            "max_parallel_workers": 3,
+        }
+    )
+
+    step = build_step(spec)
+
+    assert isinstance(step, OneQubit)
+    assert step.max_parallel_workers == 3

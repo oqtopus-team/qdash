@@ -1,4 +1,5 @@
-from typing import ClassVar
+from functools import cached_property
+from typing import Any, ClassVar
 
 import numpy as np
 from qubex.measurement.measurement_defaults import (
@@ -8,6 +9,7 @@ from qubex.measurement.measurement_defaults import (
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
+    InputParameterModel,
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
@@ -20,6 +22,11 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
+    OneQubitBatchRunner,
+    per_qubit_postprocess,
+)
 from qdash_qubex.tasks.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -89,6 +96,7 @@ class CheckT1(QubexTask):
     )
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -118,3 +126,49 @@ class CheckT1(QubexTask):
         self.save_calibration(backend)
         r2 = result.data[exp.get_qubit_label(int(qid))].r2
         return RunResult(raw_result=result, r2={qid: r2})
+
+    @cached_property
+    def batch_runner(self) -> OneQubitBatchRunner:
+        """Runs ``batch_run``, one T1 call per group.
+
+        One long delay sweep per target; fewer targets a call keep its waveforms in memory.
+        """
+        return OneQubitBatchRunner(
+            self,
+            measure_group=self._measure_group,
+            max_targets_per_acquisition=LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
+        )
+
+    def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
+        """Measure every group qubit's T1 in one Qubex call, as ``run`` does for one."""
+        labels = self.batch_runner.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
+        result = self.get_experiment(backend).t1_experiment(
+            time_range=self.run_parameters["time_range"].get_value(),
+            n_shots=self.run_parameters["shots"].get_value(),
+            shot_interval=self.run_parameters["interval"].get_value(),
+            targets=labels,
+        )
+        return dict.fromkeys(qids, result)
+
+    @override
+    def prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
+        self.batch_runner.prepare_inputs(backend, qid)
+
+    def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
+        return self.batch_runner.prepared_inputs(qid)
+
+    @override
+    def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
+        super().resolve_run_parameters(backend, qid)
+        self.batch_runner.record_run_parameters(qid)
+
+    @override
+    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
+        return self.batch_runner.run(backend, qids)
+
+    @override
+    def extract_batch_raw_data(
+        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
+    ) -> dict[str, list[Any]]:
+        raw = self.batch_runner.raw_data(run_result, qids)
+        return super().extract_batch_raw_data(backend, run_result, qids) if raw is None else raw

@@ -54529,6 +54529,19 @@
             "title": "Continue On Failure",
             "description": "Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.",
             "default": false
+          },
+          "max_parallel_workers": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Parallel Workers",
+            "description": "parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value."
           }
         },
         "additionalProperties": false,

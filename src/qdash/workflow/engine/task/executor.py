@@ -6,6 +6,8 @@ input resolution to ``TaskInputResolver``, plugin events to ``TaskEventEmitter``
 ``TaskHistoryRecorder``.
 """
 
+import asyncio
+import concurrent.futures
 import logging
 import traceback
 from contextlib import AbstractContextManager, nullcontext
@@ -539,8 +541,11 @@ class TaskExecutor:
         resolve against the snapshot or initial inputs and the start record
         already carries them.
         """
+        baseline = self._input_resolver.snapshot_baseline_run_parameters(task)
         for qid in qids:
-            self._input_resolver.apply_snapshot_if_configured(task, qid)
+            self._input_resolver.apply_snapshot_if_configured(
+                task, qid, baseline_run_parameters=baseline
+            )
             self._input_resolver.resolve_and_record_batch_run_parameters(task, backend, qid)
             if execution_record is not None:
                 self._record_task_start(task, qid, execution_record)
@@ -679,6 +684,8 @@ class TaskExecutor:
                 self._mark_completed(result, f"{result.task_name} is completed", "Completed")
                 terminal_qids.add(qid)
             except (R2ValidationError, FidelityValidationError, ValueError) as e:
+                if _ends_batch(e):
+                    raise
                 self._record_failure(result, e)
                 terminal_qids.add(qid)
 
@@ -874,26 +881,53 @@ class TaskExecutor:
 _PERSISTENCE_ERROR_NAMES = frozenset({"PyMongoError", "BSONError"})
 
 
-def _is_persistence_failure(error: BaseException) -> bool:
-    """Whether ``error``, an error it was raised from or during, or a group member is a
-    database or BSON encoding error."""
+def _linked_errors(error: BaseException) -> list[BaseException]:
+    """``error``, the errors it was raised from or during, and exception group members."""
     seen: set[int] = set()
     pending: list[BaseException] = [error]
+    found: list[BaseException] = []
     while pending:
         current = pending.pop()
         if id(current) in seen:
             continue
         seen.add(id(current))
-        if isinstance(current, TaskPersistenceError) or any(
-            cls.__name__ in _PERSISTENCE_ERROR_NAMES for cls in type(current).__mro__
-        ):
-            return True
+        found.append(current)
         pending.extend(
             linked for linked in (current.__cause__, current.__context__) if linked is not None
         )
         if isinstance(current, BaseExceptionGroup):
             pending.extend(current.exceptions)
-    return False
+    return found
+
+
+def _is_persistence_failure(error: BaseException) -> bool:
+    """Whether ``error``, an error it was raised from or during, or a group member is a
+    database or BSON encoding error."""
+    return any(
+        isinstance(linked, TaskPersistenceError)
+        or any(cls.__name__ in _PERSISTENCE_ERROR_NAMES for cls in type(linked).__mro__)
+        for linked in _linked_errors(error)
+    )
+
+
+# Prefect's run cancellation and termination signals, matched by class name, as
+# ``lifecycle`` matches them, so the engine needs no Prefect import.
+_RUN_ENDING_ERROR_NAMES = frozenset({"CancelledRun", "TerminationSignal", "ExternalSignal"})
+
+
+def _ends_batch(error: BaseException) -> bool:
+    """Whether ``error`` must end the batch instead of failing one qid.
+
+    A cancellation or termination, or an error a plugin marks ``abort_batch_retry``
+    (the hardware state is unknown), counts wherever it is linked: a task often
+    raises an ordinary ``ValueError`` while handling one.
+    """
+    return any(
+        isinstance(linked, (asyncio.CancelledError, concurrent.futures.CancelledError))
+        or getattr(linked, "abort_batch_retry", False) is True
+        or any(cls.__name__ in _RUN_ENDING_ERROR_NAMES for cls in type(linked).__mro__)
+        for linked in _linked_errors(error)
+    )
 
 
 def _persistence_error(
