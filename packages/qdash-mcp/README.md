@@ -99,7 +99,7 @@ of your QDash client configuration instead of a per-request token. It needs Bun 
 of this repository with dependencies installed (`bun install` at the repository root).
 
 ```text
-qdash-mcp [--profile <name>] [--config <path>] [--use-env] [--read-only]
+qdash-mcp [--profile <name>] [--config <path>] [--use-env] [--read-only] [--no-code-mode]
 ```
 
 - No option: the `QDASH_*` environment when `QDASH_BASE_URL` is set, else
@@ -111,6 +111,7 @@ qdash-mcp [--profile <name>] [--config <path>] [--use-env] [--read-only]
   `QDASH_CF_ACCESS_CLIENT_ID`, `QDASH_CF_ACCESS_CLIENT_SECRET`, ...).
 - `--read-only`: offer the read-only tools only (see
   [Writes and approval](#writes-and-approval)).
+- `--no-code-mode`: leave out `qdash_search` and `qdash_execute` (see [Code Mode](#code-mode)).
 
 The profile is fixed when the server starts. Tool calls cannot switch it: `profile`,
 `configPath`, and `useEnv` are removed from the tools as on the remote endpoint. A profile's
@@ -158,6 +159,8 @@ variable `QDASH_PASSWORD_ENV` names.
   `openWorldHint: false`, and returns pi-qdash's redacted text and image blocks. A tool's
   description ends with a `Guidance:` list of its pi-qdash `promptGuidelines`, leaving out
   any guideline that names a tool this server does not offer or a pi CLI feature.
+- **Code Mode** (on by default): `qdash_search` and `qdash_execute`, which run one read-only
+  analysis script over many reads in a sandbox. See [Code Mode](#code-mode).
 - **Resources**: each skill under `packages/pi-qdash/skills/` as `qdash://skills/<skill>`
   (its `SKILL.md`), and its other Markdown documents as `qdash://skills/<skill>/<path>`, each
   described by its first heading and sentence. Read `qdash://skills/qdash` first.
@@ -231,6 +234,146 @@ Agent Runtime. Read-only, the remote endpoint is stateless (see
 
 Approval messages, progress messages, and errors are scrubbed like tool results.
 
+## Code Mode
+
+Code Mode lets a client answer a question that needs many reads, such as T1 drift over every
+qubit of a chip, with one tool call that returns only the analysis. Both modes offer it by
+default, with writes or read-only, because its scripts only read and run in a sandbox. Turn it
+off with any of:
+
+- `QDASH_MCP_CODE_MODE=0` (or `false`, any case) in the environment of the stdio server or the
+  Agent Runtime; any other value, or none, keeps it on;
+- `--no-code-mode` on the stdio server;
+- `enableCodeMode: false` on `createQDashMcpHandler`, `createQDashStdioServer`, or
+  `remoteToolCatalog`. The `codeMode` option sets its limits.
+
+Off, `qdash_search` and `qdash_execute` are not listed, a call to either is refused with
+`isError: true`, and the instructions leave out their paragraph. On or off, every dedicated tool
+and the write approvals stay as they are. The stdio server and the Agent Runtime log at startup
+whether Code Mode is on. With Code Mode on, two more tools are listed, both annotated
+`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`:
+
+- **`qdash_search`** `{ query?, toolNames?, limit? }` shows the tools a script can call: an
+  index without arguments, the best matches for `query` (`limit` 1 to 50, default 15), or the
+  whole documentation and TypeScript signature of each of `toolNames`. It never shows a tool
+  a script cannot call.
+- **`qdash_execute`** `{ code, timeoutMs? }` runs `code`, the body of an async JavaScript
+  function, and answers with JSON: `{ ok, result, output, calls, stats }`. The script calls
+  tools as `await tools.<name>(args)`. Each call resolves to the tool's structured data, the
+  JSON its text summarizes, not cut at the 20,000-character text cap. A failed call rejects
+  with an `Error`. `calls` lists each call's `name`, `status`, `durationMs`, `bytes`, and
+  `error`.
+
+### What a script can reach
+
+Scripts run in [`@earendil-works/pi-codemode`](https://www.npmjs.com/package/@earendil-works/pi-codemode)'s
+`CodemodeSandbox`: a QuickJS VM compiled to WebAssembly, in its own worker thread, with no
+`process`, `Bun`, `fetch`, `require`, `import`, timers, environment, or files. Its only
+capability is the `tools` object.
+
+- **Strict read-only tools.** `tools` holds only the tools pi-qdash's
+  [`tool-policy.ts`](../pi-qdash/extensions/lib/policy/tool-policy.ts) lists in
+  `NESTED_READ_TOOL_NAMES` that remote MCP also offers as reads (`isRemoteReadTool`), minus
+  every write, session-granted write, plan proposal (`qdash_create_pipeline_plan`), wait,
+  figure tool, and refused read (`qdash_raw_get`, `qdash_config_info`); see
+  `isCodeModeScriptTool`. Nothing a script runs needs or asks for an approval.
+- **Caller scope.** Every call drops `profile`, `configPath`, and `useEnv`, is validated and
+  coerced with the tool's own schema, and runs in the caller's connection scope: the remote
+  caller's token and `X-Project-Id`, or the stdio server's profile.
+- **Scrubbing.** Results are pi-qdash's redacted data, and the caller's secrets, raw or
+  JSON-escaped, are scrubbed again from that data, from errors, from the answer, and from
+  everything `qdash_search` echoes back.
+- **Fail-closed isolation.** If the QuickJS WebAssembly module cannot be loaded or the worker
+  cannot start, `qdash_execute` answers `isError: true` saying sandbox isolation is
+  unavailable, and runs nothing. There is no fallback to `eval`, `Function`, `node:vm`, or any
+  host JavaScript. `qdash_search` keeps working.
+
+### Limits
+
+Each breach fails the call with `isError: true` and an `error` that names the limit. The
+answer keeps the output and the call trace captured until then. Nothing is cut short or
+turned into empty data. Override any limit with the `codeMode` option.
+
+| Option | Default | Breach |
+| --- | --- | --- |
+| `maxCodeBytes` | 32 KiB | The script is refused before it runs |
+| `defaultTimeoutMs` / `maxTimeoutMs` | 30 s / 60 s | `timeout`; a larger `timeoutMs` is refused, not shortened |
+| `memoryLimitBytes` | 64 MiB | `memory_limit` (`out of memory` in the VM) |
+| `maxToolCalls` | 50 | `call_limit`, even when the script catches the refusal |
+| `maxCallResultBytes` | 512 KiB | `call_result_limit`, even when the script catches the refusal; narrow the request |
+| `maxTotalInputBytes` | 4 MiB | `input_limit`, even when the script catches the refusal |
+| `maxOutputBytes` | 32 KiB (at least 1 KiB) | `output_limit` with the answer's size and the limit; result, output, and an oversized error are left out or cut with a note, never sliced. Applies to every answer, errors included |
+| `maxConcurrentExecutions` | 4 per server | The script is refused before it runs |
+
+A cancelled request aborts the script and its running tool calls; those calls are reported
+as `cancelled`.
+
+A script may start with an options line, `// @options: {"timeout_ms": 10000}`, instead of
+passing `timeoutMs`. Giving both, a `timeout_ms` above `maxTimeoutMs`, `max_output_tokens`
+(the answer is bounded in bytes instead), or a malformed or misplaced options line is refused
+before the script runs.
+
+A returned `NaN`, `Infinity`, or `-Infinity`, anywhere in the returned value, fails the
+script with a `TypeError` naming its path, such as `NaN at result.b.c[1]`: JSON would turn it
+into `null`, which reads as a missing measurement. Return `null` for a missing value.
+
+### Example: T1 drift across two windows
+
+This script compares the median T1 of every qubit of chip `A64` before and after a change,
+with two reads, and returns only the qubits that drifted by more than 20%, each with the
+executions to trace it back to:
+
+```js
+const windows = {
+  before: ["2026-11-01T00:00:00Z", "2026-11-08T00:00:00Z"],
+  after: ["2026-12-01T00:00:00Z", "2026-12-08T00:00:00Z"],
+};
+const series = async ([startAt, endAt]) =>
+  (await tools.qdash_get_timeseries({ chipId: "A64", parameter: "t1", startAt, endAt })).data;
+const [before, after] = await Promise.all([series(windows.before), series(windows.after)]);
+const median = (values) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
+const measured = (points) => (points ?? []).filter((point) => typeof point.value === "number");
+const rows = [];
+const missing = [];
+for (const qid of new Set([...Object.keys(before), ...Object.keys(after)])) {
+  const a = measured(before[qid]);
+  const b = measured(after[qid]);
+  if (a.length === 0 || b.length === 0) {
+    missing.push(qid);
+    continue;
+  }
+  const medianBefore = median(a.map((point) => point.value));
+  const medianAfter = median(b.map((point) => point.value));
+  rows.push({
+    qid,
+    median_before: medianBefore,
+    median_after: medianAfter,
+    drift: (medianAfter - medianBefore) / medianBefore,
+    execution_ids: [...new Set(b.map((point) => point.execution_id))].slice(-3),
+  });
+}
+return {
+  compared: rows.length,
+  missing,
+  outliers: rows.filter((row) => Math.abs(row.drift) > 0.2),
+};
+```
+
+Send it as `qdash_execute` `{ "code": "<the script>" }`. The test suite runs this analysis
+(`test/code-mode.test.mjs`) against a fake QDash with 32 qubits and 12 points per qubit and
+window, about 110,000 characters of source data:
+
+| Approach | MCP round trips | Model-visible bytes |
+| --- | --- | --- |
+| Direct calls: `qdash_get_timeseries` for a whole window is cut at 20,000 characters, so a client pages per qubit and window | 65 | about 186,000 |
+| Code Mode: one `qdash_search` for the signature, one `qdash_execute` | 2 | about 2,700 |
+
+Both give the same counts, medians, outliers, and execution IDs.
+
 ## Security boundary
 
 These rules describe the remote endpoint; [Writes and approval](#writes-and-approval) adds
@@ -239,7 +382,8 @@ set, schemas, and output scrubbing, but connects as the profile it was started w
 
 - **Fail-closed.** Only the tools the policy lists are listed or run: with writes (the
   default) the kinds in the table above, read-only (`QDASH_MCP_READ_ONLY=1`) the tools in
-  `REMOTE_READ_TOOL_NAMES`. A direct `tools/call` of any other name returns `isError: true`
+  `REMOTE_READ_TOOL_NAMES`, plus `qdash_search` and `qdash_execute` unless
+  [Code Mode](#code-mode) is turned off. A direct `tools/call` of any other name returns `isError: true`
   with a refusal, and nothing reaches QDash beyond the token check. That always covers
   `qdash_raw_get`, `qdash_config_info`, `qdash_create_forum_image_reply`, and any tool added to
   pi-qdash later until the policy lists it.

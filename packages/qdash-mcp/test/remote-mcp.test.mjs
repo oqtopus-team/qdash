@@ -19,6 +19,7 @@ import {
 import { collectQDashTools } from "@oqtopus-team/pi-qdash/extensions/tools/register-tools.ts";
 
 import {
+  CODE_MODE_TOOL_NAMES,
   createQDashMcpHandler,
   describeRemoteTool,
   isMcpRequestTarget,
@@ -273,7 +274,8 @@ test("initialize and tools/list offer exactly the policy's read tools, read-only
 
     const { tools } = await client.listTools();
     const names = tools.map((tool) => tool.name);
-    assert.deepEqual(new Set(names), new Set(REMOTE_READ_TOOL_NAMES));
+    // Code Mode is on by default: its two read-only tools join the policy's reads.
+    assert.deepEqual(new Set(names), new Set([...REMOTE_READ_TOOL_NAMES, ...CODE_MODE_TOOL_NAMES]));
     assert.equal(names.length, new Set(names).size);
     for (const name of WRITE_LIKE) assert.ok(!names.includes(name), name);
     for (const tool of tools) {
@@ -304,7 +306,10 @@ test("initialize and tools/list offer exactly the policy's read tools, read-only
 
 test("tool parity: the offered tools are pi-qdash's own definitions, selected by tool-policy.ts alone", async () => {
   const definitions = collectQDashTools();
-  const expected = [...definitions.keys()].filter((name) => isRemoteReadTool(name));
+  const expected = [
+    ...[...definitions.keys()].filter((name) => isRemoteReadTool(name)),
+    ...CODE_MODE_TOOL_NAMES,
+  ];
   const client = await connect(alice);
   try {
     const { tools } = await client.listTools();
@@ -315,6 +320,8 @@ test("tool parity: the offered tools are pi-qdash's own definitions, selected by
     );
     for (const tool of tools) {
       const definition = definitions.get(tool.name);
+      // Code Mode's tools are this server's own (code-mode.test.mjs covers them).
+      if (CODE_MODE_TOOL_NAMES.includes(tool.name)) continue;
       assert.equal(tool.description, describeRemoteTool(definition), tool.name);
       assert.ok(tool.description.startsWith(definition.description.trimEnd()), tool.name);
       assert.equal(tool.title, definition.label, tool.name);
@@ -558,7 +565,7 @@ test("links in remote results use the configured web URL; QDASH_WEB_URL is never
   }
 });
 
-const OFFERED = new Set(REMOTE_READ_TOOL_NAMES);
+const OFFERED = new Set([...REMOTE_READ_TOOL_NAMES, ...CODE_MODE_TOOL_NAMES]);
 const toolReferences = (text) =>
   [...text.matchAll(/\b(?:qdash|qcal)_[a-z0-9_]+\b/g)].map(([name]) => name);
 
@@ -601,6 +608,7 @@ test("tool descriptions carry pi-qdash's promptGuidelines that an MCP client can
     assert.match(triage, /Guidance:\n- Its provenance history is limited/);
     assert.ok(tools.filter((tool) => tool.description.includes("\nGuidance:\n")).length >= 30);
     for (const tool of tools) {
+      if (CODE_MODE_TOOL_NAMES.includes(tool.name)) continue;
       const guidance = tool.description.split("\nGuidance:\n")[1] ?? "";
       for (const name of toolReferences(guidance))
         assert.ok(OFFERED.has(name), `${tool.name}: ${name}`);

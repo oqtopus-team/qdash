@@ -20,6 +20,7 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@earendil-works/pi-codemode": "1.10.0",
     "@earendil-works/pi-schema": "1.10.0",
     "@modelcontextprotocol/sdk": "1.32.3",
     "@oqtopus-team/pi-qdash": "workspace:*",

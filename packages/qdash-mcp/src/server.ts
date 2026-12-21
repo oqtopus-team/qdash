@@ -25,6 +25,7 @@ import {
 } from "./auth.ts";
 import { callerConnection, verifyCaller, type QDashUpstream } from "./connection.ts";
 import { admittedWhileDraining, readJsonBody } from "./draining.ts";
+import type { CodeModeOptions } from "./code-mode.ts";
 import { createQDashMcpServer } from "./mcp-server.ts";
 import { loadSkillResources } from "./resources.ts";
 import { McpSessionStore, type McpSession } from "./sessions.ts";
@@ -57,6 +58,13 @@ export interface QDashMcpOptions extends QDashUpstream {
    * sessions (default true). False serves the read-only tools, stateless.
    */
   readonly enableWrites?: boolean;
+  /**
+   * Offer Code Mode's `qdash_search` and `qdash_execute` next to the dedicated tools
+   * (default true; the Agent Runtime turns it off with `QDASH_MCP_CODE_MODE=0`).
+   */
+  readonly enableCodeMode?: boolean;
+  /** Code Mode's limits and sandbox loader (code-mode.ts); read only with `enableCodeMode`. */
+  readonly codeMode?: CodeModeOptions;
   /** Most sessions open at once with writes enabled (default 64). */
   readonly maxSessions?: number;
   /** A session with no request for this long is closed (default 30 minutes). */
@@ -143,7 +151,11 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
     ...(options.fetch ? { fetch: options.fetch } : {}),
   };
   const enableWrites = options.enableWrites !== false;
-  const catalog = remoteToolCatalog(undefined, { enableWrites });
+  const catalog = remoteToolCatalog(undefined, {
+    enableWrites,
+    enableCodeMode: options.enableCodeMode !== false,
+    ...(options.codeMode ? { codeMode: options.codeMode } : {}),
+  });
   const skills = loadSkillResources(options.skillsDir);
   const allowedOrigins = new Set(options.allowedOrigins ?? []);
   const verify = options.verifyCaller ?? true;

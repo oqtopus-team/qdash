@@ -18,6 +18,7 @@ import { QDash, QDashConfig } from "@oqtopus-team/qdash-sdk";
 import { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connection/qdash-connection.ts";
 
 import {
+  CODE_MODE_TOOL_NAMES,
   createQDashMcpHandler,
   createQDashStdioServer,
   readOnlyByEnv,
@@ -196,9 +197,10 @@ test("QDASH_MCP_READ_ONLY opts out of writes with 1 or true only", () => {
 test("read-only when asked: no write, wait, or proposal is listed or runs", async () => {
   const elicit = elicitations(ACCEPT);
   const { client, close } = await connectInMemory({ elicit, enableWrites: false });
+  const readOnlyTools = new Set([...REMOTE_READ_TOOL_NAMES, ...CODE_MODE_TOOL_NAMES]);
   try {
     const { tools } = await client.listTools();
-    assert.deepEqual(new Set(tools.map((tool) => tool.name)), new Set(REMOTE_READ_TOOL_NAMES));
+    assert.deepEqual(new Set(tools.map((tool) => tool.name)), readOnlyTools);
     for (const tool of tools) assert.equal(tool.annotations.readOnlyHint, true, tool.name);
     const before = writes().length;
     const result = await client.callTool({

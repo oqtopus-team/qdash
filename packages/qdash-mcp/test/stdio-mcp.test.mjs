@@ -19,6 +19,7 @@ import {
 } from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
 
 import {
+  CODE_MODE_TOOL_NAMES,
   createQDashStdioServer,
   parseStdioArgs,
   redirectConsole,
@@ -222,27 +223,42 @@ const INITIALIZE = {
   },
 };
 
-test("parseStdioArgs: --profile, --config, --use-env, --help, and refused options", () => {
-  assert.deepEqual(parseStdioArgs([]), { kind: "run", params: {}, readOnly: false });
+test("parseStdioArgs: --profile, --config, --use-env, --no-code-mode, --help, and refused options", () => {
+  assert.deepEqual(parseStdioArgs([]), {
+    kind: "run",
+    params: {},
+    readOnly: false,
+    noCodeMode: false,
+  });
   assert.deepEqual(parseStdioArgs(["--profile", "staging"]), {
     kind: "run",
     params: { profile: "staging", useEnv: false },
     readOnly: false,
+    noCodeMode: false,
   });
   assert.deepEqual(parseStdioArgs(["--profile=lab", "--config", "/x/config.toml"]), {
     kind: "run",
     params: { profile: "lab", configPath: "/x/config.toml", useEnv: false },
     readOnly: false,
+    noCodeMode: false,
   });
   assert.deepEqual(parseStdioArgs(["--use-env"]), {
     kind: "run",
     params: { useEnv: true },
     readOnly: false,
+    noCodeMode: false,
   });
   assert.deepEqual(parseStdioArgs(["--read-only", "--profile", "lab"]), {
     kind: "run",
     params: { profile: "lab", useEnv: false },
     readOnly: true,
+    noCodeMode: false,
+  });
+  assert.deepEqual(parseStdioArgs(["--no-code-mode", "--read-only"]), {
+    kind: "run",
+    params: {},
+    readOnly: true,
+    noCodeMode: true,
   });
   assert.deepEqual(parseStdioArgs(["--help"]), { kind: "help" });
   assert.deepEqual(parseStdioArgs(["-h", "--bogus"]), { kind: "help" });
@@ -256,6 +272,9 @@ test("parseStdioArgs: --profile, --config, --use-env, --help, and refused option
     [["--use-env=1"], /takes no value/],
     [["--read-only=1"], /takes no value/],
     [["--read-only", "--read-only"], /more than once/],
+    [["--no-code-mode=1"], /takes no value/],
+    [["--no-code-mode", "--no-code-mode"], /more than once/],
+    [["--code-mode"], /unknown option: --code-mode/],
     [["--enable-writes"], /unknown option: --enable-writes/],
     [["--use-env", "--profile", "a"], /cannot be combined/],
   ]) {
@@ -275,6 +294,7 @@ test("the CLI prints help and usage errors on stderr only, with their exit codes
   assert.equal(help.code, 0);
   assert.equal(help.stdout, "");
   assert.match(help.stderr, /Usage: qdash-mcp/);
+  assert.match(help.stderr, /--no-code-mode .*QDASH_MCP_CODE_MODE=0/s);
 
   assert.equal(unknown.code, 2);
   assert.equal(unknown.stdout, "");
@@ -625,11 +645,41 @@ test("--read-only and QDASH_MCP_READ_ONLY serve the read-only tools only", async
   try {
     for (const { client, stderr } of runs) {
       const { tools } = await client.listTools();
-      assert.deepEqual(new Set(tools.map((tool) => tool.name)), new Set(REMOTE_READ_TOOL_NAMES));
+      // Code Mode stays on with read-only: its scripts only read.
+      assert.deepEqual(
+        new Set(tools.map((tool) => tool.name)),
+        new Set([...REMOTE_READ_TOOL_NAMES, ...CODE_MODE_TOOL_NAMES]),
+      );
       for (const tool of tools) assert.equal(tool.annotations.readOnlyHint, true, tool.name);
       const refused = await client.callTool({ name: "qdash_run_pipeline", arguments: {} });
       assert.match(textOf(refused), /started read-only/);
       assert.match(stderr.join(""), /serving QDash read-only tools/);
+    }
+  } finally {
+    await Promise.all(runs.map(({ client }) => client.close()));
+  }
+});
+
+test("Code Mode is on by default; --no-code-mode and QDASH_MCP_CODE_MODE=0 or false turn it off", async () => {
+  const runs = await Promise.all([
+    connectCli([]),
+    connectCli(["--no-code-mode"]),
+    connectCli([], cliEnv({ QDASH_MCP_CODE_MODE: "0" })),
+    connectCli([], cliEnv({ QDASH_MCP_CODE_MODE: " FALSE " })),
+    connectCli([], cliEnv({ QDASH_MCP_CODE_MODE: "no" })),
+  ]);
+  const expectOn = [true, false, false, false, true];
+  try {
+    for (const [index, { client, stderr }] of runs.entries()) {
+      const on = expectOn[index];
+      const names = (await client.listTools()).tools.map((tool) => tool.name);
+      for (const name of CODE_MODE_TOOL_NAMES)
+        assert.equal(names.includes(name), on, `${index} ${name}`);
+      assert.ok(names.includes("qdash_list_chips"), String(index));
+      assert.equal(/\bqdash_execute\b/.test(client.getInstructions()), on, String(index));
+      const result = await client.callTool({ name: "qdash_search", arguments: {} });
+      assert.equal(result.isError === true, !on, String(index));
+      assert.match(stderr.join(""), on ? /Code Mode on/ : /Code Mode off/);
     }
   } finally {
     await Promise.all(runs.map(({ client }) => client.close()));
