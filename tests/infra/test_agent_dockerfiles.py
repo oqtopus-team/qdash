@@ -110,7 +110,7 @@ def copies_before_install(dockerfile: Path) -> list[Copy]:
                     destination=_strip(paths[-1]),
                 )
             )
-    pytest.fail(f"{dockerfile.relative_to(REPO_ROOT)} runs no bun install")
+    raise AssertionError(f"{dockerfile.relative_to(REPO_ROOT)} runs no bun install")
 
 
 def copied_manifests(dockerfile: Path) -> set[str]:
