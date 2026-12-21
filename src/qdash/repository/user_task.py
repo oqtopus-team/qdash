@@ -47,6 +47,11 @@ class UserTaskMetadata:
 class MongoUserTaskRepository:
     """CRUD helpers for UserTaskDocument, always scoped to one project."""
 
+    @staticmethod
+    def is_connected() -> bool:
+        """Whether the user task collection is bound to a database."""
+        return UserTaskDocument.is_bound()
+
     def find_tasks(
         self, *, project_id: str, backend: str | None = None, enabled_only: bool = False
     ) -> list[UserTaskDocument]:

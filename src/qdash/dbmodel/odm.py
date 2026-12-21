@@ -613,6 +613,11 @@ class Document(_DocumentBase):
         return True
 
     @classmethod
+    def is_bound(cls) -> bool:
+        """Whether ``init_odm`` bound this model to a collection."""
+        return cls._collection is not None
+
+    @classmethod
     def get_collection(cls) -> Collection[dict[str, Any]]:
         if cls._collection is None:
             raise RuntimeError(f"{cls.__name__} is not bound to a database; call init_odm")

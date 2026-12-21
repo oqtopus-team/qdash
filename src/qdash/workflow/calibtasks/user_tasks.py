@@ -158,12 +158,11 @@ def load_user_tasks(
 
     """
     ensure_backend_tasks_loaded(backend)
-    stored = list(
-        (source or _default_source()).find_tasks(
-            project_id=project_id, backend=backend, enabled_only=True
-        )
-    )
     tasks = ProjectTasks(project_id=project_id, backend=backend)
+    source = source or _default_source()
+    if source is None:
+        return tasks
+    stored = list(source.find_tasks(project_id=project_id, backend=backend, enabled_only=True))
     with TASK_LOAD_LOCK:
         try:
             for task in sorted(stored, key=lambda item: item.task_name):
@@ -183,11 +182,20 @@ def load_user_tasks(
     return tasks
 
 
-def _default_source() -> UserTaskSource:
+def _default_source() -> UserTaskSource | None:
+    """MongoDB, or None when no database is bound.
+
+    Outside ``ENV=test`` ``initialize_repository`` binds every model or raises, so the
+    collection is unbound only under ``ENV=test`` when a test installed no database; such a
+    project has no stored tasks. Errors of a bound database still propagate from ``find_tasks``.
+    """
     from qdash.repository.initialize import initialize_repository
     from qdash.repository.user_task import MongoUserTaskRepository
 
     initialize_repository()
+    if not MongoUserTaskRepository.is_connected():
+        logger.debug("No database is bound; loading no project tasks")
+        return None
     return MongoUserTaskRepository()
 
 

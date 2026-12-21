@@ -13,9 +13,11 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from pymongo.errors import ServerSelectionTimeoutError
 
 from qdash.dbmodel.user_task import UserTaskDocument
 from qdash.plugin_sdk import BaseTask
+from qdash.repository.user_task import MongoUserTaskRepository
 from qdash.workflow.calibtasks import ensure_backend_tasks_loaded, generate_task_instances
 from qdash.workflow.calibtasks.instances import find_task_class, is_mux_task
 from qdash.workflow.calibtasks.user_tasks import (
@@ -418,3 +420,32 @@ def test_a_runtime_reads_enabled_tasks_from_mongodb(init_db: Any) -> None:
 
     assert list(runtime.project_task_classes) == ["StoredProbe"]
     del runtime
+
+
+def _refuse_reads(_self: object, **_kwargs: object) -> list[StoredTask]:
+    raise AssertionError("an unbound database must not be read")
+
+
+def test_a_runtime_without_a_database_loads_no_project_tasks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Plugin suites build runtimes with no database and without the root conftest.
+    monkeypatch.setattr(UserTaskDocument, "_collection", None)
+    monkeypatch.setattr(MongoUserTaskRepository, "find_tasks", _refuse_reads)
+
+    runtime = ExecutionRuntime(_settings())
+
+    assert dict(runtime.project_task_classes) == {}
+    del runtime
+
+
+def test_errors_of_a_bound_database_propagate(
+    init_db: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unavailable(_self: object, **_kwargs: object) -> list[StoredTask]:
+        raise ServerSelectionTimeoutError("database unavailable")
+
+    monkeypatch.setattr(MongoUserTaskRepository, "find_tasks", unavailable)
+
+    with pytest.raises(ServerSelectionTimeoutError, match="database unavailable"):
+        ExecutionRuntime(_settings())
