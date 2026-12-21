@@ -237,7 +237,9 @@ class TaskExecutor:
             self.state_manager.end_task(task_name, task_type, qid)
             if execution_record is not None:
                 self._record_task_history(task_name, task_type, qid, execution_record)
-                execution_record = self._finalize_execution(execution_record)
+                # Chip history is snapshotted once per execution by finish_calibration,
+                # not per task: every task would rewrite the same daily document.
+                execution_record = self._update_execution(execution_record)
 
         result.calib_data_delta = self.state_manager.calib_data
 
@@ -365,7 +367,7 @@ class TaskExecutor:
                         recording_errors.append(error)
             try:
                 if execution_record is not None:
-                    execution_record = self._finalize_execution(execution_record)
+                    execution_record = self._update_execution(execution_record)
             except Exception as error:
                 recording_errors.append(error)
             if recording_errors:
@@ -427,7 +429,7 @@ class TaskExecutor:
             except Exception:
                 logger.exception("Failed to record %s failure for qid=%s", task_name, qid)
         if execution_record is not None:
-            execution_record = self._finalize_execution(execution_record)
+            execution_record = self._update_execution(execution_record)
         return execution_record
 
     def _find_task(self, task_name: str, task_type: str, qid: str) -> BaseTaskResultModel | None:
@@ -851,15 +853,6 @@ class TaskExecutor:
             self.state_manager.get_task(task_name, task_type, qid),
             execution_record.to_datamodel(),
         )
-
-    def _finalize_execution(self, execution_record: "ExecutionRecord") -> "ExecutionRecord":
-        """Snapshot chip history and merge the final calibration data."""
-        self.history_recorder.create_chip_history_snapshot(
-            self.username,
-            chip_id=execution_record.chip_id,
-            project_id=execution_record.project_id,
-        )
-        return self._update_execution(execution_record)
 
     def _record_r2_metric(
         self, task_name: str, task_type: str, qid: str, r2_value: float | None
