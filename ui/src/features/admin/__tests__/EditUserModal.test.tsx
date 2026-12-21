@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { EditUserModal } from "@/features/admin/EditUserModal";
 import { SystemRole, type UserListItem } from "@/schemas";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 const mutateAsync = vi.fn();
 
@@ -95,7 +96,10 @@ describe("EditUserModal", () => {
   it("still submits the current system role when the select is disabled for the self user", async () => {
     const { onSave } = renderModal({ currentUsername: "alice" }, { system_role: SystemRole.admin });
 
-    expect((screen.getByLabelText("System Role") as HTMLSelectElement).disabled).toBe(true);
+    const select = screen.getByLabelText("System Role") as HTMLSelectElement;
+    expect(select.disabled).toBe(true);
+    expect(select.value).toBe("admin");
+    await expectNoA11yViolations();
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
@@ -117,6 +121,7 @@ describe("EditUserModal", () => {
     expect(select.getAttribute("aria-invalid")).toBe("true");
     expect(select.getAttribute("aria-describedby")?.split(" ")).toContain(error.id);
     expect(onSave).not.toHaveBeenCalled();
+    await expectNoA11yViolations();
   });
 
   it("shows a save failure as a server error without marking fields invalid", async () => {
