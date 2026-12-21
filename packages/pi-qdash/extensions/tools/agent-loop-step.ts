@@ -37,7 +37,7 @@ import {
 import { toTextToolResult } from "../lib/query/results.js";
 
 /** Registers registerAgentStepTools; see `registerAgentLoopTools`. */
-export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependencies): void {
+export function registerAgentStepTools(pi: Pick<ExtensionAPI, "registerTool">, deps: AgentLoopDependencies): void {
   pi.registerTool({
     name: "qdash_run_agent_session_step",
     label: "QDash Run Agent Session Step",

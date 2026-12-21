@@ -1,4 +1,5 @@
 import copy
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import plotly.graph_objs as go
@@ -460,6 +461,74 @@ def test_frequency_range_is_resolved_from_readout_box_when_unset(monkeypatch) ->
     exp.ctx.experiment_system.get_readout_box_for_qubit.assert_called_once_with("Q00")
 
 
+_LOW_BAND = (5.75, 6.75, 0.25)
+_HIGH_BAND = (9.75, 10.75, 0.25)
+
+
+def _mixed_band_task(monkeypatch) -> tuple[CheckResonatorSpectroscopy, MagicMock, list[Any]]:
+    """A task resolved for qid 0 on a low-band box and qid 4 on a high-band box."""
+    task = CheckResonatorSpectroscopy()
+    task.run_parameters = copy.deepcopy(task.run_parameters)
+    exp = MagicMock()
+    bands = {"Q00": _LOW_BAND, "Q04": _HIGH_BAND}
+
+    def readout_box(label: str) -> MagicMock:
+        return MagicMock(traits=MagicMock(default_readout_frequency_range=bands[label]))
+
+    exp.ctx.experiment_system.get_readout_box_for_qubit.side_effect = readout_box
+    monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
+    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, qid: f"Q{int(qid):02d}")
+    monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
+    recorded: list[Any] = []
+    for qid in ("0", "4"):
+        task.resolve_run_parameters(MagicMock(), qid)
+        recorded.append(task.run_parameters["frequency_range"].value)
+    return task, exp, recorded
+
+
+def test_a_batch_resolves_each_qids_own_readout_band(monkeypatch) -> None:
+    _, _, recorded = _mixed_band_task(monkeypatch)
+
+    # Each qid's recorded run parameters carry its own box's band.
+    assert recorded == [_LOW_BAND, _HIGH_BAND]
+
+
+def test_mixed_band_muxes_each_sweep_their_own_band(monkeypatch) -> None:
+    from qdash_qubex.tasks.cw import check_resonator_spectroscopy as module
+
+    task, _, _ = _mixed_band_task(monkeypatch)
+    captured: dict[str, list[float]] = {}
+
+    def multi_mux(_exp, labels, *, frequency_range, **_kwargs):
+        captured.update({label: list(frequency_range[label]) for label in labels})
+        return {label: {} for label in labels}
+
+    monkeypatch.setattr(module, "supports_multi_mux_sweep", lambda _exp: True)
+    monkeypatch.setattr(module, "centered_multi_mux_resonator_spectroscopy", multi_mux)
+
+    task.batch_runner.run(MagicMock(), ["0", "4"])
+
+    assert captured["Q00"] == pytest.approx([5.75, 6.0, 6.25, 6.5])
+    assert captured["Q04"] == pytest.approx([9.75, 10.0, 10.25, 10.5])
+
+
+def test_mixed_band_muxes_swept_in_turn_each_use_their_own_band(monkeypatch) -> None:
+    from qdash_qubex.tasks.cw import check_resonator_spectroscopy as module
+
+    task, exp, _ = _mixed_band_task(monkeypatch)
+    monkeypatch.setattr(module, "supports_multi_mux_sweep", lambda _exp: False)
+    monkeypatch.setattr(module, "supports_centered_sweep", lambda _exp: False)
+
+    task.batch_runner.run(MagicMock(), ["0", "4"])
+
+    swept = {
+        call.kwargs["target"]: list(call.kwargs["frequency_range"])
+        for call in exp.resonator_spectroscopy.call_args_list
+    }
+    assert swept["Q00"][0] == pytest.approx(5.75)
+    assert swept["Q04"][0] == pytest.approx(9.75)
+
+
 def test_run_parameters_only_expose_measurement_and_assignment_settings() -> None:
     assert set(CheckResonatorSpectroscopy.run_spec) == {
         "frequency_range",
@@ -482,7 +551,7 @@ def test_invalid_assignment_order_is_rejected_before_hardware(
 
     def run() -> None:
         if batch:
-            task.batch_run(MagicMock(), ["0", "1"])
+            task.batch_runner.run(MagicMock(), ["0", "1"])
         else:
             task.run(MagicMock(), "0")
 
@@ -522,7 +591,7 @@ def test_default_interval_is_forwarded_to_qubex(monkeypatch, batch: bool) -> Non
     monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
 
     if batch:
-        task.batch_run(MagicMock(), ["0", "1"])
+        task.batch_runner.run(MagicMock(), ["0", "1"])
     else:
         task.run(MagicMock(), "0")
 

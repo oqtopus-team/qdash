@@ -515,3 +515,152 @@ def test_scan_peaks_and_figure_match_qubex_scan_qubit_frequencies(monkeypatch, p
     # One red line per peak in each of the two subplot rows.
     assert [shape.line.color for shape in figure.layout.shapes].count("red") == 4
     assert figure.layout.title == qubex_figure.layout.title
+
+
+MUX_LABELS = [[f"Q{index:02d}" for index in range(mux * 4, mux * 4 + 4)] for mux in (0, 1)]
+ALL_LABELS = [label for unit in MUX_LABELS for label in unit]
+# MUX1's readout band sits 0.6 GHz above MUX0's, so each MUX needs its own center.
+MUX_READOUT = {label: 10.0 + 0.6 * (i // 4) + 0.1 * (i % 4) for i, label in enumerate(ALL_LABELS)}
+MUX_SLOTS = {label: i % 4 for i, label in enumerate(ALL_LABELS)}
+MUX_DRIVE = {
+    label: np.round(4.0 + 0.2 * i + np.array([0.0, 0.01, 0.02]), 6)
+    for i, label in enumerate(ALL_LABELS)
+}
+
+
+def _multi_mux_experiment(ports: dict[str, tuple[str, int]] | None = None) -> SimpleNamespace:
+    ports = ports or {label: (f"CTRL{i // 4}", i % 4) for i, label in enumerate(ALL_LABELS)}
+    phase_of = {label: _bump(float(MUX_DRIVE[label][1])) for label in ALL_LABELS}
+    return _experiment(ports=ports, phase_of=phase_of)
+
+
+def _multi_mux_scan(
+    exp: Any, mux_units: Sequence[Sequence[str]] | None, labels: Sequence[str] = ALL_LABELS
+) -> dict[str, Any]:
+    return multiplexed_scan_qubit_frequencies(
+        exp,
+        labels,
+        frequency_ranges={label: MUX_DRIVE[label] for label in labels},
+        control_amplitudes=dict.fromkeys(labels, 0.05),
+        readout_amplitudes=dict.fromkeys(labels, 0.1),
+        readout_frequencies={label: MUX_READOUT[label] for label in labels},
+        mux_slots={label: MUX_SLOTS[label] for label in labels},
+        mux_units=mux_units,
+    )
+
+
+def _read_centers(exp: Any) -> list[tuple[str, list[float]]]:
+    return [
+        (target, values)
+        for target, values, _ in exp.ctx.system_manager.plans
+        if target.startswith("R")
+    ]
+
+
+def test_multi_mux_waves_scan_the_same_diagonal_pair_of_every_mux_together() -> None:
+    exp = _multi_mux_experiment()
+
+    results = _multi_mux_scan(exp, MUX_LABELS)
+
+    calls = exp.ctx.measurement.calls
+    # Two waves ({0, 3} then {1, 2} of both MUXes), three drive steps each.
+    assert len(calls) == 6
+    wave0 = ["Q00", "Q03", "Q04", "Q07"]
+    wave1 = ["Q01", "Q02", "Q05", "Q06"]
+    assert [sorted(call["schedule"].labels) for call in calls] == [
+        sorted(wave0 + [f"R{label}" for label in wave0])
+    ] * 3 + [sorted(wave1 + [f"R{label}" for label in wave1])] * 3
+    assert calls[0]["frequencies"]["RQ04"] == pytest.approx(10.6)
+    # Each MUX centers its own readout group, independently of the other MUX.
+    centers = _read_centers(exp)
+    assert centers == [
+        ("RQ00", [pytest.approx(10.15)]),
+        ("RQ03", [pytest.approx(10.15)]),
+        ("RQ04", [pytest.approx(10.75)]),
+        ("RQ07", [pytest.approx(10.75)]),
+        ("RQ01", [pytest.approx(10.15)]),
+        ("RQ02", [pytest.approx(10.15)]),
+        ("RQ05", [pytest.approx(10.75)]),
+        ("RQ06", [pytest.approx(10.75)]),
+    ]
+    events = exp.ctx.system_manager.events
+    assert [name for event, name in events if event == "enter"].count("read:RQ04") == 1
+    assert sorted(results) == ALL_LABELS
+    for label in ALL_LABELS:
+        np.testing.assert_allclose(results[label]["frequency_range"], MUX_DRIVE[label])
+
+
+def test_multi_mux_wave_with_a_shared_control_port_scans_one_qubit_at_a_time() -> None:
+    ports = {label: (f"CTRL{i // 4}", i % 4) for i, label in enumerate(ALL_LABELS)}
+    ports["Q04"] = ports["Q00"]
+    exp = _multi_mux_experiment(ports)
+
+    _multi_mux_scan(exp, MUX_LABELS)
+
+    labels_per_call = [
+        sorted(label for label in call["schedule"].labels if not label.startswith("R"))
+        for call in exp.ctx.measurement.calls
+    ]
+    # Wave 0 shares a port and falls back to singletons; wave 1 is still combined.
+    assert labels_per_call == (
+        [["Q00"]] * 3
+        + [["Q03"]] * 3
+        + [["Q04"]] * 3
+        + [["Q07"]] * 3
+        + [["Q01", "Q02", "Q05", "Q06"]] * 3
+    )
+
+
+def test_multi_mux_scan_of_a_single_mux_matches_the_plain_scan() -> None:
+    labels = MUX_LABELS[0]
+    plain = _multi_mux_experiment()
+    single = _multi_mux_experiment()
+
+    _multi_mux_scan(plain, None, labels)
+    _multi_mux_scan(single, [labels], labels)
+
+    assert single.ctx.system_manager.events == plain.ctx.system_manager.events
+    assert single.ctx.system_manager.plans == plain.ctx.system_manager.plans
+    assert [call["frequencies"] for call in single.ctx.measurement.calls] == [
+        call["frequencies"] for call in plain.ctx.measurement.calls
+    ]
+
+
+def test_multi_mux_spectroscopy_runs_every_mux_in_shared_waves() -> None:
+    exp = _multi_mux_experiment()
+    labels = ["Q00", "Q03", "Q04"]
+
+    results = multiplexed_multi_qubit_spectroscopy(
+        exp,
+        labels,
+        power_range=np.array([-10.0, 0.0]),
+        frequency_ranges={label: MUX_DRIVE[label] for label in labels},
+        readout_amplitudes=dict.fromkeys(labels, 0.1),
+        readout_frequencies={label: MUX_READOUT[label] for label in labels},
+        mux_slots={label: MUX_SLOTS[label] for label in labels},
+        mux_units=[["Q00", "Q03"], ["Q04"]],
+    )
+
+    # One wave of three qubits, two powers of three steps.
+    assert len(exp.ctx.measurement.calls) == 2 * 3
+    assert {
+        label
+        for label in exp.ctx.measurement.calls[0]["schedule"].labels
+        if not label.startswith("R")
+    } == set(labels)
+    assert results["Q04"]["data"].shape == (2, 3)
+
+
+@pytest.mark.parametrize(
+    ("mux_units", "match"),
+    [
+        ([["Q00", "Q03"], ["Q03"]], "must not repeat"),
+        ([["Q00"]], r"missing \['Q03'\]"),
+        ([["Q00", "Q03"], ["Q04"]], r"extra \['Q04'\]"),
+    ],
+)
+def test_multi_mux_scan_rejects_mux_units_not_covering_the_targets(
+    mux_units: list[list[str]], match: str
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        _multi_mux_scan(_multi_mux_experiment(), mux_units, ["Q00", "Q03"])

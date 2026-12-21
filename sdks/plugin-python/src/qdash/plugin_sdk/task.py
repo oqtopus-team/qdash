@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, ClassVar, TypeVar
 
 from qdash.plugin_sdk.backend import BaseBackend
+from qdash.plugin_sdk.batch_runner import BatchRunner
 from qdash.plugin_sdk.parameters import (
     SWEEP_VALUE_TYPES,
     InputParameterModel,
@@ -36,11 +37,12 @@ _DEFINITION_ORDER = itertools.count(1)
 def batch_run_stub(method: _BatchRun) -> _BatchRun:
     """Mark a ``batch_run`` that declares the interface but cannot run a batch.
 
-    :meth:`BaseTask.supports_batch_run` is false for a ``batch_run`` this decorates.
-    ``BaseTask`` already provides such a default, so a task that runs one qubit at a time
-    needs neither an override nor this decorator. A backend's task base class that still
-    overrides ``batch_run`` with its own placeholder decorates it so that subclasses keep
-    reporting no batch support.
+    :meth:`BaseTask.supports_batch_run` is false for a ``batch_run`` this decorates,
+    unless the task provides a :attr:`BaseTask.batch_runner`. ``BaseTask`` already
+    provides such a default, so a task that runs one qubit at a time needs neither an
+    override nor this decorator. A backend's task base class that still overrides
+    ``batch_run`` with its own placeholder decorates it so that subclasses keep reporting
+    no batch support.
     """
     setattr(method, _BATCH_RUN_STUB_MARKER, True)
     return method
@@ -141,7 +143,11 @@ class BaseTask(ABC):
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Return raw artifacts to persist before postprocessing.
 
-        Backends that expose persistable raw results can override this hook.
+        The executor calls this right after ``run()`` and saves each item as one NetCDF
+        file before ``postprocess()`` runs, so the data is kept even when the fit fails or
+        ``postprocess()`` raises. Return :class:`~qdash.plugin_sdk.NetCDFArtifact` objects,
+        such as :class:`~qdash.plugin_sdk.PreFitRawData`, or plain numeric arrays, which
+        QDash wraps in :class:`~qdash.plugin_sdk.ArrayRawData`.
         """
         return []
 
@@ -157,8 +163,9 @@ class BaseTask(ABC):
         Batch execution has no preprocess. The executor calls this for each qid,
         after any snapshot is applied and before ``resolve_run_parameters``, so a
         task whose ``batch_run`` reads each qid's stored inputs can resolve them
-        here and record run parameters that depend on them. The default does
-        nothing.
+        here and record run parameters that depend on them. A task with a
+        :attr:`batch_runner` resolves them in ``BatchRunner.prepare_inputs``
+        instead, and the executor does not call this. The default does nothing.
         """
 
     def resolve_distributed_inputs(
@@ -188,7 +195,12 @@ class BaseTask(ABC):
     def extract_batch_raw_data(
         self, backend: BaseBackend, run_result: RunResult, qids: list[str]
     ) -> dict[str, list[Any]]:
-        """Return raw artifacts grouped by qid for a batch result."""
+        """Return raw artifacts grouped by qid for a batch result.
+
+        Each list follows the rules of :meth:`extract_raw_data`; a qid left out saves
+        nothing. A :attr:`batch_runner` whose ``extract_raw_data`` returns ``None``
+        leaves extraction to this method.
+        """
         return {qid: [] for qid in qids}
 
     def _convert_value_to_type(self, value: Any, value_type: str) -> Any:
@@ -376,17 +388,38 @@ class BaseTask(ABC):
 
         """
 
+    @property
+    def batch_runner(self) -> BatchRunner | None:
+        """The runner that measures a batch of this task's qids, or ``None``.
+
+        A task that measures several qubits in one experiment overrides this, usually
+        with ``functools.cached_property`` so one runner serves the whole batch, which
+        makes :meth:`supports_batch_run` true. QDash then runs batches through the
+        runner instead of ``batch_run``. The default, ``None``, leaves batch execution
+        to ``batch_run``.
+        """
+        return None
+
     @classmethod
     def supports_batch_run(cls) -> bool:
-        """Whether this task overrides ``batch_run`` with a working implementation."""
+        """Whether this task can run a batch.
+
+        True when the task overrides :attr:`batch_runner` (with anything but ``None``)
+        or overrides ``batch_run`` with a working implementation.
+        """
+        owner = next(klass for klass in cls.__mro__ if "batch_runner" in vars(klass))
+        if owner is not BaseTask and vars(owner)["batch_runner"] is not None:
+            return True
         return not getattr(cls.batch_run, _BATCH_RUN_STUB_MARKER, False)
 
     @batch_run_stub
     def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits.
 
-        Optional: a task that measures several qubits in one experiment overrides this,
-        which makes :meth:`supports_batch_run` true. The default runs nothing.
+        Optional and superseded by :attr:`batch_runner`, which QDash uses instead when
+        a task provides one. A task without a runner that measures several qubits in
+        one experiment may still override this, which makes :meth:`supports_batch_run`
+        true. The default runs nothing.
 
         Args:
         ----

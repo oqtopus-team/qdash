@@ -290,7 +290,7 @@ describe("MetricScriptEditorPageContent", () => {
 
     fireEvent.change(screen.getByLabelText("Code"), { target: { value: `${SOURCE}# more\n` } });
     await act(async () => {
-      fireEvent.keyDown(window, { key: "s", metaKey: true });
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "s", ctrlKey: true });
     });
 
     expect(mocks.mutateAsync).toHaveBeenCalledWith(
@@ -367,7 +367,9 @@ describe("MetricScriptEditorPageContent", () => {
       });
       await renderLoaded();
 
-      await actAndSettle(() => fireEvent.keyDown(window, { key: "s", metaKey: true }));
+      await actAndSettle(() =>
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "s", ctrlKey: true }),
+      );
 
       await waitFor(() =>
         expect(mocks.mutateAsync).toHaveBeenCalledWith(
@@ -389,7 +391,9 @@ describe("MetricScriptEditorPageContent", () => {
       await renderLoaded();
       act(() => fakeEditor.type(broken));
 
-      await actAndSettle(() => fireEvent.keyDown(window, { key: "s", metaKey: true }));
+      await actAndSettle(() =>
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "s", ctrlKey: true }),
+      );
 
       await waitFor(() =>
         expect(mocks.mutateAsync).toHaveBeenCalledWith(
@@ -404,7 +408,9 @@ describe("MetricScriptEditorPageContent", () => {
       mocks.formatSource.mockReturnValue(answer.promise);
       await renderLoaded();
 
-      await actAndSettle(() => fireEvent.keyDown(window, { key: "s", metaKey: true }));
+      await actAndSettle(() =>
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "s", ctrlKey: true }),
+      );
       expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
       act(() => fakeEditor.type(`${SOURCE}# newer\n`));
       await act(async () => {
@@ -431,7 +437,9 @@ describe("MetricScriptEditorPageContent", () => {
       await renderLoaded();
       act(() => fakeEditor.type(draft));
 
-      await actAndSettle(() => fireEvent.keyDown(window, { key: "s", metaKey: true }));
+      await actAndSettle(() =>
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "s", ctrlKey: true }),
+      );
 
       await waitFor(() =>
         expect(mocks.mutateAsync).toHaveBeenCalledWith(

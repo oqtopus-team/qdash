@@ -10,7 +10,9 @@ each calibration task decides what is borderline in its own result and records i
 - ``TASK_FAILED_VALIDATION``: a failed task whose postprocess rejected the result
   (``PostprocessValidationError``): low margin, a poor fit, a missing metric.
 - ``TASK_WARNING``: a completed task that reported a quality warning, one flag per warning,
-  carrying the task's own warning code.
+  carrying the task's own warning code. A warning that only says a figure could not be
+  drawn or saved (``VISUALIZATION_WARNING_CODES``) is not a calibration problem and raises
+  no flag; it stays on the task result for review.
 
 Flags are grouped by qubit, in the order the tasks ran, so the Agent sees a cascade (a
 borderline spectroscopy, then the Chevron that failed on it) rather than isolated symptoms.
@@ -22,6 +24,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
+from qdash.repository.filesystem import FIGURE_PNG_EXPORT_FAILED, FIGURE_SAVE_FAILED
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from datetime import datetime
@@ -29,6 +33,16 @@ if TYPE_CHECKING:
     from qdash.plugin_sdk import TaskWarning
 
 VALIDATION_ERROR = "PostprocessValidationError"
+VISUALIZATION_WARNING_CODES = frozenset(
+    {
+        # Emitted by plugin tasks (qdash-qubex) when a figure cannot be built.
+        "figure_generation_failed",
+        FIGURE_SAVE_FAILED,
+        FIGURE_PNG_EXPORT_FAILED,
+    }
+)
+"""Warning codes about figures only: the measurement and its outputs are unaffected, and
+retrying the calibration would not fix them."""
 DETAIL_LIMIT = 200
 _TRUNCATION_MARK = "... (truncated)"
 
@@ -183,6 +197,7 @@ def _flags_of(result: GateTaskResult) -> list[TriageFlag]:
     return [
         _flag(result, TriageReason.TASK_WARNING, warning.message, warning_code=warning.code)
         for warning in result.warnings
+        if warning.code not in VISUALIZATION_WARNING_CODES
     ]
 
 

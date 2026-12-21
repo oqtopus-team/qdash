@@ -254,6 +254,27 @@ The value must be an integer of at least 1. An invalid value fails every paralle
 tasks, before any worker starts; a step with no targets skips without reading it. Hardware
 limits still apply; see [parallel-execution checks](/user-guide/setup/qubex-backend/#check-parallel-execution-on-quel-3).
 
+Large chips need more than a worker cap to stay within the host's memory. `compose.yaml` and
+`deploy/compose.yaml` set these variables for `user-flow-worker`; override them in `.env`:
+
+| Variable | Compose default | Effect |
+| --- | --- | --- |
+| `QDASH_SKIP_FIGURE_PNG_EXPORT` | `false` | `1`, `true`, `yes`, or `on` saves Plotly figures as JSON only, so no worker starts a Kaleido Chromium process to render PNG files. The UI still shows the figures. |
+| `QDASH_DASK_WORKER_MEMORY_LIMIT` | unset | Memory limit of each worker process in Dask's format, such as `2GiB`. Unset keeps Dask's default share of the host memory. |
+| `QDASH_MONGO_MAX_POOL_SIZE` | `10` | MongoDB connection pool size of each worker process; an integer of at least 1. |
+| `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, `NUMEXPR_NUM_THREADS` | `1` | Numerical library threads per worker process, so parallel workers do not oversubscribe the CPUs. |
+
+To cap the whole worker container, uncomment the `mem_limit` example under `user-flow-worker` in
+the Compose file you deploy with.
+
+To size these values from a real run, read the `memory[<phase>]` lines in the flow run logs.
+Each worker logs one after its session starts, one before it releases the backend, and one after
+garbage collection; the flow logs one before and after each `parallel_by_mux` or
+`parallel_batch` stage. Each line gives the process RSS and peak RSS, the container's memory use
+and cgroup limit (`cgroup=<used>/unlimited` when the container has no limit), and the host's used
+and total memory. `utilization` is the container's use of its limit, or the host's use of its
+memory when the container has no limit.
+
 ### Notify Experts of Agent Interventions in Slack
 
 The `qdash-slack` plugin (installed in the default API and worker images) posts agent session

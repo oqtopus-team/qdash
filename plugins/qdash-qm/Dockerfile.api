@@ -1,0 +1,17 @@
+# syntax=docker/dockerfile:1.7
+
+# The QDash API for the qm backend: the published API image plus the plugin's base package (no
+# qm-qua or QuAM), so the API lists the backend's tasks and the Workflow Editor offers its
+# template. It builds from this directory alone:
+#   docker build -f plugins/qdash-qm/Dockerfile.api -t qdash-qm-api plugins/qdash-qm
+# Set QDASH_API_IMAGE to a local build or a pinned tag instead of latest.
+ARG QDASH_API_IMAGE=ghcr.io/oqtopus-team/qdash-api:latest
+FROM ${QDASH_API_IMAGE}
+
+# The API image has no uv and its virtual environment no pip, so uv is mounted for the install
+# only. --no-deps keeps the image's numpy and PyYAML; the plugin SDK ships with QDash.
+COPY pyproject.toml README.md /tmp/plugin/
+COPY src /tmp/plugin/src
+RUN --mount=from=ghcr.io/astral-sh/uv:latest,source=/uv,target=/bin/uv \
+    uv pip install --python /app/.venv/bin/python --no-deps /tmp/plugin \
+    && rm -rf /tmp/plugin

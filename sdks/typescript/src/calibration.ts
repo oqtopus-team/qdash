@@ -42,7 +42,8 @@ export type OneQubitExecutionMode =
   | "parallel_by_round"
   | "parallel_by_mux"
   | "simultaneous_spectroscopy"
-  | "sequential";
+  | "sequential"
+  | "parallel_batch";
 /** Modes of `OneQubit`. */
 export type OneQubitStepExecutionMode = OneQubitExecutionMode | "manual";
 /** Modes of `TwoQubit`. */
@@ -169,6 +170,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     "parallel_by_mux",
     "simultaneous_spectroscopy",
     "sequential",
+    "parallel_batch",
   ];
   const ONE_QUBIT_STEP_MODES = [...ONE_QUBIT_MODES, "manual"];
   const TWO_QUBIT_MODES = ["automatic", "manual"];
@@ -225,7 +227,8 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
         return fail(owner, `${key} must be an integer, got ${show(value)}`, "type");
       }
       if ((min !== undefined && value < min) || (max !== undefined && value > max)) {
-        return fail(owner, `${key} must be between ${min} and ${max}, got ${value}`);
+        const range = max === undefined ? `at least ${min}` : `between ${min} and ${max}`;
+        return fail(owner, `${key} must be ${range}, got ${value}`);
       }
       return value;
     };
@@ -481,6 +484,16 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
         tasks: optionalCalls,
         execution_mode: { check: oneOf(ONE_QUBIT_MODES) },
         continue_on_failure: flag,
+        max_parallel_workers: { check: integer(1), nullable: true },
+      },
+      check: (owner, fields) => {
+        const mode = (fields.execution_mode as string | undefined) ?? "parallel_by_mux";
+        if ((fields.max_parallel_workers ?? null) !== null && mode !== "parallel_batch") {
+          fail(
+            owner,
+            `${label("BringUp", fields)}: max_parallel_workers applies only to execution_mode "parallel_batch", not ${show(mode)}`,
+          );
+        }
       },
     },
     OneQubit: {
@@ -490,9 +503,18 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
         execution_mode: { check: oneOf(ONE_QUBIT_STEP_MODES) },
         rounds: qubitRounds,
         continue_on_failure: flag,
+        max_parallel_workers: { check: integer(1), nullable: true },
       },
-      check: (owner, fields) =>
-        checkRounds(owner, label("OneQubit", fields), fields, "parallel_by_round"),
+      check: (owner, fields) => {
+        checkRounds(owner, label("OneQubit", fields), fields, "parallel_by_round");
+        const mode = (fields.execution_mode as string | undefined) ?? "parallel_by_round";
+        if ((fields.max_parallel_workers ?? null) !== null && mode !== "parallel_batch") {
+          fail(
+            owner,
+            `${label("OneQubit", fields)}: max_parallel_workers applies only to execution_mode "parallel_batch", not ${show(mode)}`,
+          );
+        }
+      },
     },
     FilterByStatus: reference(),
     FilterByMetric: reference({

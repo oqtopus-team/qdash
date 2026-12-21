@@ -15,7 +15,7 @@ from pydantic import Field
 from qubex.core import DataModel
 from qubex.measurement.classifiers import StateClassifier
 
-from qdash.plugin_sdk import NetCDFDataModel, PreFitRawData
+from qdash.plugin_sdk import NDArray, NetCDFDataModel, PreFitRawData
 
 if TYPE_CHECKING:
     from qdash.plugin_sdk import NetCDFArtifact
@@ -61,6 +61,68 @@ class StateClassifierRawData(NetCDFDataModel):
     def load_classifier(self) -> Any:
         """Restore the Qubex ``StateClassifier`` exactly as ``StateClassifier.load`` does."""
         return pickle.loads(self.classifier_bytes())  # noqa: S301
+
+
+class CRTomographyRawData(NetCDFDataModel):
+    """CR Hamiltonian tomography history of one Qubex ``obtain_cr_params`` run.
+
+    ``data`` holds the fitted Hamiltonian coefficients in GHz, shaped
+    ``(n_terms, n_iterations)`` with rows in ``terms`` order. ``params_history`` holds
+    the drive parameters of each iteration as Qubex reported them, including the CR
+    time range in ns.
+    """
+
+    target: str
+    source_type: str
+    terms: list[str]
+    data: NDArray
+    axes: dict[str, NDArray] = Field(default_factory=dict)
+    params_history: list[dict[str, Any]] = Field(default_factory=list)
+
+
+def scan_raw_data(
+    target: str, signal: Any, axes: Mapping[str, Any], source_type: str
+) -> PreFitRawData | None:
+    """Wrap one measured sweep as ``PreFitRawData``, or None when it holds no signal.
+
+    An axis that is not one-dimensional, or whose length matches no dimension of the
+    signal, is left out rather than stored against the wrong points.
+    """
+    if signal is None:
+        return None
+    data = np.asarray(signal)
+    if data.size == 0 or data.dtype == object:
+        return None
+    kept_axes: dict[str, np.ndarray] = {}
+    for name, values in axes.items():
+        if values is None:
+            continue
+        axis = np.asarray(values)
+        if axis.ndim == 1 and axis.shape[0] in data.shape:
+            kept_axes[name] = axis
+    return PreFitRawData(target=target, data=data, axes=kept_axes, source_type=source_type)
+
+
+def cr_tomography_raw_data(
+    target: str,
+    coeffs_history: Mapping[str, Any],
+    params_history: Sequence[Mapping[str, Any]],
+    source_type: str,
+) -> CRTomographyRawData | None:
+    """Return the tomography history as one artifact, or None when no iteration ran."""
+    terms = sorted(coeffs_history)
+    rows = [np.asarray(coeffs_history[term], dtype=float).ravel() for term in terms]
+    if not rows or any(row.size == 0 for row in rows) or len({row.size for row in rows}) != 1:
+        return None
+    data = np.stack(rows)
+    return CRTomographyRawData(
+        target=target,
+        source_type=source_type,
+        terms=terms,
+        data=data,
+        axes={"iteration": np.arange(1, data.shape[1] + 1)},
+        params_history=[dict(params) for params in params_history],
+    )
 
 
 _AXIS_NAMES = (

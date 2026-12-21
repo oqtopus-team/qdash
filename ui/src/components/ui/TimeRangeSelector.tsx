@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { CalendarRange, ChevronDown } from "lucide-react";
 
+import { DateTimePicker } from "@/components/ui/DateTimePicker";
 import { dateTimeLocalToDate } from "@/lib/utils/datetime";
 
 interface TimeRangeSelectorProps {
@@ -38,24 +39,14 @@ export function TimeRangeSelector({
 }: TimeRangeSelectorProps) {
   // `startDate` / `endDate` are already datetime-local strings in the display
   // timezone (e.g. "2026-06-21T15:30"), produced by useTimeRangeSearch /
-  // dateToDateTimeLocal. They must be shown verbatim in the
-  // <input type="datetime-local">. Do NOT pass them through toDateTimeLocal():
-  // that helper treats a timezone-less string as UTC and shifts it into the
-  // display timezone, double-applying the offset (+9h for JST). See issue #1107.
-  const [localStart, setLocalStart] = useState(startDate);
-  const [localEnd, setLocalEnd] = useState(endDate);
+  // dateToDateTimeLocal. They must be shown and emitted verbatim, hence
+  // `valueFormat="local"`. Do NOT pass them through toDateTimeLocal(): that
+  // helper treats a timezone-less string as UTC and shifts it into the display
+  // timezone, double-applying the offset (+9h for JST). See issue #1107.
   const activeQuickRangeDays = getActiveQuickRangeDays(startDate, endDate);
   const [showCustomRange, setShowCustomRange] = useState(
     !collapsible || activeQuickRangeDays === null,
   );
-
-  useEffect(() => {
-    setLocalStart(startDate);
-  }, [startDate]);
-
-  useEffect(() => {
-    setLocalEnd(endDate);
-  }, [endDate]);
 
   return (
     <div className="space-y-3">
@@ -102,38 +93,22 @@ export function TimeRangeSelector({
         id="custom-time-range"
         className={`${showCustomRange ? "grid" : "hidden"} grid-cols-1 gap-4 sm:grid-cols-2`}
       >
-        <div className="form-control w-full">
-          <label className="label">
-            <span className="label-text">From</span>
-          </label>
-          <input
-            type="datetime-local"
-            className="input input-bordered w-full"
-            value={localStart}
-            onChange={(e) => {
-              setLocalStart(e.target.value);
-              onStartDateChange(e.target.value);
-            }}
-            max={localEnd}
-            aria-label="Start date and time"
-          />
-        </div>
-        <div className="form-control w-full">
-          <label className="label">
-            <span className="label-text">To</span>
-          </label>
-          <input
-            type="datetime-local"
-            className="input input-bordered w-full"
-            value={localEnd}
-            onChange={(e) => {
-              setLocalEnd(e.target.value);
-              onEndDateChange(e.target.value);
-            }}
-            min={localStart}
-            aria-label="End date and time"
-          />
-        </div>
+        <DateTimePicker
+          label="From"
+          ariaLabel="Start date and time"
+          valueFormat="local"
+          value={startDate}
+          onChange={onStartDateChange}
+          max={endDate}
+        />
+        <DateTimePicker
+          label="To"
+          ariaLabel="End date and time"
+          valueFormat="local"
+          value={endDate}
+          onChange={onEndDateChange}
+          min={startDate}
+        />
       </div>
     </div>
   );

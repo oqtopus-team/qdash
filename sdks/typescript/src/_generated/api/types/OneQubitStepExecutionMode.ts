@@ -6,6 +6,7 @@ export const OneQubitStepExecutionMode = {
     ParallelByMux: "parallel_by_mux",
     SimultaneousSpectroscopy: "simultaneous_spectroscopy",
     Sequential: "sequential",
+    ParallelBatch: "parallel_batch",
     Manual: "manual",
 } as const;
 export type OneQubitStepExecutionMode = (typeof OneQubitStepExecutionMode)[keyof typeof OneQubitStepExecutionMode];

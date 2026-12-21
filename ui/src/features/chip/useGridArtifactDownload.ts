@@ -19,10 +19,6 @@ function toPathList(paths: string[] | string | null | undefined): string[] {
   return Array.isArray(paths) ? paths : [paths];
 }
 
-function toNetcdfPathList(paths: string[] | string | null | undefined): string[] {
-  return toPathList(paths).filter((path) => path.toLowerCase().endsWith(".nc"));
-}
-
 /** Whether a task result has any figure, JSON figure, or raw data file to download. */
 export function hasDownloadableArtifacts(task: Task | null | undefined): boolean {
   return Boolean(
@@ -64,7 +60,7 @@ export function useGridArtifactDownload({
       const task = tasksById[id];
       result.figureImages += toPathList(task?.figure_path).length;
       result.jsonFigures += toPathList(task?.json_figure_path).length;
-      result.rawData += toNetcdfPathList(task?.raw_data_path).length;
+      result.rawData += toPathList(task?.raw_data_path).length;
     });
     return result;
   }, [selectedIds, tasksById]);
@@ -103,7 +99,7 @@ export function useGridArtifactDownload({
       if (!task) return;
       if (options.figureImages) paths.push(...toPathList(task.figure_path));
       if (options.jsonFigures) paths.push(...toPathList(task.json_figure_path));
-      if (options.rawData) paths.push(...toNetcdfPathList(task.raw_data_path));
+      if (options.rawData) paths.push(...toPathList(task.raw_data_path));
     });
 
     if (paths.length === 0) return;

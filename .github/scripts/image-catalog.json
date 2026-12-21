@@ -192,6 +192,24 @@
       "base-image": "qdash-worker-base-py313",
       "arches": ["amd64"],
       "paths": ["plugins/qdash-tergite-emulator/**"]
+    },
+    {
+      "name": "qdash-qm-api",
+      "context": "plugins/qdash-qm",
+      "dockerfile": "plugins/qdash-qm/Dockerfile.api",
+      "base-arg": "QDASH_API_IMAGE",
+      "base-image": "qdash-api",
+      "arches": ["amd64", "arm64"],
+      "paths": ["plugins/qdash-qm/**"]
+    },
+    {
+      "name": "qdash-qm-worker",
+      "context": "plugins/qdash-qm",
+      "dockerfile": "plugins/qdash-qm/Dockerfile",
+      "base-arg": "QDASH_WORKER_BASE",
+      "base-image": "qdash-worker-base-py312",
+      "arches": ["amd64", "arm64"],
+      "paths": ["plugins/qdash-qm/**"]
     }
   ],
   "rebuild-all": [

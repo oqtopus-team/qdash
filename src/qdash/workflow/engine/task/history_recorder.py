@@ -43,6 +43,12 @@ class TaskResultHistoryRepoProtocol(Protocol):
         """Update live progress on a task result document."""
         ...
 
+    def update_raw_data_path(
+        self, *, project_id: str | None, task_id: str, raw_data_path: list[str]
+    ) -> None:
+        """Store saved raw data paths on a task result document."""
+        ...
+
 
 @runtime_checkable
 class ChipHistoryRepoProtocol(Protocol):
@@ -142,6 +148,27 @@ class TaskHistoryRecorder:
             task_id=task_id,
             progress=progress.to_dict(),
         )
+
+    def update_raw_data_path(
+        self, *, project_id: str | None, task_id: str, raw_data_path: list[str]
+    ) -> None:
+        """Persist the task's raw data paths as soon as the files are saved.
+
+        Postprocessing can fail or the worker can crash before the task's final
+        record is written; this keeps the saved files referenced in history. A
+        storage error is logged and not raised: the final record writes the paths
+        again.
+        """
+        try:
+            self.task_result_history_repo.update_raw_data_path(
+                project_id=project_id, task_id=task_id, raw_data_path=raw_data_path
+            )
+        except Exception:
+            logger.warning(
+                "Failed to persist raw data paths for task %s before postprocess",
+                task_id,
+                exc_info=True,
+            )
 
     def set_source_task_id(
         self,

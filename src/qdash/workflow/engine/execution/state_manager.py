@@ -51,6 +51,8 @@ class ExecutionStateManager(BaseModel):
     )
     message: str = ""
     system_info: SystemInfoModel = Field(default_factory=SystemInfoModel)
+    # The backend the execution runs on; None when unknown (executions stored before it was).
+    backend: str | None = None
 
     @field_validator("note", mode="before")
     @classmethod
@@ -228,6 +230,7 @@ class ExecutionStateManager(BaseModel):
             elapsed_time=self.elapsed_time,
             message=self.message,
             system_info=self.system_info,
+            backend=self.backend,
         )
 
     @classmethod
@@ -262,4 +265,5 @@ class ExecutionStateManager(BaseModel):
             system_info=SystemInfoModel(**model.system_info)
             if isinstance(model.system_info, dict)
             else model.system_info,
+            backend=model.backend,
         )

@@ -23,6 +23,7 @@ from qdash.api.schemas.task import (
     TaskResponse,
     TaskResultResponse,
 )
+from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup
 from qdash.datamodel.task_knowledge import (
     CATEGORY_DISPLAY_NAMES,
     KnowledgeFigure,
@@ -206,6 +207,7 @@ class TaskService:
             warnings=list(task_result.warnings),
             source_task_id=task_result.source_task_id,
             re_executions=re_executions,
+            reanalyzable=ReanalyzabilityLookup()(task_result.name, task_result.backend),
             start_at=task_result.start_at,
             end_at=task_result.end_at,
             elapsed_time=(

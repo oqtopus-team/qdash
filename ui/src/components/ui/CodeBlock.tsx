@@ -1,6 +1,7 @@
-import { useState, useCallback, useMemo } from "react";
-import { Copy, Check } from "lucide-react";
+import { useCallback, useMemo } from "react";
+import { CopyFeedbackIcon } from "@/components/ui/CopyFeedbackIcon";
 import { useToast } from "@/components/ui/Toast";
+import { useCopiedFeedback } from "@/hooks/useCopiedFeedback";
 import { highlightCode, useCodeHighlighter } from "@/lib/highlight";
 import { copyText } from "@/lib/utils/clipboard";
 
@@ -23,22 +24,16 @@ export function CodeBlock({
   title,
   caret = false,
 }: CodeBlockProps) {
-  const [copied, setCopied] = useState(false);
+  const { copied, markCopied, resetCopied } = useCopiedFeedback();
 
   const toast = useToast();
 
   const handleCopy = useCallback(() => {
-    copyText(children).then(
-      () => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      },
-      () => {
-        setCopied(false);
-        toast.error("Failed to copy code");
-      },
-    );
-  }, [children, toast]);
+    copyText(children).then(markCopied, () => {
+      resetCopied();
+      toast.error("Failed to copy code");
+    });
+  }, [children, markCopied, resetCopied, toast]);
 
   // Highlights replaces highlight.js once it has loaded.
   const highlighter = useCodeHighlighter();
@@ -74,17 +69,8 @@ export function CodeBlock({
           }`}
           aria-label={copied ? "Code copied" : "Copy code"}
         >
-          {copied ? (
-            <>
-              <Check data-icon="inline-start" />
-              <span aria-live="polite">Copied</span>
-            </>
-          ) : (
-            <>
-              <Copy data-icon="inline-start" />
-              Copy
-            </>
-          )}
+          <CopyFeedbackIcon copied={copied} data-icon="inline-start" />
+          {copied ? <span aria-live="polite">Copied</span> : "Copy"}
         </button>
       </div>
       {/* Code content */}

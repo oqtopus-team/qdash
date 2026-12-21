@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ViewSwitch, type ViewSwitchItem } from "@/components/ui/ViewSwitch";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 type View = "1q" | "2q" | "mux";
 
@@ -139,5 +140,27 @@ describe("ViewSwitch", () => {
       true,
     );
     expect(screen.getByRole("tab", { name: "Lock" }).getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("draws one selected surface that follows the selection, separately per switch", async () => {
+    render(
+      <>
+        <ControlledSwitch />
+        <ControlledSwitch initial="2q" />
+      </>,
+    );
+    const [first, second] = screen.getAllByRole("tablist", { name: "Chip view" });
+    const indicators = () =>
+      [first, second].map((list) => {
+        const surfaces = list.querySelectorAll(".tab-indicator");
+        expect(surfaces).toHaveLength(1);
+        expect(surfaces[0]).toHaveAttribute("aria-hidden", "true");
+        return surfaces[0].closest('[role="tab"]')?.textContent;
+      });
+    expect(indicators()).toEqual(["Qubit", "Coupling"]);
+
+    fireEvent.click(screen.getAllByRole("tab", { name: "MUX View" })[0]);
+    expect(indicators()).toEqual(["MUX View", "Coupling"]);
+    await expectNoA11yViolations();
   });
 });

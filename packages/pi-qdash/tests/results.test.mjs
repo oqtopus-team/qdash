@@ -24,3 +24,15 @@ test("a JSON figure or a missing image stays text-only", () => {
   const missing = toFigureToolResult("none", { mediaType: "image/png" }, {}, {});
   assert.deepEqual(missing.content, toTextToolResult("none", {}, {}).content);
 });
+
+test("an SVG figure stays text-only, since model APIs reject SVG as an image", () => {
+  const svg = toFigureToolResult("svg", { base64: "PHN2Zy8+", mediaType: "image/svg+xml" }, {}, {});
+  assert.deepEqual(svg.content, [{ type: "text", text: "svg" }]);
+});
+
+test("WebP and JPEG figures are returned as image content", () => {
+  for (const mediaType of ["image/webp", "image/jpeg"]) {
+    const result = toFigureToolResult("fig", { base64: "AAAA", mediaType }, {}, {});
+    assert.deepEqual(result.content.at(-1), { type: "image", data: "AAAA", mimeType: mediaType });
+  }
+});

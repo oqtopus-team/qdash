@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from prefect import get_run_logger
 
-from qdash.common.mux_mapping import canonical_qid
+from qdash.common.mux_mapping import MuxMappingError, canonical_qid
 from qdash.workflow.backends.factory import create_backend_for_execution
 from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.execution_context import build_execution_context
@@ -41,7 +41,7 @@ from qdash.workflow.engine.task_parameters import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from prefect import Task
 
@@ -295,8 +295,13 @@ class ExecutionRunner:
         parameters: Mapping[str, Any] | None = None,
         upstream_id: str | None = None,
         invocation: TaskInvocation | None = None,
+        mux_fanout: Mapping[str, Sequence[str]] | None = None,
     ) -> BatchTaskRunResults:
         """Run one calibration task for a batch of qubits.
+
+        ``mux_fanout`` opts a MUX-level batch into fanning each listed representative's
+        result out to the listed MUX members only; without it a batch publishes only
+        its own qids (see ``TaskExecutor.execute_batch``).
 
         ``update_calibration_parameters`` in the service's task settings controls whether
         validated outputs replace current calibration parameters. A call-level value in
@@ -319,7 +324,9 @@ class ExecutionRunner:
             exec_context, task_name, task_type, qids, invocation
         )
         try:
-            executed_context = self._run_prefect_batch_task(task_instance, exec_context, qids)
+            executed_context = self._run_prefect_batch_task(
+                task_instance, exec_context, qids, mux_fanout=mux_fanout
+            )
         except Exception as exc:
             self._fail_running_tasks(exec_context, task_name, task_type, qids, exc)
             attach_task_ids(exc, planned_ids)
@@ -496,12 +503,17 @@ class ExecutionRunner:
         task_instance: BaseTask,
         exec_context: TaskContext,
         qids: list[str],
+        *,
+        mux_fanout: Mapping[str, Sequence[str]] | None = None,
     ) -> TaskContext:
         """Execute a batch task via Prefect and return executed context."""
         from qdash.workflow.engine.task_runner import execute_dynamic_task_batch_service
 
+        targets: dict[str, Any] = {"qids": qids}
+        if mux_fanout is not None:
+            targets["mux_fanout"] = {rep: list(members) for rep, members in mux_fanout.items()}
         return self._invoke_prefect_task(
-            execute_dynamic_task_batch_service, task_instance, exec_context, qids=qids
+            execute_dynamic_task_batch_service, task_instance, exec_context, **targets
         )
 
     def _invoke_prefect_task(
@@ -571,11 +583,21 @@ class ExecutionRunner:
     def _merge_calib_data(
         self, executed_context: TaskContext, update_calibration_parameters: bool
     ) -> None:
-        """Copy the executed context's calibration data into the session context."""
+        """Copy the executed context's calibration data into the session context.
+
+        Merged per parameter, so a qid's values that the executed context did not
+        carry, such as ones another call published meanwhile, are kept.
+        """
         if not update_calibration_parameters:
             return
-        self.task_context.state.calib_data.qubit.update(executed_context.calib_data.qubit)
-        self.task_context.state.calib_data.coupling.update(executed_context.calib_data.coupling)
+        session = self.task_context.state.calib_data
+        executed = executed_context.calib_data
+        for target, source in (
+            (session.qubit, executed.qubit),
+            (session.coupling, executed.coupling),
+        ):
+            for qid, params in source.items():
+                target.setdefault(qid, {}).update(params)
 
     def _track_and_extract(
         self,
@@ -619,7 +641,22 @@ class ExecutionRunner:
             qids,
             invocation,
             self._last_executed_task_id_by_qid,
+            representative_of=self._mux_representative_of,
         )
+
+    def _mux_representative_of(self, qid: str) -> str | None:
+        """The pinned mapping's representative (local slot 0) of ``qid``'s MUX."""
+        mapping = self.config.mux_mapping
+        if mapping is None:
+            return None
+        mux_id = mapping.find_mux(qid)
+        if mux_id is None:
+            return None
+        try:
+            members = mapping.qids_of(mux_id)
+        except MuxMappingError:
+            return None
+        return members[0] if members else None
 
     def forget_distributed_runs(
         self, task_name: str, invocation: TaskInvocation | None, qids: list[str]

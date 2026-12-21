@@ -3,6 +3,8 @@ from __future__ import annotations
 import copy
 import logging
 import math
+from dataclasses import dataclass
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from typing_extensions import override
@@ -35,16 +37,27 @@ from qdash_qubex.analysis.spectroscopy import (
     remove_known_false_spikes_from_figure,
 )
 from qdash_qubex.tasks import params
-from qdash_qubex.tasks._runtime.quel3_workarounds import quel3_sweep_port_workaround
+from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
+from qdash_qubex.tasks._runtime.figures import build_figures
+from qdash_qubex.tasks._runtime.quel3_workarounds import (
+    guard_quel3_execution,
+    quel3_sweep_port_workaround,
+    quel3_sweep_ports_workaround,
+)
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.cw._resonator_sweep import (
+    centered_multi_mux_resonator_spectroscopy,
     centered_resonator_spectroscopy,
     supports_centered_sweep,
+    supports_multi_mux_sweep,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     import plotly.graph_objs as go
 
+    from qdash_qubex.analysis.spectroscopy import Resonance
     from qdash_qubex.backend import QubexBackend
 
 logger = logging.getLogger(__name__)
@@ -58,6 +71,85 @@ logger = logging.getLogger(__name__)
 DEFAULT_RESONATOR_SPECTROSCOPY_INTERVAL = 256.0
 
 _guess_sorted_slots_for_partial_mux = guess_sorted_slots_for_partial_mux
+
+MUX_TARGETS_KEY = "qdash_mux_targets"
+"""Key of a multi-MUX batch result that maps each MUX index to the label of its sweep.
+
+A batch over the representatives of several MUXes keys each MUX's sweep by the
+qubit label it ran for, so per-qid raw data extraction finds it, and adds this
+index so ``postprocess`` finds the sweep of any qid of the MUX, including the
+members a MUX-level result is distributed to.
+"""
+
+
+def _mux_index(qid: str) -> int:
+    """MUX index of ``qid`` in the four-resonator layout the analysis assumes."""
+    return int(qid) // NUM_RESONATORS
+
+
+def _sweep_for_qid(raw_result: Any, qid: str) -> Any:
+    """The sweep of ``qid``'s MUX: a multi-MUX batch result's entry, else the result itself.
+
+    Raises:
+        ValueError: If a multi-MUX result has no sweep for ``qid``'s MUX.
+    """
+    if not isinstance(raw_result, dict) or MUX_TARGETS_KEY not in raw_result:
+        return raw_result
+    label = raw_result[MUX_TARGETS_KEY].get(str(_mux_index(qid)))
+    if label is None or label not in raw_result:
+        msg = (
+            f"The multi-MUX resonator sweep has no result for qid={qid} "
+            f"(MUX {_mux_index(qid)}); swept MUXes: {sorted(raw_result[MUX_TARGETS_KEY])}"
+        )
+        raise ValueError(msg)
+    return raw_result[label]
+
+
+@dataclass(frozen=True)
+class _Marking:
+    """Detected resonances and powers drawn on the marked figure."""
+
+    resonances: list[Resonance]
+    local_boundaries: list[BareShiftBoundary]
+    optimal_powers: list[float]
+
+
+@dataclass(frozen=True)
+class _Assignment:
+    """MUX slot assignment annotated on the marked figure."""
+
+    sorted_slots: Sequence[int | None]
+    frequencies: Sequence[float]
+    peak_positions: dict[int, int]
+    assignment_mode: str
+
+
+def _marked_figures(
+    analysis_fig: go.Figure,
+    marking: _Marking | None,
+    assignment: _Assignment | None,
+    qid: str,
+) -> list[go.Figure]:
+    """Draw the analysis on a copy of the figure; nothing when no resonance was located."""
+    if marking is None:
+        return []
+    marked_fig = create_marked_figure(
+        analysis_fig,
+        marking.resonances,
+        local_boundaries=marking.local_boundaries,
+        optimal_powers=marking.optimal_powers,
+    )
+    if assignment is not None:
+        annotate_resonator_assignments(
+            marked_fig,
+            mux_index=int(qid) // NUM_RESONATORS,
+            sorted_slots=assignment.sorted_slots,
+            frequencies=assignment.frequencies,
+            peak_positions=assignment.peak_positions,
+            assignment_mode=assignment.assignment_mode,
+        )
+    set_figure_role(marked_fig, "marked")
+    return [marked_fig]
 
 
 class CheckResonatorSpectroscopy(QubexTask):
@@ -168,6 +260,14 @@ class CheckResonatorSpectroscopy(QubexTask):
         ),
     )
 
+    def __init__(self, params: dict[str, Any] | None = None) -> None:
+        super().__init__(params)
+        # A batch resolves every representative on this one instance. A blank
+        # frequency_range resolves to each qid's own readout box default, so
+        # MUXes on low- and high-band boxes each sweep their own band.
+        self._auto_resolved_frequency_range = False
+        self._resolved_frequency_ranges: dict[str, Any] = {}
+
     @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
@@ -180,8 +280,9 @@ class CheckResonatorSpectroscopy(QubexTask):
 
         This method can be called for any qid in the MUX, and it will extract
         the appropriate resonator frequency based on the qid's position in the MUX.
+        A multi-MUX batch result is first narrowed to the sweep of the qid's MUX.
         """
-        result = run_result.raw_result
+        result = _sweep_for_qid(run_result.raw_result, qid)
         raw_fig = cast("go.Figure", result["fig"])
         analysis_fig = self._prepare_analysis_figure(raw_fig)
 
@@ -192,7 +293,8 @@ class CheckResonatorSpectroscopy(QubexTask):
         minimum_usable_power: float | None = None
         local_boundaries: list[BareShiftBoundary] | None = None
         optimal_powers: list[float] | None = None
-        marked_fig = None
+        marking: _Marking | None = None
+        assignment: _Assignment | None = None
         analysis_error: str | None = None
         assignment_error: str | None = None
         try:
@@ -245,12 +347,7 @@ class CheckResonatorSpectroscopy(QubexTask):
                 minimum_usable_power,
                 fallback_low_power=boundary.low_power,
             )
-            marked_fig = create_marked_figure(
-                analysis_fig,
-                resonances,
-                local_boundaries=selected_local_boundaries,
-                optimal_powers=optimal_powers,
-            )
+            marking = _Marking(resonances, selected_local_boundaries, optimal_powers)
 
             id_in_mux = int(qid) % 4
             assignment_order = self._resonator_assignment_order()
@@ -259,14 +356,7 @@ class CheckResonatorSpectroscopy(QubexTask):
                 list(trace.x),
                 frequencies,
             )
-            annotate_resonator_assignments(
-                marked_fig,
-                mux_index=int(qid) // NUM_RESONATORS,
-                sorted_slots=sorted_slots,
-                frequencies=frequencies,
-                peak_positions=peak_positions,
-                assignment_mode=assignment_mode,
-            )
+            assignment = _Assignment(sorted_slots, frequencies, peak_positions, assignment_mode)
             assigned_slot = peak_positions[id_in_mux]
             resonance_index = (
                 sorted_slots.index(assigned_slot) if assigned_slot in sorted_slots else None
@@ -304,12 +394,14 @@ class CheckResonatorSpectroscopy(QubexTask):
             )
 
         # Return the marked figure first (annotated resonances are the most
-        # useful for review), then the raw figure.
+        # useful for review), then the raw figure. Marking is built apart from
+        # the analysis so a plotting error keeps the estimated outputs.
         set_figure_role(raw_fig, "raw")
-        figures: list[go.Figure] = []
-        if marked_fig is not None:
-            set_figure_role(marked_fig, "marked")
-            figures.append(marked_fig)
+        figures, warnings = build_figures(
+            lambda: _marked_figures(analysis_fig, marking, assignment, qid),
+            task_name=self.name,
+            qid=qid,
+        )
         figures.append(raw_fig)
 
         # Create a deep copy of output_parameters to avoid sharing state
@@ -345,19 +437,26 @@ class CheckResonatorSpectroscopy(QubexTask):
                 output_parameters={},
                 figures=figures,
                 validation_error=error_msg,
+                warnings=warnings,
             )
 
         return PostProcessResult(
             output_parameters=output_params_copy,
             figures=figures,
+            warnings=warnings,
         )
 
     def _prepare_analysis_figure(self, raw_fig: go.Figure) -> go.Figure:
         """Apply script-compatible denoising to a copy of the raw figure."""
         return remove_known_false_spikes_from_figure(raw_fig)
 
-    def _frequency_range(self) -> Any:
-        """Return an explicit override, or let qubex select by readout box type."""
+    def _frequency_range(self, qid: str | None = None) -> Any:
+        """The sweep of ``qid``: an explicit override, its resolved box default, or ``None``.
+
+        ``None`` lets Qubex select by the target's readout box type.
+        """
+        if self._auto_resolved_frequency_range:
+            return None if qid is None else self._resolved_frequency_ranges.get(qid)
         parameter = self.run_parameters["frequency_range"]
         return None if parameter.value is None else parameter.get_value()
 
@@ -369,29 +468,38 @@ class CheckResonatorSpectroscopy(QubexTask):
 
     @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
-        """Populate the effective device-specific sweep before it is recorded."""
+        """Populate ``qid``'s effective device-specific sweep before it is recorded.
+
+        A blank ``frequency_range`` becomes ``qid``'s readout box default, kept
+        per qid so a later qid of the batch resolves its own box's band instead
+        of reusing the previous one.
+        """
         super().resolve_run_parameters(backend, qid)
         parameter = self.run_parameters["frequency_range"]
-        if parameter.value is not None:
+        if parameter.value is not None and not self._auto_resolved_frequency_range:
             return
 
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         box = exp.ctx.experiment_system.get_readout_box_for_qubit(label)
         parameter.value = tuple(box.traits.default_readout_frequency_range)
+        self._auto_resolved_frequency_range = True
+        self._resolved_frequency_ranges[qid] = parameter.get_value()
 
-    def _measure(self, exp: Any, label: str) -> Any:
-        """Sweep ``label``'s MUX over readout frequency and power.
+    def _measure(self, exp: Any, label: str, frequency_range: Any) -> Any:
+        """Sweep ``label``'s MUX over ``frequency_range`` and readout power.
 
         A Qubex ``Experiment`` runs the median-centered sweep in
         ``_resonator_sweep``; an experiment without its primitives falls back to
         Qubex ``resonator_spectroscopy``.
         """
-        frequency_range = self._frequency_range()
         power_range = self.run_parameters["power_range"].get_value()
         n_shots = self.run_parameters["shots"].get_value()
         shot_interval = self.run_parameters["interval"].get_value()
-        with quel3_sweep_port_workaround(exp, f"R{label}"):
+        with (
+            guard_quel3_execution(f"resonator spectroscopy of {label}"),
+            quel3_sweep_port_workaround(exp, f"R{label}"),
+        ):
             if supports_centered_sweep(exp):
                 return centered_resonator_spectroscopy(
                     exp,
@@ -414,15 +522,70 @@ class CheckResonatorSpectroscopy(QubexTask):
         """Run the task."""
         self._resonator_assignment_order()
         exp = self.get_experiment(backend)
-        result = self._measure(exp, self.get_qubit_label(backend, qid))
+        result = self._measure(exp, self.get_qubit_label(backend, qid), self._frequency_range(qid))
         self.save_calibration(backend)
         return RunResult(raw_result=result)
 
+    def _measure_muxes(self, exp: Any, ranges: dict[str, Any]) -> dict[str, Any]:
+        """Sweep the MUXes of ``ranges``' labels (one per MUX) over their own ranges.
+
+        A Qubex ``Experiment`` sweeps them together with
+        ``centered_multi_mux_resonator_spectroscopy``, isolating every swept
+        readout port on QuEL-3. An experiment without its primitives sweeps each
+        MUX in turn with :meth:`_measure`.
+        """
+        labels = list(ranges)
+        if len(labels) < 2 or not supports_multi_mux_sweep(exp):
+            return {label: self._measure(exp, label, ranges[label]) for label in labels}
+        with (
+            guard_quel3_execution(f"resonator spectroscopy of {', '.join(labels)}"),
+            quel3_sweep_ports_workaround(exp, [f"R{label}" for label in labels]),
+        ):
+            return centered_multi_mux_resonator_spectroscopy(
+                exp,
+                labels,
+                frequency_range=ranges,
+                power_range=self.run_parameters["power_range"].get_value(),
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+            )
+
+    @cached_property
     @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
-        """Run the task for a batch of qubits."""
+    def batch_runner(self) -> CallableBatchRunner:
+        """Sweeps each MUX of a batch once (see :meth:`_run_batch`)."""
+        return CallableBatchRunner(self._run_batch)
+
+    def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
+        """Run the task for a batch of qubits.
+
+        Qids of one MUX share one sweep of that MUX, as :meth:`run` measures it.
+        Qids of several MUXes, such as the MUX representatives of a
+        ``parallel_batch`` chunk, sweep each MUX once, together when the
+        experiment supports it; the result keys each sweep by the qubit label of
+        the first qid of its MUX, with ``MUX_TARGETS_KEY`` mapping MUX indices to
+        those labels.
+        """
         self._resonator_assignment_order()
         exp = self.get_experiment(backend)
-        result = self._measure(exp, self.get_qubit_label(backend, qids[0]))
+        qid_by_mux: dict[int, str] = {}
+        for qid in qids:
+            qid_by_mux.setdefault(_mux_index(qid), qid)
+        if len(qid_by_mux) < 2:
+            result: Any = self._measure(
+                exp, self.get_qubit_label(backend, qids[0]), self._frequency_range(qids[0])
+            )
+        else:
+            label_by_mux = {
+                mux: self.get_qubit_label(backend, qid) for mux, qid in qid_by_mux.items()
+            }
+            sweeps = self._measure_muxes(
+                exp,
+                {label_by_mux[mux]: self._frequency_range(qid) for mux, qid in qid_by_mux.items()},
+            )
+            result = {
+                **{label: sweeps[label] for label in label_by_mux.values()},
+                MUX_TARGETS_KEY: {str(mux): label for mux, label in label_by_mux.items()},
+            }
         self.save_calibration(backend)
         return RunResult(raw_result=result)

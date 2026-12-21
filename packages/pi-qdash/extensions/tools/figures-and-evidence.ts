@@ -9,6 +9,7 @@ import {
   fetchFigureDetails,
   figureComponent,
   figureResultText,
+  isVisionImageType,
   mediaTypeForPath,
   type FigureDetails,
 } from "../lib/figures/figures.js";
@@ -116,7 +117,7 @@ function qcalEvidenceText(
   });
 }
 
-export function registerFigureAndEvidenceTools(pi: ExtensionAPI): void {
+export function registerFigureAndEvidenceTools(pi: Pick<ExtensionAPI, "registerTool">): void {
   pi.registerTool({
     name: "qdash_recent_calibration_figure",
     label: "QDash Recent Calibration Figure",
@@ -176,7 +177,7 @@ export function registerFigureAndEvidenceTools(pi: ExtensionAPI): void {
         figurePaths: file.figurePaths ?? [],
         jsonFigurePaths: file.jsonFigurePaths ?? [],
       };
-      if (mediaType.startsWith("image/")) details.base64 = bytes.toString("base64");
+      if (isVisionImageType(mediaType)) details.base64 = bytes.toString("base64");
       else details.text = bytes.toString("utf8");
       return toFigureToolResult(figureResultText(details), details, { task, selectedPath: details.path }, details);
     },
@@ -255,7 +256,7 @@ export function registerFigureAndEvidenceTools(pi: ExtensionAPI): void {
           figurePaths: file.figurePaths ?? [],
           jsonFigurePaths: file.jsonFigurePaths ?? [],
         };
-        if (mediaType.startsWith("image/")) details.base64 = bytes.toString("base64");
+        if (isVisionImageType(mediaType)) details.base64 = bytes.toString("base64");
         else details.text = bytes.toString("utf8");
         return toFigureToolResult(
           figureResultText(details),
@@ -438,7 +439,7 @@ export function registerFigureAndEvidenceTools(pi: ExtensionAPI): void {
             });
             const bytes = Buffer.from(file.data);
             const mediaType = file.mediaType || mediaTypeForPath(file.path ?? figurePaths[index] ?? "");
-            if (mediaType.startsWith("image/")) {
+            if (isVisionImageType(mediaType)) {
               const base64 = bytes.toString("base64");
               figures.push({
                 path: file.path ?? figurePaths[index],

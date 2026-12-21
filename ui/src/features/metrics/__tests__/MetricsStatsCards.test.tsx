@@ -48,10 +48,44 @@ describe("MetricsStatsCards", () => {
 
     const valueOf = (title: string) =>
       screen.getByText(title).parentElement?.querySelector(".stat-value");
+    const textOf = (title: string) => valueOf(title)?.querySelector(".sr-only")?.textContent;
 
-    expect(valueOf("Minimum")?.textContent).toBe("0.012");
-    expect(valueOf("Median T1")?.textContent).toBe("12.35");
-    expect(valueOf("Maximum")?.textContent).toBe((2500).toLocaleString());
+    expect(textOf("Minimum")).toBe("0.012");
+    expect(textOf("Median T1")).toBe("12.35");
+    expect(textOf("Maximum")).toBe("2,500");
     expect(valueOf("Maximum")?.className).not.toContain("text-success");
+  });
+
+  it("rolls statistic digits visually while screen readers get one plain value", () => {
+    const { container, rerender } = render(
+      <MetricsStatsCards
+        metricData={{ "0": { value: 1.5 } }}
+        title="T1"
+        unit="us"
+        gridSize={2}
+        metricType="qubit"
+      />,
+    );
+
+    const flows = container.querySelectorAll("number-flow-react");
+    expect(flows).toHaveLength(4);
+    flows.forEach((flow) => expect(flow.closest("[aria-hidden='true']")).not.toBeNull());
+    expect(container.querySelectorAll(".sr-only")).toHaveLength(4);
+    container
+      .querySelectorAll(".sr-only")
+      .forEach((label) => expect(label).toHaveTextContent("1.50"));
+
+    rerender(
+      <MetricsStatsCards
+        metricData={{ "0": { value: 1.5 }, "1": { value: 2.5 } }}
+        title="T1"
+        unit="us"
+        gridSize={2}
+        metricType="qubit"
+      />,
+    );
+    expect(
+      screen.getByText("Average T1").parentElement?.querySelector(".sr-only"),
+    ).toHaveTextContent("2.00");
   });
 });

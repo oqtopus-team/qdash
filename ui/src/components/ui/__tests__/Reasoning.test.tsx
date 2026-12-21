@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { Loader } from "../Loader";
@@ -22,7 +22,7 @@ function content() {
 }
 
 describe("Reasoning", () => {
-  it("starts closed and toggles from the trigger", () => {
+  it("starts closed and toggles from the trigger", async () => {
     render(<Block streaming={false} />);
     expect(content().getAttribute("aria-hidden")).toBe("true");
     expect(screen.getByRole("button", { name: /Thought/ }).getAttribute("aria-expanded")).toBe(
@@ -31,16 +31,17 @@ describe("Reasoning", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Thought/ }));
     expect(content().getAttribute("aria-hidden")).toBe("false");
-    expect(content().style.maxHeight).not.toBe("0px");
+    // Motion writes the end state on its next frame.
+    await waitFor(() => expect(content().style.height).toBe("auto"));
   });
 
-  it("opens while streaming and closes again when the stream ends", () => {
+  it("opens while streaming and closes again when the stream ends", async () => {
     const { rerender } = render(<Block streaming />);
     expect(content().getAttribute("aria-hidden")).toBe("false");
 
     rerender(<Block streaming={false} />);
     expect(content().getAttribute("aria-hidden")).toBe("true");
-    expect(content().style.maxHeight).toBe("0px");
+    await waitFor(() => expect(content().style.height).toBe("0px"));
   });
 
   it("respects defaultOpen when nothing streams", () => {

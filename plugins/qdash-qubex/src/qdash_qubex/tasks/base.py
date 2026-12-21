@@ -18,6 +18,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.config.constants import DEFAULT_READOUT_DURATION
 from qdash_qubex.tasks._runtime import context_restore
+from qdash_qubex.tasks._runtime.batch_errors import batch_note_save
 from qdash_qubex.tasks._runtime.context_restore import (
     CR_CONTEXT_INPUTS,
     EF_RABI_CONTEXT_PARAMETERS,
@@ -35,6 +36,7 @@ from qdash_qubex.tasks._runtime.parameter_overrides import (
     modified_qubit_readout_frequencies,
     overridden_control_params,
 )
+from qdash_qubex.tasks._runtime.quel3_workarounds import managed_modified_frequencies
 from qdash_qubex.tasks._runtime.raw_data import extract_qubex_raw_data
 
 if TYPE_CHECKING:
@@ -85,6 +87,10 @@ class QubexTask(BaseTask):
     """
 
     backend: str = "qubex"
+    # No Prefect task timeout: hardware runs such as a multi-MUX parallel_batch
+    # legitimately take hours, and a timeout cannot interrupt a blocking hardware
+    # call anyway; it only abandons the run while the hardware keeps measuring.
+    timeout = None
     # name is empty to prevent registration in BaseTask.registry
     # Only concrete subclasses with a name should be registered
 
@@ -369,11 +375,26 @@ class QubexTask(BaseTask):
             label = self.get_qubit_label(backend, qid)
             if result_by_label is not None and label in result_by_label:
                 artifacts[qid] = extract_qubex_raw_data(result_by_label[label])
-            elif len(qids) == 1:
+            elif len(qids) == 1 and not self._keyed_by_qubit_labels(backend, result_by_label):
                 artifacts[qid] = extract_qubex_raw_data(raw_result)
             else:
                 artifacts[qid] = []
         return artifacts
+
+    def _keyed_by_qubit_labels(
+        self, backend: "QubexBackend", result_by_label: Mapping[str, Any] | None
+    ) -> bool:
+        """Whether a batch result is keyed by qubit labels, so it belongs to other qubits.
+
+        The executor extracts qid by qid when a batch extraction fails; a one-qid call
+        must then not claim the other qubits' results as its own.
+        """
+        if result_by_label is None:
+            return False
+        labels = getattr(self.get_experiment(backend), "qubit_labels", None)
+        if not isinstance(labels, (list, tuple, set, frozenset)):
+            return False
+        return any(key in labels for key in result_by_label)
 
     def get_experiment(self, backend: "QubexBackend") -> Any:
         """Get the experiment session from QubexBackend.
@@ -424,13 +445,18 @@ class QubexTask(BaseTask):
     def save_calibration(self, backend: "QubexBackend") -> None:
         """Save calibration notes after task execution.
 
+        Within a one-qubit batch's ``measured_batch_scope`` every save follows a
+        completed measurement, so a failed write becomes ``CalibrationNoteSaveError``,
+        which QDash does not retry MUX by MUX. Elsewhere the error passes as raised.
+
         Args:
         ----
             backend: Qubex backend object
 
         """
-        exp = self.get_experiment(backend)
-        exp.calib_note.save()
+        with batch_note_save(self, self.name):
+            exp = self.get_experiment(backend)
+            exp.calib_note.save()
 
     def _get_calibration_value(self, param_name: str) -> float:
         """Get value from calibration input parameter.
@@ -575,7 +601,9 @@ class QubexTask(BaseTask):
 
         if self._is_frequency_overridden(backend, qid):
             override_freq = self._get_calibration_value("control_frequency")
-            with exp.modified_frequencies({label: override_freq}):
+            with managed_modified_frequencies(
+                exp, {label: override_freq}, context=f"a control frequency override of {label}"
+            ):
                 yield
         else:
             # No override: just execute normally

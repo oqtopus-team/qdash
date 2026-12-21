@@ -7919,13 +7919,21 @@ class StepId(RootModel[str]):
 
 class ExecutionMode(StrEnum):
     """
-    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. Bring-up has no manual rounds.
+    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
     """
 
     parallel_by_round = "parallel_by_round"
     parallel_by_mux = "parallel_by_mux"
     simultaneous_spectroscopy = "simultaneous_spectroscopy"
     sequential = "sequential"
+    parallel_batch = "parallel_batch"
+
+
+class MaxParallelWorkers(RootModel[int]):
+    root: Annotated[int, Field(ge=1, title="Max Parallel Workers")]
+    """
+    parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
+    """
 
 
 class BringUpStep(BaseModel):
@@ -7949,11 +7957,17 @@ class BringUpStep(BaseModel):
         ExecutionMode.parallel_by_mux
     )
     """
-    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. Bring-up has no manual rounds.
+    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
     """
     continue_on_failure: Annotated[bool, Field(title="Continue On Failure")] = False
     """
     Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
+    """
+    max_parallel_workers: Annotated[
+        MaxParallelWorkers | None, Field(title="Max Parallel Workers")
+    ] = None
+    """
+    parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
     """
 
 
@@ -8138,6 +8152,7 @@ class ExecutionMode1(StrEnum):
     parallel_by_mux = "parallel_by_mux"
     simultaneous_spectroscopy = "simultaneous_spectroscopy"
     sequential = "sequential"
+    parallel_batch = "parallel_batch"
     manual = "manual"
 
 
@@ -8174,6 +8189,12 @@ class OneQubitStep(BaseModel):
     continue_on_failure: Annotated[bool, Field(title="Continue On Failure")] = False
     """
     Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
+    """
+    max_parallel_workers: Annotated[
+        MaxParallelWorkers | None, Field(title="Max Parallel Workers")
+    ] = None
+    """
+    parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
     """
 
 
@@ -11047,6 +11068,10 @@ class MuxTask(BaseModel):
     """
     Borderline quality warnings the task reported; empty for clean or older results.
     """
+    reanalyzable: Annotated[bool, Field(title="Reanalyzable")] = False
+    """
+    Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)
+    """
 
 
 class ParameterHistoryResponse(BaseModel):
@@ -11539,6 +11564,10 @@ class Task(BaseModel):
     """
     Borderline quality warnings the task reported; empty for clean or older results.
     """
+    reanalyzable: Annotated[bool, Field(title="Reanalyzable")] = False
+    """
+    Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)
+    """
     default_view: Annotated[bool, Field(title="Default View")] = True
 
 
@@ -11614,6 +11643,10 @@ class TaskResult(BaseModel):
     warnings: Annotated[list[TaskWarning] | None, Field(title="Warnings")] = None
     """
     Borderline quality warnings the task reported; empty for clean or older results.
+    """
+    reanalyzable: Annotated[bool, Field(title="Reanalyzable")] = False
+    """
+    Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)
     """
     default_view: Annotated[bool, Field(title="Default View")] = True
 
@@ -11724,6 +11757,10 @@ class TaskResultResponse(BaseModel):
     re_executions: Annotated[
         list[ReExecutionEntry], Field(title="Re Executions", validate_default=True)
     ] = []
+    reanalyzable: Annotated[bool, Field(title="Reanalyzable")] = False
+    """
+    Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)
+    """
     start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
     end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
     elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None

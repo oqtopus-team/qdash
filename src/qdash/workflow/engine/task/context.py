@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from qdash.datamodel.task import CalibDataModel, TaskResultModel
 from qdash.plugin_sdk import TaskTypes
 from qdash.repository import FilesystemCalibDataSaver
-from qdash.workflow.calibtasks.raw_data import to_netcdf_artifacts
+from qdash.workflow.calibtasks.raw_data import to_raw_data_artifacts
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.result_processor import TaskResultProcessor
@@ -205,7 +205,7 @@ class TaskContext:
     ) -> None:
         """Save raw data for a task."""
         paths = self.data_saver.save_raw_data(
-            to_netcdf_artifacts(raw_data),
+            to_raw_data_artifacts(raw_data),
             task_name,
             task_type,
             qid,

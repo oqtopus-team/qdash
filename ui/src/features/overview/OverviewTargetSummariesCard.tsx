@@ -1,10 +1,13 @@
 import { ChevronDown } from "lucide-react";
 
 import { Card } from "@/components/ui/Card";
+import { useChipGridRenderer } from "@/hooks/useChipGridRenderer";
 
-import { CouplingMetricGrid } from "./CouplingMetricGrid";
+import { CouplingMetricGrid, type CouplingMetricGridProps } from "./CouplingMetricGrid";
+import { OverviewCouplingCanvas } from "./OverviewCouplingCanvas";
 import { CouplingDirectionToggle } from "./OverviewMetricsCard";
-import { QubitMetricGrid } from "./QubitMetricGrid";
+import { OverviewQubitCanvas } from "./OverviewQubitCanvas";
+import { QubitMetricGrid, type QubitMetricGridProps } from "./QubitMetricGrid";
 import type { OverviewAnnotations } from "./useOverviewAnnotations";
 
 const SUMMARY_TOPOLOGY_VIEWPORT_CLASS = "grow rounded-md border border-base-300 bg-base-100/60 p-3";
@@ -43,6 +46,42 @@ export function OverviewTargetSummariesCard({
     targetNotedCouplings,
     noteCouplingTopologyData,
   } = annotations;
+  const [renderer] = useChipGridRenderer();
+  const isCanvas = renderer === "canvas";
+
+  const qubitProps: QubitMetricGridProps = {
+    metricData: null,
+    unit: "",
+    topologyId,
+    colors,
+    maxCellSize: 48,
+    presentation: "summary",
+    targetNotedQids,
+    forumLinkedQids,
+    forumLabels,
+    forumLinksByTarget,
+    notesByTarget,
+    targetNotesByTarget,
+    metricKey: "",
+    onQubitClick: onTargetClick,
+  };
+  const couplingProps: CouplingMetricGridProps = {
+    metricData: noteCouplingTopologyData,
+    unit: "",
+    topologyId,
+    colors,
+    maxCellSize: 48,
+    presentation: "summary",
+    reverseDirection: isReverseCouplingDirection,
+    targetNotedTargets: targetNotedCouplings,
+    forumLinkedTargets: forumLinkedCouplings,
+    forumLabels,
+    forumLinksByTarget,
+    notesByTarget,
+    targetNotesByTarget,
+    metricKey: "",
+    onCouplingClick: onTargetClick,
+  };
 
   return (
     <Card variant="default" padding="md">
@@ -85,22 +124,11 @@ export function OverviewTargetSummariesCard({
               <h4 className="text-sm font-medium">Qubit summaries</h4>
             </div>
             <div className={SUMMARY_TOPOLOGY_VIEWPORT_CLASS}>
-              <QubitMetricGrid
-                metricData={null}
-                unit=""
-                topologyId={topologyId}
-                colors={colors}
-                maxCellSize={48}
-                presentation="summary"
-                targetNotedQids={targetNotedQids}
-                forumLinkedQids={forumLinkedQids}
-                forumLabels={forumLabels}
-                forumLinksByTarget={forumLinksByTarget}
-                notesByTarget={notesByTarget}
-                targetNotesByTarget={targetNotesByTarget}
-                metricKey=""
-                onQubitClick={onTargetClick}
-              />
+              {isCanvas ? (
+                <OverviewQubitCanvas {...qubitProps} />
+              ) : (
+                <QubitMetricGrid {...qubitProps} />
+              )}
             </div>
           </div>
           <div className="flex flex-col gap-2">
@@ -114,23 +142,11 @@ export function OverviewTargetSummariesCard({
               />
             </div>
             <div className={SUMMARY_TOPOLOGY_VIEWPORT_CLASS}>
-              <CouplingMetricGrid
-                metricData={noteCouplingTopologyData}
-                unit=""
-                topologyId={topologyId}
-                colors={colors}
-                maxCellSize={48}
-                presentation="summary"
-                reverseDirection={isReverseCouplingDirection}
-                targetNotedTargets={targetNotedCouplings}
-                forumLinkedTargets={forumLinkedCouplings}
-                forumLabels={forumLabels}
-                forumLinksByTarget={forumLinksByTarget}
-                notesByTarget={notesByTarget}
-                targetNotesByTarget={targetNotesByTarget}
-                metricKey=""
-                onCouplingClick={onTargetClick}
-              />
+              {isCanvas ? (
+                <OverviewCouplingCanvas {...couplingProps} />
+              ) : (
+                <CouplingMetricGrid {...couplingProps} />
+              )}
             </div>
           </div>
         </div>

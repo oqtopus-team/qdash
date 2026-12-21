@@ -7,9 +7,10 @@ from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.qubit import QubitModel
 
-# NetCDFArtifact lives in the plugin SDK so plugins can produce raw data without the server.
+# Raw-data protocols live in the plugin SDK so plugins can produce raw data without the server.
+from qdash.plugin_sdk import TaskWarning
 from qdash.plugin_sdk.figures import FigureLike
-from qdash.plugin_sdk.raw_data import NetCDFArtifact
+from qdash.plugin_sdk.raw_data import NetCDFArtifact, RawDataArtifact
 
 
 @runtime_checkable
@@ -23,11 +24,15 @@ class CalibDataSaver(Protocol):
         task_type: str,
         qid: str,
         output_dir: str | None = None,
+        warnings: list[TaskWarning] | None = None,
     ) -> tuple[list[str], list[str]]:
-        """Save figures as PNG and JSON.
+        """Save figures as image files and Plotly JSON.
 
+        Images are PNG, or the SVG, WebP, or JPEG a ``FigureArtifact`` carries.
         A figure that cannot be rendered as PNG (for example a Plotly figure without an
-        image renderer) is saved as JSON only, so the two lists can differ in length.
+        image renderer) is saved as JSON only, so the two lists can differ in length. A
+        figure that cannot be saved at all is skipped so the others are still saved;
+        each such degradation is reported to ``warnings`` when given.
 
         Parameters
         ----------
@@ -40,35 +45,46 @@ class CalibDataSaver(Protocol):
             The type of task (qubit, coupling, global, system)
         qid : str
             The qubit identifier (empty for global/system tasks)
+        output_dir : str | None
+            Optional output directory override
+        warnings : list[TaskWarning] | None
+            Optional sink for a ``TaskWarning`` per skipped or degraded figure
 
         Returns
         -------
         tuple[list[str], list[str]]
-            Tuple of (png_paths, json_paths)
+            Tuple of (image_paths, json_paths)
 
         """
         ...
 
     def save_raw_data(
         self,
-        raw_data: Sequence[NetCDFArtifact],
+        raw_data: Sequence[RawDataArtifact | NetCDFArtifact],
         task_name: str,
         task_type: str,
         qid: str,
         output_dir: str | None = None,
+        saved: list[str] | None = None,
     ) -> list[str]:
-        """Save raw data as NetCDF files.
+        """Save raw-data artifacts, each as one file named with its extension.
 
         Parameters
         ----------
-        raw_data : list
-            NetCDF-savable artifacts; callers wrap plain arrays first
+        raw_data : Sequence[RawDataArtifact | NetCDFArtifact]
+            Raw-data artifacts of any format, or objects with only ``save_netcdf``;
+            callers wrap plain arrays first
         task_name : str
             The name of the task
         task_type : str
             The type of task
         qid : str
             The qubit identifier
+        output_dir : str | None
+            Optional output directory override
+        saved : list[str] | None
+            Optional sink that receives each file path once that file is written, so a
+            caller keeps the written paths when a later artifact fails and the call raises
 
         Returns
         -------

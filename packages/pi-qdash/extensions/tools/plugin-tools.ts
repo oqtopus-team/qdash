@@ -3,6 +3,7 @@ import type { QDashApi } from "@oqtopus-team/qdash-sdk";
 import { Type } from "typebox";
 
 import { requireWriteApproval, type WriteApprovalContext } from "../lib/approval/write-approval.js";
+import { throwIfWriteCancelled } from "../lib/connection/abort.js";
 import type { QDashConnection } from "../lib/connection/qdash-connection.js";
 import { isSecretKey, REDACTED, redactCredentialText, redactCredentials } from "../lib/query/credential-redaction.js";
 import { toTextToolResult, toToolResult } from "../lib/query/results.js";
@@ -142,7 +143,7 @@ export function registerPluginTools(pi: Pick<ExtensionAPI, "registerTool">, deps
         }),
       ),
     }),
-    async execute(toolCallId, params: InvokePluginToolParams, _signal, _onUpdate, ctx) {
+    async execute(toolCallId, params: InvokePluginToolParams, signal, _onUpdate, ctx) {
       const client = await deps.makeClient(params);
       const { tools } = await client.listPluginAgentTools();
       const tool = findTool(tools, params.pluginId, params.toolName);
@@ -163,6 +164,7 @@ export function registerPluginTools(pi: Pick<ExtensionAPI, "registerTool">, deps
           },
         );
       }
+      throwIfWriteCancelled(signal, "qdash_invoke_plugin_tool");
       // Without approval, QDash must refuse the call if the instance it builds turns out to write.
       const response = await client.invokePluginAgentTool(tool.plugin_id, tool.name, params.arguments ?? {}, {
         requireReadOnly: tool.read_only,

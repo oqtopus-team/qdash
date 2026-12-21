@@ -1,3 +1,4 @@
+import { useDebouncer } from "@tanstack/react-pacer";
 import { useEffect, useRef, useState } from "react";
 
 import { AlertCircle, Check, Loader2 } from "lucide-react";
@@ -95,24 +96,16 @@ export function useDebouncedAutosave<T>(opts: UseDebouncedAutosaveOptions<T>): A
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const baselineRef = useRef<T>(initialBaseline);
   const pendingRef = useRef<{ value: T } | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveRef = useRef(save);
   const isEqualRef = useRef(isEqual);
   saveRef.current = save;
   isEqualRef.current = isEqual;
 
-  const flush = async () => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
+  const savePending = async () => {
     const pending = pendingRef.current;
     if (!pending) return;
-    if (isEqualRef.current(pending.value, baselineRef.current)) {
-      pendingRef.current = null;
-      return;
-    }
     pendingRef.current = null;
+    if (isEqualRef.current(pending.value, baselineRef.current)) return;
     setState("saving");
     try {
       await saveRef.current(pending.value);
@@ -124,23 +117,23 @@ export function useDebouncedAutosave<T>(opts: UseDebouncedAutosaveOptions<T>): A
     }
   };
 
+  // An edit still waiting when the component unmounts is saved, not dropped.
+  const debouncer = useDebouncer(
+    () => {
+      void savePending();
+    },
+    { wait: delayMs, onUnmount: (pendingDebouncer) => pendingDebouncer.flush() },
+  );
+
   const schedule = (value: T) => {
     pendingRef.current = { value };
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      timerRef.current = null;
-      void flush();
-    }, delayMs);
+    debouncer.maybeExecute();
   };
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        void flush();
-      }
-    };
-  }, []);
+  const flush = () => {
+    debouncer.cancel();
+    return savePending();
+  };
 
   return { state, savedAt, schedule, flush };
 }

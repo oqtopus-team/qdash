@@ -25,7 +25,10 @@ from qdash_qubex.analysis.spectroscopy import (
     solve_resonator_qubit_mapping_multi_power,
 )
 from qdash_qubex.tasks._multiplexed.sweep import multiplexed_qubit_spectroscopy
-from qdash_qubex.tasks._runtime.quel3_workarounds import quel3_sweep_port_workaround
+from qdash_qubex.tasks._runtime.quel3_workarounds import (
+    guard_quel3_execution,
+    quel3_sweep_port_workaround,
+)
 from qdash_qubex.tasks.cw._mapping.candidates import (
     ReadoutGroups,
     assign_readout_groups,
@@ -162,23 +165,25 @@ class MappingSweep:
         """
         if readout_groups is None:
             for candidate in candidates:
-                yield (
-                    candidate,
-                    self.measure_pair(self.exp, label, candidate, self.frequency_range, powers),
-                )
+                with guard_quel3_execution(f"mapping {label}"):
+                    measured = self.measure_pair(
+                        self.exp, label, candidate, self.frequency_range, powers
+                    )
+                yield candidate, measured
             return
         results: dict[int, Any] = {}
         for group in readout_groups:
-            by_resonator = multiplexed_qubit_spectroscopy(
-                self.exp,
-                label,
-                [readout for _candidate, readout in group],
-                power_range=powers,
-                frequency_range=self.frequency_range,
-                n_shots=self.shots,
-                shot_interval=self.interval,
-                simultaneous_drive=self.simultaneous_drive,
-            )
+            with guard_quel3_execution(f"mapping {label}"):
+                by_resonator = multiplexed_qubit_spectroscopy(
+                    self.exp,
+                    label,
+                    [readout for _candidate, readout in group],
+                    power_range=powers,
+                    frequency_range=self.frequency_range,
+                    n_shots=self.shots,
+                    shot_interval=self.interval,
+                    simultaneous_drive=self.simultaneous_drive,
+                )
             for candidate, readout in group:
                 results[candidate.candidate_index] = by_resonator[readout.resonator_label]
         for candidate in candidates:
@@ -210,17 +215,16 @@ class MappingSweep:
                 for candidate, result in self.measure_qubit(
                     label, candidates, powers, readout_groups
                 ):
-                    key = f"{label}@C{candidate.candidate_index}"
-                    spectroscopy[key + key_suffix] = result
-                    pair_frequencies, phases = extract_phase_traces(result, powers.size)
-                    if frequencies is None:
-                        frequencies = pair_frequencies
-                    elif pair_frequencies.shape != frequencies.shape or not np.allclose(
-                        pair_frequencies, frequencies
-                    ):
-                        raise ValueError(f"{key} swept different frequencies from the first pair")
-                    for power_grid, power_phases in zip(traces_by_power, phases, strict=True):
-                        power_grid[-1].append(power_phases)
+                    frequencies = record_pair_trace(
+                        label,
+                        candidate,
+                        result,
+                        powers,
+                        frequencies,
+                        spectroscopy,
+                        key_suffix,
+                        traces_by_power,
+                    )
         return frequencies, traces_by_power
 
     def retried_column_measurement(self, readout_groups: ReadoutGroups | None) -> RetryMeasurement:
@@ -258,6 +262,19 @@ class MappingSweep:
         return self._measure_initial(
             candidates, settings, self._grid_measurement(candidates, readout_groups)
         )
+
+    def measure_initial_with(
+        self,
+        candidates: list[ResonatorCandidate],
+        settings: MappingSettings,
+        measure: GridMeasurement,
+    ) -> MappingMeasurement:
+        """Solve the mapping from ``measure`` at the settings' powers.
+
+        A multi-MUX batch passes the grid it already swept together with other
+        MUXes, so the retries that follow start from it.
+        """
+        return self._measure_initial(candidates, settings, measure)
 
     def retry_lower_drive_powers(
         self,
@@ -637,6 +654,36 @@ class MappingSweep:
         return has_crosstalk_ambiguity(added) or self.publication_rank(
             added
         ) < self.publication_rank(mapping)
+
+
+def record_pair_trace(
+    label: str,
+    candidate: ResonatorCandidate,
+    result: Any,
+    powers: np.ndarray,
+    frequencies: np.ndarray | None,
+    spectroscopy: dict[str, Any],
+    key_suffix: str,
+    traces_by_power: TracesByPower,
+) -> np.ndarray:
+    """Record one (qubit, candidate) spectroscopy into the current row of ``traces_by_power``.
+
+    Stores ``result`` under ``<label>@C<index><key_suffix>`` and appends its phase
+    trace at each power to the last row. Returns the swept frequencies, checked
+    against ``frequencies`` when given.
+    """
+    key = f"{label}@C{candidate.candidate_index}"
+    spectroscopy[key + key_suffix] = result
+    pair_frequencies, phases = extract_phase_traces(result, powers.size)
+    if frequencies is None:
+        frequencies = pair_frequencies
+    elif pair_frequencies.shape != frequencies.shape or not np.allclose(
+        pair_frequencies, frequencies
+    ):
+        raise ValueError(f"{key} swept different frequencies from the first pair")
+    for power_grid, power_phases in zip(traces_by_power, phases, strict=True):
+        power_grid[-1].append(power_phases)
+    return frequencies
 
 
 def _unmeasured_cells(

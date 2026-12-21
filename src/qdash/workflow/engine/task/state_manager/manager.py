@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from typing import Any
+from uuid import uuid4
 
 from pydantic import BaseModel, PrivateAttr
 
@@ -16,6 +17,8 @@ from qdash.datamodel.task import (
 from qdash.plugin_sdk import ParameterModel, TaskTypes
 from qdash.workflow.engine.task.state_manager import data as data_ops
 from qdash.workflow.engine.task.state_manager import lookup
+
+_FINISHED_STATUSES = frozenset({TaskStatusModel.COMPLETED, TaskStatusModel.FAILED})
 
 
 class TaskStateManager(BaseModel):
@@ -49,6 +52,11 @@ class TaskStateManager(BaseModel):
     # Published calib_data keys per (task_name, task_type, qid), so a rollback
     # removes publish targets as well as the raw output names.
     _published_parameter_names: dict[tuple[str, str, str], list[str]] = PrivateAttr(
+        default_factory=dict
+    )
+    # calib_data values each attempt's published outputs replaced, so a rollback
+    # restores a previously valid value instead of deleting it.
+    _calib_data_snapshots: dict[tuple[str, str, str], data_ops.CalibDataSnapshot] = PrivateAttr(
         default_factory=dict
     )
 
@@ -118,10 +126,31 @@ class TaskStateManager(BaseModel):
     def start_task(self, task_name: str, task_type: str, qid: str) -> None:
         """Start a task (set status to RUNNING and record start time)."""
         task = self._ensure_task_exists(task_name, task_type, qid)
+        if task.end_at is not None or task.status in _FINISHED_STATUSES:
+            # A retry is a new result: its own task ID keeps the earlier attempt's
+            # history row, and the outputs that row published, from being overwritten.
+            task.task_id = str(uuid4())
+            task.end_at = None
+            task.elapsed_time = None
+            task.message = ""
+            task.stack_trace = ""
+            # Artifacts belong to the attempt that saved them; the earlier attempt's
+            # history row keeps its own paths.
+            task.raw_data_path = []
+            task.figure_path = []
+            task.json_figure_path = []
         task.status = TaskStatusModel.RUNNING
         task.start_at = now()
         # Warnings describe one attempt's result; a new attempt starts without them.
         task.warnings = []
+        # Outputs also belong to one attempt: a failed retry must not report or save
+        # the previous attempt's values. calib_data keeps them, since they were valid.
+        key = (task_name, task_type, qid)
+        task.output_parameters = {}
+        task.output_parameter_names = []
+        self._published_parameter_names.pop(key, None)
+        # A rollback restores the values this attempt replaced, not an older attempt's.
+        self._calib_data_snapshots.pop(key, None)
 
     def end_task(self, task_name: str, task_type: str, qid: str) -> None:
         """End a task (record end time and calculate elapsed time)."""
@@ -171,49 +200,62 @@ class TaskStateManager(BaseModel):
         task_type: str,
         qid: str,
         publish_targets: Mapping[str, Sequence[str]] | None = None,
+        *,
+        publish: bool = True,
     ) -> None:
         """Store output parameters for a task and update calibration data.
 
         The task result keeps the raw output names. ``calib_data`` is keyed by
         the published calibration parameter names from ``publish_targets`` so
         it mirrors the calibration database; an output without targets
-        publishes under its own name.
+        publishes under its own name. The values they replace are kept until
+        the next attempt starts so :meth:`clear_output_parameters` can restore
+        them.
+
+        With ``publish=False`` the outputs are staged: the task result keeps
+        them, but ``calib_data``, which downstream tasks and backend sync read,
+        is left untouched.
         """
+        key = (task_name, task_type, qid)
         task = self._ensure_task_exists(task_name, task_type, qid)
-        published = data_ops.expand_published_parameters(output_parameters, publish_targets)
+        published = (
+            data_ops.expand_published_parameters(output_parameters, publish_targets)
+            if publish
+            else {}
+        )
+        # Undo an earlier publish of this attempt so its names cannot linger.
+        self._restore_calib_data(key)
+        task.output_parameter_names = []
         task.put_output_parameter(dict(output_parameters))
 
-        # Update calibration data under the published names
-        self._published_parameter_names[(task_name, task_type, qid)] = list(published)
-        if task_type == TaskTypes.QUBIT:
-            for key, value in published.items():
-                self.calib_data.put_qubit_data(qid, key, value)
-        elif task_type == TaskTypes.COUPLING:
-            for key, value in published.items():
-                self.calib_data.put_coupling_data(qid, key, value)
+        if not published:
+            self._published_parameter_names.pop(key, None)
+            return
+        target = self._calib_data_target(task_type)
+        if target is None:
+            self._published_parameter_names[key] = list(published)
+            return
+        self._published_parameter_names[key] = list(published)
+        self._calib_data_snapshots[key] = data_ops.publish_calib_data(target, qid, published)
 
     def get_published_parameter_names(self, task_name: str, task_type: str, qid: str) -> set[str]:
         """Return calibration parameter names published by this task run."""
         return set(self._published_parameter_names.get((task_name, task_type, qid), ()))
 
     def clear_output_parameters(self, task_name: str, task_type: str, qid: str) -> None:
-        """Clear output parameters for a task and rollback calib_data."""
+        """Discard a task's outputs and restore the calib_data values they replaced.
+
+        A parameter that held a value before the outputs were published gets
+        that value back; one that did not is removed. Calibration data the
+        outputs never touched, or that another task has overwritten since, is
+        left alone.
+        """
+        key = (task_name, task_type, qid)
         task = self._ensure_task_exists(task_name, task_type, qid)
-
-        # Remove the published names, falling back to the raw output names
-        parameter_names = self._published_parameter_names.pop(
-            (task_name, task_type, qid), None
-        ) or list(task.output_parameters.keys())
-
-        # Clear task output parameters
         task.output_parameters = {}
-
-        # Rollback calib_data by removing the parameters
-        if parameter_names:
-            if task_type == TaskTypes.QUBIT:
-                self._clear_qubit_calib_data(qid, parameter_names)
-            elif task_type == TaskTypes.COUPLING:
-                self._clear_coupling_calib_data(qid, parameter_names)
+        task.output_parameter_names = []
+        self._published_parameter_names.pop(key, None)
+        self._restore_calib_data(key)
 
     def get_output_parameter_by_task_name(
         self, task_name: str, task_type: str, qid: str
@@ -224,13 +266,25 @@ class TaskStateManager(BaseModel):
 
     # Calibration data delegation
 
+    def _calib_data_target(self, task_type: str) -> data_ops.CalibDataSection | None:
+        """Return the calib_data section a task type publishes to, if any."""
+        if task_type == TaskTypes.QUBIT:
+            return self.calib_data.qubit
+        if task_type == TaskTypes.COUPLING:
+            return self.calib_data.coupling
+        return None
+
+    def _restore_calib_data(self, key: tuple[str, str, str]) -> None:
+        """Put back the calib_data values an attempt's publish replaced."""
+        snapshot = self._calib_data_snapshots.pop(key, None)
+        target = self._calib_data_target(key[1])
+        if snapshot is None or target is None:
+            return
+        data_ops.restore_calib_data(target, key[2], snapshot)
+
     def _clear_qubit_calib_data(self, qid: str, parameter_names: list[str]) -> None:
         """Clear specific parameters from qubit calibration data."""
         data_ops.clear_qubit_calib_data(self.calib_data, qid, parameter_names)
-
-    def _clear_coupling_calib_data(self, qid: str, parameter_names: list[str]) -> None:
-        """Clear specific parameters from coupling calibration data."""
-        data_ops.clear_coupling_calib_data(self.calib_data, qid, parameter_names)
 
     def get_qubit_calib_data(self, qid: str) -> dict[Any, Any]:
         """Get calibration data for a qubit."""

@@ -36,9 +36,21 @@ conflict; see the
 | `generate()` | Sequential stages of parallel MUX groups |
 | `generate_rounds()` | Sequential rounds, at most one qubit per MUX |
 | `generate_simultaneous_spectroscopy_batches()` | Batches for a supported simultaneous operation |
+| `generate_parallel_batch()` | Sequential stages of box-atomic MUX chunks, one worker process each |
 
 The `*_from_mux()` forms expand MUX targets and apply exclusions. Spectroscopy batches report
 box classification but do not split on A/B conflicts; the caller must support the batch.
+
+`generate_parallel_batch()` splits stages by port instead of by module: a `<box ID>:<port>`
+channel conflicts only on its port, so MUXes on different ports of one box share a stage. A box
+whose ID is a single alphanumeric token, as QuEL-1 and older boxes are (`Q73A`, `R21B`, `S98R`),
+or a QuEL-1 template box (`BOX_A`, `BOX_B`) still conflicts by module in either syntax, such as
+`Q73A-1`, `R21B:5`, or `BOX_A:4`. As in Qubex, the box ID ends at the rightmost `:`, else at the
+rightmost `-` before a port number, and the port is read as an integer, so `quel3-02-a01-8`,
+`quel3-02-a01:8`, and `quel3-02-a01:08` name one port. Within a stage, MUXes that share a box
+or module form one indivisible block, so two worker processes never drive one box. The blocks are
+packed largest first into the least loaded of `min(blocks, workers)` chunks, where `workers` is
+the step's `max_parallel_workers` capped by `QDASH_MAX_PARALLEL_WORKERS`.
 
 ## Execution Modes
 
@@ -48,8 +60,33 @@ box classification but do not split on A/B conflicts; the caller must support th
 | `parallel_by_round` | All qubits finish before the next round |
 | `sequential` | One qubit at a time |
 | `simultaneous_spectroscopy` | Each supported call measures a batch |
+| `parallel_batch` | Each call runs once per chunk: a MUX-level task over the MUX representatives, a qubit-level task over the running qubits of every MUX |
 
-Except spectroscopy, a target runs its entire call list independently. Parallel modes do not
+`parallel_batch` accepts only tasks that support batch runs (`BaseTask.supports_batch_run()`) and rejects any other plan before the
+pipeline starts. When the plan has a MUX-level task, it also rejects targets that keep members
+of a MUX but exclude the MUX representative, and `BringUp` rejects targets other than
+`MuxTargets`. A MUX-level task is told apart from a qubit-level one by the task's
+`is_mux_level`, never by which qubits run it. A chunk whose task raises an ordinary error fails
+only its own qubits, and a batch that raises over several MUXes is retried MUX by MUX, so only
+the broken MUX fails. A lost worker process (Dask `KilledWorker`) or an error that leaves the
+hardware state unknown, such as a QuEL-3 port that failed to restore or a batch whose results
+could not be saved after it measured, aborts the stage instead and is never retried, because
+the hardware may have stopped midway or measuring again would repeat the work.
+
+The Qubex one-qubit calibration tasks whose `batch_runner` is a `OneQubitBatchRunner`, the coarse, fine, readout, and
+benchmarking tasks of the `one_qubit_batch` template, measure a chunk one local MUX slot at a
+time, so their Qubex calls never hold two qubits of one MUX. This does not apply to bring-up
+tasks: `CheckQubitSpectroscopy`, `CheckControlAmplitude`, and `CheckAdaptiveChevron` with
+`multiplex_qubits` enabled measure readout-band pairs of one MUX together. A call takes at most 16 qubits (8 for `CheckT1`,
+`CheckRamsey`, and randomized benchmarking, whose long sequences hold more waveform memory per
+qubit). Pulse creation, `CheckT2Echo`, and the readout amplitude and frequency searches run each
+qubit of a group in turn. `ReadoutClassification` trains a group's classifiers from one
+simultaneous measurement, and randomized benchmarking runs a group with `in_parallel`, so its
+qubits share random seeds and sequence lengths. A qubit whose inputs, context, waveform, or fit is
+missing fails alone; the batch keeps the other qubits' results and does not raise. The
+`one_qubit_batch` template runs the `one_qubit` stages this way.
+
+Except spectroscopy and `parallel_batch`, a target runs its entire call list independently. Parallel modes do not
 synchronize pulses. Templates and `BringUp` default to `parallel_by_mux`; direct one-qubit
 steps default to `parallel_by_round`. Worker-pool capacity does not establish hardware capacity.
 
@@ -70,7 +107,8 @@ mapping behavior. Keep stage and target ordering deterministic.
 ## Source and Tests
 
 The scheduler and ordering contracts live under `src/qdash/workflow/engine/scheduler/`;
-`one_qubit_grouping.py` holds the box classification and the module-conflict stage partition.
+`one_qubit_grouping.py` holds the box classification, the module-conflict stage partition, and
+the port resources, box-atomic blocks and chunk packing of `parallel_batch`.
 `src/qdash/workflow/service/_internal/strategy.py` maps modes to execution strategies.
 
 Run `uv run pytest tests/qdash/workflow/engine/scheduler/test_one_qubit_scheduler.py` and the

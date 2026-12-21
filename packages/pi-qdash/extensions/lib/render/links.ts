@@ -1,4 +1,5 @@
 import { firstString } from "./payload.js";
+import { activeQDashConnectionScope } from "../connection/connection-scope.js";
 import type { QDashConnection } from "../connection/qdash-connection.js";
 
 /**
@@ -8,9 +9,13 @@ import type { QDashConnection } from "../connection/qdash-connection.js";
  * internal address (`http://api:5715`) that no browser can open. Without it,
  * the UI is assumed to sit next to the API with the `/api` prefix stripped,
  * which holds for a local checkout.
+ *
+ * Inside a connection scope the scope's `webUrl` takes its place, and the
+ * environment is never read: a host serving many callers configures it once.
  */
 export function qdashWebBaseUrl(client: QDashConnection, env: NodeJS.ProcessEnv = process.env): string {
-  const configured = env.QDASH_WEB_URL?.trim();
+  const scope = activeQDashConnectionScope();
+  const configured = (scope ? scope.webUrl : env.QDASH_WEB_URL)?.trim();
   if (configured) return configured.replace(/\/+$/, "");
   return client.config.baseUrl.replace(/\/api\/?$/, "").replace(/\/$/, "");
 }

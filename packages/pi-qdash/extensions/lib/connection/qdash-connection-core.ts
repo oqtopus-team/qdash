@@ -8,9 +8,11 @@ import {
   type QDashApi,
   type QDashCallOptions,
   type QDashConfig,
+  type QDashFetchOptions,
   type QDashQueryValue,
 } from "@oqtopus-team/qdash-sdk";
 
+import { qdashRequestSignal } from "./connection-scope.js";
 import {
   checkInteger,
   checkTaskHistory,
@@ -57,12 +59,25 @@ export class QDashConnectionCore {
     return this.qdash.api;
   }
 
+  /**
+   * A read through the session's read policy. `signal`, combined with the call's cancellation
+   * (`runWithQDashAbortSignal`), aborts the request in flight and stops its retries.
+   */
   protected read<T>(request: (options: QDashCallOptions) => Promise<T>, signal?: AbortSignal): Promise<T> {
-    return this.qdash.read(request, signal ? { signal } : {});
+    const effective = qdashRequestSignal(signal);
+    return this.qdash.read(request, effective ? { signal: effective } : {});
   }
 
+  /** A write, sent once; the call's cancellation aborts it while it is in flight. */
   protected send<T>(request: (options: QDashCallOptions) => Promise<T>): Promise<T> {
-    return this.qdash.send(request);
+    const effective = qdashRequestSignal();
+    return this.qdash.send(request, effective ? { signal: effective } : {});
+  }
+
+  /** `qdash.fetch` with the call's cancellation, combined with `options.signal` when given. */
+  protected fetch(path: string, options: QDashFetchOptions = {}): Promise<Response> {
+    const effective = qdashRequestSignal(options.signal);
+    return this.qdash.fetch(path, { ...options, ...(effective ? { signal: effective } : {}) });
   }
 
   /**
@@ -70,7 +85,7 @@ export class QDashConnectionCore {
    * as JSON when it parses, else as text. Query values that are null or undefined are left out.
    */
   async rawGet<T = unknown>(path: string, query?: Readonly<Record<string, QDashQueryValue>>): Promise<T> {
-    const response = await this.qdash.fetch(path, query ? { query } : {});
+    const response = await this.fetch(path, query ? { query } : {});
     return (await responseBody(response)) as T;
   }
 
@@ -234,7 +249,7 @@ export class QDashConnectionCore {
     const chipId = requireText("chipId", options?.chipId, "read a task history");
     const qid = requireText("qid", options.qid, "read a qubit task history");
     const task = requireText("task", options.task, "read a task history");
-    checkTaskHistoryOptions(options as unknown as Record<string, unknown>, "qid");
+    checkTaskHistoryOptions({ ...options }, "qid");
     const payload = await this.read((o) => this.api.taskResult.getQubitTaskHistory({ qid, chip_id: chipId, task }, o));
     return checkTaskHistory(payload, `/task-results/qubits/${encodeURIComponent(qid)}/history`);
   }
@@ -244,7 +259,7 @@ export class QDashConnectionCore {
     const chipId = requireText("chipId", options?.chipId, "read a task history");
     const couplingId = requireText("couplingId", options.couplingId, "read a coupling task history");
     const task = requireText("task", options.task, "read a task history");
-    checkTaskHistoryOptions(options as unknown as Record<string, unknown>, "couplingId");
+    checkTaskHistoryOptions({ ...options }, "couplingId");
     const payload = await this.read((o) =>
       this.api.taskResult.getCouplingTaskHistory({ coupling_id: couplingId, chip_id: chipId, task }, o),
     );

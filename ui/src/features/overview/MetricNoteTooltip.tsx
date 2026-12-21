@@ -290,19 +290,53 @@ export function MetricNoteTooltipLayer({ containerRef, getContent }: MetricNoteT
   const anchorRef = useMemo(() => (anchor ? { current: anchor } : null), [anchor]);
   // A cell that left the grid (new data, another topology) takes its tooltip with it.
   const content = active && active.anchor.isConnected ? getContent(active.id) : null;
-  const hasNotes = content ? hasAnyNotes(content) : false;
 
   return (
+    <MetricNoteTooltipPopover
+      id={tooltipId}
+      anchorRef={anchorRef}
+      content={content}
+      onDismiss={() => setActive(null)}
+    />
+  );
+}
+
+/** Anything a tooltip can be placed against: a cell element or a canvas item's box. */
+interface TooltipAnchor {
+  getBoundingClientRect: () => DOMRect;
+}
+
+interface MetricNoteTooltipPopoverProps {
+  id: string;
+  /** Where the tooltip points; null keeps it closed. */
+  anchorRef: RefObject<TooltipAnchor> | null;
+  /** What it shows; null keeps it closed. */
+  content: MetricNoteTooltipContent | null;
+  onDismiss: () => void;
+}
+
+/**
+ * The value-and-notes tooltip of one target, placed above `anchorRef` and flipped near the
+ * viewport edge. It never takes the pointer or focus; the grid or canvas keeps both.
+ */
+export function MetricNoteTooltipPopover({
+  id,
+  anchorRef,
+  content,
+  onDismiss,
+}: MetricNoteTooltipPopoverProps) {
+  const hasNotes = content ? hasAnyNotes(content) : false;
+  return (
     <Popover
-      open={content !== null}
+      open={content !== null && anchorRef !== null}
       onOpenChange={(next) => {
-        if (!next) setActive(null);
+        if (!next) onDismiss();
       }}
     >
       {anchorRef && <PopoverAnchor virtualRef={anchorRef} />}
-      {content && (
+      {content && anchorRef && (
         <PopoverContent
-          id={tooltipId}
+          id={id}
           role="tooltip"
           side="top"
           // The pointer and focus stay on the grid; the tooltip never takes either.
@@ -320,4 +354,9 @@ export function MetricNoteTooltipLayer({ containerRef, getContent }: MetricNoteT
       )}
     </Popover>
   );
+}
+
+/** The tooltip's value and notes as static content, for a panel that shows one target. */
+export function MetricNoteSummary({ content }: { content: MetricNoteTooltipContent }) {
+  return <MetricNoteTooltipBody {...content} hasNotes={hasAnyNotes(content)} />;
 }

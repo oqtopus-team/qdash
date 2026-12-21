@@ -6,6 +6,8 @@ input resolution to ``TaskInputResolver``, plugin events to ``TaskEventEmitter``
 ``TaskHistoryRecorder``.
 """
 
+import asyncio
+import concurrent.futures
 import logging
 import traceback
 from contextlib import AbstractContextManager, nullcontext
@@ -40,14 +42,16 @@ from qdash.workflow.engine.task.types import (
     BackendProtocol,
     TaskExecutionError,
     TaskExecutionResult,
+    TaskPersistenceError,
     TaskProtocol,
+    batch_runner_of,
     truncate_stack_trace,
 )
 
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.plugin_sdk import BaseBackend
@@ -117,6 +121,7 @@ class TaskExecutor:
             mux_mapping=mux_mapping,
             input_resolver=self._input_resolver,
             on_outcome=self._events.emit_distributed,
+            publish_outputs=update_calibration_parameters,
         )
         self._postprocess = PostprocessApplier(
             state_manager=state_manager,
@@ -125,6 +130,7 @@ class TaskExecutor:
             artifacts=self._artifacts,
             save_to_backend=self._save_to_backend,
             mux_distributor=self._mux_distributor,
+            publish_outputs=update_calibration_parameters,
         )
 
     def execute_task(
@@ -200,9 +206,13 @@ class TaskExecutor:
                 self._mark_completed(result, "No run result", "Completed without run result")
                 return execution_record, result
 
-            # Save raw Qubex results before task-specific postprocessing.
-            self._artifacts.save_raw_data(
-                extract_raw_data(task, run_result), task_name, task_type, qid
+            # Save raw results before task-specific postprocessing can fail.
+            self._save_run_raw_data(
+                lambda _qids: {qid: extract_raw_data(task, run_result)},
+                task_name,
+                task_type,
+                [qid],
+                execution_record,
             )
 
             postprocess_result = self._run_postprocess(task, backend, run_result, qid)
@@ -239,12 +249,20 @@ class TaskExecutor:
         backend: "BaseBackend",
         qids: list[str],
         execution_record: "ExecutionRecord | None" = None,
+        mux_fanout: "Mapping[str, Sequence[str]] | None" = None,
     ) -> tuple["ExecutionRecord | None", dict[str, TaskExecutionResult]]:
-        """Execute a task once with batch_run, then postprocess each qid.
+        """Execute a task's batch run once, then postprocess each qid.
 
         This path is for hardware-aware batch experiments where splitting the qids into
-        isolated task runs can cause device resource collisions. The task's ``batch_run``
-        is called exactly once for the provided qids.
+        isolated task runs can cause device resource collisions. The task's
+        ``batch_runner`` runs exactly once for the provided qids; a legacy task without
+        one runs its ``batch_run`` instead.
+
+        A batch postprocesses only its own qids unless ``mux_fanout`` opts in: it maps
+        a MUX representative of the batch to the members of its MUX that receive its
+        MUX-level result, as a single-target run fans out. The chunked multi-MUX
+        runner passes it with only the members still running in the chunk; see
+        ``_postprocess_batch``.
         """
         task_name = task.get_name()
         task_type = task.get_task_type()
@@ -255,7 +273,11 @@ class TaskExecutor:
         }
         started_qids: list[str] = []
         terminal_qids: set[str] = set()
+        # Set once the batch run returns: the hardware has been measured, so a later
+        # persistence failure must not make the caller measure again.
+        acquired = False
         self._reject_batch_input_overrides(task)
+        runner = batch_runner_of(task)
 
         try:
             for qid in qids:
@@ -272,21 +294,27 @@ class TaskExecutor:
             self._require_mux_mapping(task, execution_record)
 
             execution_record = self._prepare_batch_inputs(task, backend, qids, execution_record)
+            self._prepare_batch_mux_participants(task, mux_fanout)
             with self._progress_context(backend, task, qids, execution_record):
                 try:
-                    run_result = task.batch_run(backend, qids)
+                    run_result = (
+                        task.batch_run(backend, qids)
+                        if runner is None
+                        else runner.run(backend, qids)
+                    )
                 except BaseException:
                     # Qids measured before the failure still record the sweep they ran;
-                    # a recording error must not replace the batch_run error.
+                    # a recording error must not replace the batch run's error.
                     try:
                         self._input_resolver.record_post_batch_run_parameters(task, qids)
                     except Exception:
                         logger.exception(
                             "Failed to record post-batch run parameters for task=%s "
-                            "after batch_run failed",
+                            "after its batch run failed",
                             task_name,
                         )
                     raise
+            acquired = True
             self._input_resolver.record_post_batch_run_parameters(task, qids)
             self._record_batch_r2(results, run_result)
 
@@ -296,12 +324,16 @@ class TaskExecutor:
                     terminal_qids.add(qid)
                 return execution_record, results
 
-            raw_data_by_qid = extract_batch_raw_data(task, backend, run_result, qids)
-            for qid in qids:
-                self._artifacts.save_raw_data(raw_data_by_qid[qid], task_name, task_type, qid)
+            self._save_run_raw_data(
+                lambda subset: extract_batch_raw_data(task, backend, run_result, subset),
+                task_name,
+                task_type,
+                qids,
+                execution_record,
+            )
 
             self._postprocess_batch(
-                task, backend, run_result, results, execution_record, terminal_qids
+                task, backend, run_result, results, execution_record, terminal_qids, mux_fanout
             )
             if execution_record is not None:
                 execution_record = self._update_execution(execution_record)
@@ -312,17 +344,36 @@ class TaskExecutor:
             for qid, result in results.items():
                 if qid not in terminal_qids:
                     self._record_failure(result, e)
+            if isinstance(e, TaskPersistenceError):
+                raise
+            if acquired and _is_persistence_failure(e):
+                raise _persistence_error(task_name, qids, e) from e
             if isinstance(e, (R2ValidationError, FidelityValidationError, ValueError)):
                 raise
             raise TaskExecutionError(f"Task {task_name} batch failed: {e}") from e
 
         finally:
+            # Every qid's history is attempted even when one write fails.
+            recording_errors: list[Exception] = []
             for qid in started_qids:
                 self.state_manager.end_task(task_name, task_type, qid)
                 if execution_record is not None:
-                    self._record_task_history(task_name, task_type, qid, execution_record)
-            if execution_record is not None:
-                execution_record = self._finalize_execution(execution_record)
+                    try:
+                        self._record_task_history(task_name, task_type, qid, execution_record)
+                    except Exception as error:
+                        logger.exception("Failed to record %s history for qid=%s", task_name, qid)
+                        recording_errors.append(error)
+            try:
+                if execution_record is not None:
+                    execution_record = self._finalize_execution(execution_record)
+            except Exception as error:
+                recording_errors.append(error)
+            if recording_errors:
+                error = recording_errors[0]
+                # The measurement already ran; a retry of the batch would repeat it.
+                if acquired and getattr(error, "abort_batch_retry", False) is not True:
+                    raise _persistence_error(task_name, qids, error) from error
+                raise error
 
         for result in results.values():
             result.calib_data_delta = self.state_manager.calib_data
@@ -468,6 +519,28 @@ class TaskExecutor:
                 "overrides: " + ", ".join(sorted(task.input_overrides))
             )
 
+    @staticmethod
+    def _prepare_batch_mux_participants(
+        task: TaskProtocol, mux_fanout: "Mapping[str, Sequence[str]] | None"
+    ) -> None:
+        """Tell the task's batch which qubits of each representative's MUX still run.
+
+        The task's ``batch_runner`` receives each representative with the members it
+        fans out to (``prepare_mux_participants``), so it can leave stopped members
+        undriven; every batch call replaces the previous value, and a batch without
+        ``mux_fanout`` passes ``{}``. A task without a runner may implement the
+        legacy ``prepare_batch_mux_participants`` hook, which is not part of the plugin
+        SDK contract.
+        """
+        participants = {rep: [rep, *members] for rep, members in (mux_fanout or {}).items()}
+        runner = batch_runner_of(task)
+        if runner is not None:
+            runner.prepare_mux_participants(participants)
+            return
+        prepare = getattr(task, "prepare_batch_mux_participants", None)
+        if callable(prepare):
+            prepare(participants)
+
     def _prepare_batch_inputs(
         self,
         task: TaskProtocol,
@@ -481,8 +554,11 @@ class TaskExecutor:
         resolve against the snapshot or initial inputs and the start record
         already carries them.
         """
+        baseline = self._input_resolver.snapshot_baseline_run_parameters(task)
         for qid in qids:
-            self._input_resolver.apply_snapshot_if_configured(task, qid)
+            self._input_resolver.apply_snapshot_if_configured(
+                task, qid, baseline_run_parameters=baseline
+            )
             self._input_resolver.resolve_and_record_batch_run_parameters(task, backend, qid)
             if execution_record is not None:
                 self._record_task_start(task, qid, execution_record)
@@ -500,6 +576,78 @@ class TaskExecutor:
             result.r2 = {qid: r2_value} if r2_value is not None else None
             self._record_r2_metric(result.task_name, result.task_type, qid, r2_value)
 
+    def _save_run_raw_data(
+        self,
+        extract: "Callable[[list[str]], Mapping[str, list[Any]]]",
+        task_name: str,
+        task_type: str,
+        qids: list[str],
+        execution_record: "ExecutionRecord | None",
+    ) -> None:
+        """Extract and save each qid's raw data before postprocess; never raise.
+
+        ``extract`` returns the raw data of the qids it is given. A failure becomes a
+        ``raw_data_save_failed`` warning on the qid it affects and never stops
+        postprocessing of that qid or its batch siblings. The saved paths go to task
+        history at once, so the files stay referenced when postprocess raises or the
+        worker dies before the final record is written.
+        """
+        raw_data_by_qid = self._extract_raw_data_isolated(extract, task_name, task_type, qids)
+        for qid, raw_data in raw_data_by_qid.items():
+            saved = self._artifacts.save_raw_data(raw_data, task_name, task_type, qid)
+            if saved and execution_record is not None:
+                task_model = self.state_manager.get_task(task_name, task_type, qid)
+                self.history_recorder.update_raw_data_path(
+                    project_id=execution_record.project_id,
+                    task_id=task_model.task_id,
+                    raw_data_path=list(task_model.raw_data_path),
+                )
+
+    def _extract_raw_data_isolated(
+        self,
+        extract: "Callable[[list[str]], Mapping[str, list[Any]]]",
+        task_name: str,
+        task_type: str,
+        qids: list[str],
+    ) -> dict[str, list[Any]]:
+        """Return each qid's raw data, extracting qid by qid when the batch call fails.
+
+        A batch extraction that raises is retried for each qid on its own, so one qid's
+        bad result costs only that qid its raw data. A qid that still fails is left out
+        and gets a ``raw_data_save_failed`` warning.
+        """
+        try:
+            extracted = extract(qids)
+            return {qid: list(extracted.get(qid, [])) for qid in qids}
+        except Exception as err:
+            if len(qids) == 1:
+                self._warn_extraction_failed(task_name, task_type, qids[0], err)
+                return {}
+            logger.warning(
+                "Failed to extract raw data for task=%s qids=%s; retrying qid by qid",
+                task_name,
+                qids,
+                exc_info=True,
+            )
+        raw_data_by_qid: dict[str, list[Any]] = {}
+        for qid in qids:
+            try:
+                raw_data_by_qid[qid] = list(extract([qid]).get(qid, []))
+            except Exception as err:
+                self._warn_extraction_failed(task_name, task_type, qid, err)
+        return raw_data_by_qid
+
+    def _warn_extraction_failed(
+        self, task_name: str, task_type: str, qid: str, error: Exception
+    ) -> None:
+        logger.warning(
+            "Failed to extract raw data for task=%s qid=%s; continuing to postprocess",
+            task_name,
+            qid,
+            exc_info=error,
+        )
+        self._artifacts.record_raw_data_failure(task_name, task_type, qid, error, stage="extracted")
+
     def _postprocess_batch(
         self,
         task: TaskProtocol,
@@ -508,21 +656,49 @@ class TaskExecutor:
         results: dict[str, TaskExecutionResult],
         execution_record: "ExecutionRecord | None",
         terminal_qids: set[str],
+        mux_fanout: "Mapping[str, Sequence[str]] | None" = None,
     ) -> None:
         """Postprocess and persist each qid, recording validation failures per qid.
 
         Each qid whose completion or failure is recorded, and its event emitted, is added to
         ``terminal_qids``, so a later qid's error does not record and emit it again.
+
+        Without ``mux_fanout`` only the batch's qids are postprocessed, so a MUX member
+        a batch did not select (or that stopped after an earlier failure) is never
+        published. With it, a MUX-level task fans each listed representative's result
+        out to the listed members only, and only when the representative is the
+        batch's sole qid of its MUX (see ``MuxDistributor.batch_representatives``).
         """
+        fanout: dict[str, Sequence[str]] = {}
+        if (
+            mux_fanout is not None
+            and execution_record is not None
+            and getattr(task, "is_mux_level", False)
+        ):
+            eligible = self._mux_distributor.batch_representatives(list(results))
+            fanout = {qid: members for qid, members in mux_fanout.items() if qid in eligible}
         for qid, result in results.items():
             try:
                 postprocess_result = self._run_postprocess(task, backend, run_result, qid)
-                result.output_parameters = self._postprocess.apply(
-                    task, backend, run_result, postprocess_result, qid, execution_record
-                )
+                if qid in fanout:
+                    result.output_parameters = self._postprocess.apply_and_distribute(
+                        task,
+                        backend,
+                        run_result,
+                        postprocess_result,
+                        qid,
+                        execution_record,
+                        members=fanout[qid],
+                    )
+                else:
+                    result.output_parameters = self._postprocess.apply(
+                        task, backend, run_result, postprocess_result, qid, execution_record
+                    )
                 self._mark_completed(result, f"{result.task_name} is completed", "Completed")
                 terminal_qids.add(qid)
             except (R2ValidationError, FidelityValidationError, ValueError) as e:
+                if _ends_batch(e):
+                    raise
                 self._record_failure(result, e)
                 terminal_qids.add(qid)
 
@@ -608,12 +784,17 @@ class TaskExecutor:
     def _record_failure(self, result: TaskExecutionResult, error: Exception) -> None:
         """Mark one qid's task as failed and reflect the error in its result.
 
+        A failed task keeps no outputs: any committed before the failure are
+        rolled back, restoring the calib_data values they replaced, so neither
+        downstream tasks nor the execution record see them.
         Must be called from the ``except`` block handling ``error`` so the active
         traceback is recorded.
         """
         stack_trace = traceback.format_exc()
         result.message = str(error)
         result.stack_trace = stack_trace
+        result.output_parameters = {}
+        self.state_manager.clear_output_parameters(result.task_name, result.task_type, result.qid)
         self.state_manager.update_task_status_to_failed(
             result.task_name,
             result.message,
@@ -706,3 +887,71 @@ class TaskExecutor:
         return execution_record.merge_calib_data(
             calib_data=self.state_manager.calib_data,
         )
+
+
+# Base errors of pymongo and of its BSON encoder (``DocumentTooLarge``,
+# ``InvalidDocument``), matched by name so the executor needs no pymongo import.
+_PERSISTENCE_ERROR_NAMES = frozenset({"PyMongoError", "BSONError"})
+
+
+def _linked_errors(error: BaseException) -> list[BaseException]:
+    """``error``, the errors it was raised from or during, and exception group members."""
+    seen: set[int] = set()
+    pending: list[BaseException] = [error]
+    found: list[BaseException] = []
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        found.append(current)
+        pending.extend(
+            linked for linked in (current.__cause__, current.__context__) if linked is not None
+        )
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+    return found
+
+
+def _is_persistence_failure(error: BaseException) -> bool:
+    """Whether ``error``, an error it was raised from or during, or a group member is a
+    database or BSON encoding error."""
+    return any(
+        isinstance(linked, TaskPersistenceError)
+        or any(cls.__name__ in _PERSISTENCE_ERROR_NAMES for cls in type(linked).__mro__)
+        for linked in _linked_errors(error)
+    )
+
+
+# Prefect's run cancellation and termination signals, matched by class name, as
+# ``lifecycle`` matches them, so the engine needs no Prefect import.
+_RUN_ENDING_ERROR_NAMES = frozenset({"CancelledRun", "TerminationSignal", "ExternalSignal"})
+
+
+def _ends_batch(error: BaseException) -> bool:
+    """Whether ``error`` must end the batch instead of failing one qid.
+
+    A cancellation or termination, or an error a plugin marks ``abort_batch_retry``
+    (the hardware state is unknown), counts wherever it is linked: a task often
+    raises an ordinary ``ValueError`` while handling one.
+    """
+    return any(
+        isinstance(linked, (asyncio.CancelledError, concurrent.futures.CancelledError))
+        or getattr(linked, "abort_batch_retry", False) is True
+        or any(cls.__name__ in _RUN_ENDING_ERROR_NAMES for cls in type(linked).__mro__)
+        for linked in _linked_errors(error)
+    )
+
+
+def _persistence_error(
+    task_name: str, qids: list[str], error: BaseException
+) -> TaskPersistenceError:
+    """The error a persistence failure after a batch's measurement surfaces as."""
+    logger.error(
+        "Task %s measured %s but recording its results failed; not retrying the batch",
+        task_name,
+        qids,
+    )
+    return TaskPersistenceError(
+        f"Task {task_name} measured {qids} but recording its results failed: {error}"
+    )

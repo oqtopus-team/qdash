@@ -18,6 +18,7 @@ from typing_extensions import override
 from qdash.plugin_sdk import (
     BaseBackend,
     BaseTask,
+    PreFitRawData,
     PreProcessResult,
     RunResult,
 )
@@ -104,6 +105,23 @@ def iq_magnitude(i: Any, q: Any) -> np.ndarray:
     return np.hypot(np.asarray(i, dtype=float), np.asarray(q, dtype=float))
 
 
+def iq_complex(i: Any, q: Any) -> np.ndarray:
+    """Return IQ samples as complex values ``I + iQ``."""
+    return np.asarray(i, dtype=float) + 1j * np.asarray(q, dtype=float)
+
+
+def polar_complex(magnitude: Any, phase: Any) -> np.ndarray:
+    """Return a Qibocal magnitude and phase (radians) as complex values ``I + iQ``.
+
+    Qibocal 0.2.x measures the phase from the Q axis (``qibocal.result.phase`` is
+    ``arctan2(I, Q)``), so ``I = magnitude * sin(phase)`` and ``Q = magnitude * cos(phase)``.
+    ``magnitude * exp(1j * phase)`` would swap I and Q.
+    """
+    radius = np.asarray(magnitude, dtype=float)
+    angle = np.asarray(phase, dtype=float)
+    return radius * (np.sin(angle) + 1j * np.cos(angle))
+
+
 class QibocalEmulatorTask(BaseTask):
     """Base class of the ``qibocal_emulator`` backend's tasks; registers no task itself."""
 
@@ -181,6 +199,38 @@ class QibocalEmulatorTask(BaseTask):
         """Run this task's Qibocal protocol on ``qid``."""
         output = self.qibocal_backend(backend).run_protocol(self.protocol, [qid], parameters)
         return RunResult(raw_result=output)
+
+    @override
+    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+        """Return the acquired data of the task's qubit, saved before the fit runs.
+
+        A single-qubit run records one target; any other output has no qubit to export.
+        """
+        output = self.protocol_output(run_result)
+        if len(output.targets) != 1:
+            return []
+        target = output.targets[0]
+        return [self.pre_fit_raw_data(output, target)]
+
+    def pre_fit_raw_data(self, output: ProtocolOutput, target: QubitTarget) -> PreFitRawData:
+        """Return the protocol's acquired data for ``target`` as raw data.
+
+        Raises:
+            NotImplementedError: The task does not export raw data.
+
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not export raw data")
+
+    def raw_data(
+        self, target: QubitTarget, data: np.ndarray, axes: Mapping[str, Any]
+    ) -> PreFitRawData:
+        """Return pre-fit ``data`` and its sweep ``axes`` tagged with this task's protocol."""
+        return PreFitRawData(
+            target=str(target),
+            data=np.asarray(data),
+            axes={name: np.asarray(values, dtype=float) for name, values in axes.items()},
+            source_type=f"qibocal.{self.protocol}",
+        )
 
     @staticmethod
     def protocol_output(run_result: RunResult) -> ProtocolOutput:

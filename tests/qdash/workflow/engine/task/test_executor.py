@@ -1,5 +1,7 @@
 """Tests for TaskExecutor."""
 
+import asyncio
+import concurrent.futures
 from collections.abc import Iterator, Mapping
 from typing import Any, ClassVar
 from unittest.mock import ANY, MagicMock
@@ -29,6 +31,24 @@ from qdash.workflow.engine.task.result_processor import (
     R2ValidationError,
 )
 from qdash.workflow.engine.task.types import TaskExecutionError, TaskProtocol
+
+
+class CancelledRun(Exception):
+    """Named like ``prefect.exceptions.CancelledRun``, which is matched by name."""
+
+
+class ExternalSignal(BaseException):
+    """Named like ``prefect.exceptions.ExternalSignal``, which is matched by name."""
+
+
+class TerminationSignal(ExternalSignal):
+    """Named like Prefect's ``TerminationSignal``, raised in a flow on SIGTERM."""
+
+
+class _HardwareStateError(RuntimeError):
+    """A plugin error that left the hardware state unknown."""
+
+    abort_batch_retry = True
 
 
 class MockTask:
@@ -422,6 +442,97 @@ class TestTaskExecutorExecuteTask:
         assert mock_state_manager.start_task.call_count == 2
         assert mock_state_manager.end_task.call_count == 2
 
+    @pytest.mark.parametrize(
+        "cause",
+        [
+            pytest.param(asyncio.CancelledError, id="asyncio-cancelled"),
+            pytest.param(concurrent.futures.CancelledError, id="futures-cancelled"),
+            pytest.param(lambda: CancelledRun("cancelled"), id="prefect-cancelled-run"),
+            pytest.param(lambda: _HardwareStateError("port unknown"), id="abort-batch-retry"),
+            pytest.param(
+                lambda: ExceptionGroup("stop", [concurrent.futures.CancelledError()]),
+                id="grouped-cancellation",
+            ),
+            pytest.param(lambda: TerminationSignal(15), id="termination-signal"),
+            pytest.param(lambda: ExternalSignal("stop"), id="external-signal"),
+            pytest.param(
+                lambda: BaseExceptionGroup("stop", [TerminationSignal(15)]),
+                id="grouped-termination-signal",
+            ),
+        ],
+    )
+    def test_a_postprocess_error_linked_to_a_batch_ending_error_propagates(
+        self, executor: TaskExecutor, mock_state_manager: MagicMock, cause: Any
+    ) -> None:
+        """A ValueError raised while handling a cancellation or hardware error is not a qid failure."""
+        task: Any = MockTask()
+        task.batch_run = MagicMock(return_value=RunResult(raw_result={"0": {}, "4": {}}))
+        linked = cause()
+
+        def postprocess(_backend: Any, _execution_id: str, _run: Any, qid: str) -> Any:
+            if qid == "0":
+                raise ValueError("interrupted during fit") from linked
+            return PostProcessResult(output_parameters={})
+
+        task.postprocess = postprocess
+        session: Any = MockSession()
+
+        with pytest.raises(ValueError, match="interrupted during fit") as raised:
+            executor.execute_batch(task, session, ["0", "4"])
+
+        assert raised.value.__cause__ is linked
+
+    def test_a_plain_postprocess_value_error_fails_only_its_qid(
+        self, executor: TaskExecutor
+    ) -> None:
+        task: Any = MockTask()
+        task.batch_run = MagicMock(return_value=RunResult(raw_result={"0": {}, "4": {}}))
+
+        def postprocess(_backend: Any, _execution_id: str, _run: Any, qid: str) -> Any:
+            if qid == "0":
+                raise ValueError("fit failed")
+            return PostProcessResult(output_parameters={})
+
+        task.postprocess = postprocess
+        session: Any = MockSession()
+
+        _, results = executor.execute_batch(task, session, ["0", "4"])
+
+        assert results["0"].success is False
+        assert results["4"].success is True
+
+    def test_execute_batch_records_each_qids_resolved_inputs_before_the_run(
+        self, executor: TaskExecutor, mock_state_manager: MagicMock
+    ) -> None:
+        """A batch qid's record carries the inputs its task resolved for it, as a run's does."""
+        events: list[str] = []
+
+        class ResolvingTask(MockTask):
+            def __init__(self) -> None:
+                super().__init__()
+                self.resolved: dict[str, dict[str, InputParameterModel]] = {}
+
+            def prepare_batch_inputs(self, backend: Any, qid: str) -> None:
+                self.resolved[qid] = {
+                    "readout_amplitude": InputParameterModel(value=0.01 * int(qid))
+                }
+
+            def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
+                return self.resolved.get(qid) if qid != "8" else None
+
+            @override
+            def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
+                events.append("batch_run")
+                return RunResult(raw_result={qid: {} for qid in qids})
+
+        mock_state_manager.put_input_parameters.side_effect = lambda _name, params, _type, qid: (
+            events.append(f"inputs:{qid}:{params['readout_amplitude'].value}")
+        )
+
+        executor.execute_batch(ResolvingTask(), MockSession(), ["0", "4", "8"])  # ty: ignore[invalid-argument-type]
+
+        assert events == ["inputs:0:0.0", "inputs:4:0.04", "batch_run"]
+
     def test_execute_batch_re_records_run_parameters_a_batch_run_changed(
         self, executor: TaskExecutor, mock_state_manager: MagicMock
     ) -> None:
@@ -611,7 +722,9 @@ class TestTaskExecutorExecuteTask:
             events.append(f"postprocess:{args[-1]}")
             return original_postprocess(*args)
 
-        def record_save(raw_data: list[Any], _name: str, _type: str, qid: str) -> list[str]:
+        def record_save(
+            raw_data: list[Any], _name: str, _type: str, qid: str, **_kwargs: Any
+        ) -> list[str]:
             events.append(f"save:{qid}")
             return [f"/{qid}.nc"]
 
@@ -791,7 +904,7 @@ class TestTaskExecutorExecuteTask:
             events.append("postprocess")
             return original_postprocess(*args)
 
-        def record_save(*args: Any) -> list[str]:
+        def record_save(*args: Any, **_kwargs: Any) -> list[str]:
             events.append("save")
             return []
 
@@ -1907,7 +2020,7 @@ class TestPostprocessResultParity:
         return task
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
-    def test_r2_failure_clears_outputs_and_saves_backend_as_failed(
+    def test_r2_failure_commits_no_outputs_and_saves_backend_as_failed(
         self,
         executor: TaskExecutor,
         state_manager: MagicMock,
@@ -1928,8 +2041,8 @@ class TestPostprocessResultParity:
 
         assert success is False
         assert message == "CheckRabi R² value too low: 0.2000 (threshold = 0.7)"
-        state_manager.put_output_parameters.assert_called_once()
-        state_manager.clear_output_parameters.assert_called_with("CheckRabi", "qubit", "0")
+        # R² is judged before anything is committed, so the outputs never reach calib_data.
+        state_manager.put_output_parameters.assert_not_called()
         backend_saver.save.assert_called_once_with(task, service, "0", ANY, False)
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
@@ -1955,7 +2068,7 @@ class TestPostprocessResultParity:
 
         assert (success, message) == (False, "out of range")
         saver.save_figures.assert_called_once()
-        state_manager.clear_output_parameters.assert_called_once_with("CheckRabi", "qubit", "0")
+        state_manager.put_output_parameters.assert_not_called()
         backend_saver.save.assert_called_once()
         assert backend_saver.save.call_args.args[-1] is False
 
@@ -2005,7 +2118,7 @@ class TestPostprocessResultParity:
         success, _ = self._run(executor, task, mode, service)
 
         assert success is True
-        state_manager.clear_output_parameters.assert_called_once_with("CheckRabi", "qubit", "0")
+        state_manager.put_output_parameters.assert_not_called()
         assert backend_saver.save.call_args.args[-1] is False
 
     @pytest.mark.parametrize("mode", ["single", "batch"])

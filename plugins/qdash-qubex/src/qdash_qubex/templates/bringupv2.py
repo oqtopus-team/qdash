@@ -226,8 +226,9 @@ def bringupv2(
               all of its tasks; each qubit runs alone, so no task multiplexes qubits
             - "sequential": one MUX at a time, its qubits run as in "parallel_by_mux"
             "simultaneous_spectroscopy" is accepted by the type but cannot run this
-            task list: CheckResonatorQubitMapping does not support batch execution,
-            so the step is rejected before any hardware work.
+            task list: CheckResonatorSpectroscopy and CheckResonatorQubitMapping
+            are MUX-level, which that mode rejects, so the step is rejected before
+            any hardware work.
         flow_name: Saved flow name QDash injects at launch; keep it in the signature
             and do not pass it on (session.run reads the launch name itself)
         project_id: Project ID (auto-injected)

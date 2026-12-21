@@ -51,7 +51,10 @@ export type TimeseriesToolDependencies = {
   investigationContext?: () => TimeseriesInvestigationContext | undefined;
 };
 
-export function registerTimeseriesComparisonTool(pi: ExtensionAPI, dependencies: TimeseriesToolDependencies): void {
+export function registerTimeseriesComparisonTool(
+  pi: Pick<ExtensionAPI, "registerTool">,
+  dependencies: TimeseriesToolDependencies,
+): void {
   pi.registerTool({
     name: "qdash_inspect_timeseries_csv",
     label: "QDash Inspect Timeseries CSV",

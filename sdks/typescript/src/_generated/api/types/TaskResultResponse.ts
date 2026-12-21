@@ -52,6 +52,8 @@ export interface TaskResultResponse {
     warnings?: QDashApi.TaskWarning[] | undefined;
     source_task_id?: (string | null) | undefined;
     re_executions?: QDashApi.ReExecutionEntry[] | undefined;
+    /** Whether the backend this result was measured on can re-analyze it (previews under /reanalysis) */
+    reanalyzable?: boolean | undefined;
     start_at?: (string | null) | undefined;
     end_at?: (string | null) | undefined;
     elapsed_time?: (string | null) | undefined;

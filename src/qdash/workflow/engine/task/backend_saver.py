@@ -14,7 +14,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
-from qdash.datamodel.task import TaskResultOutputParameter
+from qdash.datamodel.task import TaskResultOutputParameter, TaskStatusModel
 from qdash.plugin_sdk import CalibrationNoteCapability, OutputParameterSpec
 from qdash.workflow.backends.adapters import backend_params_updater, resolve_backend_capability
 from qdash.workflow.engine.task.result_processor import is_invalid_measurement
@@ -123,6 +123,22 @@ def _require_publishable(task_name: str, output_name: str, parameter: object) ->
             raise ValueError(msg)
 
 
+def _is_publishable_task(task_model: BaseTaskResultModel) -> bool:
+    """Whether a task result may write calibration values; a failed one never does.
+
+    The executor rolls back a failed task's outputs, so this only guards a caller
+    that saves a failed result anyway.
+    """
+    if task_model.status == TaskStatusModel.FAILED:
+        logger.warning(
+            "Refusing to publish outputs of failed task %s (task_id=%s)",
+            task_model.name,
+            task_model.task_id,
+        )
+        return False
+    return True
+
+
 def _as_parameter_dict(parameter: TaskResultOutputParameter) -> dict[str, Any]:
     """Return a detached dict copy of a parameter model, dict, or bare value."""
     if hasattr(parameter, "model_dump"):
@@ -226,7 +242,7 @@ class BackendSaver:
         task_model = self._state_manager.get_task(task.get_name(), task.get_task_type(), qid)
         plan = self._build_persistence_plan(task, task_model.output_parameters)
 
-        if not plan.output_parameters:
+        if not plan.output_parameters or not _is_publishable_task(task_model):
             return
         if not self._update_calibration_parameters:
             self._mark_database_not_updated(task_model, plan)
@@ -278,8 +294,10 @@ class BackendSaver:
             self._mark_database_not_updated(task_model, plan)
             return
 
-        self._persist_to_calibration_db(task, execution_record, qid, task_model, plan)
-        self._maybe_update_backend_params(task, execution_record, qid, backend, plan, success)
+        self._persist_to_calibration_db(task, execution_record, qid, task_model, plan, success)
+        # The database write above already refused (and logged) a failed task.
+        if task_model.status != TaskStatusModel.FAILED:
+            self._maybe_update_backend_params(task, execution_record, qid, backend, plan, success)
 
     def _maybe_update_calibration_note(
         self,
@@ -317,9 +335,26 @@ class BackendSaver:
         qid: str,
         task_model: BaseTaskResultModel,
         plan: PersistencePlan,
+        success: bool,
     ) -> None:
-        """Write qubit or coupling outputs to the authoritative calibration database."""
-        if not plan.output_parameters:
+        """Write qubit or coupling outputs to the authoritative calibration database.
+
+        Staged runs, failed tasks, and results saved with ``success=False`` (a
+        rejected validation or failed R²) never reach the database, even when a
+        caller left unvalidated outputs on the task.
+        """
+        if (
+            not plan.output_parameters
+            or not self._update_calibration_parameters
+            or not _is_publishable_task(task_model)
+        ):
+            return
+        if not success:
+            logger.warning(
+                "Refusing to write unvalidated outputs of %s (task_id=%s) to the calibration DB",
+                task_model.name,
+                task_model.task_id,
+            )
             return
         repository = self._calibration_repository_for(task)
         if repository is None:
@@ -368,21 +403,20 @@ class BackendSaver:
         plan: PersistencePlan,
         success: bool,
     ) -> None:
-        """Sync qubit outputs to backend params on success or when force-updating."""
-        task_name = task.get_name()
-        if not success and not self._force_update_params:
+        """Sync accepted qubit outputs to backend params.
+
+        A result saved with ``success=False`` (a rejected validation or failed R²)
+        never reaches backend params, even with ``force_update_params``.
+        """
+        if not success:
             logger.info(
-                "Skipping backend parameter updates for %s due to failed R² validation",
-                task_name,
+                "Skipping backend parameter updates for %s: the result was not accepted%s",
+                task.get_name(),
+                " (force_update_params does not apply)" if self._force_update_params else "",
             )
             return
         if not plan.output_parameters or not task.is_qubit_task():
             return
-        if not success:
-            logger.info(
-                "Force-updating backend params for %s despite failed R² validation",
-                task_name,
-            )
         self._update_backend_params(backend, execution_record, qid, plan.persisted_parameters)
 
     @staticmethod

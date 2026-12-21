@@ -12,6 +12,7 @@ from qdash.common.config.plugins import get_tasks
 from qdash.plugin_sdk import InputParameterModel
 from qdash.workflow.service._internal.one_qubit_stage_runner import batch_capable_tasks
 from qdash_qubex.analysis.spectroscopy import DEFAULT_MIN_WINDOW_GHZ
+from qdash_qubex.tasks._runtime import batch_inputs
 from qdash_qubex.tasks.cw.check_qubit_frequency_window import (
     CheckQubitFrequencyWindow,
 )
@@ -201,26 +202,34 @@ def test_check_qubit_spectroscopy_batch_run_uses_per_qid_windows(monkeypatch) ->
     exp = _FakeExperiment(default_range=(6.5, 9.5, 0.005))
     backend = _fake_backend(exp)
     task = CheckQubitSpectroscopy()
-    task.input_parameters["readout_amplitude"] = InputParameterModel(value=0.015)
     monkeypatch.setattr(task, "save_calibration", lambda _b: None)
     monkeypatch.setattr(task, "_recover_f01", lambda _exp, _qid, _label, result, **_kw: result)
+    base = {
+        "readout_frequency": {"value": 10.0, "unit": "GHz"},
+        "readout_amplitude": {"value": 0.015, "unit": "a.u."},
+    }
+    # Q32 has a narrow window, Q33 a distinct one, and Q34 none (full control-box band).
+    windows = {"32": (7.20, 7.80), "33": (8.30, 8.90)}
+    stored = {
+        qid: {
+            **base,
+            **(
+                {
+                    "qubit_frequency_window_min": {"value": windows[qid][0], "unit": "GHz"},
+                    "qubit_frequency_window_max": {"value": windows[qid][1], "unit": "GHz"},
+                }
+                if qid in windows
+                else {}
+            ),
+        }
+        for qid in ("32", "33", "34")
+    }
+    monkeypatch.setattr(batch_inputs, "stored_calibration", lambda _backend, qid: stored[qid])
+    for qid in ("32", "33", "34"):
+        task.batch_runner.prepare_inputs(backend, qid)
+        task.resolve_run_parameters(backend, qid)
 
-    # First qid has a narrow window [7.20, 7.80].
-    task.input_parameters["qubit_frequency_window_min"] = InputParameterModel(value=7.20)
-    task.input_parameters["qubit_frequency_window_max"] = InputParameterModel(value=7.80)
-    task.resolve_run_parameters(backend, "32")
-
-    # Second qid has a distinct window [8.30, 8.90].
-    task.input_parameters["qubit_frequency_window_min"] = InputParameterModel(value=8.30)
-    task.input_parameters["qubit_frequency_window_max"] = InputParameterModel(value=8.90)
-    task.resolve_run_parameters(backend, "33")
-
-    # Third qid has no stored window -> falls back to full control-box band.
-    task.input_parameters["qubit_frequency_window_min"] = InputParameterModel(value=None)
-    task.input_parameters["qubit_frequency_window_max"] = InputParameterModel(value=None)
-    task.resolve_run_parameters(backend, "34")
-
-    task.batch_run(backend, ["32", "33", "34"])
+    task.batch_runner.run(backend, ["32", "33", "34"])
 
     assert len(exp.calls) == 3
     q32_freqs = np.asarray(exp.calls[0]["frequency_range"], dtype=float)

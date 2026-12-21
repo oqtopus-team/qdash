@@ -15,7 +15,7 @@ from qdash.plugin_sdk import TaskTypes
 from qdash.workflow.engine.task.state_manager.lookup import CallKey, call_key
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, MutableMapping
+    from collections.abc import Callable, Iterable, MutableMapping
 
     from qdash.datamodel.task import CalibDataModel, TaskResultModel
     from qdash.datamodel.task_invocation import TaskInvocation
@@ -55,6 +55,7 @@ class DistributedRunTracker:
         qids: list[str],
         invocation: TaskInvocation | None,
         last_task_id_by_qid: MutableMapping[str, str],
+        representative_of: Callable[[str], str | None] | None = None,
     ) -> None:
         """Track runs a MUX-level task fanned out to qubits other than ``qids``.
 
@@ -63,17 +64,26 @@ class DistributedRunTracker:
         it in ``last_task_id_by_qid`` lets that qubit's next task chain to its own run,
         not the representative's, and tracking it lets the step stop that qubit's later
         calls when its run failed.
+
+        A single-target run is the representative of everything it fanned out. A batch
+        over several MUX representatives attributes each fanned-out run to the
+        representative ``representative_of`` names for that qubit, when that
+        representative is one of ``qids``; without it a batch tracks no failures.
         """
         if task_type != TaskTypes.QUBIT:
             return
         targets = {canonical_qid(qid) for qid in qids}
         key_of_call = call_key(task_name, invocation)
-        # Only a single-target run has one representative to attribute failures to.
-        representative = canonical_qid(qids[0]) if len(qids) == 1 else None
+        single_representative = canonical_qid(qids[0]) if len(qids) == 1 else None
         for qid, tasks in task_result.qubit_tasks.items():
             key = canonical_qid(qid)
             if key in targets:
                 continue
+            representative = single_representative
+            if representative is None and representative_of is not None:
+                candidate = representative_of(key)
+                if candidate is not None and canonical_qid(candidate) in targets:
+                    representative = canonical_qid(candidate)
             for task in tasks:
                 if task.name != task_name:
                     continue

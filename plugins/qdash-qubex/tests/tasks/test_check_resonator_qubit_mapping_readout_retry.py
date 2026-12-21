@@ -83,10 +83,10 @@ def test_noisy_column_is_retried_alone_and_recovered_qubit_publishes_lower_power
     assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
     assert len(raw["spectroscopy"]) == 16
     assert "recovered qid(s) ['1']" in caplog.text
-    assert figure_candidates[0][0].readout_amplitude == pytest.approx(RETRIED_AMPLITUDE)
     assert "1" in raw["windows"]
 
     outputs = task.postprocess(backend, "exec-1", run_result, "1").output_parameters
+    assert figure_candidates[0][0].readout_amplitude == pytest.approx(RETRIED_AMPLITUDE)
     assert outputs["resonator_frequency"].value == 10.10
     assert outputs["readout_amplitude"].value == pytest.approx(RETRIED_AMPLITUDE)
     assert outputs["optimal_power"].value == pytest.approx(-25.0)

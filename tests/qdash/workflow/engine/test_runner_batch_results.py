@@ -171,3 +171,50 @@ def test_successful_rerun_removes_only_aliases_still_owned_by_task(batch: bool) 
     assert calib["shared_alias"].value == 5.0
     assert calib["new_alias"].value == 4.4
     assert set(execution_data.qubit["0"]) == set(calib)
+
+
+def test_merge_calib_data_merges_per_parameter() -> None:
+    """A call's copy of a qid never erases values the session gained meanwhile."""
+    runner = object.__new__(ExecutionRunner)
+    session = CalibDataModel(
+        qubit={
+            "0": {"t1": ParameterModel(value=30.0), "qubit_frequency": ParameterModel(value=4.9)}
+        },
+        coupling={"0-1": {"zx90_gate_fidelity": ParameterModel(value=0.9)}},
+    )
+    runner._task_context = cast(
+        "TaskContext", SimpleNamespace(state=SimpleNamespace(calib_data=session))
+    )
+    executed = SimpleNamespace(
+        calib_data=CalibDataModel(
+            qubit={
+                "0": {"qubit_frequency": ParameterModel(value=5.1)},
+                "1": {"t1": ParameterModel(value=20.0)},
+            },
+            coupling={"0-1": {"cr_amplitude": ParameterModel(value=0.2)}},
+        )
+    )
+
+    runner._merge_calib_data(cast("TaskContext", executed), update_calibration_parameters=True)
+
+    assert {k: v.value for k, v in session.qubit["0"].items()} == {
+        "t1": 30.0,
+        "qubit_frequency": 5.1,
+    }
+    assert session.qubit["1"]["t1"].value == 20.0
+    assert set(session.coupling["0-1"]) == {"zx90_gate_fidelity", "cr_amplitude"}
+
+
+def test_merge_calib_data_skips_staged_runs() -> None:
+    runner = object.__new__(ExecutionRunner)
+    session = CalibDataModel(qubit={"0": {"qubit_frequency": ParameterModel(value=4.9)}})
+    runner._task_context = cast(
+        "TaskContext", SimpleNamespace(state=SimpleNamespace(calib_data=session))
+    )
+    executed = SimpleNamespace(
+        calib_data=CalibDataModel(qubit={"0": {"qubit_frequency": ParameterModel(value=5.1)}})
+    )
+
+    runner._merge_calib_data(cast("TaskContext", executed), update_calibration_parameters=False)
+
+    assert session.qubit["0"]["qubit_frequency"].value == 4.9

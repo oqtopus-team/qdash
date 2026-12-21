@@ -148,8 +148,9 @@ and optional Configure call. False also disables GitHub push. Agent actions send
 Deprecated `persist_output_parameters` or nested settings are accepted only when all supplied
 values agree; conflicts fail before hardware work. Migrate to the top-level field.
 
-`force_update_params` (API `update_params`) does not enable publication by itself. Publication
-must be enabled before forced backend updates can occur.
+`force_update_params` (API `update_params`) is kept for compatibility and does not enable
+publication. A result rejected by postprocess validation or its R² check never reaches the
+calibration database or backend parameters, with or without it.
 For destinations and failure ordering, see [Calibration Data Lifecycle](/developer-guide/workflow/calibration-data-lifecycle/).
 
 ## Entry points and testing

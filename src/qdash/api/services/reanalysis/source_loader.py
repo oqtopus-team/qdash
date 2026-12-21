@@ -34,6 +34,9 @@ class ReanalysisSource:
     # Stored as ``{name: {"value": ..., "value_type": ...}}``; empty for an inline figure.
     run_parameters: Mapping[str, Any]
     raw_figure: go.Figure
+    # The backend the stored result was measured on; None for an inline figure or a result
+    # recorded before backends were stored, which any installed backend may re-analyze.
+    backend: str | None = None
 
 
 def load_source_doc(

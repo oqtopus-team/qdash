@@ -30,6 +30,7 @@ A template with both ``mux`` and ``muxes`` is ambiguous and rejected.
 from __future__ import annotations
 
 import logging
+import threading
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -455,25 +456,101 @@ def load_topology(topology_id: str) -> TopologyDefinition:
 
 
 def clear_topology_cache() -> None:
-    """Forget loaded topologies so core and plugin templates are read again."""
+    """Forget loaded topologies so core and plugin templates are read again.
+
+    A listing that started reading before the clear does not publish its result.
+    """
+    global _core_summary_cache, _core_summary_generation
     load_topology.cache_clear()
     _plugin_topologies.cache_clear()
+    with _core_summary_lock:
+        _core_summary_generation += 1
+        _core_summary_cache = None
+
+
+_FileStamp = tuple[int, int, int, int] | None
+"""``(inode, mtime_ns, ctime_ns, size)`` of a file, or ``None`` when it cannot be stat'ed."""
+_CoreSnapshot = tuple[tuple[str, str, _FileStamp], ...]
+_core_summary_cache: tuple[_CoreSnapshot, dict[str, dict[str, Any]]] | None = None
+_core_summary_generation = 0
+_core_summary_lock = threading.Lock()
+
+
+def _core_snapshot(files: dict[str, Path]) -> _CoreSnapshot:
+    """Identify the core topology files by path, inode, modification times and size.
+
+    ``ctime_ns`` changes on every write or replacement and cannot be set back, so a
+    rewrite is seen even when it keeps the size and ``mtime_ns``.
+    """
+    snapshot: list[tuple[str, str, _FileStamp]] = []
+    for stem, path in sorted(files.items()):
+        try:
+            stat = path.stat()
+        except OSError:
+            snapshot.append((stem, str(path), None))
+            continue
+        stamp = (stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+        snapshot.append((stem, str(path), stamp))
+    return tuple(snapshot)
+
+
+def _read_core_summaries(files: dict[str, Path]) -> tuple[dict[str, dict[str, Any]], bool]:
+    """Parse the ``id``, ``name`` and ``num_qubits`` of each core topology file by stem.
+
+    Also return whether the result may be cached: a file that could not be read, unlike
+    one whose content is invalid, may be readable on the next call without changing.
+    """
+    summaries: dict[str, dict[str, Any]] = {}
+    cacheable = True
+    for stem, path in files.items():
+        try:
+            with path.open(encoding="utf-8") as f:
+                data = yaml.safe_load(f)
+        except OSError:
+            logger.warning("Skipping unreadable topology file: %s", path)
+            cacheable = False
+            continue
+        except Exception:
+            logger.warning("Skipping invalid topology file: %s", path)
+            continue
+        if not isinstance(data, dict):
+            logger.warning("Skipping invalid topology file: %s", path)
+            continue
+        summaries[stem] = {
+            "id": data.get("id", stem),
+            "name": data.get("name", stem),
+            "num_qubits": data.get("num_qubits", 0),
+        }
+    return summaries, cacheable
+
+
+def _core_summaries() -> dict[str, dict[str, Any]]:
+    """Return the core topology summaries, reparsed only when a file changes.
+
+    The cache is keyed by each file's path, inode, modification times and size, so
+    editing, adding or removing a file reads the directory again. A result is not kept
+    when it misses an unreadable file, when a file changed while it was read, or when
+    it was read before :func:`clear_topology_cache`.
+    """
+    global _core_summary_cache
+    with _core_summary_lock:
+        generation = _core_summary_generation
+        cached = _core_summary_cache
+    files = _core_topology_files()
+    snapshot = _core_snapshot(files)
+    if cached is not None and cached[0] == snapshot:
+        return cached[1]
+    summaries, cacheable = _read_core_summaries(files)
+    if cacheable and _core_snapshot(files) == snapshot:
+        with _core_summary_lock:
+            if generation == _core_summary_generation:
+                _core_summary_cache = (snapshot, summaries)
+    return summaries
 
 
 def list_topologies(size: int | None = None) -> list[dict[str, Any]]:
     """List the core and plugin-contributed topology definitions, sorted by ID."""
-    topologies: dict[str, dict[str, Any]] = {}
-    for stem, path in _core_topology_files().items():
-        try:
-            with path.open(encoding="utf-8") as f:
-                data = yaml.safe_load(f)
-            topologies[stem] = {
-                "id": data.get("id", stem),
-                "name": data.get("name", stem),
-                "num_qubits": data.get("num_qubits", 0),
-            }
-        except Exception:
-            logger.warning("Skipping invalid topology file: %s", path)
+    topologies = {stem: dict(summary) for stem, summary in _core_summaries().items()}
     for topology_id, topology in _plugin_topologies().items():
         topologies.setdefault(
             topology_id,

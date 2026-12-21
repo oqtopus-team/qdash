@@ -201,7 +201,7 @@ def test_batch_repeats_a_call_per_batch_and_stops_only_the_failed_qubit() -> Non
 def test_batch_preflight_rejects_input_overrides_and_non_batch_tasks(monkeypatch: Any) -> None:
     runner = OneQubitStageRunner(_session())
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.one_qubit_stage_runner.batch_capable_tasks",
+        "qdash.workflow.service._internal.mux_execution.batch_capable_tasks",
         lambda backend: {"CheckQubitSpectroscopy": True, "CheckRabi": False},
     )
 
@@ -220,13 +220,32 @@ def test_batch_preflight_rejects_input_overrides_and_non_batch_tasks(monkeypatch
     runner.preflight_batch(_plan(TaskCall(name="CheckQubitSpectroscopy", run={"shots": 1})))
 
 
+@pytest.mark.parametrize("task_name", ["CheckResonatorQubitMapping", "CheckResonatorSpectroscopy"])
+def test_batch_preflight_rejects_mux_level_tasks(task_name: str) -> None:
+    import qdash_qubex.tasks  # noqa: F401 - registers the qubex tasks
+
+    runner = OneQubitStageRunner(_session())
+
+    with pytest.raises(ValueError, match="cannot run this step") as error:
+        runner.preflight_batch(
+            _plan(TaskCall(name="CheckQubitSpectroscopy"), TaskCall(name=task_name))
+        )
+
+    message = str(error.value)
+    assert f"spectroscopy.{task_name} ({task_name}): task is MUX-level" in message
+    assert "parallel_batch or parallel_by_mux" in message
+    assert "CheckQubitSpectroscopy (CheckQubitSpectroscopy)" not in message
+
+
 def test_batch_capable_tasks_reads_the_task_registry() -> None:
     import qdash_qubex.tasks  # noqa: F401
     from qdash.workflow.service._internal.one_qubit_stage_runner import batch_capable_tasks
 
     capable = batch_capable_tasks("qubex")
     assert capable["CheckQubitSpectroscopy"] is True
-    assert capable["CheckRabi"] is False
+    assert capable["CheckRabi"] is True
+    assert capable["ReadoutClassification"] is True
+    assert capable["X180InterleavedRandomizedBenchmarking"] is False
 
 
 def test_fake_batch_preflight_rejects_inherited_stub() -> None:
@@ -243,3 +262,28 @@ def test_fake_batch_preflight_rejects_inherited_stub() -> None:
     runner = OneQubitStageRunner(_session("qubex_emulator"))
     with pytest.raises(ValueError, match=r"QubexEmulatorBringUp.*does not support batch execution"):
         runner.preflight_batch(_plan(TaskCall(name="QubexEmulatorBringUp")))
+
+
+@pytest.mark.parametrize("step_kind", ["BringUp", "OneQubit"])
+def test_step_preflight_rejects_a_mux_level_simultaneous_spectroscopy_plan(
+    monkeypatch: Any, step_kind: str
+) -> None:
+    import qdash_qubex.tasks  # noqa: F401 - registers the qubex tasks
+    from qdash.workflow.service import steps
+
+    session = SimpleNamespace(backend_name="qubex", task_parameters={})
+    step_class = getattr(steps, step_kind)
+    bad = step_class(
+        execution_mode="simultaneous_spectroscopy",
+        tasks=[TaskCall(name="CheckResonatorQubitMapping")],
+    )
+    ok = step_class(
+        execution_mode="simultaneous_spectroscopy",
+        tasks=[TaskCall(name="CheckQubitSpectroscopy")],
+    )
+    for step in (bad, ok):
+        monkeypatch.setattr(step, "step_calls", lambda _session, step=step: _plan(*step.tasks))
+
+    ok.preflight(cast("ExecutionRuntime", session))
+    with pytest.raises(ValueError, match=r"CheckResonatorQubitMapping\): task is MUX-level"):
+        bad.preflight(cast("ExecutionRuntime", session))

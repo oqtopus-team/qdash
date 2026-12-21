@@ -1,11 +1,11 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { Eye, EyeOff, Info } from "lucide-react";
-import { useState } from "react";
+import { Info } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 import { getGetCurrentUserQueryKey, useChangePassword } from "@/client/auth/auth";
+import { PasswordField } from "@/components/ui/PasswordField";
 import { useToast } from "@/components/ui/Toast";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 
@@ -21,27 +21,17 @@ const passwordChangeSchema = z
   });
 
 type PasswordChangeFormData = z.infer<typeof passwordChangeSchema>;
-type PasswordField = keyof PasswordChangeFormData;
+type PasswordFieldName = keyof PasswordChangeFormData;
 
 interface PasswordInputProps {
-  field: PasswordField;
+  field: PasswordFieldName;
   label: string;
   placeholder: string;
-  visible: boolean;
-  onToggleVisibility: () => void;
   register: ReturnType<typeof useForm<PasswordChangeFormData>>["register"];
   error?: string;
 }
 
-function PasswordInput({
-  field,
-  label,
-  placeholder,
-  visible,
-  onToggleVisibility,
-  register,
-  error,
-}: PasswordInputProps) {
+function PasswordInput({ field, label, placeholder, register, error }: PasswordInputProps) {
   const errorId = `${field}-error`;
 
   return (
@@ -49,28 +39,15 @@ function PasswordInput({
       <label className="label" htmlFor={field}>
         <span className="label-text">{label}</span>
       </label>
-      <label
-        className={`input input-bordered flex w-full items-center gap-2 ${error ? "input-error" : ""}`}
-      >
-        <input
-          id={field}
-          type={visible ? "text" : "password"}
-          className="grow"
-          placeholder={placeholder}
-          autoComplete={field === "currentPassword" ? "current-password" : "new-password"}
-          aria-invalid={Boolean(error)}
-          aria-describedby={error ? errorId : undefined}
-          {...register(field)}
-        />
-        <button
-          type="button"
-          className="btn btn-ghost btn-xs btn-square"
-          onClick={onToggleVisibility}
-          aria-label={`${visible ? "Hide" : "Show"} ${label.toLowerCase()}`}
-        >
-          {visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
-        </button>
-      </label>
+      <PasswordField
+        id={field}
+        placeholder={placeholder}
+        autoComplete={field === "currentPassword" ? "current-password" : "new-password"}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? errorId : undefined}
+        toggleLabel={`Show ${label.toLowerCase()}`}
+        {...register(field)}
+      />
       {error && (
         <p id={errorId} className="mt-1 text-sm text-error">
           {error}
@@ -83,7 +60,6 @@ function PasswordInput({
 export function PasswordChangeCard() {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [visibleFields, setVisibleFields] = useState<Set<PasswordField>>(new Set());
   const {
     register,
     handleSubmit,
@@ -111,15 +87,6 @@ export function PasswordChangeCard() {
     },
   });
 
-  const toggleVisibility = (field: PasswordField) => {
-    setVisibleFields((current) => {
-      const next = new Set(current);
-      if (next.has(field)) next.delete(field);
-      else next.add(field);
-      return next;
-    });
-  };
-
   const submit = (data: PasswordChangeFormData) => {
     changePasswordMutation.mutate({
       data: { current_password: data.currentPassword, new_password: data.newPassword },
@@ -135,8 +102,6 @@ export function PasswordChangeCard() {
             field="currentPassword"
             label="Current Password"
             placeholder="Enter current password"
-            visible={visibleFields.has("currentPassword")}
-            onToggleVisibility={() => toggleVisibility("currentPassword")}
             register={register}
             error={errors.currentPassword?.message}
           />
@@ -144,8 +109,6 @@ export function PasswordChangeCard() {
             field="newPassword"
             label="New Password"
             placeholder="Enter new password"
-            visible={visibleFields.has("newPassword")}
-            onToggleVisibility={() => toggleVisibility("newPassword")}
             register={register}
             error={errors.newPassword?.message}
           />
@@ -153,8 +116,6 @@ export function PasswordChangeCard() {
             field="confirmPassword"
             label="Confirm New Password"
             placeholder="Confirm new password"
-            visible={visibleFields.has("confirmPassword")}
-            onToggleVisibility={() => toggleVisibility("confirmPassword")}
             register={register}
             error={errors.confirmPassword?.message}
           />

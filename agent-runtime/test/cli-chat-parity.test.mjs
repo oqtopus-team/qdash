@@ -356,6 +356,7 @@ function startFixture() {
           { chip_id: "A", size: 16, activity_status: "active" },
           { chip_id: "B", size: 64 },
         ],
+        total: 2,
       });
     }
     if (url.pathname === "/task-results" && PAGED_CHIPS.has(url.searchParams.get("chip_id"))) {

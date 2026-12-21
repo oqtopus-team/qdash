@@ -100,6 +100,7 @@ _STABLE: Final = frozenset(
         "ParamsRollbackResult",
         # Calibration task and parameter contracts.
         "BaseTask",
+        "BatchRunner",
         "batch_run_stub",
         "ParameterSpec",
         "InputParameterSpec",
@@ -213,6 +214,8 @@ _EXPERIMENTAL: Final = frozenset(
         "NetCDFDataModel",
         "NetCDFArtifact",
         "NDArray",
+        "RawDataArtifact",
+        "RawDataFile",
         # Runtime services.
         "QDashServices",
         "CalibrationNoteStore",

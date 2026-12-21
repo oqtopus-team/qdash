@@ -3,5 +3,6 @@
 import typing
 
 BringUpStepExecutionMode = typing.Union[
-    typing.Literal["parallel_by_round", "parallel_by_mux", "simultaneous_spectroscopy", "sequential"], typing.Any
+    typing.Literal["parallel_by_round", "parallel_by_mux", "simultaneous_spectroscopy", "sequential", "parallel_batch"],
+    typing.Any,
 ]

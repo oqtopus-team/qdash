@@ -1,3 +1,4 @@
+from functools import cached_property
 from typing import ClassVar
 
 import numpy as np
@@ -20,6 +21,10 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    OneQubitBatchRunner,
+    per_qubit_postprocess,
+)
 from qdash_qubex.tasks.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -92,6 +97,7 @@ class CheckT2Echo(QubexTask):
     )
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -125,3 +131,13 @@ class CheckT2Echo(QubexTask):
         r2 = result.data[exp.get_qubit_label(int(qid))].r2
         self.save_calibration(backend)
         return RunResult(raw_result=result, r2={qid: r2})
+
+    @cached_property
+    @override
+    def batch_runner(self) -> OneQubitBatchRunner:
+        """Runs every batch, each qubit of a group on its own.
+
+        Qubex's t2_experiment refocuses every target with one shared pi_cpmg
+        waveform, while ``run`` uses each qubit's own pi pulse.
+        """
+        return OneQubitBatchRunner(self)

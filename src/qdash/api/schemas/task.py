@@ -365,6 +365,13 @@ class TaskResultResponse(BaseModel):
     )
     source_task_id: str | None = None
     re_executions: list[ReExecutionEntry] = []
+    reanalyzable: bool = Field(
+        default=False,
+        description=(
+            "Whether the backend this result was measured on can re-analyze it "
+            "(previews under /reanalysis)"
+        ),
+    )
     start_at: datetime | None = None
     end_at: datetime | None = None
     elapsed_time: ElapsedTime = None

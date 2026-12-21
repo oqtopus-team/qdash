@@ -5,6 +5,7 @@ import { Type } from "typebox";
 import { pausedSessionConflict } from "../lib/session/agent-loop.js";
 import { toTextToolResult } from "../lib/query/results.js";
 import { requireWriteApproval } from "../lib/approval/write-approval.js";
+import { throwIfWriteCancelled } from "../lib/connection/abort.js";
 import {
   isResultUnknown,
   resultUnknownToolError,
@@ -214,7 +215,7 @@ export function registerFlowAuthoringTools(
         defaultRunParameters?: Record<string, unknown>;
         tags?: string[];
       },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -237,6 +238,7 @@ export function registerFlowAuthoringTools(
       });
       const client = await deps.makeClient(params);
       const chipId = await deps.resolveChipId(client, params.chipId);
+      throwIfWriteCancelled(signal, "qdash_save_flow");
       try {
         const result = (await client.saveFlow({
           name: params.name,
@@ -308,7 +310,7 @@ export function registerFlowAuthoringTools(
     async execute(
       toolCallId,
       params: ConnectionParams & { name: string; parameters?: Record<string, unknown>; calibrationSessionId?: string },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -328,7 +330,7 @@ export function registerFlowAuthoringTools(
         params.parameters.qids.every((qid) => typeof qid === "string")
           ? (params.parameters.qids as string[])
           : undefined;
-      const conflict = await pausedSessionConflict(client, flowChip, flowQids);
+      const conflict = await pausedSessionConflict(client, flowChip, flowQids, signal);
       if (conflict) {
         return toTextToolResult(
           conflict,
@@ -338,6 +340,7 @@ export function registerFlowAuthoringTools(
       }
       const qdash = (deps.sdk ?? sdkSession)(client);
       // Recorded under this call's key: a replayed call returns the run it started.
+      throwIfWriteCancelled(signal, "qdash_execute_flow");
       const run = await qdash.workflows
         .run(params.name, {
           parameters: params.parameters,

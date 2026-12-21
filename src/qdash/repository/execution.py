@@ -381,6 +381,8 @@ class MongoExecutionRepository:
                 "elapsed_time": elapsed_seconds,
                 "message": update_data["message"],
                 "system_info": update_data["system_info"],
+                # A model that does not know its backend never erases a stored one.
+                **({"backend": model.backend} if model.backend is not None else {}),
             }
         }
 
@@ -425,4 +427,5 @@ class MongoExecutionRepository:
             elapsed_time=doc.get("elapsed_time") or None,
             message=doc.get("message", ""),
             system_info=doc.get("system_info", {}),
+            backend=doc.get("backend"),
         )
