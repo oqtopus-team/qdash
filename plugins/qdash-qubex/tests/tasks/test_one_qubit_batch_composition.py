@@ -1,17 +1,20 @@
-"""One-qubit batch tasks compose their batch runner and keep their own single base class."""
+"""Qubex batch tasks expose a ``batch_strategy`` and keep their own single base class."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import ast
+import inspect
+from pathlib import Path
 
 import pytest
 
-from qdash.workflow.engine.task.types import BatchInputParametersTask
+from qdash.plugin_sdk import BaseTask, BatchStrategy
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
     MAX_TARGETS_PER_ACQUISITION,
     OneQubitBatchRunner,
 )
+from qdash_qubex.tasks._runtime.batch_strategy import CallableBatchStrategy
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.benchmark._irb_common import InterleavedRBTask, RBTask
 from qdash_qubex.tasks.benchmark.randomized_benchmarking import RandomizedBenchmarking
@@ -24,8 +27,14 @@ from qdash_qubex.tasks.benchmark.x90_interleaved_randomized_benchmarking_v2 impo
 from qdash_qubex.tasks.benchmark.x180_interleaved_randomized_benchmarking import (
     X180InterleavedRandomizedBenchmarking,
 )
-from qdash_qubex.tasks.box_setup.configure import Configure
+from qdash_qubex.tasks.box_setup.configure import Configure, ConfigureEF
+from qdash_qubex.tasks.cw.check_control_amplitude import CheckControlAmplitude
+from qdash_qubex.tasks.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy
+from qdash_qubex.tasks.cw.check_resonator_qubit_mapping import CheckResonatorQubitMapping
+from qdash_qubex.tasks.cw.check_resonator_spectroscopy import CheckResonatorSpectroscopy
+from qdash_qubex.tasks.cw.check_waveform import CheckWaveform
 from qdash_qubex.tasks.measurement.readout_classification import ReadoutClassification
+from qdash_qubex.tasks.one_qubit_coarse.check_adaptive_chevron import CheckAdaptiveChevron
 from qdash_qubex.tasks.one_qubit_coarse.check_coarse_readout_params import (
     CheckCoarseReadoutParams,
 )
@@ -48,9 +57,6 @@ from qdash_qubex.tasks.one_qubit_fine.check_drag_pi_pulse import CheckDRAGPIPuls
 from qdash_qubex.tasks.one_qubit_fine.create_drag_hpi_pulse import CreateDRAGHPIPulse
 from qdash_qubex.tasks.one_qubit_fine.create_drag_pi_pulse import CreateDRAGPIPulse
 from qdash_qubex.tasks.two_qubit.check_zx90 import CheckZX90
-
-if TYPE_CHECKING:
-    from qdash.plugin_sdk import BaseTask
 
 # Each one-qubit batch task, its one direct base class, and how many qubits one
 # Qubex call of its batch measures at most.
@@ -79,14 +85,43 @@ BATCH_TASKS: list[tuple[type[BaseTask], type[BaseTask], int]] = [
     ),
 ]
 _IDS = [task_class.name for task_class, _, _ in BATCH_TASKS]
-# The hooks the executor calls on a batch task, each defined by the task itself.
-_EXECUTOR_HOOKS = (
+# Each MUX-level batch task (bring-up and setup) and its one direct base class.
+MUX_BATCH_TASKS: list[tuple[type[BaseTask], type[BaseTask]]] = [
+    (Configure, QubexTask),
+    (ConfigureEF, Configure),
+    (CheckResonatorSpectroscopy, QubexTask),
+    (CheckResonatorQubitMapping, QubexTask),
+    (CheckQubitSpectroscopy, QubexTask),
+    (CheckControlAmplitude, QubexTask),
+    (CheckAdaptiveChevron, QubexTask),
+    (CheckWaveform, QubexTask),
+]
+_MUX_IDS = [task_class.name for task_class, _ in MUX_BATCH_TASKS]
+# The legacy batch hooks the executor calls only on a task without a strategy.
+_LEGACY_HOOKS = (
     "batch_run",
     "prepare_batch_inputs",
     "batch_input_parameters",
-    "resolve_run_parameters",
+    "post_batch_run_parameters",
+    "prepare_batch_mux_participants",
     "extract_batch_raw_data",
 )
+_NO_STRATEGY = inspect.getattr_static(BaseTask, "batch_strategy")
+
+
+def _own_legacy_hooks(task_class: type[BaseTask]) -> list[str]:
+    """The legacy batch hooks ``task_class`` or a Qubex base between it and BaseTask defines.
+
+    ``QubexTask.extract_batch_raw_data`` is the fallback extraction every strategy may
+    leave raw data to, so it is not a batch hook of its own.
+    """
+    owners = task_class.__mro__[: task_class.__mro__.index(BaseTask)]
+    return [
+        f"{owner.__name__}.{hook}"
+        for owner in owners
+        for hook in _LEGACY_HOOKS
+        if hook in vars(owner) and not (owner is QubexTask and hook == "extract_batch_raw_data")
+    ]
 
 
 @pytest.mark.parametrize(("task_class", "base", "max_targets"), BATCH_TASKS, ids=_IDS)
@@ -97,27 +132,70 @@ def test_a_batch_task_keeps_its_single_direct_base_class(
 
 
 @pytest.mark.parametrize(("task_class", "base", "max_targets"), BATCH_TASKS, ids=_IDS)
-def test_a_batch_task_defines_its_hooks_and_composes_one_runner(
+def test_a_one_qubit_batch_task_has_one_runner_as_its_strategy(
     task_class: type[BaseTask], base: type[BaseTask], max_targets: int
 ) -> None:
     task = task_class()
-    runner = getattr(task, "batch_runner", None)
+    strategy = task.batch_strategy
 
-    assert [hook for hook in _EXECUTOR_HOOKS if hook not in vars(task_class)] == []
     assert task_class.supports_batch_run()
-    assert isinstance(task, BatchInputParametersTask)
-    assert isinstance(runner, OneQubitBatchRunner)
-    assert runner.task is task
-    assert getattr(task, "batch_runner", None) is runner
-    assert getattr(task_class(), "batch_runner", None) is not runner
-    assert runner.max_targets_per_acquisition == max_targets
+    assert isinstance(strategy, OneQubitBatchRunner)
+    assert strategy.task is task
+    assert task.batch_strategy is strategy
+    assert task_class().batch_strategy is not strategy
+    assert strategy.max_targets_per_acquisition == max_targets
+
+
+@pytest.mark.parametrize(("task_class", "base", "max_targets"), BATCH_TASKS, ids=_IDS)
+def test_a_one_qubit_batch_task_overrides_no_batch_hook_but_its_strategy(
+    task_class: type[BaseTask], base: type[BaseTask], max_targets: int
+) -> None:
+    assert "batch_strategy" in vars(task_class)
+    assert _own_legacy_hooks(task_class) == []
+    # The runner records each qid's run parameters, so the task leaves them to BaseTask.
+    assert "resolve_run_parameters" not in vars(task_class)
+
+
+@pytest.mark.parametrize(("task_class", "base", "max_targets"), BATCH_TASKS, ids=_IDS)
+def test_no_one_qubit_task_module_imports_input_parameter_model(
+    task_class: type[BaseTask], base: type[BaseTask], max_targets: int
+) -> None:
+    tree = ast.parse(Path(inspect.getfile(task_class)).read_text())
+    imported = {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+    }
+    assert "InputParameterModel" not in imported
+
+
+@pytest.mark.parametrize(("task_class", "base"), MUX_BATCH_TASKS, ids=_MUX_IDS)
+def test_a_mux_batch_task_runs_its_batches_through_a_strategy(
+    task_class: type[BaseTask], base: type[BaseTask]
+) -> None:
+    task = task_class()
+
+    assert task_class.__bases__ == (base,)
+    assert task_class.supports_batch_run()
+    assert isinstance(task.batch_strategy, CallableBatchStrategy)
+    assert task.batch_strategy is task.batch_strategy
+    assert _own_legacy_hooks(task_class) == []
+
+
+def test_configure_ef_inherits_configures_strategy_with_its_own_mode() -> None:
+    task = ConfigureEF()
+
+    assert "batch_strategy" not in vars(ConfigureEF)
+    assert isinstance(task.batch_strategy, BatchStrategy)
+    assert task.batch_strategy is not Configure().batch_strategy
 
 
 @pytest.mark.parametrize("base", [QubexTask, RBTask, InterleavedRBTask])
 def test_no_task_base_class_runs_batches(base: type[BaseTask]) -> None:
     assert not base.supports_batch_run()
-    assert not hasattr(base, "batch_runner")
-    assert not hasattr(base, "batch_input_parameters")
+    assert inspect.getattr_static(base, "batch_strategy") is _NO_STRATEGY
+    assert _own_legacy_hooks(base) == []
 
 
 @pytest.mark.parametrize(
@@ -126,10 +204,5 @@ def test_no_task_base_class_runs_batches(base: type[BaseTask]) -> None:
 )
 def test_tasks_without_a_batch_keep_running_one_qid_at_a_time(task_class: type[BaseTask]) -> None:
     assert not task_class.supports_batch_run()
-    assert not hasattr(task_class, "batch_runner")
-
-
-def test_bring_up_batch_tasks_keep_their_own_batch_run() -> None:
-    assert Configure.supports_batch_run()
-    assert Configure.__bases__ == (QubexTask,)
-    assert not hasattr(Configure, "batch_runner")
+    assert inspect.getattr_static(task_class, "batch_strategy") is _NO_STRATEGY
+    assert task_class().batch_strategy is None

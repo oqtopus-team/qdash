@@ -19,6 +19,7 @@ from qdash.plugin_sdk.backend import (
     TaskResultParameters,
     TaskResultProvider,
 )
+from qdash.plugin_sdk.batch_strategy import BatchStrategy
 from qdash.plugin_sdk.capabilities import (
     BeforeTaskRunHook,
     CalibrationNoteCapability,
@@ -210,6 +211,7 @@ __all__ = [
     "BackendSpec",
     "BaseBackend",
     "BaseTask",
+    "BatchStrategy",
     "BeforeEvent",
     "BeforeExecutionEvent",
     "BeforeHookHandler",

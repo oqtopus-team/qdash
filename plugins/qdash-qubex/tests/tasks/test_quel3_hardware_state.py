@@ -204,7 +204,7 @@ def test_recovery_propagates_errors_that_end_the_batch(
     task, backend = _three_qubit_batch(monkeypatch, sweeps)
 
     with pytest.raises(expected):
-        task.batch_run(backend, ["0", "1", "2"])
+        task.batch_strategy.run(backend, ["0", "1", "2"])
 
     # Q01's first retry raised; Q02 was never measured on the untrusted hardware.
     assert [call.label for call in sweeps.calls] == ["Q00", "Q01", "Q01"]

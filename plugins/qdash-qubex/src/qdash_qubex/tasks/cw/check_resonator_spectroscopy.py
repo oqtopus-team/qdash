@@ -4,6 +4,7 @@ import copy
 import logging
 import math
 from dataclasses import dataclass
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from typing_extensions import override
@@ -36,6 +37,7 @@ from qdash_qubex.analysis.spectroscopy import (
     remove_known_false_spikes_from_figure,
 )
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._runtime.batch_strategy import CallableBatchStrategy
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     guard_quel3_execution,
@@ -548,8 +550,13 @@ class CheckResonatorSpectroscopy(QubexTask):
                 shot_interval=self.run_parameters["interval"].get_value(),
             )
 
+    @cached_property
     @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
+    def batch_strategy(self) -> CallableBatchStrategy:
+        """Sweeps each MUX of a batch once (see :meth:`_run_batch`)."""
+        return CallableBatchStrategy(self._run_batch)
+
+    def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits.
 
         Qids of one MUX share one sweep of that MUX, as :meth:`run` measures it.

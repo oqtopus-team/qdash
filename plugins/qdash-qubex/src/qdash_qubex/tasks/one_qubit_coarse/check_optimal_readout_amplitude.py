@@ -1,12 +1,11 @@
 from functools import cached_property
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
-    InputParameterModel,
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
@@ -110,32 +109,10 @@ class CheckOptimalReadoutAmplitude(QubexTask):
         return RunResult(raw_result=result)
 
     @cached_property
-    def batch_runner(self) -> OneQubitBatchRunner:
-        """Runs ``batch_run``, each qubit of a group in turn; ``run`` reports no R².
+    @override
+    def batch_strategy(self) -> OneQubitBatchRunner:
+        """Runs every batch, each qubit of a group in turn; ``run`` reports no R².
 
         Qubex's find_optimal_readout_amplitude takes one target.
         """
         return OneQubitBatchRunner(self, reports_r2=False)
-
-    @override
-    def prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
-        self.batch_runner.prepare_inputs(backend, qid)
-
-    def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
-        return self.batch_runner.prepared_inputs(qid)
-
-    @override
-    def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
-        super().resolve_run_parameters(backend, qid)
-        self.batch_runner.record_run_parameters(qid)
-
-    @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
-        return self.batch_runner.run(backend, qids)
-
-    @override
-    def extract_batch_raw_data(
-        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]]:
-        raw = self.batch_runner.raw_data(run_result, qids)
-        return super().extract_batch_raw_data(backend, run_result, qids) if raw is None else raw

@@ -100,6 +100,7 @@ _STABLE: Final = frozenset(
         "ParamsRollbackResult",
         # Calibration task and parameter contracts.
         "BaseTask",
+        "BatchStrategy",
         "batch_run_stub",
         "ParameterSpec",
         "InputParameterSpec",

@@ -6,7 +6,6 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
-    InputParameterModel,
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
@@ -117,35 +116,13 @@ class CheckHPIPulse(QubexTask):
         return RunResult(raw_result=result)
 
     @cached_property
-    def batch_runner(self) -> OneQubitBatchRunner:
-        """Runs ``batch_run``; ``run`` reports no R²."""
+    @override
+    def batch_strategy(self) -> OneQubitBatchRunner:
+        """Runs every batch; ``run`` reports no R²."""
         return OneQubitBatchRunner(
             self, measure_group=self._measure_group, reports_r2=False, group_pulse="hpi_pulse"
         )
 
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Repeat every group qubit's pulse in one sequence, as ``run`` does for one."""
-        return self.batch_runner.repeat_pulse_group(backend, qids)
-
-    @override
-    def prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
-        self.batch_runner.prepare_inputs(backend, qid)
-
-    def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
-        return self.batch_runner.prepared_inputs(qid)
-
-    @override
-    def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
-        super().resolve_run_parameters(backend, qid)
-        self.batch_runner.record_run_parameters(qid)
-
-    @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
-        return self.batch_runner.run(backend, qids)
-
-    @override
-    def extract_batch_raw_data(
-        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]]:
-        raw = self.batch_runner.raw_data(run_result, qids)
-        return super().extract_batch_raw_data(backend, run_result, qids) if raw is None else raw
+        return self.batch_strategy.repeat_pulse_group(backend, qids)

@@ -13,7 +13,7 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.plugin_sdk import InputParameterSpec, RunResult
+from qdash.plugin_sdk import BaseTask, InputParameterSpec, RunResult
 from qdash.workflow.service._internal.call_runner import (
     _run_cross_mux_qubit_batch_call,
     aborts_batch_retry,
@@ -21,6 +21,7 @@ from qdash.workflow.service._internal.call_runner import (
 from qdash_qubex.tasks._multiplexed import one_qubit
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
+    OneQubitBatchRunner,
     QubitGroupResults,
     label_view,
     plan_mux_slot_groups,
@@ -57,6 +58,13 @@ else:
     QubexBackend = Any
 
 QIDS = [str(qid) for qid in range(12)]
+
+
+def _strategy(task: BaseTask) -> OneQubitBatchRunner:
+    """``task``'s one-qubit batch runner, which every task under test here has."""
+    strategy = task.batch_strategy
+    assert isinstance(strategy, OneQubitBatchRunner)
+    return strategy
 
 
 class Quel3ExecutionOutcomeUnknown(RuntimeError):
@@ -344,7 +352,7 @@ class TestGroupMeasurement:
         groups = [["0", "4", "8"], ["1", "5", "9"], ["2", "6", "10"], ["3", "7", "11"]]
         backend = _backend(task_class)
 
-        run_result = task_class().batch_run(backend, QIDS)
+        run_result = _strategy(task_class()).run(backend, QIDS)
 
         assert [(name, labels) for name, labels, _ in backend.exp.calls] == [
             (call, [_label(qid) for qid in group]) for group in groups
@@ -360,7 +368,7 @@ class TestGroupMeasurement:
     ) -> None:
         backend = _backend(task_class)
 
-        task_class().batch_run(backend, QIDS)
+        _strategy(task_class()).run(backend, QIDS)
 
         assert backend.exp.params.readout_amplitude == {
             _label(qid): pytest.approx(0.01 * (1 + int(qid))) for qid in QIDS
@@ -369,7 +377,7 @@ class TestGroupMeasurement:
     def test_rabi_measures_every_group_target_simultaneously(self) -> None:
         backend = _backend(CheckRabi)
 
-        CheckRabi().batch_run(backend, ["0", "4", "8"])
+        CheckRabi().batch_strategy.run(backend, ["0", "4", "8"])
 
         ((_, labels, kwargs),) = backend.exp.calls
         assert kwargs["simultaneous"] is True
@@ -382,7 +390,7 @@ class TestGroupMeasurement:
     def test_pulse_checks_repeat_each_qubits_own_pulse(self) -> None:
         backend = _backend(CheckDRAGPIPulse)
 
-        CheckDRAGPIPulse().batch_run(backend, ["0", "4"])
+        CheckDRAGPIPulse().batch_strategy.run(backend, ["0", "4"])
 
         ((_, _, kwargs),) = backend.exp.calls
         assert kwargs["sequence"] == {"Q00": "drag_pi:Q00", "Q04": "drag_pi:Q04"}
@@ -390,7 +398,7 @@ class TestGroupMeasurement:
     def test_ramsey_measures_both_fringes_of_a_group_in_two_calls(self) -> None:
         backend = _backend(CheckRamsey)
 
-        CheckRamsey().batch_run(backend, ["0", "1", "4"])
+        CheckRamsey().batch_strategy.run(backend, ["0", "1", "4"])
 
         assert [
             (name, labels, kwargs["second_rotation_axis"])
@@ -408,7 +416,7 @@ class TestGroupMeasurement:
             quantum_system=SimpleNamespace(get_qubit=lambda _label: SimpleNamespace(frequency=4.0))
         )
 
-        CheckRamsey().batch_run(backend, ["0", "4"])
+        CheckRamsey().batch_strategy.run(backend, ["0", "4"])
 
         assert backend.exp.frequency_calls == [{"Q00": 5.0, "Q04": 5.0}]
 
@@ -417,7 +425,7 @@ class TestGroupMeasurement:
         qids = [str(4 * mux) for mux in range(24)]
         backend = _backend(task_class, qids)
 
-        task_class().batch_run(backend, qids)
+        _strategy(task_class()).run(backend, qids)
 
         sizes = [len(labels) for _, labels, _ in backend.exp.calls]
         assert set(sizes) == {LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION}
@@ -427,24 +435,24 @@ class TestGroupMeasurement:
         qids = [str(4 * mux) for mux in range(40)]
         backend = _backend(CheckHPIPulse, qids)
 
-        CheckHPIPulse().batch_run(backend, qids)
+        CheckHPIPulse().batch_strategy.run(backend, qids)
 
         assert [len(labels) for _, labels, _ in backend.exp.calls] == [14, 13, 13]
 
     def test_the_calibration_note_is_saved_once_per_batch(self) -> None:
         backend = _backend(CheckT1)
 
-        CheckT1().batch_run(backend, QIDS)
+        CheckT1().batch_strategy.run(backend, QIDS)
 
         assert backend.exp.saves == 1
 
     def test_a_batch_reports_each_qubits_r2(self) -> None:
-        run_result = CheckT1().batch_run(_backend(CheckT1), ["0", "4"])
+        run_result = CheckT1().batch_strategy.run(_backend(CheckT1), ["0", "4"])
 
         assert run_result.r2 == {"0": 0.99, "4": 0.99}
 
     def test_a_pulse_check_reports_no_r2_as_its_run_does(self) -> None:
-        run_result = CheckHPIPulse().batch_run(_backend(CheckHPIPulse), ["0", "4"])
+        run_result = CheckHPIPulse().batch_strategy.run(_backend(CheckHPIPulse), ["0", "4"])
 
         assert run_result.r2 is None
 
@@ -456,7 +464,7 @@ class TestEachQubitMeasurement:
     ) -> None:
         backend = _backend(task_class)
 
-        run_result = task_class().batch_run(backend, QIDS)
+        run_result = _strategy(task_class()).run(backend, QIDS)
 
         order = ["0", "4", "8", "1", "5", "9", "2", "6", "10", "3", "7", "11"]
         assert [(name, labels) for name, labels, _ in backend.exp.calls] == [
@@ -470,7 +478,7 @@ class TestEachQubitMeasurement:
     def test_a_qubit_whose_run_finds_no_fit_fails_alone(self) -> None:
         backend = _backend(CreateHPIPulse, drop={"Q04"})
 
-        run_result = CreateHPIPulse().batch_run(backend, ["0", "4", "8"])
+        run_result = CreateHPIPulse().batch_strategy.run(backend, ["0", "4", "8"])
 
         batch = run_result.raw_result
         assert sorted(batch.results) == ["0", "8"]
@@ -487,7 +495,7 @@ class TestEachQubitMeasurement:
         monkeypatch.setattr(QubexTask, "_restore_rabi_context", restore)
         backend = _backend(CreatePIPulse)
 
-        batch = CreatePIPulse().batch_run(backend, ["0", "4", "8"]).raw_result
+        batch = CreatePIPulse().batch_strategy.run(backend, ["0", "4", "8"]).raw_result
 
         assert sorted(batch.results) == ["0", "8"]
         assert "no Rabi source task" in batch.errors["4"]
@@ -499,7 +507,7 @@ class TestFailureIsolation:
         backend = _backend(CheckT1, drop={"Q04"})
         task = CheckT1()
 
-        run_result = task.batch_run(backend, QIDS)
+        run_result = task.batch_strategy.run(backend, QIDS)
 
         batch = run_result.raw_result
         assert "4" not in batch.results
@@ -521,7 +529,7 @@ class TestFailureIsolation:
 
         backend.exp.obtain_rabi_params = without_q04
 
-        batch = CheckRabi().batch_run(backend, ["0", "4"]).raw_result
+        batch = CheckRabi().batch_strategy.run(backend, ["0", "4"]).raw_result
 
         assert list(batch.results) == ["0"]
         assert "Q04" in batch.errors["4"]
@@ -541,7 +549,7 @@ class TestFailureIsolation:
 
         backend.exp.ramsey_experiment = x_drops_q04
 
-        batch = CheckRamsey().batch_run(backend, ["0", "4"]).raw_result
+        batch = CheckRamsey().batch_strategy.run(backend, ["0", "4"]).raw_result
 
         assert sorted(batch.results) == ["0", "4"]
 
@@ -550,7 +558,7 @@ class TestFailureIsolation:
         assert backend.stored is not None
         del backend.stored["4"]
 
-        run_result = CheckT1().batch_run(backend, ["0", "4", "8"])
+        run_result = CheckT1().batch_strategy.run(backend, ["0", "4", "8"])
 
         batch = run_result.raw_result
         assert "inputs for Q04" in batch.errors["4"]
@@ -566,7 +574,7 @@ class TestFailureIsolation:
         monkeypatch.setattr(QubexTask, "prepare_run", prepare_run)
         backend = _backend(CheckHPIPulse)
 
-        batch = CheckHPIPulse().batch_run(backend, ["0", "4", "8"]).raw_result
+        batch = CheckHPIPulse().batch_strategy.run(backend, ["0", "4", "8"]).raw_result
 
         assert "no hpi pulse" in batch.errors["4"]
         assert [labels for _, labels, _ in backend.exp.calls] == [["Q00", "Q08"]]
@@ -574,7 +582,7 @@ class TestFailureIsolation:
     def test_each_qubit_is_restored_with_its_own_inputs(
         self, restored_contexts: list[tuple[str, Any]]
     ) -> None:
-        CheckT1().batch_run(_backend(CheckT1), ["0", "4"])
+        CheckT1().batch_strategy.run(_backend(CheckT1), ["0", "4"])
 
         assert restored_contexts == [("0", pytest.approx(0.01)), ("4", pytest.approx(0.05))]
 
@@ -582,7 +590,7 @@ class TestFailureIsolation:
         task = CheckT1()
         task.input_parameters_from_snapshot = True
 
-        batch = task.batch_run(_backend(CheckT1), ["0"]).raw_result
+        batch = task.batch_strategy.run(_backend(CheckT1), ["0"]).raw_result
 
         assert "snapshot inputs were not applied" in batch.errors["0"]
 
@@ -591,7 +599,7 @@ class TestFailureIsolation:
         backend.exp.raise_on_call = Quel3ExecutionOutcomeUnknown("trigger state unknown")
 
         with pytest.raises(Quel3HardwareStateError) as raised:
-            CheckT1().batch_run(backend, QIDS)
+            CheckT1().batch_strategy.run(backend, QIDS)
 
         assert raised.value.abort_batch_retry is True
         assert len(backend.exp.calls) == 1
@@ -601,7 +609,7 @@ class TestFailureIsolation:
         backend.exp.raise_on_call = Quel3ExecutionOutcomeUnknown("trigger state unknown")
 
         with pytest.raises(Quel3HardwareStateError):
-            CreateHPIPulse().batch_run(backend, QIDS)
+            CreateHPIPulse().batch_strategy.run(backend, QIDS)
 
         assert len(backend.exp.calls) == 1
 
@@ -618,7 +626,7 @@ class TestPostprocessParity:
         batch_task = task_class()
 
         batched = batch_task.postprocess(
-            backend, "exec", batch_task.batch_run(backend, ["0", "4"]), "4"
+            backend, "exec", _strategy(batch_task).run(backend, ["0", "4"]), "4"
         )
 
         assert batched.validation_error == single.validation_error
@@ -629,7 +637,7 @@ class TestPostprocessParity:
     def test_a_missing_key_in_postprocess_fails_only_that_qubit(self) -> None:
         backend = _backend(CheckT1)
         task = CheckT1()
-        run_result = task.batch_run(backend, ["0", "4"])
+        run_result = task.batch_strategy.run(backend, ["0", "4"])
         del run_result.raw_result.results["4"].data["Q04"]
 
         failed = task.postprocess(backend, "exec", run_result, "4")
@@ -654,9 +662,10 @@ class TestBatchRawData:
         monkeypatch.setattr(one_qubit, "extract_qubex_raw_data", lambda value: [value])
         backend = _backend(CheckT1)
         task = CheckT1()
-        run_result = task.batch_run(backend, ["0", "4"])
+        run_result = task.batch_strategy.run(backend, ["0", "4"])
 
-        raw = task.extract_batch_raw_data(backend, run_result, ["0", "4", "8"])
+        raw = task.batch_strategy.extract_raw_data(backend, run_result, ["0", "4", "8"])
+        assert raw is not None
 
         assert [data.label for (data,) in (raw["0"], raw["4"])] == ["Q00", "Q04"]
         assert raw["8"] == []
@@ -740,7 +749,7 @@ class TestCoarseReadoutBatch:
         stored = _stored(CheckCoarseReadoutParams, ["0", "4"])
         stored["4"]["readout_frequency"]["value"] = 7.0
         backend: Any = FakeBackend(CoarseReadoutExperiment(drop), stored=stored)
-        return task, backend, task.batch_run(backend, ["0", "4"])
+        return task, backend, task.batch_strategy.run(backend, ["0", "4"])
 
     def test_each_grid_point_is_one_rabi_run_of_every_group_qubit(self) -> None:
         _, backend, _ = self._run()
@@ -846,7 +855,7 @@ class TestErrorsThatEndTheBatch:
         # The guard turns an unknown outcome into a hardware state error; every
         # other wrapped error propagates as raised.
         with pytest.raises((type(error), Quel3HardwareStateError)) as raised:
-            task_class().batch_run(backend, QIDS)
+            _strategy(task_class()).run(backend, QIDS)
 
         assert raised.value is error or raised.value.__cause__ is error
         assert len(backend.exp.calls) == 1
@@ -865,7 +874,7 @@ class TestErrorsThatEndTheBatch:
         backend = _backend(CheckT1)
 
         with pytest.raises(type(error)):
-            CheckT1().batch_run(backend, QIDS)
+            CheckT1().batch_strategy.run(backend, QIDS)
 
         assert backend.exp.calls == []
 
@@ -873,7 +882,7 @@ class TestErrorsThatEndTheBatch:
     def test_a_wrapped_ending_error_in_postprocess_propagates(self, make_error: Any) -> None:
         backend = _backend(CheckT1, ["0"])
         task = CheckT1()
-        run_result = task.batch_run(backend, ["0"])
+        run_result = task.batch_strategy.run(backend, ["0"])
         error = make_error()
 
         def failing(*_args: Any) -> Any:
@@ -915,7 +924,7 @@ class TestNativeRestoreFailures:
         backend.exp._measure = losing_instruments
 
         with pytest.raises(Quel3PortRestoreError) as raised:
-            task_class().batch_run(backend, QIDS)
+            _strategy(task_class()).run(backend, QIDS)
 
         assert raised.value.abort_batch_retry is True
         assert len(backend.exp.calls) == 1
@@ -926,7 +935,7 @@ class TestPrerequisitesBeforeAcquisition:
         backend = _backend(CheckHPIPulse, ["0", "1", "4", "5"])
         backend.exp.hpi_pulse.absent.add("Q05")
 
-        batch = CheckHPIPulse().batch_run(backend, ["0", "1", "4", "5"]).raw_result
+        batch = CheckHPIPulse().batch_strategy.run(backend, ["0", "1", "4", "5"]).raw_result
 
         assert [labels for _, labels, _ in backend.exp.calls] == [["Q00", "Q04"], ["Q01"]]
         assert "no calibrated hpi_pulse for Q05" in batch.errors["5"]
@@ -945,7 +954,7 @@ class TestPrerequisitesBeforeAcquisition:
 
         backend.exp._measure = recording
 
-        CheckT1().batch_run(backend, ["0", "1", "4", "5"])
+        CheckT1().batch_strategy.run(backend, ["0", "1", "4", "5"])
 
         assert measured_after == [4, 4]
 
@@ -971,7 +980,7 @@ class TestGroupDataFailures:
         backend = _backend(CheckT1, ["0", "1", "4", "5", "8"])
         self._failing_on(backend, KeyError("Q05"), lambda labels: "Q05" in labels)
 
-        run_result = CheckT1().batch_run(backend, ["0", "1", "4", "5", "8"])
+        run_result = CheckT1().batch_strategy.run(backend, ["0", "1", "4", "5", "8"])
 
         assert [labels for _, labels, _ in backend.exp.calls] == [
             ["Q00", "Q04", "Q08"],
@@ -991,7 +1000,7 @@ class TestGroupDataFailures:
         backend = _backend(CheckT1, ["0", "1", "4", "5"])
         self._failing_on(backend, error, lambda labels: "Q01" in labels)
 
-        batch = CheckT1().batch_run(backend, ["0", "1", "4", "5"]).raw_result
+        batch = CheckT1().batch_strategy.run(backend, ["0", "1", "4", "5"]).raw_result
 
         assert [labels for _, labels, _ in backend.exp.calls] == [["Q00", "Q04"], ["Q01", "Q05"]]
         assert sorted(batch.results) == ["0", "4"]
@@ -1004,9 +1013,9 @@ class TestBatchInputs:
         task = CheckT1()
 
         for qid in ["0", "4"]:
-            task.prepare_batch_inputs(backend, qid)
+            task.batch_strategy.prepare_inputs(backend, qid)
 
-        recorded = {qid: task.batch_input_parameters(qid) for qid in ["0", "4"]}
+        recorded = {qid: task.batch_strategy.input_parameters(qid) for qid in ["0", "4"]}
         for qid, inputs in recorded.items():
             assert inputs is not None
             assert set(inputs) == set(CheckT1.input_spec)
@@ -1021,10 +1030,10 @@ class TestBatchInputs:
         task = CheckT1()
 
         for qid in ["0", "4"]:
-            task.prepare_batch_inputs(backend, qid)
-        batch = task.batch_run(backend, ["0", "4"]).raw_result
+            task.batch_strategy.prepare_inputs(backend, qid)
+        batch = task.batch_strategy.run(backend, ["0", "4"]).raw_result
 
-        assert task.batch_input_parameters("4") is None
+        assert task.batch_strategy.input_parameters("4") is None
         assert "inputs for Q04" in batch.errors["4"]
         assert sorted(batch.results) == ["0"]
 
@@ -1047,8 +1056,8 @@ class TestBatchInputs:
 
         for qid in ["0", "4"]:
             task.input_parameters = snapshots[qid]
-            task.prepare_batch_inputs(_any(backend), qid)
-        batch = task.batch_run(_any(backend), ["0", "4"]).raw_result
+            task.batch_strategy.prepare_inputs(_any(backend), qid)
+        batch = task.batch_strategy.run(_any(backend), ["0", "4"]).raw_result
 
         assert sorted(batch.results) == ["0", "4"]
         assert restored_contexts == [("0", pytest.approx(0.51)), ("4", pytest.approx(0.55))]
@@ -1065,7 +1074,7 @@ def test_a_group_is_retried_at_most_once_without_the_qubits_qubex_lacked() -> No
 
     backend.exp._measure = lacking_the_last
 
-    batch = CheckT1().batch_run(backend, ["0", "4", "8"]).raw_result
+    batch = CheckT1().batch_strategy.run(backend, ["0", "4", "8"]).raw_result
 
     assert [labels for _, labels, _ in backend.exp.calls] == [
         ["Q00", "Q04", "Q08"],
@@ -1083,8 +1092,9 @@ def _replay_with_shots(task: QubexTask, backend: Any, shots: dict[str, int]) -> 
     for qid, count in shots.items():
         task.run_parameters = {name: model.model_copy(deep=True) for name, model in shared.items()}
         task.run_parameters["shots"].value = count
-        task.prepare_batch_inputs(backend, qid)
+        _strategy(task).prepare_inputs(backend, qid)
         task.resolve_run_parameters(backend, qid)
+        _strategy(task).record_run_parameters(qid)
 
 
 class TestPerQubitRunParameters:
@@ -1095,7 +1105,7 @@ class TestPerQubitRunParameters:
         task = CheckT1()
         _replay_with_shots(task, backend, {"0": 64, "4": 2048, "8": 64})
 
-        batch = task.batch_run(backend, ["0", "4", "8"]).raw_result
+        batch = task.batch_strategy.run(backend, ["0", "4", "8"]).raw_result
 
         assert [(labels, kwargs["n_shots"]) for _, labels, kwargs in backend.exp.calls] == [
             (["Q00", "Q08"], 64),
@@ -1108,7 +1118,7 @@ class TestPerQubitRunParameters:
         task = CreateHPIPulse()
         _replay_with_shots(task, backend, {"0": 64, "4": 2048})
 
-        task.batch_run(backend, ["0", "4"])
+        task.batch_strategy.run(backend, ["0", "4"])
 
         assert [kwargs["n_shots"] for _, _, kwargs in backend.exp.calls] == [64, 2048]
 
@@ -1117,7 +1127,7 @@ class TestPerQubitRunParameters:
         task = CheckT1()
         _replay_with_shots(task, backend, {"0": 512, "4": 512})
 
-        task.batch_run(backend, ["0", "4"])
+        task.batch_strategy.run(backend, ["0", "4"])
 
         assert [(labels, kwargs["n_shots"]) for _, labels, kwargs in backend.exp.calls] == [
             (["Q00", "Q04"], 512)
@@ -1139,7 +1149,7 @@ class TestCalibrationNoteSaveFailures:
         self._failing_note(backend)
 
         with pytest.raises(CalibrationNoteSaveError) as raised:
-            task_class().batch_run(backend, ["0", "4"])
+            _strategy(task_class()).run(backend, ["0", "4"])
 
         assert aborts_batch_retry(raised.value)
         assert isinstance(raised.value.__cause__, OSError)
@@ -1155,7 +1165,7 @@ class TestCalibrationNoteSaveFailures:
 
         def execute_task_batch(_name: str, qids: list[str], **_kwargs: Any) -> Any:
             attempts.append(list(qids))
-            task_class().batch_run(backend, qids)
+            _strategy(task_class()).run(backend, qids)
             return {qid: {"status": "success"} for qid in qids}
 
         with pytest.raises(CalibrationNoteSaveError):
@@ -1189,7 +1199,7 @@ class TestCalibrationNoteSaveFailures:
         def execute_task_batch(_name: str, qids: list[str], **_kwargs: Any) -> Any:
             attempts.append(list(qids))
             task = CheckRabi()
-            run_result = task.batch_run(backend, qids)
+            run_result = task.batch_strategy.run(backend, qids)
             try:
                 for qid in qids:
                     task.postprocess(backend, "exec", run_result, qid)

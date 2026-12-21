@@ -13,7 +13,6 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
-    InputParameterModel,
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
@@ -253,20 +252,22 @@ class ReadoutClassification(QubexTask):
         return RunResult(raw_result=result)
 
     @cached_property
-    def batch_runner(self) -> OneQubitBatchRunner:
-        """Runs ``batch_run``, one classifier measurement per group; ``run`` reports no R²."""
+    @override
+    def batch_strategy(self) -> OneQubitBatchRunner:
+        """Runs every batch, one classifier measurement per group; ``run`` reports no R²."""
         return OneQubitBatchRunner(
             self,
             measure_group=self._measure_group,
             reports_r2=False,
             missing_result=self._missing_result,
             persist_qubit_result=self._persist_qubit_result,
+            extract_raw_data=self._batch_raw_data,
         )
 
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Train every group qubit's classifier from one simultaneous measurement."""
         exp = self.get_experiment(backend)
-        labels = self.batch_runner.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
+        labels = self.batch_strategy.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
         result = exp.build_classifier(
             targets=labels,
             # Each accepted qubit's classifier is saved on its own afterwards, so a
@@ -309,30 +310,8 @@ class ReadoutClassification(QubexTask):
                 return f"Qubex returned no {key} for {label}"
         return None
 
-    @override
-    def prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
-        self.batch_runner.prepare_inputs(backend, qid)
-
-    def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
-        return self.batch_runner.prepared_inputs(qid)
-
-    @override
-    def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
-        super().resolve_run_parameters(backend, qid)
-        self.batch_runner.record_run_parameters(qid)
-
-    @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
-        return self.batch_runner.run(backend, qids)
-
-    @override
-    def extract_batch_raw_data(
-        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]]:
+    def _batch_raw_data(self, batch: QubitGroupResults, qids: list[str]) -> dict[str, list[Any]]:
         """Each qid's measured data and a snapshot of its own classifier only."""
-        batch = run_result.raw_result
-        if not isinstance(batch, QubitGroupResults):
-            return super().extract_batch_raw_data(backend, run_result, qids)
         raw: dict[str, list[Any]] = {}
         for qid in qids:
             result = batch.results.get(qid)

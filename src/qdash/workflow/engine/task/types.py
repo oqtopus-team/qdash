@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from qdash.datamodel.task import CalibDataModel
 from qdash.plugin_sdk import (
+    BatchStrategy,
     InputParameterModel,
     OutputParameterModel,
     PostProcessResult,
@@ -85,7 +86,7 @@ class TaskProtocol(Protocol):
         ...
 
     def batch_run(self, backend: Any, qids: list[str]) -> RunResult | None:
-        """Run the task for a batch of qubits."""
+        """Run the task for a batch of qubits when it has no ``batch_strategy``."""
         ...
 
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
@@ -107,6 +108,16 @@ class TaskProtocol(Protocol):
     def attach_task_id(self, task_id: str) -> dict[str, OutputParameterModel]:
         """Attach task ID to output parameters."""
         ...
+
+
+def batch_strategy_of(task: object) -> BatchStrategy | None:
+    """The ``BatchStrategy`` that runs ``task``'s batches, or ``None`` for a legacy task.
+
+    A task without a strategy runs its batches with ``batch_run`` and the optional
+    legacy hooks below, as plugins built for contract 1.0 do.
+    """
+    strategy = getattr(task, "batch_strategy", None)
+    return strategy if isinstance(strategy, BatchStrategy) else None
 
 
 @runtime_checkable

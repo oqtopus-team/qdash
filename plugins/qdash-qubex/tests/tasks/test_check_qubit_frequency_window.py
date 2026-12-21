@@ -226,10 +226,10 @@ def test_check_qubit_spectroscopy_batch_run_uses_per_qid_windows(monkeypatch) ->
     }
     monkeypatch.setattr(batch_inputs, "stored_calibration", lambda _backend, qid: stored[qid])
     for qid in ("32", "33", "34"):
-        task.prepare_batch_inputs(backend, qid)
+        task.batch_strategy.prepare_inputs(backend, qid)
         task.resolve_run_parameters(backend, qid)
 
-    task.batch_run(backend, ["32", "33", "34"])
+    task.batch_strategy.run(backend, ["32", "33", "34"])
 
     assert len(exp.calls) == 3
     q32_freqs = np.asarray(exp.calls[0]["frequency_range"], dtype=float)

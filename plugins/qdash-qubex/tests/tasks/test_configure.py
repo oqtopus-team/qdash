@@ -270,7 +270,7 @@ def test_a_batch_loads_and_pushes_its_qubits_once() -> None:
         channel=SimpleNamespace(id="ctrl:4", port=SimpleNamespace(box_id="box-1")),
     )
 
-    result = Configure().batch_run(_backend(exp), ["0", "4"])
+    result = Configure().batch_strategy.run(_backend(exp), ["0", "4"])
 
     assert result.raw_result is None
     exp.system_manager.load.assert_called_once_with(
@@ -292,7 +292,7 @@ def test_a_batch_loads_and_pushes_its_qubits_once() -> None:
 def test_a_batch_keeps_the_resonators_it_configures_on_a_shared_port() -> None:
     exp = ConfigurationExperiment()
 
-    Configure().batch_run(_backend(exp), ["0", "1"])
+    Configure().batch_strategy.run(_backend(exp), ["0", "1"])
 
     assert exp.system_manager.load.call_args.kwargs["targets_to_exclude"] == []
 
@@ -302,7 +302,7 @@ def test_a_configure_ef_batch_rejects_a_cr_only_mode_before_loading() -> None:
     task = ConfigureEF({"run_parameters": {"configuration_mode": {"value": "ge-cr-cr"}}})
 
     with pytest.raises(ValueError, match="ConfigureEF requires"):
-        task.batch_run(_backend(exp), ["0", "4"])
+        task.batch_strategy.run(_backend(exp), ["0", "4"])
 
     exp.system_manager.load.assert_not_called()
 
@@ -310,7 +310,7 @@ def test_a_configure_ef_batch_rejects_a_cr_only_mode_before_loading() -> None:
 def test_a_configure_ef_batch_loads_the_ef_layout() -> None:
     exp = ConfigurationExperiment()
 
-    ConfigureEF().batch_run(_backend(exp), ["0"])
+    ConfigureEF().batch_strategy.run(_backend(exp), ["0"])
 
     assert exp.system_manager.load.call_args.kwargs["configuration_mode"] == "ge-ef-cr"
     assert "Q00-ef" in exp.system_manager.push.call_args.kwargs["target_labels"]
@@ -324,7 +324,7 @@ def test_an_unknown_outcome_while_configuring_a_batch_aborts_it() -> None:
     exp.system_manager.push.side_effect = Quel3ExecutionOutcomeUnknown("trigger state unknown")
 
     with pytest.raises(Quel3HardwareStateError):
-        Configure().batch_run(_backend(exp), ["0", "4"])
+        Configure().batch_strategy.run(_backend(exp), ["0", "4"])
 
     exp.calib_note.save.assert_not_called()
 
@@ -340,7 +340,7 @@ def test_a_failed_joint_configuration_is_never_retried_mux_by_mux(
     getattr(exp.system_manager, failing).side_effect = TimeoutError("joint push failed")
 
     with pytest.raises(BatchConfigurationError, match="joint push failed") as raised:
-        task_type().batch_run(_backend(exp), ["0", "4"])
+        task_type().batch_strategy.run(_backend(exp), ["0", "4"])
 
     assert aborts_batch_retry(raised.value)
     assert isinstance(raised.value.__cause__, TimeoutError)
@@ -352,7 +352,7 @@ def test_a_cancelled_joint_configuration_stays_a_cancellation() -> None:
     exp.system_manager.push.side_effect = concurrent.futures.CancelledError()
 
     with pytest.raises(concurrent.futures.CancelledError):
-        Configure().batch_run(_backend(exp), ["0", "4"])
+        Configure().batch_strategy.run(_backend(exp), ["0", "4"])
 
 
 @pytest.mark.parametrize("task_type", [Configure, ConfigureEF])
@@ -364,7 +364,7 @@ def test_a_chunk_target_that_cannot_be_found_fails_the_joint_configuration(
     exp = ConfigurationExperiment()
 
     with pytest.raises(BatchConfigurationError, match="R08") as raised:
-        task_type().batch_run(_backend(exp), ["0", "4", "8"])
+        task_type().batch_strategy.run(_backend(exp), ["0", "4", "8"])
 
     assert aborts_batch_retry(raised.value)
     assert isinstance(raised.value.__cause__, KeyError)
@@ -377,7 +377,7 @@ def test_a_note_that_cannot_be_written_after_the_push_is_never_retried() -> None
     exp.calib_note.save.side_effect = OSError(28, "No space left on device")
 
     with pytest.raises(BatchConfigurationError) as raised:
-        Configure().batch_run(_backend(exp), ["0", "4"])
+        Configure().batch_strategy.run(_backend(exp), ["0", "4"])
 
     assert aborts_batch_retry(raised.value)
     assert isinstance(raised.value.__cause__, OSError)

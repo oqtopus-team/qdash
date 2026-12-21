@@ -62,7 +62,7 @@ the step's `max_parallel_workers` capped by `QDASH_MAX_PARALLEL_WORKERS`.
 | `simultaneous_spectroscopy` | Each supported call measures a batch |
 | `parallel_batch` | Each call runs once per chunk: a MUX-level task over the MUX representatives, a qubit-level task over the running qubits of every MUX |
 
-`parallel_batch` accepts only tasks with `batch_run` and rejects any other plan before the
+`parallel_batch` accepts only tasks that support batch runs (`BaseTask.supports_batch_run()`) and rejects any other plan before the
 pipeline starts. When the plan has a MUX-level task, it also rejects targets that keep members
 of a MUX but exclude the MUX representative, and `BringUp` rejects targets other than
 `MuxTargets`. A MUX-level task is told apart from a qubit-level one by the task's
@@ -73,7 +73,7 @@ hardware state unknown, such as a QuEL-3 port that failed to restore or a batch 
 could not be saved after it measured, aborts the stage instead and is never retried, because
 the hardware may have stopped midway or measuring again would repeat the work.
 
-The Qubex one-qubit calibration tasks with `batch_run`, the coarse, fine, readout, and
+The Qubex one-qubit calibration tasks whose `batch_strategy` is a `OneQubitBatchRunner`, the coarse, fine, readout, and
 benchmarking tasks of the `one_qubit_batch` template, measure a chunk one local MUX slot at a
 time, so their Qubex calls never hold two qubits of one MUX. This does not apply to bring-up
 tasks: `CheckQubitSpectroscopy`, `CheckControlAmplitude`, and `CheckAdaptiveChevron` with

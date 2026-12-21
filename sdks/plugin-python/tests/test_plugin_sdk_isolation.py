@@ -204,7 +204,7 @@ def test_plugin_sdk_imports_without_the_server_or_its_dependencies() -> None:
         "edge_warning": "frequency_near_window_edge",
         "plugin": "isolated",
         "event": "task.failed",
-        "sdk_api_version": "1.1.0",
+        "sdk_api_version": "1.2.0",
         "specs": "any layout",
         "loaded": [],
     }

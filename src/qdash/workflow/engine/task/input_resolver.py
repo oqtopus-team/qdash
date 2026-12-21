@@ -12,6 +12,7 @@ from qdash.workflow.engine.task import snapshot_parameters
 from qdash.workflow.engine.task.types import (
     BatchInputParametersTask,
     PostBatchRunParametersTask,
+    batch_strategy_of,
 )
 
 if TYPE_CHECKING:
@@ -251,10 +252,23 @@ class TaskInputResolver:
     ) -> dict[str, Any]:
         """Resolve and record one batch qid's run parameters after its own inputs.
 
-        A task's optional ``prepare_batch_inputs`` hook resolves the qid's stored
-        calibration inputs first, so run parameters that depend on them (such as
-        a sweep narrowed by the qid's frequency window) are recorded as measured.
+        The task's ``batch_strategy`` resolves the qid's stored calibration inputs
+        first, so run parameters that depend on them (such as a sweep narrowed by the
+        qid's frequency window) are recorded as measured, and then keeps the run
+        parameters recorded for the qid. A task without a strategy uses its optional
+        legacy ``prepare_batch_inputs`` and ``batch_input_parameters`` hooks instead.
         """
+        strategy = batch_strategy_of(task)
+        if strategy is not None:
+            strategy.prepare_inputs(backend, qid)
+            inputs = strategy.input_parameters(qid)
+            if inputs is not None:
+                self.state_manager.put_input_parameters(
+                    task.get_name(), dict(inputs), task.get_task_type(), qid
+                )
+            run_params = self.resolve_and_record_run_parameters(task, backend, qid)
+            strategy.record_run_parameters(qid)
+            return run_params
         prepare_batch_inputs = getattr(task, "prepare_batch_inputs", None)
         if callable(prepare_batch_inputs):
             prepare_batch_inputs(backend, qid)
@@ -278,15 +292,21 @@ class TaskInputResolver:
         )
 
     def record_post_batch_run_parameters(self, task: "TaskProtocol", qids: list[str]) -> None:
-        """Re-record the qids whose run parameters ``batch_run`` changed.
+        """Re-record the qids whose run parameters the batch run changed.
 
-        Only a task implementing ``post_batch_run_parameters`` changes a record, and only
+        Only the task's ``batch_strategy`` (its ``post_run_parameters``), or for a task
+        without one its legacy ``post_batch_run_parameters``, changes a record, and only
         for the qids it returns parameters for, so sibling qids keep their own records.
         """
-        if not isinstance(task, PostBatchRunParametersTask):
+        strategy = batch_strategy_of(task)
+        if strategy is not None:
+            post_run_parameters = strategy.post_run_parameters
+        elif isinstance(task, PostBatchRunParametersTask):
+            post_run_parameters = task.post_batch_run_parameters
+        else:
             return
         for qid in qids:
-            parameters = task.post_batch_run_parameters(qid)
+            parameters = post_run_parameters(qid)
             if parameters is None:
                 continue
             self.state_manager.put_run_parameters(

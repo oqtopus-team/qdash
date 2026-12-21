@@ -10,7 +10,6 @@ from qubex.measurement.measurement_defaults import (
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
-    InputParameterModel,
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
@@ -424,8 +423,9 @@ class CheckRamsey(QubexTask):
         return RunResult(raw_result=result, r2={qid: r2})
 
     @cached_property
-    def batch_runner(self) -> OneQubitBatchRunner:
-        """Runs ``batch_run``, one Y and one X Ramsey call per group.
+    @override
+    def batch_strategy(self) -> OneQubitBatchRunner:
+        """Runs every batch, one Y and one X Ramsey call per group.
 
         One long delay sweep per target; fewer targets a call keep its waveforms in memory.
         """
@@ -440,7 +440,7 @@ class CheckRamsey(QubexTask):
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Measure every group qubit's Y and X fringes together, as ``run`` does for one."""
         exp = self.get_experiment(backend)
-        runner = self.batch_runner
+        runner = self.batch_strategy
         labels = runner.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
         results: dict[str, Any] = {}
         with runner.group_frequency_overrides(backend, qids):
@@ -473,26 +473,3 @@ class CheckRamsey(QubexTask):
             if data is not None and getattr(data, "r2", None) is not None
         ]
         return max(values) if values else None
-
-    @override
-    def prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
-        self.batch_runner.prepare_inputs(backend, qid)
-
-    def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
-        return self.batch_runner.prepared_inputs(qid)
-
-    @override
-    def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
-        super().resolve_run_parameters(backend, qid)
-        self.batch_runner.record_run_parameters(qid)
-
-    @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
-        return self.batch_runner.run(backend, qids)
-
-    @override
-    def extract_batch_raw_data(
-        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]]:
-        raw = self.batch_runner.raw_data(run_result, qids)
-        return super().extract_batch_raw_data(backend, run_result, qids) if raw is None else raw

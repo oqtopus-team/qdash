@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "sdk_api_version": "1.1.0",
+  "sdk_api_version": "1.2.0",
   "symbols": {
     "ALLOWED_FIGURE_ROLES": {
       "kind": "constant",
@@ -870,6 +870,120 @@
             {
               "kind": "positional_or_keyword",
               "name": "parameters",
+              "required": true
+            }
+          ]
+        }
+      },
+      "properties": {
+        "batch_strategy": {
+          "abstract": false
+        }
+      },
+      "stability": "stable"
+    },
+    "BatchStrategy": {
+      "abstract_methods": [
+        "run"
+      ],
+      "bases": [],
+      "class_attributes": {},
+      "is_protocol": false,
+      "kind": "class",
+      "methods": {
+        "extract_raw_data": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "backend",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "run_result",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "qids",
+              "required": true
+            }
+          ]
+        },
+        "input_parameters": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": true
+            }
+          ]
+        },
+        "post_run_parameters": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": true
+            }
+          ]
+        },
+        "prepare_inputs": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "backend",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": true
+            }
+          ]
+        },
+        "prepare_mux_participants": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "participants_by_rep",
+              "required": true
+            }
+          ]
+        },
+        "record_run_parameters": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": true
+            }
+          ]
+        },
+        "run": {
+          "abstract": true,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "backend",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "qids",
               "required": true
             }
           ]
@@ -2411,7 +2525,7 @@
       "kind": "constant",
       "stability": "stable",
       "type": "str",
-      "value": "1.1.0"
+      "value": "1.2.0"
     },
     "PNG_SIGNATURE": {
       "kind": "constant",

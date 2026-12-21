@@ -214,7 +214,7 @@ def test_measurement_settings_are_forwarded_to_qubex(
         task.run_parameters["simultaneous_drive"].value = simultaneous_drive
 
     if batch:
-        task.batch_run(backend, ["0", "1"])
+        task.batch_strategy.run(backend, ["0", "1"])
     else:
         task.run(backend, "0")
 

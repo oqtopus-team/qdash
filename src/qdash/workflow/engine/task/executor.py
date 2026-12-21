@@ -44,6 +44,7 @@ from qdash.workflow.engine.task.types import (
     TaskExecutionResult,
     TaskPersistenceError,
     TaskProtocol,
+    batch_strategy_of,
     truncate_stack_trace,
 )
 
@@ -250,11 +251,12 @@ class TaskExecutor:
         execution_record: "ExecutionRecord | None" = None,
         mux_fanout: "Mapping[str, Sequence[str]] | None" = None,
     ) -> tuple["ExecutionRecord | None", dict[str, TaskExecutionResult]]:
-        """Execute a task once with batch_run, then postprocess each qid.
+        """Execute a task's batch run once, then postprocess each qid.
 
         This path is for hardware-aware batch experiments where splitting the qids into
-        isolated task runs can cause device resource collisions. The task's ``batch_run``
-        is called exactly once for the provided qids.
+        isolated task runs can cause device resource collisions. The task's
+        ``batch_strategy`` runs exactly once for the provided qids; a legacy task without
+        one runs its ``batch_run`` instead.
 
         A batch postprocesses only its own qids unless ``mux_fanout`` opts in: it maps
         a MUX representative of the batch to the members of its MUX that receive its
@@ -271,10 +273,11 @@ class TaskExecutor:
         }
         started_qids: list[str] = []
         terminal_qids: set[str] = set()
-        # Set once batch_run returns: the hardware has been measured, so a later
+        # Set once the batch run returns: the hardware has been measured, so a later
         # persistence failure must not make the caller measure again.
         acquired = False
         self._reject_batch_input_overrides(task)
+        strategy = batch_strategy_of(task)
 
         try:
             for qid in qids:
@@ -294,16 +297,20 @@ class TaskExecutor:
             self._prepare_batch_mux_participants(task, mux_fanout)
             with self._progress_context(backend, task, qids, execution_record):
                 try:
-                    run_result = task.batch_run(backend, qids)
+                    run_result = (
+                        task.batch_run(backend, qids)
+                        if strategy is None
+                        else strategy.run(backend, qids)
+                    )
                 except BaseException:
                     # Qids measured before the failure still record the sweep they ran;
-                    # a recording error must not replace the batch_run error.
+                    # a recording error must not replace the batch run's error.
                     try:
                         self._input_resolver.record_post_batch_run_parameters(task, qids)
                     except Exception:
                         logger.exception(
                             "Failed to record post-batch run parameters for task=%s "
-                            "after batch_run failed",
+                            "after its batch run failed",
                             task_name,
                         )
                     raise
@@ -516,17 +523,23 @@ class TaskExecutor:
     def _prepare_batch_mux_participants(
         task: TaskProtocol, mux_fanout: "Mapping[str, Sequence[str]] | None"
     ) -> None:
-        """Tell a task that opts in which qubits of each representative's MUX still run.
+        """Tell the task's batch which qubits of each representative's MUX still run.
 
-        ``prepare_batch_mux_participants`` is an optional task hook, not part of the
-        plugin SDK contract. It receives each representative with the members it fans
-        out to, so the task can leave stopped members undriven; every batch call
-        replaces the previous value, and a batch without ``mux_fanout`` passes ``{}``.
+        The task's ``batch_strategy`` receives each representative with the members it
+        fans out to (``prepare_mux_participants``), so it can leave stopped members
+        undriven; every batch call replaces the previous value, and a batch without
+        ``mux_fanout`` passes ``{}``. A task without a strategy may implement the
+        legacy ``prepare_batch_mux_participants`` hook, which is not part of the plugin
+        SDK contract.
         """
-        prepare = getattr(task, "prepare_batch_mux_participants", None)
-        if not callable(prepare):
+        participants = {rep: [rep, *members] for rep, members in (mux_fanout or {}).items()}
+        strategy = batch_strategy_of(task)
+        if strategy is not None:
+            strategy.prepare_mux_participants(participants)
             return
-        prepare({rep: [rep, *members] for rep, members in (mux_fanout or {}).items()})
+        prepare = getattr(task, "prepare_batch_mux_participants", None)
+        if callable(prepare):
+            prepare(participants)
 
     def _prepare_batch_inputs(
         self,

@@ -6,7 +6,6 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
-    InputParameterModel,
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
@@ -131,8 +130,9 @@ class RandomizedBenchmarking(RBTask):
         return RunResult(raw_result=result, r2={qid: r2})
 
     @cached_property
-    def batch_runner(self) -> OneQubitBatchRunner:
-        """Runs ``batch_run``, benchmarking each group in one Qubex call.
+    @override
+    def batch_strategy(self) -> OneQubitBatchRunner:
+        """Runs every batch, benchmarking each group in one Qubex call.
 
         The group runs in parallel; ``_irb_common`` explains what its qubits share.
         """
@@ -146,7 +146,7 @@ class RandomizedBenchmarking(RBTask):
 
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Benchmark every group qubit at once, in parallel, as ``run`` does for one."""
-        labels, x90 = group_x90(self.batch_runner, backend, qids)
+        labels, x90 = group_x90(self.batch_strategy, backend, qids)
         result = self.get_experiment(backend).randomized_benchmarking(
             targets=labels,
             x90=x90,
@@ -157,26 +157,3 @@ class RandomizedBenchmarking(RBTask):
 
     def _group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
         return optional_r2(result[self.get_qubit_label(backend, qid)]["r2"])
-
-    @override
-    def prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
-        self.batch_runner.prepare_inputs(backend, qid)
-
-    def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
-        return self.batch_runner.prepared_inputs(qid)
-
-    @override
-    def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
-        super().resolve_run_parameters(backend, qid)
-        self.batch_runner.record_run_parameters(qid)
-
-    @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
-        return self.batch_runner.run(backend, qids)
-
-    @override
-    def extract_batch_raw_data(
-        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]]:
-        raw = self.batch_runner.raw_data(run_result, qids)
-        return super().extract_batch_raw_data(backend, run_result, qids) if raw is None else raw

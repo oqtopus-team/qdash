@@ -165,7 +165,7 @@ def test_blank_readout_span_resolves_from_backend_and_override_is_kept(
     calls = _fake_shim(monkeypatch)
 
     task.resolve_run_parameters(_backend(exp), "0")
-    task.batch_run(_backend(exp), ["0", "1", "2", "3"])
+    task.batch_strategy.run(_backend(exp), ["0", "1", "2", "3"])
 
     assert task.run_parameters["max_readout_span_ghz"].get_value() == pytest.approx(expected)
     assert calls[0]["max_readout_span_ghz"] == pytest.approx(expected)
@@ -178,7 +178,7 @@ def test_batch_run_scans_every_mux_in_one_call_with_its_own_inputs(monkeypatch) 
     calls = _fake_shim(monkeypatch)
     exp = FakeExperiment()
 
-    result = task.batch_run(_backend(exp), ["0", "1", "2", "3", "4"])
+    result = task.batch_strategy.run(_backend(exp), ["0", "1", "2", "3", "4"])
 
     assert [call["targets"] for call in calls] == [["Q00", "Q01", "Q02", "Q03", "Q04"]]
     call = calls[0]
@@ -230,7 +230,7 @@ def test_each_measurement_unit_runs_inside_the_quel3_port_workaround(monkeypatch
     )
     exp = FakeExperiment()
 
-    task.batch_run(_backend(exp), ["0", "1", "4"])
+    task.batch_strategy.run(_backend(exp), ["0", "1", "4"])
 
     assert [call["targets"] for call in shim_calls] == [["Q00", "Q01", "Q04"], ["Q01"]]
     assert events == [
@@ -247,7 +247,7 @@ def test_quel3_port_workaround_is_a_no_op_off_quel3(monkeypatch) -> None:
     task, _ = _task(monkeypatch)
     shim_calls = _fake_shim(monkeypatch)
 
-    task.batch_run(_backend(), ["0", "1"])
+    task.batch_strategy.run(_backend(), ["0", "1"])
 
     # FakeExperiment has no QuEL-3 system manager, so the real workaround passes through.
     with shim_calls[0]["drive_context"](["Q00", "Q01"]):
@@ -259,7 +259,7 @@ def test_retries_rerun_only_the_qubits_not_yet_accepted(monkeypatch) -> None:
     weak = {("Q01", 0.05): 0.2, ("Q03", 0.05): 0.2, ("Q03", round(RETRY, 4)): 0.3}
     calls = _fake_shim(monkeypatch, weak)
 
-    result = task.batch_run(_backend(), ["0", "1", "2", "3"])
+    result = task.batch_strategy.run(_backend(), ["0", "1", "2", "3"])
 
     assert [call["targets"] for call in calls] == [
         ["Q00", "Q01", "Q02", "Q03"],
@@ -280,7 +280,7 @@ def test_every_attempt_failing_keeps_the_best_r2(monkeypatch) -> None:
     task, _ = _task(monkeypatch, retry_power_offsets_db=[10.0])
     calls = _fake_shim(monkeypatch, {("Q00", 0.05): 0.4, ("Q00", round(RETRY, 4)): 0.1})
 
-    result = task.batch_run(_backend(), ["0", "1"])
+    result = task.batch_strategy.run(_backend(), ["0", "1"])
 
     assert [call["targets"] for call in calls] == [["Q00", "Q01"], ["Q00"]]
     raw = result.raw_result["Q00"]
@@ -295,7 +295,7 @@ def test_postprocess_reads_each_qubits_own_inputs(monkeypatch) -> None:
     calibrations["1"]["coarse_control_amplitude"]["value"] = 0.3
     _fake_shim(monkeypatch, {("Q00", 0.05): 0.1})
     backend = _backend()
-    run_result = task.batch_run(backend, ["0", "1"])
+    run_result = task.batch_strategy.run(backend, ["0", "1"])
 
     rejected = task.postprocess(backend, "exec-1", run_result, "0")
     floored = task.postprocess(backend, "exec-1", run_result, "1")
@@ -317,7 +317,7 @@ def test_qubit_without_inputs_fails_alone(monkeypatch) -> None:
     calls = _fake_shim(monkeypatch)
     backend = _backend()
 
-    run_result = task.batch_run(backend, ["0", "1", "2"])
+    run_result = task.batch_strategy.run(backend, ["0", "1", "2"])
 
     assert [call["targets"] for call in calls] == [["Q00", "Q02"]]
     failed = task.postprocess(backend, "exec-1", run_result, "1")
@@ -333,7 +333,7 @@ def test_snapshot_inputs_cannot_be_replayed_as_a_batch(monkeypatch) -> None:
     calls = _fake_shim(monkeypatch)
     backend = _backend()
 
-    run_result = task.batch_run(backend, ["0", "1"])
+    run_result = task.batch_strategy.run(backend, ["0", "1"])
 
     assert calls == []
     assert run_result.raw_result == {}
@@ -348,7 +348,7 @@ def test_batch_without_multiplexing_runs_each_qubit_with_its_inputs(monkeypatch)
     exp = FakeExperiment()
     shared = task.input_parameters
 
-    result = task.batch_run(_backend(exp), ["0", "1"])
+    result = task.batch_strategy.run(_backend(exp), ["0", "1"])
 
     assert shim_calls == []
     assert [call["label"] for call in exp.resonance_calls] == ["Q00", "Q01"]
@@ -385,7 +385,7 @@ def test_retry_rounds_combine_the_remaining_qubits_of_every_mux(monkeypatch) -> 
     task, _ = _task(monkeypatch, retry_power_offsets_db=[10.0])
     calls = _fake_shim(monkeypatch, {("Q01", 0.05): 0.2, ("Q04", 0.05): 0.2})
 
-    result = task.batch_run(_backend(), ["0", "1", "2", "4"])
+    result = task.batch_strategy.run(_backend(), ["0", "1", "2", "4"])
 
     assert [call["targets"] for call in calls] == [["Q00", "Q01", "Q02", "Q04"], ["Q01", "Q04"]]
     assert [call["mux_units"] for call in calls] == [
@@ -411,5 +411,5 @@ def test_a_port_left_unrestored_in_a_multi_mux_round_aborts_the_batch(monkeypatc
     monkeypatch.setattr(control_amplitude_batch, "multiplexed_measure_qubit_resonance", run)
 
     with pytest.raises(Quel3PortRestoreError, match="unit0:tx_p02"):
-        task.batch_run(_backend(), ["0", "4"])
+        task.batch_strategy.run(_backend(), ["0", "4"])
     assert calls == [["Q00", "Q04"]]
