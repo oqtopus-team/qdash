@@ -404,18 +404,33 @@ inside a run.
 
 QDash saves the measured data of a run before `postprocess` runs, so it is kept when the fit
 fails, `postprocess` raises, or the result carries a `validation_error`. Override
-`extract_raw_data(run_result)` to return a list of items. QDash writes each item as one NetCDF
-file in the run's raw data directory and records its path on the task result:
+`extract_raw_data(run_result)` to return a list of items. QDash writes each item as one file in
+the run's raw data directory and records its path on the task result. The file format is the
+plugin's choice:
 
 | Item | Saved as |
 | --- | --- |
-| `PreFitRawData(target=..., data=..., axes=..., source_type=...)` | The measured array and its sweep axes, readable with `PreFitRawData.load_netcdf(path)` |
-| A subclass of `NetCDFDataModel` | Its NumPy array fields as NetCDF variables and its other fields as JSON |
-| Any other object with a `save_netcdf(path)` method (a `NetCDFArtifact`), such as a Qubex `DataModel` | Whatever the method writes |
-| A numeric array or list | `ArrayRawData(data=numpy.asarray(item))` |
+| `PreFitRawData(target=..., data=..., axes=..., source_type=...)` | A NetCDF file with the measured array and its sweep axes, readable with `PreFitRawData.load_netcdf(path)` |
+| A subclass of `NetCDFDataModel` | A NetCDF file with its NumPy array fields as variables and its other fields as JSON |
+| `RawDataFile(content=..., extension=...)` | The bytes, under the given extension, such as `h5` |
+| `RawDataFile.from_json(payload)` | The payload as strict JSON (`.json`); NaN and infinity are refused |
+| `RawDataFile.from_path(source)` | A copy of an existing file, under its suffix unless `extension` is given; the file must still exist when QDash saves it |
+| `RawDataFile.from_writer(extension=..., writer=...)` | Whatever `writer(path)` writes, such as `numpy.savez` for `npz` |
+| Any other object with an `extension`, an optional `media_type`, and a `write(path)` method (a `RawDataArtifact`) | Whatever `write` writes at the path, which already ends with the extension |
+| Any other object with a `save_netcdf(path)` method (a `NetCDFArtifact`), such as a Qubex `DataModel` | A NetCDF file, whatever the method writes |
+| A numeric array or list | A NetCDF file, `ArrayRawData(data=numpy.asarray(item))` |
+
+QDash lowercases an extension and drops a leading dot. It refuses an extension that is empty,
+longer than 32 characters, or holds anything other than ASCII letters and digits joined by single
+`.`, `_`, `+`, or `-` separators, so an extension can never add a path component. A writer must
+leave one non-empty regular file; a directory store such as Zarr is refused, so archive it first.
 
 Building `PreFitRawData` or another `NetCDFDataModel` needs NumPy in the plugin. The QDash worker
-writes the files, so the plugin does not need netCDF4.
+writes the NetCDF files, so the plugin does not need netCDF4. A writer for another format runs in
+the worker too, so the library it imports, such as `h5py`, must be installed there.
+
+The task detail view previews NetCDF raw data as a table. It lists a file of any other format with
+its name, extension, and size, and offers it as a download and in the **Download all** archive.
 
 ```python title="my_lab/tasks/check_t1.py"
 from typing import Any
@@ -451,15 +466,17 @@ an item cannot be extracted or written, QDash still saves the other items, adds 
 applies only to the affected qid. QDash records the saved paths in the task's history before
 `postprocess` runs, so the files stay referenced when `postprocess` raises or the worker stops.
 
-`NetCDFArtifact`, `NetCDFDataModel`, `PreFitRawData`, `ArrayRawData`, and `NDArray` stay
-[experimental](/developer-guide/workflow/plugins/compatibility/#stability-levels) until QDash
-settles a format-agnostic artifact contract that also covers formats such as HDF5 and Zarr, so
-pin the minor contract version a plugin that uses them was built against.
+`RawDataArtifact`, `RawDataFile`, `NetCDFArtifact`, `NetCDFDataModel`, `PreFitRawData`,
+`ArrayRawData`, and `NDArray` are
+[experimental](/developer-guide/workflow/plugins/compatibility/#stability-levels), so pin the minor
+contract version a plugin that uses them was built against.
 
-The conformance kit writes every returned item to a temporary NetCDF file. When `netCDF4` is not
-installed it skips that write, so install `netCDF4` in the plugin's test environment, while
-keeping it out of the runtime dependencies, to exercise serialization. Pass
-`require_raw_data=True` to fail a measurement task that returns none, as described in
+The conformance kit writes every returned item to a temporary file as the worker does: a
+`RawDataArtifact` through `write` under its normalized extension, and any other item as NetCDF. It
+fails an item with an unsafe extension, a writer that raises, and a writer that leaves no non-empty
+regular file. When `netCDF4` is not installed it skips only the NetCDF writes, so install `netCDF4`
+in the plugin's test environment, while keeping it out of the runtime dependencies, to exercise
+them. Pass `require_raw_data=True` to fail a measurement task that returns none, as described in
 [Testing](/developer-guide/workflow/plugins/testing/).
 
 ## Share steps in a backend task base class

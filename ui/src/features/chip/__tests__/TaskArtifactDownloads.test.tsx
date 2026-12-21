@@ -5,16 +5,20 @@ import { expectNoA11yViolations } from "@/test/a11y";
 
 import { TaskArtifactDownloads, hasTaskArtifactDownloads } from "../TaskArtifactDownloads";
 
-const { previewArtifactByPath } = vi.hoisted(() => ({
+const { previewArtifactByPath, useGetArtifactMetadata } = vi.hoisted(() => ({
   previewArtifactByPath: vi.fn(() => new Promise(() => {})),
+  useGetArtifactMetadata: vi.fn((params: { path: string }) => ({
+    data: params.path.endsWith(".h5") ? { data: { size_bytes: 1536 } } : undefined,
+  })),
 }));
 
-vi.mock("@/client/execution/execution", () => ({ previewArtifactByPath }));
+vi.mock("@/client/execution/execution", () => ({ previewArtifactByPath, useGetArtifactMetadata }));
 
 describe("TaskArtifactDownloads", () => {
   afterEach(() => {
     cleanup();
     previewArtifactByPath.mockClear();
+    useGetArtifactMetadata.mockClear();
   });
 
   it("offers preview and direct download for figure and raw data", () => {
@@ -53,6 +57,13 @@ describe("TaskArtifactDownloads", () => {
     expect(screen.queryByRole("button", { name: /raw_1\.h5/ })).toBeNull();
     expect(screen.getByText("CheckRabi_0_raw_1.h5")).toBeTruthy();
     expect(screen.getByText("h5")).toHaveClass("badge");
+    expect(screen.getByText("1.5 KB")).toBeTruthy();
+    // Only download-only artifacts fetch metadata; NetCDF keeps its table preview.
+    expect(useGetArtifactMetadata).toHaveBeenCalledTimes(1);
+    expect(useGetArtifactMetadata).toHaveBeenCalledWith(
+      { path: "/data/CheckRabi_0_raw_1.h5" },
+      expect.anything(),
+    );
     const download = screen.getByRole("link", { name: "Download CheckRabi_0_raw_1.h5" });
     expect(download.getAttribute("href")).toBe(
       "/api/executions/artifact?path=%2Fdata%2FCheckRabi_0_raw_1.h5",

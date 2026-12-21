@@ -5,6 +5,7 @@ import typing
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
 from ..types.agent_session_graph_response import AgentSessionGraphResponse
+from ..types.artifact_metadata_response import ArtifactMetadataResponse
 from ..types.artifact_preview_response import ArtifactPreviewResponse
 from ..types.cancel_execution_response import CancelExecutionResponse
 from ..types.execution_activity_response import ExecutionActivityResponse
@@ -152,6 +153,43 @@ class ExecutionClient:
         """
         with self._raw_client.download_artifacts_as_archive(paths=paths, request_options=request_options) as r:
             yield from r.data
+
+    def get_artifact_metadata(
+        self, *, path: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> ArtifactMetadataResponse:
+        """
+        Return the name, format, media type, and size of an artifact in any format.
+
+        Raw data a plugin stores in a format QDash cannot preview, such as HDF5, NPZ, or
+        Parquet, is described here so the UI can show it and offer a download.
+
+        Parameters
+        ----------
+        path : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ArtifactMetadataResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.execution.get_artifact_metadata(
+            path="path",
+        )
+        """
+        _response = self._raw_client.get_artifact_metadata(path=path, request_options=request_options)
+        return _response.data
 
     def preview_artifact_by_path(
         self, *, path: str, request_options: typing.Optional[RequestOptions] = None
@@ -853,6 +891,51 @@ class AsyncExecutionClient:
         async with self._raw_client.download_artifacts_as_archive(paths=paths, request_options=request_options) as r:
             async for _chunk in r.data:
                 yield _chunk
+
+    async def get_artifact_metadata(
+        self, *, path: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> ArtifactMetadataResponse:
+        """
+        Return the name, format, media type, and size of an artifact in any format.
+
+        Raw data a plugin stores in a format QDash cannot preview, such as HDF5, NPZ, or
+        Parquet, is described here so the UI can show it and offer a download.
+
+        Parameters
+        ----------
+        path : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ArtifactMetadataResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.execution.get_artifact_metadata(
+                path="path",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_artifact_metadata(path=path, request_options=request_options)
+        return _response.data
 
     async def preview_artifact_by_path(
         self, *, path: str, request_options: typing.Optional[RequestOptions] = None
