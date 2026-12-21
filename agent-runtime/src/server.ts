@@ -1,6 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
-import { createQDashMcpHandler, isMcpRequestTarget, readOnlyByEnv } from "@oqtopus-team/qdash-mcp";
+import {
+  codeModeByEnv,
+  createQDashMcpHandler,
+  isMcpRequestTarget,
+  readOnlyByEnv,
+} from "@oqtopus-team/qdash-mcp";
 
 import {
   ensureRuntimeTokenFile,
@@ -49,16 +54,23 @@ const QDASH_WEB_URL = process.env.QDASH_WEB_URL?.trim();
 // Writes are offered over sessions, each reviewed write approved by its user through MCP
 // elicitation (a client without it cannot run one); QDASH_MCP_READ_ONLY=1 or true opts out.
 const MCP_ENABLE_WRITES = !readOnlyByEnv(process.env);
+// Code Mode (qdash_search and qdash_execute: read-only scripts in a QuickJS sandbox) is on;
+// QDASH_MCP_CODE_MODE=0 or false opts out.
+const MCP_ENABLE_CODE_MODE = codeModeByEnv(process.env);
 const mcp = QDASH_BASE_URL
   ? createQDashMcpHandler({
       baseUrl: QDASH_BASE_URL,
       ...(QDASH_WEB_URL ? { webUrl: QDASH_WEB_URL } : {}),
       enableWrites: MCP_ENABLE_WRITES,
+      enableCodeMode: MCP_ENABLE_CODE_MODE,
     })
   : undefined;
 if (mcp) {
   console.log(
     `[agent-runtime] remote MCP at /mcp: ${MCP_ENABLE_WRITES ? "writes enabled (elicitation approval)" : "read-only"}`,
+  );
+  console.log(
+    `[agent-runtime] remote MCP Code Mode: ${MCP_ENABLE_CODE_MODE ? "on (qdash_search, qdash_execute)" : "off"}`,
   );
 }
 

@@ -5,7 +5,9 @@ import { test } from "node:test";
 // The remote MCP endpoint is mounted apart from the protected routes: it takes the
 // caller's own QDash bearer token (checked by QDash at QDASH_BASE_URL), never the
 // runtime bearer, while every protected route still requires the runtime bearer. By default
-// it offers writes over sessions; QDASH_MCP_READ_ONLY=1 makes it read-only and stateless.
+// it offers writes over sessions; QDASH_MCP_READ_ONLY=1 makes it read-only and stateless, and
+// the read-only Code Mode tools qdash_search and qdash_execute are on unless
+// QDASH_MCP_CODE_MODE=0 or false.
 test(
   "server routes: /mcp authenticates with the QDash token, protected routes keep the runtime token",
   { timeout: 60_000 },
@@ -56,6 +58,7 @@ test(
     delete process.env.AGENT_RUNTIME_TOKEN_FILE;
     process.env.QDASH_BASE_URL = "http://127.0.0.1:" + upstream.address().port;
     const readOnly = process.env.QDASH_MCP_READ_ONLY === "1";
+    const codeMode = !["0", "false"].includes(process.env.QDASH_MCP_CODE_MODE ?? "");
     await import("../src/server.ts");
     if (!server.listening) await once(server, "listening");
     const base = "http://127.0.0.1:" + server.address().port;
@@ -103,6 +106,21 @@ test(
       assert.ok(names.includes("qdash_list_chips"));
       assert.equal(names.includes("qdash_run_pipeline"), !readOnly);
       assert.ok(!names.includes("qdash_raw_get"));
+      assert.equal(names.includes("qdash_search"), codeMode);
+      assert.equal(names.includes("qdash_execute"), codeMode);
+      const script = await mcp({ ...USER, ...PROJECT }, rpc(10, "tools/call", {
+        name: "qdash_execute",
+        arguments: { code: "return (await tools.qdash_list_chips({})).chips.map((chip) => chip.chip_id);" },
+      }));
+      const scripted = JSON.parse(script.text).result;
+      if (codeMode) {
+        assert.equal(scripted.isError, undefined, scripted.content[0].text);
+        assert.deepEqual(JSON.parse(scripted.content[0].text).result, ["C64"]);
+        // The script's call ran as the caller, in the caller's project.
+        assert.deepEqual(upstreamCalls.at(-1), ["/chips", "Bearer qdash-user-token", "p1"]);
+      } else {
+        assert.equal(scripted.isError, true);
+      }
       const called = await mcp({ ...USER, ...PROJECT }, rpc(3, "tools/call", { name: "qdash_list_chips", arguments: {} }));
       assert.equal(called.status, 200);
       assert.match(JSON.parse(called.text).result.content[0].text, /C64/);
@@ -150,11 +168,13 @@ test(
     console.log("SCENARIO OK");
   `;
     // Both modes at once, each in its own process: the server reads its environment at import.
-    const run = (readOnly) =>
+    const run = ({ readOnly = false, codeModeEnv } = {}) =>
       new Promise((resolve) => {
         const env = { ...process.env };
         delete env.QDASH_MCP_READ_ONLY;
+        delete env.QDASH_MCP_CODE_MODE;
         if (readOnly) env.QDASH_MCP_READ_ONLY = "1";
+        if (codeModeEnv !== undefined) env.QDASH_MCP_CODE_MODE = codeModeEnv;
         const child = spawn("bun", ["--eval", script], { cwd: new URL(".", import.meta.url), env });
         let stdout = "";
         let stderr = "";
@@ -166,11 +186,23 @@ test(
           resolve({ status, stdout, stderr });
         });
       });
-    const results = await Promise.all([run(false), run(true)]);
-    for (const [index, result] of results.entries()) {
-      const mode = index === 0 ? "default" : "read-only";
+    const modes = {
+      default: {},
+      "read-only": { readOnly: true },
+      "code mode off": { codeModeEnv: "0" },
+      "read-only, code mode off": { readOnly: true, codeModeEnv: "false" },
+    };
+    const results = await Promise.all(Object.values(modes).map((options) => run(options)));
+    for (const [index, [mode, options]] of Object.entries(modes).entries()) {
+      const result = results[index];
       assert.equal(result.status, 0, `${mode}\n${result.stdout}\n${result.stderr}`);
       assert.match(result.stdout, /SCENARIO OK/, mode);
+      const on = options.codeModeEnv === undefined;
+      assert.match(
+        result.stdout,
+        on ? /remote MCP Code Mode: on/ : /remote MCP Code Mode: off/,
+        mode,
+      );
     }
   },
 );

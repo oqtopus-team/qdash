@@ -38,15 +38,24 @@ const WRITES = [
   "Session-granted writes act only inside an agent session the user approved once; QDash checks each call.",
   "Wait tools report progress when the request carries a progressToken, and stop when the call is cancelled.",
 ].join(" ");
+const CODE_MODE = [
+  "Code Mode is enabled: for analyses over many reads (drift across every qubit, statistics over many result pages), find script-callable read tools and their signatures with qdash_search, then run one read-only JavaScript analysis with qdash_execute, which calls them as `await tools.<name>(args)` in an isolated sandbox and returns only what the script returns.",
+  "Scripts can only read: writes, approvals, plan proposals, waits, figures, and raw API access stay direct tool calls. Every limit breach or failed call is reported as an error, never as empty or cut-short data.",
+].join(" ");
 const RESOURCES =
   "Workflow guidance for QDash calibration is offered as resources under qdash://skills/; read qdash://skills/qdash first. Prompts (prompts/list) start common read-only diagnoses.";
 
 /** The `initialize` instructions: what the server is, then which tools to start with. */
 export function serverInstructions(
   toolNames: Iterable<string>,
-  options: { enableWrites?: boolean } = {},
+  options: { enableWrites?: boolean; enableCodeMode?: boolean } = {},
 ): string {
-  const overview = [DATA, options.enableWrites !== false ? WRITES : READ_ONLY, RESOURCES].join(" ");
+  const overview = [
+    DATA,
+    options.enableWrites !== false ? WRITES : READ_ONLY,
+    ...(options.enableCodeMode !== false ? [CODE_MODE] : []),
+    RESOURCES,
+  ].join(" ");
   const guide = toolRoutingGuide(toolNames);
   if (!guide) return overview;
   return `${overview}\n\nTool routing (also at ${TOOL_ROUTING_GUIDE_URI}):\n${guide}`;
@@ -150,7 +159,10 @@ export function createQDashMcpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
     {
       capabilities: { tools: {}, resources: {}, prompts: {} },
-      instructions: serverInstructions(toolNames, { enableWrites: catalog.enableWrites }),
+      instructions: serverInstructions(toolNames, {
+        enableWrites: catalog.enableWrites,
+        enableCodeMode: catalog.enableCodeMode,
+      }),
     },
   );
   registerMcpTools(mcp, catalog, binding);

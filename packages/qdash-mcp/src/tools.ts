@@ -16,7 +16,6 @@ import { runInQDashConnectionScope } from "@oqtopus-team/pi-qdash/extensions/lib
 import { errorText } from "@oqtopus-team/pi-qdash/extensions/lib/connection/errors.ts";
 import type { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connection/qdash-connection.ts";
 import {
-  CONNECTION_ARGUMENT_NAMES,
   NESTED_PROPOSAL_TOOL_NAMES,
   REMOTE_READ_TOOL_NAMES,
   REMOTE_WAIT_TOOL_NAMES,
@@ -35,6 +34,8 @@ import {
 } from "@oqtopus-team/pi-qdash/extensions/tools/register-tools.ts";
 
 import { approveReviewedWrite, type WriteApprover } from "./approval.ts";
+import { argumentProblems, remoteArguments, remoteInputSchema } from "./arguments.ts";
+import { createCodeMode, type CodeModeOptions } from "./code-mode.ts";
 
 /** The host name pi-qdash reports for calls of this server (`qdash_current_time` names it). */
 export const REMOTE_HOST_NAME = "qdash-mcp";
@@ -76,8 +77,6 @@ export const REMOTE_TOOL_ANNOTATIONS: Readonly<Record<RemoteToolKind, ToolAnnota
 // How often a waiting call reports that it still waits, when the client asked for progress.
 const DEFAULT_WAIT_PROGRESS_MS = 15_000;
 
-const CONNECTION_ARGUMENTS = new Set<string>(CONNECTION_ARGUMENT_NAMES);
-
 interface RemoteTool {
   readonly definition: QDashToolDefinition;
   readonly listing: Tool;
@@ -89,6 +88,8 @@ export interface RemoteToolCatalog {
   readonly tools: readonly Tool[];
   /** Whether the catalog offers writes (`enableWrites`). */
   readonly enableWrites: boolean;
+  /** Whether the catalog offers Code Mode's `qdash_search` and `qdash_execute`. */
+  readonly enableCodeMode: boolean;
   has(name: string): boolean;
   /** How an offered tool is treated, or undefined for a refused one. */
   kind(name: string): RemoteToolKind | undefined;
@@ -156,34 +157,7 @@ export function describeRemoteTool(
   ].join("\n");
 }
 
-/** A JSON copy of `schema` without the connection arguments a remote caller never sets. */
-export function remoteInputSchema(schema: unknown): Tool["inputSchema"] {
-  // A JSON round trip drops TypeBox's symbol keys and gives the listing its own object.
-  const copy = JSON.parse(JSON.stringify(schema)) as Record<string, unknown>;
-  const properties = copy.properties as Record<string, unknown> | undefined;
-  const required = Array.isArray(copy.required) ? (copy.required as unknown[]) : undefined;
-  return {
-    ...copy,
-    type: "object",
-    properties: Object.fromEntries(
-      Object.entries(properties ?? {}).filter(([key]) => !CONNECTION_ARGUMENTS.has(key)),
-    ) as Record<string, object>,
-    ...(required
-      ? {
-          required: required.filter(
-            (key): key is string => typeof key === "string" && !CONNECTION_ARGUMENTS.has(key),
-          ),
-        }
-      : {}),
-  };
-}
-
-/** The call's arguments without the connection arguments, which the server never honors. */
-export function remoteArguments(args: unknown): Record<string, unknown> | undefined {
-  if (args === undefined || args === null) return {};
-  if (typeof args !== "object" || Array.isArray(args)) return undefined;
-  return Object.fromEntries(Object.entries(args).filter(([key]) => !CONNECTION_ARGUMENTS.has(key)));
-}
+export { remoteArguments, remoteInputSchema };
 
 function errorResult(text: string): CallToolResult {
   return { content: [{ type: "text", text }], isError: true };
@@ -211,19 +185,17 @@ function toCallToolResult(
   return { content };
 }
 
-/** A pi-schema validation path (a JSON Pointer) as a dotted path, as pi reports it. */
-function argumentPath(pointer: string): string {
-  if (pointer === "") return "root";
-  return pointer
-    .slice(1)
-    .split("/")
-    .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"))
-    .join(".");
-}
-
 export interface RemoteCatalogOptions {
   /** Offer the waits, the proposal, and the writes as well (default true; false: read-only). */
   readonly enableWrites?: boolean;
+  /**
+   * Offer Code Mode (`qdash_search` and `qdash_execute`, code-mode.ts) next to the dedicated
+   * tools (default true; false leaves them out). Its scripts read only, whatever
+   * `enableWrites` says.
+   */
+  readonly enableCodeMode?: boolean;
+  /** Code Mode's limits and sandbox loader; read only with `enableCodeMode`. */
+  readonly codeMode?: CodeModeOptions;
 }
 
 /** The tools a catalog with `options` must find among pi-qdash's definitions. */
@@ -327,14 +299,19 @@ export function remoteToolCatalog(
       }),
     });
   }
+  const codeMode =
+    options.enableCodeMode !== false ? createCodeMode(definitions, options.codeMode) : undefined;
   const tools = [...offered.values()].map((tool) => tool.listing);
+  if (codeMode) tools.push(...codeMode.tools);
 
   return {
     tools,
     enableWrites: policy.enableWrites,
-    has: (name) => offered.has(name),
-    kind: (name) => offered.get(name)?.kind,
+    enableCodeMode: codeMode !== undefined,
+    has: (name) => offered.has(name) || codeMode?.has(name) === true,
+    kind: (name) => (codeMode?.has(name) ? "read" : offered.get(name)?.kind),
     async call(name, args, options) {
+      if (codeMode?.has(name)) return codeMode.call(name, args, options);
       const tool = offered.get(name);
       // Fail closed: a refused tool or any unknown name never reaches a handler, and the
       // policy is asked again at call time. The name is the caller's text: it is scrubbed like
@@ -347,10 +324,9 @@ export function remoteToolCatalog(
       if (!remote) return errorResult(options.scrub(`Arguments of ${name} must be a JSON object.`));
       const parsed = tool.validator.parse(structuredClone(remote));
       if (!parsed.ok) {
-        const problems = parsed.errors
-          .map((error) => `- ${argumentPath(error.path)}: ${error.message}`)
-          .join("\n");
-        return errorResult(options.scrub(`Invalid arguments for ${name}:\n${problems}`));
+        return errorResult(
+          options.scrub(`Invalid arguments for ${name}:\n${argumentProblems(parsed.errors)}`),
+        );
       }
       // Coercion may add defaults; the connection arguments stay out whatever the schema says.
       let params = remoteArguments(parsed.value) ?? {};

@@ -65,3 +65,18 @@ export {
   tokenDigest,
 } from "./sessions.ts";
 export { READ_ONLY_ENV, readOnlyByEnv } from "./write-mode.ts";
+export {
+  CODE_MODE_ENV,
+  CODE_MODE_EXECUTE_TOOL,
+  CODE_MODE_SEARCH_TOOL,
+  CODE_MODE_TOOL_NAMES,
+  codeModeByEnv,
+  createCodeMode,
+  DEFAULT_CODE_MODE_LIMITS,
+  isCodeModeScriptTool,
+  type CodeMode,
+  type CodeModeCallOptions,
+  type CodeModeCallRecord,
+  type CodeModeLimits,
+  type CodeModeOptions,
+} from "./code-mode.ts";
