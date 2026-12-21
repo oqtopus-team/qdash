@@ -199,6 +199,69 @@ describe("artifact panel on a wide page", () => {
     expect(panel()).toBeNull();
   });
 
+  it("keeps the selection when only the answer's rating changes", () => {
+    chat.messages = [user("q"), uiAnswer("Q01 summary")];
+    const { rerenderThread } = renderThread();
+    fireEvent.click(openButtons()[0]);
+
+    const rated = JSON.parse(chat.messages[1].content) as Record<string, unknown>;
+    chat.messages = [
+      chat.messages[0],
+      { ...chat.messages[1], content: JSON.stringify({ ...rated, feedback: { rating: "up" } }) },
+    ];
+    rerenderThread();
+    expect(within(panel()!).getByRole("heading", { name: "Q01 summary" })).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "its close button",
+      () => fireEvent.click(within(panel()!).getByRole("button", { name: "Close pinned view" })),
+    ],
+    [
+      "Escape",
+      () =>
+        fireEvent.keyDown(within(panel()!).getByRole("heading", { name: "Pinned view" }), {
+          key: "Escape",
+        }),
+    ],
+  ])("returns focus to the opening button after %s", async (_, dismiss) => {
+    chat.messages = [user("q1"), uiAnswer("Q01 summary"), user("q2"), uiAnswer("Q02 summary")];
+    renderThread();
+
+    const opener = openButtons()[0];
+    opener.focus();
+    fireEvent.click(opener);
+    expect(within(panel()!).getByRole("heading", { name: "Pinned view" })).toHaveFocus();
+    await expectNoA11yViolations(panel()!);
+
+    act(() => dismiss());
+    expect(panel()).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+
+  it("keeps focus on the inline action that closes the panel", () => {
+    chat.messages = [user("q"), uiAnswer("Q01 summary")];
+    renderThread();
+
+    fireEvent.click(openButtons()[0]);
+    const inlineClose = screen.getByRole("button", { name: "Close panel" });
+    inlineClose.focus();
+    fireEvent.click(inlineClose);
+    expect(panel()).toBeNull();
+    expect(inlineClose).toHaveFocus();
+  });
+
+  it("falls back to the composer when nothing focusable opened the side panel", () => {
+    chat.messages = [user("q"), uiAnswer("Q01 summary")];
+    renderThread();
+
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.click(openButtons()[0]);
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Close pinned view" }));
+    expect(screen.getByPlaceholderText("Ask a question")).toHaveFocus();
+  });
+
   it("offers no panel for a block that falls back to text", () => {
     chat.messages = [
       user("q"),

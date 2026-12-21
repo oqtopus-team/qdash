@@ -15,14 +15,15 @@ import type { ChatMessage } from "@/types/agentChat";
 
 /**
  * The block the panel shows: where it sits in the conversation, not a copy of it.
- * `content` is the message text it was opened from, so a message replaced at the
- * same index (an edit or a regenerated answer) does not pass for the original.
+ * `uiJson` is the serialized payload it was opened from, so a block replaced at the
+ * same place (an edit or a regenerated answer) does not pass for the original, while
+ * a change elsewhere in the message (rating the answer) keeps it pinned.
  */
 interface ArtifactSelection {
   session: string | undefined;
   messageIndex: number;
   blockIndex: number;
-  content: string;
+  uiJson: string;
 }
 
 export interface ChatArtifact {
@@ -45,25 +46,28 @@ export function useChatArtifact(sessionId: string | undefined, messages: ChatMes
       content === undefined || blockIndex === undefined ? null : uiBlockAt(content, blockIndex),
     [content, blockIndex],
   );
+  const uiJson = useMemo(() => (ui === null ? null : JSON.stringify(ui)), [ui]);
   const valid =
     selection !== null &&
     selection.session === sessionId &&
-    content === selection.content &&
-    ui !== null;
+    uiJson !== null &&
+    uiJson === selection.uiJson;
   // Adjusting state while rendering: the stale selection never reaches the screen.
   if (selection && !valid) setSelection(null);
 
   const toggle = useCallback(
     (messageIndex: number, index: number) => {
       const message = messages[messageIndex];
-      if (!message) return;
+      const opened = message ? uiBlockAt(message.content, index) : null;
+      if (opened === null) return;
+      const openedJson = JSON.stringify(opened);
       setSelection((current) =>
         current &&
         current.session === sessionId &&
         current.messageIndex === messageIndex &&
         current.blockIndex === index
           ? null
-          : { session: sessionId, messageIndex, blockIndex: index, content: message.content },
+          : { session: sessionId, messageIndex, blockIndex: index, uiJson: openedJson },
       );
     },
     [messages, sessionId],
@@ -89,28 +93,49 @@ function ArtifactBody({ artifact }: { artifact: ChatArtifact }) {
   );
 }
 
+/** The element that has focus, or null when nothing does. */
+function focusedElement(): HTMLElement | null {
+  const active = document.activeElement;
+  return active instanceof HTMLElement && active !== document.body ? active : null;
+}
+
 /** The artifact beside the conversation on a wide screen; resizable by its parent group. */
 export function ChatArtifactSidePanel({
   artifact,
   onClose,
+  onRestoreFocusFallback,
 }: {
   artifact: ChatArtifact;
   onClose: () => void;
+  /** Takes focus on close when the element that opened the panel is gone. */
+  onRestoreFocusFallback?: () => void;
 }) {
   const id = useId();
+  const sectionRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  // Opening a block, or switching to another, takes the reader to it.
+  const openerRef = useRef<HTMLElement | null>(null);
+  // Opening a block, or switching to another, takes the reader to it. The control that
+  // opened it, read before focus moves, gets focus back when the panel closes.
   useEffect(() => {
+    const active = focusedElement();
+    if (active && !sectionRef.current?.contains(active)) openerRef.current = active;
     headingRef.current?.focus();
   }, [artifact.messageIndex, artifact.blockIndex]);
+  const close = () => {
+    const opener = openerRef.current;
+    if (opener?.isConnected) opener.focus();
+    else onRestoreFocusFallback?.();
+    onClose();
+  };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
     // Handled here, so the chat's own Escape does not also stop a streaming answer.
     event.preventDefault();
-    onClose();
+    close();
   };
   return (
     <section
+      ref={sectionRef}
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-description`}
       className="flex h-full min-h-0 flex-col border-l border-base-content/10 bg-base-100"
@@ -132,7 +157,7 @@ export function ChatArtifactSidePanel({
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={close}
           className="btn btn-ghost btn-sm btn-square"
           aria-label="Close pinned view"
         >
@@ -142,12 +167,6 @@ export function ChatArtifactSidePanel({
       <ArtifactBody artifact={artifact} />
     </section>
   );
-}
-
-/** The element that had focus before the dialog opened, read before Radix moves focus. */
-function focusedElement(): HTMLElement | null {
-  const active = document.activeElement;
-  return active instanceof HTMLElement && active !== document.body ? active : null;
 }
 
 /** The artifact on a narrow screen: full screen over the chat, with a way back. */
@@ -161,7 +180,8 @@ export function ChatArtifactDialog({
   /** Takes focus on close when the element that opened the dialog is gone. */
   onRestoreFocusFallback?: () => void;
 }) {
-  // The dialog has no Radix trigger, so it remembers its opener to hand focus back to.
+  // The dialog has no Radix trigger, so it remembers its opener, read before Radix moves
+  // focus, to hand focus back to.
   const [opener] = useState(focusedElement);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>

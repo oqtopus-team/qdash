@@ -319,12 +319,8 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
     [attachments, clear, isLoadingMessages, isPending, isStreaming, send, steer],
   );
 
+  // Both views return focus to the control that opened them; the composer takes it when that is gone.
   const focusComposer = useCallback(() => composerRef.current?.focus(), []);
-  // The side panel hands focus back to the composer; the full-screen dialog returns it to its opener.
-  const closeSidePanel = useCallback(() => {
-    unpin();
-    composerRef.current?.focus();
-  }, [unpin]);
 
   const composer = (
     <>
@@ -531,7 +527,11 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                 className="h-full min-h-0"
                 style={{ overflow: "hidden" }}
               >
-                <ChatArtifactSidePanel artifact={pinned} onClose={closeSidePanel} />
+                <ChatArtifactSidePanel
+                  artifact={pinned}
+                  onClose={unpin}
+                  onRestoreFocusFallback={focusComposer}
+                />
               </Panel>
             </>
           )}
