@@ -131,7 +131,7 @@ class RandomizedBenchmarking(RBTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> OneQubitBatchRunner:
+    def batch_runner(self) -> OneQubitBatchRunner:
         """Runs every batch, benchmarking each group in one Qubex call.
 
         The group runs in parallel; ``_irb_common`` explains what its qubits share.
@@ -146,7 +146,7 @@ class RandomizedBenchmarking(RBTask):
 
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Benchmark every group qubit at once, in parallel, as ``run`` does for one."""
-        labels, x90 = group_x90(self.batch_strategy, backend, qids)
+        labels, x90 = group_x90(self.batch_runner, backend, qids)
         result = self.get_experiment(backend).randomized_benchmarking(
             targets=labels,
             x90=x90,

@@ -134,7 +134,7 @@ class CheckT2Echo(QubexTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> OneQubitBatchRunner:
+    def batch_runner(self) -> OneQubitBatchRunner:
         """Runs every batch, each qubit of a group on its own.
 
         Qubex's t2_experiment refocuses every target with one shared pi_cpmg

@@ -44,7 +44,7 @@ from qdash.workflow.engine.task.types import (
     TaskExecutionResult,
     TaskPersistenceError,
     TaskProtocol,
-    batch_strategy_of,
+    batch_runner_of,
     truncate_stack_trace,
 )
 
@@ -255,7 +255,7 @@ class TaskExecutor:
 
         This path is for hardware-aware batch experiments where splitting the qids into
         isolated task runs can cause device resource collisions. The task's
-        ``batch_strategy`` runs exactly once for the provided qids; a legacy task without
+        ``batch_runner`` runs exactly once for the provided qids; a legacy task without
         one runs its ``batch_run`` instead.
 
         A batch postprocesses only its own qids unless ``mux_fanout`` opts in: it maps
@@ -277,7 +277,7 @@ class TaskExecutor:
         # persistence failure must not make the caller measure again.
         acquired = False
         self._reject_batch_input_overrides(task)
-        strategy = batch_strategy_of(task)
+        runner = batch_runner_of(task)
 
         try:
             for qid in qids:
@@ -299,8 +299,8 @@ class TaskExecutor:
                 try:
                     run_result = (
                         task.batch_run(backend, qids)
-                        if strategy is None
-                        else strategy.run(backend, qids)
+                        if runner is None
+                        else runner.run(backend, qids)
                     )
                 except BaseException:
                     # Qids measured before the failure still record the sweep they ran;
@@ -525,17 +525,17 @@ class TaskExecutor:
     ) -> None:
         """Tell the task's batch which qubits of each representative's MUX still run.
 
-        The task's ``batch_strategy`` receives each representative with the members it
+        The task's ``batch_runner`` receives each representative with the members it
         fans out to (``prepare_mux_participants``), so it can leave stopped members
         undriven; every batch call replaces the previous value, and a batch without
-        ``mux_fanout`` passes ``{}``. A task without a strategy may implement the
+        ``mux_fanout`` passes ``{}``. A task without a runner may implement the
         legacy ``prepare_batch_mux_participants`` hook, which is not part of the plugin
         SDK contract.
         """
         participants = {rep: [rep, *members] for rep, members in (mux_fanout or {}).items()}
-        strategy = batch_strategy_of(task)
-        if strategy is not None:
-            strategy.prepare_mux_participants(participants)
+        runner = batch_runner_of(task)
+        if runner is not None:
+            runner.prepare_mux_participants(participants)
             return
         prepare = getattr(task, "prepare_batch_mux_participants", None)
         if callable(prepare):

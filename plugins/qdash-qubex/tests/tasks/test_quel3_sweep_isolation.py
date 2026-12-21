@@ -219,7 +219,7 @@ def test_qubit_spectroscopy_sweeps_with_isolated_drive_port(monkeypatch, batch: 
     task.run_parameters["frequency_range"].value = (4.0, 4.1, 0.01)
 
     if batch:
-        task.batch_strategy.run(backend, ["0", "1"])
+        task.batch_runner.run(backend, ["0", "1"])
     else:
         task.run(backend, "0")
 
@@ -247,7 +247,7 @@ def test_resonator_spectroscopy_sweeps_with_isolated_readout_port(monkeypatch, b
     monkeypatch.setattr(task, "_frequency_range", lambda _qid=None: [10.0, 10.1])
 
     if batch:
-        task.batch_strategy.run(MagicMock(), ["0", "1"])
+        task.batch_runner.run(MagicMock(), ["0", "1"])
     else:
         task.run(MagicMock(), "0")
 

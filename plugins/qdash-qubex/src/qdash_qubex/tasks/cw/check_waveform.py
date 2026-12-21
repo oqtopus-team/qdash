@@ -15,7 +15,7 @@ from qdash.plugin_sdk import (
     Unit,
 )
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks._runtime.batch_strategy import CallableBatchStrategy
+from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
 from qdash_qubex.tasks.base import QubexTask
 
 
@@ -118,9 +118,9 @@ class CheckWaveform(QubexTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> CallableBatchStrategy:
+    def batch_runner(self) -> CallableBatchRunner:
         """Checks the waveforms of every batch qubit at once (see :meth:`_run_batch`)."""
-        return CallableBatchStrategy(self._run_batch)
+        return CallableBatchRunner(self._run_batch)
 
     def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits."""

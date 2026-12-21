@@ -1,4 +1,4 @@
-"""TaskExecutor runs a task's batch through its ``BatchStrategy`` and keeps legacy batch hooks."""
+"""TaskExecutor runs a task's batch through its ``BatchRunner`` and keeps legacy batch hooks."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing_extensions import override
 
 from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
 from qdash.plugin_sdk import (
-    BatchStrategy,
+    BatchRunner,
     InputParameterModel,
     OutputParameterModel,
     PostProcessResult,
@@ -20,7 +20,7 @@ from qdash.plugin_sdk import (
 )
 from qdash.workflow.engine.task.artifacts import extract_batch_raw_data
 from qdash.workflow.engine.task.executor import TaskExecutor
-from qdash.workflow.engine.task.types import TaskExecutionError, batch_strategy_of
+from qdash.workflow.engine.task.types import TaskExecutionError, batch_runner_of
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -30,10 +30,10 @@ class _Session:
     name = "test-session"
 
 
-class RecordingStrategy(BatchStrategy):
+class RecordingRunner(BatchRunner):
     """Records every hook in ``events`` and the shots the task resolved for each qid."""
 
-    def __init__(self, task: StrategyTask) -> None:
+    def __init__(self, task: RunnerTask) -> None:
         self.task = task
         self.events = task.events
         self.shots: dict[str, object] = {}
@@ -81,11 +81,11 @@ class RecordingStrategy(BatchStrategy):
         return self.raw_data
 
 
-class StrategyTask:
-    """A task with a strategy; its legacy batch hooks only record that they were called."""
+class RunnerTask:
+    """A task with a runner; its legacy batch hooks only record that they were called."""
 
     persist_calibration_note = True
-    name = "CheckStrategy"
+    name = "CheckRunner"
     r2_threshold = 0.7
     backend = "fake"
 
@@ -98,7 +98,7 @@ class StrategyTask:
         self.run_parameters: dict[str, Any] = {
             "shots": RunParameterModel(value=128, value_type="int")
         }
-        self.batch_strategy = RecordingStrategy(self)
+        self.batch_runner = RecordingRunner(self)
 
     def get_name(self) -> str:
         return self.name
@@ -139,7 +139,7 @@ class StrategyTask:
     def attach_task_id(self, task_id: str) -> dict[str, OutputParameterModel]:
         return {}
 
-    # Legacy hooks a strategy supersedes.
+    # Legacy hooks a runner supersedes.
     def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
         self.events.append("legacy:batch_run")
         return RunResult(raw_result={qid: {} for qid in qids})
@@ -165,19 +165,19 @@ class StrategyTask:
         return {qid: [{"fallback": qid}] for qid in qids}
 
 
-class LegacyTask(StrategyTask):
-    """A task built for contract 1.0: no strategy, only ``batch_run`` and legacy hooks."""
+class LegacyTask(RunnerTask):
+    """A task built for contract 1.0: no runner, only ``batch_run`` and legacy hooks."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.batch_strategy = None
+        self.batch_runner = None
 
 
 @pytest.fixture
 def state_manager() -> MagicMock:
     manager = MagicMock()
     manager.get_task.return_value = QubitTaskModel(
-        name="CheckStrategy", qid="0", task_id="task-001", status=TaskStatusModel.RUNNING
+        name="CheckRunner", qid="0", task_id="task-001", status=TaskStatusModel.RUNNING
     )
     return manager
 
@@ -215,11 +215,11 @@ def _record_puts(state_manager: MagicMock, events: list[str]) -> None:
     )
 
 
-def test_the_executor_drives_every_strategy_hook_in_order(
+def test_the_executor_drives_every_runner_hook_in_order(
     state_manager: MagicMock, data_saver: MagicMock
 ) -> None:
-    task = StrategyTask()
-    task.batch_strategy.raw_data = {"0": [{"raw": 0}], "4": [{"raw": 4}], "8": []}
+    task = RunnerTask()
+    task.batch_runner.raw_data = {"0": [{"raw": 0}], "4": [{"raw": 4}], "8": []}
     _record_puts(state_manager, task.events)
 
     _, results = _executor(state_manager, data_saver).execute_batch(
@@ -257,7 +257,7 @@ def test_the_executor_drives_every_strategy_hook_in_order(
         "4": {"4": 0.99},
         "8": {"8": 0.99},
     }
-    # Only the qids the strategy extracted raw data for save any.
+    # Only the qids the runner extracted raw data for save any.
     assert [call.args[3] for call in data_saver.save_raw_data.call_args_list] == ["0", "4"]
 
 
@@ -268,7 +268,7 @@ def test_each_qid_records_the_run_parameters_its_own_snapshot_replays(
     snapshot_loader.requires_snapshot.return_value = True
     replayed = {"0": {"shots": {"value": 64, "value_type": "int"}}, "4": {}}
     snapshot_loader.get_snapshot.side_effect = lambda _name, qid, *_rest: ({}, replayed[qid])
-    task = StrategyTask()
+    task = RunnerTask()
 
     _executor(state_manager, data_saver, snapshot_loader).execute_batch(
         task,
@@ -277,25 +277,25 @@ def test_each_qid_records_the_run_parameters_its_own_snapshot_replays(
     )
 
     # qid 4's snapshot holds no run parameters, so it keeps the task's own, not qid 0's.
-    assert task.batch_strategy.shots == {"0": 64, "4": 128}
+    assert task.batch_runner.shots == {"0": 64, "4": 128}
 
 
-def test_mux_participants_go_to_the_strategy_with_each_representative_first() -> None:
-    task = StrategyTask()
+def test_mux_participants_go_to_the_runner_with_each_representative_first() -> None:
+    task = RunnerTask()
 
     TaskExecutor._prepare_batch_mux_participants(task, {"0": ["1", "2"], "4": []})
-    assert task.batch_strategy.participants == {"0": ["0", "1", "2"], "4": ["4"]}
+    assert task.batch_runner.participants == {"0": ["0", "1", "2"], "4": ["4"]}
 
     TaskExecutor._prepare_batch_mux_participants(task, None)
-    assert task.batch_strategy.participants == {}
+    assert task.batch_runner.participants == {}
     assert "legacy:prepare_batch_mux_participants" not in task.events
 
 
-def test_run_parameters_the_strategy_changed_are_recorded_again_after_the_run(
+def test_run_parameters_the_runner_changed_are_recorded_again_after_the_run(
     state_manager: MagicMock, data_saver: MagicMock
 ) -> None:
-    task = StrategyTask()
-    task.batch_strategy.changed = {"4": {"shots": RunParameterModel(value=4096, value_type="int")}}
+    task = RunnerTask()
+    task.batch_runner.changed = {"4": {"shots": RunParameterModel(value=4096, value_type="int")}}
     _record_puts(state_manager, task.events)
 
     _executor(state_manager, data_saver).execute_batch(
@@ -308,12 +308,12 @@ def test_run_parameters_the_strategy_changed_are_recorded_again_after_the_run(
     assert [event for event in run_and_after if event.startswith("put_run")] == ["put_run:4:4096"]
 
 
-def test_run_parameters_the_strategy_changed_are_recorded_when_its_run_fails(
+def test_run_parameters_the_runner_changed_are_recorded_when_its_run_fails(
     state_manager: MagicMock, data_saver: MagicMock
 ) -> None:
-    task = StrategyTask()
-    task.batch_strategy.changed = {"0": {"shots": RunParameterModel(value=4096, value_type="int")}}
-    task.batch_strategy.error = RuntimeError("instrument timeout")
+    task = RunnerTask()
+    task.batch_runner.changed = {"0": {"shots": RunParameterModel(value=4096, value_type="int")}}
+    task.batch_runner.error = RuntimeError("instrument timeout")
     _record_puts(state_manager, task.events)
 
     with pytest.raises(TaskExecutionError) as raised:
@@ -327,8 +327,8 @@ def test_run_parameters_the_strategy_changed_are_recorded_when_its_run_fails(
     assert task.events[-1] == "put_run:0:4096"
 
 
-def test_a_strategy_without_raw_data_falls_back_to_the_tasks_extraction() -> None:
-    task = StrategyTask()
+def test_a_runner_without_raw_data_falls_back_to_the_tasks_extraction() -> None:
+    task = RunnerTask()
     run_result = RunResult(raw_result={})
 
     extracted = extract_batch_raw_data(task, MagicMock(), run_result, ["0", "4"])
@@ -337,9 +337,9 @@ def test_a_strategy_without_raw_data_falls_back_to_the_tasks_extraction() -> Non
     assert task.events == ["extract_raw_data:0,4", "extract_batch_raw_data:0,4"]
 
 
-def test_strategy_raw_data_is_limited_to_the_requested_qids() -> None:
-    task = StrategyTask()
-    task.batch_strategy.raw_data = {"0": [{"raw": 0}], "9": [{"raw": 9}]}
+def test_runner_raw_data_is_limited_to_the_requested_qids() -> None:
+    task = RunnerTask()
+    task.batch_runner.raw_data = {"0": [{"raw": 0}], "9": [{"raw": 9}]}
 
     extracted = extract_batch_raw_data(task, MagicMock(), RunResult(raw_result={}), ["0", "4"])
 
@@ -347,7 +347,7 @@ def test_strategy_raw_data_is_limited_to_the_requested_qids() -> None:
     assert "extract_batch_raw_data:0,4" not in task.events
 
 
-def test_a_task_without_a_strategy_runs_its_legacy_batch_hooks(
+def test_a_task_without_a_runner_runs_its_legacy_batch_hooks(
     state_manager: MagicMock, data_saver: MagicMock
 ) -> None:
     task = LegacyTask()
@@ -375,16 +375,16 @@ def test_a_task_without_a_strategy_runs_its_legacy_batch_hooks(
 @pytest.mark.parametrize(
     "value",
     [None, MagicMock(), object()],
-    ids=["none", "mock", "not-a-strategy"],
+    ids=["none", "mock", "not-a-runner"],
 )
-def test_only_a_batch_strategy_instance_counts_as_a_strategy(value: object) -> None:
+def test_only_a_batch_runner_instance_counts_as_a_runner(value: object) -> None:
     task = MagicMock()
-    task.batch_strategy = value
+    task.batch_runner = value
 
-    assert batch_strategy_of(task) is None
+    assert batch_runner_of(task) is None
 
 
-def test_a_task_without_the_attribute_has_no_strategy() -> None:
-    assert batch_strategy_of(object()) is None
-    task = StrategyTask()
-    assert batch_strategy_of(task) is task.batch_strategy
+def test_a_task_without_the_attribute_has_no_runner() -> None:
+    assert batch_runner_of(object()) is None
+    task = RunnerTask()
+    assert batch_runner_of(task) is task.batch_runner

@@ -342,7 +342,7 @@ class CheckRabi(QubexTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> OneQubitBatchRunner:
+    def batch_runner(self) -> OneQubitBatchRunner:
         """Runs every batch, one Rabi call per group."""
         return OneQubitBatchRunner(
             self,
@@ -354,7 +354,7 @@ class CheckRabi(QubexTask):
 
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Measure every group qubit's Rabi oscillation in one call, as ``run`` does for one."""
-        runner = self.batch_strategy
+        runner = self.batch_runner
         labels = runner.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
         amplitudes = {
             label: runner.input_value(qid, "control_amplitude")

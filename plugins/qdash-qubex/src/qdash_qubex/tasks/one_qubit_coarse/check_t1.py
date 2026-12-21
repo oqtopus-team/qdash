@@ -128,7 +128,7 @@ class CheckT1(QubexTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> OneQubitBatchRunner:
+    def batch_runner(self) -> OneQubitBatchRunner:
         """Runs every batch, one T1 call per group.
 
         One long delay sweep per target; fewer targets a call keep its waveforms in memory.
@@ -141,7 +141,7 @@ class CheckT1(QubexTask):
 
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Measure every group qubit's T1 in one Qubex call, as ``run`` does for one."""
-        labels = self.batch_strategy.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
+        labels = self.batch_runner.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
         result = self.get_experiment(backend).t1_experiment(
             time_range=self.run_parameters["time_range"].get_value(),
             n_shots=self.run_parameters["shots"].get_value(),

@@ -132,7 +132,7 @@ class CreatePIPulse(QubexTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> OneQubitBatchRunner:
+    def batch_runner(self) -> OneQubitBatchRunner:
         """Runs every batch, each qubit of a group on its own.
 
         Qubex's pulse calibration calibrates its targets one after another and

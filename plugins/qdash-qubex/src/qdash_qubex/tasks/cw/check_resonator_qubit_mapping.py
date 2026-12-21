@@ -37,7 +37,7 @@ from qdash_qubex.analysis.spectroscopy import (
 from qdash_qubex.config.mux_mapping import legacy_mux_qids
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.sweep import default_max_readout_span_ghz
-from qdash_qubex.tasks._runtime.batch_strategy import CallableBatchStrategy
+from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.cw._mapping.batch import (
@@ -659,9 +659,9 @@ class CheckResonatorQubitMapping(QubexTask):
 
     @functools.cached_property
     @override
-    def batch_strategy(self) -> CallableBatchStrategy:
+    def batch_runner(self) -> CallableBatchRunner:
         """Maps every MUX of a batch with :meth:`_run_batch`."""
-        return CallableBatchStrategy(
+        return CallableBatchRunner(
             self._run_batch,
             extract_raw_data=self._extract_batch_raw_data,
             prepare_inputs=self._prepare_batch_inputs,

@@ -253,7 +253,7 @@ class ReadoutClassification(QubexTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> OneQubitBatchRunner:
+    def batch_runner(self) -> OneQubitBatchRunner:
         """Runs every batch, one classifier measurement per group; ``run`` reports no R²."""
         return OneQubitBatchRunner(
             self,
@@ -267,7 +267,7 @@ class ReadoutClassification(QubexTask):
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Train every group qubit's classifier from one simultaneous measurement."""
         exp = self.get_experiment(backend)
-        labels = self.batch_strategy.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
+        labels = self.batch_runner.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
         result = exp.build_classifier(
             targets=labels,
             # Each accepted qubit's classifier is saved on its own afterwards, so a

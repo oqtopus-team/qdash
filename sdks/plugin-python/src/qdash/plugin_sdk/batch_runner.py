@@ -1,4 +1,4 @@
-"""The strategy a task hands QDash to run one experiment over several qids at once."""
+"""The runner a task hands QDash to measure several qids in one experiment."""
 
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ if TYPE_CHECKING:
     from qdash.plugin_sdk.parameters import InputParameterModel, RunParameterModel
     from qdash.plugin_sdk.results import RunResult
 
-__all__ = ["BatchStrategy"]
+__all__ = ["BatchRunner"]
 
 
-class BatchStrategy(ABC):
+class BatchRunner(ABC):
     """How a task measures a batch of qids in one run.
 
-    A task opts into batch execution by returning a strategy from
-    :attr:`BaseTask.batch_strategy <qdash.plugin_sdk.BaseTask.batch_strategy>`. A strategy
+    A task opts into batch execution by returning a runner from
+    :attr:`BaseTask.batch_runner <qdash.plugin_sdk.BaseTask.batch_runner>`. A runner
     usually holds per-qid state for one batch, so a task creates one per task instance,
     typically with ``functools.cached_property``.
 
@@ -43,7 +43,7 @@ class BatchStrategy(ABC):
     def input_parameters(self, qid: str) -> Mapping[str, InputParameterModel] | None:
         """The inputs resolved for ``qid``, which the executor records on its result.
 
-        Return ``None`` when the strategy resolved no inputs for ``qid``; the default.
+        Return ``None`` when the runner resolved no inputs for ``qid``; the default.
         """
         return None
 
@@ -51,7 +51,7 @@ class BatchStrategy(ABC):
         """Keep the run parameters the task just resolved and recorded for ``qid``.
 
         The executor calls this after the task's ``resolve_run_parameters`` for ``qid``,
-        while the task's ``run_parameters`` hold ``qid``'s values, so a strategy whose
+        while the task's ``run_parameters`` hold ``qid``'s values, so a runner whose
         qids may have different run parameters (each replaying its own snapshot) can
         measure each with its own. The default does nothing.
         """

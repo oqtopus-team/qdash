@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, ClassVar, TypeVar
 
 from qdash.plugin_sdk.backend import BaseBackend
-from qdash.plugin_sdk.batch_strategy import BatchStrategy
+from qdash.plugin_sdk.batch_runner import BatchRunner
 from qdash.plugin_sdk.parameters import (
     SWEEP_VALUE_TYPES,
     InputParameterModel,
@@ -38,7 +38,7 @@ def batch_run_stub(method: _BatchRun) -> _BatchRun:
     """Mark a ``batch_run`` that declares the interface but cannot run a batch.
 
     :meth:`BaseTask.supports_batch_run` is false for a ``batch_run`` this decorates,
-    unless the task provides a :attr:`BaseTask.batch_strategy`. ``BaseTask`` already
+    unless the task provides a :attr:`BaseTask.batch_runner`. ``BaseTask`` already
     provides such a default, so a task that runs one qubit at a time needs neither an
     override nor this decorator. A backend's task base class that still overrides
     ``batch_run`` with its own placeholder decorates it so that subclasses keep reporting
@@ -164,7 +164,7 @@ class BaseTask(ABC):
         after any snapshot is applied and before ``resolve_run_parameters``, so a
         task whose ``batch_run`` reads each qid's stored inputs can resolve them
         here and record run parameters that depend on them. A task with a
-        :attr:`batch_strategy` resolves them in ``BatchStrategy.prepare_inputs``
+        :attr:`batch_runner` resolves them in ``BatchRunner.prepare_inputs``
         instead, and the executor does not call this. The default does nothing.
         """
 
@@ -198,7 +198,7 @@ class BaseTask(ABC):
         """Return raw artifacts grouped by qid for a batch result.
 
         Each list follows the rules of :meth:`extract_raw_data`; a qid left out saves
-        nothing. A :attr:`batch_strategy` whose ``extract_raw_data`` returns ``None``
+        nothing. A :attr:`batch_runner` whose ``extract_raw_data`` returns ``None``
         leaves extraction to this method.
         """
         return {qid: [] for qid in qids}
@@ -389,13 +389,13 @@ class BaseTask(ABC):
         """
 
     @property
-    def batch_strategy(self) -> BatchStrategy | None:
-        """The strategy that runs this task over a batch of qids, or ``None``.
+    def batch_runner(self) -> BatchRunner | None:
+        """The runner that measures a batch of this task's qids, or ``None``.
 
         A task that measures several qubits in one experiment overrides this, usually
-        with ``functools.cached_property`` so one strategy serves the whole batch, which
+        with ``functools.cached_property`` so one runner serves the whole batch, which
         makes :meth:`supports_batch_run` true. QDash then runs batches through the
-        strategy instead of ``batch_run``. The default, ``None``, leaves batch execution
+        runner instead of ``batch_run``. The default, ``None``, leaves batch execution
         to ``batch_run``.
         """
         return None
@@ -404,11 +404,11 @@ class BaseTask(ABC):
     def supports_batch_run(cls) -> bool:
         """Whether this task can run a batch.
 
-        True when the task overrides :attr:`batch_strategy` (with anything but ``None``)
+        True when the task overrides :attr:`batch_runner` (with anything but ``None``)
         or overrides ``batch_run`` with a working implementation.
         """
-        owner = next(klass for klass in cls.__mro__ if "batch_strategy" in vars(klass))
-        if owner is not BaseTask and vars(owner)["batch_strategy"] is not None:
+        owner = next(klass for klass in cls.__mro__ if "batch_runner" in vars(klass))
+        if owner is not BaseTask and vars(owner)["batch_runner"] is not None:
             return True
         return not getattr(cls.batch_run, _BATCH_RUN_STUB_MARKER, False)
 
@@ -416,8 +416,8 @@ class BaseTask(ABC):
     def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits.
 
-        Optional and superseded by :attr:`batch_strategy`, which QDash uses instead when
-        a task provides one. A task without a strategy that measures several qubits in
+        Optional and superseded by :attr:`batch_runner`, which QDash uses instead when
+        a task provides one. A task without a runner that measures several qubits in
         one experiment may still override this, which makes :meth:`supports_batch_run`
         true. The default runs nothing.
 

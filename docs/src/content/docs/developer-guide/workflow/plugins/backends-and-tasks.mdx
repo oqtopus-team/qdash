@@ -318,16 +318,16 @@ completed. `resolve_database_inputs` reads each declared input under its name, a
 fallback names, converts a stored frequency or time into the declared unit, and lists the
 `database_required` inputs it did not find; `raise_for_missing()` then fails preprocess after
 keeping the inputs it did find, so an input override can still supply the rest. A task that
-measures several qubits in one experiment returns a `BatchStrategy` from its `batch_strategy`
+measures several qubits in one experiment returns a `BatchRunner` from its `batch_runner`
 property; see [Run a batch of qubits](#run-a-batch-of-qubits). The `documentation` fields
 are described in
 [Document a calibration task](/developer-guide/workflow/engine-architecture/#document-a-calibration-task).
 
 ### Run a batch of qubits
 
-A task that measures several qubits in one experiment gives QDash a `BatchStrategy` (contract
+A task that measures several qubits in one experiment gives QDash a `BatchRunner` (contract
 `1.2.0`), and QDash then runs `parallel_batch` chunks through it instead of running the task once
-per qubit. Return one strategy per task instance, because a strategy usually keeps per-qid state
+per qubit. Return one runner per task instance, because a runner usually keeps per-qid state
 for one batch:
 
 ```python title="my_lab/tasks/check_t1.py"
@@ -335,10 +335,10 @@ from functools import cached_property
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import BatchStrategy, RunResult
+from qdash.plugin_sdk import BatchRunner, RunResult
 
 
-class T1Batch(BatchStrategy):
+class T1Batch(BatchRunner):
     def __init__(self, task: "CheckT1") -> None:
         self.task = task
 
@@ -353,7 +353,7 @@ class CheckT1(BaseTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> T1Batch:
+    def batch_runner(self) -> T1Batch:
         return T1Batch(self)
 ```
 
@@ -371,7 +371,7 @@ calls the other hooks, which default to doing nothing, in this order:
 | `extract_raw_data(backend, run_result, qids)` | Before postprocessing; `None` leaves extraction to the task's `extract_batch_raw_data` |
 
 The task's `postprocess` then runs once for each qid on the shared `RunResult`.
-`BaseTask.supports_batch_run()` is true for a task that provides a `batch_strategy`. A task
+`BaseTask.supports_batch_run()` is true for a task that provides a `batch_runner`. A task
 without one may still override `batch_run(backend, qids)`, as plugins built for contract `1.0.0`
 do; QDash keeps running those, and the default `batch_run` raises `NotImplementedError`.
 
@@ -439,7 +439,7 @@ class CheckT1(BaseTask):  # the CheckT1 above; only the addition is shown
 ```
 
 Name each axis with its unit, as in `delay_us`. A batch returns the same items per qid from its
-strategy's `extract_raw_data(backend, run_result, qids)`, or, when that returns `None`, from the
+runner's `extract_raw_data(backend, run_result, qids)`, or, when that returns `None`, from the
 task's `extract_batch_raw_data(backend, run_result, qids)`. Items in
 `PostProcessResult.raw_data` are saved only when `extract_raw_data` saved nothing for that qid,
 and they are lost when `postprocess` raises.

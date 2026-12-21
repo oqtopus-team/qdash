@@ -40,7 +40,7 @@ from qdash_qubex.tasks._runtime.batch_inputs import (
     required,
     resolve_batch_inputs,
 )
-from qdash_qubex.tasks._runtime.batch_strategy import CallableBatchStrategy
+from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     guard_quel3_execution,
@@ -548,9 +548,9 @@ class CheckQubitSpectroscopy(QubexTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> CallableBatchStrategy:
+    def batch_runner(self) -> CallableBatchRunner:
         """Measures a batch with :meth:`_run_batch`, each qid in its own resolved window."""
-        return CallableBatchStrategy(
+        return CallableBatchRunner(
             self._run_batch,
             post_run_parameters=self._post_batch_run_parameters,
             prepare_inputs=self._prepare_batch_inputs,

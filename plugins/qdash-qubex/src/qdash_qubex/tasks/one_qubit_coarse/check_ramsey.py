@@ -424,7 +424,7 @@ class CheckRamsey(QubexTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> OneQubitBatchRunner:
+    def batch_runner(self) -> OneQubitBatchRunner:
         """Runs every batch, one Y and one X Ramsey call per group.
 
         One long delay sweep per target; fewer targets a call keep its waveforms in memory.
@@ -440,7 +440,7 @@ class CheckRamsey(QubexTask):
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Measure every group qubit's Y and X fringes together, as ``run`` does for one."""
         exp = self.get_experiment(backend)
-        runner = self.batch_strategy
+        runner = self.batch_runner
         labels = runner.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
         results: dict[str, Any] = {}
         with runner.group_frequency_overrides(backend, qids):

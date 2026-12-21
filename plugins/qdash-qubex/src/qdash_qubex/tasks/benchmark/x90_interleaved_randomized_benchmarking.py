@@ -127,7 +127,7 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> OneQubitBatchRunner:
+    def batch_runner(self) -> OneQubitBatchRunner:
         """Runs every batch, benchmarking each group in one Qubex call.
 
         The group runs in parallel; ``_irb_common`` explains what its qubits share.
@@ -146,7 +146,7 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
         Each qubit's reference and interleaved sequences stay paired as in ``run``:
         its own X90 waveform is both its Clifford generator and its interleaved gate.
         """
-        labels, x90 = group_x90(self.batch_strategy, backend, qids)
+        labels, x90 = group_x90(self.batch_runner, backend, qids)
         result = self.get_experiment(backend).interleaved_randomized_benchmarking(
             targets=labels,
             interleaved_clifford="X90",

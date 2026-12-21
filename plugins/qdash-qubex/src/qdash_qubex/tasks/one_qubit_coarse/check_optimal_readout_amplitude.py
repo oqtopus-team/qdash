@@ -110,7 +110,7 @@ class CheckOptimalReadoutAmplitude(QubexTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> OneQubitBatchRunner:
+    def batch_runner(self) -> OneQubitBatchRunner:
         """Runs every batch, each qubit of a group in turn; ``run`` reports no R².
 
         Qubex's find_optimal_readout_amplitude takes one target.

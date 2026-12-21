@@ -263,7 +263,7 @@ class CheckCoarseReadoutParams(QubexTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> OneQubitBatchRunner:
+    def batch_runner(self) -> OneQubitBatchRunner:
         """Runs every batch, one Rabi run per readout grid point of a group."""
         return OneQubitBatchRunner(
             self,
@@ -293,7 +293,7 @@ class CheckCoarseReadoutParams(QubexTask):
         labels = {qid: self.get_qubit_label(backend, qid) for qid in qids}
         sweeps: dict[str, tuple[NDArray[np.float64], NDArray[np.float64]]] = {}
         for qid in qids:
-            with self.batch_strategy.qubit_inputs(qid):
+            with self.batch_runner.qubit_inputs(qid):
                 sweeps[qid] = self._readout_sweep()
         heatmaps = {
             qid: np.full((amplitudes.size, frequencies.size), np.nan)
@@ -302,7 +302,7 @@ class CheckCoarseReadoutParams(QubexTask):
         rabi_results: dict[str, list[Any]] = {qid: [] for qid in qids}
         n_amplitudes = max(amplitudes.size for _, amplitudes in sweeps.values())
         n_frequencies = max(frequencies.size for frequencies, _ in sweeps.values())
-        with self.batch_strategy.group_parameter_overrides(backend, qids):
+        with self.batch_runner.group_parameter_overrides(backend, qids):
             original_readout_amplitudes = deepcopy(exp.ctx.params.readout_amplitude)
             try:
                 for amplitude_index in range(n_amplitudes):

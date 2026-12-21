@@ -117,7 +117,7 @@ def test_batch_run_measures_a_mux_with_the_multiplexed_shim(monkeypatch) -> None
     monkeypatch.setattr(check_adaptive_chevron, "multiplexed_adaptive_chevron", fake)
     exp = FakeExperiment()
 
-    result = task.batch_strategy.run(cast("QubexBackend", FakeBackend(exp)), ["0", "1", "2", "3"])
+    result = task.batch_runner.run(cast("QubexBackend", FakeBackend(exp)), ["0", "1", "2", "3"])
 
     assert len(calls) == 1
     call = calls[0]
@@ -147,7 +147,7 @@ def test_batch_run_measures_every_mux_in_one_call(monkeypatch) -> None:
     calls, fake = _fake_chevron()
     monkeypatch.setattr(check_adaptive_chevron, "multiplexed_adaptive_chevron", fake)
 
-    task.batch_strategy.run(cast("QubexBackend", FakeBackend(FakeExperiment())), ["0", "3", "4"])
+    task.batch_runner.run(cast("QubexBackend", FakeBackend(FakeExperiment())), ["0", "3", "4"])
 
     (call,) = calls
     assert call["targets"] == ["Q00", "Q03", "Q04"]
@@ -162,7 +162,7 @@ def test_retry_rounds_combine_the_failing_qubits_of_every_mux(monkeypatch) -> No
     calls, fake = _fake_chevron({("Q01", 0.05): 2.0, ("Q04", 0.05): 2.0})
     monkeypatch.setattr(check_adaptive_chevron, "multiplexed_adaptive_chevron", fake)
 
-    result = task.batch_strategy.run(
+    result = task.batch_runner.run(
         cast("QubexBackend", FakeBackend(FakeExperiment())), ["0", "1", "4"]
     )
 
@@ -181,7 +181,7 @@ def test_retries_rerun_only_the_failing_qubits(monkeypatch) -> None:
     calls, fake = _fake_chevron(weak)
     monkeypatch.setattr(check_adaptive_chevron, "multiplexed_adaptive_chevron", fake)
 
-    result = task.batch_strategy.run(
+    result = task.batch_runner.run(
         cast("QubexBackend", FakeBackend(FakeExperiment())), ["0", "1", "2", "3"]
     )
 
@@ -207,9 +207,7 @@ def test_every_attempt_failing_keeps_the_strongest_peak(monkeypatch) -> None:
     calls, fake = _fake_chevron({("Q00", 0.05): 4.0, ("Q00", round(retry, 4)): 1.0})
     monkeypatch.setattr(check_adaptive_chevron, "multiplexed_adaptive_chevron", fake)
 
-    result = task.batch_strategy.run(
-        cast("QubexBackend", FakeBackend(FakeExperiment())), ["0", "1"]
-    )
+    result = task.batch_runner.run(cast("QubexBackend", FakeBackend(FakeExperiment())), ["0", "1"])
 
     assert len(calls) == 2
     raw = result.raw_result
@@ -222,7 +220,7 @@ def test_postprocess_reads_each_qubit_from_the_batch_result(monkeypatch) -> None
     _calls, fake = _fake_chevron({("Q01", 0.05): 2.0})
     monkeypatch.setattr(check_adaptive_chevron, "multiplexed_adaptive_chevron", fake)
     backend = cast("QubexBackend", FakeBackend(FakeExperiment()))
-    run_result = task.batch_strategy.run(backend, ["0", "1"])
+    run_result = task.batch_runner.run(backend, ["0", "1"])
 
     passed = task.postprocess(backend, "exec-1", run_result, "0")
     assert passed.validation_error is None
@@ -244,7 +242,7 @@ def test_qubit_without_inputs_fails_alone(monkeypatch) -> None:
     monkeypatch.setattr(check_adaptive_chevron, "multiplexed_adaptive_chevron", fake)
     backend = cast("QubexBackend", FakeBackend(FakeExperiment()))
 
-    run_result = task.batch_strategy.run(backend, ["0", "1", "2"])
+    run_result = task.batch_runner.run(backend, ["0", "1", "2"])
 
     assert [call["targets"] for call in calls] == [["Q00", "Q02"]]
     failed = task.postprocess(backend, "exec-1", run_result, "1")
@@ -261,7 +259,7 @@ def test_snapshot_inputs_cannot_be_replayed_as_a_batch(monkeypatch) -> None:
     monkeypatch.setattr(check_adaptive_chevron, "multiplexed_adaptive_chevron", fake)
     backend = cast("QubexBackend", FakeBackend(FakeExperiment()))
 
-    run_result = task.batch_strategy.run(backend, ["0", "1"])
+    run_result = task.batch_runner.run(backend, ["0", "1"])
 
     assert calls == []
     failed = task.postprocess(backend, "exec-1", run_result, "0")
@@ -293,7 +291,7 @@ def test_batch_without_multiplexing_runs_qubex_per_qubit(monkeypatch) -> None:
     exp = FakeExperiment()
     exp.params.readout_amplitude["Q00"] = 0.9
 
-    result = task.batch_strategy.run(cast("QubexBackend", FakeBackend(exp)), ["0", "1"])
+    result = task.batch_runner.run(cast("QubexBackend", FakeBackend(exp)), ["0", "1"])
 
     assert shim_calls == []
     assert [call["targets"] for call in qubex_calls] == [["Q00"], ["Q01"]]
@@ -328,7 +326,7 @@ def test_sequential_batch_across_muxes_reads_each_qubits_stored_inputs(monkeypat
     exp = FakeExperiment()
     backend = cast("QubexBackend", FakeBackend(exp))
 
-    result = task.batch_strategy.run(backend, ["0", "4", "5"])
+    result = task.batch_runner.run(backend, ["0", "4", "5"])
 
     # Nothing populated the shared inputs; each qubit used its own stored calibration.
     assert task.input_parameters["readout_frequency"].value is None
@@ -389,7 +387,7 @@ def test_merged_result_shape_is_unchanged_by_bounded_retention(monkeypatch) -> N
     calls, fake = _fake_chevron({("Q01", 0.05): 2.0})
     monkeypatch.setattr(check_adaptive_chevron, "multiplexed_adaptive_chevron", fake)
 
-    raw = task.batch_strategy.run(
+    raw = task.batch_runner.run(
         cast("QubexBackend", FakeBackend(FakeExperiment())), ["0", "1"]
     ).raw_result
 

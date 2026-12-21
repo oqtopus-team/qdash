@@ -26,7 +26,7 @@ from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.sweep import default_max_readout_span_ghz
 from qdash_qubex.tasks._runtime.batch_inputs import mux_units, resolve_batch_inputs
-from qdash_qubex.tasks._runtime.batch_strategy import CallableBatchStrategy
+from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     guard_quel3_execution,
     quel3_sweep_port_workaround,
@@ -475,9 +475,9 @@ class CheckControlAmplitude(QubexTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> CallableBatchStrategy:
+    def batch_runner(self) -> CallableBatchRunner:
         """Measures a batch with :meth:`_run_batch`."""
-        return CallableBatchStrategy(self._run_batch)
+        return CallableBatchRunner(self._run_batch)
 
     def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Run ``qids`` as one batch, each from its own stored calibration inputs.

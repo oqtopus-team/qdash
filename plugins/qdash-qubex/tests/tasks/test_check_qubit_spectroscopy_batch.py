@@ -109,9 +109,9 @@ def _fake_shim(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 def _run(task: CheckQubitSpectroscopy, backend: Any, qids: list[str]) -> Any:
     """Resolve each qid's inputs and run parameters, then run the batch, as the executor does."""
     for qid in qids:
-        task.batch_strategy.prepare_inputs(cast("QubexBackend", backend), qid)
+        task.batch_runner.prepare_inputs(cast("QubexBackend", backend), qid)
         task.resolve_run_parameters(cast("QubexBackend", backend), qid)
-    return task.batch_strategy.run(cast("QubexBackend", backend), qids)
+    return task.batch_runner.run(cast("QubexBackend", backend), qids)
 
 
 def test_multiplexing_is_off_by_default() -> None:
@@ -341,7 +341,7 @@ def test_batch_inputs_hook_narrows_the_sweep_without_multiplexing(monkeypatch) -
     task, _ = _task(monkeypatch, multiplex=False)
     backend = cast("QubexBackend", FakeBackend(FakeExperiment()))
 
-    task.batch_strategy.prepare_inputs(backend, "3")
+    task.batch_runner.prepare_inputs(backend, "3")
     task.resolve_run_parameters(backend, "3")
 
     # The recorded sweep is qid 3's own window, the sweep batch_run measures.

@@ -1,7 +1,7 @@
 """Batch execution of one-qubit tasks that measure several MUXes' qubits at once.
 
 A ``parallel_batch`` chunk runs a qubit-level task once over the active qubits of
-every MUX in the chunk. A task whose ``batch_strategy`` is a
+every MUX in the chunk. A task whose ``batch_runner`` is a
 :class:`OneQubitBatchRunner` splits those qubits into measurement groups by their
 local MUX slot: group ``i`` holds the qubit at slot ``i`` of every MUX, so each
 group measures exactly one qubit per MUX and the qubits of one MUX are never
@@ -15,7 +15,7 @@ multi-target Qubex call, or, when the task gives none because Qubex cannot
 measure its targets independently in one call, runs each qubit of the group in
 turn with the task's ``run``.
 
-The task keeps its own base class. It returns the runner as its ``batch_strategy``
+The task keeps its own base class. It returns the runner as its ``batch_runner``
 and decorates its ``postprocess`` with :func:`per_qubit_postprocess`.
 
 Batch execution skips ``preprocess`` and ``prepare_run``, so each qubit's inputs
@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol, TypeVar, cast
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
-    BatchStrategy,
+    BatchRunner,
     InputParameterModel,
     PostProcessResult,
     RunParameterModel,
@@ -209,11 +209,11 @@ PersistQubitResult = Callable[["QubexBackend", str, Any], None]
 BatchRawData = Callable[[QubitGroupResults, list[str]], dict[str, list[Any]]]
 
 
-class OneQubitBatchRunner(BatchStrategy):
-    """The ``batch_strategy`` of a one-qubit Qubex task: measures its qids group by group.
+class OneQubitBatchRunner(BatchRunner):
+    """The ``batch_runner`` of a one-qubit Qubex task: measures its qids group by group.
 
     The task keeps its own base class, returns one runner per task instance as its
-    ``batch_strategy`` (a ``functools.cached_property``, since the runner holds the
+    ``batch_runner`` (a ``functools.cached_property``, since the runner holds the
     batch's per-qid inputs and run parameters), and decorates its ``postprocess``
     with :func:`per_qubit_postprocess`. The executor drives every batch hook of the
     runner, so the task overrides none of them.
@@ -763,13 +763,13 @@ class OneQubitBatchRunner(BatchStrategy):
 
 
 class OneQubitBatchTask(Protocol):
-    """A task whose ``batch_strategy`` is a :class:`OneQubitBatchRunner`."""
+    """A task whose ``batch_runner`` is a :class:`OneQubitBatchRunner`."""
 
     @property
     def name(self) -> str: ...
 
     @property
-    def batch_strategy(self) -> OneQubitBatchRunner: ...
+    def batch_runner(self) -> OneQubitBatchRunner: ...
 
 
 # Bound to the whole method type so the decorated method keeps its parameter names,
@@ -781,7 +781,7 @@ def per_qubit_postprocess(method: _Postprocess) -> _Postprocess:
     """Postprocess one qid of a batch as if it had run alone.
 
     A batch qid sees its own result and its own resolved inputs, which the task's
-    ``batch_strategy`` holds; a qid the batch skipped fails with the reason it was
+    ``batch_runner`` holds; a qid the batch skipped fails with the reason it was
     skipped. A result of a single run passes through unchanged.
     """
 
@@ -803,7 +803,7 @@ def per_qubit_postprocess(method: _Postprocess) -> _Postprocess:
             return PostProcessResult(output_parameters={}, validation_error=error)
         single = RunResult(raw_result=batch.results[qid], r2=run_result.r2)
         # A note save here follows the batch's measurement, as in the batch run.
-        with measured_batch_scope(self), self.batch_strategy.qubit_inputs(qid):
+        with measured_batch_scope(self), self.batch_runner.qubit_inputs(qid):
             try:
                 return method(self, backend, execution_id, single, qid)
             except (KeyError, IndexError) as missing:

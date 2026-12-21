@@ -506,7 +506,7 @@ def test_mixed_band_muxes_each_sweep_their_own_band(monkeypatch) -> None:
     monkeypatch.setattr(module, "supports_multi_mux_sweep", lambda _exp: True)
     monkeypatch.setattr(module, "centered_multi_mux_resonator_spectroscopy", multi_mux)
 
-    task.batch_strategy.run(MagicMock(), ["0", "4"])
+    task.batch_runner.run(MagicMock(), ["0", "4"])
 
     assert captured["Q00"] == pytest.approx([5.75, 6.0, 6.25, 6.5])
     assert captured["Q04"] == pytest.approx([9.75, 10.0, 10.25, 10.5])
@@ -519,7 +519,7 @@ def test_mixed_band_muxes_swept_in_turn_each_use_their_own_band(monkeypatch) -> 
     monkeypatch.setattr(module, "supports_multi_mux_sweep", lambda _exp: False)
     monkeypatch.setattr(module, "supports_centered_sweep", lambda _exp: False)
 
-    task.batch_strategy.run(MagicMock(), ["0", "4"])
+    task.batch_runner.run(MagicMock(), ["0", "4"])
 
     swept = {
         call.kwargs["target"]: list(call.kwargs["frequency_range"])
@@ -551,7 +551,7 @@ def test_invalid_assignment_order_is_rejected_before_hardware(
 
     def run() -> None:
         if batch:
-            task.batch_strategy.run(MagicMock(), ["0", "1"])
+            task.batch_runner.run(MagicMock(), ["0", "1"])
         else:
             task.run(MagicMock(), "0")
 
@@ -591,7 +591,7 @@ def test_default_interval_is_forwarded_to_qubex(monkeypatch, batch: bool) -> Non
     monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
 
     if batch:
-        task.batch_strategy.run(MagicMock(), ["0", "1"])
+        task.batch_runner.run(MagicMock(), ["0", "1"])
     else:
         task.run(MagicMock(), "0")
 

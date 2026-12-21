@@ -121,7 +121,7 @@ class CheckDRAGHPIPulse(QubexTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> OneQubitBatchRunner:
+    def batch_runner(self) -> OneQubitBatchRunner:
         """Runs every batch; ``run`` reports no R²."""
         return OneQubitBatchRunner(
             self, measure_group=self._measure_group, reports_r2=False, group_pulse="drag_hpi_pulse"
@@ -129,4 +129,4 @@ class CheckDRAGHPIPulse(QubexTask):
 
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Repeat every group qubit's pulse in one sequence, as ``run`` does for one."""
-        return self.batch_strategy.repeat_pulse_group(backend, qids)
+        return self.batch_runner.repeat_pulse_group(backend, qids)

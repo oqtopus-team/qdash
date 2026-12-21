@@ -16,7 +16,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._runtime.batch_errors import ends_batch
-from qdash_qubex.tasks._runtime.batch_strategy import CallableBatchStrategy
+from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
 from qdash_qubex.tasks._runtime.quel3_workarounds import guard_quel3_execution
 from qdash_qubex.tasks.base import QubexTask
 
@@ -134,9 +134,9 @@ class Configure(QubexTask):
 
     @cached_property
     @override
-    def batch_strategy(self) -> CallableBatchStrategy:
+    def batch_runner(self) -> CallableBatchRunner:
         """Configures a whole chunk at once (see :meth:`_run_batch`); ConfigureEF inherits it."""
-        return CallableBatchStrategy(self._run_batch)
+        return CallableBatchRunner(self._run_batch)
 
     def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Load and push the settings of every qubit of the chunk at once.

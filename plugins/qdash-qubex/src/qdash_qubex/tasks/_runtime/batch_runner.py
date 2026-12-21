@@ -1,9 +1,9 @@
-"""A ``BatchStrategy`` assembled from a task's own batch steps.
+"""A ``BatchRunner`` assembled from a task's own batch steps.
 
-A Qubex task whose batch measures whole MUXes (the CW bring-up tasks, Configure, the
-chevron sweeps) keeps the batch logic beside its single-qubit logic, because both
-share the task's per-MUX state. It returns a :class:`CallableBatchStrategy` of those
-steps as its ``batch_strategy``, so the executor drives them without the task
+A Qubex task whose batch measures whole MUXes (the CW bring-up tasks, Configure,
+CheckAdaptiveChevron, CheckWaveform) keeps the batch logic beside its single-qubit logic, because both
+share the task's per-MUX state. It returns a :class:`CallableBatchRunner` of those
+steps as its ``batch_runner``, so the executor drives them without the task
 overriding any batch hook of ``BaseTask``. One-qubit tasks that measure each MUX
 slot as a group use ``OneQubitBatchRunner`` instead.
 """
@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import BatchStrategy
+from qdash.plugin_sdk import BatchRunner
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -29,12 +29,12 @@ if TYPE_CHECKING:
     ExtractRawData = Callable[[QubexBackend, RunResult, list[str]], dict[str, list[Any]]]
 
 
-class CallableBatchStrategy(BatchStrategy):
+class CallableBatchRunner(BatchRunner):
     """Runs a batch with the steps a task passes in; an omitted step does nothing.
 
     ``run`` measures the batch. ``prepare_inputs``, ``prepare_mux_participants``,
     ``post_run_parameters``, and ``extract_raw_data`` implement the
-    :class:`~qdash.plugin_sdk.BatchStrategy` hooks of the same names; without
+    :class:`~qdash.plugin_sdk.BatchRunner` hooks of the same names; without
     ``extract_raw_data`` the task's ``extract_batch_raw_data`` extracts the raw data.
     """
 

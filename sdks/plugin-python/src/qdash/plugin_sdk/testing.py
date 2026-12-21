@@ -592,7 +592,7 @@ def assert_task_conforms(
     NetCDF write that fails because netCDF4 is missing skips the check. With
     ``require_raw_data``, ``extract_raw_data`` must return at least one item, as a
     measurement task that saves its data before postprocessing does. With ``run_batch``, a
-    task that supports batch runs also runs its ``batch_strategy`` (or, without one, its
+    task that supports batch runs also runs its ``batch_runner`` (or, without one, its
     ``batch_run``) once on ``[qid]`` (a ``batch_run`` that raises ``NotImplementedError`` is
     skipped), and the batch raw data extraction must map that qid to raw data under the
     same rules.
@@ -663,19 +663,19 @@ def _check_batch_run(
 ) -> None:
     """Run the task's batch on ``[qid]`` as the executor does and check its raw data.
 
-    A task with a ``batch_strategy`` runs through it; otherwise ``batch_run`` runs, and one
+    A task with a ``batch_runner`` runs through it; otherwise ``batch_run`` runs, and one
     that raises ``NotImplementedError`` is a placeholder without the ``batch_run_stub``
     marker, so the task has no batch run to check.
     """
     task = task_cls()
-    strategy = task.batch_strategy
-    if strategy is not None:
-        strategy.prepare_inputs(backend, qid)
+    runner = task.batch_runner
+    if runner is not None:
+        runner.prepare_inputs(backend, qid)
         task.resolve_run_parameters(backend, qid)
-        strategy.record_run_parameters(qid)
-        strategy.prepare_mux_participants({})
-        run_result = strategy.run(backend, [qid])
-        source = "batch_strategy.run()"
+        runner.record_run_parameters(qid)
+        runner.prepare_mux_participants({})
+        run_result = runner.run(backend, [qid])
+        source = "batch_runner.run()"
     else:
         task.prepare_batch_inputs(backend, qid)
         task.resolve_run_parameters(backend, qid)
@@ -688,7 +688,7 @@ def _check_batch_run(
         isinstance(run_result, RunResult),
         f"{owner} {source} returned {type(run_result).__name__}, not a RunResult",
     )
-    extracted = None if strategy is None else strategy.extract_raw_data(backend, run_result, [qid])
+    extracted = None if runner is None else runner.extract_raw_data(backend, run_result, [qid])
     if extracted is None:
         extracted = task.extract_batch_raw_data(backend, run_result, [qid])
     check_batch_raw_data(owner, extracted, [qid], require=require_raw_data)

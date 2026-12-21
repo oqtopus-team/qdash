@@ -1,4 +1,4 @@
-"""Qubex batch tasks expose a ``batch_strategy`` and keep their own single base class."""
+"""Qubex batch tasks expose a ``batch_runner`` and keep their own single base class."""
 
 from __future__ import annotations
 
@@ -8,13 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from qdash.plugin_sdk import BaseTask, BatchStrategy
+from qdash.plugin_sdk import BaseTask, BatchRunner
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
     MAX_TARGETS_PER_ACQUISITION,
     OneQubitBatchRunner,
 )
-from qdash_qubex.tasks._runtime.batch_strategy import CallableBatchStrategy
+from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.benchmark._irb_common import InterleavedRBTask, RBTask
 from qdash_qubex.tasks.benchmark.randomized_benchmarking import RandomizedBenchmarking
@@ -97,7 +97,7 @@ MUX_BATCH_TASKS: list[tuple[type[BaseTask], type[BaseTask]]] = [
     (CheckWaveform, QubexTask),
 ]
 _MUX_IDS = [task_class.name for task_class, _ in MUX_BATCH_TASKS]
-# The legacy batch hooks the executor calls only on a task without a strategy.
+# The legacy batch hooks the executor calls only on a task without a runner.
 _LEGACY_HOOKS = (
     "batch_run",
     "prepare_batch_inputs",
@@ -106,13 +106,13 @@ _LEGACY_HOOKS = (
     "prepare_batch_mux_participants",
     "extract_batch_raw_data",
 )
-_NO_STRATEGY = inspect.getattr_static(BaseTask, "batch_strategy")
+_NO_RUNNER = inspect.getattr_static(BaseTask, "batch_runner")
 
 
 def _own_legacy_hooks(task_class: type[BaseTask]) -> list[str]:
     """The legacy batch hooks ``task_class`` or a Qubex base between it and BaseTask defines.
 
-    ``QubexTask.extract_batch_raw_data`` is the fallback extraction every strategy may
+    ``QubexTask.extract_batch_raw_data`` is the fallback extraction every runner may
     leave raw data to, so it is not a batch hook of its own.
     """
     owners = task_class.__mro__[: task_class.__mro__.index(BaseTask)]
@@ -132,25 +132,25 @@ def test_a_batch_task_keeps_its_single_direct_base_class(
 
 
 @pytest.mark.parametrize(("task_class", "base", "max_targets"), BATCH_TASKS, ids=_IDS)
-def test_a_one_qubit_batch_task_has_one_runner_as_its_strategy(
+def test_a_one_qubit_batch_task_has_one_runner_as_its_runner(
     task_class: type[BaseTask], base: type[BaseTask], max_targets: int
 ) -> None:
     task = task_class()
-    strategy = task.batch_strategy
+    runner = task.batch_runner
 
     assert task_class.supports_batch_run()
-    assert isinstance(strategy, OneQubitBatchRunner)
-    assert strategy.task is task
-    assert task.batch_strategy is strategy
-    assert task_class().batch_strategy is not strategy
-    assert strategy.max_targets_per_acquisition == max_targets
+    assert isinstance(runner, OneQubitBatchRunner)
+    assert runner.task is task
+    assert task.batch_runner is runner
+    assert task_class().batch_runner is not runner
+    assert runner.max_targets_per_acquisition == max_targets
 
 
 @pytest.mark.parametrize(("task_class", "base", "max_targets"), BATCH_TASKS, ids=_IDS)
-def test_a_one_qubit_batch_task_overrides_no_batch_hook_but_its_strategy(
+def test_a_one_qubit_batch_task_overrides_no_batch_hook_but_its_runner(
     task_class: type[BaseTask], base: type[BaseTask], max_targets: int
 ) -> None:
-    assert "batch_strategy" in vars(task_class)
+    assert "batch_runner" in vars(task_class)
     assert _own_legacy_hooks(task_class) == []
     # The runner records each qid's run parameters, so the task leaves them to BaseTask.
     assert "resolve_run_parameters" not in vars(task_class)
@@ -171,30 +171,30 @@ def test_no_one_qubit_task_module_imports_input_parameter_model(
 
 
 @pytest.mark.parametrize(("task_class", "base"), MUX_BATCH_TASKS, ids=_MUX_IDS)
-def test_a_mux_batch_task_runs_its_batches_through_a_strategy(
+def test_a_mux_batch_task_runs_its_batches_through_a_runner(
     task_class: type[BaseTask], base: type[BaseTask]
 ) -> None:
     task = task_class()
 
     assert task_class.__bases__ == (base,)
     assert task_class.supports_batch_run()
-    assert isinstance(task.batch_strategy, CallableBatchStrategy)
-    assert task.batch_strategy is task.batch_strategy
+    assert isinstance(task.batch_runner, CallableBatchRunner)
+    assert task.batch_runner is task.batch_runner
     assert _own_legacy_hooks(task_class) == []
 
 
-def test_configure_ef_inherits_configures_strategy_with_its_own_mode() -> None:
+def test_configure_ef_inherits_configures_runner_with_its_own_mode() -> None:
     task = ConfigureEF()
 
-    assert "batch_strategy" not in vars(ConfigureEF)
-    assert isinstance(task.batch_strategy, BatchStrategy)
-    assert task.batch_strategy is not Configure().batch_strategy
+    assert "batch_runner" not in vars(ConfigureEF)
+    assert isinstance(task.batch_runner, BatchRunner)
+    assert task.batch_runner is not Configure().batch_runner
 
 
 @pytest.mark.parametrize("base", [QubexTask, RBTask, InterleavedRBTask])
 def test_no_task_base_class_runs_batches(base: type[BaseTask]) -> None:
     assert not base.supports_batch_run()
-    assert inspect.getattr_static(base, "batch_strategy") is _NO_STRATEGY
+    assert inspect.getattr_static(base, "batch_runner") is _NO_RUNNER
     assert _own_legacy_hooks(base) == []
 
 
@@ -204,5 +204,5 @@ def test_no_task_base_class_runs_batches(base: type[BaseTask]) -> None:
 )
 def test_tasks_without_a_batch_keep_running_one_qid_at_a_time(task_class: type[BaseTask]) -> None:
     assert not task_class.supports_batch_run()
-    assert inspect.getattr_static(task_class, "batch_strategy") is _NO_STRATEGY
-    assert task_class().batch_strategy is None
+    assert inspect.getattr_static(task_class, "batch_runner") is _NO_RUNNER
+    assert task_class().batch_runner is None

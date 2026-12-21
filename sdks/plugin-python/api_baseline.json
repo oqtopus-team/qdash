@@ -876,13 +876,13 @@
         }
       },
       "properties": {
-        "batch_strategy": {
+        "batch_runner": {
           "abstract": false
         }
       },
       "stability": "stable"
     },
-    "BatchStrategy": {
+    "BatchRunner": {
       "abstract_methods": [
         "run"
       ],
