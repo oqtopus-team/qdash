@@ -25,6 +25,7 @@ on:
       - "plugins/qdash-qibocal-emulator/**"
       - "plugins/qdash-tergite-emulator/**"
       - "plugins/qdash-qm/**"
+      - "plugins/qdash-laboneq/**"
       - "plugins/qdash-slack/**"
       - "examples/minimal-backend-plugin/**"
       - "tests/**"
@@ -60,6 +61,7 @@ on:
       - "plugins/qdash-qibocal-emulator/**"
       - "plugins/qdash-tergite-emulator/**"
       - "plugins/qdash-qm/**"
+      - "plugins/qdash-laboneq/**"
       - "plugins/qdash-slack/**"
       - "examples/minimal-backend-plugin/**"
       - "tests/**"
@@ -255,6 +257,12 @@ jobs:
           PYTHONPATH: plugins/qdash-qm/src
         run: uv run --no-sync pytest plugins/qdash-qm/tests -q
 
+      - name: Run qdash-laboneq plugin tests
+        if: matrix.shard == 1
+        env:
+          PYTHONPATH: plugins/qdash-laboneq/src
+        run: uv run --no-sync pytest plugins/qdash-laboneq/tests -q
+
       - name: Run minimal backend plugin example tests
         if: matrix.shard == 1
         env:
@@ -320,3 +328,8 @@ jobs:
         env:
           PYTHONPATH: plugins/qdash-qm/src
         run: uv run --no-sync pytest plugins/qdash-qm/tests -q
+
+      - name: Run qdash-laboneq plugin tests without Qubex
+        env:
+          PYTHONPATH: plugins/qdash-laboneq/src
+        run: uv run --no-sync pytest plugins/qdash-laboneq/tests -q

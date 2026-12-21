@@ -1,0 +1,26 @@
+# LabOne Q device setup descriptor of the emulation demo, read by DeviceSetup.from_descriptor.
+# One SHFQC+ drives two qubits: each qubit has its own SG channel, and both share the
+# multiplexed readout on QA channel 0. A PQSC synchronizes the setup. The serials are the
+# emulator's; the backend binds the descriptor to the Data Server in its options.
+instruments:
+  SHFQC:
+    - address: DEV12001
+      uid: device_shfqc
+      options: SHFQC/QC6CH
+  PQSC:
+    - address: DEV10001
+      uid: device_pqsc
+connections:
+  device_shfqc:
+    - iq_signal: q0/drive
+      ports: SGCHANNELS/0/OUTPUT
+    - iq_signal: q1/drive
+      ports: SGCHANNELS/1/OUTPUT
+    - iq_signal: q0/measure
+      ports: QACHANNELS/0/OUTPUT
+    - acquire_signal: q0/acquire
+      ports: QACHANNELS/0/INPUT
+    - iq_signal: q1/measure
+      ports: QACHANNELS/0/OUTPUT
+    - acquire_signal: q1/acquire
+      ports: QACHANNELS/0/INPUT

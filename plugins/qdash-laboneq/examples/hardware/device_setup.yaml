@@ -1,0 +1,33 @@
+# LabOne Q device setup descriptor template for a lab setup, read by
+# DeviceSetup.from_descriptor. Replace every <...> placeholder with your instruments' serials
+# and installed options; preflight refuses to connect in hardware mode while one remains.
+#
+# Per-lab fields:
+#   instruments.*.address   device serial printed on the instrument (DEVnnnnn)
+#   instruments.*.options   installed options, as LabOne reports them (SHFQC/QC6CH, PQSC, ...)
+#   connections             the physical ports each logical signal is cabled to; keep the
+#                           logical signal names (q0/drive, q0/measure, q0/acquire) in step with
+#                           the "signals" of the quantum elements in qpu.json
+# The PQSC (or QHUB) needs no ZSYNC entries: LabOne Q discovers the ZSync links itself.
+instruments:
+  SHFQC:
+    - address: <SHFQC_SERIAL>
+      uid: device_shfqc
+      options: <SHFQC_OPTIONS>
+  PQSC:
+    - address: <PQSC_SERIAL>
+      uid: device_pqsc
+connections:
+  device_shfqc:
+    - iq_signal: q0/drive
+      ports: SGCHANNELS/0/OUTPUT
+    - iq_signal: q1/drive
+      ports: SGCHANNELS/1/OUTPUT
+    - iq_signal: q0/measure
+      ports: QACHANNELS/0/OUTPUT
+    - acquire_signal: q0/acquire
+      ports: QACHANNELS/0/INPUT
+    - iq_signal: q1/measure
+      ports: QACHANNELS/0/OUTPUT
+    - acquire_signal: q1/acquire
+      ports: QACHANNELS/0/INPUT

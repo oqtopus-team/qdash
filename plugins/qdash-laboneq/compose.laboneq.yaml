@@ -1,0 +1,66 @@
+# Overlay that adds the experimental laboneq (Zurich Instruments LabOne Q) backend to
+# deploy/compose.yaml; see README.md. Run it from the repository root:
+#   docker compose --env-file deploy/.env -f deploy/compose.yaml \
+#     -f plugins/qdash-laboneq/compose.laboneq.yaml up -d --build
+# The images are not published: the overlay builds them from plugins/qdash-laboneq on top of
+# the QDash images under the same QDASH_VERSION tag as the rest of the stack.
+# - api: qdash-api plus the plugin's base package (no laboneq), so the API lists the backend's
+#   tasks and the Workflow Editor offers its template.
+# - laboneq-worker: a Python 3.12 worker with laboneq and laboneq-applications on laboneq-pool.
+# Without further settings it runs the emulation demo shipped in the worker image. For a lab
+# setup, set LABONEQ_PLUGINS to a hardware plugins.yaml (see examples/hardware/) and
+# LABONEQ_CONFIG_DIR to the directory with its device_setup.yaml and qpu.json.
+# Compose resolves the relative paths below, extends included, against deploy/, the first
+# file's directory.
+
+services:
+  api:
+    build:
+      context: ../plugins/qdash-laboneq
+      dockerfile: Dockerfile.api
+      args:
+        QDASH_API_IMAGE: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
+    image: qdash-laboneq-api:${QDASH_VERSION:-latest}
+    environment: &laboneq-environment
+      DEFAULT_BACKEND: laboneq
+      QDASH_CONFIG_OVERRIDE_DIR: /app/laboneq-config
+    configs: &laboneq-configs
+      - source: laboneq-plugins
+        target: /app/laboneq-config/app/plugins.yaml
+
+  user-flow-worker:
+    # The backend runs on its own worker; this one keeps the API's default and configuration.
+    environment: *laboneq-environment
+    configs: *laboneq-configs
+
+  laboneq-worker:
+    # Same environment, data, and dependencies as user-flow-worker, on its own image and pool.
+    extends:
+      file: compose.yaml
+      service: user-flow-worker
+    build:
+      context: ../plugins/qdash-laboneq
+      args:
+        QDASH_WORKER_BASE: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-worker-base-py312:${QDASH_VERSION:-latest}
+    image: qdash-laboneq-worker:${QDASH_VERSION:-latest}
+    environment: *laboneq-environment
+    configs: *laboneq-configs
+    volumes:
+      - laboneq-worker-logs:/app/logs
+      # Device setup descriptor and serialized QPU of a lab setup, read-only.
+      - ${LABONEQ_CONFIG_DIR:-../plugins/qdash-laboneq/examples/hardware}:/laboneq_config:ro
+      # Exported QPU versions and their audit log, kept across container restarts.
+      - laboneq-exports:/laboneq_exports
+      # The cross-process setup lock; point it at a directory other users of the instruments
+      # share to make their runs wait for each other.
+      - ${LABONEQ_LOCK_DIR:-laboneq-locks}:/laboneq_locks
+
+configs:
+  # Merged over the image's config/app/plugins.yaml; keys not set here keep the image's values.
+  laboneq-plugins:
+    file: ${LABONEQ_PLUGINS:-../plugins/qdash-laboneq/examples/emulation/plugins.yaml}
+
+volumes:
+  laboneq-worker-logs:
+  laboneq-exports:
+  laboneq-locks:
