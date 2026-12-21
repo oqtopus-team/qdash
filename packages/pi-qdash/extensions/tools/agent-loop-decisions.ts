@@ -29,7 +29,7 @@ import {
 import { toTextToolResult } from "../lib/query/results.js";
 
 /** Registers registerAgentDecisionTools; see `registerAgentLoopTools`. */
-export function registerAgentDecisionTools(pi: ExtensionAPI, deps: AgentLoopDependencies): void {
+export function registerAgentDecisionTools(pi: Pick<ExtensionAPI, "registerTool">, deps: AgentLoopDependencies): void {
   pi.registerTool({
     name: "qdash_record_agent_decision",
     label: "QDash Record Agent Decision",

@@ -3,7 +3,7 @@ import { runInNewContext } from "node:vm";
 
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { read, sessionAuth } from "../src/_http.js";
+import { defaultSleep, read, sessionAuth } from "../src/_http.js";
 import {
   ApiError,
   QDash,
@@ -235,6 +235,62 @@ describe("reads are sent again after a transient failure", () => {
         throw new ApiError({ message: "aborted" });
       },
     );
+    await expect(promise).rejects.toBe(reason);
+    expect(calls).toBe(1);
+  });
+
+  it("an abort during the default backoff clears its timer at once", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      let calls = 0;
+      const promise = read(
+        { attempts: 3, sleep: defaultSleep, signal: controller.signal },
+        async () => {
+          calls += 1;
+          throw new ApiError({ statusCode: 503, body: "busy" });
+        },
+      );
+      promise.catch(() => {});
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+      controller.abort(reason);
+      await expect(promise).rejects.toBe(reason);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(calls).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the default sleep resolves after its delay and leaves no abort listener", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const remove = vi.spyOn(controller.signal, "removeEventListener");
+      const sleeping = defaultSleep(1_000, controller.signal);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await expect(sleeping).resolves.toBeUndefined();
+      expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a caller's abort during the backoff ends it at once and sends nothing more", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    let calls = 0;
+    // A backoff that never ends on its own, aborted once it starts: only the abort settles it.
+    const sleep = () => {
+      setTimeout(() => controller.abort(reason), 0);
+      return new Promise<void>(() => {});
+    };
+    const promise = read({ attempts: 3, sleep, signal: controller.signal }, async () => {
+      calls += 1;
+      throw new ApiError({ statusCode: 503, body: "busy" });
+    });
     await expect(promise).rejects.toBe(reason);
     expect(calls).toBe(1);
   });

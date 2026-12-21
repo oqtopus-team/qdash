@@ -217,9 +217,30 @@ class OneQubitStep(_StepBase):
         default=None, exclude_if=lambda value: value is None, description=_QUBIT_ROUNDS_DESCRIPTION
     )
     continue_on_failure: bool = Field(default=False, description=_CONTINUE_DESCRIPTION)
+    # Omitted from dumps when unset so existing specs keep their plan digest.
+    # Strict, as the runtime step and the TypeScript SDK are: no bool or numeric string.
+    max_parallel_workers: StrictInt | None = Field(
+        default=None,
+        ge=1,
+        exclude_if=lambda value: value is None,
+        description=(
+            "parallel_batch only: the most worker processes the step's MUX chunks run in. "
+            "Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value."
+        ),
+    )
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
     _check_rounds = model_validator(mode="after")(_check_qubit_rounds)
+
+    @model_validator(mode="after")
+    def _check_max_parallel_workers(self) -> OneQubitStep:
+        from qdash.datamodel.calibration_pipeline.catalog import step_name
+        from qdash.datamodel.one_qubit_execution_mode import validate_max_parallel_workers
+
+        validate_max_parallel_workers(
+            self.execution_mode, self.max_parallel_workers, step=step_name(self)
+        )
+        return self
 
 
 class _FilterReference(_StepBase):

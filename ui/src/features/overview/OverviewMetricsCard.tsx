@@ -5,13 +5,16 @@ import { ArrowRightLeft, ChevronDown } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { ColorRangeSlider } from "@/components/ui/ColorRangeSlider";
 import { LinearGauge } from "@/components/ui/LinearGauge";
+import { useChipGridRenderer } from "@/hooks/useChipGridRenderer";
 import type { MetricConfig } from "@/hooks/useMetricsConfig";
 import { resolveMetricColorRange, type StoredColorRanges } from "@/lib/metricColorRanges";
 import type { ColorRange } from "@/lib/utils/color-scale";
 
-import { CouplingMetricGrid } from "./CouplingMetricGrid";
+import { CouplingMetricGrid, type CouplingMetricGridProps } from "./CouplingMetricGrid";
 import { OverviewCdfChart } from "./OverviewCdfChart";
-import { QubitMetricGrid } from "./QubitMetricGrid";
+import { OverviewCouplingCanvas } from "./OverviewCouplingCanvas";
+import { OverviewQubitCanvas } from "./OverviewQubitCanvas";
+import { QubitMetricGrid, type QubitMetricGridProps } from "./QubitMetricGrid";
 import { coverageOf, type MetricMap } from "./overviewMetricData";
 import type { OverviewAnnotations } from "./useOverviewAnnotations";
 
@@ -125,6 +128,8 @@ export function OverviewMetricsCard({
   onTargetClick,
 }: OverviewMetricsCardProps) {
   const copy = KIND_COPY[kind];
+  const [renderer] = useChipGridRenderer();
+  const isCanvas = renderer === "canvas";
   const {
     forumLabels,
     forumLinkedQids,
@@ -183,45 +188,55 @@ export function OverviewMetricsCard({
     crossMetricNoted: Set<string>,
     onClick: (targetId: string) => void,
     colorRange?: ColorRange | null,
-  ) =>
-    kind === "qubit" ? (
-      <QubitMetricGrid
-        colorRange={colorRange}
-        metricData={metricData[m.key]}
-        unit={m.unit}
-        topologyId={topologyId}
-        colors={colors}
-        notedQids={noted}
-        targetNotedQids={targetNotedQids}
-        forumLinkedQids={forumLinkedQids}
-        forumLabels={forumLabels}
-        forumLinksByTarget={forumLinksByTarget}
-        crossMetricNotedQids={crossMetricNoted}
-        notesByTarget={notesByTarget}
-        targetNotesByTarget={targetNotesByTarget}
-        metricKey={m.key}
-        onQubitClick={onClick}
-      />
+  ) => {
+    if (kind === "qubit") {
+      const props: QubitMetricGridProps = {
+        colorRange,
+        metricData: metricData[m.key],
+        unit: m.unit,
+        topologyId,
+        colors,
+        notedQids: noted,
+        targetNotedQids,
+        forumLinkedQids,
+        forumLabels,
+        forumLinksByTarget,
+        crossMetricNotedQids: crossMetricNoted,
+        notesByTarget,
+        targetNotesByTarget,
+        metricKey: m.key,
+        onQubitClick: onClick,
+      };
+      return isCanvas ? (
+        <OverviewQubitCanvas {...props} title={m.title} />
+      ) : (
+        <QubitMetricGrid {...props} />
+      );
+    }
+    const props: CouplingMetricGridProps = {
+      colorRange,
+      metricData: metricData[m.key],
+      unit: m.unit,
+      topologyId,
+      colors,
+      reverseDirection: isReverseCouplingDirection,
+      notedTargets: noted,
+      targetNotedTargets: targetNotedCouplings,
+      forumLinkedTargets: forumLinkedCouplings,
+      forumLabels,
+      forumLinksByTarget,
+      crossMetricNotedTargets: crossMetricNoted,
+      notesByTarget,
+      targetNotesByTarget,
+      metricKey: m.key,
+      onCouplingClick: onClick,
+    };
+    return isCanvas ? (
+      <OverviewCouplingCanvas {...props} title={m.title} />
     ) : (
-      <CouplingMetricGrid
-        colorRange={colorRange}
-        metricData={metricData[m.key]}
-        unit={m.unit}
-        topologyId={topologyId}
-        colors={colors}
-        reverseDirection={isReverseCouplingDirection}
-        notedTargets={noted}
-        targetNotedTargets={targetNotedCouplings}
-        forumLinkedTargets={forumLinkedCouplings}
-        forumLabels={forumLabels}
-        forumLinksByTarget={forumLinksByTarget}
-        crossMetricNotedTargets={crossMetricNoted}
-        notesByTarget={notesByTarget}
-        targetNotesByTarget={targetNotesByTarget}
-        metricKey={m.key}
-        onCouplingClick={onClick}
-      />
+      <CouplingMetricGrid {...props} />
     );
+  };
 
   return (
     <Card variant="default" padding="md" title={copy.title} description={copy.description}>

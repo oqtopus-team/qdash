@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/Dialog";
@@ -52,6 +52,7 @@ export function EditUserModal({
 
   const {
     register,
+    control,
     handleSubmit,
     watch,
     formState: { errors, isSubmitting },
@@ -156,21 +157,33 @@ export function EditUserModal({
             <label className="label" htmlFor="edit-user-system-role">
               <span className="label-text font-medium">System Role</span>
             </label>
-            <select
-              id="edit-user-system-role"
-              className={`select select-bordered ${errors.systemRole ? "select-error" : ""}`}
-              disabled={isSelf}
-              aria-invalid={Boolean(errors.systemRole)}
-              aria-describedby={
-                errors.systemRole
-                  ? "edit-user-system-role-hint edit-user-system-role-error"
-                  : "edit-user-system-role-hint"
-              }
-              {...register("systemRole")}
-            >
-              <option value="user">User</option>
-              <option value="admin">Admin</option>
-            </select>
+            {/* Controlled so a self user's disabled select still displays and submits the
+                current role; a registered disabled select can fall back to its first option. */}
+            <Controller
+              name="systemRole"
+              control={control}
+              render={({ field }) => (
+                <select
+                  id="edit-user-system-role"
+                  className={`select select-bordered ${errors.systemRole ? "select-error" : ""}`}
+                  disabled={isSelf}
+                  aria-invalid={Boolean(errors.systemRole)}
+                  aria-describedby={
+                    errors.systemRole
+                      ? "edit-user-system-role-hint edit-user-system-role-error"
+                      : "edit-user-system-role-hint"
+                  }
+                  name={field.name}
+                  ref={field.ref}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                >
+                  <option value="user">User</option>
+                  <option value="admin">Admin</option>
+                </select>
+              )}
+            />
             {errors.systemRole && (
               <p id="edit-user-system-role-error" className="mt-1 text-sm text-error">
                 {errors.systemRole.message}

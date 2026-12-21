@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Send no reviewed write once its call is cancelled: the paused-session check stops with the call's signal, and each write tool checks the signal again right before its request goes out (`throwIfWriteCancelled`).
+
+- Let a remote MCP server offer writes: the tool policy adds `REMOTE_WAIT_TOOL_NAMES`, `REMOTE_REFUSED_WRITE_TOOL_NAMES`, `remoteToolKind`, and `isRemoteAllowedTool` (writes only with `enableWrites: true`, so a caller that passes nothing gets the read-only set), and `runHeadlessQDashTool` accepts a host write approval and an update callback.
+
+- Let other hosts run the pi-qdash tools without pi: `collectQDashTools` and `runHeadlessQDashTool` (`extensions/tools/register-tools.ts`) return the same definitions the extension registers, with their `promptGuidelines`, and `runInQDashConnectionScope` (`extensions/lib/connection/connection-scope.ts`) gives each call its own connection and QDash context. The tool policy adds `REMOTE_READ_TOOL_NAMES`, the read-only tools a remote MCP server may offer.
+
 - Read execution triage wiring from the covering cooldown itself, since QDash cooldown lists no longer carry wiring documents; a failed read is reported as a failed wiring part.
 
 - Add `qdash_submit_triage_report`, which validates a triage's structured report: one finding per flagged qubit or coupling, classified by closed `cause` and `status` vocabularies read from a contract generated from QDash's datamodel. The bring-up skill classifies on the same two axes.

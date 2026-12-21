@@ -22,11 +22,11 @@ from __future__ import annotations
 
 import copy
 import importlib
+import importlib.metadata
 import inspect
 import threading
 import time
 from collections.abc import Mapping
-from importlib import metadata
 from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
@@ -252,8 +252,8 @@ def fetch_stream(handle: Any) -> np.ndarray:
 
 def _package_version(name: str) -> str:
     try:
-        return metadata.version(name)
-    except metadata.PackageNotFoundError:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
         return "unknown"
 
 

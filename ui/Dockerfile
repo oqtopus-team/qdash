@@ -23,8 +23,11 @@ COPY ./packages/agent-ui-spec ./packages/agent-ui-spec
 COPY ./ui ./ui
 WORKDIR /app/ui
 RUN bun run build
+# Caddy serves these .zst and .gz sidecars (`precompressed` in config/caddy/Caddyfile), so
+# the runtime image needs no compressor and Caddy does not compress assets per request.
+RUN bun scripts/precompress-assets.mjs dist/assets
 
-FROM caddy:2.10.2-alpine
+FROM caddy:2.11.9-alpine
 COPY ./config/caddy/Caddyfile ./config/caddy/Caddyfile.common /etc/caddy/
 COPY --chmod=755 ./config/caddy/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY --from=builder /app/ui/dist /srv

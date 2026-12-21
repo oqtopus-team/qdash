@@ -20,6 +20,7 @@ from qdash.plugin_sdk.backend import (
     TaskResultParameters,
     TaskResultProvider,
 )
+from qdash.plugin_sdk.batch_runner import BatchRunner
 from qdash.plugin_sdk.canonical_params import CANONICAL_PARAMETERS
 from qdash.plugin_sdk.capabilities import (
     BeforeTaskRunHook,
@@ -213,6 +214,7 @@ __all__ = [
     "BackendSpec",
     "BaseBackend",
     "BaseTask",
+    "BatchRunner",
     "BeforeEvent",
     "BeforeExecutionEvent",
     "BeforeHookHandler",

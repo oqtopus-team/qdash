@@ -81,6 +81,15 @@
     "function_name": "one_qubit"
   },
   {
+    "id": "one_qubit_batch",
+    "name": "1Q Calibration (batch, Experimental)",
+    "description": "Experimental: do not use in production. The 1Q Calibration stages and task lists in parallel_batch mode instead of parallel_by_round: MUXes of one box stay in one worker process, each process runs every call once over its chunk's active qubits, measuring one MUX slot of every MUX at a time, with at most max_parallel_workers processes (unset uses QDASH_MAX_PARALLEL_WORKERS; fewer workers use less memory). Requires explicit mux_ids or qids; check_only runs the coarse stage alone.",
+    "category": "experimental",
+    "backend": "qubex",
+    "filename": "one_qubit_batch.py",
+    "function_name": "one_qubit_batch"
+  },
+  {
     "id": "coarse_one",
     "name": "Coarse 1Q Calibration",
     "description": "Coarse 1-qubit calibration after bring-up: Configure -> readout parameter search -> Configure -> Rabi -> calibration and checks for HPI, PI, DRAG HPI, and DRAG PI -> T1/T2Echo -> Ramsey. Requires explicit mux_ids or qids and ends after the check stage.",

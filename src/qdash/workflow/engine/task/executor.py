@@ -6,6 +6,8 @@ input resolution to ``TaskInputResolver``, plugin events to ``TaskEventEmitter``
 ``TaskHistoryRecorder``.
 """
 
+import asyncio
+import concurrent.futures
 import logging
 import traceback
 from contextlib import AbstractContextManager, nullcontext
@@ -42,6 +44,7 @@ from qdash.workflow.engine.task.types import (
     TaskExecutionResult,
     TaskPersistenceError,
     TaskProtocol,
+    batch_runner_of,
     truncate_stack_trace,
 )
 
@@ -248,11 +251,12 @@ class TaskExecutor:
         execution_record: "ExecutionRecord | None" = None,
         mux_fanout: "Mapping[str, Sequence[str]] | None" = None,
     ) -> tuple["ExecutionRecord | None", dict[str, TaskExecutionResult]]:
-        """Execute a task once with batch_run, then postprocess each qid.
+        """Execute a task's batch run once, then postprocess each qid.
 
         This path is for hardware-aware batch experiments where splitting the qids into
-        isolated task runs can cause device resource collisions. The task's ``batch_run``
-        is called exactly once for the provided qids.
+        isolated task runs can cause device resource collisions. The task's
+        ``batch_runner`` runs exactly once for the provided qids; a legacy task without
+        one runs its ``batch_run`` instead.
 
         A batch postprocesses only its own qids unless ``mux_fanout`` opts in: it maps
         a MUX representative of the batch to the members of its MUX that receive its
@@ -269,10 +273,11 @@ class TaskExecutor:
         }
         started_qids: list[str] = []
         terminal_qids: set[str] = set()
-        # Set once batch_run returns: the hardware has been measured, so a later
+        # Set once the batch run returns: the hardware has been measured, so a later
         # persistence failure must not make the caller measure again.
         acquired = False
         self._reject_batch_input_overrides(task)
+        runner = batch_runner_of(task)
 
         try:
             for qid in qids:
@@ -292,16 +297,20 @@ class TaskExecutor:
             self._prepare_batch_mux_participants(task, mux_fanout)
             with self._progress_context(backend, task, qids, execution_record):
                 try:
-                    run_result = task.batch_run(backend, qids)
+                    run_result = (
+                        task.batch_run(backend, qids)
+                        if runner is None
+                        else runner.run(backend, qids)
+                    )
                 except BaseException:
                     # Qids measured before the failure still record the sweep they ran;
-                    # a recording error must not replace the batch_run error.
+                    # a recording error must not replace the batch run's error.
                     try:
                         self._input_resolver.record_post_batch_run_parameters(task, qids)
                     except Exception:
                         logger.exception(
                             "Failed to record post-batch run parameters for task=%s "
-                            "after batch_run failed",
+                            "after its batch run failed",
                             task_name,
                         )
                     raise
@@ -514,17 +523,23 @@ class TaskExecutor:
     def _prepare_batch_mux_participants(
         task: TaskProtocol, mux_fanout: "Mapping[str, Sequence[str]] | None"
     ) -> None:
-        """Tell a task that opts in which qubits of each representative's MUX still run.
+        """Tell the task's batch which qubits of each representative's MUX still run.
 
-        ``prepare_batch_mux_participants`` is an optional task hook, not part of the
-        plugin SDK contract. It receives each representative with the members it fans
-        out to, so the task can leave stopped members undriven; every batch call
-        replaces the previous value, and a batch without ``mux_fanout`` passes ``{}``.
+        The task's ``batch_runner`` receives each representative with the members it
+        fans out to (``prepare_mux_participants``), so it can leave stopped members
+        undriven; every batch call replaces the previous value, and a batch without
+        ``mux_fanout`` passes ``{}``. A task without a runner may implement the
+        legacy ``prepare_batch_mux_participants`` hook, which is not part of the plugin
+        SDK contract.
         """
-        prepare = getattr(task, "prepare_batch_mux_participants", None)
-        if not callable(prepare):
+        participants = {rep: [rep, *members] for rep, members in (mux_fanout or {}).items()}
+        runner = batch_runner_of(task)
+        if runner is not None:
+            runner.prepare_mux_participants(participants)
             return
-        prepare({rep: [rep, *members] for rep, members in (mux_fanout or {}).items()})
+        prepare = getattr(task, "prepare_batch_mux_participants", None)
+        if callable(prepare):
+            prepare(participants)
 
     def _prepare_batch_inputs(
         self,
@@ -539,8 +554,11 @@ class TaskExecutor:
         resolve against the snapshot or initial inputs and the start record
         already carries them.
         """
+        baseline = self._input_resolver.snapshot_baseline_run_parameters(task)
         for qid in qids:
-            self._input_resolver.apply_snapshot_if_configured(task, qid)
+            self._input_resolver.apply_snapshot_if_configured(
+                task, qid, baseline_run_parameters=baseline
+            )
             self._input_resolver.resolve_and_record_batch_run_parameters(task, backend, qid)
             if execution_record is not None:
                 self._record_task_start(task, qid, execution_record)
@@ -679,6 +697,8 @@ class TaskExecutor:
                 self._mark_completed(result, f"{result.task_name} is completed", "Completed")
                 terminal_qids.add(qid)
             except (R2ValidationError, FidelityValidationError, ValueError) as e:
+                if _ends_batch(e):
+                    raise
                 self._record_failure(result, e)
                 terminal_qids.add(qid)
 
@@ -874,26 +894,53 @@ class TaskExecutor:
 _PERSISTENCE_ERROR_NAMES = frozenset({"PyMongoError", "BSONError"})
 
 
-def _is_persistence_failure(error: BaseException) -> bool:
-    """Whether ``error``, an error it was raised from or during, or a group member is a
-    database or BSON encoding error."""
+def _linked_errors(error: BaseException) -> list[BaseException]:
+    """``error``, the errors it was raised from or during, and exception group members."""
     seen: set[int] = set()
     pending: list[BaseException] = [error]
+    found: list[BaseException] = []
     while pending:
         current = pending.pop()
         if id(current) in seen:
             continue
         seen.add(id(current))
-        if isinstance(current, TaskPersistenceError) or any(
-            cls.__name__ in _PERSISTENCE_ERROR_NAMES for cls in type(current).__mro__
-        ):
-            return True
+        found.append(current)
         pending.extend(
             linked for linked in (current.__cause__, current.__context__) if linked is not None
         )
         if isinstance(current, BaseExceptionGroup):
             pending.extend(current.exceptions)
-    return False
+    return found
+
+
+def _is_persistence_failure(error: BaseException) -> bool:
+    """Whether ``error``, an error it was raised from or during, or a group member is a
+    database or BSON encoding error."""
+    return any(
+        isinstance(linked, TaskPersistenceError)
+        or any(cls.__name__ in _PERSISTENCE_ERROR_NAMES for cls in type(linked).__mro__)
+        for linked in _linked_errors(error)
+    )
+
+
+# Prefect's run cancellation and termination signals, matched by class name, as
+# ``lifecycle`` matches them, so the engine needs no Prefect import.
+_RUN_ENDING_ERROR_NAMES = frozenset({"CancelledRun", "TerminationSignal", "ExternalSignal"})
+
+
+def _ends_batch(error: BaseException) -> bool:
+    """Whether ``error`` must end the batch instead of failing one qid.
+
+    A cancellation or termination, or an error a plugin marks ``abort_batch_retry``
+    (the hardware state is unknown), counts wherever it is linked: a task often
+    raises an ordinary ``ValueError`` while handling one.
+    """
+    return any(
+        isinstance(linked, (asyncio.CancelledError, concurrent.futures.CancelledError))
+        or getattr(linked, "abort_batch_retry", False) is True
+        or any(cls.__name__ in _RUN_ENDING_ERROR_NAMES for cls in type(linked).__mro__)
+        for linked in _linked_errors(error)
+    )
 
 
 def _persistence_error(

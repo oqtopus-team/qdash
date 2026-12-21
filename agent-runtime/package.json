@@ -18,6 +18,7 @@
     "@earendil-works/pi-env": "1.10.0",
     "@oqtopus-team/agent-ui-spec": "workspace:*",
     "@oqtopus-team/pi-qdash": "workspace:*",
+    "@oqtopus-team/qdash-mcp": "workspace:*",
     "typebox": "^1.0.55",
     "yaml": "^2.8.0"
   },

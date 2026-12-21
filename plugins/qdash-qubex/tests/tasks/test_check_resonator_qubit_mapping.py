@@ -791,7 +791,8 @@ def test_task_is_registered_in_catalog_and_backend() -> None:
 
 
 def test_task_is_batch_capable() -> None:
-    assert CheckResonatorQubitMapping.batch_run is not QubexTask.batch_run
+    assert CheckResonatorQubitMapping.supports_batch_run()
+    assert not QubexTask.supports_batch_run()
     assert batch_capable_tasks("qubex")["CheckResonatorQubitMapping"] is True
 
 

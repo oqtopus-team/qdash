@@ -6,7 +6,7 @@ import type {
 } from "../lib/connection/qdash-connection.js";
 import { Type } from "typebox";
 
-import { withAbort } from "../lib/connection/abort.js";
+import { throwIfWriteCancelled, withAbort } from "../lib/connection/abort.js";
 import { callIdempotencyKey } from "../lib/session/agent-loop.js";
 import { hostModelIdentity } from "../lib/connection/host-model.js";
 import { qdashWebUrl } from "../lib/render/links.js";
@@ -95,7 +95,10 @@ async function recordEnd(
  * tool reports comes from QDash's own answer and a read of the session afterwards, never
  * from the model: a refused or unconfirmed end is reported as such.
  */
-export function registerAgentSessionEndTool(pi: ExtensionAPI, deps: AgentSessionEndDependencies): void {
+export function registerAgentSessionEndTool(
+  pi: Pick<ExtensionAPI, "registerTool">,
+  deps: AgentSessionEndDependencies,
+): void {
   pi.registerTool({
     name: END_AGENT_SESSION_TOOL,
     label: "QDash End Agent Session",
@@ -138,6 +141,7 @@ export function registerAgentSessionEndTool(pi: ExtensionAPI, deps: AgentSession
         `Agent session ${params.sessionId}`,
       );
 
+      throwIfWriteCancelled(signal, "qdash_end_agent_session");
       let stop: StopAgentSessionResponse | undefined;
       try {
         if (params.outcome === "stopped") {

@@ -123,6 +123,7 @@ export function withoutInlineImages(markdown: string): string {
   return markdown.replace(INLINE_IMAGE, "(figure omitted: shown on the task's Knowledge page)");
 }
 
+/** Register `qdash_get_task_knowledge`, which reads a task's knowledge as Markdown or a summary. */
 export function registerTaskKnowledgeTool(
   pi: Pick<ExtensionAPI, "registerTool">,
   deps: TaskKnowledgeDependencies,
@@ -154,7 +155,7 @@ export function registerTaskKnowledgeTool(
       try {
         const data =
           format === "summary"
-            ? ((await client.getTaskKnowledge(params.taskName)) as unknown as TaskKnowledge)
+            ? await client.getTaskKnowledge(params.taskName)
             : await client.getTaskKnowledgeMarkdown(params.taskName);
         const markdown =
           format === "summary"

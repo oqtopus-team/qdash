@@ -1,7 +1,6 @@
 /** Building the generated client from a config, the SDK's error translation and read retries. */
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { ApiError, ApiTimeoutError, QDashApiClient } from "./_generated/index.js";
 import { isResponseBodyError } from "./_generated/core/fetcher/getResponseBody.js";
@@ -19,7 +18,11 @@ import {
 } from "./errors.js";
 
 export type Fetch = typeof fetch;
-export type Sleep = (milliseconds: number) => Promise<void>;
+/**
+ * Wait `milliseconds`. An implementation that takes `signal` should stop waiting, and clear its
+ * timer, when it aborts; one that ignores it is still cut short by the caller's abort.
+ */
+export type Sleep = (milliseconds: number, signal?: AbortSignal) => Promise<void>;
 type Environment = Readonly<Record<string, string | undefined>>;
 
 const STATUS_ERRORS: Record<number, typeof QDashApiError> = {
@@ -358,9 +361,30 @@ export async function read<T>(
       return await call(() => request(options), policy.signal);
     } catch (error) {
       if (attempt >= policy.attempts || policy.signal?.aborted || !retryable(error)) throw error;
-      await policy.sleep(retryDelayMilliseconds(attempt, error as QDashApiError));
+      await backoff(policy, retryDelayMilliseconds(attempt, error as QDashApiError), error);
     }
   }
+}
+
+/** Pause before the next attempt; a caller's abort ends the pause at once with its reason. */
+function backoff(policy: ReadPolicy, milliseconds: number, cause: unknown): Promise<void> {
+  const signal = policy.signal;
+  if (!signal) return policy.sleep(milliseconds);
+  return new Promise<void>((resolve, reject) => {
+    // Also races a custom sleep that ignores the signal.
+    const onAbort = () => reject(signal.reason ?? cause);
+    signal.addEventListener("abort", onAbort, { once: true });
+    policy.sleep(milliseconds, signal).then(
+      () => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 /**
@@ -437,7 +461,23 @@ export function writeOptions(signal?: AbortSignal): CallOptions {
   return { maxRetries: 0, ...(signal ? { abortSignal: signal } : {}) };
 }
 
-export const defaultSleep: Sleep = (milliseconds) => delay(milliseconds);
+/** A timer of `milliseconds`; an abort of `signal` clears it at once and rejects with its reason. */
+export const defaultSleep: Sleep = (milliseconds, signal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, milliseconds);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 
 /** What the helpers of one session share: the generated client, its config and read policy. */
 export interface Context {

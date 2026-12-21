@@ -6,6 +6,7 @@ import { Type } from "typebox";
 import { dashboardPagePath, metricScriptPagePath } from "../lib/render/links.js";
 import { toTextToolResult } from "../lib/query/results.js";
 import { requireWriteApproval } from "../lib/approval/write-approval.js";
+import { throwIfWriteCancelled } from "../lib/connection/abort.js";
 import { sdkSession, type SdkSessionFactory } from "../lib/connection/sdk-session.js";
 import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
 
@@ -793,7 +794,7 @@ export function registerMetricScriptTools(
         source: string;
         expectedRevision?: number;
       },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -824,6 +825,7 @@ export function registerMetricScriptTools(
         title: "Save QDash metric script?",
         message: `This saves ${what} to the project.`,
       });
+      throwIfWriteCancelled(signal, "qdash_save_metric_script");
       try {
         const created = !params.scriptId;
         const qdash = (deps.sdk ?? sdkSession)(client);
@@ -913,7 +915,7 @@ export function registerMetricScriptTools(
         templateId?: string;
         expectedVersion?: number;
       },
-      _signal,
+      signal,
       _onUpdate,
       ctx,
     ) {
@@ -942,6 +944,7 @@ export function registerMetricScriptTools(
         ...(params.chipId !== undefined ? { chip_id: params.chipId } : {}),
         ...(panels ? { panels } : {}),
       };
+      throwIfWriteCancelled(signal, "qdash_save_dashboard");
       try {
         const created = !params.dashboardId;
         const result = created

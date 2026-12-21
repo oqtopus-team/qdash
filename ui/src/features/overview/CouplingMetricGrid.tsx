@@ -20,7 +20,7 @@ interface MetricValue {
   stddev?: number | null;
 }
 
-interface CouplingMetricGridProps {
+export interface CouplingMetricGridProps {
   metricData: { [key: string]: MetricValue } | null;
   unit: string;
   topologyId: string;

@@ -625,9 +625,10 @@ def assert_task_conforms(
     NetCDF write that fails because netCDF4 is missing skips the check. With
     ``require_raw_data``, ``extract_raw_data`` must return at least one item, as a
     measurement task that saves its data before postprocessing does. With ``run_batch``, a
-    task that supports ``batch_run`` also runs it once on ``[qid]`` (a ``batch_run`` that
-    raises ``NotImplementedError`` is skipped), and
-    ``extract_batch_raw_data`` must map that qid to raw data under the same rules.
+    task that supports batch runs also runs its ``batch_runner`` (or, without one, its
+    ``batch_run``) once on ``[qid]`` (a ``batch_run`` that raises ``NotImplementedError`` is
+    skipped), and the batch raw data extraction must map that qid to raw data under the
+    same rules.
 
     Returns:
         The ``PostProcessResult`` when the task ran, otherwise ``None``.
@@ -694,23 +695,36 @@ def _check_batch_run(
     *,
     require_raw_data: bool,
 ) -> None:
-    """Run ``batch_run`` on ``[qid]`` as the executor does and check its raw data.
+    """Run the task's batch on ``[qid]`` as the executor does and check its raw data.
 
-    A ``batch_run`` that raises ``NotImplementedError`` is a placeholder without the
-    ``batch_run_stub`` marker, so the task has no batch run to check.
+    A task with a ``batch_runner`` runs through it; otherwise ``batch_run`` runs, and one
+    that raises ``NotImplementedError`` is a placeholder without the ``batch_run_stub``
+    marker, so the task has no batch run to check.
     """
     task = task_cls()
-    task.prepare_batch_inputs(backend, qid)
-    task.resolve_run_parameters(backend, qid)
-    try:
-        run_result = task.batch_run(backend, [qid])
-    except NotImplementedError:
-        return
+    runner = task.batch_runner
+    if runner is not None:
+        runner.prepare_inputs(backend, qid)
+        task.resolve_run_parameters(backend, qid)
+        runner.record_run_parameters(qid)
+        runner.prepare_mux_participants({})
+        run_result = runner.run(backend, [qid])
+        source = "batch_runner.run()"
+    else:
+        task.prepare_batch_inputs(backend, qid)
+        task.resolve_run_parameters(backend, qid)
+        try:
+            run_result = task.batch_run(backend, [qid])
+        except NotImplementedError:
+            return
+        source = "batch_run()"
     _check(
         isinstance(run_result, RunResult),
-        f"{owner} batch_run() returned {type(run_result).__name__}, not a RunResult",
+        f"{owner} {source} returned {type(run_result).__name__}, not a RunResult",
     )
-    extracted = task.extract_batch_raw_data(backend, run_result, [qid])
+    extracted = None if runner is None else runner.extract_raw_data(backend, run_result, [qid])
+    if extracted is None:
+        extracted = task.extract_batch_raw_data(backend, run_result, [qid])
     check_batch_raw_data(owner, extracted, [qid], require=require_raw_data)
 
 

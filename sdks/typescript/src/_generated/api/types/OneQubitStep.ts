@@ -19,4 +19,6 @@ export interface OneQubitStep {
     rounds?: (string[][] | null) | undefined;
     /** Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call. */
     continue_on_failure?: boolean | undefined;
+    /** parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value. */
+    max_parallel_workers?: (number | null) | undefined;
 }

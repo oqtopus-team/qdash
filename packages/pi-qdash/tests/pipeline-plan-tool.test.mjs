@@ -81,7 +81,7 @@ function registeredTools(api, { paused = [] } = {}) {
   const tools = new Map();
   const client = {
     async listAgentSessions() {
-      return paused;
+      return typeof paused === "function" ? paused() : paused;
     },
     api: {
       async listCalibrationSessions() {
@@ -604,4 +604,78 @@ test("a gate approval recorded without the plan does not run the plan", async ()
     tools.get("qdash_run_pipeline").execute("g5", { ...args, planId: "cpp-2" }, undefined, undefined, { hasUI: false }),
     /arguments changed/,
   );
+});
+
+// A paused-session check that answers only when the test lets it, after the call was cancelled.
+function heldPausedCheck() {
+  let started;
+  let answer;
+  const listing = new Promise((resolve) => {
+    started = resolve;
+  });
+  const paused = () => {
+    started();
+    return new Promise((resolve) => {
+      answer = resolve;
+    });
+  };
+  return { listing, paused, answer: () => answer([]) };
+}
+
+const cancelledBeforeSending = (error) =>
+  error.name === "AbortError" && /nothing was written to QDash/.test(error.message);
+
+test("cancelling a plan run during the paused-session check aborts it and never dispatches the plan", async () => {
+  let dispatched = 0;
+  const held = heldPausedCheck();
+  const tools = registeredTools(
+    {
+      async executeCalibrationPipelinePlan() {
+        dispatched += 1;
+        return DISPATCHED;
+      },
+    },
+    { paused: held.paused },
+  );
+  const controller = new AbortController();
+  const running = tools
+    .get("qdash_run_pipeline")
+    .execute("t", { chipId: "64Qv3", planId: "cpp-1" }, controller.signal, undefined, {
+      ...hostApproved("t", await previewOf()),
+      signal: controller.signal,
+    });
+  await held.listing;
+  controller.abort();
+  await assert.rejects(running, cancelledBeforeSending);
+  // The check's late answer must not start the run either.
+  held.answer();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(dispatched, 0);
+});
+
+test("cancelling a spec run during the paused-session check never dispatches the pipeline", async () => {
+  let dispatched = 0;
+  const held = heldPausedCheck();
+  const tools = registeredTools(
+    {
+      async executeCalibrationPipeline() {
+        dispatched += 1;
+        return DISPATCHED;
+      },
+    },
+    { paused: held.paused },
+  );
+  const controller = new AbortController();
+  const running = tools
+    .get("qdash_run_pipeline")
+    .execute("t", { chipId: "64Qv3", spec: SPEC }, controller.signal, undefined, {
+      ...hostApproved("t"),
+      signal: controller.signal,
+    });
+  await held.listing;
+  controller.abort();
+  await assert.rejects(running, cancelledBeforeSending);
+  held.answer();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(dispatched, 0);
 });

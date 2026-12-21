@@ -74,17 +74,23 @@ def aborts_hardware_use(error: BaseException) -> bool:
 
 
 @contextmanager
-def guard_quel3_execution(context: str) -> Generator[None, None, None]:
+def guard_quel3_execution(context: str, owner: Any = None) -> Generator[None, None, None]:
     """Turn errors that leave the QuEL-3 hardware state unknown into ``Quel3HardwareStateError``.
 
     Qubex's ``Quel3ExecutionOutcomeUnknown`` means a trigger may have fired, so
     the hardware state is unknown; it becomes ``Quel3HardwareStateError``. A
-    restore Qubex attempted itself and could not finish (``Could not restore
-    ...``, for example from the sweep configuration ``measure_electrical_delay``
-    applies) leaves an unknown deployment; it becomes ``Quel3PortRestoreError``.
-    As ordinary errors a batch would retry or skip past them. Every other error,
-    and every interrupt, passes unchanged.
+    restore Qubex attempted itself and could not finish leaves an unknown
+    deployment; it becomes ``Quel3PortRestoreError``. Qubex reports some such
+    failures as ``Could not restore ...`` (for example from the sweep
+    configuration ``measure_electrical_delay`` applies), but a routine that
+    changes frequencies internally redeploys their instruments on exit and lets
+    the controller's error, of any type and message, escape. So, given ``owner``
+    (a Qubex ``Experiment`` or its context), a failure after which the QuEL-3
+    controller no longer holds an instrument alias it held before is also a
+    failed restore. As ordinary errors a batch would retry or skip past them.
+    Every other error, and every interrupt, passes unchanged.
     """
+    before = _deployed_aliases(owner)
     try:
         yield
     except Quel3HardwareStateError:
@@ -94,12 +100,15 @@ def guard_quel3_execution(context: str) -> Generator[None, None, None]:
             raise Quel3HardwareStateError(
                 f"QuEL-3 execution outcome unknown during {context}: {error}"
             ) from error
-        if _rollback_failed(error):
+        lost = _lost_aliases(owner, before)
+        if _rollback_failed(error) or lost:
             logger.exception(
                 "Qubex could not restore the hardware configuration during %s", context
             )
+            detail = f" (instruments no longer deployed: {sorted(lost)})" if lost else ""
             raise Quel3PortRestoreError(
-                f"Qubex could not restore the hardware configuration during {context}: {error}"
+                f"Qubex could not restore the hardware configuration during {context}: "
+                f"{error}{detail}"
             ) from error
         raise
 
@@ -128,6 +137,27 @@ def _instrument_snapshot(owner: Any) -> tuple[Any, ...] | None:
         return tuple(system_manager.backend_controller.get_instrument_configuration().instruments)
     except Exception:  # a probe; the change itself reports controller failures
         return None
+
+
+def _deployed_aliases(owner: Any) -> frozenset[str] | None:
+    """The aliases of the instruments ``owner``'s QuEL-3 controller holds, or None."""
+    if owner is None:
+        return None
+    instruments = _instrument_snapshot(owner)
+    if instruments is None:
+        return None
+    return frozenset(str(instrument.alias) for instrument in instruments)
+
+
+def _lost_aliases(owner: Any, before: frozenset[str] | None) -> frozenset[str]:
+    """The aliases deployed in ``before`` that ``owner``'s controller no longer holds.
+
+    A controller that cannot be read afterwards counts as having lost them all.
+    """
+    if before is None or not before:
+        return frozenset()
+    after = _deployed_aliases(owner)
+    return before if after is None else before - after
 
 
 def _raise_failed_rollback(
@@ -173,7 +203,7 @@ def _restoring(
         raise
     try:
         yield
-    except BaseException as body_error:
+    except Exception as body_error:
         try:
             suppressed = manager.__exit__(type(body_error), body_error, body_error.__traceback__)
         except BaseException as restore_error:
@@ -184,6 +214,17 @@ def _restoring(
         if not bool(suppressed):
             raise
         return
+    except BaseException as body_error:
+        # An interrupt (KeyboardInterrupt, cancellation) stays the error raised even
+        # when Qubex's restore would suppress it.
+        try:
+            manager.__exit__(type(body_error), body_error, body_error.__traceback__)
+        except BaseException as restore_error:
+            if restore_error is body_error:
+                raise
+            _raise_restore_failure(restore_error, body_error, context)
+            raise
+        raise
     try:
         manager.__exit__(None, None, None)
     except BaseException as restore_error:

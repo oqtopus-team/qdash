@@ -7,6 +7,7 @@ import { useListCooldowns } from "@/client/cooldown/cooldown";
 import { useGetChipMetrics } from "@/client/metrics/metrics";
 import { useListProjectMembers } from "@/client/projects/projects";
 import type { GetChipNotesSummaryParams } from "@/schemas";
+import { ChipRendererSwitch } from "@/components/canvas/ChipRendererSwitch";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorCard } from "@/components/ui/ErrorCard";
@@ -17,6 +18,7 @@ import { RefreshErrorAlert } from "@/components/ui/RefreshErrorAlert";
 import { MetricsPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import type { MentionCandidate } from "@/components/ui/MarkdownEditor";
 import { useAuth } from "@/contexts/AuthContext";
+import { useChipGridRenderer } from "@/hooks/useChipGridRenderer";
 import { useProject } from "@/contexts/ProjectContext";
 import { useMetricsConfig, type MetricConfig } from "@/hooks/useMetricsConfig";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
@@ -61,6 +63,7 @@ export function OverviewPageContent() {
     setQuickRange,
   } = useOverviewUrlState();
   const honorUrlRangeRef = useRef(hasUrlRange);
+  const [renderer, setRenderer] = useChipGridRenderer();
 
   const {
     qubitMetrics,
@@ -327,6 +330,12 @@ export function OverviewPageContent() {
             title="Overview"
             description="Every metric of the selected chip on one page"
             className="mb-0"
+          />
+          <ChipRendererSwitch
+            value={renderer}
+            onValueChange={setRenderer}
+            ariaLabel="Overview chip renderer"
+            className="shrink-0"
           />
         </div>
 

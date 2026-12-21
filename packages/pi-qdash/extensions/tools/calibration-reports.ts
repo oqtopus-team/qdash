@@ -42,7 +42,7 @@ import { toTextToolResult } from "../lib/query/results.js";
 import { chipScopedParams, connectionParams } from "../lib/query/tool-params.js";
 import { registerQueryTool } from "./query.js";
 
-export function registerCalibrationReportTools(pi: ExtensionAPI): void {
+export function registerCalibrationReportTools(pi: Pick<ExtensionAPI, "registerTool">): void {
   registerQueryTool(pi, {
     name: "qdash_get_provenance_stats",
     label: "QDash Provenance Stats",

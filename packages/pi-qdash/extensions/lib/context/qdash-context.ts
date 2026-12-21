@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 
+import { activeQDashConnectionScope } from "../connection/connection-scope.js";
 import { selectedProfile, shouldUseEnv } from "../connection/connection.js";
 import { qdashContextPath } from "./context-path.js";
 import { validateInvestigationContext, type TimeseriesInvestigationContext } from "./investigation-context.js";
@@ -27,19 +28,22 @@ export type QDashContextState = {
 };
 
 export const CONTEXT_ENTRY_TYPE = "qdash-context";
-let currentContext: QDashContextState = {};
+let globalContext: QDashContextState = {};
 
-/** The current QDash context. */
+/** The current QDash context: the connection scope's when a host opened one, else the session's. */
 export function qdashContext(): QDashContextState {
-  return currentContext;
+  return activeQDashConnectionScope()?.context ?? globalContext;
 }
 
-/** Replace the current QDash context. */
+/** Replace the current QDash context (the connection scope's inside one). */
 export function setQDashContext(context: QDashContextState): void {
-  currentContext = context;
+  const scope = activeQDashConnectionScope();
+  if (scope) scope.context = context;
+  else globalContext = context;
 }
 
 export function applyQDashContext<T extends { profile?: string; chipId?: string; sessionId?: string }>(params: T): T {
+  const currentContext = qdashContext();
   return {
     ...params,
     profile: params.profile ?? currentContext.profile,
@@ -49,6 +53,7 @@ export function applyQDashContext<T extends { profile?: string; chipId?: string;
 }
 
 export function contextSummary(): string {
+  const currentContext = qdashContext();
   const profile = currentContext.profile ?? "env/default";
   const chip = currentContext.chipId ?? "auto-chip";
   const session = currentContext.agentSessionId ? ` session:${shortId(currentContext.agentSessionId)}` : "";
@@ -62,6 +67,7 @@ export function contextSummary(): string {
 }
 
 export function contextStatusLine(theme?: Theme): string {
+  const currentContext = qdashContext();
   const accent = (value: string) => (theme ? theme.fg("accent", value) : value);
   const dim = (value: string) => (theme ? theme.fg("dim", value) : value);
   const success = (value: string) => (theme ? theme.fg("success", value) : value);
@@ -137,6 +143,7 @@ export function adoptContextFromToolInput(input: unknown): boolean {
     executionId?: unknown;
     useEnv?: unknown;
   };
+  let currentContext = qdashContext();
   let changed = false;
 
   if (typeof params.profile === "string" && params.profile.trim()) {
@@ -205,5 +212,6 @@ export function adoptContextFromToolInput(input: unknown): boolean {
     changed = true;
   }
 
+  if (changed) setQDashContext(currentContext);
   return changed;
 }
