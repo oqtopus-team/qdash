@@ -6,7 +6,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { isAxiosError } from "axios";
 import {
   ArrowLeft,
   CircleAlert,
@@ -47,7 +46,7 @@ import {
 } from "@/lib/pythonFormatter";
 import type { MetricScriptEditorContext } from "@/types/agentChat";
 import { appHotkeys } from "@/lib/appHotkeys";
-import { getApiErrorMessage } from "@/lib/utils/apiError";
+import { getApiErrorMessage, getApiErrorStatus } from "@/lib/utils/apiError";
 
 import { describeMetricError } from "./errors";
 import { declaredHops } from "./hops";
@@ -486,7 +485,7 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
     );
   }
   if (!script) {
-    const notFound = isAxiosError(doc.error) && doc.error.response?.status === 404;
+    const notFound = getApiErrorStatus(doc.error) === 404;
     return (
       <PageContainer maxWidth>
         <ErrorCard
