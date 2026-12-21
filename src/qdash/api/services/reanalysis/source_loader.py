@@ -1,9 +1,9 @@
-"""What a reanalysis reads, a stored task result and its raw figure, and how it returns one."""
+"""What a reanalysis reads, a stored result's raw figure or raw data, and how it returns one."""
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -33,10 +33,16 @@ class ReanalysisSource:
     task_name: str
     # Stored as ``{name: {"value": ..., "value_type": ...}}``; empty for an inline figure.
     run_parameters: Mapping[str, Any]
-    raw_figure: go.Figure
+    # None when the analyzer reads the stored raw-data files instead of a figure.
+    raw_figure: go.Figure | None
     # The backend the stored result was measured on; None for an inline figure or a result
     # recorded before backends were stored, which any installed backend may re-analyze.
     backend: str | None = None
+    # Stored as ``{name: {"value": ..., "unit": ...}}``; empty for an inline figure.
+    input_parameters: Mapping[str, Any] = field(default_factory=dict)
+    output_parameters: Mapping[str, Any] = field(default_factory=dict)
+    # Local paths of the stored raw-data files that exist on disk.
+    raw_data_paths: tuple[str, ...] = ()
 
 
 def load_source_doc(
@@ -131,6 +137,38 @@ def load_raw_figure(doc: TaskResultHistoryRecord) -> go.Figure:
             ),
         )
     return figures[0]
+
+
+def existing_raw_data_paths(doc: TaskResultHistoryRecord) -> tuple[str, ...]:
+    """Local paths of the task result's stored raw-data files that exist on disk."""
+    resolved = (resolve_calib_data_path(path) for path in doc.raw_data_path if path)
+    return tuple(str(path) for path in resolved if path.is_file())
+
+
+def require_raw_data_paths(doc: TaskResultHistoryRecord) -> tuple[str, ...]:
+    """Every stored raw-data file a raw-data analyzer reads; HTTP 409 or 410 otherwise.
+
+    All recorded files must exist: a missing one may hold the requested qubit's data, and
+    analyzing the files that remain could silently pick another qubit's. The details name
+    no server path, since stored paths reveal the deployment layout.
+    """
+    recorded = [path for path in doc.raw_data_path if path]
+    if not recorded:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Task result {doc.task_id!r} has no stored raw data; cannot re-analyze.",
+        )
+    resolved = [resolve_calib_data_path(path) for path in recorded]
+    missing = sum(1 for path in resolved if not path.is_file())
+    if missing:
+        raise HTTPException(
+            status_code=410,
+            detail=(
+                f"{missing} of the {len(resolved)} raw-data files of task {doc.task_id!r} "
+                "are missing on disk."
+            ),
+        )
+    return tuple(str(path) for path in resolved)
 
 
 def has_raw_filename(path: str) -> bool:

@@ -8,12 +8,13 @@ requires-python = ">=3.11,<3.14"
 # The base install holds only what the API imports: the backend manifest, the configuration
 # tree layer (qdash_qubex.config, with the chip templates in qdash_qubex/chip_templates/ and the
 # generated task catalog qdash_qubex/task_catalog.json), the unit rules (qdash_qubex.units), and
-# the spectroscopy reanalysis (qdash_qubex.reanalysis and qdash_qubex.analysis.spectroscopy,
-# which need NumPy, SciPy, and Plotly). The plugin imports QDash only through
+# the reanalysis (qdash_qubex.reanalysis and qdash_qubex.analysis.spectroscopy, which need
+# NumPy, SciPy, and Plotly, and netCDF4 to read stored raw data). The plugin imports QDash only through
 # qdash-plugin-sdk. The worker installs the backend extra, which adds the qubex library that the
 # backend adapter and the calibration tasks drive.
 dependencies = [
     "filelock>=3.17.0",
+    "netcdf4>=1.7.4",
     "numpy>=1.26.0",
     "pint>=0.24",
     "plotly>=5.18.0",

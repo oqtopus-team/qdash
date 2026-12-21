@@ -1441,6 +1441,90 @@ export class ChipClient {
     }
 
     /**
+     * Re-fit the T1 decay of a stored CheckT1 result offline.
+     *
+     * The stored NetCDF raw data of `source_task_id` (or the qubit's latest CheckT1
+     * result) is normalized with the Rabi inputs the result recorded and fitted again,
+     * optionally within the `time_min`/`time_max` window. Returns the fitted figure, the
+     * re-estimated `t1` (μs), the recorded outputs, and their differences, plus a PNG when
+     * `include_image` is true. The DB is **not** mutated; this is a preview only.
+     *
+     * @param {QDashApi.ReanalyzeT1Request} request
+     * @param {ChipClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.chip.reanalyzeT1({
+     *         chip_id: "chip_id",
+     *         qid: "qid"
+     *     })
+     */
+    public reanalyzeT1(
+        request: QDashApi.ReanalyzeT1Request,
+        requestOptions?: ChipClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ReanalyzeResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__reanalyzeT1(request, requestOptions));
+    }
+
+    private async __reanalyzeT1(
+        request: QDashApi.ReanalyzeT1Request,
+        requestOptions?: ChipClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ReanalyzeResponse>> {
+        const { chip_id: chipId, qid, ..._body } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `chips/${core.url.encodePathParam(chipId, errors.ApiError)}/qubits/${core.url.encodePathParam(qid, errors.ApiError)}/reanalyze/t1`,
+            ),
+            method: "POST",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(_body, requestOptions?.additionalBodyParameters),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.ReanalyzeResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "POST",
+            "/chips/{chip_id}/qubits/{qid}/reanalyze/t1",
+        );
+    }
+
+    /**
      * List couplings for a chip with pagination.
      *
      * Retrieves coupling data from the separate CouplingDocument collection.

@@ -1,8 +1,10 @@
-"""Schemas for re-running spectroscopy analysis on stored task results.
+"""Schemas for re-running a task's analysis on stored task results.
 
 These endpoints let the chip page re-execute the resonator/qubit frequency
-estimators on an already-saved spectroscopy figure with new parameters,
-without re-running the experiment on hardware.
+estimators on an already-saved spectroscopy figure, or re-fit a task such as
+CheckT1 from its stored NetCDF raw data, with new parameters and without
+re-running the experiment on hardware. Responses compare the re-analyzed
+outputs with the values the stored result recorded.
 """
 
 from __future__ import annotations
@@ -10,7 +12,7 @@ from __future__ import annotations
 import json
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # Largest inline figure accepted, as serialized JSON. Stored spectroscopy figures are a few MB.
 MAX_INLINE_FIGURE_BYTES = 20 * 1024 * 1024
@@ -208,12 +210,120 @@ class ReanalyzeQubitSpectroscopyRequest(ReanalyzeRequest):
     )
 
 
+class ReanalyzeT1Params(BaseModel):
+    """Optional analysis-parameter overrides for T1 re-analysis."""
+
+    time_min: float | None = Field(
+        default=None,
+        ge=0,
+        allow_inf_nan=False,
+        description=(
+            "Shortest delay (μs) to fit. Earlier points are dropped before the exponential "
+            "decay is fitted, and the returned figure shows only the fitted points."
+        ),
+    )
+    time_max: float | None = Field(
+        default=None,
+        gt=0,
+        allow_inf_nan=False,
+        description=(
+            "Longest delay (μs) to fit. Later points are dropped before the exponential "
+            "decay is fitted. Must be greater than time_min when both are given."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def validate_time_window(self) -> ReanalyzeT1Params:
+        if (
+            self.time_min is not None
+            and self.time_max is not None
+            and self.time_min >= self.time_max
+        ):
+            raise ValueError("time_min must be less than time_max")
+        return self
+
+
+class ReanalyzeT1Request(BaseModel):
+    """Request body for re-fitting a stored CheckT1 result from its NetCDF raw data.
+
+    Unknown fields are rejected: T1 is re-fitted only from stored raw data, so a ``figure``
+    must not be dropped silently and the latest stored result analyzed instead.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_task_id: str | None = Field(
+        default=None,
+        description=(
+            "Task result to re-analyze. If omitted, the latest CheckT1 result for the "
+            "(chip_id, qid) is used. Its stored raw-data files are read; no figure is needed."
+        ),
+    )
+    include_image: bool = Field(
+        default=False,
+        description=(
+            "If true, also render the marked figure as a PNG and return it base64-encoded "
+            "in image_base64."
+        ),
+    )
+    parameters: ReanalyzeT1Params = Field(default_factory=ReanalyzeT1Params)
+
+
 class ReanalyzeOutputParameter(BaseModel):
     """A single re-analyzed output value."""
 
     name: str
     value: float
     unit: str = ""
+
+
+class ReanalyzeOriginalOutputParameter(BaseModel):
+    """An output parameter as the stored task result recorded it."""
+
+    name: str
+    value: float | None = Field(
+        default=None,
+        description=(
+            "The recorded value. Null when the value is missing, not finite, or not a number; "
+            "a recorded 0 stays 0."
+        ),
+    )
+    error: float | None = Field(
+        default=None, description="The recorded error, or null when none is recorded."
+    )
+    unit: str = ""
+
+
+ParameterComparisonStatus = Literal["compared", "original_missing", "not_numeric", "unit_mismatch"]
+
+
+class ReanalyzeParameterDelta(BaseModel):
+    """One re-analyzed output compared with the value the stored task result recorded."""
+
+    name: str
+    original_value: float | None = Field(
+        default=None,
+        description="The recorded value in original_unit, or null when it is missing.",
+    )
+    original_unit: str = ""
+    reanalyzed_value: float
+    unit: str = Field(default="", description="Unit of reanalyzed_value and delta.")
+    delta: float | None = Field(
+        default=None,
+        description=(
+            "reanalyzed_value minus the recorded value converted to unit. Null unless "
+            "status is compared."
+        ),
+    )
+    status: ParameterComparisonStatus = Field(
+        ...,
+        description=(
+            "compared: delta is set. original_missing: the result recorded no finite value "
+            "for this output. not_numeric: the recorded value is not a number. "
+            "unit_mismatch: the recorded unit cannot be converted to unit, so no delta is "
+            "computed."
+        ),
+    )
 
 
 class ReanalyzeResponse(BaseModel):
@@ -243,6 +353,19 @@ class ReanalyzeResponse(BaseModel):
         description="Plotly figure JSON of the re-analyzed result with markers.",
     )
     output_parameters: list[ReanalyzeOutputParameter]
+    original_output_parameters: list[ReanalyzeOriginalOutputParameter] = Field(
+        default_factory=list,
+        description=(
+            "Output parameters the stored task result recorded; empty for an inline figure."
+        ),
+    )
+    parameter_deltas: list[ReanalyzeParameterDelta] = Field(
+        default_factory=list,
+        description=(
+            "Each re-analyzed output compared with the stored result's value, in "
+            "output_parameters order; empty for an inline figure."
+        ),
+    )
     image_base64: str | None = Field(
         default=None,
         description=(

@@ -38,6 +38,7 @@ from qdash.plugin_sdk import (
     ReanalysisQubitError,
     ReanalysisRequest,
     ReanalysisResult,
+    TaskReanalyzer,
     set_figure_role,
 )
 from qdash_qubex.analysis.spectroscopy import (
@@ -98,6 +99,9 @@ def _doc(paths: list[str], *, name: str, run_parameters: dict[str, Any] | None =
         run_parameters=run_parameters or {},
         json_figure_path=paths,
         backend=None,
+        input_parameters={},
+        output_parameters={},
+        raw_data_path=[],
     )
 
 
@@ -1423,7 +1427,7 @@ def test_frequency_window_that_trims_nothing_keeps_the_partial_mux_guess(
 
 
 def test_installed_qubex_plugin_analyzes_both_spectroscopy_tasks() -> None:
-    from qdash.api.services.reanalysis.service import find_analyzer
+    from qdash.api.services.reanalysis.resolution import find_analyzer
 
     assert find_analyzer("CheckResonatorSpectroscopy") is not None
     assert find_analyzer("CheckQubitSpectroscopy") is not None
@@ -1433,8 +1437,9 @@ def test_installed_qubex_plugin_analyzes_both_spectroscopy_tasks() -> None:
 def _service_with_analyzer(monkeypatch: pytest.MonkeyPatch, analyzer: Any) -> ReanalysisService:
     service = ReanalysisService()
     monkeypatch.setattr(service, "_load_source_doc", _no_stored_lookup)
+    reanalyzer = None if analyzer is None else TaskReanalyzer("CheckQubitSpectroscopy", analyzer)
     monkeypatch.setattr(
-        ReanalysisService, "_find_analyzer", staticmethod(lambda _name, _backend: analyzer)
+        ReanalysisService, "_find_reanalyzer", staticmethod(lambda _name, _backend: reanalyzer)
     )
     return service
 

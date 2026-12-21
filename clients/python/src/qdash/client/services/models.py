@@ -5833,6 +5833,23 @@ class ReExecutionEntry(BaseModel):
     start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
 
 
+class ReanalyzeOriginalOutputParameter(BaseModel):
+    """
+    An output parameter as the stored task result recorded it.
+    """
+
+    name: Annotated[str, Field(title="Name")]
+    value: Annotated[float | None, Field(title="Value")] = None
+    """
+    The recorded value. Null when the value is missing, not finite, or not a number; a recorded 0 stays 0.
+    """
+    error: Annotated[float | None, Field(title="Error")] = None
+    """
+    The recorded error, or null when none is recorded.
+    """
+    unit: Annotated[str, Field(title="Unit")] = ""
+
+
 class ReanalyzeOutputParameter(BaseModel):
     """
     A single re-analyzed output value.
@@ -5841,6 +5858,43 @@ class ReanalyzeOutputParameter(BaseModel):
     name: Annotated[str, Field(title="Name")]
     value: Annotated[float, Field(title="Value")]
     unit: Annotated[str, Field(title="Unit")] = ""
+
+
+class Status16(StrEnum):
+    """
+    compared: delta is set. original_missing: the result recorded no finite value for this output. not_numeric: the recorded value is not a number. unit_mismatch: the recorded unit cannot be converted to unit, so no delta is computed.
+    """
+
+    compared = "compared"
+    original_missing = "original_missing"
+    not_numeric = "not_numeric"
+    unit_mismatch = "unit_mismatch"
+
+
+class ReanalyzeParameterDelta(BaseModel):
+    """
+    One re-analyzed output compared with the value the stored task result recorded.
+    """
+
+    name: Annotated[str, Field(title="Name")]
+    original_value: Annotated[float | None, Field(title="Original Value")] = None
+    """
+    The recorded value in original_unit, or null when it is missing.
+    """
+    original_unit: Annotated[str, Field(title="Original Unit")] = ""
+    reanalyzed_value: Annotated[float, Field(title="Reanalyzed Value")]
+    unit: Annotated[str, Field(title="Unit")] = ""
+    """
+    Unit of reanalyzed_value and delta.
+    """
+    delta: Annotated[float | None, Field(title="Delta")] = None
+    """
+    reanalyzed_value minus the recorded value converted to unit. Null unless status is compared.
+    """
+    status: Annotated[Status16, Field(title="Status")]
+    """
+    compared: delta is set. original_missing: the result recorded no finite value for this output. not_numeric: the recorded value is not a number. unit_mismatch: the recorded unit cannot be converted to unit, so no delta is computed.
+    """
 
 
 class ReanalyzeQubitSpectroscopyParams(BaseModel):
@@ -6014,6 +6068,19 @@ class ReanalyzeResponse(BaseModel):
     Plotly figure JSON of the re-analyzed result with markers.
     """
     output_parameters: Annotated[list[ReanalyzeOutputParameter], Field(title="Output Parameters")]
+    original_output_parameters: Annotated[
+        list[ReanalyzeOriginalOutputParameter] | None,
+        Field(title="Original Output Parameters"),
+    ] = None
+    """
+    Output parameters the stored task result recorded; empty for an inline figure.
+    """
+    parameter_deltas: Annotated[
+        list[ReanalyzeParameterDelta] | None, Field(title="Parameter Deltas")
+    ] = None
+    """
+    Each re-analyzed output compared with the stored result's value, in output_parameters order; empty for an inline figure.
+    """
     image_base64: Annotated[str | None, Field(title="Image Base64")] = None
     """
     Base64-encoded PNG of the marked figure. Set only when include_image was true and the server could render the figure.
@@ -6030,6 +6097,57 @@ class ReanalyzeResponse(BaseModel):
     """
     Always false in this version; persisting changes will land later.
     """
+
+
+class TimeMin(RootModel[float]):
+    root: Annotated[float, Field(ge=0.0, title="Time Min")]
+    """
+    Shortest delay (μs) to fit. Earlier points are dropped before the exponential decay is fitted, and the returned figure shows only the fitted points.
+    """
+
+
+class TimeMax(RootModel[float]):
+    root: Annotated[float, Field(gt=0.0, title="Time Max")]
+    """
+    Longest delay (μs) to fit. Later points are dropped before the exponential decay is fitted. Must be greater than time_min when both are given.
+    """
+
+
+class ReanalyzeT1Params(BaseModel):
+    """
+    Optional analysis-parameter overrides for T1 re-analysis.
+    """
+
+    time_min: Annotated[TimeMin | None, Field(title="Time Min")] = None
+    """
+    Shortest delay (μs) to fit. Earlier points are dropped before the exponential decay is fitted, and the returned figure shows only the fitted points.
+    """
+    time_max: Annotated[TimeMax | None, Field(title="Time Max")] = None
+    """
+    Longest delay (μs) to fit. Later points are dropped before the exponential decay is fitted. Must be greater than time_min when both are given.
+    """
+
+
+class ReanalyzeT1Request(BaseModel):
+    """
+    Request body for re-fitting a stored CheckT1 result from its NetCDF raw data.
+
+    Unknown fields are rejected: T1 is re-fitted only from stored raw data, so a ``figure``
+    must not be dropped silently and the latest stored result analyzed instead.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    source_task_id: Annotated[str | None, Field(title="Source Task Id")] = None
+    """
+    Task result to re-analyze. If omitted, the latest CheckT1 result for the (chip_id, qid) is used. Its stored raw-data files are read; no figure is needed.
+    """
+    include_image: Annotated[bool, Field(title="Include Image")] = False
+    """
+    If true, also render the marked figure as a PNG and return it base64-encoded in image_base64.
+    """
+    parameters: ReanalyzeT1Params | None = None
 
 
 class RecentChangesResponse(BaseModel):
@@ -6694,7 +6812,7 @@ class SeedImportSource(StrEnum):
     manual = "manual"
 
 
-class Status16(StrEnum):
+class Status17(StrEnum):
     new = "new"
     same = "same"
     different = "different"
@@ -6712,7 +6830,7 @@ class SeedQubitComparison(BaseModel):
     """
     Unit QDash stores the value in; empty when the stored record has none.
     """
-    status: Annotated[Status16, Field(title="Status")]
+    status: Annotated[Status17, Field(title="Status")]
 
 
 class Note(RootModel[str]):

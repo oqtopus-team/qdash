@@ -53,6 +53,7 @@ import type {
   ReanalyzeQubitSpectroscopyRequest,
   ReanalyzeResonatorSpectroscopyRequest,
   ReanalyzeResponse,
+  ReanalyzeT1Request,
   SuccessResponse,
   UpdateChipRequest,
   UpsertChipNoteParams
@@ -1655,6 +1656,79 @@ export const useReanalyzeQubitSpectroscopy = <TError = HTTPValidationError | Ope
         TContext
       > => {
       return useMutation(getReanalyzeQubitSpectroscopyMutationOptions(options), queryClient);
+    }
+    /**
+ * Re-fit the T1 decay of a stored CheckT1 result offline.
+ *
+ * The stored NetCDF raw data of `source_task_id` (or the qubit's latest CheckT1
+ * result) is normalized with the Rabi inputs the result recorded and fitted again,
+ * optionally within the `time_min`/`time_max` window. Returns the fitted figure, the
+ * re-estimated `t1` (μs), the recorded outputs, and their differences, plus a PNG when
+ * `include_image` is true. The DB is **not** mutated; this is a preview only.
+ * @summary Re-fit T1 from a stored task result's NetCDF raw data (preview)
+ */
+export const reanalyzeT1 = (
+    chipId: string,
+    qid: string,
+    reanalyzeT1Request: ReanalyzeT1Request,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ReanalyzeResponse>(
+      {url: `/chips/${chipId}/qubits/${qid}/reanalyze/t1`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: reanalyzeT1Request, signal
+    },
+      options);
+    }
+
+
+
+
+export const getReanalyzeT1MutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reanalyzeT1>>, TError,{chipId: string;qid: string;data: ReanalyzeT1Request}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof reanalyzeT1>>, TError,{chipId: string;qid: string;data: ReanalyzeT1Request}, TContext> => {
+
+const mutationKey = ['reanalyzeT1'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reanalyzeT1>>, {chipId: string;qid: string;data: ReanalyzeT1Request}> = (props) => {
+          const {chipId,qid,data} = props ?? {};
+
+          return  reanalyzeT1(chipId,qid,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReanalyzeT1MutationResult = NonNullable<Awaited<ReturnType<typeof reanalyzeT1>>>
+    export type ReanalyzeT1MutationBody = ReanalyzeT1Request
+    export type ReanalyzeT1MutationError = HTTPValidationError
+
+    /**
+ * @summary Re-fit T1 from a stored task result's NetCDF raw data (preview)
+ */
+export const useReanalyzeT1 = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reanalyzeT1>>, TError,{chipId: string;qid: string;data: ReanalyzeT1Request}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof reanalyzeT1>>,
+        TError,
+        {chipId: string;qid: string;data: ReanalyzeT1Request},
+        TContext
+      > => {
+      return useMutation(getReanalyzeT1MutationOptions(options), queryClient);
     }
     /**
  * List couplings for a chip with pagination.

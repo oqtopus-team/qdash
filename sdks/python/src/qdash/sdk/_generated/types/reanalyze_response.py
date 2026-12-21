@@ -4,7 +4,9 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
+from .reanalyze_original_output_parameter import ReanalyzeOriginalOutputParameter
 from .reanalyze_output_parameter import ReanalyzeOutputParameter
+from .reanalyze_parameter_delta import ReanalyzeParameterDelta
 
 
 class ReanalyzeResponse(UniversalBaseModel):
@@ -33,6 +35,18 @@ class ReanalyzeResponse(UniversalBaseModel):
     """
 
     output_parameters: typing.List[ReanalyzeOutputParameter]
+    original_output_parameters: typing.Optional[typing.List[ReanalyzeOriginalOutputParameter]] = pydantic.Field(
+        default=None
+    )
+    """
+    Output parameters the stored task result recorded; empty for an inline figure.
+    """
+
+    parameter_deltas: typing.Optional[typing.List[ReanalyzeParameterDelta]] = pydantic.Field(default=None)
+    """
+    Each re-analyzed output compared with the stored result's value, in output_parameters order; empty for an inline figure.
+    """
+
     image_base64: typing.Optional[str] = pydantic.Field(default=None)
     """
     Base64-encoded PNG of the marked figure. Set only when include_image was true and the server could render the figure.

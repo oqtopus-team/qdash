@@ -18,6 +18,10 @@ export interface ReanalyzeResponse {
     /** Plotly figure JSON of the re-analyzed result with markers. */
     figure: Record<string, unknown>;
     output_parameters: QDashApi.ReanalyzeOutputParameter[];
+    /** Output parameters the stored task result recorded; empty for an inline figure. */
+    original_output_parameters?: QDashApi.ReanalyzeOriginalOutputParameter[] | undefined;
+    /** Each re-analyzed output compared with the stored result's value, in output_parameters order; empty for an inline figure. */
+    parameter_deltas?: QDashApi.ReanalyzeParameterDelta[] | undefined;
     /** Base64-encoded PNG of the marked figure. Set only when include_image was true and the server could render the figure. */
     image_base64?: (string | null) | undefined;
     /** Media type of image_base64 (image/png), or null when no image is returned. */

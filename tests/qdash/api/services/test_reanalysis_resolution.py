@@ -170,6 +170,9 @@ def _service_for_stored(monkeypatch: pytest.MonkeyPatch, backend: str | None) ->
         run_parameters={},
         json_figure_path=["fig.json"],
         backend=backend,
+        input_parameters={},
+        output_parameters={},
+        raw_data_path=[],
     )
     service = ReanalysisService()
     monkeypatch.setattr(service, "_load_source_doc", lambda **_: doc)
@@ -252,6 +255,9 @@ def _service_with_unread_figures(
         run_parameters={},
         json_figure_path=paths,
         backend=backend,
+        input_parameters={},
+        output_parameters={},
+        raw_data_path=[],
     )
     service = ReanalysisService()
     monkeypatch.setattr(service, "_load_source_doc", lambda **_: doc)
@@ -302,7 +308,7 @@ def test_inline_figure_without_any_analyzer_is_a_404_before_it_is_parsed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        ReanalysisService, "_find_analyzer", staticmethod(lambda _name, _backend: None)
+        ReanalysisService, "_find_reanalyzer", staticmethod(lambda _name, _backend: None)
     )
 
     with pytest.raises(HTTPException) as excinfo:

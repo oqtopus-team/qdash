@@ -35,6 +35,7 @@ from ..types.qubit_response import QubitResponse
 from ..types.reanalyze_qubit_spectroscopy_params import ReanalyzeQubitSpectroscopyParams
 from ..types.reanalyze_resonator_spectroscopy_params import ReanalyzeResonatorSpectroscopyParams
 from ..types.reanalyze_response import ReanalyzeResponse
+from ..types.reanalyze_t1params import ReanalyzeT1Params
 from ..types.success_response import SuccessResponse
 from .types.update_chip_request_activity_status import UpdateChipRequestActivityStatus
 from pydantic import ValidationError
@@ -1321,6 +1322,93 @@ class RawChipClient:
                         OperationErrorDetail,
                         parse_obj_as(
                             type_=OperationErrorDetail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def reanalyze_t1(
+        self,
+        chip_id: str,
+        qid: str,
+        *,
+        source_task_id: typing.Optional[str] = OMIT,
+        include_image: typing.Optional[bool] = OMIT,
+        parameters: typing.Optional[ReanalyzeT1Params] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[ReanalyzeResponse]:
+        """
+        Re-fit the T1 decay of a stored CheckT1 result offline.
+
+        The stored NetCDF raw data of `source_task_id` (or the qubit's latest CheckT1
+        result) is normalized with the Rabi inputs the result recorded and fitted again,
+        optionally within the `time_min`/`time_max` window. Returns the fitted figure, the
+        re-estimated `t1` (μs), the recorded outputs, and their differences, plus a PNG when
+        `include_image` is true. The DB is **not** mutated; this is a preview only.
+
+        Parameters
+        ----------
+        chip_id : str
+
+        qid : str
+
+        source_task_id : typing.Optional[str]
+            Task result to re-analyze. If omitted, the latest CheckT1 result for the (chip_id, qid) is used. Its stored raw-data files are read; no figure is needed.
+
+        include_image : typing.Optional[bool]
+            If true, also render the marked figure as a PNG and return it base64-encoded in image_base64.
+
+        parameters : typing.Optional[ReanalyzeT1Params]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ReanalyzeResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"chips/{quote_path_param(chip_id)}/qubits/{quote_path_param(qid)}/reanalyze/t1",
+            method="POST",
+            json={
+                "source_task_id": source_task_id,
+                "include_image": include_image,
+                "parameters": convert_and_respect_annotation_metadata(
+                    object_=parameters, annotation=ReanalyzeT1Params, direction="write"
+                ),
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ReanalyzeResponse,
+                    parse_obj_as(
+                        type_=ReanalyzeResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),
@@ -2924,6 +3012,93 @@ class AsyncRawChipClient:
                         OperationErrorDetail,
                         parse_obj_as(
                             type_=OperationErrorDetail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def reanalyze_t1(
+        self,
+        chip_id: str,
+        qid: str,
+        *,
+        source_task_id: typing.Optional[str] = OMIT,
+        include_image: typing.Optional[bool] = OMIT,
+        parameters: typing.Optional[ReanalyzeT1Params] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[ReanalyzeResponse]:
+        """
+        Re-fit the T1 decay of a stored CheckT1 result offline.
+
+        The stored NetCDF raw data of `source_task_id` (or the qubit's latest CheckT1
+        result) is normalized with the Rabi inputs the result recorded and fitted again,
+        optionally within the `time_min`/`time_max` window. Returns the fitted figure, the
+        re-estimated `t1` (μs), the recorded outputs, and their differences, plus a PNG when
+        `include_image` is true. The DB is **not** mutated; this is a preview only.
+
+        Parameters
+        ----------
+        chip_id : str
+
+        qid : str
+
+        source_task_id : typing.Optional[str]
+            Task result to re-analyze. If omitted, the latest CheckT1 result for the (chip_id, qid) is used. Its stored raw-data files are read; no figure is needed.
+
+        include_image : typing.Optional[bool]
+            If true, also render the marked figure as a PNG and return it base64-encoded in image_base64.
+
+        parameters : typing.Optional[ReanalyzeT1Params]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ReanalyzeResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"chips/{quote_path_param(chip_id)}/qubits/{quote_path_param(qid)}/reanalyze/t1",
+            method="POST",
+            json={
+                "source_task_id": source_task_id,
+                "include_image": include_image,
+                "parameters": convert_and_respect_annotation_metadata(
+                    object_=parameters, annotation=ReanalyzeT1Params, direction="write"
+                ),
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ReanalyzeResponse,
+                    parse_obj_as(
+                        type_=ReanalyzeResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),

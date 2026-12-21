@@ -44,6 +44,7 @@ from qdash.api.schemas.reanalysis import (
     ReanalyzeQubitSpectroscopyRequest,
     ReanalyzeResonatorSpectroscopyRequest,
     ReanalyzeResponse,
+    ReanalyzeT1Request,
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.chip import ChipConfigError, ChipConfigSetup, ChipInitializer
@@ -726,6 +727,38 @@ def reanalyze_qubit_spectroscopy(
         params=request.parameters,
         source_task_id=request.source_task_id,
         figure=request.figure,
+        include_image=request.include_image,
+    )
+
+
+@router.post(
+    "/chips/{chip_id}/qubits/{qid}/reanalyze/t1",
+    response_model=ReanalyzeResponse,
+    summary="Re-fit T1 from a stored task result's NetCDF raw data (preview)",
+    operation_id="reanalyzeT1",
+)
+def reanalyze_t1(
+    chip_id: str,
+    qid: str,
+    request: ReanalyzeT1Request,
+    ctx: ProjectContextDep,
+    reanalysis_service: Annotated[ReanalysisService, Depends(get_reanalysis_service)],
+    _render_slot: HeavyRenderSlot,
+) -> ReanalyzeResponse:
+    """Re-fit the T1 decay of a stored CheckT1 result offline.
+
+    The stored NetCDF raw data of `source_task_id` (or the qubit's latest CheckT1
+    result) is normalized with the Rabi inputs the result recorded and fitted again,
+    optionally within the `time_min`/`time_max` window. Returns the fitted figure, the
+    re-estimated `t1` (μs), the recorded outputs, and their differences, plus a PNG when
+    `include_image` is true. The DB is **not** mutated; this is a preview only.
+    """
+    return reanalysis_service.reanalyze_t1(
+        project_id=ctx.project_id,
+        chip_id=chip_id,
+        qid=qid,
+        params=request.parameters,
+        source_task_id=request.source_task_id,
         include_image=request.include_image,
     )
 

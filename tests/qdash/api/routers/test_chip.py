@@ -974,3 +974,90 @@ class TestReanalyzeFigureFailures:
             cause=ValueError,
             hidden=("secret-figure-content", str(tmp_path)),
         )
+
+
+class TestReanalyzeT1:
+    """The T1 endpoint re-fits a stored result's NetCDF raw data as a preview."""
+
+    def test_returns_refit_t1_and_comparison(
+        self, test_client, test_project, auth_headers, tmp_path, monkeypatch
+    ):
+        import numpy as np
+
+        from qdash.plugin_sdk import PreFitRawData
+
+        delays = np.logspace(2, np.log10(5e5), 41)
+        population = 0.9 * np.exp(-delays / 40_000) + 0.05
+        signal = 0.2 + 1j * ((1 - 2 * population) * 0.01)
+        nc_path = tmp_path / "CheckT1_0_0.nc"
+        PreFitRawData(
+            target="Q00",
+            data=signal,
+            axes={"sweep_range": delays},
+            source_type="qubex.experiment.models.experiment_result.T1Data",
+        ).save_netcdf(nc_path)
+        doc = SimpleNamespace(
+            task_id="task-t1",
+            name="CheckT1",
+            chip_id="chip-1",
+            qid="0",
+            run_parameters={},
+            input_parameters={
+                "rabi_amplitude": {"value": 0.01, "unit": "a.u."},
+                "rabi_offset": {"value": 0.0, "unit": "a.u."},
+                "rabi_angle": {"value": 0.0, "unit": "rad"},
+            },
+            output_parameters={"t1": {"value": 35.0, "unit": "μs"}},
+            json_figure_path=[],
+            raw_data_path=[str(nc_path)],
+            backend="qubex",
+        )
+        monkeypatch.setattr(
+            "qdash.api.services.reanalysis.source_loader.load_source_doc",
+            lambda **_: doc,
+        )
+
+        response = test_client.post(
+            "/chips/chip-1/qubits/0/reanalyze/t1",
+            headers=auth_headers,
+            json={"source_task_id": "task-t1", "parameters": {"time_max": 400.0}},
+        )
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["committed"] is False
+        [t1] = body["output_parameters"]
+        assert t1["name"] == "t1"
+        assert t1["value"] == pytest.approx(40.0, rel=0.01)
+        [delta] = body["parameter_deltas"]
+        assert delta["status"] == "compared"
+        assert delta["delta"] == pytest.approx(t1["value"] - 35.0)
+        assert body["original_output_parameters"][0]["value"] == 35.0
+
+    def test_rejects_an_inline_figure_instead_of_analyzing_the_latest_result(
+        self, test_client, test_project, auth_headers, monkeypatch
+    ):
+        def no_stored_lookup(**_):
+            raise AssertionError("an inline figure must not fall back to a stored result")
+
+        monkeypatch.setattr(
+            "qdash.api.services.reanalysis.source_loader.load_source_doc", no_stored_lookup
+        )
+
+        response = test_client.post(
+            "/chips/chip-1/qubits/0/reanalyze/t1",
+            headers=auth_headers,
+            json={"figure": {"data": []}},
+        )
+
+        assert response.status_code == 422
+        assert "figure" in response.text
+
+    def test_rejects_an_unordered_time_window(self, test_client, test_project, auth_headers):
+        response = test_client.post(
+            "/chips/chip-1/qubits/0/reanalyze/t1",
+            headers=auth_headers,
+            json={"parameters": {"time_min": 10.0, "time_max": 1.0}},
+        )
+
+        assert response.status_code == 422

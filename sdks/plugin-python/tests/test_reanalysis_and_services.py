@@ -40,6 +40,54 @@ def test_request_setting_prefers_override_then_stored_value_then_default() -> No
     assert request.stored_value("b") == 3
 
 
+def test_request_built_as_before_contract_1_3_has_no_raw_data_or_inputs() -> None:
+    # Positional and keyword construction from contract 1.2 keeps working unchanged.
+    positional = ReanalysisRequest("0", None, {"a": {"value": 1}}, {"b": 2}, "task-1")
+    keyword = ReanalysisRequest(qid="0", figure=None, source_task_id="task-1")
+
+    for request in (positional, keyword):
+        assert request.raw_data_paths == ()
+        assert request.input_parameters == {}
+        assert request.stored_input_value("rabi_amplitude", 7) == 7
+    assert positional.source_task_id == "task-1"
+    assert positional.setting("b") == 2
+
+
+def test_request_stored_input_value_keeps_zero_and_treats_none_as_missing() -> None:
+    request = ReanalysisRequest(
+        qid="0",
+        figure=None,
+        raw_data_paths=("/data/t1.nc",),
+        input_parameters={
+            "zero": {"value": 0.0, "unit": "rad"},
+            "missing": {"value": None},
+            "untyped": {"unit": "a.u."},
+        },
+    )
+
+    assert request.raw_data_paths == ("/data/t1.nc",)
+    assert request.stored_input_value("zero", 9.0) == 0.0
+    assert request.stored_input_value("missing", 9.0) == 9.0
+    assert request.stored_input_value("untyped", 9.0) == 9.0
+    assert request.stored_input_value("absent") is None
+
+
+def test_task_reanalyzer_reads_a_figure_unless_it_says_otherwise() -> None:
+    figure_analyzer = TaskReanalyzer("CheckA", _analyze)
+    raw_data_analyzer = TaskReanalyzer("CheckB", _analyze, reads_raw_data=True)
+    spec = ReanalysisSpec(analyzers=(figure_analyzer, raw_data_analyzer))
+
+    assert figure_analyzer.reads_raw_data is False
+    assert spec.reanalyzer_for("CheckB") is raw_data_analyzer
+    assert spec.reanalyzer_for("CheckC") is None
+    assert spec.analyzer_for("CheckB") is _analyze
+
+
+def test_task_reanalyzer_rejects_a_reads_raw_data_that_is_not_a_bool() -> None:
+    with pytest.raises(TypeError, match="reads_raw_data"):
+        TaskReanalyzer("CheckA", _analyze, reads_raw_data="yes")  # ty: ignore[invalid-argument-type]
+
+
 def test_reanalysis_spec_finds_the_analyzer_of_a_task() -> None:
     spec = ReanalysisSpec(analyzers=(TaskReanalyzer("CheckA", _analyze),))
     manifest = BackendManifest(name="lab", capabilities=(spec,))

@@ -24,6 +24,7 @@ from ..types.qubit_response import QubitResponse
 from ..types.reanalyze_qubit_spectroscopy_params import ReanalyzeQubitSpectroscopyParams
 from ..types.reanalyze_resonator_spectroscopy_params import ReanalyzeResonatorSpectroscopyParams
 from ..types.reanalyze_response import ReanalyzeResponse
+from ..types.reanalyze_t1params import ReanalyzeT1Params
 from ..types.success_response import SuccessResponse
 from .raw_client import AsyncRawChipClient, RawChipClient
 from .types.update_chip_request_activity_status import UpdateChipRequestActivityStatus
@@ -930,6 +931,71 @@ class ChipClient:
             qid,
             source_task_id=source_task_id,
             figure=figure,
+            include_image=include_image,
+            parameters=parameters,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def reanalyze_t1(
+        self,
+        chip_id: str,
+        qid: str,
+        *,
+        source_task_id: typing.Optional[str] = OMIT,
+        include_image: typing.Optional[bool] = OMIT,
+        parameters: typing.Optional[ReanalyzeT1Params] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ReanalyzeResponse:
+        """
+        Re-fit the T1 decay of a stored CheckT1 result offline.
+
+        The stored NetCDF raw data of `source_task_id` (or the qubit's latest CheckT1
+        result) is normalized with the Rabi inputs the result recorded and fitted again,
+        optionally within the `time_min`/`time_max` window. Returns the fitted figure, the
+        re-estimated `t1` (μs), the recorded outputs, and their differences, plus a PNG when
+        `include_image` is true. The DB is **not** mutated; this is a preview only.
+
+        Parameters
+        ----------
+        chip_id : str
+
+        qid : str
+
+        source_task_id : typing.Optional[str]
+            Task result to re-analyze. If omitted, the latest CheckT1 result for the (chip_id, qid) is used. Its stored raw-data files are read; no figure is needed.
+
+        include_image : typing.Optional[bool]
+            If true, also render the marked figure as a PNG and return it base64-encoded in image_base64.
+
+        parameters : typing.Optional[ReanalyzeT1Params]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ReanalyzeResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.chip.reanalyze_t1(
+            chip_id="chip_id",
+            qid="qid",
+        )
+        """
+        _response = self._raw_client.reanalyze_t1(
+            chip_id,
+            qid,
+            source_task_id=source_task_id,
             include_image=include_image,
             parameters=parameters,
             request_options=request_options,
@@ -2204,6 +2270,79 @@ class AsyncChipClient:
             qid,
             source_task_id=source_task_id,
             figure=figure,
+            include_image=include_image,
+            parameters=parameters,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def reanalyze_t1(
+        self,
+        chip_id: str,
+        qid: str,
+        *,
+        source_task_id: typing.Optional[str] = OMIT,
+        include_image: typing.Optional[bool] = OMIT,
+        parameters: typing.Optional[ReanalyzeT1Params] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ReanalyzeResponse:
+        """
+        Re-fit the T1 decay of a stored CheckT1 result offline.
+
+        The stored NetCDF raw data of `source_task_id` (or the qubit's latest CheckT1
+        result) is normalized with the Rabi inputs the result recorded and fitted again,
+        optionally within the `time_min`/`time_max` window. Returns the fitted figure, the
+        re-estimated `t1` (μs), the recorded outputs, and their differences, plus a PNG when
+        `include_image` is true. The DB is **not** mutated; this is a preview only.
+
+        Parameters
+        ----------
+        chip_id : str
+
+        qid : str
+
+        source_task_id : typing.Optional[str]
+            Task result to re-analyze. If omitted, the latest CheckT1 result for the (chip_id, qid) is used. Its stored raw-data files are read; no figure is needed.
+
+        include_image : typing.Optional[bool]
+            If true, also render the marked figure as a PNG and return it base64-encoded in image_base64.
+
+        parameters : typing.Optional[ReanalyzeT1Params]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ReanalyzeResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.chip.reanalyze_t1(
+                chip_id="chip_id",
+                qid="qid",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.reanalyze_t1(
+            chip_id,
+            qid,
+            source_task_id=source_task_id,
             include_image=include_image,
             parameters=parameters,
             request_options=request_options,

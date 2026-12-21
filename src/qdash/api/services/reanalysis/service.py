@@ -1,16 +1,20 @@
-"""Service that re-runs a task's analysis on a previously stored or uploaded raw figure.
+"""Service that re-runs a task's analysis on a stored or uploaded raw figure, or raw data.
 
 This is the preview-only first slice: load the original (raw) Plotly figure that the
 workflow saved, or validate one the caller sends, and hand it to the analyzer the backend
 plugin registers for the task through a ``ReanalysisSpec`` capability; a stored result is
-re-analyzed only by the backend it was measured on (see ``resolution``). The analyzer re-runs
-the task's analysis with new parameters and returns the marked figure plus the seed outputs
-the workflow task would publish. Optionally the marked figure is also rendered to PNG for
-image-based evaluation. The DB is not mutated.
+re-analyzed only by the backend it was measured on (see ``resolution``). An analyzer
+registered with ``reads_raw_data`` gets the stored raw-data files (such as NetCDF) instead
+of a figure, so a task like CheckT1 is re-fitted offline. The analyzer re-runs the task's
+analysis with new parameters and returns the marked figure plus the outputs the workflow
+task would publish; the response compares them with the outputs the stored result recorded.
+Optionally the marked figure is also rendered to PNG for image-based evaluation. Neither the
+DB nor the calibration data directory is written.
 
 QDash itself ships no analysis: the ``qubex`` plugin, for example, registers the resonator
-and qubit spectroscopy analyzers. ``ReanalysisService`` reaches the loaders and the analyzer
-lookup through static hooks, so a test can replace one on the class.
+and qubit spectroscopy analyzers and the CheckT1 raw-data analyzer. ``ReanalysisService``
+reaches the loaders and the analyzer lookup through static hooks, so a test can replace one
+on the class.
 """
 
 from __future__ import annotations
@@ -27,9 +31,10 @@ from qdash.api.schemas.reanalysis import (
     ReanalyzeQubitSpectroscopyParams,
     ReanalyzeResonatorSpectroscopyParams,
     ReanalyzeResponse,
+    ReanalyzeT1Params,
 )
-from qdash.api.services.reanalysis import inline_figure, source_loader
-from qdash.api.services.reanalysis.resolution import find_analyzer
+from qdash.api.services.reanalysis import comparison, inline_figure, source_loader
+from qdash.api.services.reanalysis.resolution import find_reanalyzer
 from qdash.api.services.reanalysis.source_loader import ReanalysisSource
 from qdash.plugin_sdk import (
     ReanalysisInputError,
@@ -44,7 +49,7 @@ if TYPE_CHECKING:
     import plotly.graph_objs as go
     from pydantic import BaseModel
 
-    from qdash.plugin_sdk import ReanalysisResult
+    from qdash.plugin_sdk import ReanalysisResult, TaskReanalyzer
     from qdash.repository.task_result_history import TaskResultHistoryRecord
 
     Analyzer = Callable[[ReanalysisRequest], ReanalysisResult]
@@ -53,6 +58,7 @@ logger = logging.getLogger(__name__)
 
 RESONATOR_TASK_NAME = "CheckResonatorSpectroscopy"
 QUBIT_TASK_NAME = "CheckQubitSpectroscopy"
+T1_TASK_NAME = "CheckT1"
 PNG_MEDIA_TYPE = "image/png"
 PREVIEW_IMAGE_ERROR = "Preview image rendering failed."
 INVALID_PARAMETERS_ERROR = "Invalid analysis configuration parameters."
@@ -99,6 +105,17 @@ def _analysis_errors(source: ReanalysisSource) -> Generator[None, None, None]:
         ) from exc
 
 
+def _raw_data_analyzer_needs_stored_result(task_name: str) -> HTTPException:
+    """HTTP 422 for an inline figure sent to an analyzer that reads stored raw data."""
+    return HTTPException(
+        status_code=422,
+        detail=(
+            f"{task_name} results are re-analyzed from their stored raw data; "
+            "give source_task_id instead of figure."
+        ),
+    )
+
+
 def _no_analyzer(task_name: str, backend: str | None, task_id: str | None) -> HTTPException:
     """HTTP 404 for a result no backend that may re-analyze it registers an analyzer for."""
     if backend is None:
@@ -112,7 +129,7 @@ def _no_analyzer(task_name: str, backend: str | None, task_id: str | None) -> HT
 
 
 class ReanalysisService:
-    """Re-execute spectroscopy analyses against stored task results (preview only)."""
+    """Re-execute task analyses against stored task results (preview only)."""
 
     def reanalyze_resonator_spectroscopy(
         self,
@@ -170,6 +187,32 @@ class ReanalysisService:
         )
         return self._analyze(source, analyzer, qid, params, include_image=include_image)
 
+    def reanalyze_t1(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        qid: str,
+        params: ReanalyzeT1Params,
+        source_task_id: str | None = None,
+        include_image: bool = False,
+    ) -> ReanalyzeResponse:
+        """Re-fit a stored CheckT1 result from its NetCDF raw data with the given overrides.
+
+        Mirrors ``CheckT1.postprocess``: the stored IQ points are normalized with the
+        Rabi parameters the result recorded as inputs, and an exponential decay is fitted
+        to publish ``t1`` in μs. No hardware or live backend session is used.
+        """
+        source, analyzer = self._resolve_source(
+            project_id=project_id,
+            chip_id=chip_id,
+            qid=qid,
+            task_name=T1_TASK_NAME,
+            source_task_id=source_task_id,
+            figure=None,
+        )
+        return self._analyze(source, analyzer, qid, params, include_image=include_image)
+
     def _analyze(
         self,
         source: ReanalysisSource,
@@ -185,6 +228,8 @@ class ReanalysisService:
             run_parameters=source.run_parameters,
             overrides=params.model_dump(),
             source_task_id=source.task_id,
+            raw_data_paths=source.raw_data_paths,
+            input_parameters=source.input_parameters,
         )
         with _analysis_errors(source):
             result = analyzer(request)
@@ -210,8 +255,9 @@ class ReanalysisService:
 
         An inline ``figure`` is used as given with no stored run parameters and no backend;
         otherwise the stored task result is loaded with the backend it recorded. The analyzer
-        is resolved before any figure is read or parsed, so a result its backend cannot
-        re-analyze is a 404 whether or not its figure is readable.
+        is resolved before any figure or raw-data file is read, so a result its backend
+        cannot re-analyze is a 404 whether or not its files are readable. An analyzer that
+        reads raw data gets the stored raw-data files and no figure.
         """
         if figure is not None:
             if source_task_id is not None and source_task_id != "":
@@ -219,14 +265,16 @@ class ReanalysisService:
                     status_code=422,
                     detail="Give either source_task_id or figure, not both.",
                 )
-            analyzer = self._require_analyzer(task_name, None, None)
+            reanalyzer = self._require_analyzer(task_name, None, None)
+            if reanalyzer.reads_raw_data:
+                raise _raw_data_analyzer_needs_stored_result(task_name)
             return ReanalysisSource(
                 task_id=None,
                 task_name=task_name,
                 run_parameters={},
                 raw_figure=self._parse_inline_figure(figure),
                 backend=None,
-            ), analyzer
+            ), reanalyzer.analyze
         doc = self._load_source_doc(
             project_id=project_id,
             chip_id=chip_id,
@@ -235,23 +283,32 @@ class ReanalysisService:
             source_task_id=source_task_id,
         )
         backend = doc.backend or None
-        analyzer = self._require_analyzer(doc.name, backend, doc.task_id)
+        reanalyzer = self._require_analyzer(doc.name, backend, doc.task_id)
+        if reanalyzer.reads_raw_data:
+            raw_figure = None
+            raw_data_paths = self._require_raw_data_paths(doc)
+        else:
+            raw_figure = self._load_raw_figure(doc)
+            raw_data_paths = self._existing_raw_data_paths(doc)
         return ReanalysisSource(
             task_id=doc.task_id,
             task_name=doc.name,
             run_parameters=doc.run_parameters,
-            raw_figure=self._load_raw_figure(doc),
+            raw_figure=raw_figure,
             backend=backend,
-        ), analyzer
+            input_parameters=doc.input_parameters,
+            output_parameters=doc.output_parameters,
+            raw_data_paths=raw_data_paths,
+        ), reanalyzer.analyze
 
     def _require_analyzer(
         self, task_name: str, backend: str | None, task_id: str | None
-    ) -> Analyzer:
+    ) -> TaskReanalyzer:
         """The analyzer of ``task_name`` results measured on ``backend``; HTTP 404 without one."""
-        analyzer = self._find_analyzer(task_name, backend)
-        if analyzer is None:
+        reanalyzer = self._find_reanalyzer(task_name, backend)
+        if reanalyzer is None:
             raise _no_analyzer(task_name, backend, task_id)
-        return analyzer
+        return reanalyzer
 
     def _build_response(
         self,
@@ -285,6 +342,12 @@ class ReanalysisService:
             qid=qid,
             figure=source_loader.figure_to_dict(marked_fig),
             output_parameters=outputs,
+            original_output_parameters=comparison.original_outputs(source.output_parameters),
+            parameter_deltas=(
+                comparison.compare_outputs(outputs, source.output_parameters)
+                if source.task_id is not None
+                else []
+            ),
             image_base64=image_base64,
             image_media_type=image_media_type,
             image_error=image_error,
@@ -319,9 +382,17 @@ class ReanalysisService:
         return source_loader.load_raw_figure(doc)
 
     @staticmethod
+    def _require_raw_data_paths(doc: TaskResultHistoryRecord) -> tuple[str, ...]:
+        return source_loader.require_raw_data_paths(doc)
+
+    @staticmethod
+    def _existing_raw_data_paths(doc: TaskResultHistoryRecord) -> tuple[str, ...]:
+        return source_loader.existing_raw_data_paths(doc)
+
+    @staticmethod
     def _render_png(fig: go.Figure) -> bytes:
         return source_loader.render_png(fig)
 
     @staticmethod
-    def _find_analyzer(task_name: str, backend_name: str | None) -> Analyzer | None:
-        return find_analyzer(task_name, backend_name)
+    def _find_reanalyzer(task_name: str, backend_name: str | None) -> TaskReanalyzer | None:
+        return find_reanalyzer(task_name, backend_name)

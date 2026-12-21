@@ -5,7 +5,9 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
+import type { ReanalyzeOriginalOutputParameter } from './reanalyzeOriginalOutputParameter';
 import type { ReanalyzeOutputParameter } from './reanalyzeOutputParameter';
+import type { ReanalyzeParameterDelta } from './reanalyzeParameterDelta';
 import type { ReanalyzeResponseFigure } from './reanalyzeResponseFigure';
 import type { ReanalyzeResponseImageBase64 } from './reanalyzeResponseImageBase64';
 import type { ReanalyzeResponseImageError } from './reanalyzeResponseImageError';
@@ -28,6 +30,10 @@ export interface ReanalyzeResponse {
   /** Plotly figure JSON of the re-analyzed result with markers. */
   figure: ReanalyzeResponseFigure;
   output_parameters: ReanalyzeOutputParameter[];
+  /** Output parameters the stored task result recorded; empty for an inline figure. */
+  original_output_parameters?: ReanalyzeOriginalOutputParameter[];
+  /** Each re-analyzed output compared with the stored result's value, in output_parameters order; empty for an inline figure. */
+  parameter_deltas?: ReanalyzeParameterDelta[];
   /** Base64-encoded PNG of the marked figure. Set only when include_image was true and the server could render the figure. */
   image_base64?: ReanalyzeResponseImageBase64;
   /** Media type of image_base64 (image/png), or null when no image is returned. */

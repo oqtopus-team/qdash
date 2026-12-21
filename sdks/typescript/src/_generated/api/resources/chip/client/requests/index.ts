@@ -16,5 +16,6 @@ export type { ListChipMuxesRequest } from "./ListChipMuxesRequest.js";
 export type { ListChipQubitsRequest } from "./ListChipQubitsRequest.js";
 export type { ReanalyzeQubitSpectroscopyRequest } from "./ReanalyzeQubitSpectroscopyRequest.js";
 export type { ReanalyzeResonatorSpectroscopyRequest } from "./ReanalyzeResonatorSpectroscopyRequest.js";
+export type { ReanalyzeT1Request } from "./ReanalyzeT1Request.js";
 export type { UpdateChipRequest } from "./UpdateChipRequest.js";
 export type { UpsertChipNoteRequest } from "./UpsertChipNoteRequest.js";

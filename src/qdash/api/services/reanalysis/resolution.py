@@ -20,19 +20,30 @@ from qdash.plugin_sdk import ReanalysisSpec
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from qdash.plugin_sdk import BackendManifest, ReanalysisRequest, ReanalysisResult
+    from qdash.plugin_sdk import (
+        BackendManifest,
+        ReanalysisRequest,
+        ReanalysisResult,
+        TaskReanalyzer,
+    )
 
     Analyzer = Callable[[ReanalysisRequest], ReanalysisResult]
 
-__all__ = ["ReanalyzabilityLookup", "find_analyzer"]
+__all__ = ["ReanalyzabilityLookup", "find_analyzer", "find_reanalyzer"]
 
 
-def _manifest_analyzer(manifest: BackendManifest, task_name: str) -> Analyzer | None:
+def _manifest_reanalyzer(manifest: BackendManifest, task_name: str) -> TaskReanalyzer | None:
     spec = manifest.get_capability(ReanalysisSpec)
-    return spec.analyzer_for(task_name) if spec is not None else None
+    return spec.reanalyzer_for(task_name) if spec is not None else None
 
 
 def find_analyzer(task_name: str, backend_name: str | None = None) -> Analyzer | None:
+    """The analyzer function of :func:`find_reanalyzer`'s registration, or ``None``."""
+    reanalyzer = find_reanalyzer(task_name, backend_name)
+    return reanalyzer.analyze if reanalyzer is not None else None
+
+
+def find_reanalyzer(task_name: str, backend_name: str | None = None) -> TaskReanalyzer | None:
     """The analyzer a backend plugin registers for ``task_name``'s results.
 
     With ``backend_name``, only that backend's manifest is asked. Without one, the
@@ -40,16 +51,16 @@ def find_analyzer(task_name: str, backend_name: str | None = None) -> Analyzer |
     order. ``None`` means no backend that may re-analyze the result registers an analyzer.
     """
     if backend_name is not None and backend_name != "":
-        return _manifest_analyzer(get_backend_manifest(backend_name), task_name)
+        return _manifest_reanalyzer(get_backend_manifest(backend_name), task_name)
     default = get_backend_manifest()
     manifests = [
         default,
         *(m for name, m in list_registered_backend_manifests().items() if name != default.name),
     ]
     for manifest in manifests:
-        analyzer = _manifest_analyzer(manifest, task_name)
-        if analyzer is not None:
-            return analyzer
+        reanalyzer = _manifest_reanalyzer(manifest, task_name)
+        if reanalyzer is not None:
+            return reanalyzer
     return None
 
 

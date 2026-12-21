@@ -491,13 +491,17 @@ from .qubit_metric_history_response import QubitMetricHistoryResponse
 from .qubit_position import QubitPosition
 from .qubit_response import QubitResponse
 from .re_execution_entry import ReExecutionEntry
+from .reanalyze_original_output_parameter import ReanalyzeOriginalOutputParameter
 from .reanalyze_output_parameter import ReanalyzeOutputParameter
+from .reanalyze_parameter_delta import ReanalyzeParameterDelta
+from .reanalyze_parameter_delta_status import ReanalyzeParameterDeltaStatus
 from .reanalyze_qubit_spectroscopy_params import ReanalyzeQubitSpectroscopyParams
 from .reanalyze_resonator_spectroscopy_params import ReanalyzeResonatorSpectroscopyParams
 from .reanalyze_resonator_spectroscopy_params_bare_shift_estimator_type import (
     ReanalyzeResonatorSpectroscopyParamsBareShiftEstimatorType,
 )
 from .reanalyze_response import ReanalyzeResponse
+from .reanalyze_t1params import ReanalyzeT1Params
 from .recalibration_recommendation_response import RecalibrationRecommendationResponse
 from .recent_changes_response import RecentChangesResponse
 from .recent_executions_response import RecentExecutionsResponse
@@ -1123,11 +1127,15 @@ __all__ = [
     "QubitPosition",
     "QubitResponse",
     "ReExecutionEntry",
+    "ReanalyzeOriginalOutputParameter",
     "ReanalyzeOutputParameter",
+    "ReanalyzeParameterDelta",
+    "ReanalyzeParameterDeltaStatus",
     "ReanalyzeQubitSpectroscopyParams",
     "ReanalyzeResonatorSpectroscopyParams",
     "ReanalyzeResonatorSpectroscopyParamsBareShiftEstimatorType",
     "ReanalyzeResponse",
+    "ReanalyzeT1Params",
     "RecalibrationRecommendationResponse",
     "RecentChangesResponse",
     "RecentExecutionsResponse",

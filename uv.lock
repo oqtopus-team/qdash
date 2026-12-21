@@ -3906,6 +3906,7 @@ version = "0.1.0"
 source = { editable = "plugins/qdash-qubex" }
 dependencies = [
     { name = "filelock" },
+    { name = "netcdf4" },
     { name = "numpy" },
     { name = "pint", version = "0.25.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "pint", version = "0.26.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -3926,6 +3927,7 @@ backend = [
 [package.metadata]
 requires-dist = [
     { name = "filelock", specifier = ">=3.17.0" },
+    { name = "netcdf4", specifier = ">=1.7.4" },
     { name = "numpy", specifier = ">=1.26.0" },
     { name = "pint", specifier = ">=0.24" },
     { name = "plotly", specifier = ">=5.18.0" },
