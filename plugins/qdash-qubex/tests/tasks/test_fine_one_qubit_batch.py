@@ -14,11 +14,9 @@ from qubex.experiment.models.result import Result
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import inputs
 from qdash_qubex.tasks import params
-from qdash_qubex.tasks._multiplexed.one_qubit import (
-    LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
-    SimultaneousQubitTask,
-)
+from qdash_qubex.tasks._multiplexed.one_qubit import LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION
 from qdash_qubex.tasks._runtime.quel3_workarounds import Quel3HardwareStateError
+from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.benchmark.randomized_benchmarking import RandomizedBenchmarking
 from qdash_qubex.tasks.benchmark.x90_interleaved_randomized_benchmarking import (
     X90InterleavedRandomizedBenchmarking,
@@ -210,7 +208,7 @@ def _value(name: str, spec: InputParameterSpec, qid: str) -> float:
 
 
 def _backend(
-    task_class: type[SimultaneousQubitTask],
+    task_class: type[QubexTask],
     qids: Iterable[str] = QIDS,
     **experiment: Any,
 ) -> Any:
@@ -230,7 +228,7 @@ def _backend(
 @pytest.fixture(autouse=True)
 def _no_context_restore(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Keep the fake Qubex session out of the calibration context restore."""
-    monkeypatch.setattr(SimultaneousQubitTask, "prepare_run", lambda *_args: None)
+    monkeypatch.setattr(QubexTask, "prepare_run", lambda *_args: None)
     monkeypatch.setattr(FakeExperiment, "classifier_dir", str(tmp_path))
 
 
@@ -246,7 +244,7 @@ def _outputs(result: Any) -> dict[str, Any]:
     return {name: param.value for name, param in result.output_parameters.items()}
 
 
-Cases = list[tuple[type[SimultaneousQubitTask], str]]
+Cases = list[tuple[type[QubexTask], str]]
 
 READOUT_TASKS: Cases = [
     (CheckOptimalReadoutAmplitude, "find_optimal_readout_amplitude"),
@@ -268,7 +266,7 @@ def _ids(cases: Cases) -> list[str]:
 class TestReadoutOptimization:
     @pytest.mark.parametrize(("task_class", "call"), READOUT_TASKS, ids=_ids(READOUT_TASKS))
     def test_each_qubit_runs_alone_in_mux_slot_order(
-        self, task_class: type[SimultaneousQubitTask], call: str
+        self, task_class: type[QubexTask], call: str
     ) -> None:
         backend = _backend(task_class)
 
@@ -344,7 +342,7 @@ class TestReadoutOptimization:
 
     @pytest.mark.parametrize(("task_class", "call"), READOUT_TASKS, ids=_ids(READOUT_TASKS))
     def test_a_qubit_whose_search_fails_fails_alone(
-        self, task_class: type[SimultaneousQubitTask], call: str
+        self, task_class: type[QubexTask], call: str
     ) -> None:
         backend = _backend(task_class)
         backend.exp.fail_target = "Q04"
@@ -357,7 +355,7 @@ class TestReadoutOptimization:
 
     @pytest.mark.parametrize(("task_class", "call"), READOUT_TASKS, ids=_ids(READOUT_TASKS))
     def test_a_batch_qubit_postprocesses_as_its_single_run(
-        self, task_class: type[SimultaneousQubitTask], call: str
+        self, task_class: type[QubexTask], call: str
     ) -> None:
         backend = _backend(task_class, ["0", "4"])
         single_task = task_class()
@@ -505,7 +503,7 @@ class TestReadoutClassification:
 class TestRandomizedBenchmarking:
     @pytest.mark.parametrize(("task_class", "call"), RB_TASKS, ids=_ids(RB_TASKS))
     def test_each_group_benchmarks_in_parallel_with_each_qubits_x90(
-        self, task_class: type[SimultaneousQubitTask], call: str
+        self, task_class: type[QubexTask], call: str
     ) -> None:
         backend = _backend(task_class)
 
@@ -537,7 +535,7 @@ class TestRandomizedBenchmarking:
 
     @pytest.mark.parametrize(("task_class", "call"), RB_TASKS, ids=_ids(RB_TASKS))
     def test_a_qubit_without_an_x90_waveform_is_left_out_of_its_group(
-        self, task_class: type[SimultaneousQubitTask], call: str
+        self, task_class: type[QubexTask], call: str
     ) -> None:
         backend = _backend(task_class)
         del backend.exp.drag_hpi_pulse["Q04"]
@@ -550,7 +548,7 @@ class TestRandomizedBenchmarking:
 
     @pytest.mark.parametrize(("task_class", "call"), RB_TASKS, ids=_ids(RB_TASKS))
     def test_a_qubit_qubex_left_out_fails_alone(
-        self, task_class: type[SimultaneousQubitTask], call: str
+        self, task_class: type[QubexTask], call: str
     ) -> None:
         backend = _backend(task_class, drop={"Q04"})
         task = task_class()
@@ -590,7 +588,7 @@ class TestRandomizedBenchmarking:
 
     @pytest.mark.parametrize(("task_class", "call"), RB_TASKS, ids=_ids(RB_TASKS))
     def test_a_batch_qubit_postprocesses_as_its_single_run(
-        self, task_class: type[SimultaneousQubitTask], call: str
+        self, task_class: type[QubexTask], call: str
     ) -> None:
         backend = _backend(task_class, ["0", "4"])
         single_task = task_class()
@@ -605,9 +603,7 @@ class TestRandomizedBenchmarking:
 
 
 @pytest.mark.parametrize(("task_class", "call"), ALL_TASKS, ids=_ids(ALL_TASKS))
-def test_an_unknown_hardware_outcome_ends_the_batch(
-    task_class: type[SimultaneousQubitTask], call: str
-) -> None:
+def test_an_unknown_hardware_outcome_ends_the_batch(task_class: type[QubexTask], call: str) -> None:
     backend = _backend(task_class)
     backend.exp.raise_on_call = Quel3ExecutionOutcomeUnknown("trigger state unknown")
 
@@ -619,7 +615,5 @@ def test_an_unknown_hardware_outcome_ends_the_batch(
 
 
 @pytest.mark.parametrize(("task_class", "call"), ALL_TASKS, ids=_ids(ALL_TASKS))
-def test_every_task_supports_batch_execution(
-    task_class: type[SimultaneousQubitTask], call: str
-) -> None:
+def test_every_task_supports_batch_execution(task_class: type[QubexTask], call: str) -> None:
     assert task_class.supports_batch_run()

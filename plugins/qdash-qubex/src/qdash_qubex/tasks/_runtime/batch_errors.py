@@ -8,6 +8,9 @@ unknown, must never be turned into one: it is often wrapped, for example in a
 
 import asyncio
 import concurrent.futures
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from qdash_qubex.tasks._runtime.quel3_workarounds import aborts_hardware_use, linked_errors
 
@@ -26,6 +29,48 @@ class CalibrationNoteSaveError(RuntimeError):
     """
 
     abort_batch_retry = True
+
+
+# The task whose note saves follow a batch measurement in the running context:
+# set while a one-qubit batch runs, or while one of its qids is postprocessed.
+_MEASURED_BATCH: ContextVar[object | None] = ContextVar("qdash_qubex_measured_batch", default=None)
+
+
+@contextmanager
+def measured_batch_scope(task: object) -> Generator[None, None, None]:
+    """Mark ``task``'s note saves as following a batch measurement until the block ends.
+
+    The previous scope is restored afterwards.
+    """
+    token = _MEASURED_BATCH.set(task)
+    try:
+        yield
+    finally:
+        _MEASURED_BATCH.reset(token)
+
+
+def in_measured_batch(task: object) -> bool:
+    """Whether ``task``'s note saves currently follow a batch measurement."""
+    return _MEASURED_BATCH.get() is task
+
+
+@contextmanager
+def batch_note_save(task: object, name: str) -> Generator[None, None, None]:
+    """Turn a failed note write in ``task``'s batch scope into ``CalibrationNoteSaveError``.
+
+    Within :func:`measured_batch_scope` every save follows a completed
+    measurement, so a failed write (``OSError``) must never make QDash measure
+    the batch again MUX by MUX. Outside it the error passes unchanged.
+    """
+    if not in_measured_batch(task):
+        yield
+        return
+    try:
+        yield
+    except OSError as error:
+        raise CalibrationNoteSaveError(
+            f"{name} measured its batch but could not save the calibration note: {error}"
+        ) from error
 
 
 def is_cancellation(error: BaseException) -> bool:

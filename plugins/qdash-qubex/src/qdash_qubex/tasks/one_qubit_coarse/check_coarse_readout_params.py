@@ -1,6 +1,7 @@
 import math
 from collections.abc import Mapping
 from copy import deepcopy
+from functools import cached_property
 from typing import Any, ClassVar
 
 import numpy as np
@@ -15,6 +16,7 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
+    InputParameterModel,
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
@@ -29,7 +31,7 @@ from qdash.plugin_sdk import (
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.one_qubit import (
-    SimultaneousQubitTask,
+    OneQubitBatchRunner,
     per_qubit_postprocess,
 )
 from qdash_qubex.tasks._runtime.validation import (
@@ -38,6 +40,7 @@ from qdash_qubex.tasks._runtime.validation import (
     first_validation_error,
 )
 from qdash_qubex.tasks.base import (
+    QubexTask,
     readout_duration_run_parameter,
 )
 
@@ -81,7 +84,7 @@ def _selected_rabi_r2(result: Any, label: str) -> float | None:
     return r2 if math.isfinite(r2) else None
 
 
-class CheckCoarseReadoutParams(SimultaneousQubitTask):
+class CheckCoarseReadoutParams(QubexTask):
     """Task to check the Optimal Readout Frequency"""
 
     name: str = "CheckCoarseReadoutParams"
@@ -259,13 +262,23 @@ class CheckCoarseReadoutParams(SimultaneousQubitTask):
             self.save_calibration(backend)
         return RunResult(raw_result=result, r2={qid: r2})
 
-    @override
-    def check_qubit(self, backend: QubexBackend, qid: str) -> None:
+    @cached_property
+    def batch_runner(self) -> OneQubitBatchRunner:
+        """Runs ``batch_run``, one Rabi run per readout grid point of a group."""
+        return OneQubitBatchRunner(
+            self,
+            measure_group=self._measure_group,
+            check_qubit=self._check_readout_sweep,
+            group_r2=self._group_r2,
+            missing_result=self._missing_result,
+            save_after_batch=self._save_after_batch,
+        )
+
+    def _check_readout_sweep(self, backend: QubexBackend, qid: str) -> None:
         """Reject a qubit whose readout sweep is invalid before its group is measured."""
         self._readout_sweep()
 
-    @override
-    def measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
+    def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Sweep every group qubit's readout grid together, one Rabi run per grid point.
 
         Each qubit keeps its own grid around its own readout point, as ``run``;
@@ -280,7 +293,7 @@ class CheckCoarseReadoutParams(SimultaneousQubitTask):
         labels = {qid: self.get_qubit_label(backend, qid) for qid in qids}
         sweeps: dict[str, tuple[NDArray[np.float64], NDArray[np.float64]]] = {}
         for qid in qids:
-            with self.qubit_inputs(qid):
+            with self.batch_runner.qubit_inputs(qid):
                 sweeps[qid] = self._readout_sweep()
         heatmaps = {
             qid: np.full((amplitudes.size, frequencies.size), np.nan)
@@ -289,7 +302,7 @@ class CheckCoarseReadoutParams(SimultaneousQubitTask):
         rabi_results: dict[str, list[Any]] = {qid: [] for qid in qids}
         n_amplitudes = max(amplitudes.size for _, amplitudes in sweeps.values())
         n_frequencies = max(frequencies.size for frequencies, _ in sweeps.values())
-        with self.group_parameter_overrides(backend, qids):
+        with self.batch_runner.group_parameter_overrides(backend, qids):
             original_readout_amplitudes = deepcopy(exp.ctx.params.readout_amplitude)
             try:
                 for amplitude_index in range(n_amplitudes):
@@ -353,23 +366,43 @@ class CheckCoarseReadoutParams(SimultaneousQubitTask):
             store_params=False,
         )
 
-    @override
-    def missing_result(self, backend: QubexBackend, qid: str, result: Any) -> str | None:
+    def _missing_result(self, backend: QubexBackend, qid: str, result: Any) -> str | None:
         """Never missing: a grid point Qubex left out of a Rabi run stays NaN in the heatmap."""
         return None
 
-    @override
-    def group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+    def _group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
         return _selected_rabi_r2(result, self.get_qubit_label(backend, qid))
 
-    @override
-    def save_after_batch(self, backend: QubexBackend, r2: Mapping[str, float | None]) -> None:
+    def _save_after_batch(self, backend: QubexBackend, r2: Mapping[str, float | None]) -> None:
         """Save the note when a qubit's selected point passes, as ``run`` does for one."""
         if any(
             value is not None and value <= 1.0 and not self.r2_is_lower_than_threshold(value)
             for value in r2.values()
         ):
             self.save_calibration(backend)
+
+    @override
+    def prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
+        self.batch_runner.prepare_inputs(backend, qid)
+
+    def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
+        return self.batch_runner.prepared_inputs(qid)
+
+    @override
+    def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
+        super().resolve_run_parameters(backend, qid)
+        self.batch_runner.record_run_parameters(qid)
+
+    @override
+    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
+        return self.batch_runner.run(backend, qids)
+
+    @override
+    def extract_batch_raw_data(
+        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
+    ) -> dict[str, list[Any]]:
+        raw = self.batch_runner.raw_data(run_result, qids)
+        return super().extract_batch_raw_data(backend, run_result, qids) if raw is None else raw
 
 
 def _readout_result(

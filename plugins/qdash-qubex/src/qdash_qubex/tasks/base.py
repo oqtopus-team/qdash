@@ -18,6 +18,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.config.constants import DEFAULT_READOUT_DURATION
 from qdash_qubex.tasks._runtime import context_restore
+from qdash_qubex.tasks._runtime.batch_errors import batch_note_save
 from qdash_qubex.tasks._runtime.context_restore import (
     CR_CONTEXT_INPUTS,
     EF_RABI_CONTEXT_PARAMETERS,
@@ -444,13 +445,18 @@ class QubexTask(BaseTask):
     def save_calibration(self, backend: "QubexBackend") -> None:
         """Save calibration notes after task execution.
 
+        Within a one-qubit batch's ``measured_batch_scope`` every save follows a
+        completed measurement, so a failed write becomes ``CalibrationNoteSaveError``,
+        which QDash does not retry MUX by MUX. Elsewhere the error passes as raised.
+
         Args:
         ----
             backend: Qubex backend object
 
         """
-        exp = self.get_experiment(backend)
-        exp.calib_note.save()
+        with batch_note_save(self, self.name):
+            exp = self.get_experiment(backend)
+            exp.calib_note.save()
 
     def _get_calibration_value(self, param_name: str) -> float:
         """Get value from calibration input parameter.

@@ -22,16 +22,16 @@ from qdash_qubex.tasks._multiplexed import one_qubit
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
     QubitGroupResults,
-    SimultaneousQubitTask,
     label_view,
     plan_mux_slot_groups,
     split_acquisitions,
 )
-from qdash_qubex.tasks._runtime.batch_errors import CalibrationNoteSaveError
+from qdash_qubex.tasks._runtime.batch_errors import CalibrationNoteSaveError, in_measured_batch
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     Quel3HardwareStateError,
     Quel3PortRestoreError,
 )
+from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.one_qubit_coarse import check_rabi
 from qdash_qubex.tasks.one_qubit_coarse.check_coarse_readout_params import (
     CheckCoarseReadoutParams,
@@ -232,7 +232,7 @@ def _value(name: str, spec: InputParameterSpec, qid: str) -> float:
     return 0.9
 
 
-def _stored(task_class: type[SimultaneousQubitTask], qids: Iterable[str]) -> dict[str, Any]:
+def _stored(task_class: type[QubexTask], qids: Iterable[str]) -> dict[str, Any]:
     """Each qid's stored calibration, holding every input ``task_class`` declares."""
     stored: dict[str, Any] = {}
     for qid in qids:
@@ -251,16 +251,16 @@ def restored_contexts(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
     """Record each restored context instead of writing the fake Qubex session."""
     restored: list[tuple[str, Any]] = []
 
-    def prepare_run(self: SimultaneousQubitTask, _backend: Any, qid: str) -> None:
+    def prepare_run(self: QubexTask, _backend: Any, qid: str) -> None:
         restored.append((qid, self.input_parameters["readout_amplitude"].value))
 
-    monkeypatch.setattr(SimultaneousQubitTask, "prepare_run", prepare_run)
-    monkeypatch.setattr(SimultaneousQubitTask, "_restore_rabi_context", lambda *_args: None)
+    monkeypatch.setattr(QubexTask, "prepare_run", prepare_run)
+    monkeypatch.setattr(QubexTask, "_restore_rabi_context", lambda *_args: None)
     return restored
 
 
 def _backend(
-    task_class: type[SimultaneousQubitTask],
+    task_class: type[QubexTask],
     qids: Iterable[str] = QIDS,
     *,
     drop: Iterable[str] = (),
@@ -315,7 +315,7 @@ class TestSplitAcquisitions:
             split_acquisitions([["0"]], cap)
 
 
-GROUP_TASKS: list[tuple[type[SimultaneousQubitTask], str]] = [
+GROUP_TASKS: list[tuple[type[QubexTask], str]] = [
     (CheckT1, "t1_experiment"),
     (CheckRabi, "obtain_rabi_params"),
     (CheckHPIPulse, "repeat_sequence"),
@@ -323,7 +323,7 @@ GROUP_TASKS: list[tuple[type[SimultaneousQubitTask], str]] = [
     (CheckDRAGHPIPulse, "repeat_sequence"),
     (CheckDRAGPIPulse, "repeat_sequence"),
 ]
-EACH_QUBIT_TASKS: list[tuple[type[SimultaneousQubitTask], str]] = [
+EACH_QUBIT_TASKS: list[tuple[type[QubexTask], str]] = [
     (CreateHPIPulse, "calibrate_hpi_pulse"),
     (CreatePIPulse, "calibrate_pi_pulse"),
     (CreateDRAGHPIPulse, "calibrate_drag_hpi_pulse"),
@@ -332,14 +332,14 @@ EACH_QUBIT_TASKS: list[tuple[type[SimultaneousQubitTask], str]] = [
 ]
 
 
-def _ids(cases: list[tuple[type[SimultaneousQubitTask], str]]) -> list[str]:
+def _ids(cases: list[tuple[type[QubexTask], str]]) -> list[str]:
     return [task_class.name for task_class, _ in cases]
 
 
 class TestGroupMeasurement:
     @pytest.mark.parametrize(("task_class", "call"), GROUP_TASKS, ids=_ids(GROUP_TASKS))
     def test_each_group_is_one_qubex_call_over_its_muxes(
-        self, task_class: type[SimultaneousQubitTask], call: str
+        self, task_class: type[QubexTask], call: str
     ) -> None:
         groups = [["0", "4", "8"], ["1", "5", "9"], ["2", "6", "10"], ["3", "7", "11"]]
         backend = _backend(task_class)
@@ -356,7 +356,7 @@ class TestGroupMeasurement:
 
     @pytest.mark.parametrize(("task_class", "call"), GROUP_TASKS, ids=_ids(GROUP_TASKS))
     def test_each_qubit_measures_with_its_own_stored_amplitude(
-        self, task_class: type[SimultaneousQubitTask], call: str
+        self, task_class: type[QubexTask], call: str
     ) -> None:
         backend = _backend(task_class)
 
@@ -413,9 +413,7 @@ class TestGroupMeasurement:
         assert backend.exp.frequency_calls == [{"Q00": 5.0, "Q04": 5.0}]
 
     @pytest.mark.parametrize("task_class", [CheckT1, CheckRamsey])
-    def test_long_sweeps_cap_the_targets_of_one_call(
-        self, task_class: type[SimultaneousQubitTask]
-    ) -> None:
+    def test_long_sweeps_cap_the_targets_of_one_call(self, task_class: type[QubexTask]) -> None:
         qids = [str(4 * mux) for mux in range(24)]
         backend = _backend(task_class, qids)
 
@@ -454,7 +452,7 @@ class TestGroupMeasurement:
 class TestEachQubitMeasurement:
     @pytest.mark.parametrize(("task_class", "call"), EACH_QUBIT_TASKS, ids=_ids(EACH_QUBIT_TASKS))
     def test_each_qubit_runs_on_its_own_in_group_order(
-        self, task_class: type[SimultaneousQubitTask], call: str
+        self, task_class: type[QubexTask], call: str
     ) -> None:
         backend = _backend(task_class)
 
@@ -482,11 +480,11 @@ class TestEachQubitMeasurement:
     def test_a_qubit_whose_run_fails_its_checks_fails_alone(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def restore(_self: SimultaneousQubitTask, _backend: Any, qid: str) -> None:
+        def restore(_self: QubexTask, _backend: Any, qid: str) -> None:
             if qid == "4":
                 raise ValueError("no Rabi source task")
 
-        monkeypatch.setattr(SimultaneousQubitTask, "_restore_rabi_context", restore)
+        monkeypatch.setattr(QubexTask, "_restore_rabi_context", restore)
         backend = _backend(CreatePIPulse)
 
         batch = CreatePIPulse().batch_run(backend, ["0", "4", "8"]).raw_result
@@ -561,11 +559,11 @@ class TestFailureIsolation:
     def test_a_qubit_whose_context_cannot_be_restored_fails_alone(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def prepare_run(_self: SimultaneousQubitTask, _backend: Any, qid: str) -> None:
+        def prepare_run(_self: QubexTask, _backend: Any, qid: str) -> None:
             if qid == "4":
                 raise ValueError("no hpi pulse")
 
-        monkeypatch.setattr(SimultaneousQubitTask, "prepare_run", prepare_run)
+        monkeypatch.setattr(QubexTask, "prepare_run", prepare_run)
         backend = _backend(CheckHPIPulse)
 
         batch = CheckHPIPulse().batch_run(backend, ["0", "4", "8"]).raw_result
@@ -611,7 +609,7 @@ class TestFailureIsolation:
 class TestPostprocessParity:
     @pytest.mark.parametrize("task_class", [CheckT1, CheckHPIPulse, CreateHPIPulse])
     def test_a_batch_qubit_postprocesses_as_its_single_run(
-        self, task_class: type[SimultaneousQubitTask]
+        self, task_class: type[QubexTask]
     ) -> None:
         backend = _backend(task_class, ["0", "4"])
         single_task = task_class()
@@ -839,7 +837,7 @@ class TestErrorsThatEndTheBatch:
     @pytest.mark.parametrize("make_error", WRAPPED_ENDING_ERRORS)
     @pytest.mark.parametrize("task_class", [CheckT1, CreateHPIPulse], ids=["group", "each"])
     def test_a_wrapped_cancellation_or_hardware_error_is_never_a_qubit_failure(
-        self, task_class: type[SimultaneousQubitTask], make_error: Any
+        self, task_class: type[QubexTask], make_error: Any
     ) -> None:
         backend = _backend(task_class)
         error = make_error()
@@ -859,11 +857,11 @@ class TestErrorsThatEndTheBatch:
     ) -> None:
         error = make_error()
 
-        def prepare_run(_self: SimultaneousQubitTask, _backend: Any, qid: str) -> None:
+        def prepare_run(_self: QubexTask, _backend: Any, qid: str) -> None:
             if qid == "4":
                 raise error
 
-        monkeypatch.setattr(SimultaneousQubitTask, "prepare_run", prepare_run)
+        monkeypatch.setattr(QubexTask, "prepare_run", prepare_run)
         backend = _backend(CheckT1)
 
         with pytest.raises(type(error)):
@@ -898,7 +896,7 @@ class AliasController:
 class TestNativeRestoreFailures:
     @pytest.mark.parametrize("task_class", [CheckT1, CreateHPIPulse], ids=["group", "each"])
     def test_a_failure_that_lost_deployed_instruments_ends_the_batch(
-        self, task_class: type[SimultaneousQubitTask]
+        self, task_class: type[QubexTask]
     ) -> None:
         # A Qubex routine changed frequencies itself; redeploying the originals on
         # exit failed with an unprefixed controller error and emptied the cache.
@@ -1079,7 +1077,7 @@ def test_a_group_is_retried_at_most_once_without_the_qubits_qubex_lacked() -> No
     assert "KeyError('Q04')" in batch.errors["4"]
 
 
-def _replay_with_shots(task: SimultaneousQubitTask, backend: Any, shots: dict[str, int]) -> None:
+def _replay_with_shots(task: QubexTask, backend: Any, shots: dict[str, int]) -> None:
     """Prepare each qid as the executor does after applying its own snapshot."""
     shared = task.run_parameters
     for qid, count in shots.items():
@@ -1135,7 +1133,7 @@ class TestCalibrationNoteSaveFailures:
 
     @pytest.mark.parametrize("task_class", [CheckT1, CreateHPIPulse], ids=["group", "each"])
     def test_a_note_that_cannot_be_written_after_measuring_is_never_retried(
-        self, task_class: type[SimultaneousQubitTask]
+        self, task_class: type[QubexTask]
     ) -> None:
         backend = _backend(task_class, ["0", "4"])
         self._failing_note(backend)
@@ -1149,9 +1147,7 @@ class TestCalibrationNoteSaveFailures:
         assert len(backend.exp.calls) == 1
 
     @pytest.mark.parametrize("task_class", [CheckT1, CreateHPIPulse], ids=["group", "each"])
-    def test_the_cross_mux_runner_does_not_measure_again(
-        self, task_class: type[SimultaneousQubitTask]
-    ) -> None:
+    def test_the_cross_mux_runner_does_not_measure_again(self, task_class: type[QubexTask]) -> None:
         backend = _backend(task_class, ["0", "4"])
         self._failing_note(backend)
         plan = StepCalls(step_id="qa", calls=normalize_calls([TaskCall(name=task_class.name)]))
@@ -1228,7 +1224,7 @@ class TestCalibrationNoteSaveFailures:
             task.postprocess(backend, "exec", run_result, "0")
 
         assert not isinstance(raised.value, CalibrationNoteSaveError)
-        assert not task._in_batch
+        assert not in_measured_batch(task)
 
     def test_a_single_run_keeps_the_write_error(self) -> None:
         backend = _backend(CreateHPIPulse, ["0"])

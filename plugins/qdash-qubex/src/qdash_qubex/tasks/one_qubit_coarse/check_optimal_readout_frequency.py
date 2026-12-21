@@ -1,4 +1,5 @@
-from typing import ClassVar, Final
+from functools import cached_property
+from typing import Any, ClassVar, Final
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
@@ -20,14 +21,14 @@ from qdash.plugin_sdk import (
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.one_qubit import (
-    SimultaneousQubitTask,
+    OneQubitBatchRunner,
     per_qubit_postprocess,
 )
 from qdash_qubex.tasks._runtime.input_loading import (
     qubit_role_data_sources,
     resolve_available_inputs,
 )
-from qdash_qubex.tasks.base import readout_duration_run_parameter
+from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
 
 # Looked up, not declared: the task requires no inputs, but uses the readout
 # amplitude CheckOptimalReadoutAmplitude stored for the qubit when there is one.
@@ -35,7 +36,7 @@ _STORED_READOUT_AMPLITUDE: Final = inputs(params.readout_amplitude)
 _READOUT_AMPLITUDE: Final = "readout_amplitude"
 
 
-class CheckOptimalReadoutFrequency(SimultaneousQubitTask):
+class CheckOptimalReadoutFrequency(QubexTask):
     """Task to check the Optimal Readout Frequency"""
 
     name: str = "CheckOptimalReadoutFrequency"
@@ -147,7 +148,33 @@ class CheckOptimalReadoutFrequency(SimultaneousQubitTask):
         ).get(_READOUT_AMPLITUDE)
         return None if stored is None or stored.value is None else stored
 
-    # Qubex's find_optimal_readout_frequency takes one target, so a batch runs each
-    # qubit of a group in turn. ``run`` reports no R².
-    measures_each_qubit = True
-    batch_reports_r2 = False
+    @cached_property
+    def batch_runner(self) -> OneQubitBatchRunner:
+        """Runs ``batch_run``, each qubit of a group in turn; ``run`` reports no R².
+
+        Qubex's find_optimal_readout_frequency takes one target.
+        """
+        return OneQubitBatchRunner(self, reports_r2=False)
+
+    @override
+    def prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
+        self.batch_runner.prepare_inputs(backend, qid)
+
+    def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
+        return self.batch_runner.prepared_inputs(qid)
+
+    @override
+    def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
+        super().resolve_run_parameters(backend, qid)
+        self.batch_runner.record_run_parameters(qid)
+
+    @override
+    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
+        return self.batch_runner.run(backend, qids)
+
+    @override
+    def extract_batch_raw_data(
+        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
+    ) -> dict[str, list[Any]]:
+        raw = self.batch_runner.raw_data(run_result, qids)
+        return super().extract_batch_raw_data(backend, run_result, qids) if raw is None else raw

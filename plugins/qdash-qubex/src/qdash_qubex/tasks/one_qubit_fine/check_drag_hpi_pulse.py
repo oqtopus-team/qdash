@@ -1,3 +1,4 @@
+from functools import cached_property
 from typing import Any, ClassVar
 
 from qubex.experiment.experiment_constants import DEFAULT_SHOTS
@@ -5,6 +6,7 @@ from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
+    InputParameterModel,
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
@@ -17,16 +19,17 @@ from qdash.plugin_sdk import (
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.one_qubit import (
-    SimultaneousQubitTask,
+    OneQubitBatchRunner,
     per_qubit_postprocess,
 )
 from qdash_qubex.tasks.base import (
+    QubexTask,
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
 
 
-class CheckDRAGHPIPulse(SimultaneousQubitTask):
+class CheckDRAGHPIPulse(QubexTask):
     """Task to check the DRAG HPI pulse."""
 
     name: str = "CheckDRAGHPIPulse"
@@ -117,11 +120,36 @@ class CheckDRAGHPIPulse(SimultaneousQubitTask):
         self.save_calibration(backend)
         return RunResult(raw_result=result)
 
-    # ``run`` reports no R².
-    batch_reports_r2 = False
-    group_pulse = "drag_hpi_pulse"
+    @cached_property
+    def batch_runner(self) -> OneQubitBatchRunner:
+        """Runs ``batch_run``; ``run`` reports no R²."""
+        return OneQubitBatchRunner(
+            self, measure_group=self._measure_group, reports_r2=False, group_pulse="drag_hpi_pulse"
+        )
+
+    def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
+        """Repeat every group qubit's pulse in one sequence, as ``run`` does for one."""
+        return self.batch_runner.repeat_pulse_group(backend, qids)
 
     @override
-    def measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
-        """Repeat every group qubit's pulse in one sequence, as ``run`` does for one."""
-        return self.repeat_pulse_group(backend, qids)
+    def prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
+        self.batch_runner.prepare_inputs(backend, qid)
+
+    def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
+        return self.batch_runner.prepared_inputs(qid)
+
+    @override
+    def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
+        super().resolve_run_parameters(backend, qid)
+        self.batch_runner.record_run_parameters(qid)
+
+    @override
+    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
+        return self.batch_runner.run(backend, qids)
+
+    @override
+    def extract_batch_raw_data(
+        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
+    ) -> dict[str, list[Any]]:
+        raw = self.batch_runner.raw_data(run_result, qids)
+        return super().extract_batch_raw_data(backend, run_result, qids) if raw is None else raw
