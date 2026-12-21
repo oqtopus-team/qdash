@@ -471,6 +471,26 @@ from .plugin_issue import PluginIssue
 from .plugin_issue_severity import PluginIssueSeverity
 from .plugins_config_info import PluginsConfigInfo
 from .position import Position
+from .project_import_counts import ProjectImportCounts
+from .project_import_list_response import ProjectImportListResponse
+from .project_import_preview_item import ProjectImportPreviewItem
+from .project_import_preview_item_action import ProjectImportPreviewItemAction
+from .project_import_preview_item_target_type import ProjectImportPreviewItemTargetType
+from .project_import_preview_response import ProjectImportPreviewResponse
+from .project_import_preview_response_conflict_policy import ProjectImportPreviewResponseConflictPolicy
+from .project_import_record_response import ProjectImportRecordResponse
+from .project_import_record_response_conflict_policy import ProjectImportRecordResponseConflictPolicy
+from .project_import_record_response_status import ProjectImportRecordResponseStatus
+from .project_import_request import ProjectImportRequest
+from .project_import_request_conflict_policy import ProjectImportRequestConflictPolicy
+from .project_import_result_item import ProjectImportResultItem
+from .project_import_result_item_action import ProjectImportResultItemAction
+from .project_import_result_item_outcome import ProjectImportResultItemOutcome
+from .project_import_result_item_target_type import ProjectImportResultItemTargetType
+from .project_import_selection import ProjectImportSelection
+from .project_import_summary import ProjectImportSummary
+from .project_import_summary_conflict_policy import ProjectImportSummaryConflictPolicy
+from .project_import_summary_status import ProjectImportSummaryStatus
 from .project_list_item import ProjectListItem
 from .project_response import ProjectResponse
 from .project_role import ProjectRole
@@ -1098,6 +1118,26 @@ __all__ = [
     "PluginIssueSeverity",
     "PluginsConfigInfo",
     "Position",
+    "ProjectImportCounts",
+    "ProjectImportListResponse",
+    "ProjectImportPreviewItem",
+    "ProjectImportPreviewItemAction",
+    "ProjectImportPreviewItemTargetType",
+    "ProjectImportPreviewResponse",
+    "ProjectImportPreviewResponseConflictPolicy",
+    "ProjectImportRecordResponse",
+    "ProjectImportRecordResponseConflictPolicy",
+    "ProjectImportRecordResponseStatus",
+    "ProjectImportRequest",
+    "ProjectImportRequestConflictPolicy",
+    "ProjectImportResultItem",
+    "ProjectImportResultItemAction",
+    "ProjectImportResultItemOutcome",
+    "ProjectImportResultItemTargetType",
+    "ProjectImportSelection",
+    "ProjectImportSummary",
+    "ProjectImportSummaryConflictPolicy",
+    "ProjectImportSummaryStatus",
     "ProjectListItem",
     "ProjectResponse",
     "ProjectRole",

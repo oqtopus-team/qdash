@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, Copy, Cpu } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { ProjectImportPanel } from "@/features/project-import/ProjectImportPanel";
 import { ApiAccessTokenPanel } from "@/features/settings/ApiAccessTokenPanel";
 import { AppearanceSettingsPanel } from "@/features/settings/AppearanceSettingsPanel";
 import { PasswordChangeCard } from "@/features/settings/PasswordChangeCard";
@@ -469,7 +470,10 @@ export function SettingsPageContent() {
           {activeTab === "appearance" ? (
             <AppearanceSettingsPanel />
           ) : activeTab === "project" ? (
-            <ProjectMembersPanel />
+            <>
+              <ProjectMembersPanel />
+              <ProjectImportPanel />
+            </>
           ) : activeTab === "agent" ? (
             <AgentSettingsPanel />
           ) : activeTab === "account" ? (

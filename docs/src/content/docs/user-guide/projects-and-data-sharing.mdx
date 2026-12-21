@@ -44,8 +44,32 @@ Share a result link with someone who belongs to the same project. Accepted calib
 are shared within that project and chip. Removing a member revokes access but preserves their
 records. See [handing off a result](/user-guide/reviewing-results/#share-and-hand-off-a-result).
 
+## Import from Another Project
+
+Import a chip's metadata and current calibration parameters from another project when a team
+starts from values measured elsewhere. You need Viewer access to the source project and Editor
+access to the destination. The import is one way: it never changes the source project, and it
+writes only the destination's calibration records, never hardware or backend configuration.
+
+1. Open **Settings → Project** in the destination project.
+2. Under **Import from another project**, choose the source project and chip. Leave
+   **Destination chip** empty to use the source chip ID; a missing destination chip is created.
+3. Optionally limit the import to some qubit IDs, coupling IDs, or parameter names. Empty fields
+   select every qubit, coupling, and parameter.
+4. Choose what happens **When the destination differs**: keep the destination value, or
+   overwrite it with the source.
+5. Select **Preview**. Each item is marked Import, Unchanged, Conflict, or Missing.
+6. Select **Import** to apply the preview. **Recent imports** records who imported what.
+
+Import again to pull newer source values. A parameter that nobody changed in the destination
+since its last import is updated without a conflict; one that was recalibrated or edited
+locally is reported as a conflict.
+
+An import whose source holds an invalid value, such as NaN or infinity, is refused before
+anything is written; fix the value in the source project and preview again.
+
 ## Programmatic Access
 
 Select the project in a [client profile](/reference/clients/python/#connect-to-a-deployment).
-There is no normal operation for moving data between projects; create or import it in the
-intended project.
+Imports between projects use the same preview and apply operations as the page above; see
+the [API reference](/api/).

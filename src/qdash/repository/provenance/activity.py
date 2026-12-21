@@ -104,6 +104,15 @@ class MongoActivityRepository:
         """
         return ActivityDocument.find_one({"activity_id": activity_id}).run()
 
+    def finish_activity(self, activity_id: str, *, status: str, ended_at: datetime) -> None:
+        """Set an activity's final status and end time; an unknown ID is ignored."""
+        activity = ActivityDocument.find_one({"activity_id": activity_id}).run()
+        if activity is None:
+            return
+        activity.status = status
+        activity.ended_at = ended_at
+        activity.save()
+
     def get_in_project(self, project_id: str, activity_id: str) -> ActivityDocument | None:
         """Get an activity by ID within a project, or None if the project has no such activity."""
         return ActivityDocument.find_one(

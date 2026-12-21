@@ -23,6 +23,10 @@ vi.mock("@/features/settings/AppearanceSettingsPanel", () => ({
   AppearanceSettingsPanel: () => null,
 }));
 
+vi.mock("@/features/project-import/ProjectImportPanel", () => ({
+  ProjectImportPanel: () => null,
+}));
+
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ user: { username: "olivia" } }),
 }));

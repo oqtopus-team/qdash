@@ -13,6 +13,10 @@ from ..core.request_options import RequestOptions
 from ..errors.not_found_error import NotFoundError
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
 from ..types.member_response import MemberResponse
+from ..types.project_import_list_response import ProjectImportListResponse
+from ..types.project_import_preview_response import ProjectImportPreviewResponse
+from ..types.project_import_record_response import ProjectImportRecordResponse
+from ..types.project_import_request_conflict_policy import ProjectImportRequestConflictPolicy
 from ..types.project_response import ProjectResponse
 from ..types.project_role import ProjectRole
 from ..types.qdash_api_schemas_project_member_list_response import QdashApiSchemasProjectMemberListResponse
@@ -752,6 +756,391 @@ class RawProjectsClient:
             )
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
+    def preview_project_import(
+        self,
+        project_id: str,
+        *,
+        source_project_id: str,
+        source_chip_id: str,
+        target_chip_id: typing.Optional[str] = OMIT,
+        include_chip_metadata: typing.Optional[bool] = OMIT,
+        include_parameters: typing.Optional[bool] = OMIT,
+        qids: typing.Optional[typing.Sequence[str]] = OMIT,
+        coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
+        conflict_policy: typing.Optional[ProjectImportRequestConflictPolicy] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[ProjectImportPreviewResponse]:
+        """
+        Classify each selected item as import, unchanged, conflict, or missing; writes nothing.
+
+        Requires editor access to the destination project and viewer access to the source.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        source_project_id : str
+            Project to import from
+
+        source_chip_id : str
+            Source chip
+
+        target_chip_id : typing.Optional[str]
+            Destination chip; defaults to the source chip ID
+
+        include_chip_metadata : typing.Optional[bool]
+            Compare and import chip size and topology
+
+        include_parameters : typing.Optional[bool]
+            Import calibration parameters
+
+        qids : typing.Optional[typing.Sequence[str]]
+            Qubit IDs to import
+
+        coupling_ids : typing.Optional[typing.Sequence[str]]
+            Coupling IDs to import
+
+        parameter_names : typing.Optional[typing.Sequence[str]]
+            Parameter names to import
+
+        conflict_policy : typing.Optional[ProjectImportRequestConflictPolicy]
+            Whether to overwrite destination values that differ
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ProjectImportPreviewResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"projects/{quote_path_param(project_id)}/imports/preview",
+            method="POST",
+            json={
+                "source_project_id": source_project_id,
+                "source_chip_id": source_chip_id,
+                "target_chip_id": target_chip_id,
+                "include_chip_metadata": include_chip_metadata,
+                "include_parameters": include_parameters,
+                "qids": qids,
+                "coupling_ids": coupling_ids,
+                "parameter_names": parameter_names,
+                "conflict_policy": conflict_policy,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ProjectImportPreviewResponse,
+                    parse_obj_as(
+                        type_=ProjectImportPreviewResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def apply_project_import(
+        self,
+        project_id: str,
+        *,
+        source_project_id: str,
+        source_chip_id: str,
+        target_chip_id: typing.Optional[str] = OMIT,
+        include_chip_metadata: typing.Optional[bool] = OMIT,
+        include_parameters: typing.Optional[bool] = OMIT,
+        qids: typing.Optional[typing.Sequence[str]] = OMIT,
+        coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
+        conflict_policy: typing.Optional[ProjectImportRequestConflictPolicy] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[ProjectImportRecordResponse]:
+        """
+        Import the selected items and return the recorded audit entry.
+
+        Conflicting destination values are replaced only with the ``overwrite`` policy. Writes
+        go to the destination calibration database only, never to backend files or hardware.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        source_project_id : str
+            Project to import from
+
+        source_chip_id : str
+            Source chip
+
+        target_chip_id : typing.Optional[str]
+            Destination chip; defaults to the source chip ID
+
+        include_chip_metadata : typing.Optional[bool]
+            Compare and import chip size and topology
+
+        include_parameters : typing.Optional[bool]
+            Import calibration parameters
+
+        qids : typing.Optional[typing.Sequence[str]]
+            Qubit IDs to import
+
+        coupling_ids : typing.Optional[typing.Sequence[str]]
+            Coupling IDs to import
+
+        parameter_names : typing.Optional[typing.Sequence[str]]
+            Parameter names to import
+
+        conflict_policy : typing.Optional[ProjectImportRequestConflictPolicy]
+            Whether to overwrite destination values that differ
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ProjectImportRecordResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"projects/{quote_path_param(project_id)}/imports/apply",
+            method="POST",
+            json={
+                "source_project_id": source_project_id,
+                "source_chip_id": source_chip_id,
+                "target_chip_id": target_chip_id,
+                "include_chip_metadata": include_chip_metadata,
+                "include_parameters": include_parameters,
+                "qids": qids,
+                "coupling_ids": coupling_ids,
+                "parameter_names": parameter_names,
+                "conflict_policy": conflict_policy,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ProjectImportRecordResponse,
+                    parse_obj_as(
+                        type_=ProjectImportRecordResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def list_project_imports(
+        self,
+        project_id: str,
+        *,
+        limit: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[ProjectImportListResponse]:
+        """
+        List the project's import audit records, newest first.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        limit : typing.Optional[int]
+            Maximum records to return
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ProjectImportListResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"projects/{quote_path_param(project_id)}/imports",
+            method="GET",
+            params={
+                "limit": limit,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ProjectImportListResponse,
+                    parse_obj_as(
+                        type_=ProjectImportListResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def get_project_import(
+        self, project_id: str, import_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[ProjectImportRecordResponse]:
+        """
+        Get one import audit record with its applied and skipped items.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        import_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ProjectImportRecordResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"projects/{quote_path_param(project_id)}/imports/{quote_path_param(import_id)}",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ProjectImportRecordResponse,
+                    parse_obj_as(
+                        type_=ProjectImportRecordResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
 
 class AsyncRawProjectsClient:
     def __init__(self, *, client_wrapper: AsyncClientWrapper):
@@ -1447,6 +1836,391 @@ class AsyncRawProjectsClient:
                     ProjectResponse,
                     parse_obj_as(
                         type_=ProjectResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def preview_project_import(
+        self,
+        project_id: str,
+        *,
+        source_project_id: str,
+        source_chip_id: str,
+        target_chip_id: typing.Optional[str] = OMIT,
+        include_chip_metadata: typing.Optional[bool] = OMIT,
+        include_parameters: typing.Optional[bool] = OMIT,
+        qids: typing.Optional[typing.Sequence[str]] = OMIT,
+        coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
+        conflict_policy: typing.Optional[ProjectImportRequestConflictPolicy] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[ProjectImportPreviewResponse]:
+        """
+        Classify each selected item as import, unchanged, conflict, or missing; writes nothing.
+
+        Requires editor access to the destination project and viewer access to the source.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        source_project_id : str
+            Project to import from
+
+        source_chip_id : str
+            Source chip
+
+        target_chip_id : typing.Optional[str]
+            Destination chip; defaults to the source chip ID
+
+        include_chip_metadata : typing.Optional[bool]
+            Compare and import chip size and topology
+
+        include_parameters : typing.Optional[bool]
+            Import calibration parameters
+
+        qids : typing.Optional[typing.Sequence[str]]
+            Qubit IDs to import
+
+        coupling_ids : typing.Optional[typing.Sequence[str]]
+            Coupling IDs to import
+
+        parameter_names : typing.Optional[typing.Sequence[str]]
+            Parameter names to import
+
+        conflict_policy : typing.Optional[ProjectImportRequestConflictPolicy]
+            Whether to overwrite destination values that differ
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ProjectImportPreviewResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"projects/{quote_path_param(project_id)}/imports/preview",
+            method="POST",
+            json={
+                "source_project_id": source_project_id,
+                "source_chip_id": source_chip_id,
+                "target_chip_id": target_chip_id,
+                "include_chip_metadata": include_chip_metadata,
+                "include_parameters": include_parameters,
+                "qids": qids,
+                "coupling_ids": coupling_ids,
+                "parameter_names": parameter_names,
+                "conflict_policy": conflict_policy,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ProjectImportPreviewResponse,
+                    parse_obj_as(
+                        type_=ProjectImportPreviewResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def apply_project_import(
+        self,
+        project_id: str,
+        *,
+        source_project_id: str,
+        source_chip_id: str,
+        target_chip_id: typing.Optional[str] = OMIT,
+        include_chip_metadata: typing.Optional[bool] = OMIT,
+        include_parameters: typing.Optional[bool] = OMIT,
+        qids: typing.Optional[typing.Sequence[str]] = OMIT,
+        coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
+        conflict_policy: typing.Optional[ProjectImportRequestConflictPolicy] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[ProjectImportRecordResponse]:
+        """
+        Import the selected items and return the recorded audit entry.
+
+        Conflicting destination values are replaced only with the ``overwrite`` policy. Writes
+        go to the destination calibration database only, never to backend files or hardware.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        source_project_id : str
+            Project to import from
+
+        source_chip_id : str
+            Source chip
+
+        target_chip_id : typing.Optional[str]
+            Destination chip; defaults to the source chip ID
+
+        include_chip_metadata : typing.Optional[bool]
+            Compare and import chip size and topology
+
+        include_parameters : typing.Optional[bool]
+            Import calibration parameters
+
+        qids : typing.Optional[typing.Sequence[str]]
+            Qubit IDs to import
+
+        coupling_ids : typing.Optional[typing.Sequence[str]]
+            Coupling IDs to import
+
+        parameter_names : typing.Optional[typing.Sequence[str]]
+            Parameter names to import
+
+        conflict_policy : typing.Optional[ProjectImportRequestConflictPolicy]
+            Whether to overwrite destination values that differ
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ProjectImportRecordResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"projects/{quote_path_param(project_id)}/imports/apply",
+            method="POST",
+            json={
+                "source_project_id": source_project_id,
+                "source_chip_id": source_chip_id,
+                "target_chip_id": target_chip_id,
+                "include_chip_metadata": include_chip_metadata,
+                "include_parameters": include_parameters,
+                "qids": qids,
+                "coupling_ids": coupling_ids,
+                "parameter_names": parameter_names,
+                "conflict_policy": conflict_policy,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ProjectImportRecordResponse,
+                    parse_obj_as(
+                        type_=ProjectImportRecordResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def list_project_imports(
+        self,
+        project_id: str,
+        *,
+        limit: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[ProjectImportListResponse]:
+        """
+        List the project's import audit records, newest first.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        limit : typing.Optional[int]
+            Maximum records to return
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ProjectImportListResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"projects/{quote_path_param(project_id)}/imports",
+            method="GET",
+            params={
+                "limit": limit,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ProjectImportListResponse,
+                    parse_obj_as(
+                        type_=ProjectImportListResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def get_project_import(
+        self, project_id: str, import_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[ProjectImportRecordResponse]:
+        """
+        Get one import audit record with its applied and skipped items.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        import_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ProjectImportRecordResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"projects/{quote_path_param(project_id)}/imports/{quote_path_param(import_id)}",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ProjectImportRecordResponse,
+                    parse_obj_as(
+                        type_=ProjectImportRecordResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )

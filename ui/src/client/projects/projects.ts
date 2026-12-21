@@ -26,10 +26,15 @@ import type {
 
 import type {
   HTTPValidationError,
+  ListProjectImportsParams,
   MemberInvite,
   MemberResponse,
   MemberUpdate,
   ProjectCreate,
+  ProjectImportListResponse,
+  ProjectImportPreviewResponse,
+  ProjectImportRecordResponse,
+  ProjectImportRequest,
   ProjectResponse,
   ProjectUpdate,
   QdashApiSchemasProjectMemberListResponse,
@@ -794,3 +799,335 @@ export const useTransferProjectOwnership = <TError = void | HTTPValidationError,
       > => {
       return useMutation(getTransferProjectOwnershipMutationOptions(options), queryClient);
     }
+    /**
+ * Classify each selected item as import, unchanged, conflict, or missing; writes nothing.
+ *
+ * Requires editor access to the destination project and viewer access to the source.
+ * @summary Preview an import from another project
+ */
+export const previewProjectImport = (
+    projectId: string,
+    projectImportRequest: ProjectImportRequest,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ProjectImportPreviewResponse>(
+      {url: `/projects/${projectId}/imports/preview`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: projectImportRequest, signal
+    },
+      options);
+    }
+
+
+
+
+export const getPreviewProjectImportMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewProjectImport>>, TError,{projectId: string;data: ProjectImportRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewProjectImport>>, TError,{projectId: string;data: ProjectImportRequest}, TContext> => {
+
+const mutationKey = ['previewProjectImport'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewProjectImport>>, {projectId: string;data: ProjectImportRequest}> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  previewProjectImport(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewProjectImportMutationResult = NonNullable<Awaited<ReturnType<typeof previewProjectImport>>>
+    export type PreviewProjectImportMutationBody = ProjectImportRequest
+    export type PreviewProjectImportMutationError = void | HTTPValidationError
+
+    /**
+ * @summary Preview an import from another project
+ */
+export const usePreviewProjectImport = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewProjectImport>>, TError,{projectId: string;data: ProjectImportRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof previewProjectImport>>,
+        TError,
+        {projectId: string;data: ProjectImportRequest},
+        TContext
+      > => {
+      return useMutation(getPreviewProjectImportMutationOptions(options), queryClient);
+    }
+    /**
+ * Import the selected items and return the recorded audit entry.
+ *
+ * Conflicting destination values are replaced only with the ``overwrite`` policy. Writes
+ * go to the destination calibration database only, never to backend files or hardware.
+ * @summary Import from another project
+ */
+export const applyProjectImport = (
+    projectId: string,
+    projectImportRequest: ProjectImportRequest,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ProjectImportRecordResponse>(
+      {url: `/projects/${projectId}/imports/apply`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: projectImportRequest, signal
+    },
+      options);
+    }
+
+
+
+
+export const getApplyProjectImportMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyProjectImport>>, TError,{projectId: string;data: ProjectImportRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof applyProjectImport>>, TError,{projectId: string;data: ProjectImportRequest}, TContext> => {
+
+const mutationKey = ['applyProjectImport'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof applyProjectImport>>, {projectId: string;data: ProjectImportRequest}> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  applyProjectImport(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApplyProjectImportMutationResult = NonNullable<Awaited<ReturnType<typeof applyProjectImport>>>
+    export type ApplyProjectImportMutationBody = ProjectImportRequest
+    export type ApplyProjectImportMutationError = void | HTTPValidationError
+
+    /**
+ * @summary Import from another project
+ */
+export const useApplyProjectImport = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyProjectImport>>, TError,{projectId: string;data: ProjectImportRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof applyProjectImport>>,
+        TError,
+        {projectId: string;data: ProjectImportRequest},
+        TContext
+      > => {
+      return useMutation(getApplyProjectImportMutationOptions(options), queryClient);
+    }
+    /**
+ * List the project's import audit records, newest first.
+ * @summary List recent imports into a project
+ */
+export const listProjectImports = (
+    projectId: string,
+    params?: ListProjectImportsParams,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ProjectImportListResponse>(
+      {url: `/projects/${projectId}/imports`, method: 'GET',
+        params, signal
+    },
+      options);
+    }
+
+
+
+
+export const getListProjectImportsQueryKey = (projectId: string,
+    params?: ListProjectImportsParams,) => {
+    return [
+    `/projects/${projectId}/imports`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListProjectImportsQueryOptions = <TData = Awaited<ReturnType<typeof listProjectImports>>, TError = void | HTTPValidationError>(projectId: string,
+    params?: ListProjectImportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectImports>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListProjectImportsQueryKey(projectId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listProjectImports>>> = ({ signal }) => listProjectImports(projectId,params, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listProjectImports>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListProjectImportsQueryResult = NonNullable<Awaited<ReturnType<typeof listProjectImports>>>
+export type ListProjectImportsQueryError = void | HTTPValidationError
+
+
+export function useListProjectImports<TData = Awaited<ReturnType<typeof listProjectImports>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    params: undefined |  ListProjectImportsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectImports>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProjectImports>>,
+          TError,
+          Awaited<ReturnType<typeof listProjectImports>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListProjectImports<TData = Awaited<ReturnType<typeof listProjectImports>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    params?: ListProjectImportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectImports>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProjectImports>>,
+          TError,
+          Awaited<ReturnType<typeof listProjectImports>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListProjectImports<TData = Awaited<ReturnType<typeof listProjectImports>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    params?: ListProjectImportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectImports>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List recent imports into a project
+ */
+
+export function useListProjectImports<TData = Awaited<ReturnType<typeof listProjectImports>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    params?: ListProjectImportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectImports>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListProjectImportsQueryOptions(projectId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Get one import audit record with its applied and skipped items.
+ * @summary Get an import record
+ */
+export const getProjectImport = (
+    projectId: string,
+    importId: string,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ProjectImportRecordResponse>(
+      {url: `/projects/${projectId}/imports/${importId}`, method: 'GET', signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetProjectImportQueryKey = (projectId: string,
+    importId: string,) => {
+    return [
+    `/projects/${projectId}/imports/${importId}`
+    ] as const;
+    }
+
+
+export const getGetProjectImportQueryOptions = <TData = Awaited<ReturnType<typeof getProjectImport>>, TError = void | HTTPValidationError>(projectId: string,
+    importId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectImport>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetProjectImportQueryKey(projectId,importId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getProjectImport>>> = ({ signal }) => getProjectImport(projectId,importId, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && importId !== null && importId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProjectImport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetProjectImportQueryResult = NonNullable<Awaited<ReturnType<typeof getProjectImport>>>
+export type GetProjectImportQueryError = void | HTTPValidationError
+
+
+export function useGetProjectImport<TData = Awaited<ReturnType<typeof getProjectImport>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    importId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectImport>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProjectImport>>,
+          TError,
+          Awaited<ReturnType<typeof getProjectImport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProjectImport<TData = Awaited<ReturnType<typeof getProjectImport>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    importId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectImport>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProjectImport>>,
+          TError,
+          Awaited<ReturnType<typeof getProjectImport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProjectImport<TData = Awaited<ReturnType<typeof getProjectImport>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    importId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectImport>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get an import record
+ */
+
+export function useGetProjectImport<TData = Awaited<ReturnType<typeof getProjectImport>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    importId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectImport>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetProjectImportQueryOptions(projectId,importId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}

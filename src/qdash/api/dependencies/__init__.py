@@ -55,6 +55,7 @@ from qdash.api.services.metric_script_service import MetricScriptService
 from qdash.api.services.metrics_service import MetricsService
 from qdash.api.services.note import NoteService
 from qdash.api.services.notification_service import NotificationService
+from qdash.api.services.project_import import ProjectImportService
 from qdash.api.services.project_service import ProjectService
 from qdash.api.services.provenance import ProvenanceService
 from qdash.api.services.reanalysis import ReanalysisService
@@ -625,6 +626,12 @@ def get_project_service() -> ProjectService:
         membership_repo=get_membership_repository(),
         user_repo=get_user_repository(),
     )
+
+
+@cached_dependency_provider
+def get_project_import_service() -> ProjectImportService:
+    """Get the cross-project import service instance."""
+    return ProjectImportService()
 
 
 @cached_dependency_provider
