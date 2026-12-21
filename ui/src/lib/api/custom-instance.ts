@@ -30,23 +30,49 @@ AXIOS_INSTANCE.interceptors.request.use((config) => {
   return config;
 });
 
+/**
+ * Milliseconds a generated API request may take before it fails with a timeout, so a hung
+ * connection surfaces as an error instead of an endless spinner. A request may pass its own
+ * `timeout` (`0` waits forever). Blob downloads stream large exports and have no default.
+ */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
+
 interface CancellablePromise<T> extends Promise<T> {
   cancel: () => void;
+}
+
+type CallerSignal = NonNullable<AxiosRequestConfig["signal"]>;
+
+/** Abort `controller` when the caller's signal aborts; returns the listener's cleanup. */
+function followSignal(controller: AbortController, signal: CallerSignal | undefined): () => void {
+  if (!signal) return () => {};
+  if (signal.aborted) {
+    controller.abort();
+    return () => {};
+  }
+  const onAbort = () => controller.abort();
+  signal.addEventListener?.("abort", onAbort);
+  return () => signal.removeEventListener?.("abort", onAbort);
 }
 
 export const customInstance = <T>(
   config: AxiosRequestConfig,
   options?: AxiosRequestConfig,
 ): CancellablePromise<AxiosResponse<T>> => {
-  const source = Axios.CancelToken.source();
-  const promise = AXIOS_INSTANCE({
-    ...config,
-    ...options,
-    cancelToken: source.token,
-  }).then((data) => data) as CancellablePromise<AxiosResponse<T>>;
+  const merged: AxiosRequestConfig = { ...config, ...options };
+  // One controller serves both the caller's signal (TanStack Query's) and `cancel()`.
+  const controller = new AbortController();
+  const unfollow = followSignal(controller, merged.signal);
+  const timeout =
+    merged.timeout ?? (merged.responseType === "blob" ? 0 : DEFAULT_REQUEST_TIMEOUT_MS);
+  const promise = AXIOS_INSTANCE<T>({
+    ...merged,
+    timeout,
+    signal: controller.signal,
+  }).finally(unfollow) as CancellablePromise<AxiosResponse<T>>;
 
   promise.cancel = () => {
-    source.cancel("Query was cancelled");
+    controller.abort();
   };
 
   return promise;

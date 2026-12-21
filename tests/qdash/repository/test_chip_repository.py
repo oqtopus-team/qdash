@@ -214,3 +214,38 @@ def test_metric_heatmap_reads_legacy_khz_spelling(init_db) -> None:
 
     assert result is not None
     assert result["values"] == {"0-1": pytest.approx(100.0)}
+
+
+def test_metrics_summary_reads_qubits_in_one_facet_aggregation(init_db, monkeypatch) -> None:
+    _insert_chip()
+    _insert_qubit("0", {"t1": {"value": 10.0, "unit": "us"}})
+    _insert_qubit("1", {"t1": {"value": 30.0, "unit": "us"}})
+    pipelines: list[list[dict[str, Any]]] = []
+    aggregate = QubitDocument.aggregate
+
+    def recording(pipeline: list[dict[str, Any]], *args: Any, **kwargs: Any) -> Any:
+        pipelines.append(pipeline)
+        return aggregate(pipeline, *args, **kwargs)
+
+    monkeypatch.setattr(QubitDocument, "aggregate", recording)
+    repo = MongoChipRepository()
+
+    summary = repo.aggregate_metrics_summary("project-1", "64Qv3", ["t1", "t2_echo"])
+    counts_only = repo.aggregate_metrics_summary("project-1", "64Qv3")
+
+    assert summary == {"qubit_count": 2, "averages": {"t1": pytest.approx(20.0), "t2_echo": None}}
+    assert counts_only == {"qubit_count": 2, "averages": {}}
+    assert len(pipelines) == 2
+    assert set(pipelines[0][1]["$facet"]) == {"count", "metrics"}
+    assert set(pipelines[1][1]["$facet"]) == {"count"}
+
+
+def test_metrics_summary_of_chip_without_qubits_or_chip(init_db) -> None:
+    _insert_chip()
+    repo = MongoChipRepository()
+
+    assert repo.aggregate_metrics_summary("project-1", "64Qv3", ["t1"]) == {
+        "qubit_count": 0,
+        "averages": {},
+    }
+    assert repo.aggregate_metrics_summary("project-1", "missing", ["t1"]) is None

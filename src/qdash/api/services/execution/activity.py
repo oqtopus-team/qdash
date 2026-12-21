@@ -56,7 +56,11 @@ class _ActivitySlots:
     def index_of(self, moment: datetime) -> int:
         """Number of the bucket whose local wall-clock span contains ``moment``."""
         local = moment.astimezone(self.zone)
-        return local.date().toordinal() * self.per_day + local.hour // self.hours
+        return self.index_of_local(local.date(), local.hour)
+
+    def index_of_local(self, day: date, hour: int) -> int:
+        """Number of the bucket holding local wall-clock ``hour`` of ``day``."""
+        return day.toordinal() * self.per_day + hour // self.hours
 
     def day_of(self, index: int) -> date:
         return date.fromordinal(index // self.per_day)
@@ -134,23 +138,22 @@ def execution_activity(
             start=slots.start_of(index).astimezone(UTC),
             end=slots.start_of(index + 1).astimezone(UTC),
         )
-    executions = history_repo.list_started_since(
+    # MongoDB counts per local hour and status; an hour lies inside one bucket because
+    # buckets start on whole local hours, so each count lands in the bucket of its hour.
+    hour_counts = history_repo.count_started_by_local_hour(
         project_id=project_id,
         chip_id=chip_id,
         since=slots.start_of(first).astimezone(UTC),
+        timezone=zone.key,
     )
-    for execution in executions:
-        if execution.start_at is None:
-            continue
-        started = execution.start_at
-        if started.tzinfo is None:
-            started = started.replace(tzinfo=UTC)
-        bucket = buckets.get(slots.index_of(started))
+    for row in hour_counts:
+        local_day = date(row.year, 1, 1) + timedelta(days=row.day_of_year - 1)
+        bucket = buckets.get(slots.index_of_local(local_day, row.hour))
         if bucket is None:
             continue
-        field = _ACTIVITY_BUCKET_BY_STATUS.get(execution.status, "other")
-        setattr(bucket, field, getattr(bucket, field) + 1)
-        bucket.total += 1
+        field = _ACTIVITY_BUCKET_BY_STATUS.get(row.status, "other")
+        setattr(bucket, field, getattr(bucket, field) + row.count)
+        bucket.total += row.count
 
     return ExecutionActivityResponse(
         chip_id=chip_id,

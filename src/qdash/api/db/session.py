@@ -19,6 +19,7 @@ from qdash.dbmodel.initialize import (
     _prepare_flow_indexes,
     _prepare_parameter_version_indexes,
 )
+from qdash.dbmodel.lookups import clear_lookup_caches
 from qdash.dbmodel.odm import init_odm
 
 # Global client and database references
@@ -122,6 +123,7 @@ def set_test_client(client: MongoClient[Any], db_name: str = "test_db") -> None:
     _database = client[db_name]
     # Entries read from the previous database must not answer for the new one.
     clear_auth_caches()
+    clear_lookup_caches()
     init_odm(database=_database, document_models=document_models())
 
 
@@ -151,6 +153,7 @@ def create_initial_admin() -> None:
     from qdash.api.services.project_service import ProjectService
     from qdash.datamodel.system_info import SystemInfoModel
     from qdash.datamodel.user import SystemRole, generate_user_id
+    from qdash.dbmodel.lookups import invalidate_user_lookup
     from qdash.dbmodel.user import UserDocument
 
     logger = logging.getLogger(__name__)
@@ -187,6 +190,7 @@ def create_initial_admin() -> None:
         # Another API worker booting on the same empty database created it first.
         logger.debug("Initial admin user '%s' was created by another worker", admin_username)
         return
+    invalidate_user_lookup(admin_username)
     logger.info("Created initial admin user: %s", admin_username)
 
     # Create default project for admin
