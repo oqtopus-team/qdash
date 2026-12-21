@@ -12,8 +12,10 @@ from qdash.api.lib.auth_cache import (
     invalidate_project_cache,
     invalidate_user_auth_cache,
 )
+from qdash.api.lib.errors import NotFoundError, PermissionDeniedError, ValidationError
 from qdash.api.schemas.project import MemberResponse, ProjectResponse
 from qdash.datamodel.project import ProjectRole
+from qdash.datamodel.user import SystemRole
 from qdash.repository import (
     MongoProjectMembershipRepository,
     MongoProjectRepository,
@@ -25,6 +27,7 @@ from qdash.repository.project_membership import ProjectMembershipRecord
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from qdash.api.schemas.auth import User
     from qdash.repository.user import UserRecord
 
 logger = logging.getLogger(__name__)
@@ -49,8 +52,10 @@ class ProjectService:
         self._user_repo = user_repo or MongoUserRepository()
 
     @staticmethod
-    def to_project_response(project: ProjectRecord) -> ProjectResponse:
-        """Convert ProjectRecord to ProjectResponse."""
+    def to_project_response(
+        project: ProjectRecord, role: ProjectRole | None = None
+    ) -> ProjectResponse:
+        """Convert ProjectRecord to ProjectResponse, with the caller's role when known."""
         return ProjectResponse(
             project_id=project.project_id,
             owner_user_id=project.owner_user_id,
@@ -59,6 +64,7 @@ class ProjectService:
             description=project.description,
             tags=project.tags,
             default_role=project.default_role,
+            role=role,
             created_at=project.system_info.created_at,
             updated_at=project.system_info.updated_at,
         )
@@ -143,6 +149,83 @@ class ProjectService:
         )
         return project
 
+    @staticmethod
+    def can_create_projects(user: User) -> bool:
+        """Return whether ``user`` may create a project they own.
+
+        Project creation is an explicit grant: system administrators always hold it, and a
+        regular user holds it only after an administrator sets ``can_create_projects``. The
+        owner of a project has editor rights in it, including creating chips and running
+        flows, so the grant is not given implicitly by joining or owning another project.
+        """
+        return user.system_role == SystemRole.ADMIN or user.can_create_projects
+
+    def create_owned_project(
+        self,
+        requester: User,
+        name: str,
+        description: str | None = None,
+        tags: Iterable[str] | None = None,
+    ) -> ProjectRecord:
+        """Create a project owned by ``requester`` after checking the creation grant.
+
+        A user without a default project gets the new project as their default, so the
+        API context resolves without an explicit ``X-Project-Id`` header.
+
+        Raises
+        ------
+        PermissionDeniedError
+            If the requester may not create projects.
+
+        """
+        if not self.can_create_projects(requester):
+            raise PermissionDeniedError(
+                "You are not allowed to create projects. Ask an administrator for access."
+            )
+        project = self.create_project(
+            owner_username=requester.username,
+            name=name.strip(),
+            description=description,
+            tags=tags,
+        )
+        if requester.default_project_id is None or requester.default_project_id == "":
+            user = self._user_repo.find_one({"user_id": requester.user_id})
+            if user is not None and (
+                user.default_project_id is None or user.default_project_id == ""
+            ):
+                self.set_user_default_project(user, project.project_id)
+        logger.info("User %s created project %s", requester.username, project.project_id)
+        return project
+
+    def set_default_project(self, requester: User, project_id: str) -> UserRecord:
+        """Make ``project_id`` the requester's default project.
+
+        The requester must be an active member or the owner of the project, so a default
+        never points at a project the user cannot read.
+
+        Raises
+        ------
+        NotFoundError
+            If the project or the user does not exist.
+        PermissionDeniedError
+            If the requester has no access to the project.
+
+        """
+        project = self._project_repo.find_by_id(project_id)
+        if project is None:
+            raise NotFoundError(f"Project '{project_id}' not found")
+        membership = self._membership_repo.get_active_membership(
+            project_id, requester.username, requester.user_id
+        )
+        if membership is None and project.owner_user_id != requester.user_id:
+            raise PermissionDeniedError(f"You do not have access to project '{project_id}'")
+        user = self._user_repo.find_one({"user_id": requester.user_id})
+        if user is None:
+            raise NotFoundError(f"User '{requester.username}' not found")
+        user.system_info.update_time()
+        self.set_user_default_project(user, project_id)
+        return user
+
     def ensure_default_project(self, user: UserRecord) -> ProjectRecord:
         """Ensure the given user has a default project and return it.
 
@@ -210,10 +293,16 @@ class ProjectService:
             List of projects.
 
         """
+        return [project for project, _ in self.list_projects_with_roles(username)]
+
+    def list_projects_with_roles(self, username: str) -> list[tuple[ProjectRecord, ProjectRole]]:
+        """List the user's active projects, sorted by name, each with the user's role."""
         user_id = self._user_id_for_username(username)
         memberships = self._membership_repo.find_by_user(user_id, status="active")
-        project_ids = [m.project_id for m in memberships]
-        return self._project_repo.find({"project_id": {"$in": project_ids}})
+        roles = {m.project_id: m.role for m in memberships}
+        projects = self._project_repo.find({"project_id": {"$in": list(roles)}})
+        projects.sort(key=lambda project: (project.name.casefold(), project.project_id))
+        return [(project, roles[project.project_id]) for project in projects]
 
     def update_project(self, project: ProjectRecord, data: dict[str, Any]) -> ProjectRecord:
         """Update project fields.
@@ -232,7 +321,7 @@ class ProjectService:
 
         """
         if data.get("name") is not None:
-            project.name = data["name"]
+            project.name = data["name"].strip()
         if data.get("description") is not None:
             project.description = data["description"]
         if data.get("tags") is not None:
@@ -248,6 +337,9 @@ class ProjectService:
     def delete_project(self, project_id: str, project: ProjectRecord) -> None:
         """Delete a project and its memberships.
 
+        Users whose default project it was are left without a default, so their requests
+        no longer resolve to a project that does not exist.
+
         Parameters
         ----------
         project_id : str
@@ -257,8 +349,28 @@ class ProjectService:
 
         """
         self._membership_repo.delete_by_project(project_id)
+        self._user_repo.clear_default_project(project_id)
         self._project_repo.delete(project)
         invalidate_project_cache(project_id)
+        invalidate_membership_cache(project_id)
+        invalidate_user_auth_cache()
+
+    def delete_owned_project(self, project: ProjectRecord, requester: User) -> None:
+        """Delete a project at its owner's request.
+
+        Raises
+        ------
+        ValidationError
+            If the project is the requester's default project; the owner chooses another
+            default first, so deleting a project never leaves them without one by accident.
+
+        """
+        if requester.default_project_id == project.project_id:
+            raise ValidationError(
+                "This is your default project. Set another default project before deleting it."
+            )
+        logger.warning("Deleting project %s by user %s", project.project_id, requester.username)
+        self.delete_project(project.project_id, project)
 
     def list_members(self, project_id: str) -> list[ProjectMembershipRecord]:
         """List active members of a project.
@@ -601,6 +713,53 @@ class ProjectService:
         )
 
         return project
+
+    def transfer_ownership_as(
+        self, requester: User, project_id: str, new_owner_username: str
+    ) -> ProjectRecord:
+        """Transfer ownership at the request of the project owner or a system administrator.
+
+        Raises
+        ------
+        NotFoundError
+            If the project does not exist.
+        PermissionDeniedError
+            If the requester is neither the project owner nor a system administrator.
+        ValidationError
+            If an owner names a user who is not an active member of the project.
+
+        """
+        project = self._project_repo.find_by_id(project_id)
+        if project is None:
+            raise NotFoundError(f"Project '{project_id}' not found")
+        if requester.system_role != SystemRole.ADMIN:
+            membership = self._membership_repo.get_active_membership(
+                project_id, requester.username, requester.user_id
+            )
+            is_owner = (
+                membership.role == ProjectRole.OWNER
+                if membership is not None
+                else project.owner_user_id == requester.user_id
+            )
+            if not is_owner:
+                raise PermissionDeniedError(
+                    "Only the project owner or a system administrator can transfer ownership"
+                )
+            # An owner hands the project only to someone already in it; administrators may
+            # assign any user, as they provision projects.
+            target_user_id = self._user_id_for_username(new_owner_username)
+            target_membership = self._membership_repo.get_active_membership(
+                project_id, new_owner_username, target_user_id
+            )
+            if target_membership is None:
+                raise ValidationError(
+                    f"User '{new_owner_username}' must be an active member of the project"
+                )
+        return self.transfer_ownership(
+            project_id=project_id,
+            new_owner_username=new_owner_username,
+            admin_username=requester.username,
+        )
 
     def invite_viewer(
         self, project_id: str, username: str, invited_by: str

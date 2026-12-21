@@ -23,6 +23,10 @@ interface ProjectContextType {
   canEdit: boolean;
   can: (permission: ProjectPermission) => boolean;
   loading: boolean;
+  /**
+   * Makes a project current. A project missing from the loaded list, such as one just
+   * created, is selected once the refetched list contains it.
+   */
   switchProject: (projectId: string) => void;
   refreshProjects: () => void;
 }
@@ -88,6 +92,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const [currentProject, setCurrentProject] = useState<ProjectResponse | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [role, setRole] = useState<ProjectRole | null>(null);
+  const [pendingProjectId, setPendingProjectId] = useState<string | null>(null);
 
   const {
     data: projectsData,
@@ -254,24 +259,54 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     urlProjectInitialized,
   ]);
 
+  const selectProject = useCallback(
+    (project: ProjectResponse) => {
+      if (project.project_id === projectId) return;
+      setCurrentProject(project);
+      setProjectId(project.project_id);
+      localStorage.setItem(PROJECT_STORAGE_KEY, project.project_id);
+      // A new history entry, so Back returns to the previous project with its chip intact.
+      writeProjectToUrl(project.project_id, "push", { clearProjectScopedParams: true });
+      resetProjectScopedQueries(queryClient);
+    },
+    [projectId, queryClient, writeProjectToUrl],
+  );
+
   const switchProject = useCallback(
     (newProjectId: string) => {
       const project = projects.find((p) => p.project_id === newProjectId);
-      if (project && project.project_id !== projectId) {
-        setCurrentProject(project);
-        setProjectId(project.project_id);
-        localStorage.setItem(PROJECT_STORAGE_KEY, project.project_id);
-        // A new history entry, so Back returns to the previous project with its chip intact.
-        writeProjectToUrl(project.project_id, "push", { clearProjectScopedParams: true });
-        resetProjectScopedQueries(queryClient);
+      if (project) {
+        selectProject(project);
+        return;
       }
+      // Not loaded yet: keep the current project until the refetched list has the new one,
+      // so the selection effect never falls back to another project in between.
+      setPendingProjectId(newProjectId);
+      void refetch().then((result) => {
+        const loaded = result.data?.data?.projects ?? [];
+        if (!loaded.some((p) => p.project_id === newProjectId)) setPendingProjectId(null);
+      });
     },
-    [projects, projectId, queryClient, writeProjectToUrl],
+    [projects, refetch, selectProject],
   );
+
+  useEffect(() => {
+    if (!pendingProjectId) return;
+    const project = projects.find((p) => p.project_id === pendingProjectId);
+    if (!project) return;
+    setPendingProjectId(null);
+    selectProject(project);
+  }, [pendingProjectId, projects, selectProject]);
 
   const refreshProjects = useCallback(() => {
     refetch();
   }, [refetch]);
+
+  // The list is refetched after a rename, so prefer its copy over the one kept at selection.
+  const activeProject = useMemo(
+    () => projects.find((p) => p.project_id === projectId) ?? currentProject,
+    [currentProject, projectId, projects],
+  );
 
   const isOwner = role === "owner";
   const isEditor = role === "editor";
@@ -284,7 +319,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<ProjectContextType>(
     () => ({
-      currentProject,
+      currentProject: activeProject,
       projects,
       projectId,
       role,
@@ -298,7 +333,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       refreshProjects,
     }),
     [
-      currentProject,
+      activeProject,
       projects,
       projectId,
       role,

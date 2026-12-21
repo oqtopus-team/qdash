@@ -7,8 +7,14 @@ A project holds a team's chips, calibration values, workflows, results, and disc
 
 ## Active Project
 
-Use the project selector to switch projects. Confirm the project and chip before running a
-calibration or changing shared data. Every new account starts with its own default project.
+Use the project selector to switch among the projects you belong to. Confirm the project and
+chip before running a calibration or changing shared data. Switching drops the data shown for
+the previous project, so pages load only the selected project's records.
+
+QDash opens the project named in the link you follow, or else the project you last used in this
+browser. Your default project opens when neither names one, and an API client uses it when it
+names none. To change it, open **Settings → Project** and select **Set as default** on another
+project.
 
 ## Choose a Project Role
 
@@ -19,11 +25,30 @@ calibration or changing shared data. Every new account starts with its own defau
 | Owner | Editor access plus membership, settings, and deletion |
 
 Each project has one Owner. Transfer ownership before that person leaves; the previous Owner
-becomes an Editor. A system Admin still needs project membership to read calibration data.
+becomes an Editor. An Owner can transfer ownership only to an active member of the project; an
+administrator can transfer it to any user. A system Admin still needs project membership to read
+calibration data.
 
 ## Create a Project
 
-A system administrator creates projects and assigns owners from **Admin**.
+A system administrator can always create projects and assign owners from **Admin**. Other users
+create projects only after an administrator turns on **Can create projects** for them under
+**Admin → Users → Edit User**. With that permission:
+
+1. Open **Settings → Project**, or select **New or manage projects** in the project selector.
+2. Select **New project**, enter a name and an optional description, and select
+   **Create project**.
+
+You become the project's Owner and QDash switches to it. A new project starts with no chips or
+calibration data and stays private until you add members. Your first project also becomes your
+default project.
+
+Owning a project gives you Editor access in it, which includes creating chips and running
+calibrations. A chip in any project can use the deployment's physical device, and a running
+calibration blocks only other runs in the same project. Administrators should therefore grant
+**Can create projects** only to users they already trust with device access, and those users
+should coordinate device time with the owners of shared projects. Joining a project grants only
+the role its Owner assigns.
 
 ## Manage Members
 
@@ -36,7 +61,10 @@ As the project owner:
 
 ![Adding a project member](/qdash/images/guides/add-project-member.gif)
 
-Deleting a project removes its project records and cannot be undone through the UI.
+Under **Current project**, the Owner can rename the project, change its description, or delete
+it. Deleting a project removes its project records and memberships and cannot be undone through
+the UI. You cannot delete your own default project; set another default first. Members whose
+default it was are left without a default project.
 
 ## Share Results
 

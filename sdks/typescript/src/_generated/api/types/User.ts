@@ -15,4 +15,6 @@ export interface User {
     default_project_id?: (string | null) | undefined;
     must_change_password?: boolean | undefined;
     system_role?: QDashApi.SystemRole | undefined;
+    /** Whether an administrator allowed the user to create projects they own */
+    can_create_projects?: boolean | undefined;
 }

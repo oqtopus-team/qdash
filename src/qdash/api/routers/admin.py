@@ -129,6 +129,7 @@ def update_user_settings(
         avatar_key=request.avatar_key,
         disabled=request.disabled,
         system_role=request.system_role,
+        can_create_projects=request.can_create_projects,
     )
 
 

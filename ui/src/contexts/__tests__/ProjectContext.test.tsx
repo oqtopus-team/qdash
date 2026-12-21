@@ -20,21 +20,27 @@ vi.mock("@/contexts/AuthContext", () => ({
   }),
 }));
 
+/** Projects the server lists; a test adds one to stand for a project created meanwhile. */
+const listState = vi.hoisted(() => ({
+  projects: [] as Array<{ project_id: string; name: string }>,
+}));
+
+function listedProjects() {
+  return [
+    { project_id: "project-1", name: "One" },
+    { project_id: "project-2", name: "Two" },
+    ...listState.projects,
+  ];
+}
+
 vi.mock("@/client/projects/projects", () => ({
   // Like the generated hook, which is disabled until there is a token.
   useListProjects: () => ({
-    data: authState.accessToken
-      ? {
-          data: {
-            projects: [
-              { project_id: "project-1", name: "One" },
-              { project_id: "project-2", name: "Two" },
-            ],
-          },
-        }
-      : undefined,
+    data: authState.accessToken ? { data: { projects: listedProjects() } } : undefined,
     isLoading: false,
-    refetch: vi.fn(),
+    // The server answers after the request, so the answer includes what was created meanwhile.
+    refetch: () =>
+      Promise.resolve().then(() => ({ data: { data: { projects: listedProjects() } } })),
   }),
   useListProjectMembers: () => ({ data: undefined }),
 }));
@@ -74,6 +80,9 @@ function Probe() {
       <button type="button" onClick={() => switchProject("project-2")}>
         Switch
       </button>
+      <button type="button" onClick={() => switchProject("project-3")}>
+        Switch to new
+      </button>
     </div>
   );
 }
@@ -112,6 +121,7 @@ describe("ProjectProvider project switch", () => {
     cleanup();
     authState.accessToken = "token";
     authState.loading = false;
+    listState.projects = [];
     window.localStorage.clear();
     window.history.replaceState(null, "", "/");
   });
@@ -186,6 +196,35 @@ describe("ProjectProvider project switch", () => {
     // Answers that do not depend on the project are kept.
     expect(screen.getByTestId("projects").textContent).toBe("projects");
     expect(projectListRequests).toBe(1);
+  });
+
+  it("selects a project created after the list loaded once the refetched list has it", async () => {
+    window.history.replaceState(null, "", "/chip?project=project-1");
+    const { rerender } = renderProvider();
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
+
+    act(() => screen.getByRole("button", { name: "Switch to new" }).click());
+    // Until the list has it, the current project stays instead of falling back elsewhere.
+    expect(screen.getByTestId("project").textContent).toBe("project-1");
+    expect(query().get("project")).toBe("project-1");
+    listState.projects = [{ project_id: "project-3", name: "Three" }];
+    rerender();
+
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-3"));
+    expect(query().get("project")).toBe("project-3");
+    expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBe("project-3");
+  });
+
+  it("stays on the current project when the requested one never appears", async () => {
+    window.history.replaceState(null, "", "/chip?project=project-1");
+    const { rerender } = renderProvider();
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
+
+    await act(async () => screen.getByRole("button", { name: "Switch to new" }).click());
+    rerender();
+
+    expect(screen.getByTestId("project").textContent).toBe("project-1");
+    expect(query().get("project")).toBe("project-1");
   });
 
   it("returns to the previous project and its chip with Back", async () => {

@@ -87,6 +87,7 @@ class AdminService:
             avatar_key=user.avatar_key,
             disabled=user.disabled,
             system_role=user.system_role,
+            can_create_projects=user.can_create_projects,
             default_project_id=user.default_project_id,
             must_change_password=user.must_change_password,
             created_at=user.system_info.created_at if user.system_info else None,
@@ -248,6 +249,7 @@ class AdminService:
                     avatar_key=u.avatar_key,
                     disabled=u.disabled,
                     system_role=u.system_role,
+                    can_create_projects=u.can_create_projects,
                     default_project_id=project_id,
                     must_change_password=u.must_change_password,
                 )
@@ -274,6 +276,7 @@ class AdminService:
         avatar_key: str | None = None,
         disabled: bool | None = None,
         system_role: SystemRole | None = None,
+        can_create_projects: bool | None = None,
     ) -> UserDetailResponse:
         """Update user settings with validation."""
         user = self._user_repo.find_by_username(username)
@@ -317,6 +320,8 @@ class AdminService:
             user.disabled = disabled
         if system_role is not None:
             user.system_role = system_role
+        if can_create_projects is not None:
+            user.can_create_projects = can_create_projects
 
         if user.system_info:
             user.system_info.updated_at = now()

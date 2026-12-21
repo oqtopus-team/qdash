@@ -34,7 +34,7 @@ class ProjectsClient:
         self, *, request_options: typing.Optional[RequestOptions] = None
     ) -> QdashApiSchemasProjectProjectListResponse:
         """
-        List all projects the user has access to.
+        List the projects the user is an active member of, with the user's role in each.
 
         Parameters
         ----------
@@ -70,6 +70,10 @@ class ProjectsClient:
     ) -> ProjectResponse:
         """
         Create a new project with the current user as owner.
+
+        System administrators and users an administrator allowed to create projects
+        (``can_create_projects``) may call this; others receive 403. A user without a default
+        project gets the new project as their default.
 
         Parameters
         ----------
@@ -145,7 +149,10 @@ class ProjectsClient:
 
     def delete_project(self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None) -> None:
         """
-        Delete a project. Owner only.
+        Delete a project and its memberships. Owner only.
+
+        The owner's default project cannot be deleted; set another default first. Users whose
+        default it was are left without a default project.
 
         Parameters
         ----------
@@ -415,7 +422,10 @@ class ProjectsClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ProjectResponse:
         """
-        Transfer project ownership to another user. Admin only.
+        Transfer project ownership to another user.
+
+        The project owner may transfer to an active member; a system administrator may transfer
+        to any user. The previous owner stays in the project as an editor.
 
         Parameters
         ----------
@@ -474,7 +484,7 @@ class AsyncProjectsClient:
         self, *, request_options: typing.Optional[RequestOptions] = None
     ) -> QdashApiSchemasProjectProjectListResponse:
         """
-        List all projects the user has access to.
+        List the projects the user is an active member of, with the user's role in each.
 
         Parameters
         ----------
@@ -518,6 +528,10 @@ class AsyncProjectsClient:
     ) -> ProjectResponse:
         """
         Create a new project with the current user as owner.
+
+        System administrators and users an administrator allowed to create projects
+        (``can_create_projects``) may call this; others receive 403. A user without a default
+        project gets the new project as their default.
 
         Parameters
         ----------
@@ -609,7 +623,10 @@ class AsyncProjectsClient:
 
     async def delete_project(self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None) -> None:
         """
-        Delete a project. Owner only.
+        Delete a project and its memberships. Owner only.
+
+        The owner's default project cannot be deleted; set another default first. Users whose
+        default it was are left without a default project.
 
         Parameters
         ----------
@@ -927,7 +944,10 @@ class AsyncProjectsClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ProjectResponse:
         """
-        Transfer project ownership to another user. Admin only.
+        Transfer project ownership to another user.
+
+        The project owner may transfer to an active member; a system administrator may transfer
+        to any user. The previous owner stays in the project as an editor.
 
         Parameters
         ----------
