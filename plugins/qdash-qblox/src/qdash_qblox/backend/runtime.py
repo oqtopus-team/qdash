@@ -1,0 +1,485 @@
+"""The runners that execute schedule requests: Qblox's ``HardwareAgent``, and replay alone.
+
+:func:`open_runner` builds the runner the options call for:
+
+- ``mode: hardware`` builds a ``HardwareAgent`` from the native hardware configuration and
+  quantum device, connects the Clusters at the addresses the configuration names, and
+  refuses to continue if any of them came up as a dummy, which the ``HardwareAgent`` does on
+  its own for a Cluster without an address. Each request runs its native schedule and
+  returns the acquired signal as a ``live`` result. Nothing in this path reads replay data.
+- ``mode: dummy`` with ``dummy_cluster: true`` (the default) builds the ``HardwareAgent``
+  with ``create_dummy_connections=True``, so the same native schedule compiles and executes
+  on dummy Clusters, then serves the matching replay dataset as a ``replay`` result. The
+  dummy Cluster's own acquisitions carry no signal and are discarded.
+- ``mode: dummy`` with ``dummy_cluster: false`` serves replay datasets without running
+  anything from ``qblox_scheduler``; the provenance records that no schedule executed.
+
+``qblox_scheduler`` and the device-element modules are imported only inside
+:func:`open_runner`, so this module imports without the ``backend`` extra.
+"""
+
+from __future__ import annotations
+
+import copy
+import importlib
+import math
+import threading
+from collections.abc import Mapping
+from contextlib import suppress
+from importlib import metadata
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
+
+import numpy as np
+
+from qdash_qblox.backend.config import NativeConfig, NativeConfigError, QbloxBackendOptions
+from qdash_qblox.backend.replay import BUNDLED_REPLAY_DIR, ReplayStore
+from qdash_qblox.backend.session import (
+    AbandonedCallError,
+    MeasurementResult,
+    ScheduleRequest,
+    ScheduleRunner,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+MISSING_QBLOX_MESSAGE: Final = (
+    "The qblox backend needs qblox-scheduler to run schedules. Install the plugin with its "
+    "backend extra into the QDash worker environment: "
+    "`uv pip install -e 'plugins/qdash-qblox[backend]'`."
+)
+
+
+class HardwareModeError(RuntimeError):
+    """Hardware mode found a dummy Cluster, so it refuses to acquire anything."""
+
+
+class DummyModeError(RuntimeError):
+    """Dummy mode found a Cluster connected to an instrument, so it refuses to run."""
+
+
+class AcquisitionError(RuntimeError):
+    """The ``HardwareAgent`` returned no usable acquisition for a request."""
+
+
+def package_version(name: str) -> str:
+    """Return the installed version of distribution ``name``, or ``not installed``."""
+    try:
+        return metadata.version(name)
+    except metadata.PackageNotFoundError:
+        return "not installed"
+
+
+def call_with_timeout(
+    function: Callable[[], Any],
+    timeout_s: float,
+    what: str,
+    *,
+    on_late: Callable[[], object] | None = None,
+) -> Any:
+    """Return ``function()``, or raise :class:`AbandonedCallError` if it runs too long.
+
+    The call runs on a daemon thread, so a hung connection cannot block the worker. The
+    thread cannot be stopped, so on a timeout the call is abandoned, not cancelled: it may
+    still finish and open what the caller has already cleaned up. When it does, ``on_late``
+    runs on that thread to close what it created, and only then do the callbacks handed to
+    :meth:`AbandonedCallError.hand_off` run, such as releasing the instrument lease. Exactly
+    one side decides under one lock: either the caller sees the result, or the call is
+    abandoned, ``on_late`` runs once, and every handed-off callback runs once.
+
+    Raises:
+        AbandonedCallError: If the call does not finish in time.
+
+    """
+    outcome: dict[str, Any] = {}
+    guard = threading.Lock()
+    finished = threading.Event()
+    abandoned = threading.Event()
+    cleaned_up = threading.Event()
+    deferred: list[Callable[[], object]] = []
+
+    def target() -> None:
+        try:
+            outcome["value"] = function()
+        except BaseException as e:  # Re-raised in the caller's thread.
+            outcome["error"] = e
+        finally:
+            with guard:
+                finished.set()
+                late = abandoned.is_set()
+            if late:
+                if on_late is not None:
+                    with suppress(Exception):
+                        on_late()
+                with guard:
+                    cleaned_up.set()
+                    pending = list(deferred)
+                    deferred.clear()
+                for callback in pending:
+                    with suppress(Exception):
+                        callback()
+
+    def hand_off(callback: Callable[[], object]) -> None:
+        with guard:
+            if not cleaned_up.is_set():
+                deferred.append(callback)
+                return
+        callback()
+
+    thread = threading.Thread(target=target, name=f"qdash-qblox-{what}", daemon=True)
+    thread.start()
+    thread.join(timeout_s)
+    with guard:
+        if not finished.is_set():
+            abandoned.set()
+            raise AbandonedCallError(
+                f"Timed out after {timeout_s:.1f} s waiting to {what}; the instruments stay "
+                "claimed until the abandoned attempt finishes and is cleaned up",
+                hand_off,
+            )
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("value")
+
+
+def extract_signal(dataset: Any, request: ScheduleRequest) -> np.ndarray:
+    """Return the averaged complex signal of ``request`` from a ``HardwareAgent`` dataset.
+
+    The ``HardwareAgent`` averages acquisitions with equal coordinates, so the variable
+    under the request's acquisition label holds one value per sweep point. A dataset that
+    kept every repetition is averaged here.
+
+    Raises:
+        AcquisitionError: If the label is missing or its size does not fit the sweep.
+
+    """
+    try:
+        variable = dataset[request.acq_label]
+    except (KeyError, TypeError) as e:
+        raise AcquisitionError(
+            f"Schedule {request.name} returned no acquisition {request.acq_label!r}"
+        ) from e
+    values = np.asarray(getattr(variable, "values", variable), dtype=np.complex128)
+    points = request.points
+    if values.size == points:
+        return values.ravel()
+    if values.size and values.size % points == 0:
+        return values.reshape(-1, points).mean(axis=0)
+    raise AcquisitionError(
+        f"Schedule {request.name} returned {values.size} acquisitions for a sweep of "
+        f"{points} points"
+    )
+
+
+def replay_store(options: QbloxBackendOptions) -> ReplayStore:
+    """Return the replay datasets the dummy mode serves."""
+    return ReplayStore(
+        Path(options.replay_dir).expanduser()
+        if options.replay_dir is not None
+        else BUNDLED_REPLAY_DIR
+    )
+
+
+class ReplayOnlyRunner:
+    """Dummy mode without a dummy Cluster: replay datasets, and nothing executed."""
+
+    def __init__(self, store: ReplayStore) -> None:
+        """Serve the datasets of ``store``."""
+        self.store = store
+
+    def run(self, request: ScheduleRequest) -> MeasurementResult:
+        """Return the replay dataset recorded for exactly ``request``."""
+        dataset = self.store.lookup(request)
+        return MeasurementResult(
+            request=request,
+            signal=dataset.signal,
+            origin="replay",
+            provenance={
+                "mode": "dummy",
+                "schedule_executed": False,
+                **self.store.provenance(dataset, request),
+            },
+        )
+
+    def version(self) -> str:
+        """Describe the runner."""
+        return "qdash-qblox replay (no qblox-scheduler execution)"
+
+    def close(self) -> None:
+        """Nothing to release."""
+
+
+class HardwareAgentRunner:
+    """Run native schedules through a connected ``HardwareAgent``.
+
+    In hardware mode the acquired signal is the result. In dummy mode the schedule runs on
+    dummy Clusters and the result is the matching replay dataset.
+    """
+
+    def __init__(
+        self,
+        agent: Any,
+        options: QbloxBackendOptions,
+        *,
+        store: ReplayStore | None = None,
+        versions: dict[str, str] | None = None,
+    ) -> None:
+        """Drive the connected ``agent``; ``store`` is required in dummy mode.
+
+        Raises:
+            ValueError: If dummy mode has no replay store.
+
+        """
+        if options.mode == "dummy" and store is None:
+            raise ValueError("Dummy mode needs a replay store")
+        self.agent = agent
+        self.options = options
+        self.store = store if options.mode == "dummy" else None
+        self.versions = dict(versions or {})
+        self._timeout_s = max(1, math.ceil(options.result_timeout_s))
+
+    def run(self, request: ScheduleRequest) -> MeasurementResult:
+        """Run the request's schedule; stop the instruments if it fails or is cancelled.
+
+        Raises:
+            ReplayError: In dummy mode, before anything runs, if no dataset matches.
+            AcquisitionError: If the acquisitions do not fit the sweep.
+            TimeoutError: If the acquisitions do not arrive within ``result_timeout_s``.
+
+        """
+        # Look the replay up before executing, so a mismatch fails without running anything.
+        dataset = None if self.store is None else self.store.lookup(request)
+        element = self.agent.quantum_device.get_element(request.element)
+        schedule = request.build(element)
+        save = self.options.output_dir is not None
+        try:
+            acquired = self.agent.run(
+                schedule,
+                timeout=self._timeout_s,
+                save_to_experiment=save,
+                save_snapshot=save,
+            )
+        except BaseException:
+            self.stop()
+            raise
+        provenance: dict[str, Any] = {
+            "mode": self.options.mode,
+            "schedule_executed": True,
+            "result_timeout_s": self._timeout_s,
+            **self.versions,
+        }
+        if dataset is None or self.store is None:
+            return MeasurementResult(
+                request=request,
+                signal=extract_signal(acquired, request),
+                origin="live",
+                provenance=provenance,
+            )
+        return MeasurementResult(
+            request=request,
+            signal=dataset.signal,
+            origin="replay",
+            provenance={**provenance, **self.store.provenance(dataset, request)},
+        )
+
+    def stop(self) -> None:
+        """Stop every sequencer the instrument coordinator started; never raises."""
+        with suppress(Exception):
+            self.agent.instrument_coordinator.stop()
+
+    def version(self) -> str:
+        """Describe the software stack and the mode."""
+        stack = ", ".join(f"{name} {value}" for name, value in sorted(self.versions.items()))
+        return f"{stack} ({self.options.mode} mode)"
+
+    def close(self) -> None:
+        """Stop the sequencers, then close the Clusters and the coordinator; never raises."""
+        close_agent(self.agent)
+
+
+def owned_instruments(agent: Any) -> list[Any]:
+    """Return the QCoDeS instruments ``agent`` itself created, never one found by name.
+
+    The ``HardwareAgent`` keeps the instrument-coordinator component it made for each
+    Cluster (``ClusterComponent``, itself an instrument named ``ic_<name>``) in
+    ``_clusters``, and each component holds the exact Cluster instance it wraps. Closing
+    those objects closes only this agent's connections: QCoDeS removes an instrument from
+    its registry by identity, so another connection that registered the same name keeps
+    its instrument. ``get_clusters()`` is not used, because on an agent with no Clusters it
+    starts connecting. A Cluster the agent created but never stored (a connection that
+    failed part way) is not reachable here and is left to the next connection, which
+    recreates it.
+    """
+    components = vars(agent).get("_clusters")
+    if not isinstance(components, Mapping):
+        return []
+    owned: list[Any] = []
+    for component in components.values():
+        owned.append(component)
+        cluster = getattr(component, "cluster", None)
+        if cluster is not None and cluster is not component:
+            owned.append(cluster)
+    return owned
+
+
+def close_agent(agent: Any, *, stop: bool = True) -> None:
+    """Stop the sequencers, close the agent's Clusters and its coordinator; never raises.
+
+    Only the instruments ``agent`` created are closed (:func:`owned_instruments`), so
+    closing an abandoned or failed attempt never reaches a Cluster another connection
+    holds under the same name. ``stop=False`` only closes the connections, for an agent
+    that never ran a schedule and no longer holds the instrument lease: stopping would
+    reach sequencers that another holder of the Cluster may be running.
+    """
+    if stop:
+        with suppress(Exception):
+            agent.instrument_coordinator.stop()
+    for instrument in owned_instruments(agent):
+        with suppress(Exception):
+            instrument.close()
+    with suppress(Exception):
+        agent.instrument_coordinator.close()
+
+
+def import_element_modules(options: QbloxBackendOptions) -> None:
+    """Import the modules that register the quantum device's element types.
+
+    Raises:
+        ImportError: Naming the option, if a module is missing.
+
+    """
+    for module in options.device_element_modules:
+        try:
+            importlib.import_module(module)
+        except ImportError as e:
+            raise ImportError(
+                f"Cannot import {module!r} from backend_options.device_element_modules: {e}. "
+                "It defines the device element classes (such as BasicTransmonElement) the "
+                "quantum device names; install it in the worker or list the module that "
+                "defines them."
+            ) from e
+
+
+def check_cluster_kinds(agent: Any, options: QbloxBackendOptions) -> dict[str, bool]:
+    """Return each Cluster's ``is_dummy`` flag after checking it suits the mode.
+
+    Raises:
+        HardwareModeError: In hardware mode, if any Cluster is a dummy.
+        DummyModeError: In dummy mode, if any Cluster is connected to an instrument.
+
+    """
+    kinds = {str(name): bool(cluster.is_dummy) for name, cluster in agent.get_clusters().items()}
+    if options.mode == "hardware":
+        dummies = sorted(name for name, is_dummy in kinds.items() if is_dummy)
+        if dummies:
+            raise HardwareModeError(
+                f"Hardware mode connected {', '.join(dummies)} as dummy Clusters. It never "
+                "falls back to dummy acquisition; set each Cluster's ip in the hardware "
+                "configuration, or select mode 'dummy' explicitly."
+            )
+    else:
+        live = sorted(name for name, is_dummy in kinds.items() if not is_dummy)
+        if live:
+            raise DummyModeError(
+                f"Dummy mode connected {', '.join(live)} to an instrument; it must never "
+                "touch hardware"
+            )
+    return kinds
+
+
+def build_hardware_agent(
+    options: QbloxBackendOptions, config: NativeConfig, agent_class: Any
+) -> Any:
+    """Construct and connect a ``HardwareAgent`` for ``options.mode``, checking the Clusters.
+
+    The native documents are passed as deep copies, so the agent never changes the backend's
+    view of them.
+
+    Raises:
+        TimeoutError: If the Clusters do not connect within ``connect_timeout_s``.
+        HardwareModeError: In hardware mode, if a Cluster came up as a dummy.
+        DummyModeError: In dummy mode, if a Cluster came up connected.
+        NativeConfigError: If an element of the configuration is missing from the agent.
+
+    """
+    agent = agent_class(
+        copy.deepcopy(dict(config.hardware_config)),
+        copy.deepcopy(dict(config.quantum_device)),
+        create_dummy_connections=options.mode == "dummy",
+        output_dir=options.output_dir,
+    )
+    try:
+        call_with_timeout(
+            agent.connect_clusters,
+            options.connect_timeout_s,
+            "connect the Qblox Clusters",
+            # A connection that completes after the timeout registers its Clusters after
+            # the cleanup below ran; close them again then, so none is left open. The
+            # session keeps the instrument lease until this has run (AbandonedCallError),
+            # so no other connection overlaps; the agent ran nothing, so nothing is stopped.
+            on_late=lambda: close_agent(agent, stop=False),
+        )
+        check_cluster_kinds(agent, options)
+        for name in config.element_names:
+            try:
+                agent.quantum_device.get_element(name)
+            except Exception as e:
+                raise NativeConfigError(
+                    f"The HardwareAgent's quantum device has no element {name!r}"
+                ) from e
+    except BaseException:
+        close_agent(agent)
+        raise
+    return agent
+
+
+def open_runner(options: QbloxBackendOptions, config: NativeConfig) -> ScheduleRunner:
+    """Return the runner ``options`` call for, connected and checked.
+
+    Raises:
+        ImportError: If ``qblox_scheduler`` or a device-element module is missing.
+        TimeoutError: If the Clusters do not connect in time.
+        HardwareModeError: In hardware mode, if a Cluster came up as a dummy.
+        DummyModeError: In dummy mode, if a Cluster came up connected.
+
+    """
+    if options.mode == "dummy" and not options.dummy_cluster:
+        return ReplayOnlyRunner(replay_store(options))
+    try:
+        from qblox_scheduler import HardwareAgent
+    except ImportError as e:
+        raise ImportError(MISSING_QBLOX_MESSAGE) from e
+    import_element_modules(options)
+    agent = build_hardware_agent(options, config, HardwareAgent)
+    versions = {
+        "qblox-scheduler": package_version("qblox-scheduler"),
+        "qblox-instruments": package_version("qblox-instruments"),
+    }
+    store = replay_store(options) if options.mode == "dummy" else None
+    return HardwareAgentRunner(
+        agent,
+        options,
+        store=store,
+        versions=versions,
+    )
+
+
+__all__ = [
+    "MISSING_QBLOX_MESSAGE",
+    "AcquisitionError",
+    "DummyModeError",
+    "HardwareAgentRunner",
+    "HardwareModeError",
+    "ReplayOnlyRunner",
+    "build_hardware_agent",
+    "call_with_timeout",
+    "check_cluster_kinds",
+    "close_agent",
+    "extract_signal",
+    "import_element_modules",
+    "open_runner",
+    "owned_instruments",
+    "package_version",
+    "replay_store",
+]

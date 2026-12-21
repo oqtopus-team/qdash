@@ -48,6 +48,7 @@ FLOW_TEMPLATE_DIRS = (
     PLUGINS_DIR / "qdash-qibocal-emulator/src/qdash_qibocal_emulator/templates",
     PLUGINS_DIR / "qdash-tergite-emulator/src/qdash_tergite_emulator/templates",
     PLUGINS_DIR / "qdash-qm/src/qdash_qm/templates",
+    PLUGINS_DIR / "qdash-qblox/src/qdash_qblox/templates",
 )
 
 # Packages known today. Discovery must find each of them, so a pyproject layout change cannot
@@ -59,6 +60,7 @@ _KNOWN_PLUGIN_PACKAGES = frozenset(
         "qdash_qibocal_emulator",
         "qdash_tergite_emulator",
         "qdash_qm",
+        "qdash_qblox",
         "qdash_slack",
     }
 )
@@ -212,6 +214,7 @@ def test_plugin_source_roots_cover_known_plugins() -> None:
         "qdash-qibocal-emulator",
         "qdash-tergite-emulator",
         "qdash-qm",
+        "qdash-qblox",
         "qdash-slack",
         "minimal-backend-plugin",
     } <= roots, (
