@@ -215,6 +215,21 @@ describe("ProjectProvider project switch", () => {
     expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBe("project-3");
   });
 
+  it("keeps a loaded project chosen while a new project was still pending", async () => {
+    window.history.replaceState(null, "", "/chip?project=project-1");
+    const { rerender } = renderProvider();
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
+
+    act(() => screen.getByRole("button", { name: "Switch to new" }).click());
+    act(() => screen.getByRole("button", { name: "Switch" }).click());
+    listState.projects = [{ project_id: "project-3", name: "Three" }];
+    await act(async () => rerender());
+
+    expect(screen.getByTestId("project").textContent).toBe("project-2");
+    expect(query().get("project")).toBe("project-2");
+    expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBe("project-2");
+  });
+
   it("stays on the current project when the requested one never appears", async () => {
     window.history.replaceState(null, "", "/chip?project=project-1");
     const { rerender } = renderProvider();

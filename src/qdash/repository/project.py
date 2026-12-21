@@ -2,6 +2,8 @@
 
 from typing import Any, TypeAlias
 
+from pymongo.errors import DuplicateKeyError
+
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.project import ProjectDocument
@@ -9,6 +11,10 @@ from qdash.dbmodel.project import ProjectDocument
 # The stored project this repository returns and accepts. Services name it through this alias
 # so they depend on the repository's contract, not on the persistence model.
 ProjectRecord: TypeAlias = ProjectDocument
+
+
+class DuplicateProjectNameError(Exception):
+    """The owner already has a project with this name (its unique index rejected the write)."""
 
 
 class MongoProjectRepository:
@@ -60,8 +66,14 @@ class MongoProjectRepository:
 
         Args:
             project: Project document to save
+
+        Raises:
+            DuplicateProjectNameError: If the owner already has a project with its name.
         """
-        project.save()
+        try:
+            project.save()
+        except DuplicateKeyError as exc:
+            raise DuplicateProjectNameError(project.name) from exc
 
     def delete(self, project: ProjectDocument) -> None:
         """Delete a project document.

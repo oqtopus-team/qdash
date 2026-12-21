@@ -12,6 +12,7 @@ import {
   getListProjectsQueryKey,
   useDeleteProject,
   useUpdateProject,
+  type ListProjectsQueryResult,
 } from "@/client/projects/projects";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import type { ProjectResponse } from "@/schemas";
@@ -61,7 +62,19 @@ function ProjectDetailsForm({ project, isDefault }: ProjectDetailsFormProps) {
       await deleteMutation.mutateAsync({ projectId: project.project_id });
       setConfirmDelete(false);
       toast.success(`Deleted ${project.name}`);
-      // The project context falls back to another project once the list drops this one.
+      // Drop the project from the cache first: the refetch swallows its own failure, and the
+      // project context falls back to another project once the list no longer has this one.
+      queryClient.setQueryData<ListProjectsQueryResult>(getListProjectsQueryKey(), (cached) =>
+        cached
+          ? {
+              ...cached,
+              data: {
+                ...cached.data,
+                projects: cached.data.projects.filter((p) => p.project_id !== project.project_id),
+              },
+            }
+          : cached,
+      );
       await refreshProjects();
     } catch (error) {
       setConfirmDelete(false);
@@ -172,6 +185,7 @@ export function ProjectDetailsCard() {
         </p>
         {isOwner ? (
           <ProjectDetailsForm
+            key={currentProject.project_id}
             project={currentProject}
             isDefault={user?.default_project_id === currentProject.project_id}
           />

@@ -276,6 +276,8 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     (newProjectId: string) => {
       const project = projects.find((p) => p.project_id === newProjectId);
       if (project) {
+        // A later choice supersedes a project still waiting for the refetched list.
+        setPendingProjectId(null);
         selectProject(project);
         return;
       }

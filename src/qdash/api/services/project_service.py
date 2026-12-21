@@ -12,7 +12,12 @@ from qdash.api.lib.auth_cache import (
     invalidate_project_cache,
     invalidate_user_auth_cache,
 )
-from qdash.api.lib.errors import NotFoundError, PermissionDeniedError, ValidationError
+from qdash.api.lib.errors import (
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+    ValidationError,
+)
 from qdash.api.schemas.project import MemberResponse, ProjectResponse
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.user import SystemRole
@@ -21,7 +26,7 @@ from qdash.repository import (
     MongoProjectRepository,
     MongoUserRepository,
 )
-from qdash.repository.project import ProjectRecord
+from qdash.repository.project import DuplicateProjectNameError, ProjectRecord
 from qdash.repository.project_membership import ProjectMembershipRecord
 
 if TYPE_CHECKING:
@@ -188,12 +193,11 @@ class ProjectService:
             description=description,
             tags=tags,
         )
-        if requester.default_project_id is None or requester.default_project_id == "":
-            user = self._user_repo.find_one({"user_id": requester.user_id})
-            if user is not None and (
-                user.default_project_id is None or user.default_project_id == ""
-            ):
-                self.set_user_default_project(user, project.project_id)
+        # The auth snapshot may be stale, so the write itself carries the no-default condition.
+        if self._user_repo.set_default_project(
+            requester.user_id, project.project_id, only_if_unset=True
+        ):
+            invalidate_user_auth_cache(requester.user_id)
         logger.info("User %s created project %s", requester.username, project.project_id)
         return project
 
@@ -219,11 +223,12 @@ class ProjectService:
         )
         if membership is None and project.owner_user_id != requester.user_id:
             raise PermissionDeniedError(f"You do not have access to project '{project_id}'")
+        if not self._user_repo.set_default_project(requester.user_id, project_id):
+            raise NotFoundError(f"User '{requester.username}' not found")
+        invalidate_user_auth_cache(requester.user_id)
         user = self._user_repo.find_one({"user_id": requester.user_id})
         if user is None:
             raise NotFoundError(f"User '{requester.username}' not found")
-        user.system_info.update_time()
-        self.set_user_default_project(user, project_id)
         return user
 
     def ensure_default_project(self, user: UserRecord) -> ProjectRecord:
@@ -258,25 +263,22 @@ class ProjectService:
 
         project_name = f"{user.username}'s project"
         new_project = self.create_project(owner_username=user.username, name=project_name)
-        user.default_project_id = new_project.project_id
-        user.system_info.update_time()
-        self._user_repo.save(user)
-        invalidate_user_auth_cache(user.user_id)
+        self.set_user_default_project(user, new_project.project_id)
         return new_project
 
     def set_user_default_project(self, user: UserRecord, project_id: str) -> None:
-        """Set the default project for a user and persist.
+        """Set the default project for a user and persist only that field.
 
         Parameters
         ----------
         user : UserRecord
-            The user document.
+            The user document; its ``default_project_id`` is updated in place.
         project_id : str
             The project ID to set as default.
 
         """
+        self._user_repo.set_default_project(user.user_id, project_id)
         user.default_project_id = project_id
-        self._user_repo.save(user)
         invalidate_user_auth_cache(user.user_id)
 
     def list_projects(self, username: str) -> list[ProjectRecord]:
@@ -365,7 +367,12 @@ class ProjectService:
             default first, so deleting a project never leaves them without one by accident.
 
         """
-        if requester.default_project_id == project.project_id:
+        # The auth snapshot may be cached by another worker, so read the stored default.
+        stored = self._user_repo.find_one({"user_id": requester.user_id})
+        default_project_id = (
+            stored.default_project_id if stored is not None else requester.default_project_id
+        )
+        if default_project_id == project.project_id:
             raise ValidationError(
                 "This is your default project. Set another default project before deleting it."
             )
@@ -641,6 +648,9 @@ class ProjectService:
         HTTPException
             404 if project or user not found.
             400 if new owner is already the owner.
+        ConflictError
+            If the new owner already owns a project with the same name; memberships are
+            left unchanged.
 
         """
         project = self._project_repo.find_one({"project_id": project_id})
@@ -663,47 +673,68 @@ class ProjectService:
                 detail="User is already the owner",
             )
 
-        # Keep the previous owner as an editor after transferring administration.
+        # Project names are unique per owner; refuse before any membership changes.
+        if self._new_owner_has_project_named(target_user.user_id, new_owner_username, project):
+            raise ConflictError(
+                f"User '{new_owner_username}' already owns a project named '{project.name}'"
+            )
+
         old_owner_membership = self._membership_repo.find_one(
             {"project_id": project_id, "user_id": project.owner_user_id}
         )
-        if old_owner_membership is not None:
-            old_owner_membership.role = ProjectRole.EDITOR
-            old_owner_membership.system_info.update_time()
-            self._membership_repo.save(old_owner_membership)
-            invalidate_membership_cache(project_id)
-
-        # Update or create new owner membership
         new_owner_membership = self._membership_repo.find_for_user(
             project_id=project_id,
             username=new_owner_username,
             user_id=target_user.user_id,
         )
+        # Snapshots restore the roles if the project write fails after the membership writes.
+        old_owner_snapshot = (
+            old_owner_membership.model_copy(deep=True) if old_owner_membership else None
+        )
+        new_owner_snapshot = (
+            new_owner_membership.model_copy(deep=True) if new_owner_membership else None
+        )
+        created_membership: ProjectMembershipRecord | None = None
 
-        if new_owner_membership is not None:
-            new_owner_membership.role = ProjectRole.OWNER
-            new_owner_membership.status = "active"
-            new_owner_membership.user_id = target_user.user_id
-            new_owner_membership.system_info.update_time()
-            self._membership_repo.save(new_owner_membership)
+        try:
+            # Keep the previous owner as an editor after transferring administration.
+            if old_owner_membership is not None:
+                old_owner_membership.role = ProjectRole.EDITOR
+                old_owner_membership.system_info.update_time()
+                self._membership_repo.save(old_owner_membership)
+
+            if new_owner_membership is not None:
+                new_owner_membership.role = ProjectRole.OWNER
+                new_owner_membership.status = "active"
+                new_owner_membership.user_id = target_user.user_id
+                new_owner_membership.system_info.update_time()
+                self._membership_repo.save(new_owner_membership)
+            else:
+                created_membership = self._membership_repo.create_membership(
+                    project_id=project_id,
+                    user_id=target_user.user_id,
+                    username=new_owner_username,
+                    role=ProjectRole.OWNER,
+                    status="active",
+                    invited_by_user_id=self._user_id_for_username(admin_username),
+                    invited_by=admin_username,
+                )
+
+            project.owner_user_id = target_user.user_id
+            project.owner_username = new_owner_username
+            project.system_info.update_time()
+            self._project_repo.save(project)
+        except DuplicateProjectNameError as err:
+            self._restore_memberships(old_owner_snapshot, new_owner_snapshot, created_membership)
+            raise ConflictError(
+                f"User '{new_owner_username}' already owns a project named '{project.name}'"
+            ) from err
+        except Exception:
+            self._restore_memberships(old_owner_snapshot, new_owner_snapshot, created_membership)
+            raise
+        finally:
             invalidate_membership_cache(project_id)
-        else:
-            self._membership_repo.create_membership(
-                project_id=project_id,
-                user_id=target_user.user_id,
-                username=new_owner_username,
-                role=ProjectRole.OWNER,
-                status="active",
-                invited_by_user_id=self._user_id_for_username(admin_username),
-                invited_by=admin_username,
-            )
-
-        # Update project owner
-        project.owner_user_id = target_user.user_id
-        project.owner_username = new_owner_username
-        project.system_info.update_time()
-        self._project_repo.save(project)
-        invalidate_project_cache(project_id)
+            invalidate_project_cache(project_id)
 
         logger.warning(
             "Admin %s transferred project %s ownership to %s",
@@ -714,6 +745,32 @@ class ProjectService:
 
         return project
 
+    def _new_owner_has_project_named(
+        self, user_id: str, username: str, project: ProjectRecord
+    ) -> bool:
+        """Return whether the user already owns another project with ``project``'s name."""
+        clash = self._project_repo.find_one(
+            {
+                "$or": [{"owner_user_id": user_id}, {"owner_username": username}],
+                "name": project.name,
+                "project_id": {"$ne": project.project_id},
+            }
+        )
+        return clash is not None
+
+    def _restore_memberships(
+        self,
+        old_owner_snapshot: ProjectMembershipRecord | None,
+        new_owner_snapshot: ProjectMembershipRecord | None,
+        created_membership: ProjectMembershipRecord | None,
+    ) -> None:
+        """Undo the membership writes of a transfer whose project write failed."""
+        for snapshot in (old_owner_snapshot, new_owner_snapshot):
+            if snapshot is not None:
+                self._membership_repo.save(snapshot)
+        if created_membership is not None:
+            self._membership_repo.delete(created_membership)
+
     def transfer_ownership_as(
         self, requester: User, project_id: str, new_owner_username: str
     ) -> ProjectRecord:
@@ -722,7 +779,7 @@ class ProjectService:
         Raises
         ------
         NotFoundError
-            If the project does not exist.
+            If the project or the named user does not exist.
         PermissionDeniedError
             If the requester is neither the project owner nor a system administrator.
         ValidationError
@@ -748,6 +805,9 @@ class ProjectService:
             # An owner hands the project only to someone already in it; administrators may
             # assign any user, as they provision projects.
             target_user_id = self._user_id_for_username(new_owner_username)
+            if target_user_id is None:
+                # Match the administrator path, so a typo is told apart from a non-member.
+                raise NotFoundError(f"User '{new_owner_username}' not found")
             target_membership = self._membership_repo.get_active_membership(
                 project_id, new_owner_username, target_user_id
             )

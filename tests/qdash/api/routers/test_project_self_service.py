@@ -6,12 +6,16 @@ import pytest
 from fastapi.testclient import TestClient
 from pymongo.database import Database as PyMongoDatabase
 
+from qdash.api.lib.errors import ConflictError, ValidationError
+from qdash.api.schemas.auth import User
+from qdash.api.services.project_service import ProjectService
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.user import UserDocument
+from qdash.repository.project import DuplicateProjectNameError, MongoProjectRepository
 
 
 def _headers(token: str, project_id: str | None = None) -> dict[str, str]:
@@ -342,3 +346,150 @@ def test_admin_grants_project_creation(test_client: TestClient, shared_project: 
     assert response.status_code == 200
     assert response.json()["can_create_projects"] is True
     assert _create(test_client, "plain-token", "Granted").status_code == 201
+
+
+def test_owner_transfer_to_unknown_user_is_not_found(
+    test_client: TestClient, shared_project: None
+) -> None:
+    """Owners and administrators both get 404 for a username that does not exist."""
+    project_id = _create(test_client, "creator-token", "Typo").json()["project_id"]
+
+    for token in ("creator-token", "admin-token"):
+        response = test_client.post(
+            f"/projects/{project_id}/transfer",
+            headers=_headers(token),
+            json={"username": "nobody"},
+        )
+        assert response.status_code == 404
+        assert response.json()["detail"] == "User 'nobody' not found"
+
+
+def test_rejected_transfer_keeps_membership_roles(
+    test_client: TestClient, shared_project: None
+) -> None:
+    """A transfer refused for a name clash leaves ownership and roles unchanged."""
+    test_client.put(
+        "/admin/users/plain", headers=_headers("admin-token"), json={"can_create_projects": True}
+    )
+    _create(test_client, "plain-token", "Team")
+    project_id = _create(test_client, "creator-token", "Team").json()["project_id"]
+    owner = _headers("creator-token")
+    test_client.post(f"/projects/{project_id}/members", headers=owner, json={"username": "plain"})
+
+    response = test_client.post(
+        f"/projects/{project_id}/transfer", headers=owner, json={"username": "plain"}
+    )
+
+    assert response.status_code == 409
+    project = ProjectDocument.find_one({"project_id": project_id}).run()
+    assert project is not None
+    assert project.owner_username == "creator"
+    roles = {
+        m.username: m.role for m in ProjectMembershipDocument.find({"project_id": project_id}).run()
+    }
+    assert roles == {"creator": ProjectRole.OWNER, "plain": ProjectRole.VIEWER}
+
+
+def test_transfer_restores_roles_when_project_write_fails(
+    init_db: PyMongoDatabase[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Any failed project write, including a unique-index clash, rolls the memberships back."""
+    owner = _add_user("owner")
+    _add_user("member")
+    _add_user("outsider")
+    _add_project("team", owner, {"member": ProjectRole.VIEWER})
+    service = ProjectService()
+
+    failures: list[Exception] = []
+
+    def fail(project: ProjectDocument) -> None:
+        raise failures.pop()
+
+    monkeypatch.setattr(service, "_new_owner_has_project_named", lambda *_: False)
+    monkeypatch.setattr(service._project_repo, "save", fail)
+
+    cases = [
+        (target, error, expected)
+        for target in ("member", "outsider")
+        for error, expected in (
+            (DuplicateProjectNameError("Team"), ConflictError),
+            (RuntimeError("connection lost"), RuntimeError),
+        )
+    ]
+    for target, error, expected in cases:
+        failures.append(error)
+        with pytest.raises(expected):
+            service.transfer_ownership("team", target, admin_username="owner")
+        roles = {
+            m.username: (m.role, m.status)
+            for m in ProjectMembershipDocument.find({"project_id": "team"}).run()
+        }
+        assert roles == {
+            "owner": (ProjectRole.OWNER, "active"),
+            "member": (ProjectRole.VIEWER, "active"),
+        }
+
+
+def test_owner_cannot_delete_stored_default_behind_stale_snapshot(
+    init_db: PyMongoDatabase[Any],
+) -> None:
+    """Deletion checks the stored default, not a cached copy of the requester."""
+    stored = _add_user("fresh", can_create_projects=True)
+    service = ProjectService()
+    requester = User(user_id=stored.user_id, username="fresh", can_create_projects=True)
+    project = service.create_owned_project(requester, "Only")
+
+    # The stale snapshot still says the user has no default project.
+    with pytest.raises(ValidationError):
+        service.delete_owned_project(project, requester)
+    assert ProjectDocument.find_one({"project_id": project.project_id}).run() is not None
+
+
+def test_default_project_write_keeps_concurrent_user_changes(
+    test_client: TestClient, shared_project: None
+) -> None:
+    """Setting a default does not restore a grant revoked after the user was read."""
+    created = _create(test_client, "creator-token", "Benchmarks").json()
+    service = ProjectService()
+    stale = UserDocument.find_one({"username": "creator"}).run()
+    assert stale is not None
+    test_client.put(
+        "/admin/users/creator",
+        headers=_headers("admin-token"),
+        json={"can_create_projects": False},
+    )
+
+    service.set_user_default_project(stale, created["project_id"])
+
+    stored = UserDocument.find_one({"username": "creator"}).run()
+    assert stored is not None
+    assert stored.default_project_id == created["project_id"]
+    assert stored.can_create_projects is False
+
+
+def test_first_project_default_is_not_overwritten_by_stale_snapshot(
+    init_db: PyMongoDatabase[Any],
+) -> None:
+    """Automatic default assignment applies only while no default is stored."""
+    stored = _add_user("fresh", can_create_projects=True, default_project_id="elsewhere")
+    requester = User(user_id=stored.user_id, username="fresh", can_create_projects=True)
+
+    ProjectService().create_owned_project(requester, "Second")
+
+    reread = UserDocument.find_one({"username": "fresh"}).run()
+    assert reread is not None
+    assert reread.default_project_id == "elsewhere"
+
+
+def test_project_repository_reports_name_clash_on_save(init_db: PyMongoDatabase[Any]) -> None:
+    """The repository turns the unique owner/name index violation into a domain error."""
+    owner = _add_user("owner")
+    _add_project("alpha", owner, {})
+    _add_project("beta", owner, {})
+    repo = MongoProjectRepository()
+    beta = repo.find_by_id("beta")
+    assert beta is not None
+    beta.name = "Alpha"
+
+    with pytest.raises(DuplicateProjectNameError):
+        repo.save(beta)

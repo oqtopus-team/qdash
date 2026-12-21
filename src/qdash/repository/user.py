@@ -8,6 +8,7 @@ import logging
 from collections.abc import Sequence
 from typing import Any, TypeAlias, TypedDict
 
+from qdash.common.utils.datetime import now
 from qdash.datamodel.user import SystemRole
 from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.user import UserDocument
@@ -147,6 +148,25 @@ class MongoUserRepository:
             {"_id": 0, "username": 1, "display_name": 1, "organization": 1, "avatar_key": 1},
         )
         return {row["username"]: UserProfileRow(**row) for row in rows}
+
+    def set_default_project(
+        self, user_id: str, project_id: str, *, only_if_unset: bool = False
+    ) -> bool:
+        """Write only the user's default project and update time; whether a user matched.
+
+        Other fields are left untouched, so a concurrent change such as an administrator
+        revoking ``can_create_projects`` is never overwritten. With ``only_if_unset`` the
+        write applies only while the user has no default project, and returns False when a
+        default is already set.
+        """
+        query: dict[str, Any] = {"user_id": user_id}
+        if only_if_unset:
+            query["default_project_id"] = {"$in": [None, ""]}
+        result = UserDocument.get_collection().update_one(
+            query,
+            {"$set": {"default_project_id": project_id, "system_info.updated_at": now()}},
+        )
+        return result.matched_count > 0
 
     def clear_default_project(self, project_id: str) -> None:
         """Unset the default project of every user whose default is ``project_id``."""

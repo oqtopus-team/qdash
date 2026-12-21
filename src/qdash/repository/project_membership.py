@@ -132,6 +132,10 @@ class MongoProjectMembershipRepository:
         """
         membership.save()
 
+    def delete(self, membership: ProjectMembershipDocument) -> None:
+        """Delete a single membership document."""
+        membership.delete()
+
     def create_membership(
         self,
         project_id: str,

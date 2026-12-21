@@ -62,24 +62,31 @@ vi.mock("@/client/auth/auth", () => ({
   useSetCurrentUserDefaultProject: () => ({ mutateAsync: mocks.setDefault, isPending: false }),
 }));
 
-vi.mock("@/client/projects/projects", () => ({
-  getListProjectsQueryKey: () => ["/projects"],
-  getListProjectMembersQueryKey: (projectId: string) => ["members", projectId],
-  useListProjectMembers: () => ({ data: { data: { members: [] } }, isLoading: false }),
-  useInviteProjectMember: () => ({ mutateAsync: vi.fn(), isPending: false, error: null }),
-  useUpdateProjectMember: () => ({ mutateAsync: vi.fn(), isPending: false, error: null }),
-  useRemoveProjectMember: () => ({ mutateAsync: vi.fn(), isPending: false, error: null }),
-  useCreateProject: () => ({ mutateAsync: mocks.createProject, reset: vi.fn(), error: null }),
-  useUpdateProject: () => ({ mutateAsync: mocks.updateProject, isError: false, error: null }),
-  useDeleteProject: () => ({ mutateAsync: mocks.deleteProject, isPending: false }),
-}));
+vi.mock("@/client/projects/projects", async () => {
+  const { useMutation } = await import("@tanstack/react-query");
+  return {
+    getListProjectsQueryKey: () => ["/projects"],
+    getListProjectMembersQueryKey: (projectId: string) => ["members", projectId],
+    useListProjectMembers: () => ({ data: { data: { members: [] } }, isLoading: false }),
+    useInviteProjectMember: () => ({ mutateAsync: vi.fn(), isPending: false, error: null }),
+    useUpdateProjectMember: () => ({ mutateAsync: vi.fn(), isPending: false, error: null }),
+    useRemoveProjectMember: () => ({ mutateAsync: vi.fn(), isPending: false, error: null }),
+    useCreateProject: () => ({ mutateAsync: mocks.createProject, reset: vi.fn(), error: null }),
+    // A real mutation, so its error state belongs to the form instance that ran it.
+    useUpdateProject: () =>
+      useMutation({ mutationFn: (variables: unknown) => mocks.updateProject(variables) }),
+    useDeleteProject: () => ({ mutateAsync: mocks.deleteProject, isPending: false }),
+  };
+});
 
-function renderPanel() {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+function renderPanel(client = new QueryClient()) {
+  const tree = () => (
+    <QueryClientProvider client={client}>
       <ProjectSettingsPanel />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender } = render(tree());
+  return { client, rerender: () => rerender(tree()) };
 }
 
 function projectRow(name: string): HTMLElement {
@@ -188,6 +195,41 @@ describe("ProjectSettingsPanel", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete project" }));
 
     await waitFor(() => expect(mocks.deleteProject).toHaveBeenCalledWith({ projectId: "proj-1" }));
+  });
+
+  it("drops a deleted project from the cached list even if the refetch fails", async () => {
+    mocks.user.default_project_id = "proj-2";
+    mocks.deleteProject.mockResolvedValue(undefined);
+    const client = new QueryClient();
+    client.setQueryData(["/projects"], { data: { projects } });
+    renderPanel(client);
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete project" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Shared lab?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete project" }));
+
+    await waitFor(() =>
+      expect(
+        client
+          .getQueryData<{ data: { projects: ProjectResponse[] } }>(["/projects"])
+          ?.data.projects.map((p) => p.project_id),
+      ).toEqual(["proj-2"]),
+    );
+  });
+
+  it("does not show a failed save of one project under another", async () => {
+    mocks.updateProject.mockRejectedValue(new Error("Name already taken"));
+    const { rerender } = renderPanel();
+
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Taken" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByRole("alert");
+
+    mocks.projectId = "proj-2";
+    rerender();
+
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Sandbox");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows read-only details to members who do not own the project", () => {
