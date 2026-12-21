@@ -41,6 +41,7 @@ from qdash.api.services.config_service import ConfigService
 from qdash.api.services.cooldown_service import CooldownService
 from qdash.api.services.cooldown_wiring_event_service import CooldownWiringEventService
 from qdash.api.services.cryostat_service import CryostatService
+from qdash.api.services.dashboard_bundle import DashboardBundleService
 from qdash.api.services.dashboard_service import DashboardService
 from qdash.api.services.device_topology_service import DeviceTopologyService
 from qdash.api.services.evaluation import EvaluationService
@@ -533,6 +534,16 @@ def get_dashboard_service() -> DashboardService:
         dashboard_repository=get_dashboard_repository(),
         metric_script_repository=get_metric_script_repository(),
         metric_script_service=get_metric_script_service(),
+    )
+
+
+@cached_dependency_provider
+def get_dashboard_bundle_service() -> DashboardBundleService:
+    """Get the dashboard bundle service instance."""
+    return DashboardBundleService(
+        dashboard_service=get_dashboard_service(),
+        metric_script_service=get_metric_script_service(),
+        metric_script_repository=get_metric_script_repository(),
     )
 
 

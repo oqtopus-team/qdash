@@ -25,6 +25,10 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  DashboardBundleApplyResponse,
+  DashboardBundleExportResponse,
+  DashboardBundleRequest,
+  DashboardBundleValidateResponse,
   DashboardCreateRequest,
   DashboardResponse,
   DashboardTemplatePreviewResponse,
@@ -393,6 +397,235 @@ export function usePreviewDashboardTemplate<TData = Awaited<ReturnType<typeof pr
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getPreviewDashboardTemplateQueryOptions(templateId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Compile the bundle's scripts and check its panels and target; nothing is saved.
+ *
+ * Problems in the bundle are listed in ``errors`` and ``warnings``. A target dashboard
+ * that is missing, not editable or past ``expected_version`` fails the request as on apply.
+ * @summary Validate a dashboard bundle without applying it
+ */
+export const validateDashboardBundle = (
+    dashboardBundleRequest: DashboardBundleRequest,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<DashboardBundleValidateResponse>(
+      {url: `/dashboards/bundles/validate`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: dashboardBundleRequest, signal
+    },
+      options);
+    }
+
+
+
+
+export const getValidateDashboardBundleMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof validateDashboardBundle>>, TError,{data: DashboardBundleRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof validateDashboardBundle>>, TError,{data: DashboardBundleRequest}, TContext> => {
+
+const mutationKey = ['validateDashboardBundle'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof validateDashboardBundle>>, {data: DashboardBundleRequest}> = (props) => {
+          const {data} = props ?? {};
+
+          return  validateDashboardBundle(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ValidateDashboardBundleMutationResult = NonNullable<Awaited<ReturnType<typeof validateDashboardBundle>>>
+    export type ValidateDashboardBundleMutationBody = DashboardBundleRequest
+    export type ValidateDashboardBundleMutationError = HTTPValidationError
+
+    /**
+ * @summary Validate a dashboard bundle without applying it
+ */
+export const useValidateDashboardBundle = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof validateDashboardBundle>>, TError,{data: DashboardBundleRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof validateDashboardBundle>>,
+        TError,
+        {data: DashboardBundleRequest},
+        TContext
+      > => {
+      return useMutation(getValidateDashboardBundleMutationOptions(options), queryClient);
+    }
+    /**
+ * Save the bundle's scripts, pin their revisions, and create or update the dashboard.
+ *
+ * A bundle with errors is refused with 422 before anything is saved. Applying the same
+ * bundle again reuses the scripts' revisions instead of adding new ones.
+ * @summary Apply a dashboard bundle
+ */
+export const applyDashboardBundle = (
+    dashboardBundleRequest: DashboardBundleRequest,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<DashboardBundleApplyResponse>(
+      {url: `/dashboards/bundles/apply`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: dashboardBundleRequest, signal
+    },
+      options);
+    }
+
+
+
+
+export const getApplyDashboardBundleMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyDashboardBundle>>, TError,{data: DashboardBundleRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof applyDashboardBundle>>, TError,{data: DashboardBundleRequest}, TContext> => {
+
+const mutationKey = ['applyDashboardBundle'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof applyDashboardBundle>>, {data: DashboardBundleRequest}> = (props) => {
+          const {data} = props ?? {};
+
+          return  applyDashboardBundle(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApplyDashboardBundleMutationResult = NonNullable<Awaited<ReturnType<typeof applyDashboardBundle>>>
+    export type ApplyDashboardBundleMutationBody = DashboardBundleRequest
+    export type ApplyDashboardBundleMutationError = HTTPValidationError
+
+    /**
+ * @summary Apply a dashboard bundle
+ */
+export const useApplyDashboardBundle = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyDashboardBundle>>, TError,{data: DashboardBundleRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof applyDashboardBundle>>,
+        TError,
+        {data: DashboardBundleRequest},
+        TContext
+      > => {
+      return useMutation(getApplyDashboardBundleMutationOptions(options), queryClient);
+    }
+    /**
+ * Return the dashboard and the pinned source of its metric scripts as a bundle.
+ * @summary Export a dashboard as a portable bundle
+ */
+export const exportDashboardBundle = (
+    dashboardId: string,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<DashboardBundleExportResponse>(
+      {url: `/dashboards/${dashboardId}/export`, method: 'GET', signal
+    },
+      options);
+    }
+
+
+
+
+export const getExportDashboardBundleQueryKey = (dashboardId: string,) => {
+    return [
+    `/dashboards/${dashboardId}/export`
+    ] as const;
+    }
+
+
+export const getExportDashboardBundleQueryOptions = <TData = Awaited<ReturnType<typeof exportDashboardBundle>>, TError = HTTPValidationError>(dashboardId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportDashboardBundle>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportDashboardBundleQueryKey(dashboardId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportDashboardBundle>>> = ({ signal }) => exportDashboardBundle(dashboardId, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: dashboardId !== null && dashboardId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportDashboardBundle>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ExportDashboardBundleQueryResult = NonNullable<Awaited<ReturnType<typeof exportDashboardBundle>>>
+export type ExportDashboardBundleQueryError = HTTPValidationError
+
+
+export function useExportDashboardBundle<TData = Awaited<ReturnType<typeof exportDashboardBundle>>, TError = HTTPValidationError>(
+ dashboardId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportDashboardBundle>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportDashboardBundle>>,
+          TError,
+          Awaited<ReturnType<typeof exportDashboardBundle>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useExportDashboardBundle<TData = Awaited<ReturnType<typeof exportDashboardBundle>>, TError = HTTPValidationError>(
+ dashboardId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportDashboardBundle>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportDashboardBundle>>,
+          TError,
+          Awaited<ReturnType<typeof exportDashboardBundle>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useExportDashboardBundle<TData = Awaited<ReturnType<typeof exportDashboardBundle>>, TError = HTTPValidationError>(
+ dashboardId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportDashboardBundle>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Export a dashboard as a portable bundle
+ */
+
+export function useExportDashboardBundle<TData = Awaited<ReturnType<typeof exportDashboardBundle>>, TError = HTTPValidationError>(
+ dashboardId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportDashboardBundle>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getExportDashboardBundleQueryOptions(dashboardId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

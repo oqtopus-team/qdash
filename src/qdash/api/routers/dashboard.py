@@ -10,7 +10,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from qdash.api.dependencies import get_dashboard_service
+from qdash.api.dependencies import get_dashboard_bundle_service, get_dashboard_service
 from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.dashboard import (
     DashboardCreateRequest,
@@ -20,12 +20,20 @@ from qdash.api.schemas.dashboard import (
     ListDashboardsResponse,
     ListDashboardTemplatesResponse,
 )
+from qdash.api.schemas.dashboard_bundle import (
+    DashboardBundleApplyResponse,
+    DashboardBundleExportResponse,
+    DashboardBundleRequest,
+    DashboardBundleValidateResponse,
+)
 from qdash.api.schemas.success import SuccessResponse
+from qdash.api.services.dashboard_bundle import DashboardBundleService
 from qdash.api.services.dashboard_service import DashboardService
 
 router = APIRouter()
 
 ServiceDep = Annotated[DashboardService, Depends(get_dashboard_service)]
+BundleServiceDep = Annotated[DashboardBundleService, Depends(get_dashboard_bundle_service)]
 
 
 @router.get(
@@ -73,6 +81,59 @@ def preview_dashboard_template(
     when the project has none yet, name the starter script creation would add.
     """
     return service.preview_template(ctx, template_id)
+
+
+@router.post(
+    "/bundles/validate",
+    summary="Validate a dashboard bundle without applying it",
+    operation_id="validateDashboardBundle",
+    response_model=DashboardBundleValidateResponse,
+)
+def validate_dashboard_bundle(
+    body: DashboardBundleRequest,
+    ctx: EditorProjectContextDep,
+    service: BundleServiceDep,
+) -> DashboardBundleValidateResponse:
+    """Compile the bundle's scripts and check its panels and target; nothing is saved.
+
+    Problems in the bundle are listed in ``errors`` and ``warnings``. A target dashboard
+    that is missing, not editable or past ``expected_version`` fails the request as on apply.
+    """
+    return service.validate(ctx, body)
+
+
+@router.post(
+    "/bundles/apply",
+    summary="Apply a dashboard bundle",
+    operation_id="applyDashboardBundle",
+    response_model=DashboardBundleApplyResponse,
+)
+def apply_dashboard_bundle(
+    body: DashboardBundleRequest,
+    ctx: EditorProjectContextDep,
+    service: BundleServiceDep,
+) -> DashboardBundleApplyResponse:
+    """Save the bundle's scripts, pin their revisions, and create or update the dashboard.
+
+    A bundle with errors is refused with 422 before anything is saved. Applying the same
+    bundle again reuses the scripts' revisions instead of adding new ones.
+    """
+    return service.apply(ctx, body)
+
+
+@router.get(
+    "/{dashboard_id}/export",
+    summary="Export a dashboard as a portable bundle",
+    operation_id="exportDashboardBundle",
+    response_model=DashboardBundleExportResponse,
+)
+def export_dashboard_bundle(
+    dashboard_id: str,
+    ctx: ProjectContextDep,
+    service: BundleServiceDep,
+) -> DashboardBundleExportResponse:
+    """Return the dashboard and the pinned source of its metric scripts as a bundle."""
+    return service.export(ctx, dashboard_id)
 
 
 @router.get(

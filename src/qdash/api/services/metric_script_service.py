@@ -102,7 +102,7 @@ def _check_source_size(source: str) -> None:
         )
 
 
-def _source_to_store(source: str) -> str:
+def source_to_store(source: str) -> str:
     """Check the size of ``source`` and return the text a save stores.
 
     The stored text is the source formatted with Ruff; a source Ruff cannot parse, or a
@@ -443,7 +443,7 @@ class MetricScriptService:
         template_id: str | None = None,
     ) -> MetricScriptRecord:
         """Format, validate and insert a new script owned by the caller."""
-        source = _source_to_store(source)
+        source = source_to_store(source)
         result = validate_source(source)
         doc = MetricScriptRecord(
             project_id=ctx.project_id,
@@ -583,7 +583,7 @@ class MetricScriptService:
                 detail=f"Project dashboards use this script: {names}; it must stay shared",
             )
         if body.source is not None and body.source != doc.source:
-            source = _source_to_store(body.source)
+            source = source_to_store(body.source)
             # Text that formats to the stored source is not a new revision.
             if source != doc.source:
                 result = validate_source(source)
