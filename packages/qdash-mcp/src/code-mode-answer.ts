@@ -49,10 +49,21 @@ export function scrubValue(value: unknown, scrub: (text: string) => string): unk
 const FINITE_CHECK = `(value) => {
   const paths = new Map();
   const key = (name) => /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? "." + name : "[" + JSON.stringify(name) + "]";
+  // A genuine Number object, by its internal slot: valueOf throws for anything else, such as a
+  // plain object whose Symbol.toStringTag says "Number" or one made from Number.prototype.
+  const isBoxedNumber = (item) => {
+    if (typeof item !== "object" || item === null) return false;
+    try {
+      Number.prototype.valueOf.call(item);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const serialized = JSON.stringify(value, function (name, item) {
     const parent = paths.get(this);
     const path = parent === undefined ? "result" : parent + (Array.isArray(this) ? "[" + name + "]" : key(name));
-    const boxed = item instanceof Number || Object.prototype.toString.call(item) === "[object Number]";
+    const boxed = isBoxedNumber(item);
     const number = typeof item === "number" ? item : boxed ? Number(item) : undefined;
     if (number !== undefined && !Number.isFinite(number)) {
       throw new TypeError(String(number) + " at " + path + ": qdash_execute cannot return a non-finite number, which JSON would turn into null. Return null for a missing value, or a string such as \\"NaN\\" on purpose.");

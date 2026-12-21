@@ -975,6 +975,159 @@ test("cancellation aborts the script and its pending call; a cancelled request r
   assert.deepEqual(requests, []);
 });
 
+test("qdash_execute reports scrubbed progress per tool call, and a failing report changes nothing", async () => {
+  // Progress needs a stream to the client: the stdio server has one (the read-only remote
+  // endpoint answers each POST with JSON).
+  const server = createQDashStdioServer(
+    {
+      connect: callerConnection(
+        { baseUrl: upstreamUrl },
+        { token: "token-alice", projectId: "p-a" },
+      ),
+      secrets: new Set(["token-alice"]),
+      source: "test",
+    },
+    { enableWrites: false, enableCodeMode: true },
+  );
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client({ name: "code-mode-progress", version: "0.0.0" });
+  await client.connect(clientTransport);
+  try {
+    const progress = [];
+    const result = await client.callTool(
+      {
+        name: "qdash_execute",
+        arguments: {
+          code: `
+          await tools.qdash_list_chips({});
+          try {
+            await tools.qdash_get_timeseries({ chipId: "A64", parameter: "broken", startAt: "secret-start", endAt: "b" });
+          } catch {}
+          return "done";`,
+        },
+      },
+      undefined,
+      { onprogress: (update) => progress.push(update) },
+    );
+    assert.equal(answerOf(result).ok, true, textOf(result));
+    const messages = progress.map((update) => update.message);
+    const max = DEFAULT_CODE_MODE_LIMITS.maxToolCalls;
+    assert.equal(messages.length, 4, messages.join("\n"));
+    assert.equal(messages[0], `qdash_list_chips: call 1/${max} started`);
+    assert.match(messages[1], new RegExp(`^qdash_list_chips: call 1/${max} ok in \\d+ ms$`));
+    assert.equal(messages[2], `qdash_get_timeseries: call 2/${max} started`);
+    assert.match(messages[3], new RegExp(`^qdash_get_timeseries: call 2/${max} error in \\d+ ms$`));
+    // Never the arguments, the data, the upstream error, or the caller's token.
+    for (const message of messages)
+      assert.doesNotMatch(message, /token-alice|secret-start|A64|broken/);
+    for (let i = 1; i < progress.length; i += 1) {
+      assert.ok(progress[i].progress > progress[i - 1].progress);
+    }
+
+    // Without _meta.progressToken the server sends no progress notification at all.
+    const received = [];
+    const deliver = clientTransport.onmessage;
+    clientTransport.onmessage = (message, extra) => {
+      received.push(message);
+      deliver?.(message, extra);
+    };
+    const silent = await client.callTool({
+      name: "qdash_execute",
+      arguments: { code: `await tools.qdash_list_chips({}); return "done";` },
+    });
+    clientTransport.onmessage = deliver;
+    assert.equal(answerOf(silent).ok, true, textOf(silent));
+    assert.ok(received.length > 0, "the transport carried the response");
+    assert.deepEqual(
+      received.filter((message) => message.method === "notifications/progress"),
+      [],
+    );
+  } finally {
+    await client.close();
+    await server.close();
+  }
+
+  // Without a progressToken nothing is reported; with a throwing callback the script still runs.
+  const catalog = codeModeCatalog();
+  let reports = 0;
+  const result = await execute(
+    catalog,
+    `const page = await tools.qdash_list_chips({}); return page.chips.length;`,
+    {
+      onProgress: () => {
+        reports += 1;
+        throw new Error("progress transport closed");
+      },
+    },
+  );
+  const answer = answerOf(result);
+  assert.equal(answer.ok, true, textOf(result));
+  assert.equal(answer.result, 1);
+  assert.equal(answer.calls[0].status, "ok");
+  assert.equal(reports, 2);
+});
+
+test("cancelling qdash_execute aborts the upstream request in flight and sends no later one", async () => {
+  const catalog = codeModeCatalog();
+  const controller = new AbortController();
+  const start = upstreamRequests.length;
+  const pending = execute(
+    catalog,
+    `await tools.qdash_get_timeseries({ chipId: "A64", parameter: "slow", startAt: "a", endAt: "b" });
+     await tools.qdash_list_chips({});
+     return "finished";`,
+    { signal: controller.signal },
+  );
+  await waitFor(() =>
+    upstreamRequests.slice(start).some(({ query }) => query.parameter === "slow"),
+  );
+  const slow = upstreamRequests.slice(start).find(({ query }) => query.parameter === "slow");
+  assert.equal(slow.aborted, false);
+  controller.abort();
+  const result = await pending;
+  assert.equal(answerOf(result).error.kind, "aborted");
+  // The SDK's fetch is aborted, so QDash sees the connection close long before it would answer.
+  await waitFor(() => slow.aborted, SLOW_MS / 2);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(
+    upstreamRequests.slice(start).map(({ path }) => path),
+    ["/task-results/timeseries"],
+  );
+});
+
+test("qdash_search shows concrete return types for the core calibration reads", async () => {
+  const catalog = codeModeCatalog();
+  const core = [
+    "qdash_list_chips",
+    "qdash_list_chip_qubits",
+    "qdash_list_executions",
+    "qdash_get_execution",
+    "qdash_list_task_results",
+    "qdash_get_task_result",
+    "qdash_get_timeseries",
+    "qdash_get_chip_metrics",
+  ];
+  const text = textOf(await catalog.call("qdash_search", { toolNames: core }, callAs()));
+  const fields = {
+    qdash_list_chips: /\bchips: /,
+    qdash_list_chip_qubits: /\bqubits: /,
+    qdash_list_executions: /\bexecutions: /,
+    qdash_get_execution: /\btask: /,
+    qdash_list_task_results: /\bitems: /,
+    qdash_get_task_result: /\boutput_parameters: /,
+    qdash_get_timeseries: /\bdata: /,
+    qdash_get_chip_metrics: /\bqubit_metrics: /,
+  };
+  for (const name of core) {
+    const section = text.split(`## ${name}\n`)[1]?.split("\n## ")[0] ?? "";
+    const signature = /```ts\n([\s\S]*?)```/.exec(section)?.[1] ?? "";
+    assert.match(signature, new RegExp(`^${name}\\(args: `), name);
+    assert.doesNotMatch(signature, /Promise<unknown>/, name);
+    assert.match(signature, fields[name], name);
+  }
+});
+
 test("limits: scripts beyond maxConcurrentExecutions are refused, across callers", async () => {
   const catalog = codeModeCatalog({ maxConcurrentExecutions: 1 });
   const start = upstreamRequests.length;
@@ -1164,6 +1317,58 @@ test("a returned NaN or Infinity fails explicitly instead of reading as null", a
     ),
   );
   assert.match(boxedNaN.error.message, /NaN at result\.median/);
+  // Only a genuine Number object is boxed: a plain object that names itself "Number", or one
+  // made from Number.prototype, is serialized as the object it is.
+  const tagged = answerOf(
+    await execute(catalog, `return { [Symbol.toStringTag]: "Number", value: 42 };`),
+  );
+  assert.equal(tagged.ok, true, JSON.stringify(tagged));
+  assert.deepEqual(tagged.result, { value: 42 });
+  const derived = answerOf(
+    await execute(catalog, `const n = Object.create(Number.prototype); n.value = 3; return n;`),
+  );
+  assert.equal(derived.ok, true, JSON.stringify(derived));
+  assert.deepEqual(derived.result, { value: 3 });
+});
+
+test("cancelling while the sandbox loads returns aborted at once, without waiting for it", async () => {
+  const catalog = codeModeCatalog({ loadWasm: () => new Promise(() => {}) });
+  const controller = new AbortController();
+  const { value: result, requests } = await requestsDuring(async () => {
+    setTimeout(() => controller.abort(), 20);
+    const started = Date.now();
+    const answer = await execute(catalog, `await tools.qdash_list_chips({}); return 1;`, {
+      signal: controller.signal,
+    });
+    assert.ok(Date.now() - started < 1_000, "returns without waiting for the loader");
+    return answer;
+  });
+  assert.equal(result.isError, true);
+  const answer = answerOf(result);
+  assert.equal(answer.ok, false);
+  assert.equal(answer.error.kind, "aborted");
+  assert.match(answer.error.message, /cancelled while the sandbox was loading/);
+  assert.deepEqual(answer.calls, []);
+  assert.deepEqual(requests, []);
+
+  // A loader that resolves leaves no abort listener on the caller's signal.
+  const signal = new AbortController().signal;
+  const added = [];
+  const removed = [];
+  const add = signal.addEventListener.bind(signal);
+  const remove = signal.removeEventListener.bind(signal);
+  signal.addEventListener = (type, listener, options) => {
+    if (type === "abort") added.push(listener);
+    add(type, listener, options);
+  };
+  signal.removeEventListener = (type, listener, options) => {
+    if (type === "abort") removed.push(listener);
+    remove(type, listener, options);
+  };
+  const ran = answerOf(await execute(codeModeCatalog(), `return 1;`, { signal }));
+  assert.equal(ran.result, 1);
+  assert.ok(added.length > 0);
+  assert.ok(removed.includes(added[0]), "the loader's abort listener is removed");
 });
 
 test("an options line sets the deadline, and its problems are refused before running", async () => {

@@ -135,8 +135,19 @@ export interface CodeModeOptions extends Partial<CodeModeLimits> {
 export interface CodeModeCallOptions {
   connect(): Promise<QDashConnection>;
   webUrl?: string;
+  /**
+   * Cancels the call. `qdash_execute` stops the script and aborts every QDash request its tool
+   * calls have in flight.
+   */
   signal?: AbortSignal;
   scrub(text: string): string;
+  /**
+   * Receives, scrubbed, a short note as each tool call of a `qdash_execute` script starts and
+   * ends: the tool's name, its place among the script's calls, and its status and duration,
+   * never its arguments or data. Set only when the client asked for progress; a failing
+   * report never fails the call.
+   */
+  onProgress?(message: string): void;
 }
 
 export interface CodeMode {
@@ -222,6 +233,28 @@ function limitsOf(options: CodeModeOptions): CodeModeLimits {
     throw new Error("Code Mode defaultTimeoutMs must not exceed maxTimeoutMs");
   }
   return limits;
+}
+
+/**
+ * `promise`'s value, or `{ ok: false }` as soon as `signal` aborts, without waiting for it to
+ * settle. The abort listener is removed either way.
+ */
+async function untilAborted<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<{ ok: true; value: T } | { ok: false }> {
+  if (!signal) return { ok: true, value: await promise };
+  if (signal.aborted) return { ok: false };
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<{ ok: false }>((resolve) => {
+    onAbort = () => resolve({ ok: false });
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([promise.then((value) => ({ ok: true as const, value })), aborted]);
+  } finally {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  }
 }
 
 const ISOLATION_UNAVAILABLE =
@@ -496,17 +529,54 @@ export function createCodeMode(
       return errorResult("qdash_execute was cancelled before the script started. Nothing was run.");
     }
 
-    let wasm: CodemodeWasmModule;
-    try {
-      wasm = await loadWasm();
-    } catch (error) {
-      return errorResult(`${ISOLATION_UNAVAILABLE} (${scrub(errorText(error))})`);
-    }
-
     const records: CodeModeCallRecord[] = [];
     let callCount = 0;
     let inputBytes = 0;
     let breach: LimitBreach | undefined;
+    const answer = (result: CodemodeResult): CallToolResult =>
+      executionAnswer(result, records, {
+        callCount,
+        inputBytes,
+        breach,
+        scrub,
+        limit: limits.maxOutputBytes,
+        isolationUnavailable: ISOLATION_UNAVAILABLE,
+      });
+
+    let wasm: CodemodeWasmModule;
+    try {
+      const loaded = await untilAborted(loadWasm(), call.signal);
+      if (!loaded.ok) {
+        return answer({
+          ok: false,
+          error: {
+            kind: "aborted",
+            message: "the call was cancelled while the sandbox was loading; nothing was run.",
+          },
+          output: [],
+          calls: [],
+        });
+      }
+      wasm = loaded.value;
+    } catch (error) {
+      return errorResult(`${ISOLATION_UNAVAILABLE} (${scrub(errorText(error))})`);
+    }
+
+    const onProgress = call.onProgress;
+    const progress = (message: string): void => {
+      if (!onProgress) return;
+      try {
+        onProgress(scrub(message));
+      } catch {
+        // Progress is advisory; the script goes on without it.
+      }
+    };
+    /** The tool, its place among the script's calls, and how the call ended: no arguments or data. */
+    const reportEnd = (record: CodeModeCallRecord, position: number): void => {
+      progress(
+        `${record.name}: call ${position}/${limits.maxToolCalls} ${record.status} in ${record.durationMs} ms`,
+      );
+    };
     const scope = { connect: call.connect, ...(call.webUrl ? { webUrl: call.webUrl } : {}) };
 
     const sandboxTools: CodemodeTool[] = [...scriptTools].map(([name, tool]) => ({
@@ -518,13 +588,15 @@ export function createCodeMode(
         const started = Date.now();
         const record: CodeModeCallRecord = { name, status: "ok", durationMs: 0, bytes: 0 };
         records.push(record);
+        callCount += 1;
+        const position = callCount;
         const fail = (status: CodeModeCallRecord["status"], message: string): Error => {
           record.status = status;
           record.error = scrub(message);
           record.durationMs = Date.now() - started;
+          reportEnd(record, position);
           return new Error(record.error);
         };
-        callCount += 1;
         if (callCount > limits.maxToolCalls) {
           const message = `${name} was not called: the script reached the limit of ${limits.maxToolCalls} tool calls.`;
           breach ??= { kind: "call_limit", message };
@@ -539,6 +611,9 @@ export function createCodeMode(
         }
         // Coercion may add defaults; the connection arguments stay out whatever the schema says.
         const params = remoteArguments(valid.value) ?? {};
+        progress(`${name}: call ${position}/${limits.maxToolCalls} started`);
+        // The sandbox's own signal (the caller's abort, the deadline, or the script's end), with
+        // the caller's: pi-qdash passes it to every QDash request of the call (connection-scope).
         const signal = call.signal
           ? AbortSignal.any([context.signal, call.signal])
           : context.signal;
@@ -577,6 +652,7 @@ export function createCodeMode(
         }
         inputBytes += bytes;
         record.durationMs = Date.now() - started;
+        reportEnd(record, position);
         return data;
       },
     }));
@@ -611,14 +687,7 @@ export function createCodeMode(
         record.status = "cancelled";
       }
     }
-    return executionAnswer(result, records, {
-      callCount,
-      inputBytes,
-      breach,
-      scrub,
-      limit: limits.maxOutputBytes,
-      isolationUnavailable: ISOLATION_UNAVAILABLE,
-    });
+    return answer(result);
   }
 
   return {

@@ -5,7 +5,7 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
+import { Type, type TSchema } from "typebox";
 
 import { configProfiles, connectionSource } from "../lib/connection/connection.js";
 import { errorText } from "../lib/connection/errors.js";
@@ -20,6 +20,7 @@ import {
   type QDashQueryParams,
 } from "../lib/query/qdash-query.js";
 import { isContractedAction, QUERY_CONTRACTS } from "../lib/query/query-contracts.js";
+import { QUERY_OUTPUT_SCHEMAS } from "../lib/query/query-output-schemas.js";
 import { toToolResult } from "../lib/query/results.js";
 import { connectionParams } from "../lib/query/tool-params.js";
 
@@ -30,6 +31,12 @@ type RawGetParams = {
   path: string;
   query?: Record<string, string | number | boolean | null | undefined>;
 };
+
+function outputSchemaOf(action: QDashQueryParams["action"]): { outputSchema?: TSchema } {
+  if (isContractedAction(action)) return { outputSchema: QUERY_CONTRACTS[action] };
+  const declared = QUERY_OUTPUT_SCHEMAS[action];
+  return declared ? { outputSchema: declared } : {};
+}
 
 /** Register a dedicated read-only tool for one `qdash_query` action. */
 export function registerQueryTool(
@@ -48,8 +55,9 @@ export function registerQueryTool(
     label: tool.label,
     description: tool.description,
     promptSnippet: tool.promptSnippet,
-    // A script's declaration of the tool shows the response shape pi-qdash checks.
-    ...(isContractedAction(tool.action) ? { outputSchema: QUERY_CONTRACTS[tool.action] } : {}),
+    // A script's declaration of the tool shows the response shape: the one pi-qdash checks, or
+    // else the declared one.
+    ...outputSchemaOf(tool.action),
     promptGuidelines: [
       `Prefer ${tool.name} for this specific read-only QDash operation instead of qdash_query or qdash_raw_get.`,
       "Never expose QDash tokens, passwords, or Cloudflare Access secrets.",
