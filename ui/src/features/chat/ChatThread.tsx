@@ -10,7 +10,9 @@ import {
 } from "react";
 import { useGetAgentPreferences, useListAgentSkills } from "@/client/agent/agent";
 import { ArrowDown, GitBranch, LayoutDashboard } from "lucide-react";
+import { Panel, Group as PanelGroup, Separator as PanelResizeHandle } from "react-resizable-panels";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useChatScrollIntent } from "@/hooks/useChatScrollIntent";
 import { useChatSuggestions, type ChatSuggestion } from "@/hooks/useChatSuggestions";
 import { replyAfter, useAgentChat } from "@/hooks/useAgentChat";
@@ -31,6 +33,11 @@ import { linkedAgentSessions } from "@/lib/chatAgentSession";
 import { linkedCalibrationSessions } from "@/lib/agentChat/chatCalibrationSession";
 import { QdashBotAvatar } from "@/components/ui/UserAvatar";
 import { AssistantMessage, LiveAssistantMessage, UserMessage } from "@/features/chat/ChatMessages";
+import {
+  ChatArtifactDialog,
+  ChatArtifactSidePanel,
+  useChatArtifact,
+} from "@/features/chat/ChatArtifactPanel";
 import type { TaskChatContext } from "@/types/agentChat";
 
 /**
@@ -39,6 +46,9 @@ import type { TaskChatContext } from "@/types/agentChat";
  * - compact: the floating window above modals
  */
 type ChatThreadVariant = "page" | "panel" | "compact";
+
+/** Room for the artifact panel beside the page's conversation; narrower shows it full screen. */
+const ARTIFACT_SIDE_QUERY = "(min-width: 1024px)";
 
 /**
  * Jump-to-latest control. It shows once the user scrolls away from the bottom,
@@ -266,6 +276,14 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
   }, [streaming, isLoadingMessages, messageCount, sessionKey]);
   const streamedFrom = streamed && streamed.session === sessionKey ? streamed.from : null;
   const sentCount = messages.filter((m) => m.role === "user").length + steers.length;
+  const {
+    selected: pinned,
+    toggle: togglePinned,
+    close: unpin,
+  } = useChatArtifact(sessionKey, messages);
+  const wide = useMediaQuery(ARTIFACT_SIDE_QUERY);
+  // Only the page has room beside the conversation; the dock and the floating window go full screen.
+  const artifactBeside = variant === "page" && wide;
 
   // Focus the composer on session switch
   useEffect(() => {
@@ -302,6 +320,11 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
   );
 
   const focusComposer = useCallback(() => composerRef.current?.focus(), []);
+  // The side panel hands focus back to the composer; the full-screen dialog returns it to its opener.
+  const closeSidePanel = useCallback(() => {
+    unpin();
+    composerRef.current?.focus();
+  }, [unpin]);
 
   const composer = (
     <>
@@ -380,103 +403,149 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
     );
   }
 
-  return (
-    <ChatLinkPreviewProvider>
-      <div
-        className={`flex-1 min-h-0 flex flex-col ${variant === "page" ? "chat-page-thread" : ""} ${density}`}
-      >
-        <StickToBottom className="relative flex-1 min-h-0" resize="smooth" initial="instant">
-          <ChatFollowProvider>
-            <StickToBottom.Content
-              className={`${variant === "page" ? "max-w-3xl mx-auto px-4 pt-6 pb-10 space-y-7" : `${pad} pt-3 pb-6 space-y-5`}`}
-            >
-              {session?.branch && <BranchOrigin />}
-              {isLoadingMessages && (
-                <div className="space-y-6 pt-4" aria-label="Loading messages">
-                  <div className="ml-auto h-10 w-1/2 rounded-3xl bg-base-content/5 animate-pulse" />
-                  <div className="h-24 w-5/6 rounded-[var(--radius-box)] bg-base-content/5 animate-pulse" />
-                </div>
-              )}
-              {messages.map((msg, idx) =>
-                msg.role === "user" ? (
-                  <UserMessage
-                    key={idx}
-                    message={msg}
-                    canEdit={!isLoadingMessages && canEditMessage(idx)}
-                    onEdit={(text) => editMessage(idx, text)}
-                  />
-                ) : (
-                  <AssistantMessage
-                    key={idx}
-                    message={msg}
-                    isLast={idx === lastIndex && !liveTurn}
-                    canRetry={canRetryLast}
-                    onRetry={retryLast}
-                    answer={replyAfter(messages, idx)}
-                    onAnswer={submit}
-                    onDecide={decide}
-                    onOther={focusComposer}
-                    onRate={(feedback) => rateAnswer(idx, feedback)}
-                    canContinue={canContinue}
-                    onContinue={continueLast}
-                    canBranch={canBranchAt(idx)}
-                    branching={idx === branchingIndex}
-                    onBranch={() => branchFrom(idx)}
-                    finishedHere={streamedFrom !== null && idx >= streamedFrom}
-                  />
-                ),
-              )}
-              {liveTurn && (
-                <LiveAssistantMessage
-                  turn={liveTurn}
-                  statusMessage={statusMessage}
-                  connection={connection}
+  const thread = (
+    <div
+      className={`flex-1 min-h-0 flex flex-col ${variant === "page" ? "chat-page-thread" : ""} ${density}`}
+    >
+      <StickToBottom className="relative flex-1 min-h-0" resize="smooth" initial="instant">
+        <ChatFollowProvider>
+          <StickToBottom.Content
+            className={`${variant === "page" ? "max-w-3xl mx-auto px-4 pt-6 pb-10 space-y-7" : `${pad} pt-3 pb-6 space-y-5`}`}
+          >
+            {session?.branch && <BranchOrigin />}
+            {isLoadingMessages && (
+              <div className="space-y-6 pt-4" aria-label="Loading messages">
+                <div className="ml-auto h-10 w-1/2 rounded-3xl bg-base-content/5 animate-pulse" />
+                <div className="h-24 w-5/6 rounded-[var(--radius-box)] bg-base-content/5 animate-pulse" />
+              </div>
+            )}
+            {messages.map((msg, idx) =>
+              msg.role === "user" ? (
+                <UserMessage
+                  key={idx}
+                  message={msg}
+                  canEdit={!isLoadingMessages && canEditMessage(idx)}
+                  onEdit={(text) => editMessage(idx, text)}
                 />
-              )}
-              {!liveTurn && detachedTurn && <DetachedTurnRow turn={detachedTurn} />}
-              <ChatPendingSteers
-                steers={steers}
-                isStreaming={isStreaming}
-                onResend={resendSteer}
-                onCheck={checkSteer}
-                onDismiss={dismissSteer}
+              ) : (
+                <AssistantMessage
+                  key={idx}
+                  message={msg}
+                  isLast={idx === lastIndex && !liveTurn}
+                  canRetry={canRetryLast}
+                  onRetry={retryLast}
+                  answer={replyAfter(messages, idx)}
+                  onAnswer={submit}
+                  onDecide={decide}
+                  onOther={focusComposer}
+                  onRate={(feedback) => rateAnswer(idx, feedback)}
+                  canContinue={canContinue}
+                  onContinue={continueLast}
+                  canBranch={canBranchAt(idx)}
+                  branching={idx === branchingIndex}
+                  onBranch={() => branchFrom(idx)}
+                  finishedHere={streamedFrom !== null && idx >= streamedFrom}
+                  onOpenUi={(blockIndex) => togglePinned(idx, blockIndex)}
+                  openUiIndex={pinned?.messageIndex === idx ? pinned.blockIndex : null}
+                />
+              ),
+            )}
+            {liveTurn && (
+              <LiveAssistantMessage
+                turn={liveTurn}
+                statusMessage={statusMessage}
+                connection={connection}
               />
-              {chatNotice && <ChatNotice text={chatNotice} onDismiss={dismissNotice} />}
-            </StickToBottom.Content>
-          </ChatFollowProvider>
-          <ScrollToBottomButton followKey={sentCount} />
-        </StickToBottom>
+            )}
+            {!liveTurn && detachedTurn && <DetachedTurnRow turn={detachedTurn} />}
+            <ChatPendingSteers
+              steers={steers}
+              isStreaming={isStreaming}
+              onResend={resendSteer}
+              onCheck={checkSteer}
+              onDismiss={dismissSteer}
+            />
+            {chatNotice && <ChatNotice text={chatNotice} onDismiss={dismissNotice} />}
+          </StickToBottom.Content>
+        </ChatFollowProvider>
+        <ScrollToBottomButton followKey={sentCount} />
+      </StickToBottom>
 
-        <div className={`shrink-0 ${pad} pb-3`}>
-          <div className={variant === "page" ? "max-w-3xl mx-auto" : ""}>
-            {calibrationSessionIds.length > 0 && (
-              <div className="mb-2">
-                <ChatCalibrationSessions calibrationSessionIds={calibrationSessionIds} />
-              </div>
-            )}
-            {agentSessionId && (
-              <div className="mb-2">
-                <ChatAgentSessionStatus
-                  agentSessionId={agentSessionId}
-                  chatTurn={chatTurn}
-                  // An explicit, ordinary message: the user's model and approvals apply.
-                  onContinue={
-                    isLoadingMessages
-                      ? undefined
-                      : () => submit(`Continue agent session ${agentSessionId}.`)
-                  }
-                />
-              </div>
-            )}
-            {composer}
-            {variant === "page" && (
-              <p className="text-xs text-base-content/35 text-center mt-2">
-                AI can make mistakes. Verify important calibration values.
-              </p>
-            )}
-          </div>
+      <div className={`shrink-0 ${pad} pb-3`}>
+        <div className={variant === "page" ? "max-w-3xl mx-auto" : ""}>
+          {calibrationSessionIds.length > 0 && (
+            <div className="mb-2">
+              <ChatCalibrationSessions calibrationSessionIds={calibrationSessionIds} />
+            </div>
+          )}
+          {agentSessionId && (
+            <div className="mb-2">
+              <ChatAgentSessionStatus
+                agentSessionId={agentSessionId}
+                chatTurn={chatTurn}
+                // An explicit, ordinary message: the user's model and approvals apply.
+                onContinue={
+                  isLoadingMessages
+                    ? undefined
+                    : () => submit(`Continue agent session ${agentSessionId}.`)
+                }
+              />
+            </div>
+          )}
+          {composer}
+          {variant === "page" && (
+            <p className="text-xs text-base-content/35 text-center mt-2">
+              AI can make mistakes. Verify important calibration values.
+            </p>
+          )}
         </div>
       </div>
+    </div>
+  );
+
+  return (
+    <ChatLinkPreviewProvider>
+      {variant === "page" ? (
+        // The thread keeps its place in the tree as the panel opens and closes, so its
+        // scroll position and composer survive.
+        <PanelGroup orientation="horizontal" style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+          <Panel
+            id="chat-thread"
+            minSize="35%"
+            className="flex h-full min-h-0 flex-col"
+            // Each side scrolls on its own; the panel's wrapper must not add a scrollbar.
+            style={{ overflow: "hidden" }}
+          >
+            {thread}
+          </Panel>
+          {artifactBeside && pinned && (
+            <>
+              <PanelResizeHandle
+                aria-label="Resize pinned view"
+                className="w-1 cursor-col-resize bg-base-300 transition-colors hover:bg-primary/50 focus-visible:bg-primary/50 focus-visible:outline-none"
+              />
+              <Panel
+                id="chat-artifact"
+                defaultSize="45%"
+                minSize="25%"
+                className="h-full min-h-0"
+                style={{ overflow: "hidden" }}
+              >
+                <ChatArtifactSidePanel artifact={pinned} onClose={closeSidePanel} />
+              </Panel>
+            </>
+          )}
+        </PanelGroup>
+      ) : (
+        thread
+      )}
+      {!artifactBeside && pinned && (
+        <ChatArtifactDialog
+          artifact={pinned}
+          onClose={unpin}
+          onRestoreFocusFallback={focusComposer}
+        />
+      )}
     </ChatLinkPreviewProvider>
   );
 });

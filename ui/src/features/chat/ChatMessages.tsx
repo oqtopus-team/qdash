@@ -47,6 +47,7 @@ import {
   type WrittenFile,
 } from "@/lib/chatDownloads";
 import { answerStartIndex } from "@/lib/agentChat/agentChatStream";
+import { parseBlocksContent, uiPayload } from "@/lib/agentChat/chatBlocks";
 import { answerFeedback } from "@/hooks/useAgentChat";
 import type {
   AnswerFeedback,
@@ -60,19 +61,6 @@ import type {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function parseBlocksContent(content: string): AgentBlocksResult | null {
-  if (!content.startsWith("{")) return null;
-  try {
-    const data = JSON.parse(content);
-    if (data.blocks && Array.isArray(data.blocks)) {
-      return data as AgentBlocksResult;
-    }
-  } catch {
-    // Not JSON
-  }
-  return null;
-}
 
 /** Plain text of an assistant message, for copying; a composed UI contributes its fallback text. */
 export function messageText(content: string): string {
@@ -311,11 +299,17 @@ function BlocksContent({
   blocks,
   interaction,
   finishedHere = false,
+  onOpenUi,
+  openUiIndex = null,
 }: {
   blocks: AgentBlocksResult;
   interaction: InteractionState;
   /** The answer of a turn this view streamed, now ended. */
   finishedHere?: boolean;
+  /** Opens (or closes) the answer's composed UI at this block index in the artifact panel. */
+  onOpenUi?: (blockIndex: number) => void;
+  /** The block index of this answer the artifact panel shows, if any. */
+  openUiIndex?: number | null;
 }) {
   const figures = blocks.trace ? figuresInSteps(blocks.trace.steps) : [];
   const files = writtenFiles(blocks.trace?.steps);
@@ -359,7 +353,14 @@ function BlocksContent({
           return <EditProposalCard key={i} edit={block.edit} state={state} />;
         }
         if (block.type === "ui") {
-          return <ChatUiBlock key={i} ui={block.ui ?? { fallback: block.content ?? "" }} />;
+          return (
+            <ChatUiBlock
+              key={i}
+              ui={uiPayload(block)}
+              onOpenInPanel={onOpenUi && (() => onOpenUi(i))}
+              openInPanel={openUiIndex === i}
+            />
+          );
         }
         if (block.type === "chart" && block.chart) {
           return (
@@ -597,9 +598,15 @@ export const AssistantMessage = memo(function AssistantMessage({
   branching = false,
   onBranch,
   finishedHere = false,
+  onOpenUi,
+  openUiIndex = null,
 }: {
   message: AgentMessage;
   isLast: boolean;
+  /** Opens (or closes) one of this answer's composed UIs in the artifact panel. */
+  onOpenUi?: (blockIndex: number) => void;
+  /** The block index of this answer the artifact panel shows, if any. */
+  openUiIndex?: number | null;
   /** The answer of a turn this view streamed, now ended, rather than one loaded with the chat. */
   finishedHere?: boolean;
   canRetry: boolean;
@@ -662,6 +669,8 @@ export const AssistantMessage = memo(function AssistantMessage({
           blocks={blocks}
           interaction={{ active: isLast && canRetry, answer, onAnswer, onDecide, onOther }}
           finishedHere={finishedHere}
+          onOpenUi={onOpenUi}
+          openUiIndex={openUiIndex}
         />
       ) : (
         <ChatMarkdown>{message.content}</ChatMarkdown>
