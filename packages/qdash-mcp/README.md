@@ -1,7 +1,7 @@
 # @oqtopus-team/qdash-mcp
 
 A [Model Context Protocol](https://modelcontextprotocol.io/) server that gives MCP clients
-such as Claude Code and Codex access to QDash: its reads, and its writes, each reviewed write
+such as Claude Code, Codex, and Antigravity access to QDash: its reads, and its writes, each reviewed write
 approved by the user in the MCP client (see [Writes and approval](#writes-and-approval)). It
 runs in two modes:
 
@@ -13,6 +13,42 @@ runs in two modes:
 The server keeps no tool code of its own. It offers the tools of
 [`@oqtopus-team/pi-qdash`](../pi-qdash/), the same definitions and handlers that pi CLI and
 the QDash web Agent run, and serves the pi-qdash skills as MCP resources.
+
+## Ask your agent to set it up
+
+Paste one of these prompts into Claude Code, Codex, or Antigravity, with the placeholders
+filled in, and the agent configures QDash MCP for itself. Both keep secrets out of the
+client's configuration and check the connection with a read only.
+
+Remote endpoint (Streamable HTTP):
+
+```text
+Add the QDash MCP server to this agent's MCP configuration as "qdash": the project's
+.mcp.json for Claude Code, ~/.codex/config.toml for Codex, or
+~/.gemini/config/mcp_config.json for Antigravity. Use the Streamable HTTP endpoint
+<QDash URL>/mcp, sending "Authorization: Bearer <token>" from the QDASH_API_TOKEN
+environment variable and "X-Project-Id: <project ID>". Follow
+packages/qdash-mcp/README.md in the QDash repository. Never write a token, password, or
+Cloudflare Access secret into a configuration file: refer to environment variables, and if
+this client cannot read a header from the environment, set up the local stdio server with a
+~/.config/qdash/config.toml profile instead. Then verify upstream access with one read-only
+call, qdash_list_chips, and make no writes.
+```
+
+Local stdio:
+
+```text
+Add the QDash MCP server to this agent's MCP configuration as "qdash": the project's
+.mcp.json for Claude Code, ~/.codex/config.toml for Codex, or
+~/.gemini/config/mcp_config.json for Antigravity. Run it over stdio as
+`bun <QDash checkout>/packages/qdash-mcp/src/cli.ts --profile <profile>`, following
+packages/qdash-mcp/README.md; run `bun install` at the checkout's root first if needed. The
+profile lives in ~/.config/qdash/config.toml; if it is missing, ask me for its values. Never
+write a token, password, or Cloudflare Access secret into the MCP configuration or
+config.toml: use the profile's api_token_env (or another *_env setting) to name an
+environment variable. Then verify upstream access with one read-only call, qdash_list_chips,
+and make no writes.
+```
 
 ## Connect a client to the remote endpoint
 
@@ -36,6 +72,27 @@ url = "https://qdash.example.com/mcp"
 bearer_token_env_var = "QDASH_API_TOKEN"
 http_headers = { "X-Project-Id" = "<project ID>" }
 ```
+
+Antigravity (`~/.gemini/config/mcp_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "qdash": {
+      "url": "https://qdash.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer <token>",
+        "X-Project-Id": "<project ID>"
+      }
+    }
+  }
+}
+```
+
+This file holds the header values as written, so the token sits in it. To keep it out, or
+behind Cloudflare Access when the client cannot read headers from the environment, run the
+[local stdio server](#run-it-locally-over-stdio) instead: its `config.toml` profile carries
+the token and the Access service token.
 
 Any other client that supports Streamable HTTP and custom headers connects the same way.
 
@@ -140,6 +197,19 @@ Codex (`~/.codex/config.toml`):
 [mcp_servers.qdash]
 command = "bun"
 args = ["/path/to/qdash/packages/qdash-mcp/src/cli.ts", "--profile", "lab"]
+```
+
+Antigravity (`~/.gemini/config/mcp_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "qdash": {
+      "command": "bun",
+      "args": ["/path/to/qdash/packages/qdash-mcp/src/cli.ts", "--profile", "lab"]
+    }
+  }
+}
 ```
 
 Standard output carries only MCP messages. Usage, errors, a one-line log per tool call, and

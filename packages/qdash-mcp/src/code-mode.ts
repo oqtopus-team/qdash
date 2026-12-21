@@ -235,6 +235,28 @@ function limitsOf(options: CodeModeOptions): CodeModeLimits {
   return limits;
 }
 
+/**
+ * `promise`'s value, or `{ ok: false }` as soon as `signal` aborts, without waiting for it to
+ * settle. The abort listener is removed either way.
+ */
+async function untilAborted<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<{ ok: true; value: T } | { ok: false }> {
+  if (!signal) return { ok: true, value: await promise };
+  if (signal.aborted) return { ok: false };
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<{ ok: false }>((resolve) => {
+    onAbort = () => resolve({ ok: false });
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([promise.then((value) => ({ ok: true as const, value })), aborted]);
+  } finally {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  }
+}
+
 const ISOLATION_UNAVAILABLE =
   "qdash_execute is unavailable: sandbox isolation (a QuickJS WebAssembly VM in a worker thread) could not be initialized, so no script was run. Code Mode never runs scripts outside that sandbox; use the dedicated QDash tools instead.";
 
@@ -507,14 +529,39 @@ export function createCodeMode(
       return errorResult("qdash_execute was cancelled before the script started. Nothing was run.");
     }
 
+    const records: CodeModeCallRecord[] = [];
+    let callCount = 0;
+    let inputBytes = 0;
+    let breach: LimitBreach | undefined;
+    const answer = (result: CodemodeResult): CallToolResult =>
+      executionAnswer(result, records, {
+        callCount,
+        inputBytes,
+        breach,
+        scrub,
+        limit: limits.maxOutputBytes,
+        isolationUnavailable: ISOLATION_UNAVAILABLE,
+      });
+
     let wasm: CodemodeWasmModule;
     try {
-      wasm = await loadWasm();
+      const loaded = await untilAborted(loadWasm(), call.signal);
+      if (!loaded.ok) {
+        return answer({
+          ok: false,
+          error: {
+            kind: "aborted",
+            message: "the call was cancelled while the sandbox was loading; nothing was run.",
+          },
+          output: [],
+          calls: [],
+        });
+      }
+      wasm = loaded.value;
     } catch (error) {
       return errorResult(`${ISOLATION_UNAVAILABLE} (${scrub(errorText(error))})`);
     }
 
-    const records: CodeModeCallRecord[] = [];
     const onProgress = call.onProgress;
     const progress = (message: string): void => {
       if (!onProgress) return;
@@ -530,9 +577,6 @@ export function createCodeMode(
         `${record.name}: call ${position}/${limits.maxToolCalls} ${record.status} in ${record.durationMs} ms`,
       );
     };
-    let callCount = 0;
-    let inputBytes = 0;
-    let breach: LimitBreach | undefined;
     const scope = { connect: call.connect, ...(call.webUrl ? { webUrl: call.webUrl } : {}) };
 
     const sandboxTools: CodemodeTool[] = [...scriptTools].map(([name, tool]) => ({
@@ -643,14 +687,7 @@ export function createCodeMode(
         record.status = "cancelled";
       }
     }
-    return executionAnswer(result, records, {
-      callCount,
-      inputBytes,
-      breach,
-      scrub,
-      limit: limits.maxOutputBytes,
-      isolationUnavailable: ISOLATION_UNAVAILABLE,
-    });
+    return answer(result);
   }
 
   return {

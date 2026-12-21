@@ -1317,6 +1317,58 @@ test("a returned NaN or Infinity fails explicitly instead of reading as null", a
     ),
   );
   assert.match(boxedNaN.error.message, /NaN at result\.median/);
+  // Only a genuine Number object is boxed: a plain object that names itself "Number", or one
+  // made from Number.prototype, is serialized as the object it is.
+  const tagged = answerOf(
+    await execute(catalog, `return { [Symbol.toStringTag]: "Number", value: 42 };`),
+  );
+  assert.equal(tagged.ok, true, JSON.stringify(tagged));
+  assert.deepEqual(tagged.result, { value: 42 });
+  const derived = answerOf(
+    await execute(catalog, `const n = Object.create(Number.prototype); n.value = 3; return n;`),
+  );
+  assert.equal(derived.ok, true, JSON.stringify(derived));
+  assert.deepEqual(derived.result, { value: 3 });
+});
+
+test("cancelling while the sandbox loads returns aborted at once, without waiting for it", async () => {
+  const catalog = codeModeCatalog({ loadWasm: () => new Promise(() => {}) });
+  const controller = new AbortController();
+  const { value: result, requests } = await requestsDuring(async () => {
+    setTimeout(() => controller.abort(), 20);
+    const started = Date.now();
+    const answer = await execute(catalog, `await tools.qdash_list_chips({}); return 1;`, {
+      signal: controller.signal,
+    });
+    assert.ok(Date.now() - started < 1_000, "returns without waiting for the loader");
+    return answer;
+  });
+  assert.equal(result.isError, true);
+  const answer = answerOf(result);
+  assert.equal(answer.ok, false);
+  assert.equal(answer.error.kind, "aborted");
+  assert.match(answer.error.message, /cancelled while the sandbox was loading/);
+  assert.deepEqual(answer.calls, []);
+  assert.deepEqual(requests, []);
+
+  // A loader that resolves leaves no abort listener on the caller's signal.
+  const signal = new AbortController().signal;
+  const added = [];
+  const removed = [];
+  const add = signal.addEventListener.bind(signal);
+  const remove = signal.removeEventListener.bind(signal);
+  signal.addEventListener = (type, listener, options) => {
+    if (type === "abort") added.push(listener);
+    add(type, listener, options);
+  };
+  signal.removeEventListener = (type, listener, options) => {
+    if (type === "abort") removed.push(listener);
+    remove(type, listener, options);
+  };
+  const ran = answerOf(await execute(codeModeCatalog(), `return 1;`, { signal }));
+  assert.equal(ran.result, 1);
+  assert.ok(added.length > 0);
+  assert.ok(removed.includes(added[0]), "the loader's abort listener is removed");
 });
 
 test("an options line sets the deadline, and its problems are refused before running", async () => {

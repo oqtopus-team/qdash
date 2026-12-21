@@ -59,8 +59,9 @@ export interface QDashMcpOptions extends QDashUpstream {
    */
   readonly enableWrites?: boolean;
   /**
-   * Offer Code Mode's `qdash_search` and `qdash_execute` next to the dedicated tools
-   * (default true; the Agent Runtime turns it off with `QDASH_MCP_CODE_MODE=0`).
+   * Offer Code Mode's `qdash_search` and `qdash_execute` next to the dedicated tools. On by
+   * default here and in the Agent Runtime, which passes false only when `QDASH_MCP_CODE_MODE`
+   * is `0` or `false` (any case).
    */
   readonly enableCodeMode?: boolean;
   /** Code Mode's limits and sandbox loader (code-mode.ts); read only with `enableCodeMode`. */
