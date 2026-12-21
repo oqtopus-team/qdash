@@ -18,6 +18,7 @@ import type { TSchema } from "typebox";
 
 import { usesContextConnection } from "../lib/connection/connection.js";
 import { HOST_WRITE_APPROVAL_KEY, type HostWriteApproval } from "../lib/approval/write-approval.js";
+import { runWithQDashAbortSignal } from "../lib/connection/connection-scope.js";
 import { HOST_NAME_KEY } from "../lib/connection/host-model.js";
 import { defaultChipId, makeClient } from "../lib/connection/qdash-client.js";
 import type { QDashConnection } from "../lib/connection/qdash-connection.js";
@@ -162,7 +163,10 @@ export function runHeadlessQDashTool(
     [HOST_NAME_KEY]: options.hostName,
     ...(options.hostWriteApproval ? { [HOST_WRITE_APPROVAL_KEY]: options.hostWriteApproval } : {}),
   });
-  return tool.execute(toolCallId, params, options.signal, options.onUpdate, context as ExtensionToolContext);
+  // Every QDash request of the call carries the signal, so cancelling it aborts them in flight.
+  return runWithQDashAbortSignal(options.signal, () =>
+    tool.execute(toolCallId, params, options.signal, options.onUpdate, context as ExtensionToolContext),
+  );
 }
 
 /**

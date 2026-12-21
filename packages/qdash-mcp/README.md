@@ -217,8 +217,9 @@ Agent Runtime. Read-only, the remote endpoint is stateless (see
   ...) run without a per-call form: they act only inside an agent session the user approved
   once with a reviewed `qdash_create_agent_session`, and QDash checks each call.
 - **Progress.** A call whose request carries `_meta.progressToken` gets
-  `notifications/progress`: a tool's partial results, and for a wait, a note every 15 s that
-  it still waits. Cancelling the request aborts the wait.
+  `notifications/progress`: a tool's partial results, for a wait a note every 15 s that it
+  still waits, and for `qdash_execute` a note per script tool call. Cancelling the request
+  aborts the wait.
 - **Sessions on the remote endpoint.** Elicitation and progress need a stream to the client,
   so `/mcp` keeps Streamable HTTP sessions (`Mcp-Session-Id`): `POST` creates one with
   `initialize`, `GET` opens its stream, and `DELETE` ends it. A session belongs to the token
@@ -262,7 +263,11 @@ whether Code Mode is on. With Code Mode on, two more tools are listed, both anno
   tools as `await tools.<name>(args)`. Each call resolves to the tool's structured data, the
   JSON its text summarizes, not cut at the 20,000-character text cap. A failed call rejects
   with an `Error`. `calls` lists each call's `name`, `status`, `durationMs`, `bytes`, and
-  `error`.
+  `error`. When the request carries `_meta.progressToken`, the server sends
+  `notifications/progress` as each tool call starts and ends, such as
+  `qdash_list_task_results: call 3/50 ok in 120 ms`: the tool name, the call's place against
+  `maxToolCalls`, its status, and its duration, never its arguments or data. Cancelling the
+  request stops the script and aborts the QDash requests its calls have in flight.
 
 ### What a script can reach
 

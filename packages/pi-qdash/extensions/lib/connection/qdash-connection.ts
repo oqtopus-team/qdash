@@ -86,7 +86,7 @@ export class QDashConnection extends QDashAgentSessionConnection {
 
   /** A stored figure or artifact, as bytes, by its path. */
   async getExecutionFigure(path: string): Promise<DownloadedFile> {
-    const response = await this.qdash.fetch("/executions/figure", { query: { path }, headers: { Accept: "*/*" } });
+    const response = await this.fetch("/executions/figure", { query: { path }, headers: { Accept: "*/*" } });
     return { data: await response.arrayBuffer(), mediaType: mediaTypeForPath(path), filename: filenameFromPath(path) };
   }
 

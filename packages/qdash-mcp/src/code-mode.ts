@@ -135,8 +135,19 @@ export interface CodeModeOptions extends Partial<CodeModeLimits> {
 export interface CodeModeCallOptions {
   connect(): Promise<QDashConnection>;
   webUrl?: string;
+  /**
+   * Cancels the call. `qdash_execute` stops the script and aborts every QDash request its tool
+   * calls have in flight.
+   */
   signal?: AbortSignal;
   scrub(text: string): string;
+  /**
+   * Receives, scrubbed, a short note as each tool call of a `qdash_execute` script starts and
+   * ends: the tool's name, its place among the script's calls, and its status and duration,
+   * never its arguments or data. Set only when the client asked for progress; a failing
+   * report never fails the call.
+   */
+  onProgress?(message: string): void;
 }
 
 export interface CodeMode {
@@ -504,6 +515,21 @@ export function createCodeMode(
     }
 
     const records: CodeModeCallRecord[] = [];
+    const onProgress = call.onProgress;
+    const progress = (message: string): void => {
+      if (!onProgress) return;
+      try {
+        onProgress(scrub(message));
+      } catch {
+        // Progress is advisory; the script goes on without it.
+      }
+    };
+    /** The tool, its place among the script's calls, and how the call ended: no arguments or data. */
+    const reportEnd = (record: CodeModeCallRecord, position: number): void => {
+      progress(
+        `${record.name}: call ${position}/${limits.maxToolCalls} ${record.status} in ${record.durationMs} ms`,
+      );
+    };
     let callCount = 0;
     let inputBytes = 0;
     let breach: LimitBreach | undefined;
@@ -518,13 +544,15 @@ export function createCodeMode(
         const started = Date.now();
         const record: CodeModeCallRecord = { name, status: "ok", durationMs: 0, bytes: 0 };
         records.push(record);
+        callCount += 1;
+        const position = callCount;
         const fail = (status: CodeModeCallRecord["status"], message: string): Error => {
           record.status = status;
           record.error = scrub(message);
           record.durationMs = Date.now() - started;
+          reportEnd(record, position);
           return new Error(record.error);
         };
-        callCount += 1;
         if (callCount > limits.maxToolCalls) {
           const message = `${name} was not called: the script reached the limit of ${limits.maxToolCalls} tool calls.`;
           breach ??= { kind: "call_limit", message };
@@ -539,6 +567,9 @@ export function createCodeMode(
         }
         // Coercion may add defaults; the connection arguments stay out whatever the schema says.
         const params = remoteArguments(valid.value) ?? {};
+        progress(`${name}: call ${position}/${limits.maxToolCalls} started`);
+        // The sandbox's own signal (the caller's abort, the deadline, or the script's end), with
+        // the caller's: pi-qdash passes it to every QDash request of the call (connection-scope).
         const signal = call.signal
           ? AbortSignal.any([context.signal, call.signal])
           : context.signal;
@@ -577,6 +608,7 @@ export function createCodeMode(
         }
         inputBytes += bytes;
         record.durationMs = Date.now() - started;
+        reportEnd(record, position);
         return data;
       },
     }));
