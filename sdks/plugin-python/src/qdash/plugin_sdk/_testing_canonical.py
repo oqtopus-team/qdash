@@ -25,7 +25,8 @@ def _database_names(key: str, spec: InputParameterSpec | OutputParameterSpec) ->
             *spec.parameter_aliases,
             *spec.fallback_parameter_names,
         )
-    return (key, *spec.publish_targets)
+    # Non-empty publish targets replace the output key as the stored names.
+    return spec.publish_targets or (key,)
 
 
 def check_canonical_parameters(task_cls: type[BaseTask]) -> None:

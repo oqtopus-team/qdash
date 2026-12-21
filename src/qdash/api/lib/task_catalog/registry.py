@@ -152,7 +152,11 @@ def _apply_definition(definitions: ParameterDefinitions, node: ast.stmt) -> None
 
 
 def bound_names(node: ast.stmt) -> set[str]:
-    """Return the module-level names a statement binds or deletes."""
+    """Return the module-level names a statement binds or deletes.
+
+    ``qdash_qubex.config.seed_import`` keeps a copy, since plugins cannot import
+    ``qdash.api``; change both together.
+    """
     if isinstance(node, ast.Import | ast.ImportFrom):
         return {
             alias.asname or alias.name.partition(".")[0]

@@ -9,6 +9,7 @@ import yaml
 from qdash.plugin_sdk import ChipSetupError, SeedParameterFile, unit_family
 from qdash_qubex.config.seed_import import (
     QUBEX_SEED_IMPORT,
+    _bound_names,
     implied_file_unit,
     list_qubex_parameters,
     parameter_units_of,
@@ -139,6 +140,21 @@ def test_only_absolute_sdk_imports_and_live_bindings_register_a_unit() -> None:
     )
 
     assert parameter_units_of(module) == {"t1": "μs", "pi_amplitude": "a.u.", "local": "ns"}
+
+
+@pytest.mark.parametrize(
+    ("source", "bound"),
+    [
+        ("from lab.params import *\n", set()),
+        ("from lab.params import t1 as decay\n", {"decay"}),
+        ("import lab.params\n", {"lab"}),
+    ],
+)
+def test_a_star_import_binds_no_name_as_the_task_catalog_reads_it(
+    source: str, bound: set[str]
+) -> None:
+    [statement] = ast.parse(source).body
+    assert _bound_names(statement) == bound
 
 
 def test_every_registered_frequency_and_time_implies_a_qubex_base_unit() -> None:

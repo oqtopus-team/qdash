@@ -124,6 +124,18 @@ def test_tasks_built_from_canonical_definitions_conform() -> None:
     assert assert_task_conforms(Canonical) is None
 
 
+@pytest.mark.usefixtures("isolated")
+def test_publish_targets_replace_the_output_key_as_the_stored_name() -> None:
+    # The output stores only ``custom_t1``, so the canonical ``t1`` unit does not apply.
+    class LocalT1(_CanonicalTaskBase):
+        name = "LocalT1"
+        output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {
+            "t1": OutputParameterSpec(unit=Unit.ns, publish_targets=("custom_t1",))
+        }
+
+    assert assert_task_conforms(LocalT1) is None
+
+
 @pytest.mark.parametrize(
     ("input_spec", "output_spec", "message"),
     [
@@ -258,3 +270,19 @@ def test_plugin_check_names_the_drifted_task(
         pytest.raises(AssertionError, match=r"Task 'CheckT2' \(CheckT2\) output 't2_echo'"),
     ):
         assert_canonical_parameter_conformance(_canonical_lab(tmp_path, monkeypatch, "ns"))
+
+
+def test_plugin_check_fails_when_declared_modules_register_no_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without package names the inner block keeps the imported modules, which do not
+    # register again, so a retry must fail instead of passing with nothing checked.
+    with isolated_task_registry("canonical_lab"):
+        plugin = _canonical_lab(tmp_path, monkeypatch, "ns")
+        with isolated_task_registry(), pytest.raises(AssertionError, match="CheckT2"):
+            assert_canonical_parameter_conformance(plugin)
+        with (
+            isolated_task_registry(),
+            pytest.raises(AssertionError, match=r"register no task for backend 'canonical_lab'"),
+        ):
+            assert_canonical_parameter_conformance(plugin)

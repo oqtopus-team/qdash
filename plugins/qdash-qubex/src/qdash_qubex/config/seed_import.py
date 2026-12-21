@@ -54,9 +54,18 @@ def _literal_unit(node: ast.expr) -> str | None:
 
 
 def _bound_names(node: ast.stmt) -> set[str]:
-    """The module-level names a statement binds or deletes."""
+    """The module-level names a statement binds or deletes.
+
+    Keep in step with ``bound_names`` in ``qdash.api.lib.task_catalog.registry``, which
+    the plugin boundary forbids importing; both decide which definitions a registry binds.
+    """
     if isinstance(node, ast.Import | ast.ImportFrom):
-        return {alias.asname or alias.name.partition(".")[0] for alias in node.names}
+        # A star import binds names that cannot be read statically, so it binds none here.
+        return {
+            alias.asname or alias.name.partition(".")[0]
+            for alias in node.names
+            if alias.name != "*"
+        }
     if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
         return {node.name}
     targets: list[ast.expr] = []

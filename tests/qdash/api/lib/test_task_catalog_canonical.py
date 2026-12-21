@@ -273,3 +273,32 @@ def test_each_task_class_resolves_the_bindings_of_its_own_position(tmp_path: Pat
     )
     assert set(namespaces) == {MODULE_DEFINITIONS}
     assert set(namespaces[MODULE_DEFINITIONS]) == {"t1"}
+
+
+def test_a_class_in_a_function_body_resolves_the_module_end_bindings(tmp_path: Path) -> None:
+    # The function body runs when ``build()`` is called, after ``cp`` is imported, while a
+    # class nested in a class body runs with its enclosing statement.
+    task = _write(
+        tmp_path / "tasks/lab/task.py",
+        "def build():\n"
+        "    class Deferred:\n"
+        '        name = "Deferred"\n'
+        "        input_spec = inputs(cp.t1)\n"
+        "        output_spec = outputs(cp.t1)\n"
+        "    return Deferred\n\n"
+        "class Outer:\n"
+        "    class Immediate:\n"
+        '        name = "Immediate"\n'
+        "        output_spec = outputs(cp.t1)\n\n"
+        "from qdash.plugin_sdk import canonical_params as cp\n\n"
+        "Task = build()\n",
+    )
+
+    result = extract_tasks_from_source(
+        task.read_text(), "task.py", ConstantCollector(()), origin=task
+    )
+
+    tasks = {info.name: info for info in result.tasks}
+    assert tasks["Deferred"].input_parameters["t1"]["unit"] == "μs"
+    assert tasks["Deferred"].output_parameters == ["t1"]
+    assert tasks["Immediate"].output_parameters == []

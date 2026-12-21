@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ast
 import logging
+from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
@@ -30,7 +31,10 @@ from qdash.api.lib.task_catalog.parameters import (
     extract_parameter_names,
     extract_run_parameters,
 )
-from qdash.api.lib.task_catalog.registry import iter_parameter_namespaces
+from qdash.api.lib.task_catalog.registry import (
+    collect_parameter_namespaces,
+    iter_parameter_namespaces,
+)
 from qdash.api.schemas.task_file import TaskInfo
 from qdash.plugin_sdk import TaskDocumentation
 
@@ -118,12 +122,30 @@ def extract_tasks_from_source(
         return result
 
     constants = collector.collect(module, origin)
-    # Each class resolves parameter references against the bindings of its own position.
+    # A class body runs with its statement, so it sees the bindings of that position; one
+    # inside a function body runs only when the function is called, after the module has
+    # finished importing, so it sees the module-end bindings.
+    module_end = collect_parameter_namespaces(module, origin, collector)
     for statement, namespaces in iter_parameter_namespaces(module, origin, collector):
-        for node in ast.walk(statement):
-            if isinstance(node, ast.ClassDef):
-                _extract_class(node, relative_path, constants, namespaces, result)
+        for node, scope in _iter_classes(statement, namespaces, module_end):
+            _extract_class(node, relative_path, constants, scope, result)
     return result
+
+
+def _iter_classes(
+    statement: ast.stmt,
+    namespaces: ParameterNamespaces,
+    module_end: ParameterNamespaces,
+) -> Iterator[tuple[ast.ClassDef, ParameterNamespaces]]:
+    """Yield every class in ``statement``, breadth first, with the namespaces it runs in."""
+    pending: deque[tuple[ast.AST, ParameterNamespaces]] = deque([(statement, namespaces)])
+    while pending:
+        node, scope = pending.popleft()
+        if isinstance(node, ast.ClassDef):
+            yield node, scope
+        deferred = isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda)
+        for child in ast.iter_child_nodes(node):
+            pending.append((child, module_end if deferred else scope))
 
 
 def _extract_class(

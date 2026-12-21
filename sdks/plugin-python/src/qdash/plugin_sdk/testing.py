@@ -532,7 +532,8 @@ def assert_canonical_parameter_conformance(plugin: PluginSpec) -> tuple[tuple[st
 
     Every task module the plugin declares is imported, and every task it registers is
     checked: each ``input_spec`` and ``output_spec`` entry whose database name (its key, its
-    ``parameter_name``, an alias, a fallback, or a publish target) is in
+    ``parameter_name``, an alias, a fallback, or the publish targets that replace an output's
+    key) is in
     :data:`~qdash.plugin_sdk.canonical_params.CANONICAL_PARAMETERS` must declare the same
     unit and ``value_type``, so its values share one metric with every other backend.
 
@@ -543,14 +544,24 @@ def assert_canonical_parameter_conformance(plugin: PluginSpec) -> tuple[tuple[st
         ``(backend, task name)`` of each task checked.
 
     Raises:
-        AssertionError: A task module cannot be imported, or a task declares a canonical
-            parameter with another unit or value type.
+        AssertionError: A task module cannot be imported, a backend's declared task modules
+            register no task, or a task declares a canonical parameter with another unit or
+            value type.
     """
     checked: list[tuple[str, str]] = []
     for backend_name, modules in _task_modules_by_backend(plugin).items():
         for module in modules:
             _import_task_module(f"Plugin {plugin.id!r} backend {backend_name!r}", module)
-        for task_cls in _plugin_tasks(backend_name, modules):
+        tasks = _plugin_tasks(backend_name, modules)
+        # A module imported earlier does not register its tasks again, so an empty
+        # discovery must fail instead of checking nothing.
+        _check(
+            not modules or tasks,
+            f"Plugin {plugin.id!r} task modules {list(modules)} register no task for backend "
+            f"{backend_name!r}; set each task's 'backend' to {backend_name!r}, or restore the "
+            "registry with isolated_task_registry(<package names>) so they register again",
+        )
+        for task_cls in tasks:
             check_canonical_parameters(task_cls)
             checked.append((backend_name, task_cls.name))
     return tuple(checked)
