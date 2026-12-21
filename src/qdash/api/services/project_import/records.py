@@ -42,6 +42,8 @@ class ApplyProgress:
     chip_created: bool = False
     chip_applied: bool = False
     applied: list[ProjectImportItemModel] = field(default_factory=list)
+    # Planned writes the destination changed under before they ran; kept, not overwritten.
+    skipped: list[ProjectImportItemModel] = field(default_factory=list)
 
 
 def should_apply(item: PlannedItem, request: ProjectImportRequest) -> bool:
@@ -89,6 +91,7 @@ def build_record(
                 )
             )
     items.extend(progress.applied)
+    items.extend(progress.skipped)
     counts = plan.counts()
     applied_count = sum(1 for item in items if item.outcome == "applied")
     skipped_count = sum(1 for item in items if item.outcome == "skipped")

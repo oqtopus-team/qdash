@@ -1,10 +1,11 @@
 """Schemas for selective cross-project imports."""
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any, Self
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
 
+from qdash.common.utils.datetime import ensure_timezone
 from qdash.datamodel.project_import import (
     ImportAction,
     ImportConflictPolicy,
@@ -15,6 +16,17 @@ from qdash.datamodel.project_import import (
 
 _ID_PATTERN = r"^[A-Za-z0-9_.-]+$"
 _MAX_SELECTION = 2048
+
+
+def _as_utc(value: object) -> object:
+    # MongoDB returns naive UTC datetimes; attach the zone so clients get an aware value.
+    if isinstance(value, datetime):
+        return ensure_timezone(value)
+    return value
+
+
+UtcDatetime = Annotated[datetime, BeforeValidator(_as_utc)]
+OptionalUtcDatetime = Annotated[datetime | None, BeforeValidator(_as_utc)]
 
 
 def _dedupe(values: list[str]) -> list[str]:
@@ -61,6 +73,13 @@ class ProjectImportRequest(BaseModel):
     def _normalize_list(cls, values: list[str]) -> list[str]:
         return _dedupe(values)
 
+    @model_validator(mode="after")
+    def _selects_something(self) -> Self:
+        if not (self.include_chip_metadata or self.include_parameters):
+            msg = "Select chip metadata, calibration parameters, or both"
+            raise ValueError(msg)
+        return self
+
     @property
     def resolved_target_chip_id(self) -> str:
         """The destination chip ID."""
@@ -78,8 +97,8 @@ class ProjectImportPreviewItem(BaseModel):
     destination_value: Any = None
     source_unit: str = ""
     destination_unit: str = ""
-    source_calibrated_at: datetime | None = None
-    destination_calibrated_at: datetime | None = None
+    source_calibrated_at: OptionalUtcDatetime = None
+    destination_calibrated_at: OptionalUtcDatetime = None
     reason: str = Field("", description="Why the item has this action")
 
 
@@ -117,7 +136,7 @@ class ProjectImportResultItem(BaseModel):
     outcome: ImportOutcome
     source_value: Any = None
     destination_value: Any = None
-    source_calibrated_at: datetime | None = None
+    source_calibrated_at: OptionalUtcDatetime = None
     source_execution_id: str = ""
     source_task_id: str = ""
     source_entity_id: str = ""
@@ -142,7 +161,7 @@ class ProjectImportSummary(BaseModel):
     source_chip_id: str
     target_chip_id: str
     actor: str
-    imported_at: datetime
+    imported_at: UtcDatetime
     conflict_policy: ImportConflictPolicy
     selection: ProjectImportSelection
     counts: ProjectImportCounts

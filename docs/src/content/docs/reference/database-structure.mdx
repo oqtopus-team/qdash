@@ -24,7 +24,8 @@ A `project_import` document is the audit record of one
 [import from another project](/user-guide/projects-and-data-sharing/#import-from-another-project).
 Its `project_id` is the destination; it records the source project and chip, the actor, the
 selection, counts, and each applied or skipped item with its source identifiers. An import that
-fails after writing keeps a record with `status` `failed` that lists what it wrote. A
+fails after writing tries to store a record with `status` `failed` that lists what it wrote; if
+that write also fails, the server log is the only trace. A
 `project_import_lineage` document holds, for each imported destination parameter, its source and
 a hash of the value written. A later import compares that hash with the current destination value
 to tell an untouched imported value, which it updates, from a local edit, which it reports as a

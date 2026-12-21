@@ -162,12 +162,18 @@ export function ProjectImportFields({ form, sourceProjects, disabled }: ProjectI
             </label>
             <input
               id="project-import-qids"
-              className="input input-bordered w-full font-mono"
+              className={`input input-bordered w-full font-mono ${errors.qids ? "input-error" : ""}`}
               placeholder="All qubits"
               autoComplete="off"
-              aria-describedby="project-import-selection-help"
+              aria-invalid={Boolean(errors.qids)}
+              aria-describedby={
+                errors.qids
+                  ? "project-import-qids-error project-import-selection-help"
+                  : "project-import-selection-help"
+              }
               {...register("qids")}
             />
+            <FieldError id="project-import-qids-error" message={errors.qids?.message} />
           </div>
           <div>
             <label className="label text-sm font-medium" htmlFor="project-import-couplings">
@@ -175,12 +181,18 @@ export function ProjectImportFields({ form, sourceProjects, disabled }: ProjectI
             </label>
             <input
               id="project-import-couplings"
-              className="input input-bordered w-full font-mono"
+              className={`input input-bordered w-full font-mono ${errors.couplingIds ? "input-error" : ""}`}
               placeholder="All couplings"
               autoComplete="off"
-              aria-describedby="project-import-selection-help"
+              aria-invalid={Boolean(errors.couplingIds)}
+              aria-describedby={
+                errors.couplingIds
+                  ? "project-import-couplings-error project-import-selection-help"
+                  : "project-import-selection-help"
+              }
               {...register("couplingIds")}
             />
+            <FieldError id="project-import-couplings-error" message={errors.couplingIds?.message} />
           </div>
           <div>
             <label className="label text-sm font-medium" htmlFor="project-import-parameters">
@@ -188,11 +200,20 @@ export function ProjectImportFields({ form, sourceProjects, disabled }: ProjectI
             </label>
             <input
               id="project-import-parameters"
-              className="input input-bordered w-full font-mono"
+              className={`input input-bordered w-full font-mono ${errors.parameterNames ? "input-error" : ""}`}
               placeholder="All parameters"
               autoComplete="off"
-              aria-describedby="project-import-selection-help"
+              aria-invalid={Boolean(errors.parameterNames)}
+              aria-describedby={
+                errors.parameterNames
+                  ? "project-import-parameters-error project-import-selection-help"
+                  : "project-import-selection-help"
+              }
               {...register("parameterNames")}
+            />
+            <FieldError
+              id="project-import-parameters-error"
+              message={errors.parameterNames?.message}
             />
           </div>
           <p

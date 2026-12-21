@@ -63,6 +63,9 @@ export function ProjectImportPreview({
   const conflicts = preview.counts.conflict_count ?? 0;
   const writes =
     (preview.counts.import_count ?? 0) + (preview.conflict_policy === "overwrite" ? conflicts : 0);
+  // With no new values to write, an import can still finish the lineage, provenance, and
+  // history an earlier failed import left incomplete for unchanged values.
+  const canRerun = writes === 0 && (preview.counts.unchanged_count ?? 0) > 0;
 
   return (
     <section aria-labelledby="project-import-preview-heading" className="flex flex-col gap-4">
@@ -158,17 +161,26 @@ export function ProjectImportPreview({
             The selection changed. Preview again before importing.
           </p>
         )}
+        {canRerun && (
+          <p id="project-import-rerun-help" className="text-sm text-base-content/60">
+            No new values. Run the import again to complete records an earlier failed import left
+            unfinished.
+          </p>
+        )}
         <button
           type="button"
           className="btn btn-primary"
-          disabled={stale || importing || writes === 0}
+          disabled={stale || importing || (writes === 0 && !canRerun)}
+          aria-describedby={canRerun ? "project-import-rerun-help" : undefined}
           onClick={onImport}
         >
           {importing
             ? "Importing…"
-            : writes === 0
-              ? "Nothing to import"
-              : `Import ${writes} item(s)`}
+            : canRerun
+              ? "Run import again"
+              : writes === 0
+                ? "Nothing to import"
+                : `Import ${writes} item(s)`}
         </button>
       </div>
     </section>

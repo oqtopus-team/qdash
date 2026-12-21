@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from pymongo import ASCENDING, DESCENDING
 
+from qdash.common.utils.datetime import now
 from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.project_import import (
     ImportParameterTargetType,
@@ -22,12 +23,13 @@ from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.coupling import CouplingDocument
 from qdash.dbmodel.coupling_history import CouplingHistoryDocument
+from qdash.dbmodel.odm import encode_bson
 from qdash.dbmodel.project_import import ProjectImportDocument, ProjectImportLineageDocument
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from datetime import datetime
 
 LineageKey = tuple[ImportParameterTargetType, str, str]
@@ -44,7 +46,7 @@ class MongoProjectImportRepository:
         docs = document.find({"project_id": project_id, "chip_id": chip_id}).run()
         return {doc.qid: dict(doc.data or {}) for doc in docs}
 
-    def replace_parameters(
+    def write_parameters(
         self,
         *,
         project_id: str,
@@ -54,39 +56,72 @@ class MongoProjectImportRepository:
         username: str,
         user_id: str | None,
         parameters: dict[str, dict[str, Any]],
-        on_saved: Callable[[], None] | None = None,
-    ) -> None:
-        """Replace each named parameter of a target, creating the target when missing.
+        expected: Mapping[str, dict[str, Any] | None] | None,
+        on_written: Callable[[str], None],
+    ) -> set[str]:
+        """Set each named parameter of a target atomically, creating the target when missing.
 
-        Each parameter is replaced as a whole rather than merged, so no field of the previous
-        destination value survives next to the imported one. A history snapshot is recorded
-        like any other calibration update. ``on_saved`` runs once the values are stored and
-        before the snapshot, so a caller can account for them even if the snapshot fails.
+        Each parameter is replaced as a whole with its own ``$set``, so no field of the
+        previous destination value survives next to the imported one and concurrent changes
+        to other parameters are kept. With ``expected``, a parameter is written only while
+        the destination still holds the value the caller observed (``None`` for absent);
+        without it every parameter is written. ``on_written`` runs after each stored
+        parameter, so a caller can account for it even if a later step fails.
+
+        Returns the names of the parameters that were written.
         """
+        document = QubitDocument if target_type == "qubit" else CouplingDocument
+        collection = document.get_collection()
+        key = {"project_id": project_id, "chip_id": chip_id, "qid": qid}
+        template = document(
+            **key,
+            user_id=user_id,
+            username=username,
+            status="active",
+            data={},
+            system_info=SystemInfoModel(),
+        ).to_bson(include_id=False)
+        for field in key:
+            template.pop(field, None)
+        collection.update_one(key, {"$setOnInsert": template}, upsert=True)
+
+        written: set[str] = set()
+        for name, value in parameters.items():
+            condition = dict(key)
+            if expected is not None:
+                # None matches a missing or null parameter; a dict matches it exactly.
+                condition[f"data.{name}"] = encode_bson(expected.get(name))
+            result = collection.update_one(
+                condition,
+                {
+                    "$set": {
+                        f"data.{name}": encode_bson(value),
+                        "user_id": user_id,
+                        "username": username,
+                        "system_info.updated_at": now(),
+                    }
+                },
+            )
+            if result.matched_count:
+                written.add(name)
+                on_written(name)
+        return written
+
+    def record_history(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        target_type: ImportParameterTargetType,
+        qid: str,
+        username: str,
+        user_id: str | None,
+    ) -> None:
+        """Record the target's daily history snapshot from its current stored state."""
         document = QubitDocument if target_type == "qubit" else CouplingDocument
         doc = document.find_one({"project_id": project_id, "chip_id": chip_id, "qid": qid}).run()
         if doc is None:
-            doc = document(
-                project_id=project_id,
-                user_id=user_id,
-                username=username,
-                chip_id=chip_id,
-                qid=qid,
-                status="active",
-                data={name: dict(value) for name, value in parameters.items()},
-                system_info=SystemInfoModel(),
-            )
-            doc.insert()
-        else:
-            data = dict(doc.data or {})
-            data.update({name: dict(value) for name, value in parameters.items()})
-            doc.data = data
-            doc.user_id = user_id
-            doc.username = username
-            doc.system_info.update_time()
-            doc.save()
-        if on_saved is not None:
-            on_saved()
+            return
         if target_type == "qubit":
             QubitHistoryDocument.create_history(
                 QubitModel(
@@ -94,6 +129,7 @@ class MongoProjectImportRepository:
                     user_id=user_id,
                     qid=qid,
                     chip_id=chip_id,
+                    status=doc.status,
                     data=doc.data,
                     username=username,
                 )
@@ -105,6 +141,7 @@ class MongoProjectImportRepository:
                     user_id=user_id,
                     qid=qid,
                     chip_id=chip_id,
+                    status=doc.status,
                     data=doc.data,
                     username=username,
                 )
@@ -114,14 +151,11 @@ class MongoProjectImportRepository:
         self, *, project_id: str, chip_id: str, size: int, topology_id: str | None
     ) -> bool:
         """Set a destination chip's size and topology; False when the chip does not exist."""
-        doc = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
-        if doc is None:
-            return False
-        doc.size = size
-        doc.topology_id = topology_id
-        doc.system_info.update_time()
-        doc.save()
-        return True
+        result = ChipDocument.get_collection().update_one(
+            {"project_id": project_id, "chip_id": chip_id},
+            {"$set": {"size": size, "topology_id": topology_id, "system_info.updated_at": now()}},
+        )
+        return result.matched_count > 0
 
     def get_lineage(
         self, *, project_id: str, chip_id: str

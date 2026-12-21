@@ -13,8 +13,6 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from pydantic import ValidationError as PydanticValidationError
-
 from qdash.api.schemas.project_import import (
     ProjectImportListResponse,
     ProjectImportPreviewResponse,
@@ -38,7 +36,17 @@ from qdash.api.services.project_import.records import (
     to_record_response,
     to_summary,
 )
-from qdash.common.errors import AppError, NotFoundError, OperationFailedError, ValidationError
+from qdash.api.services.project_import.values import (
+    validate_values,
+    version_fields,
+)
+from qdash.common.errors import (
+    AppError,
+    ConflictError,
+    NotFoundError,
+    OperationFailedError,
+    ValidationError,
+)
 from qdash.common.utils.datetime import now
 from qdash.datamodel.chip import ChipModel
 from qdash.datamodel.project_import import (
@@ -49,13 +57,13 @@ from qdash.datamodel.project_import import (
     ProjectImportRecordModel,
 )
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.plugin_sdk import ParameterModel
 from qdash.repository.chip import MongoChipRepository
 from qdash.repository.project_import import MongoProjectImportRepository
 from qdash.repository.provenance import (
     MongoActivityRepository,
     MongoParameterVersionRepository,
     MongoProvenanceRelationRepository,
+    ParameterVersionEntity,
     ProvenanceRelationType,
 )
 
@@ -75,65 +83,6 @@ class _Repair:
     item: PlannedItem
     lineage: bool
     version: bool
-
-
-def _validate_values(to_apply: list[PlannedItem]) -> None:
-    """Reject the import before any write when a selected value is not a finite measurement.
-
-    A measured ``0`` and a missing ``None`` are valid; bools, NaN, infinities, and strings
-    that parse to them, such as ``"NaN"`` or ``"1e9999"``, are not.
-    """
-    problems: list[str] = []
-    for item in to_apply:
-        parameter = item.source_parameter
-        if parameter is None:
-            continue
-        try:
-            ParameterModel.model_validate(
-                {"value": parameter.get("value"), "error": parameter.get("error")}
-            )
-        except PydanticValidationError as exc:
-            preview = item.preview
-            message = exc.errors()[0]["msg"]
-            problems.append(
-                f"{preview.target_type} {preview.qid} {preview.parameter_name}: {message}"
-            )
-    if problems:
-        shown = "; ".join(problems[:5])
-        more = f" (and {len(problems) - 5} more)" if len(problems) > 5 else ""
-        raise ValidationError(
-            f"The source has values that cannot be imported: {shown}{more}", status_code=422
-        )
-
-
-def _version_fields(
-    parameter: dict[str, Any],
-) -> tuple[float | int | str, str, str, float] | None:
-    """The value, value type, unit, and error a parameter version stores, or None without
-    a value."""
-    stored = _version_value(parameter.get("value"))
-    if stored is None:
-        return None
-    error = parameter.get("error")
-    return (
-        stored[0],
-        stored[1],
-        str(parameter.get("unit") or ""),
-        float(error) if isinstance(error, (int, float)) else 0.0,
-    )
-
-
-def _version_value(value: object) -> tuple[float | int | str, str] | None:
-    """The value and type a parameter version stores, or None when it has no value."""
-    if value is None:
-        return None
-    if isinstance(value, bool):
-        return str(value), "str"
-    if isinstance(value, float):
-        return value, "float"
-    if isinstance(value, int):
-        return value, "int"
-    return str(value), "str"
 
 
 class ProjectImportService:
@@ -187,7 +136,7 @@ class ProjectImportService:
         plan = build_plan(request, snapshot)
         to_apply = [item for item in plan.items if should_apply(item, request)]
         repairs = self._find_repairs(destination_project_id, request, plan, snapshot)
-        _validate_values([*to_apply, *(repair.item for repair in repairs)])
+        validate_values([*to_apply, *(repair.item for repair in repairs)])
         import_id = uuid.uuid4().hex
         progress = ApplyProgress()
 
@@ -217,6 +166,7 @@ class ProjectImportService:
                     request,
                     to_apply,
                     progress,
+                    snapshot,
                     import_id=import_id,
                     actor=actor,
                     actor_user_id=actor_user_id,
@@ -229,6 +179,8 @@ class ProjectImportService:
                     progress,
                     import_id=import_id,
                     activity=progress.activity,
+                    actor=actor,
+                    actor_user_id=actor_user_id,
                 )
             record = audit("completed")
         except AppError:
@@ -374,24 +326,33 @@ class ProjectImportService:
         source_chip = snapshot.source_chip
         target_chip_id = request.resolved_target_chip_id
         if snapshot.destination_chip is None:
-            self._chips.create(
-                ChipModel(
-                    project_id=destination_project_id,
-                    chip_id=target_chip_id,
-                    username=actor,
-                    size=source_chip.size,
-                    topology_id=source_chip.topology_id,
-                    installed_at=now(),
-                    system_info=SystemInfoModel(),
+            try:
+                self._chips.create(
+                    ChipModel(
+                        project_id=destination_project_id,
+                        chip_id=target_chip_id,
+                        username=actor,
+                        size=source_chip.size,
+                        topology_id=source_chip.topology_id,
+                        installed_at=now(),
+                        system_info=SystemInfoModel(),
+                    )
                 )
-            )
+            except ValueError as exc:
+                raise ConflictError(
+                    f"Chip '{target_chip_id}' was created in the destination after the preview; "
+                    "preview again"
+                ) from exc
             progress.chip_created = True
-        else:
-            self._repo.update_chip_metadata(
-                project_id=destination_project_id,
-                chip_id=target_chip_id,
-                size=source_chip.size,
-                topology_id=source_chip.topology_id,
+        elif not self._repo.update_chip_metadata(
+            project_id=destination_project_id,
+            chip_id=target_chip_id,
+            size=source_chip.size,
+            topology_id=source_chip.topology_id,
+        ):
+            raise ConflictError(
+                f"Chip '{target_chip_id}' was removed from the destination after the preview; "
+                "preview again"
             )
         progress.chip_applied = True
 
@@ -401,6 +362,7 @@ class ProjectImportService:
         request: ProjectImportRequest,
         to_apply: list[PlannedItem],
         progress: ApplyProgress,
+        snapshot: ImportSnapshot,
         *,
         import_id: str,
         actor: str,
@@ -421,10 +383,20 @@ class ProjectImportService:
                 for item in items
                 if item.source_parameter is not None
             }
+            # Under "skip" a parameter is written only while the destination still holds the
+            # value this plan was built from; a concurrent edit is kept, never overwritten.
+            observed = snapshot.destination_targets[target_type].get(qid, {})
+            expected = (
+                {name: observed.get(name) for name in parameters}
+                if request.conflict_policy == "skip"
+                else None
+            )
             # Read the source lineage before writing, so a failed read leaves nothing
             # written and a written value is always in the audit record.
-            applied = [self._applied_item(request, item) for item in items]
-            self._repo.replace_parameters(
+            applied = {
+                item.preview.parameter_name: self._applied_item(request, item) for item in items
+            }
+            written = self._repo.write_parameters(
                 project_id=destination_project_id,
                 chip_id=target_chip_id,
                 target_type=target_type,
@@ -432,9 +404,26 @@ class ProjectImportService:
                 username=actor,
                 user_id=actor_user_id,
                 parameters=parameters,
-                on_saved=lambda applied=applied: progress.applied.extend(applied),
+                expected=expected,
+                on_written=lambda name, applied=applied: progress.applied.append(applied[name]),
             )
-            for name, parameter in parameters.items():
+            for name, item in applied.items():
+                if name not in written:
+                    progress.skipped.append(
+                        item.model_copy(update={"action": "conflict", "outcome": "skipped"})
+                    )
+            if not written:
+                continue
+            self._repo.record_history(
+                project_id=destination_project_id,
+                chip_id=target_chip_id,
+                target_type=target_type,
+                qid=qid,
+                username=actor,
+                user_id=actor_user_id,
+            )
+            for name in sorted(written, key=list(parameters).index):
+                parameter = parameters[name]
                 self._save_lineage(
                     destination_project_id, request, target_type, qid, name, parameter, import_id
                 )
@@ -515,20 +504,12 @@ class ProjectImportService:
         if not candidates:
             return []
         chip_id = request.resolved_target_chip_id
-        current = {
-            (version.parameter_name, version.qid): (
-                version.value,
-                version.value_type,
-                version.unit,
-                version.error,
-            )
-            for version in self._versions.get_current_many(
-                destination_project_id,
-                keys=[
-                    (chip_id, item.preview.parameter_name, item.preview.qid) for item in candidates
-                ],
-            )
-        }
+        current: dict[tuple[str, str], list[ParameterVersionEntity]] = defaultdict(list)
+        for version in self._versions.get_current_many(
+            destination_project_id,
+            keys=[(chip_id, item.preview.parameter_name, item.preview.qid) for item in candidates],
+        ):
+            current[(version.parameter_name, version.qid)].append(version)
         repairs: list[_Repair] = []
         for item in candidates:
             preview = item.preview
@@ -542,12 +523,42 @@ class ProjectImportService:
                 and lineage.source_chip_id == request.source_chip_id
                 and lineage.fingerprint == parameter_fingerprint(parameter)
             )
-            key = (preview.parameter_name, preview.qid)
-            expected = _version_fields(parameter)
-            version_ok = key not in current if expected is None else current.get(key) == expected
+            version_ok = self._provenance_complete(
+                destination_project_id,
+                current.get((preview.parameter_name, preview.qid), []),
+                version_fields(parameter),
+            )
             if not (lineage_ok and version_ok):
                 repairs.append(_Repair(item=item, lineage=not lineage_ok, version=not version_ok))
         return repairs
+
+    def _provenance_complete(
+        self,
+        project_id: str,
+        versions: list[ParameterVersionEntity],
+        expected: tuple[float | int | str, str, str, float] | None,
+    ) -> bool:
+        """Whether a parameter's current provenance fully records the stored value.
+
+        That is no current version for a missing value; otherwise exactly one current version
+        (a failed supersede can leave two) that matches the value, value type, unit, and
+        error and is linked to the activity that generated it.
+        """
+        if expected is None:
+            return not versions
+        if len(versions) != 1:
+            return False
+        version = versions[0]
+        if (version.value, version.value_type, version.unit, version.error) != expected:
+            return False
+        return bool(
+            self._relations.get_relations_from(
+                project_id,
+                "entity",
+                version.entity_id,
+                [ProvenanceRelationType.GENERATED_BY],
+            )
+        )
 
     def _apply_repairs(
         self,
@@ -558,14 +569,34 @@ class ProjectImportService:
         *,
         import_id: str,
         activity: ImportActivity,
+        actor: str,
+        actor_user_id: str | None,
     ) -> None:
+        targets: dict[tuple[ImportParameterTargetType, str], None] = {}
         for repair in repairs:
             preview = repair.item.preview
-            parameter = repair.item.source_parameter or {}
             target_type: ImportParameterTargetType = (
                 "qubit" if preview.target_type == "qubit" else "coupling"
             )
+            targets[(target_type, preview.qid)] = None
             progress.applied.append(self._applied_item(request, repair.item))
+        # The failed import may also have stopped before the history snapshot. Record it before
+        # completing lineage and provenance: a repair is detected only through that gap, so a
+        # history failure here must leave it open for the next retry. Recording again replaces
+        # the same day's snapshot, so it is safe when the earlier snapshot did succeed.
+        for target_type, qid in targets:
+            self._repo.record_history(
+                project_id=destination_project_id,
+                chip_id=request.resolved_target_chip_id,
+                target_type=target_type,
+                qid=qid,
+                username=actor,
+                user_id=actor_user_id,
+            )
+        for repair in repairs:
+            preview = repair.item.preview
+            parameter = repair.item.source_parameter or {}
+            target_type = "qubit" if preview.target_type == "qubit" else "coupling"
             if repair.lineage:
                 self._save_lineage(
                     destination_project_id,
@@ -625,7 +656,7 @@ class ProjectImportService:
         *,
         activity: ImportActivity,
     ) -> None:
-        fields = _version_fields(parameter)
+        fields = version_fields(parameter)
         if fields is None:
             # The destination now has no value, so no earlier version may stay current.
             self._versions.invalidate_current(

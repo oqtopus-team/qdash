@@ -54,19 +54,30 @@ writes only the destination's calibration records, never hardware or backend con
 1. Open **Settings → Project** in the destination project.
 2. Under **Import from another project**, choose the source project and chip. Leave
    **Destination chip** empty to use the source chip ID; a missing destination chip is created.
-3. Optionally limit the import to some qubit IDs, coupling IDs, or parameter names. Empty fields
-   select every qubit, coupling, and parameter.
+3. Optionally limit the import to some qubit IDs, coupling IDs, or parameter names. Leave both
+   ID fields empty to select every qubit and coupling; entering IDs in either field selects only
+   the listed qubits and couplings, so the other kind is left out. An empty parameter field
+   selects every parameter of the selected targets.
 4. Choose what happens **When the destination differs**: keep the destination value, or
    overwrite it with the source.
 5. Select **Preview**. Each item is marked Import, Unchanged, Conflict, or Missing.
-6. Select **Import** to apply the preview. **Recent imports** records who imported what.
+6. Select **Import**. The import classifies the items again from the current source and
+   destination values, so a change made after the preview can change what it writes; under
+   **Skip conflicting values**, a destination value edited after the preview is kept.
+   **Recent imports** records who imported what.
 
 Import again to pull newer source values. A parameter that nobody changed in the destination
 since its last import is updated without a conflict; one that was recalibrated or edited
 locally is reported as a conflict.
 
-An import whose source holds an invalid value, such as NaN or infinity, is refused before
-anything is written; fix the value in the source project and preview again.
+If an import fails partway, **Recent imports** marks it Failed. Preview and import again with the
+same selection; values it already wrote show as Unchanged, and **Run import again** finishes
+their records.
+
+An import that would write an invalid value, such as NaN or infinity, is refused before
+anything is written; fix the value in the source project and preview again. Only values the
+import would write are checked, so a conflicting value that **Skip conflicting values** keeps
+does not block it.
 
 ## Programmatic Access
 

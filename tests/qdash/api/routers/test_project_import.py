@@ -14,12 +14,21 @@ from qdash.dbmodel.coupling_history import CouplingHistoryDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_import import ProjectImportDocument, ProjectImportLineageDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.provenance import ActivityDocument, ParameterVersionDocument
+from qdash.dbmodel.provenance import (
+    ActivityDocument,
+    ParameterVersionDocument,
+    ProvenanceRelationDocument,
+)
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
 from qdash.dbmodel.user import UserDocument
 from qdash.repository.project_import import MongoProjectImportRepository
-from qdash.repository.provenance import MongoParameterVersionRepository
+from qdash.repository.provenance import (
+    MongoParameterVersionRepository,
+    MongoProvenanceRelationRepository,
+    ProvenanceRelationType,
+)
+from qdash.repository.provenance import parameter_version as parameter_version_module
 
 _MEMBERSHIPS = {
     "src": {"alice": ProjectRole.OWNER, "viewer": ProjectRole.VIEWER},
@@ -540,7 +549,7 @@ def test_retry_after_a_failed_import_repairs_lineage_and_provenance(
 def test_history_failure_still_audits_the_stored_parameters(
     test_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
-    history: type,
+    history: type[QubitHistoryDocument] | type[CouplingHistoryDocument],
     target_type: str,
     qid: str,
 ) -> None:
@@ -563,6 +572,14 @@ def test_history_failure_still_audits_the_stored_parameters(
         if item.target_type == target_type and item.qid == qid and item.outcome == "applied"
     }
     assert audited == set(stored.data)
+
+    monkeypatch.undo()
+    _apply(test_client)
+
+    snapshot = history.find_one({"project_id": "dst", "qid": qid}).run()
+    assert snapshot is not None
+    assert set(snapshot.data) == set(stored.data)
+    assert snapshot.status == "active"
 
 
 @pytest.mark.usefixtures("projects")
@@ -634,3 +651,264 @@ def test_identical_values_from_another_source_keep_the_original_lineage(
     assert {(doc.source_project_id, doc.import_id) for doc in lineages} == {
         ("src", first["import_id"])
     }
+
+
+@pytest.mark.usefixtures("projects")
+def test_responses_carry_utc_timestamps(test_client: TestClient) -> None:
+    preview = _preview(test_client)
+    assert _item(preview["items"], "qubit", "0", "t1")["source_calibrated_at"].endswith(
+        ("Z", "+00:00")
+    )
+    _apply(test_client)
+
+    listing = test_client.get("/projects/dst/imports", headers=_headers("alice-token")).json()
+
+    assert listing["imports"][0]["imported_at"].endswith(("Z", "+00:00"))
+
+
+@pytest.mark.usefixtures("projects")
+def test_request_must_select_metadata_or_parameters(test_client: TestClient) -> None:
+    response = test_client.post(
+        "/projects/dst/imports/apply",
+        headers=_headers("alice-token"),
+        json=_request(include_chip_metadata=False, include_parameters=False),
+    )
+
+    assert response.status_code == 422
+    _assert_destination_untouched()
+
+
+@pytest.mark.usefixtures("projects")
+def test_skip_keeps_destination_edits_made_after_the_plan(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _apply(test_client)
+    _set_source_value("0", "qubit_frequency", 5.05)
+    write = MongoProjectImportRepository.write_parameters
+
+    def racing_write(self: MongoProjectImportRepository, **kwargs: Any) -> set[str]:
+        if kwargs["qid"] == "0":
+            QubitDocument.get_collection().update_one(
+                {"project_id": "dst", "qid": "0"},
+                {
+                    "$set": {
+                        "data.qubit_frequency": _param(4.9, execution_id="local"),
+                        "data.local_only": _param(1.0),
+                    }
+                },
+            )
+        return write(self, **kwargs)
+
+    monkeypatch.setattr(MongoProjectImportRepository, "write_parameters", racing_write)
+
+    result = _apply(test_client)
+
+    stored = _dst_qubit("0").data
+    assert stored["qubit_frequency"]["execution_id"] == "local"
+    assert stored["local_only"]["value"] == 1.0
+    kept = _item(result["items"], "qubit", "0", "qubit_frequency")
+    assert (kept["action"], kept["outcome"]) == ("conflict", "skipped")
+    lineage = ProjectImportLineageDocument.find_one(
+        {"project_id": "dst", "qid": "0", "parameter_name": "qubit_frequency"}
+    ).run()
+    assert lineage is not None
+    assert lineage.import_id != result["import_id"]
+
+
+@pytest.mark.usefixtures("projects")
+def test_import_keeps_unselected_parameters_written_concurrently(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _apply(test_client)
+    _set_source_value("0", "qubit_frequency", 5.05)
+    write = MongoProjectImportRepository.write_parameters
+
+    def racing_write(self: MongoProjectImportRepository, **kwargs: Any) -> set[str]:
+        QubitDocument.get_collection().update_one(
+            {"project_id": "dst", "qid": "0"}, {"$set": {"data.local_only": _param(1.0)}}
+        )
+        return write(self, **kwargs)
+
+    monkeypatch.setattr(MongoProjectImportRepository, "write_parameters", racing_write)
+
+    _apply(test_client, conflict_policy="overwrite")
+
+    stored = _dst_qubit("0").data
+    assert stored["qubit_frequency"]["value"] == 5.05
+    assert stored["local_only"]["value"] == 1.0
+
+
+@pytest.mark.usefixtures("projects")
+def test_chip_removed_after_the_plan_fails_the_import(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ChipDocument(
+        project_id="dst", chip_id="chipA", username="alice", size=64, system_info=SystemInfoModel()
+    ).insert()
+    monkeypatch.setattr(
+        MongoProjectImportRepository, "update_chip_metadata", lambda *_a, **_k: False
+    )
+
+    response = test_client.post(
+        "/projects/dst/imports/apply",
+        headers=_headers("alice-token"),
+        json=_request(include_parameters=False, conflict_policy="overwrite"),
+    )
+
+    assert response.status_code == 409
+    record = ProjectImportDocument.find_one({"project_id": "dst"}).run()
+    assert record is not None
+    assert record.status == "failed"
+    assert all(item.outcome != "applied" for item in record.items)
+
+
+@pytest.mark.usefixtures("projects")
+def test_chip_created_concurrently_at_insert_is_a_conflict(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    insert = ChipDocument.insert
+
+    def racing_insert(self: ChipDocument) -> ChipDocument:
+        # Another request inserts the same chip after the repository's existence check.
+        ChipDocument.get_collection().insert_one(
+            {"project_id": self.project_id, "chip_id": self.chip_id, "username": "bob"}
+        )
+        return insert(self)
+
+    monkeypatch.setattr(ChipDocument, "insert", racing_insert)
+
+    response = test_client.post(
+        "/projects/dst/imports/apply", headers=_headers("alice-token"), json=_request()
+    )
+
+    assert response.status_code == 409
+    record = ProjectImportDocument.find_one({"project_id": "dst"}).run()
+    assert record is not None
+    assert record.status == "failed"
+    assert all(item.outcome != "applied" for item in record.items)
+    assert QubitDocument.find_one({"project_id": "dst"}).run() is None
+
+
+@pytest.mark.usefixtures("projects")
+@pytest.mark.parametrize(
+    ("history", "target_type", "qid", "selection"),
+    [
+        (QubitHistoryDocument, "qubit", "0", {"qids": ["0"]}),
+        (CouplingHistoryDocument, "coupling", "0-1", {"coupling_ids": ["0-1"]}),
+    ],
+)
+def test_repeated_history_failure_stays_retryable(
+    test_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    history: type[QubitHistoryDocument] | type[CouplingHistoryDocument],
+    target_type: str,
+    qid: str,
+    selection: dict[str, list[str]],
+) -> None:
+    # Selecting one target makes the second attempt a pure repair, so its history failure
+    # happens inside the repair rather than while writing another target.
+    with monkeypatch.context() as patch:
+        patch.setattr(history, "create_history", _fail)
+        for _ in range(2):
+            failed = test_client.post(
+                "/projects/dst/imports/apply",
+                headers=_headers("alice-token"),
+                json=_request(**selection),
+            )
+            assert failed.status_code == 500
+    assert history.find_one({"project_id": "dst", "qid": qid}).run() is None
+
+    retry = _apply(test_client, **selection)
+
+    document = QubitDocument if target_type == "qubit" else CouplingDocument
+    stored = document.find_one({"project_id": "dst", "qid": qid}).run()
+    assert stored is not None
+    snapshot = history.find_one({"project_id": "dst", "qid": qid}).run()
+    assert snapshot is not None
+    assert snapshot.status == stored.status == "active"
+    assert {name: param["value"] for name, param in snapshot.data.items()} == {
+        name: param["value"] for name, param in stored.data.items()
+    }
+    assert any(
+        item["target_type"] == target_type and item["outcome"] == "applied"
+        for item in retry["items"]
+    )
+
+
+@pytest.mark.usefixtures("projects")
+def test_history_snapshots_keep_the_target_status(test_client: TestClient) -> None:
+    _apply(test_client)
+
+    qubit = QubitHistoryDocument.find_one({"project_id": "dst", "qid": "0"}).run()
+    coupling = CouplingHistoryDocument.find_one({"project_id": "dst", "qid": "0-1"}).run()
+
+    assert qubit is not None
+    assert coupling is not None
+    assert (qubit.status, coupling.status) == ("active", "active")
+
+
+def _current_versions(qid: str, name: str) -> list[ParameterVersionDocument]:
+    return list(
+        ParameterVersionDocument.find(
+            {"project_id": "dst", "qid": qid, "parameter_name": name, "valid_until": None}
+        ).run()
+    )
+
+
+@pytest.mark.usefixtures("projects")
+@pytest.mark.parametrize("stale_last", [False, True])
+def test_retry_retires_a_version_a_failed_supersede_left_current(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch, stale_last: bool
+) -> None:
+    _apply(test_client)
+    _set_source_value("0", "qubit_frequency", 5.05)
+    with monkeypatch.context() as patch:
+        patch.setattr(parameter_version_module, "_supersede_older_versions", _fail)
+        failed = test_client.post(
+            "/projects/dst/imports/apply", headers=_headers("alice-token"), json=_request()
+        )
+    assert failed.status_code == 500
+    record = ProjectImportDocument.find_one({"project_id": "dst", "status": "failed"}).run()
+    assert record is not None
+    duplicates = _current_versions("0", "qubit_frequency")
+    assert sorted(version.value for version in duplicates) == [5.0, 5.05]
+    # Leave the duplicate as the only gap: link the new version as a full write would.
+    new = next(version for version in duplicates if version.value == 5.05)
+    MongoProvenanceRelationRepository().create_relation(
+        relation_type=ProvenanceRelationType.GENERATED_BY,
+        source_type="entity",
+        source_id=new.entity_id,
+        target_type="activity",
+        target_id=record.provenance_activity_id,
+        project_id="dst",
+    )
+    if stale_last:
+        stale = next(version for version in duplicates if version.value == 5.0)
+        stale.delete()
+        stale.id = None
+        stale.insert()
+
+    _apply(test_client)
+
+    current = _current_versions("0", "qubit_frequency")
+    assert [version.value for version in current] == [5.05]
+
+
+@pytest.mark.usefixtures("projects")
+def test_retry_links_a_version_whose_generation_relation_failed(
+    test_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as patch:
+        patch.setattr(MongoProvenanceRelationRepository, "create_relation", _fail)
+        failed = test_client.post(
+            "/projects/dst/imports/apply", headers=_headers("alice-token"), json=_request()
+        )
+    assert failed.status_code == 500
+
+    _apply(test_client)
+
+    [current] = _current_versions("0", "qubit_frequency")
+    relation = ProvenanceRelationDocument.find_one(
+        {"project_id": "dst", "source_id": current.entity_id, "relation_type": "wasGeneratedBy"}
+    ).run()
+    assert relation is not None

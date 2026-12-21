@@ -92,10 +92,12 @@ function ProjectImportCard({ projectId, projects, canEdit }: ProjectImportCardPr
       const response = await applyMutation.mutateAsync({ projectId, data: previewed.data });
       previewMutation.reset();
       toast.success(`Imported ${response.data.counts.applied_count ?? 0} item(s)`);
-      void queryClient.invalidateQueries({ queryKey: getListProjectImportsQueryKey(projectId) });
-      void queryClient.invalidateQueries({ queryKey: getListChipsQueryKey() });
     } catch {
       // The alert renders the mutation error.
+    } finally {
+      // A failed import can still have written values and recorded a failed audit entry.
+      void queryClient.invalidateQueries({ queryKey: getListProjectImportsQueryKey(projectId) });
+      void queryClient.invalidateQueries({ queryKey: getListChipsQueryKey() });
     }
   };
 

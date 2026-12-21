@@ -264,6 +264,74 @@ describe("ProjectImportPanel", () => {
     expect(mocks.apply).not.toHaveBeenCalled();
   });
 
+  it("explains an over-long selection list next to its field", async () => {
+    renderPanel();
+    selectSource();
+    const qids = screen.getByLabelText("Qubit IDs");
+    const tooMany = Array.from({ length: 2049 }, (_, index) => String(index)).join(",");
+    fireEvent.change(qids, { target: { value: tooMany } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+
+    const error = await screen.findByText("Select at most 2048 entries.");
+    expect(qids).toHaveAttribute("aria-invalid", "true");
+    expect(qids.getAttribute("aria-describedby")).toContain(error.id);
+    expect(mocks.preview).not.toHaveBeenCalled();
+    await expectNoA11yViolations();
+  });
+
+  it("refreshes the history and chips when an import fails", async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    mocks.apply.mockRejectedValue(new Error("storage down"));
+    renderPanel();
+    selectSource();
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const preview = await screen.findByRole("region", { name: /Preview/ });
+
+    fireEvent.click(within(preview).getByRole("button", { name: "Import 1 item(s)" }));
+
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["imports", "dst"] }));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["/chips"] });
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    invalidate.mockRestore();
+  });
+
+  it("lets an unchanged selection run again to finish an earlier failed import", async () => {
+    mocks.preview.mockResolvedValue({
+      data: {
+        ...previewResponse,
+        counts: { import_count: 0, unchanged_count: 1, conflict_count: 0, missing_count: 0 },
+        items: [previewResponse.items[2]],
+      },
+    });
+    renderPanel();
+    selectSource();
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const preview = await screen.findByRole("region", { name: /Preview/ });
+
+    const rerun = within(preview).getByRole("button", { name: "Run import again" });
+    expect(rerun).toBeEnabled();
+    fireEvent.click(rerun);
+
+    await waitFor(() => expect(mocks.apply).toHaveBeenCalled());
+  });
+
+  it("has nothing to run when every selected item is missing", async () => {
+    mocks.preview.mockResolvedValue({
+      data: {
+        ...previewResponse,
+        counts: { import_count: 0, unchanged_count: 0, conflict_count: 0, missing_count: 1 },
+        items: [{ target_type: "qubit", qid: "99", parameter_name: "", action: "missing" }],
+      },
+    });
+    renderPanel();
+    selectSource();
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const preview = await screen.findByRole("region", { name: /Preview/ });
+
+    expect(within(preview).getByRole("button", { name: "Nothing to import" })).toBeDisabled();
+  });
+
   it("shows the import history but no form to viewers", async () => {
     mocks.canEdit = false;
     renderPanel();
