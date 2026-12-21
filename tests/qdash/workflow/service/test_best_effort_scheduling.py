@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import pytest
 from typing_extensions import override
@@ -32,6 +32,7 @@ class FakeLogger:
 
 
 class FakeSession:
+    project_task_classes: ClassVar[dict[str, Any]] = {}
     backend_name = "qubex"
 
     def __init__(self, fail_on: set[tuple[str, str]] | None = None) -> None:

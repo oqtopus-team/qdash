@@ -64,6 +64,7 @@ from qdash.dbmodel.task import TaskDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.dbmodel.user import UserDocument
 from qdash.dbmodel.user_avatar import UserAvatarDocument
+from qdash.dbmodel.user_task import UserTaskDocument
 
 
 def document_models() -> list[Any]:
@@ -117,6 +118,7 @@ def document_models() -> list[Any]:
         CryostatDocument,
         DashboardDocument,
         MetricScriptDocument,
+        UserTaskDocument,
         CooldownDocument,
         CooldownWiringEventDocument,
         AgentChatSessionDocument,

@@ -9187,7 +9187,7 @@
           "task"
         ],
         "summary": "Execute a single task from the task catalog",
-        "description": "Execute one task without requiring a previous execution snapshot.\n\nThe run is recorded before it is launched. It joins ``calibration_session_id`` when given;\notherwise an automatic calibration session created for it.",
+        "description": "Execute one task without requiring a previous execution snapshot.\n\nThe task is an installed task of the backend or an enabled task of the project.\n\nThe run is recorded before it is launched. It joins ``calibration_session_id`` when given;\notherwise an automatic calibration session created for it.",
         "operationId": "quickRunTask",
         "security": [
           {
@@ -9690,7 +9690,7 @@
           "task-file"
         ],
         "summary": "List all tasks in a backend",
-        "description": "List all task definitions found in a backend directory.\n\nArgs:\n----\n    backend: Backend name (e.g., \"qubex\", \"qubex_emulator\")\n    sort_order: Sort order for tasks\n    enabled_only: If True, only return tasks that are enabled\n\nReturns:\n-------\n    List of task information",
+        "description": "List all task definitions found in a backend directory.\n\nWith an ``X-Project-Id`` header, the enabled tasks registered for that project follow\nthe installed tasks, with ``origin`` set to ``project``.\n\nArgs:\n----\n    backend: Backend name (e.g., \"qubex\", \"qubex_emulator\")\n    sort_order: Sort order for tasks\n    enabled_only: If True, only return tasks that are enabled\n\nReturns:\n-------\n    List of task information",
         "operationId": "listTaskInfo",
         "security": [
           {
@@ -9731,6 +9731,22 @@
               "type": "boolean",
               "default": false,
               "title": "Enabled Only"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
             }
           }
         ],
@@ -20954,6 +20970,480 @@
         }
       }
     },
+    "/user-tasks": {
+      "get": {
+        "tags": [
+          "user-task"
+        ],
+        "summary": "List the project's tasks",
+        "description": "Return the tasks registered for the project, optionally of one backend.",
+        "operationId": "listUserTasks",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Backend"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListUserTasksResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "user-task"
+        ],
+        "summary": "Register a task for the project",
+        "description": "Check the source and store it as revision 1 of a new project task.",
+        "operationId": "createUserTask",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserTaskCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserTaskResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The name is taken, or the task changed since it was read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The task source is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/user-tasks/validate": {
+      "post": {
+        "tags": [
+          "user-task"
+        ],
+        "summary": "Check a task source without registering it",
+        "description": "Parse the source, read the task it declares, and report every problem found.",
+        "operationId": "validateUserTask",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserTaskValidateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserTaskValidateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/user-tasks/{backend}/{task_name}": {
+      "get": {
+        "tags": [
+          "user-task"
+        ],
+        "summary": "Get a project task",
+        "description": "Return a task with its source, revision, and the metadata read from it.",
+        "operationId": "getUserTask",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Backend"
+            }
+          },
+          {
+            "name": "task_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Name"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserTaskResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project has no such task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "user-task"
+        ],
+        "summary": "Update a project task",
+        "description": "Save new source as the next revision, enable or disable the task, or both.",
+        "operationId": "updateUserTask",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Backend"
+            }
+          },
+          {
+            "name": "task_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Name"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserTaskUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserTaskResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project has no such task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The name is taken, or the task changed since it was read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The task source is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "user-task"
+        ],
+        "summary": "Delete a project task",
+        "description": "Remove the task; later runs of the project no longer load it.",
+        "operationId": "deleteUserTask",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Backend"
+            }
+          },
+          {
+            "name": "task_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Name"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project has no such task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/topology/list": {
       "get": {
         "tags": [
@@ -22061,7 +22551,7 @@
             }
           },
           "422": {
-            "description": "Unprocessable Entity",
+            "description": "Unprocessable Content",
             "content": {
               "application/json": {
                 "schema": {
@@ -41183,6 +41673,28 @@
         "title": "ListTaskResponse",
         "description": "Response model for a list of tasks."
       },
+      "ListUserTasksResponse": {
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/UserTaskSummary"
+            },
+            "type": "array",
+            "title": "Tasks"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tasks",
+          "total"
+        ],
+        "title": "ListUserTasksResponse",
+        "description": "Tasks registered for the project."
+      },
       "ManualCorrectionPoint": {
         "properties": {
           "x": {
@@ -50308,6 +50820,16 @@
             "type": "array",
             "title": "Output Parameters",
             "description": "Names of the calibration parameters the task writes when it completes."
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "installed",
+              "project"
+            ],
+            "title": "Origin",
+            "description": "Where the task is defined: 'installed' for tasks of QDash, its plugins and task directories; 'project' for a task registered for the requesting project.",
+            "default": "installed"
           }
         },
         "type": "object",
@@ -53497,6 +54019,413 @@
         "type": "object",
         "title": "UserProfileUpdate",
         "description": "Current user profile update model."
+      },
+      "UserTaskCreateRequest": {
+        "properties": {
+          "backend": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Backend"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 262144,
+            "minLength": 1,
+            "title": "Source",
+            "description": "Python source of one task module (at most 256 KiB). It must declare exactly one module-level task class that subclasses BaseTask or a backend task base class."
+          },
+          "task_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Name",
+            "description": "Name the task is registered under; it must equal the class's name attribute. Omit it to use the name the source declares."
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Whether runs and catalogs see the task",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "backend",
+          "source"
+        ],
+        "title": "UserTaskCreateRequest",
+        "description": "Body for registering a task for the project."
+      },
+      "UserTaskResponse": {
+        "properties": {
+          "task_name": {
+            "type": "string",
+            "title": "Task Name"
+          },
+          "backend": {
+            "type": "string",
+            "title": "Backend"
+          },
+          "class_name": {
+            "type": "string",
+            "title": "Class Name"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "task_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Type"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "updated_by": {
+            "type": "string",
+            "title": "Updated By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "documentation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskDocumentation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "input_parameters": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Input Parameters"
+          },
+          "run_parameters": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Run Parameters"
+          },
+          "output_parameters": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Output Parameters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_name",
+          "backend",
+          "class_name",
+          "enabled",
+          "revision",
+          "task_type",
+          "description",
+          "created_by",
+          "updated_by",
+          "created_at",
+          "updated_at",
+          "source",
+          "documentation",
+          "input_parameters",
+          "run_parameters",
+          "output_parameters"
+        ],
+        "title": "UserTaskResponse",
+        "description": "A registered task with its source and the metadata read from it."
+      },
+      "UserTaskSourceProblem": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line",
+            "description": "1-based line, when known"
+          },
+          "column": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column",
+            "description": "1-based column, when known"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "UserTaskSourceProblem",
+        "description": "A reason a task source was rejected."
+      },
+      "UserTaskSummary": {
+        "properties": {
+          "task_name": {
+            "type": "string",
+            "title": "Task Name"
+          },
+          "backend": {
+            "type": "string",
+            "title": "Backend"
+          },
+          "class_name": {
+            "type": "string",
+            "title": "Class Name"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "task_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Type"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "updated_by": {
+            "type": "string",
+            "title": "Updated By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_name",
+          "backend",
+          "class_name",
+          "enabled",
+          "revision",
+          "task_type",
+          "description",
+          "created_by",
+          "updated_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "UserTaskSummary",
+        "description": "A registered task in the list view (no source)."
+      },
+      "UserTaskUpdateRequest": {
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 262144,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "New source; it must still declare the task under the same name"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled",
+            "description": "Enable or disable the task"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision",
+            "description": "Reject a source change with 409 unless the task is still at this revision"
+          }
+        },
+        "type": "object",
+        "title": "UserTaskUpdateRequest",
+        "description": "Body for updating a task; a new ``source`` is checked and saved as the next revision."
+      },
+      "UserTaskValidateRequest": {
+        "properties": {
+          "backend": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Backend"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 262144,
+            "minLength": 1,
+            "title": "Source",
+            "description": "Python source of one task module (at most 256 KiB). It must declare exactly one module-level task class that subclasses BaseTask or a backend task base class."
+          },
+          "task_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Name",
+            "description": "Name the task is registered under; it must equal the class's name attribute. Omit it to use the name the source declares."
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Whether runs and catalogs see the task",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "backend",
+          "source"
+        ],
+        "title": "UserTaskValidateRequest",
+        "description": "Body for checking a task source without registering it."
+      },
+      "UserTaskValidateResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The catalog entry the source declares, when it is valid"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/UserTaskSourceProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "problems"
+        ],
+        "title": "UserTaskValidateResponse",
+        "description": "Outcome of checking a task source."
       },
       "UserWithToken": {
         "properties": {

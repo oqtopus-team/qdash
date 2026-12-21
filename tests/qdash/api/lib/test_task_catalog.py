@@ -559,7 +559,9 @@ def test_extraction_reads_task_classes_with_module_constants() -> None:
 
     result = extract_tasks_from_source(source, "tasks.py", ConstantCollector(()))
 
-    assert [task.model_dump(exclude={"category", "enabled"}) for task in result.tasks] == [
+    assert [
+        task.model_dump(exclude={"category", "enabled", "origin"}) for task in result.tasks
+    ] == [
         {
             "name": "Task",
             "class_name": "Task",

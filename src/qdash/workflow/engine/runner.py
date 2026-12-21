@@ -398,11 +398,13 @@ class ExecutionRunner:
             default_run_parameters=self.config.default_run_parameters,
             task_parameters=self.config.task_parameters,
             parameters=parameters,
+            project_tasks=self.config.project_tasks,
         )
         task_instances = generate_task_instances(
             task_names=[task_name],
             task_details={task_name: params},
             backend=self.config.backend_name,
+            project_tasks=self.config.project_tasks,
         )
         return task_instances[task_name]
 

@@ -120,6 +120,8 @@ class RawTaskClient:
         """
         Execute one task without requiring a previous execution snapshot.
 
+        The task is an installed task of the backend or an enabled task of the project.
+
         The run is recorded before it is launched. It joins ``calibration_session_id`` when given;
         otherwise an automatic calibration session created for it.
 
@@ -689,6 +691,8 @@ class AsyncRawTaskClient:
     ) -> AsyncHttpResponse[ExecuteFlowResponse]:
         """
         Execute one task without requiring a previous execution snapshot.
+
+        The task is an installed task of the backend or an enabled task of the project.
 
         The run is recorded before it is launched. It joins ``calibration_session_id`` when given;
         otherwise an automatic calibration session created for it.

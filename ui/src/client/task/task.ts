@@ -171,6 +171,8 @@ export function useListTasks<TData = Awaited<ReturnType<typeof listTasks>>, TErr
 /**
  * Execute one task without requiring a previous execution snapshot.
  *
+ * The task is an installed task of the backend or an enabled task of the project.
+ *
  * The run is recorded before it is launched. It joins ``calibration_session_id`` when given;
  * otherwise an automatic calibration session created for it.
  * @summary Execute a single task from the task catalog

@@ -252,6 +252,9 @@ function TasksCatalog({ sourceTask }: { sourceTask?: TaskResultResponse }) {
                               <span className="truncate text-sm text-base-content/80">
                                 {task.name}
                               </span>
+                              {task.origin === "project" && (
+                                <span className="badge badge-ghost badge-xs shrink-0">project</span>
+                              )}
                             </button>
                             <button
                               type="button"

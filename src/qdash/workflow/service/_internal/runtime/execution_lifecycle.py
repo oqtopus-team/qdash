@@ -100,6 +100,7 @@ def open_execution(
             connect_backend=connect_backend,
             mux_mapping=execution_mux_mapping,
             configuration_mode=runtime._configuration_mode,
+            project_tasks=runtime.project_task_classes,
         )
         # Keep CalibConfig's environment-backed default when no mode is set, and
         # hand the resolved value to this session's workers.

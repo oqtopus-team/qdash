@@ -20,4 +20,6 @@ export interface TaskInfo {
     run_parameters?: Record<string, Record<string, unknown>> | undefined;
     /** Names of the calibration parameters the task writes when it completes. */
     output_parameters?: string[] | undefined;
+    /** Where the task is defined: 'installed' for tasks of QDash, its plugins and task directories; 'project' for a task registered for the requesting project. */
+    origin?: QDashApi.TaskInfoOrigin | undefined;
 }

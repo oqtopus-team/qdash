@@ -37,7 +37,9 @@ def _no_mux_mapping() -> MuxMapping:
 
 
 def test_mux_task_on_a_standalone_qubit_is_rejected_not_skipped() -> None:
-    session = cast("ExecutionRuntime", SimpleNamespace(mux_mapping=_mapping()))
+    session = cast(
+        "ExecutionRuntime", SimpleNamespace(mux_mapping=_mapping(), project_task_classes={})
+    )
 
     with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=True):
         with pytest.raises(MuxMappingError, match="cannot run on standalone qubit 6"):
@@ -403,7 +405,9 @@ def test_all_mux_targets_select_only_declared_muxes() -> None:
 def test_qubit_targets_pass_standalone_qubits_to_the_strategy() -> None:
     from qdash.workflow.service.steps.one_qubit import _execute_scheduled_one_qubit
 
-    session = cast("ExecutionRuntime", SimpleNamespace(mux_mapping=_mapping()))
+    session = cast(
+        "ExecutionRuntime", SimpleNamespace(mux_mapping=_mapping(), project_task_classes={})
+    )
     strategy = MagicMock()
     strategy.execute.return_value = {}
 
@@ -481,7 +485,12 @@ def test_configure_all_refuses_to_derive_muxes_from_standalone_qubits() -> None:
 
     service = cast(
         "ExecutionRuntime",
-        SimpleNamespace(chip_id="chip-x", backend_name="qubex", mux_mapping=_mapping()),
+        SimpleNamespace(
+            chip_id="chip-x",
+            backend_name="qubex",
+            mux_mapping=_mapping(),
+            project_task_classes={},
+        ),
     )
 
     with pytest.raises(ValueError, match=r"standalone qubits \['6'\]"):
@@ -527,7 +536,9 @@ def test_mux_task_on_a_standalone_qubit_fails_only_that_call() -> None:
 
     with patch(
         "qdash.workflow.calibtasks.instances.is_mux_task",
-        side_effect=lambda name, _backend: name == "CheckResonatorSpectroscopy",
+        side_effect=lambda name, _backend, _project_tasks=None: (
+            name == "CheckResonatorSpectroscopy"
+        ),
     ):
         result = execute_single_qubit_with_session(session, "6", plan, MagicMock())
 

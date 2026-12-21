@@ -70,3 +70,5 @@ export * from "./topology/client/requests/index.js";
 export * as topology from "./topology/index.js";
 export * from "./userAvatar/client/requests/index.js";
 export * as userAvatar from "./userAvatar/index.js";
+export * from "./userTask/client/requests/index.js";
+export * as userTask from "./userTask/index.js";

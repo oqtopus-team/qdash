@@ -154,6 +154,21 @@ def get_project_context(
     return ProjectContext(project_id=project_id, project=project, user=user, role=role)
 
 
+def get_optional_project_context(
+    user: Annotated[User, Depends(get_current_active_user)],
+    project_id_header: Annotated[str | None, Depends(get_project_id_from_header)] = None,
+) -> ProjectContext | None:
+    """Get the project context the X-Project-Id header names, or None without the header.
+
+    Use this dependency for endpoints that serve every caller and add project data only
+    when a project is named; a named project still requires viewer permission.
+    """
+    if project_id_header is None or project_id_header == "":
+        return None
+    project, role = _check_permission(project_id_header, user)
+    return ProjectContext(project_id=project_id_header, project=project, user=user, role=role)
+
+
 def get_project_context_owner(
     user: Annotated[User, Depends(get_current_active_user)],
     project_id_header: Annotated[str | None, Depends(get_project_id_from_header)] = None,
@@ -246,5 +261,6 @@ def get_project_context_editor_from_path(
 
 
 ProjectContextDep = Annotated[ProjectContext, Depends(get_project_context)]
+OptionalProjectContextDep = Annotated[ProjectContext | None, Depends(get_optional_project_context)]
 EditorProjectContextDep = Annotated[ProjectContext, Depends(get_project_context_editor)]
 OwnerProjectContextDep = Annotated[ProjectContext, Depends(get_project_context_owner)]

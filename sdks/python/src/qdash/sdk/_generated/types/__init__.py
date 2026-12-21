@@ -348,6 +348,7 @@ from .list_task_file_backends_response import ListTaskFileBackendsResponse
 from .list_task_info_response import ListTaskInfoResponse
 from .list_task_knowledge_response import ListTaskKnowledgeResponse
 from .list_task_response import ListTaskResponse
+from .list_user_tasks_response import ListUserTasksResponse
 from .manual_correction_point import ManualCorrectionPoint
 from .manual_edit_item import ManualEditItem
 from .manual_edit_item_value import ManualEditItemValue
@@ -552,6 +553,7 @@ from .task_file_backend import TaskFileBackend
 from .task_file_settings import TaskFileSettings
 from .task_history_response import TaskHistoryResponse
 from .task_info import TaskInfo
+from .task_info_origin import TaskInfoOrigin
 from .task_input_parameters_value import TaskInputParametersValue
 from .task_input_parameters_value_calibrated_at import TaskInputParametersValueCalibratedAt
 from .task_input_parameters_value_calibrated_at_source import TaskInputParametersValueCalibratedAtSource
@@ -635,6 +637,10 @@ from .user_avatar_spec_list import UserAvatarSpecList
 from .user_detail_response import UserDetailResponse
 from .user_list_item import UserListItem
 from .user_list_response import UserListResponse
+from .user_task_response import UserTaskResponse
+from .user_task_source_problem import UserTaskSourceProblem
+from .user_task_summary import UserTaskSummary
+from .user_task_validate_response import UserTaskValidateResponse
 from .user_with_token import UserWithToken
 from .validate_file_response import ValidateFileResponse
 from .validate_pipeline_response import ValidatePipelineResponse
@@ -987,6 +993,7 @@ __all__ = [
     "ListTaskInfoResponse",
     "ListTaskKnowledgeResponse",
     "ListTaskResponse",
+    "ListUserTasksResponse",
     "ManualCorrectionPoint",
     "ManualEditItem",
     "ManualEditItemValue",
@@ -1177,6 +1184,7 @@ __all__ = [
     "TaskFileSettings",
     "TaskHistoryResponse",
     "TaskInfo",
+    "TaskInfoOrigin",
     "TaskInputParametersValue",
     "TaskInputParametersValueCalibratedAt",
     "TaskInputParametersValueCalibratedAtSource",
@@ -1246,6 +1254,10 @@ __all__ = [
     "UserDetailResponse",
     "UserListItem",
     "UserListResponse",
+    "UserTaskResponse",
+    "UserTaskSourceProblem",
+    "UserTaskSummary",
+    "UserTaskValidateResponse",
     "UserWithToken",
     "ValidateFileResponse",
     "ValidatePipelineResponse",

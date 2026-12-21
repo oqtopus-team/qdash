@@ -48,6 +48,7 @@ from qdash.api.routers import (
     task_result,
     topology,
     user_avatar,
+    user_task,
 )
 
 
@@ -103,6 +104,7 @@ PROTECTED_ROUTERS: tuple[RouterRegistration, ...] = (
     RouterRegistration(cooldown_wiring_event.router, tags=("cooldown-wiring",)),
     RouterRegistration(dashboard.router, prefix="/dashboards", tags=("dashboard",)),
     RouterRegistration(metric_script.router, prefix="/metric-scripts", tags=("metric-script",)),
+    RouterRegistration(user_task.router, prefix="/user-tasks", tags=("user-task",)),
     RouterRegistration(topology.router, prefix="/topology", tags=("topology",)),
     RouterRegistration(config.router, tags=("config",)),
     RouterRegistration(provenance.router, prefix="/provenance", tags=("provenance",)),

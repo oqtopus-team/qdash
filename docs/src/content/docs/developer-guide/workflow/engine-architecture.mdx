@@ -111,6 +111,38 @@ pair wins. The API parses these directories statically without importing them an
 the built-in catalog; add the task name to `config/app/plugins.yaml` to enable it.
 `CALIB_TASKS_PATH` remains the legacy mode that replaces the API's `qubex/` source directory.
 
+## Register a task for one project
+
+A project editor can register a task as the source of one Python module with
+`POST /user-tasks` (`createUserTask`), without a deployment change. The module declares one
+module-level task class that subclasses `BaseTask` or a backend task base class such as
+`QubexTask`, and sets `name` to the task name. Check a source first with
+`POST /user-tasks/validate` (`validateUserTask`); it returns each problem with its line.
+
+The API parses the source with the same static rules as the built-in catalog and never imports
+it. It refuses a source that does not parse, declares no task or more than one, assigns a
+`backend` literal other than the registration's backend, or takes the name of a task installed
+for that backend. `PATCH /user-tasks/{backend}/{task_name}` saves new source as the next
+revision or enables and disables the task; the task name cannot change.
+
+Enabled tasks follow the installed tasks in `GET /task-files/tasks` when the request names the
+project with `X-Project-Id`, with `origin` set to `project`, so the Task Workbench lists and runs
+them. Each `ExecutionRuntime` loads its project's enabled tasks for its backend through
+`qdash.workflow.calibtasks.user_tasks.load_user_tasks` before it validates task names, and keeps
+the classes for itself: `BaseTask.registry` holds only installed tasks. Every task class lookup
+of the runtime (`find_task_class` and the functions built on it) checks those classes first, so
+a run uses them through the normal `TaskExecutor` path, and two runtimes of different projects in
+one process each run their own task even when both use the same name. The worker imports each
+task as its own module, named from the project, backend, task, revision, and a digest of the
+source, keeps only the class the source registers under the stored name, and skips a task whose
+name an installed task took. A task that fails to import is logged and skipped, and a run that
+calls it fails with an unregistered task; a `BaseException` such as `SystemExit` is re-raised
+after the same cleanup. The loaded modules and their `linecache` sources are released when the
+runtime is collected.
+Tasks are project-scoped; `plugins.yaml` does not list them. The **Project Tasks** page shows
+their source, extracted parameters, and revision, and lets editors enable, disable, and delete
+them.
+
 ## Load tasks from an installed package
 
 Installed packages register tasks through `BackendSpec.task_modules`, `TaskSpec.modules`, or

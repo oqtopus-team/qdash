@@ -115,7 +115,7 @@ def chunk_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[list[li
     monkeypatch.setattr(
         mux_execution,
         "batch_capable_tasks",
-        lambda _backend: {RESO: True, MAPPING: False, QSPEC: True},
+        lambda _backend, _project_tasks=None: {RESO: True, MAPPING: False, QSPEC: True},
     )
     return calls
 

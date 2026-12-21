@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_call import StepCalls, TaskCall
+    from qdash.workflow.calibtasks.instances import ProjectTaskClasses
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service._internal.types import (
         TargetCallSummaryDict,
@@ -87,7 +88,8 @@ def should_skip_task_for_qid(
     from qdash.common.mux_mapping import MuxMappingError
     from qdash.workflow.calibtasks.instances import is_mux_task
 
-    if is_mux_task(task_name, backend_name):
+    project_tasks = session.project_task_classes if session is not None else None
+    if is_mux_task(task_name, backend_name, project_tasks):
         mapping = session.mux_mapping if session is not None else None
         if mapping is not None and mapping.is_standalone(qid):
             # Never pick an arbitrary MUX for a qubit that is not multiplexed.
@@ -127,7 +129,8 @@ def _representatives_first(
     from qdash.workflow.calibtasks.instances import is_mux_task
 
     backend_name = session.backend_name
-    if not any(is_mux_task(call.name, backend_name) for call in plan.calls):
+    project_tasks = session.project_task_classes
+    if not any(is_mux_task(call.name, backend_name, project_tasks) for call in plan.calls):
         return list(qids)
     try:
         mapping = session.mux_mapping
@@ -203,15 +206,18 @@ def execute_mux_qubits_with_session(
     return {qid: results[qid] for qid in qids}
 
 
-def batch_capable_tasks(backend_name: str) -> dict[str, bool]:
-    """Task name -> whether the task implements ``batch_run`` on this backend."""
-    from qdash.plugin_sdk import BaseTask
-    from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+def batch_capable_tasks(
+    backend_name: str, project_tasks: ProjectTaskClasses | None = None
+) -> dict[str, bool]:
+    """Task name -> whether the task implements ``batch_run`` on this backend.
 
-    ensure_backend_tasks_loaded(backend_name)
+    ``project_tasks`` holds the classes of the tasks the runtime's project defines.
+    """
+    from qdash.workflow.calibtasks.instances import backend_task_classes
+
     return {
         name: task_class.supports_batch_run()
-        for name, task_class in BaseTask.registry.get(backend_name, {}).items()
+        for name, task_class in backend_task_classes(backend_name, project_tasks).items()
     }
 
 
@@ -219,6 +225,7 @@ def parallel_batch_preflight_problems(
     plan: StepCalls,
     task_defaults: Mapping[str, Mapping[str, Any]],
     backend_name: str,
+    project_tasks: ProjectTaskClasses | None = None,
 ) -> list[str]:
     """Reasons ``parallel_batch`` cannot run the plan, found before any hardware work.
 
@@ -227,13 +234,16 @@ def parallel_batch_preflight_problems(
     MUX-level task over the MUX representatives, a qubit-level task over the
     active qubits of every MUX) and never falls back to single-target runs.
     """
-    return batch_preflight_problems(plan, task_defaults, batch_capable_tasks(backend_name))
+    return batch_preflight_problems(
+        plan, task_defaults, batch_capable_tasks(backend_name, project_tasks)
+    )
 
 
 def simultaneous_spectroscopy_preflight_problems(
     plan: StepCalls,
     task_defaults: Mapping[str, Mapping[str, Any]],
     backend_name: str,
+    project_tasks: ProjectTaskClasses | None = None,
 ) -> list[str]:
     """Reasons ``simultaneous_spectroscopy`` cannot run the plan, found before any hardware work.
 
@@ -245,13 +255,14 @@ def simultaneous_spectroscopy_preflight_problems(
     """
     from qdash.workflow.calibtasks.instances import is_mux_task
 
-    capable = batch_capable_tasks(backend_name)
+    capable = batch_capable_tasks(backend_name, project_tasks)
     problems = batch_preflight_problems(plan, task_defaults, capable)
     problems.extend(
         f"{plan.step_id}.{call.resolved_call_id} ({call.name}): task is MUX-level; "
         "run it with parallel_batch or parallel_by_mux"
         for call in plan.calls
-        if capable.get(call.name) is not None and is_mux_task(call.name, backend_name)
+        if capable.get(call.name) is not None
+        and is_mux_task(call.name, backend_name, project_tasks)
     )
     return problems
 
@@ -259,7 +270,7 @@ def simultaneous_spectroscopy_preflight_problems(
 def check_simultaneous_spectroscopy_plan(session: ExecutionRuntime, plan: StepCalls) -> None:
     """Raise ``ValueError`` before any hardware work when ``simultaneous_spectroscopy`` cannot run."""
     problems = simultaneous_spectroscopy_preflight_problems(
-        plan, session.task_parameters, session.backend_name
+        plan, session.task_parameters, session.backend_name, session.project_task_classes
     )
     if problems:
         raise ValueError("simultaneous_spectroscopy cannot run this step: " + "; ".join(problems))
@@ -268,7 +279,7 @@ def check_simultaneous_spectroscopy_plan(session: ExecutionRuntime, plan: StepCa
 def check_parallel_batch_plan(session: ExecutionRuntime, plan: StepCalls) -> None:
     """Raise ``ValueError`` before any hardware work when ``parallel_batch`` cannot run ``plan``."""
     problems = parallel_batch_preflight_problems(
-        plan, session.task_parameters, session.backend_name
+        plan, session.task_parameters, session.backend_name, session.project_task_classes
     )
     if problems:
         raise ValueError("parallel_batch cannot run this step: " + "; ".join(problems))
@@ -279,6 +290,7 @@ def parallel_batch_target_problems(
     qids: list[str],
     mux_mapping: MuxMapping,
     backend_name: str,
+    project_tasks: ProjectTaskClasses | None = None,
 ) -> list[str]:
     """Reasons ``parallel_batch`` cannot run ``plan`` on the selected ``qids``.
 
@@ -289,7 +301,9 @@ def parallel_batch_target_problems(
     """
     from qdash.workflow.calibtasks.instances import is_mux_task
 
-    mux_calls = [call.name for call in plan.calls if is_mux_task(call.name, backend_name)]
+    mux_calls = [
+        call.name for call in plan.calls if is_mux_task(call.name, backend_name, project_tasks)
+    ]
     if not mux_calls:
         return []
     mux_ids, _ = mux_mapping.partition_qids(qids)
@@ -312,7 +326,9 @@ def check_parallel_batch_targets(
     session: ExecutionRuntime, plan: StepCalls, qids: list[str], *, step: str
 ) -> None:
     """Raise ``ValueError`` before any hardware work when ``qids`` drop a needed representative."""
-    problems = parallel_batch_target_problems(plan, qids, session.mux_mapping, session.backend_name)
+    problems = parallel_batch_target_problems(
+        plan, qids, session.mux_mapping, session.backend_name, session.project_task_classes
+    )
     if problems:
         raise ValueError(
             f"[{step}] parallel_batch cannot run these targets: " + "; ".join(problems)
@@ -335,7 +351,8 @@ def cross_mux_batch_call_ids(
     from qdash.workflow.calibtasks.instances import is_mux_task
 
     backend_name = session.backend_name
-    capable = batch_capable_tasks(backend_name)
+    project_tasks = session.project_task_classes
+    capable = batch_capable_tasks(backend_name, project_tasks)
     mux_level: set[str] = set()
     qubit_level: set[str] = set()
     for call in plan.calls:
@@ -351,7 +368,7 @@ def cross_mux_batch_call_ids(
                 ", ".join(sorted(effective[INPUT])),
             )
             continue
-        if is_mux_task(call.name, backend_name):
+        if is_mux_task(call.name, backend_name, project_tasks):
             mux_level.add(call.resolved_call_id)
         else:
             qubit_level.add(call.resolved_call_id)

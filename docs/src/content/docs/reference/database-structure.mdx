@@ -45,6 +45,7 @@ For HTTP schemas, use [OpenAPI](/api/).
 | `execution_lock` | `ExecutionLockDocument` | `execution_lock.py` |
 | `calibration_note` | `CalibrationNoteDocument` | `calibration_note.py` |
 | `flows` | `FlowDocument` | `flow.py` |
+| `user_task` | `UserTaskDocument` | `user_task.py` |
 | `evaluation_run` | `EvaluationRunDocument` | `evaluation_run.py` |
 | `evaluation` | `EvaluationDocument` | `evaluation.py` |
 | `evaluation_asset` | `EvaluationAssetDocument` | `evaluation_asset.py` |
@@ -68,6 +69,15 @@ to the display path. It reads only regular files inside those directories, never
 `code`, and leaves a flow whose file it cannot find unchanged. The API log reports `migrated`,
 `already_migrated`, and `files_missing`. To import files made readable later, run
 `python -m qdash.dbmodel.migration import-user-flows --execute`.
+
+### Project Tasks
+
+A `user_task` document holds a calibration task a project registered, in `source`, with the
+metadata the API read from it statically: `class_name`, `task_type`, `description`,
+`documentation`, `input_parameters`, `run_parameters`, and `output_parameters`. The unique index
+`project_backend_task_unique` covers `project_id`, `backend`, and `task_name`. `revision` starts
+at 1 and increases with every source change; changing `enabled` keeps it. Workers import the
+`source` of enabled documents for the runs of their project.
 
 ### Execution Backend
 

@@ -64,6 +64,7 @@ from qdash.api.services.task_file_service import TaskFileService
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.api.services.task_service import TaskService
 from qdash.api.services.user_avatar_service import UserAvatarService
+from qdash.api.services.user_task_service import UserTaskService
 from qdash.repository import (
     MongoActivityRepository,
     MongoBackendRepository,
@@ -91,6 +92,7 @@ from qdash.repository import (
     MongoTaskResultRecordRepository,
     MongoUserAvatarRepository,
     MongoUserRepository,
+    MongoUserTaskRepository,
 )
 
 
@@ -631,6 +633,21 @@ def get_project_service() -> ProjectService:
 def get_task_file_service() -> TaskFileService:
     """Get the task file service instance."""
     return TaskFileService()
+
+
+@cached_dependency_provider
+def get_user_task_repository() -> MongoUserTaskRepository:
+    """Get the project task repository instance."""
+    return MongoUserTaskRepository()
+
+
+@cached_dependency_provider
+def get_user_task_service() -> UserTaskService:
+    """Get the project task service instance."""
+    return UserTaskService(
+        repository=get_user_task_repository(),
+        task_file_service=get_task_file_service(),
+    )
 
 
 @cached_dependency_provider

@@ -12,6 +12,7 @@ modules, so listing tasks cannot run workflow code:
 - ``manifest``: the versioned catalog schema and the catalogs plugins ship.
 - ``overlay``: layering of plugin and ``CALIB_TASKS_EXTRA_PATHS`` tasks over the base tasks.
 - ``plugins``: static location of ``plugins.yaml`` and ``qdash.plugins`` task module sources.
+- ``user_tasks``: checks of a project-defined task's source and its catalog entry.
 - ``declared``: the catalogs plugins declare for tasks that source parsing cannot see, such as
   tasks built from functions; resolving one imports plugin code, so it is the one exception
   to the rule above.
@@ -79,8 +80,17 @@ from qdash.api.lib.task_catalog.plugins import (
     resolve_module_source,
     task_inheritance,
 )
+from qdash.api.lib.task_catalog.user_tasks import (
+    MAX_USER_TASK_NAME_LENGTH,
+    SourceProblem,
+    UserTaskAnalysis,
+    analyze_user_task_source,
+    is_valid_user_task_name,
+    user_task_file_path,
+)
 
 __all__ = [
+    "MAX_USER_TASK_NAME_LENGTH",
     "RABI_NORMALIZATION_INPUT_UNITS",
     "TASK_CATALOG_FILENAME",
     "TASK_CATALOG_VERSION",
@@ -89,11 +99,14 @@ __all__ = [
     "PluginTaskLayer",
     "PluginTaskSource",
     "SourceExtraction",
+    "SourceProblem",
     "TaskCatalog",
     "TaskCatalogError",
     "TaskCatalogFormatError",
     "TaskDiscovery",
     "UnsupportedExpressionError",
+    "UserTaskAnalysis",
+    "analyze_user_task_source",
     "borrow_overlay_tasks",
     "build_task_catalog",
     "bundled_task_catalog_paths",
@@ -108,6 +121,7 @@ __all__ = [
     "extract_run_parameters",
     "extract_tasks_from_source",
     "is_extension_task_entry",
+    "is_valid_user_task_name",
     "iter_python_files",
     "load_bundled_task_catalog",
     "merge_overlay_layers",
@@ -121,4 +135,5 @@ __all__ = [
     "resolve_module_source",
     "task_constant_collector",
     "task_inheritance",
+    "user_task_file_path",
 ]

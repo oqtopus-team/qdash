@@ -23,6 +23,8 @@ from qdash.common.config.plugins import (
 from qdash.plugin_sdk.parameters import compatible_value_type
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
     from qdash.api.schemas.flow import ExecuteFlowResponse
     from qdash.api.schemas.task_file import TaskInfo
     from qdash.api.services.flow import FlowService
@@ -114,15 +116,28 @@ def validate_overrides(
 
 
 def resolve_catalog_task(
-    task_file_service: TaskFileService, task_name: str, backend_name: str | None
+    task_file_service: TaskFileService,
+    task_name: str,
+    backend_name: str | None,
+    project_tasks: Callable[[str], Sequence[TaskInfo]] | None = None,
 ) -> tuple[TaskInfo, str]:
-    """Return the enabled task definition and the backend it runs on."""
+    """Return the enabled task definition and the backend it runs on.
+
+    ``project_tasks`` returns the enabled tasks a project registered for a backend; a task
+    found there runs without an entry in ``plugins.yaml``, which governs installed tasks only.
+    """
     backend = backend_name or get_default_backend()
     if backend not in get_available_backends():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unknown backend: {backend}",
         )
+    if project_tasks is not None:
+        project_task = next(
+            (task for task in project_tasks(backend) if task.name == task_name), None
+        )
+        if project_task is not None:
+            return project_task, backend
     if not is_task_available(task_name, backend):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

@@ -6,7 +6,8 @@ import logging
 
 from fastapi import APIRouter
 
-from qdash.api.dependencies.aliases import TaskFileServiceDep
+from qdash.api.dependencies.aliases import TaskFileServiceDep, UserTaskServiceDep
+from qdash.api.lib.project import OptionalProjectContextDep
 from qdash.api.schemas.task_file import (
     BackendConfigResponse,
     ListTaskFileBackendsResponse,
@@ -85,10 +86,15 @@ def get_backend_config(
 def list_task_info(
     backend: str,
     service: TaskFileServiceDep,
+    user_tasks: UserTaskServiceDep,
+    ctx: OptionalProjectContextDep,
     sort_order: str | None = None,
     enabled_only: bool = False,
 ) -> ListTaskInfoResponse:
     """List all task definitions found in a backend directory.
+
+    With an ``X-Project-Id`` header, the enabled tasks registered for that project follow
+    the installed tasks, with ``origin`` set to ``project``.
 
     Args:
     ----
@@ -101,4 +107,7 @@ def list_task_info(
         List of task information
 
     """
-    return service.list_task_info(backend, sort_order=sort_order, enabled_only=enabled_only)
+    installed = service.list_task_info(backend, sort_order=sort_order, enabled_only=enabled_only)
+    if ctx is None:
+        return installed
+    return user_tasks.with_project_tasks(ctx.project_id, backend, installed)

@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 TASK_CATALOG_FILENAME: Final = "task_catalog.json"
 TASK_CATALOG_VERSION: Final = 1
 # Fields set from runtime configuration when tasks are listed, never published.
-RUNTIME_TASK_FIELDS: Final = frozenset({"category", "enabled"})
+RUNTIME_TASK_FIELDS: Final = frozenset({"category", "enabled", "origin"})
 
 
 class TaskCatalog(TypedDict):

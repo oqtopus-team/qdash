@@ -28,6 +28,7 @@ def _session(backend_name: str = "qubex") -> ExecutionRuntime:
             username="alice",
             chip_id="144Q-test",
             backend_name=backend_name,
+            project_task_classes={},
             project_id="project-1",
             default_run_parameters={"interval": {"value": 1024}},
             task_parameters={"CreateHPIPulse": {"run": {"hpi_duration": {"value": 52}}}},
@@ -202,7 +203,7 @@ def test_batch_preflight_rejects_input_overrides_and_non_batch_tasks(monkeypatch
     runner = OneQubitStageRunner(_session())
     monkeypatch.setattr(
         "qdash.workflow.service._internal.mux_execution.batch_capable_tasks",
-        lambda backend: {"CheckQubitSpectroscopy": True, "CheckRabi": False},
+        lambda _backend, _project_tasks=None: {"CheckQubitSpectroscopy": True, "CheckRabi": False},
     )
 
     with pytest.raises(ValueError, match="cannot run this step") as error:
@@ -271,7 +272,7 @@ def test_step_preflight_rejects_a_mux_level_simultaneous_spectroscopy_plan(
     import qdash_qubex.tasks  # noqa: F401 - registers the qubex tasks
     from qdash.workflow.service import steps
 
-    session = SimpleNamespace(backend_name="qubex", task_parameters={})
+    session = SimpleNamespace(backend_name="qubex", task_parameters={}, project_task_classes={})
     step_class = getattr(steps, step_kind)
     bad = step_class(
         execution_mode="simultaneous_spectroscopy",

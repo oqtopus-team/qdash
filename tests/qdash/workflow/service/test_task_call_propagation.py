@@ -12,7 +12,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import pytest
 
@@ -65,6 +65,8 @@ REPEATED = [
 
 class RecordingSession:
     """A worker session that records calls and fails where it is told to."""
+
+    project_task_classes: ClassVar[dict[str, Any]] = {}
 
     backend_name = "qubex"
     mux_mapping = MuxMapping.legacy()
@@ -152,6 +154,7 @@ def _session(parent: RecordingSession | None = None) -> ExecutionRuntime:
         execution_id="exec-1",
         project_id="project-1",
         task_parameters={},
+        project_task_classes={},
         plan_digest="digest-1",
         mux_mapping=MuxMapping.legacy(),
         worker_spec=_worker_spec,

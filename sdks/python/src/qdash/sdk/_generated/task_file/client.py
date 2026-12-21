@@ -135,6 +135,9 @@ class TaskFileClient:
         """
         List all task definitions found in a backend directory.
 
+        With an ``X-Project-Id`` header, the enabled tasks registered for that project follow
+        the installed tasks, with ``origin`` set to ``project``.
+
         Args:
         ----
             backend: Backend name (e.g., "qubex", "qubex_emulator")
@@ -331,6 +334,9 @@ class AsyncTaskFileClient:
     ) -> ListTaskInfoResponse:
         """
         List all task definitions found in a backend directory.
+
+        With an ``X-Project-Id`` header, the enabled tasks registered for that project follow
+        the installed tasks, with ``origin`` set to ``project``.
 
         Args:
         ----

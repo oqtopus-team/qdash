@@ -5,6 +5,7 @@ import typing
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .task_documentation import TaskDocumentation
+from .task_info_origin import TaskInfoOrigin
 
 
 class TaskInfo(UniversalBaseModel):
@@ -33,6 +34,11 @@ class TaskInfo(UniversalBaseModel):
     output_parameters: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
     """
     Names of the calibration parameters the task writes when it completes.
+    """
+
+    origin: typing.Optional[TaskInfoOrigin] = pydantic.Field(default=None)
+    """
+    Where the task is defined: 'installed' for tasks of QDash, its plugins and task directories; 'project' for a task registered for the requesting project.
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

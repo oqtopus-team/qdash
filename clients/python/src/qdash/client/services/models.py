@@ -6987,6 +6987,15 @@ class TaskFileSettings(BaseModel):
     sort_order: Annotated[str | None, Field(title="Sort Order")] = None
 
 
+class Origin(StrEnum):
+    """
+    Where the task is defined: 'installed' for tasks of QDash, its plugins and task directories; 'project' for a task registered for the requesting project.
+    """
+
+    installed = "installed"
+    project = "project"
+
+
 class TaskInfo(BaseModel):
     """
     Task information extracted from Python file.
@@ -7015,6 +7024,10 @@ class TaskInfo(BaseModel):
     output_parameters: Annotated[list[str] | None, Field(title="Output Parameters")] = None
     """
     Names of the calibration parameters the task writes when it completes.
+    """
+    origin: Annotated[Origin, Field(title="Origin")] = Origin.installed
+    """
+    Where the task is defined: 'installed' for tasks of QDash, its plugins and task directories; 'project' for a task registered for the requesting project.
     """
 
 
@@ -7823,6 +7836,156 @@ class UserProfileUpdate(BaseModel):
 
     display_name: Annotated[DisplayName | None, Field(title="Display Name")] = None
     avatar_key: Annotated[AvatarKey | None, Field(title="Avatar Key")] = None
+
+
+class TaskName2(RootModel[str]):
+    root: Annotated[str, Field(max_length=100, min_length=1, title="Task Name")]
+    """
+    Name the task is registered under; it must equal the class's name attribute. Omit it to use the name the source declares.
+    """
+
+
+class UserTaskCreateRequest(BaseModel):
+    """
+    Body for registering a task for the project.
+    """
+
+    backend: Annotated[str, Field(max_length=64, min_length=1, title="Backend")]
+    source: Annotated[str, Field(max_length=262144, min_length=1, title="Source")]
+    """
+    Python source of one task module (at most 256 KiB). It must declare exactly one module-level task class that subclasses BaseTask or a backend task base class.
+    """
+    task_name: Annotated[TaskName2 | None, Field(title="Task Name")] = None
+    """
+    Name the task is registered under; it must equal the class's name attribute. Omit it to use the name the source declares.
+    """
+    enabled: Annotated[bool, Field(title="Enabled")] = True
+    """
+    Whether runs and catalogs see the task
+    """
+
+
+class UserTaskResponse(BaseModel):
+    """
+    A registered task with its source and the metadata read from it.
+    """
+
+    task_name: Annotated[str, Field(title="Task Name")]
+    backend: Annotated[str, Field(title="Backend")]
+    class_name: Annotated[str, Field(title="Class Name")]
+    enabled: Annotated[bool, Field(title="Enabled")]
+    revision: Annotated[int, Field(title="Revision")]
+    task_type: Annotated[str | None, Field(title="Task Type")]
+    description: Annotated[str | None, Field(title="Description")]
+    created_by: Annotated[str, Field(title="Created By")]
+    updated_by: Annotated[str, Field(title="Updated By")]
+    created_at: Annotated[AwareDatetime, Field(title="Created At")]
+    updated_at: Annotated[AwareDatetime, Field(title="Updated At")]
+    source: Annotated[str, Field(title="Source")]
+    documentation: TaskDocumentation | None
+    input_parameters: Annotated[dict[str, dict[str, Any]], Field(title="Input Parameters")]
+    run_parameters: Annotated[dict[str, dict[str, Any]], Field(title="Run Parameters")]
+    output_parameters: Annotated[list[str], Field(title="Output Parameters")]
+
+
+class UserTaskSourceProblem(BaseModel):
+    """
+    A reason a task source was rejected.
+    """
+
+    message: Annotated[str, Field(title="Message")]
+    line: Annotated[int | None, Field(title="Line")] = None
+    """
+    1-based line, when known
+    """
+    column: Annotated[int | None, Field(title="Column")] = None
+    """
+    1-based column, when known
+    """
+
+
+class UserTaskSummary(BaseModel):
+    """
+    A registered task in the list view (no source).
+    """
+
+    task_name: Annotated[str, Field(title="Task Name")]
+    backend: Annotated[str, Field(title="Backend")]
+    class_name: Annotated[str, Field(title="Class Name")]
+    enabled: Annotated[bool, Field(title="Enabled")]
+    revision: Annotated[int, Field(title="Revision")]
+    task_type: Annotated[str | None, Field(title="Task Type")]
+    description: Annotated[str | None, Field(title="Description")]
+    created_by: Annotated[str, Field(title="Created By")]
+    updated_by: Annotated[str, Field(title="Updated By")]
+    created_at: Annotated[AwareDatetime, Field(title="Created At")]
+    updated_at: Annotated[AwareDatetime, Field(title="Updated At")]
+
+
+class Source15(RootModel[str]):
+    root: Annotated[str, Field(max_length=262144, min_length=1, title="Source")]
+    """
+    New source; it must still declare the task under the same name
+    """
+
+
+class ExpectedRevision1(RootModel[int]):
+    root: Annotated[int, Field(ge=1, title="Expected Revision")]
+    """
+    Reject a source change with 409 unless the task is still at this revision
+    """
+
+
+class UserTaskUpdateRequest(BaseModel):
+    """
+    Body for updating a task; a new ``source`` is checked and saved as the next revision.
+    """
+
+    source: Annotated[Source15 | None, Field(title="Source")] = None
+    """
+    New source; it must still declare the task under the same name
+    """
+    enabled: Annotated[bool | None, Field(title="Enabled")] = None
+    """
+    Enable or disable the task
+    """
+    expected_revision: Annotated[ExpectedRevision1 | None, Field(title="Expected Revision")] = None
+    """
+    Reject a source change with 409 unless the task is still at this revision
+    """
+
+
+class UserTaskValidateRequest(BaseModel):
+    """
+    Body for checking a task source without registering it.
+    """
+
+    backend: Annotated[str, Field(max_length=64, min_length=1, title="Backend")]
+    source: Annotated[str, Field(max_length=262144, min_length=1, title="Source")]
+    """
+    Python source of one task module (at most 256 KiB). It must declare exactly one module-level task class that subclasses BaseTask or a backend task base class.
+    """
+    task_name: Annotated[TaskName2 | None, Field(title="Task Name")] = None
+    """
+    Name the task is registered under; it must equal the class's name attribute. Omit it to use the name the source declares.
+    """
+    enabled: Annotated[bool, Field(title="Enabled")] = True
+    """
+    Whether runs and catalogs see the task
+    """
+
+
+class UserTaskValidateResponse(BaseModel):
+    """
+    Outcome of checking a task source.
+    """
+
+    ok: Annotated[bool, Field(title="Ok")]
+    task: TaskInfo | None = None
+    """
+    The catalog entry the source declares, when it is valid
+    """
+    problems: Annotated[list[UserTaskSourceProblem], Field(title="Problems")]
 
 
 class UserWithToken(BaseModel):
@@ -10791,6 +10954,15 @@ class ListTaskResponse(BaseModel):
     """
 
     tasks: Annotated[list[TaskResponse], Field(title="Tasks")]
+
+
+class ListUserTasksResponse(BaseModel):
+    """
+    Tasks registered for the project.
+    """
+
+    tasks: Annotated[list[UserTaskSummary], Field(title="Tasks")]
+    total: Annotated[int, Field(title="Total")]
 
 
 class MemberInvite(BaseModel):

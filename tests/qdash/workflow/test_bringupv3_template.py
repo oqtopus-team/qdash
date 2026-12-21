@@ -197,7 +197,9 @@ def test_bringupv3_batch_step_runs_resonator_tasks_per_mux_and_qubit_tasks_per_q
         step_id="bringup_batch",
         calls=normalize_calls(bringupv3_module.BRINGUPV3_TASKS),
     )
-    session: Any = SimpleNamespace(backend_name="qubex", task_parameters={})
+    session: Any = SimpleNamespace(
+        backend_name="qubex", task_parameters={}, project_task_classes={}
+    )
 
     mux_level, qubit_level = cross_mux_batch_call_ids(session, plan, MagicMock())
 

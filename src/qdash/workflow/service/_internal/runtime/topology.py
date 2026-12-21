@@ -19,8 +19,10 @@ from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
 from qdash.workflow.backends.adapters import resolve_backend_class_capability, resource_wiring_path
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.common.mux_mapping import MuxMapping
-    from qdash.plugin_sdk import BaseBackend
+    from qdash.plugin_sdk import BaseBackend, BaseTask
 
 
 class RuntimeTopology:
@@ -33,12 +35,15 @@ class RuntimeTopology:
         chip_id: str,
         mux_mapping: MuxMapping | None,
         backend_name: str | None = None,
+        project_tasks: Mapping[str, type[BaseTask]] | None = None,
     ) -> None:
         """Create the topology; ``mux_mapping`` pins it, as a worker receives it.
 
         ``backend_name`` selects the wiring file MUX targets resolve through; the
-        default backend if None.
+        default backend if None. ``project_tasks`` holds the classes of the tasks the
+        runtime's project defines, consulted before the installed tasks.
         """
+        self._project_tasks = project_tasks
         self._project_id = project_id
         self._chip_id = chip_id
         self._backend_name = backend_name
@@ -113,11 +118,9 @@ class RuntimeTopology:
         Raises:
             MuxMappingError: A target is not defined in the chip topology.
         """
-        from qdash.plugin_sdk import BaseTask
-        from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+        from qdash.workflow.calibtasks.instances import find_task_class
 
-        ensure_backend_tasks_loaded(backend_name)
-        task_class = BaseTask.registry.get(backend_name, {}).get(task_name)
+        task_class = find_task_class(task_name, backend_name, self._project_tasks)
         if getattr(task_class, "task_type", None) in ("system", "global"):
             return
         mapping = self.mux_mapping
@@ -134,17 +137,20 @@ class RuntimeTopology:
             )
 
     @staticmethod
-    def selects_muxes(task_name: str, backend_name: str) -> bool:
+    def selects_muxes(
+        task_name: str,
+        backend_name: str,
+        project_tasks: Mapping[str, type[BaseTask]] | None = None,
+    ) -> bool:
         """Whether ``task_name`` is a system task whose ``mux_ids`` run parameter selects MUXes.
 
         Such a task addresses MUXes rather than its placeholder qubit target, so its
-        reservation scope and admission check come from ``mux_ids``.
+        reservation scope and admission check come from ``mux_ids``. ``project_tasks``
+        holds the classes of the tasks the runtime's project defines.
         """
-        from qdash.plugin_sdk import BaseTask
-        from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+        from qdash.workflow.calibtasks.instances import find_task_class
 
-        ensure_backend_tasks_loaded(backend_name)
-        task_class = BaseTask.registry.get(backend_name, {}).get(task_name)
+        task_class = find_task_class(task_name, backend_name, project_tasks)
         if task_class is None or task_class.task_type != "system":
             return False
         return "mux_ids" in task_class.run_spec
@@ -179,7 +185,7 @@ class RuntimeTopology:
         """
         from qdash.workflow.calibtasks.instances import is_mux_task
 
-        if not is_mux_task(task_name, backend_name):
+        if not is_mux_task(task_name, backend_name, self._project_tasks):
             return
         standalone = [qid for qid in qids if self.mux_mapping.is_standalone(qid)]
         if standalone:

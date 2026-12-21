@@ -68,6 +68,11 @@ def _sessions() -> Any:
     return _Sessions()
 
 
+def _no_user_tasks() -> Any:
+    """A project task service for a project that registered no tasks."""
+    return _stub(catalog_tasks=lambda _project_id, _backend: [])
+
+
 def _project_context() -> Any:
     return SimpleNamespace(
         project_id="project-1",
@@ -131,6 +136,7 @@ async def test_catalog_run_source_is_provenance_only(
         "task_service": SimpleNamespace(get_task_result=lookup),
         "task_file_service": _task_file_service(_task_info()),
         "sessions": _Sessions(),
+        "user_tasks": _no_user_tasks(),
     }
     if source_error is not None:
         with pytest.raises(HTTPException) as exc:
@@ -176,6 +182,7 @@ async def test_quick_run_passes_readout_duration_to_task_and_session(
         task_service=_stub(),
         task_file_service=_task_file_service(_task_info()),
         sessions=_sessions(),
+        user_tasks=_no_user_tasks(),
     )
 
     sent = execute.await_args_list[0].kwargs
@@ -213,6 +220,7 @@ async def test_quick_run_passes_sweep_form_to_task(monkeypatch: pytest.MonkeyPat
         task_service=_stub(),
         task_file_service=_task_file_service(_task_info()),
         sessions=_sessions(),
+        user_tasks=_no_user_tasks(),
     )
 
     sent = execute.await_args_list[0].kwargs
@@ -247,6 +255,7 @@ async def test_quick_run_task_rejects_disabled_task(monkeypatch: pytest.MonkeyPa
             task_service=_stub(),
             task_file_service=_task_file_service(),
             sessions=_sessions(),
+            user_tasks=_no_user_tasks(),
         )
 
     assert exc_info.value.status_code == 400
@@ -284,6 +293,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
         task_service=_stub(),
         task_file_service=_task_file_service(_task_info()),
         sessions=_sessions(),
+        user_tasks=_no_user_tasks(),
     )
 
     assert result == response.model_copy(
@@ -407,6 +417,7 @@ async def test_quick_run_task_rejects_invalid_overrides(
             task_service=_stub(),
             task_file_service=_task_file_service(_task_info()),
             sessions=_sessions(),
+            user_tasks=_no_user_tasks(),
         )
 
     assert exc_info.value.status_code == 400
@@ -924,6 +935,7 @@ def test_re_execute_on_busy_hardware_records_nothing(
     ],
 )
 def test_quick_run_resolves_update_calibration_parameters(
+    init_db: Any,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     fields: dict[str, Any],
@@ -954,7 +966,7 @@ def test_quick_run_resolves_update_calibration_parameters(
     ],
 )
 def test_quick_run_rejects_conflicting_update_aliases(
-    monkeypatch: pytest.MonkeyPatch, fields: dict[str, Any]
+    init_db: Any, monkeypatch: pytest.MonkeyPatch, fields: dict[str, Any]
 ) -> None:
     execute = AsyncMock()
     client = _quick_run_client(execute, monkeypatch)

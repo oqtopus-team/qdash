@@ -42,7 +42,9 @@ def test_representative_is_local_slot_zero() -> None:
 
 
 def test_mux_task_skip_uses_the_session_mapping() -> None:
-    session = cast("ExecutionRuntime", SimpleNamespace(mux_mapping=_mapping()))
+    session = cast(
+        "ExecutionRuntime", SimpleNamespace(mux_mapping=_mapping(), project_task_classes={})
+    )
 
     with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=True) as is_mux_task:
         assert not should_skip_task_for_qid("CheckResonatorSpectroscopy", "12", "qubex", session)
@@ -51,7 +53,7 @@ def test_mux_task_skip_uses_the_session_mapping() -> None:
 
     with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=False):
         # Non-MUX tasks never consult the mapping.
-        broken = cast("ExecutionRuntime", SimpleNamespace())
+        broken = cast("ExecutionRuntime", SimpleNamespace(project_task_classes={}))
         assert not should_skip_task_for_qid("CheckRabi", "17", "qubex", broken)
 
 
@@ -87,7 +89,12 @@ def test_configure_all_derives_mux_ids_from_the_mapping() -> None:
 
     service = cast(
         "ExecutionRuntime",
-        SimpleNamespace(chip_id="chip-x", backend_name="qubex", mux_mapping=_mapping()),
+        SimpleNamespace(
+            chip_id="chip-x",
+            backend_name="qubex",
+            mux_mapping=_mapping(),
+            project_task_classes={},
+        ),
     )
 
     mux_ids = ConfigureAll()._resolve_mux_ids(service, QubitTargets(["17", "3", "30"]))
@@ -100,7 +107,12 @@ def test_qubit_targets_outside_the_topology_fail() -> None:
 
     service = cast(
         "ExecutionRuntime",
-        SimpleNamespace(chip_id="chip-x", backend_name="qubex", mux_mapping=_mapping()),
+        SimpleNamespace(
+            chip_id="chip-x",
+            backend_name="qubex",
+            mux_mapping=_mapping(),
+            project_task_classes={},
+        ),
     )
 
     with pytest.raises(MuxMappingError):

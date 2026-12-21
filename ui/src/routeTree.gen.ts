@@ -25,6 +25,7 @@ import { Route as AuthOverviewRouteImport } from './routes/_auth/overview'
 import { Route as AuthProvenanceRouteImport } from './routes/_auth/provenance'
 import { Route as AuthSettingsRouteImport } from './routes/_auth/settings'
 import { Route as AuthTasksRouteImport } from './routes/_auth/tasks'
+import { Route as AuthUserTasksRouteImport } from './routes/_auth/user-tasks'
 import { Route as PublicLoginRouteImport } from './routes/_public/login'
 import { Route as AuthCalibrationSessionsIndexRouteImport } from './routes/_auth/calibration-sessions/index'
 import { Route as AuthCalibrationSessionsCalibrationSessionIdRouteImport } from './routes/_auth/calibration-sessions/$calibrationSessionId'
@@ -138,6 +139,11 @@ const AuthSettingsRoute = AuthSettingsRouteImport.update({
 const AuthTasksRoute = AuthTasksRouteImport.update({
   id: '/tasks',
   path: '/tasks',
+  getParentRoute: () => AuthRoute,
+} as any)
+const AuthUserTasksRoute = AuthUserTasksRouteImport.update({
+  id: '/user-tasks',
+  path: '/user-tasks',
   getParentRoute: () => AuthRoute,
 } as any)
 const PublicLoginRoute = PublicLoginRouteImport.update({
@@ -348,6 +354,7 @@ export interface FileRoutesByFullPath {
   '/provenance': typeof AuthProvenanceRoute
   '/settings': typeof AuthSettingsRoute
   '/tasks': typeof AuthTasksRoute
+  '/user-tasks': typeof AuthUserTasksRoute
   '/login': typeof PublicLoginRoute
   '/calibration-sessions/$calibrationSessionId': typeof AuthCalibrationSessionsCalibrationSessionIdRoute
   '/dashboards/$dashboardId': typeof AuthDashboardsDashboardIdRoute
@@ -400,6 +407,7 @@ export interface FileRoutesByTo {
   '/provenance': typeof AuthProvenanceRoute
   '/settings': typeof AuthSettingsRoute
   '/tasks': typeof AuthTasksRoute
+  '/user-tasks': typeof AuthUserTasksRoute
   '/login': typeof PublicLoginRoute
   '/calibration-sessions/$calibrationSessionId': typeof AuthCalibrationSessionsCalibrationSessionIdRoute
   '/dashboards/$dashboardId': typeof AuthDashboardsDashboardIdRoute
@@ -455,6 +463,7 @@ export interface FileRoutesById {
   '/_auth/provenance': typeof AuthProvenanceRoute
   '/_auth/settings': typeof AuthSettingsRoute
   '/_auth/tasks': typeof AuthTasksRoute
+  '/_auth/user-tasks': typeof AuthUserTasksRoute
   '/_public/login': typeof PublicLoginRoute
   '/_auth/calibration-sessions/$calibrationSessionId': typeof AuthCalibrationSessionsCalibrationSessionIdRoute
   '/_auth/dashboards/$dashboardId': typeof AuthDashboardsDashboardIdRoute
@@ -509,6 +518,7 @@ export interface FileRouteTypes {
     | '/provenance'
     | '/settings'
     | '/tasks'
+    | '/user-tasks'
     | '/login'
     | '/calibration-sessions/$calibrationSessionId'
     | '/dashboards/$dashboardId'
@@ -561,6 +571,7 @@ export interface FileRouteTypes {
     | '/provenance'
     | '/settings'
     | '/tasks'
+    | '/user-tasks'
     | '/login'
     | '/calibration-sessions/$calibrationSessionId'
     | '/dashboards/$dashboardId'
@@ -615,6 +626,7 @@ export interface FileRouteTypes {
     | '/_auth/provenance'
     | '/_auth/settings'
     | '/_auth/tasks'
+    | '/_auth/user-tasks'
     | '/_public/login'
     | '/_auth/calibration-sessions/$calibrationSessionId'
     | '/_auth/dashboards/$dashboardId'
@@ -771,6 +783,13 @@ declare module '@tanstack/react-router' {
       path: '/tasks'
       fullPath: '/tasks'
       preLoaderRoute: typeof AuthTasksRouteImport
+      parentRoute: typeof AuthRoute
+    }
+    '/_auth/user-tasks': {
+      id: '/_auth/user-tasks'
+      path: '/user-tasks'
+      fullPath: '/user-tasks'
+      preLoaderRoute: typeof AuthUserTasksRouteImport
       parentRoute: typeof AuthRoute
     }
     '/_public/login': {
@@ -1042,6 +1061,7 @@ interface AuthRouteChildren {
   AuthProvenanceRoute: typeof AuthProvenanceRoute
   AuthSettingsRoute: typeof AuthSettingsRoute
   AuthTasksRoute: typeof AuthTasksRoute
+  AuthUserTasksRoute: typeof AuthUserTasksRoute
   AuthCalibrationSessionsCalibrationSessionIdRoute: typeof AuthCalibrationSessionsCalibrationSessionIdRoute
   AuthDashboardsDashboardIdRoute: typeof AuthDashboardsDashboardIdRoute
   AuthDashboardsNewRoute: typeof AuthDashboardsNewRoute
@@ -1093,6 +1113,7 @@ const AuthRouteChildren: AuthRouteChildren = {
   AuthProvenanceRoute: AuthProvenanceRoute,
   AuthSettingsRoute: AuthSettingsRoute,
   AuthTasksRoute: AuthTasksRoute,
+  AuthUserTasksRoute: AuthUserTasksRoute,
   AuthCalibrationSessionsCalibrationSessionIdRoute:
     AuthCalibrationSessionsCalibrationSessionIdRoute,
   AuthDashboardsDashboardIdRoute: AuthDashboardsDashboardIdRoute,

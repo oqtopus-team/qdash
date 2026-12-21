@@ -39,6 +39,7 @@ from .task_file.client import AsyncTaskFileClient, TaskFileClient
 from .task_result.client import AsyncTaskResultClient, TaskResultClient
 from .topology.client import AsyncTopologyClient, TopologyClient
 from .user_avatar.client import AsyncUserAvatarClient, UserAvatarClient
+from .user_task.client import AsyncUserTaskClient, UserTaskClient
 
 
 class QDashApi:
@@ -149,6 +150,7 @@ class QDashApi:
         self.cooldown_wiring = CooldownWiringClient(client_wrapper=self._client_wrapper)
         self.dashboard = DashboardClient(client_wrapper=self._client_wrapper)
         self.metric_script = MetricScriptClient(client_wrapper=self._client_wrapper)
+        self.user_task = UserTaskClient(client_wrapper=self._client_wrapper)
         self.topology = TopologyClient(client_wrapper=self._client_wrapper)
         self.config = ConfigClient(client_wrapper=self._client_wrapper)
         self.provenance = ProvenanceClient(client_wrapper=self._client_wrapper)
@@ -285,6 +287,7 @@ class AsyncQDashApi:
         self.cooldown_wiring = AsyncCooldownWiringClient(client_wrapper=self._client_wrapper)
         self.dashboard = AsyncDashboardClient(client_wrapper=self._client_wrapper)
         self.metric_script = AsyncMetricScriptClient(client_wrapper=self._client_wrapper)
+        self.user_task = AsyncUserTaskClient(client_wrapper=self._client_wrapper)
         self.topology = AsyncTopologyClient(client_wrapper=self._client_wrapper)
         self.config = AsyncConfigClient(client_wrapper=self._client_wrapper)
         self.provenance = AsyncProvenanceClient(client_wrapper=self._client_wrapper)

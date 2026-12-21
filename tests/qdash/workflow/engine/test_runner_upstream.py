@@ -7,7 +7,7 @@ single-qubit, MUX-distributed, and batch tasks.
 
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 from unittest.mock import MagicMock
 
 import pytest
@@ -347,6 +347,8 @@ def test_a_crash_before_distribution_keeps_another_calls_runs(fake: FakeRun) -> 
 
 class _RunnerSession:
     """The slice of ExecutionRuntime that ``run_target_calls`` uses, over a real runner."""
+
+    project_task_classes: ClassVar[dict[str, Any]] = {}
 
     backend_name = "qubex"
     mux_mapping = MuxMapping.legacy()

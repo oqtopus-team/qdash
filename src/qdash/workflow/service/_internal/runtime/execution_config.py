@@ -12,7 +12,10 @@ from qdash.workflow.engine import CalibConfig
 from qdash.workflow.engine.execution.record import ExecutionRecord
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.common.mux_mapping import MuxMapping
+    from qdash.plugin_sdk import BaseTask
     from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
     from qdash.workflow.service._internal.settings import RuntimeSettings
 
@@ -29,8 +32,11 @@ def build_calib_config(
     connect_backend: bool,
     mux_mapping: MuxMapping | None,
     configuration_mode: str | None,
+    project_tasks: Mapping[str, type[BaseTask]] | None = None,
 ) -> CalibConfig:
     """The runner configuration for ``qids`` under ``settings``.
+
+    ``project_tasks`` holds the classes of the tasks the runtime's project defines.
 
     ``configuration_mode`` overrides the ``default_mode`` of the backend's
     ``SessionModeCapability``; ``None`` keeps that default. A worker
@@ -53,6 +59,7 @@ def build_calib_config(
         task_parameters=settings.task_defaults,
         force_update_params=settings.force_update_params,
         mux_mapping=mux_mapping,
+        project_tasks=dict(project_tasks or {}),
         configuration_mode=(
             configuration_mode
             if configuration_mode is not None

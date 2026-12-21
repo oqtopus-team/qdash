@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import pytest
 
@@ -58,6 +58,8 @@ class Distributed:
 
 class FakeSession:
     """Session double that fans a MUX-level result out the way the engine does."""
+
+    project_task_classes: ClassVar[dict[str, Any]] = {}
 
     backend_name = "qubex"
 
@@ -154,7 +156,13 @@ def _batch_capability(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         mux_execution,
         "batch_capable_tasks",
-        lambda _backend: {RESO: True, MAPPING: False, QSPEC: True, CHEVRON: True, RABI: False},
+        lambda _backend, _project_tasks=None: {
+            RESO: True,
+            MAPPING: False,
+            QSPEC: True,
+            CHEVRON: True,
+            RABI: False,
+        },
     )
 
 
@@ -326,7 +334,9 @@ def test_multiplexed_calls_without_batch_run_still_batch_each_mux_separately(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        mux_execution, "batch_capable_tasks", lambda _backend: {RESO: True, CHEVRON: False}
+        mux_execution,
+        "batch_capable_tasks",
+        lambda _backend, _project_tasks=None: {RESO: True, CHEVRON: False},
     )
     session = FakeSession()
     plan = _plan(TaskCall(name=RESO), TaskCall(name=CHEVRON, run={"multiplex_qubits": True}))

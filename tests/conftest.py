@@ -199,6 +199,25 @@ def test_client(init_db):
     return TestClient(app)
 
 
+@pytest.fixture(autouse=True)
+def _no_stored_user_tasks(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Generator[None, None, None]:
+    """Give tests without a database a project with no user-defined tasks.
+
+    Every ``ExecutionRuntime`` reads its project's tasks from MongoDB. Tests that build one
+    without ``init_db`` have no bound database, so they read an empty task list instead; tests
+    with ``init_db`` read the in-memory database.
+    """
+    if "init_db" in request.fixturenames:
+        yield
+        return
+    from qdash.repository.user_task import MongoUserTaskRepository
+
+    monkeypatch.setattr(MongoUserTaskRepository, "find_tasks", lambda _self, **_kwargs: [])
+    yield
+
+
 @pytest.fixture
 def isolated_config_caches() -> Generator[None, None, None]:
     """Clear the plugins.yaml and task-knowledge caches around a test that moves the config dir.

@@ -200,7 +200,7 @@ def test_simultaneous_spectroscopy_preflight_rejects_the_bringupv2_tasks() -> No
     from qdash.datamodel.task_call import StepCalls, normalize_calls
     from qdash.workflow.service._internal.one_qubit_stage_runner import OneQubitStageRunner
 
-    session = SimpleNamespace(backend_name="qubex", task_parameters={})
+    session = SimpleNamespace(backend_name="qubex", task_parameters={}, project_task_classes={})
     runner = OneQubitStageRunner(cast("Any", session))
     plan = StepCalls(step_id="bringup", calls=normalize_calls(bringupv2_module.BRINGUPV2_TASKS))
 

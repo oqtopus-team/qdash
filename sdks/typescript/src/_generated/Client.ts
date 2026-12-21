@@ -34,6 +34,7 @@ import { TaskFileClient } from "./api/resources/taskFile/client/Client.js";
 import { TaskResultClient } from "./api/resources/taskResult/client/Client.js";
 import { TopologyClient } from "./api/resources/topology/client/Client.js";
 import { UserAvatarClient } from "./api/resources/userAvatar/client/Client.js";
+import { UserTaskClient } from "./api/resources/userTask/client/Client.js";
 import type { BaseClientOptions, BaseRequestOptions } from "./BaseClient.js";
 import { type NormalizedClientOptionsWithAuth, normalizeClientOptionsWithAuth } from "./BaseClient.js";
 import * as core from "./core/index.js";
@@ -75,6 +76,7 @@ export class QDashApiClient {
     protected _cooldownWiring: CooldownWiringClient | undefined;
     protected _dashboard: DashboardClient | undefined;
     protected _metricScript: MetricScriptClient | undefined;
+    protected _userTask: UserTaskClient | undefined;
     protected _topology: TopologyClient | undefined;
     protected _config: ConfigClient | undefined;
     protected _provenance: ProvenanceClient | undefined;
@@ -199,6 +201,10 @@ export class QDashApiClient {
 
     public get metricScript(): MetricScriptClient {
         return (this._metricScript ??= new MetricScriptClient(this._options));
+    }
+
+    public get userTask(): UserTaskClient {
+        return (this._userTask ??= new UserTaskClient(this._options));
     }
 
     public get topology(): TopologyClient {

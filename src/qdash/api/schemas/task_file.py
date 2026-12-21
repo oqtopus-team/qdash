@@ -1,5 +1,7 @@
 """Schema definitions for task file router."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from qdash.plugin_sdk import TaskDocumentation
@@ -51,6 +53,13 @@ class TaskInfo(BaseModel):
     output_parameters: list[str] = Field(
         default_factory=list,
         description="Names of the calibration parameters the task writes when it completes.",
+    )
+    origin: Literal["installed", "project"] = Field(
+        default="installed",
+        description=(
+            "Where the task is defined: 'installed' for tasks of QDash, its plugins and task "
+            "directories; 'project' for a task registered for the requesting project."
+        ),
     )
 
 

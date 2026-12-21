@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from functools import partial
 from typing import Annotated
 
 import httpx
@@ -15,6 +16,7 @@ from qdash.api.dependencies.aliases import (
     KnowledgeDraftStoreDep,
     TaskFileServiceDep,
     TaskServiceDep,
+    UserTaskServiceDep,
 )
 from qdash.api.lib.auth import BearerCredentialsDep
 from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
@@ -94,13 +96,21 @@ async def quick_run_task(
     task_file_service: TaskFileServiceDep,
     task_service: TaskServiceDep,
     sessions: CalibrationSessionServiceDep,
+    user_tasks: UserTaskServiceDep,
 ) -> ExecuteFlowResponse:
     """Execute one task without requiring a previous execution snapshot.
+
+    The task is an installed task of the backend or an enabled task of the project.
 
     The run is recorded before it is launched. It joins ``calibration_session_id`` when given;
     otherwise an automatic calibration session created for it.
     """
-    task, backend_name = resolve_catalog_task(task_file_service, task_name, body.backend_name)
+    task, backend_name = resolve_catalog_task(
+        task_file_service,
+        task_name,
+        body.backend_name,
+        project_tasks=partial(user_tasks.catalog_tasks, ctx.project_id),
+    )
 
     source = None
     if body.source_task_id is not None and body.source_task_id != "":

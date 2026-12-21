@@ -9,6 +9,7 @@ import type { TaskInfoCategory } from './taskInfoCategory';
 import type { TaskInfoDescription } from './taskInfoDescription';
 import type { TaskInfoDocumentation } from './taskInfoDocumentation';
 import type { TaskInfoInputParameters } from './taskInfoInputParameters';
+import type { TaskInfoOrigin } from './taskInfoOrigin';
 import type { TaskInfoRunParameters } from './taskInfoRunParameters';
 import type { TaskInfoTaskType } from './taskInfoTaskType';
 
@@ -30,4 +31,6 @@ export interface TaskInfo {
   run_parameters?: TaskInfoRunParameters;
   /** Names of the calibration parameters the task writes when it completes. */
   output_parameters?: string[];
+  /** Where the task is defined: 'installed' for tasks of QDash, its plugins and task directories; 'project' for a task registered for the requesting project. */
+  origin?: TaskInfoOrigin;
 }

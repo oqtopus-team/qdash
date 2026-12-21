@@ -81,16 +81,20 @@ class ResolvedTaskInstanceParams(TypedDict):
     input: dict[str, Any]
 
 
-def validate_task_names(task_parameters: Mapping[str, Any], backend_name: str) -> None:
-    """Reject task names that no task registered for ``backend_name`` uses.
+def validate_task_names(
+    task_parameters: Mapping[str, Any],
+    backend_name: str,
+    project_tasks: Mapping[str, type[Any]] | None = None,
+) -> None:
+    """Reject task names that no task of ``backend_name`` uses.
 
-    Settings under a misspelled task name would otherwise never reach a task.
+    The tasks are the installed tasks of the backend and ``project_tasks``, the classes of
+    the tasks the runtime's project defines. Settings under a misspelled task name would
+    otherwise never reach a task.
     """
-    from qdash.plugin_sdk import BaseTask
-    from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+    from qdash.workflow.calibtasks.instances import backend_task_classes
 
-    ensure_backend_tasks_loaded(backend_name)
-    registered = BaseTask.registry.get(backend_name, {})
+    registered = backend_task_classes(backend_name, project_tasks)
     unknown = [name for name in task_parameters if name not in registered]
     if not unknown:
         return
@@ -165,6 +169,7 @@ def resolve_task_instance_params(
     default_run_parameters: Mapping[str, Any],
     task_parameters: Mapping[str, Any],
     parameters: Mapping[str, Any] | None = None,
+    project_tasks: Mapping[str, type[Any]] | None = None,
 ) -> ResolvedTaskInstanceParams:
     """Resolve the ``task_details`` entry that builds one task instance.
 
@@ -176,17 +181,17 @@ def resolve_task_instance_params(
         ``{"run_parameters": ..., "run": ..., "input": ...}`` for
         ``generate_task_instances``.
 
+    ``project_tasks`` holds the classes of the tasks the runtime's project defines.
+
     Raises:
         ValueError: If a setting names a parameter the task does not declare in
             the matching spec, or a value does not fit its declared type.
     """
-    from qdash.plugin_sdk import BaseTask
-    from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+    from qdash.workflow.calibtasks.instances import find_task_class
 
-    ensure_backend_tasks_loaded(backend_name)
     explicit = normalize_task_settings(task_name, parameters)
     configured = normalize_task_settings(task_name, task_parameters.get(task_name))
-    task_class = BaseTask.registry.get(backend_name, {}).get(task_name)
+    task_class = find_task_class(task_name, backend_name, project_tasks)
     if task_class is not None:
         validate_task_settings(
             task_class, task_name, configured, source=f"task_parameters[{task_name!r}]"

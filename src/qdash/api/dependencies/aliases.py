@@ -30,6 +30,7 @@ from qdash.api.dependencies import (
     get_task_file_service,
     get_task_result_service,
     get_task_service,
+    get_user_task_service,
 )
 from qdash.api.services.admin_service import AdminService
 from qdash.api.services.agent_chat import AgentChatSessionService
@@ -51,6 +52,7 @@ from qdash.api.services.provenance import ProvenanceService
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.api.services.task_service import TaskService
+from qdash.api.services.user_task_service import UserTaskService
 
 AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]
 AgentChatSessionServiceDep = Annotated[
@@ -76,3 +78,4 @@ ProvenanceServiceDep = Annotated[ProvenanceService, Depends(get_provenance_servi
 TaskFileServiceDep = Annotated[TaskFileService, Depends(get_task_file_service)]
 TaskResultServiceDep = Annotated[TaskResultService, Depends(get_task_result_service)]
 TaskServiceDep = Annotated[TaskService, Depends(get_task_service)]
+UserTaskServiceDep = Annotated[UserTaskService, Depends(get_user_task_service)]

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import enum
 import logging
+import weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -42,12 +43,13 @@ if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.datamodel.task_settings import TaskSettingsDict
-    from qdash.plugin_sdk import BaseBackend
+    from qdash.plugin_sdk import BaseBackend, BaseTask
     from qdash.repository import MongoExecutionRepository
     from qdash.repository.protocols import (
         ExecutionCounterRepository,
         ExecutionLockRepository,
     )
+    from qdash.workflow.calibtasks.user_tasks import UserTaskSource
     from qdash.workflow.engine import ExecutionRunner
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.runner import (
@@ -69,6 +71,7 @@ if TYPE_CHECKING:
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMappingSnapshot
+from qdash.workflow.calibtasks.user_tasks import load_user_tasks
 from qdash.workflow.engine.task_parameters import (
     INPUT,
     RUN,
@@ -116,6 +119,7 @@ class RuntimeRepositories:
     lock_repo: ExecutionLockRepository | None = None
     counter_repo: ExecutionCounterRepository | None = None
     execution_repo: MongoExecutionRepository | None = None
+    user_tasks: UserTaskSource | None = None
 
 
 class ExecutionRuntime(ExecutionDataAccess):
@@ -135,16 +139,27 @@ class ExecutionRuntime(ExecutionDataAccess):
         its owner; otherwise the chip topology is resolved once on first use.
         A worker must receive it: it never resolves the chip topology itself.
 
+        The project's enabled user-defined tasks are loaded first and kept on the
+        runtime (``project_task_classes``), so its runs resolve them like installed
+        tasks while other runtimes in the process never see them.
+
         Raises:
             ValueError: A per-task default names a task the backend does not
                 register, or a worker has no MUX mapping from its owner.
         """
         if lease is not None and mux_mapping is None:
             raise ValueError("A worker session needs the MUX mapping its owner resolved")
-        validate_task_names(settings.task_defaults, settings.backend_name)
+        repositories = repositories or RuntimeRepositories()
+        self.project_tasks = load_user_tasks(
+            settings.project_id, settings.backend_name, source=repositories.user_tasks
+        )
+        # The runtime owns the modules of its project tasks; they go when it does.
+        weakref.finalize(self, self.project_tasks.release)
+        validate_task_names(
+            settings.task_defaults, settings.backend_name, self.project_tasks.classes
+        )
         self.settings = settings
         self.role = RuntimeRole.WORKER if lease is not None else RuntimeRole.OWNER
-        repositories = repositories or RuntimeRepositories()
         self._reservation = RuntimeReservation(
             lock_repo=repositories.lock_repo,
             counter_repo=repositories.counter_repo,
@@ -160,6 +175,7 @@ class ExecutionRuntime(ExecutionDataAccess):
             chip_id=settings.chip_id,
             mux_mapping=mux_mapping,
             backend_name=settings.backend_name,
+            project_tasks=self.project_tasks.classes,
         )
 
         self.qids: list[str] | None = None
@@ -198,6 +214,11 @@ class ExecutionRuntime(ExecutionDataAccess):
     @property
     def backend_name(self) -> str:
         return self.settings.backend_name
+
+    @property
+    def project_task_classes(self) -> Mapping[str, type[BaseTask]]:
+        """The classes of the tasks this runtime's project defines, by name."""
+        return self.project_tasks.classes
 
     @property
     def flow_name(self) -> str | None:
@@ -419,7 +440,7 @@ class ExecutionRuntime(ExecutionDataAccess):
         self._forget_distributed_runs(task_name, invocation, [qid])
         settings, effective_settings = self._call_settings(task_name, parameters)
         resource_parameters: dict[str, Any] = {"qid": qid}
-        if self._topology.selects_muxes(task_name, self.backend_name):
+        if self._topology.selects_muxes(task_name, self.backend_name, self.project_task_classes):
             mux_ids = effective_settings[RUN].get("mux_ids", {}).get("value")
             self._topology.reject_unknown_mux_ids(task_name, mux_ids)
             resource_parameters = {"mux_ids": mux_ids}

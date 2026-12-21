@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from qdash.common.mux_mapping import MuxMapping
+    from qdash.plugin_sdk import BaseTask
 
 
 @dataclass
@@ -55,6 +56,8 @@ class CalibConfig:
             mapping. None means no mapping was pinned: the Qubex backend
             resolves one before connecting, and a MUX-level task fails with
             ``MuxMappingError`` because fan-out never resolves the topology.
+        project_tasks: The classes of the tasks the project defines, by name. They are not
+            in ``BaseTask.registry``; task lookups consult them before the installed tasks.
     """
 
     username: str
@@ -80,6 +83,7 @@ class CalibConfig:
     )  # Shared fallback run parameters for all tasks.
     task_parameters: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     mux_mapping: MuxMapping | None = None
+    project_tasks: Mapping[str, type[BaseTask]] = field(default_factory=dict)
 
     # Derived paths (computed after initialization)
     calib_data_path: str = field(default="", init=False)
