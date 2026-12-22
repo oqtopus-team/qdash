@@ -254,6 +254,7 @@ const shutdown = gracefulShutdown({
   holds: stores,
   load: ctx.load,
   ...(mcp ? { remote: mcp } : {}),
+  dispose: () => runtime.dispose(),
   graceMs: shutdownGraceMs(process.env.AGENT_RUNTIME_SHUTDOWN_GRACE_MS),
   exit: (code) => process.exit(code),
 });

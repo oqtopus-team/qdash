@@ -38,7 +38,10 @@ import {
   type StagedAttachment,
 } from "@/lib/chatAttachments";
 import {
-  THINKING_CHOICES,
+  isAlwaysThinkingModel,
+  supportedThinkingChoice,
+  thinkingChoiceDescription,
+  thinkingChoicesFor,
   type ChatThinkingChoice,
   type ChatThinkingLevel,
 } from "@/lib/agentChat/chatThinking";
@@ -281,11 +284,10 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
 
   const selected = modelOptions.find((o) => o.key === selectedModelKey) ?? modelOptions[0];
   const selectedIdentity = selected?.resolvedModel ?? selected?.model;
-  const alwaysThinking = selectedIdentity?.name === "claude-opus-5-5";
-  const displayedThinking = alwaysThinking && thinkingChoice === "off" ? "low" : thinkingChoice;
-  const thinkingChoices = alwaysThinking
-    ? THINKING_CHOICES.filter((choice) => choice.value !== "off")
-    : THINKING_CHOICES;
+  const alwaysThinking = isAlwaysThinkingModel(selectedIdentity?.name);
+  const displayedThinking =
+    thinkingChoice && supportedThinkingChoice(thinkingChoice, alwaysThinking);
+  const thinkingChoices = thinkingChoicesFor(alwaysThinking);
 
   return (
     <form
@@ -499,9 +501,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
                           : choice.label}
                       </span>
                       <span className="block text-xs text-base-content/50">
-                        {alwaysThinking && choice.value === "low"
-                          ? "Brief reasoning; this model always thinks"
-                          : choice.description}
+                        {thinkingChoiceDescription(choice, alwaysThinking)}
                       </span>
                     </span>
                     {choice.value === displayedThinking && (

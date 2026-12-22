@@ -178,6 +178,56 @@ describe("ExecutionDiagnosisRequestModal", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it.each(["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6"])(
+    "runs Off at Low on %s, which always thinks, and keeps Low after switching away",
+    (name) => {
+      mocks.config = { enabled: true, chat_models: [QWEN, { provider: "anthropic", name }] };
+      renderModal();
+      const thinking = () =>
+        screen.getByRole("combobox", { name: "Thinking" }) as HTMLSelectElement;
+      fireEvent.change(thinking(), { target: { value: "off" } });
+      expect(screen.getByRole("option", { name: /^Off/ })).toBeTruthy();
+
+      fireEvent.change(screen.getByRole("combobox", { name: "Agent model" }), {
+        target: { value: `model:anthropic:${name}` },
+      });
+      expect(screen.queryByRole("option", { name: /^Off/ })).toBeNull();
+      expect(thinking().value).toBe("low");
+      expect(thinking().selectedOptions[0].textContent).toMatch(/always thinks/);
+      expect(screen.getByTestId("request-summary").textContent).toContain("thinking Low");
+
+      // Back on a model that can turn thinking off, the choice stays Low rather than Off.
+      fireEvent.change(screen.getByRole("combobox", { name: "Agent model" }), {
+        target: { value: "model:openai-compatible-chat:qwen" },
+      });
+      expect(screen.getByRole("option", { name: /^Off/ })).toBeTruthy();
+      expect(thinking().value).toBe("low");
+    },
+  );
+
+  it("sends Low, never Off, when the Settings default always thinks", () => {
+    mocks.config = {
+      enabled: true,
+      chat_models: [{ provider: "anthropic", name: "claude-opus-5-6" }, QWEN],
+    };
+    renderModal();
+    expect(screen.queryByRole("option", { name: /^Off/ })).toBeNull();
+    const model = screen.getByRole("combobox", { name: "Agent model" });
+    fireEvent.change(model, { target: { value: "model:openai-compatible-chat:qwen" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Thinking" }), {
+      target: { value: "off" },
+    });
+    fireEvent.change(model, { target: { value: "default" } });
+
+    fireEvent.click(startButton());
+
+    expect(sentBody()).toEqual({
+      include_provenance: true,
+      chat_model: { provider: "anthropic", name: "claude-opus-5-6" },
+      thinking: "low",
+    });
+  });
+
   it("starts from the Settings default again after it closes", () => {
     const onClose = vi.fn();
     const { rerender } = renderModal(onClose);
