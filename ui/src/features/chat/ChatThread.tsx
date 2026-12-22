@@ -16,6 +16,7 @@ import { useChatScrollIntent } from "@/hooks/useChatScrollIntent";
 import { useChatSuggestions, type ChatSuggestion } from "@/hooks/useChatSuggestions";
 import { replyAfter, useAgentChat } from "@/hooks/useAgentChat";
 import { useChatAttachments } from "@/hooks/useChatAttachments";
+import { useChatDraft } from "@/hooks/useChatDraft";
 import { useChatGreeting } from "@/hooks/useChatGreeting";
 import { useAuth } from "@/contexts/AuthContext";
 import { useChatPageSummary } from "@/contexts/ChatDockContext";
@@ -225,7 +226,14 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
   const { data: skillList } = useListAgentSkills({
     query: { staleTime: 5 * 60_000, retry: false },
   });
-  const [input, setInput] = useState("");
+  const { username } = useAuth();
+  // Unsent text stays with its chat across switches and reloads; a send forgets it.
+  const {
+    text: input,
+    setText: setInput,
+    stored: draftStored,
+    setTextOf: setDraftOf,
+  } = useChatDraft(session?.id, username ?? "");
   const { attachments, attach, remove, clear, isStaging, notice, isPending } = useChatAttachments(
     session?.id,
   );
@@ -286,12 +294,11 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
   const startHandoff = useCallback(
     async (goal: string | undefined) => {
       const brief = await handoff(goal);
-      startChat(brief.title);
-      // The new chat opens with the brief in the composer, for the user to review and send.
-      setInput(brief.prompt);
+      // The new chat opens with the brief as its draft, for the user to review and send.
+      setDraftOf(startChat(brief.title), brief.prompt);
       setHandoffOpen(false);
     },
-    [handoff, startChat],
+    [handoff, setDraftOf, startChat],
   );
 
   // Focus the composer on session switch
@@ -332,10 +339,11 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
         clear();
       });
     },
-    [attachments, clear, compact, isLoadingMessages, isPending, isStreaming, send, steer],
+    [attachments, clear, compact, isLoadingMessages, isPending, isStreaming, send, setInput, steer],
   );
 
   const focusComposer = useCallback(() => composerRef.current?.focus(), []);
+  const quote = useCallback((text: string) => composerRef.current?.appendQuote(text), []);
 
   const composer = (
     <>
@@ -380,6 +388,11 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
         onRemoveAttachment={remove}
         isStaging={isStaging}
         attachmentNotice={notice}
+        draftNotice={
+          draftStored
+            ? undefined
+            : "Not kept as a draft: too long, or no browser storage left. Reloading loses it."
+        }
         modelOptions={model.options}
         selectedModelKey={model.selected.key}
         onModelChange={model.select}
@@ -482,6 +495,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                       branching={idx === branchingIndex}
                       onBranch={() => branchFrom(idx)}
                       finishedHere={streamedFrom !== null && idx >= streamedFrom}
+                      onQuote={quote}
                     />
                   )}
                   {latestCompaction && idx === boundaryIndex && (

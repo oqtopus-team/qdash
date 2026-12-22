@@ -90,6 +90,7 @@ function typeAndSend(text: string) {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   chat.streaming = false;
   chat.sessionId = "s1";
   chat.usage = USAGE;
@@ -193,6 +194,7 @@ describe("ChatThread context", () => {
     // Starting the chat switches the thread to the new session, as the chat context does.
     chat.startChat.mockImplementation(() => {
       chat.sessionId = "s2";
+      return "s2";
     });
     const { rerender } = render(<ChatThread variant="page" />);
 
@@ -221,6 +223,10 @@ describe("ChatThread context", () => {
       ),
     );
     expect(chat.send).not.toHaveBeenCalled();
+    // The chat handed off from keeps no copy of the brief.
+    chat.sessionId = "s1";
+    rerender(<ChatThread variant="page" />);
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("");
   });
 
   it("keeps the dialog open with the reason when the brief fails", async () => {

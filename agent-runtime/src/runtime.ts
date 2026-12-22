@@ -457,6 +457,11 @@ export class SharedRuntime {
     return this.evaluations.evaluateWithPlanner(request, auth, signal);
   }
 
+  /** Stop the model runtime's catalog refreshes and wait for its credential writes in progress. */
+  dispose(): Promise<void> {
+    return this.modelRuntime.dispose();
+  }
+
   /** Names of the tools the chat agent can actually call. */
   listToolNames(): string[] {
     return [...new Set(this.toolNames)].sort();

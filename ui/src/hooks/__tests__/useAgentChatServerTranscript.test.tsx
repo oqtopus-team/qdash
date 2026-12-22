@@ -12,6 +12,7 @@ import {
   useAgentChatSessionContext,
 } from "@/contexts/AgentChatSessionContext";
 import { readStoredTurns } from "@/lib/agentChat/agentTurnStore";
+import { takeReturnedDraft } from "@/lib/chatDrafts";
 import type { AgentBlocksResult } from "@/types/agentChat";
 
 import { useAgentChat } from "../useAgentChat";
@@ -253,6 +254,8 @@ describe("a turn the server records", () => {
     expect(patches()).toHaveLength(0);
     expect(calls.filter((c) => c.url.endsWith("/stream"))).toHaveLength(1);
     expect(readStoredTurns("alice").s1).toBeUndefined();
+    // The refused message goes back to the composer instead of being lost.
+    expect(takeReturnedDraft("s1")).toBe("What is T1?");
   });
 
   it("sends nothing while another turn of the chat runs, and saves nothing", async () => {
@@ -268,6 +271,19 @@ describe("a turn the server records", () => {
     await waitFor(() => expect(hook.result.current.chat.notice).toMatch(/still running/));
     await waitFor(() => expect(hook.result.current.chat.messages).toHaveLength(2));
     expect(patches()).toHaveLength(0);
+    expect(takeReturnedDraft("s1")).toBe("What is T1?");
+  });
+
+  it("gives nothing back to the composer when an answer fails after it started", async () => {
+    const { hook } = await startTurn();
+    streams[0].push(sse("error", { step: "model", detail: "Model unavailable" }));
+    streams[0].close();
+    // The message stays in the chat, ahead of the error.
+    await waitFor(() =>
+      expect(last(hook.result.current.chat.messages)?.content).toBe("Error: Model unavailable"),
+    );
+    expect(hook.result.current.chat.messages.map((m) => m.content)).toContain("What is T1?");
+    expect(takeReturnedDraft("s1")).toBeUndefined();
   });
 
   it("stops the turn explicitly and keeps what streamed; closing the stream alone stops nothing", async () => {

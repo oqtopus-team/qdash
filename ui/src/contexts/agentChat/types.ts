@@ -143,6 +143,8 @@ export interface TurnPlan {
   /** Where the turn's own message is in `shown`; -1 for a continue. */
   userAt: number;
   continuing: boolean;
+  /** The text the user wrote, given back to the composer if the server refuses the message. */
+  draft?: string;
   /** The chat as it was, shown again when a continue or a restore changes nothing. */
   original: ChatMessage[];
   startedAt: number;

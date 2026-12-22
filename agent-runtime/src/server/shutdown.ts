@@ -41,6 +41,12 @@ export interface ShutdownOptions {
    * ends its sessions before the process exits.
    */
   remote?: { readonly active: number; drain?(): void; close?(): Promise<void> };
+  /**
+   * Releases process-wide resources once the server has stopped, such as the model
+   * runtime, whose `dispose()` waits for credential writes in progress. A failure is
+   * logged and does not stop the exit.
+   */
+  dispose?(): Promise<void>;
   graceMs: number;
   exit(code: number): void;
   log?(message: string): void;
@@ -97,6 +103,11 @@ export function gracefulShutdown(options: ShutdownOptions): GracefulShutdown {
     // Sessions (writes enabled) hold open streams; end them before the connections close.
     await options.remote?.close?.().catch(() => undefined);
     options.server.closeAllConnections();
+    try {
+      await options.dispose?.();
+    } catch (error) {
+      log(`[agent-runtime] shutdown cleanup failed: ${String(error)}`);
+    }
     options.exit(0);
   }
 
