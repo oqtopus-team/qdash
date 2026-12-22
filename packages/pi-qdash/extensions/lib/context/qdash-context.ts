@@ -12,20 +12,11 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { activeQDashConnectionScope } from "../connection/connection-scope.js";
 import { selectedProfile, shouldUseEnv } from "../connection/connection.js";
 import { qdashContextPath } from "./context-path.js";
-import { validateInvestigationContext, type TimeseriesInvestigationContext } from "./investigation-context.js";
+import type { QDashContextState } from "./context-state.js";
+import { validateInvestigationContext } from "./investigation-context.js";
 import { shortId } from "../render/payload.js";
 
-export type QDashContextState = {
-  profile?: string;
-  chipId?: string;
-  agentSessionId?: string;
-  qid?: string;
-  couplingId?: string;
-  taskName?: string;
-  lastExecutionId?: string;
-  lastTaskId?: string;
-  investigation?: TimeseriesInvestigationContext;
-};
+export type { QDashContextState } from "./context-state.js";
 
 export const CONTEXT_ENTRY_TYPE = "qdash-context";
 let globalContext: QDashContextState = {};
