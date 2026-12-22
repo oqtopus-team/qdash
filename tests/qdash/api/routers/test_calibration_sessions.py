@@ -852,7 +852,7 @@ class TestPipelineStartReservation:
     def test_close_while_a_run_is_being_claimed_is_refused(self, test_client, lab):
         from fastapi import HTTPException
 
-        from qdash.api.services.run_ledger import RunLedger
+        from qdash.api.services.run_ledger.ledger import RunLedger
 
         session_id = _create_session(test_client)
         original = RunLedger._claim
@@ -878,7 +878,7 @@ class TestPipelineStartReservation:
         assert _session_doc(session_id).pending_children == []
 
     def test_a_request_whose_reservation_a_close_cleared_never_launches(self, test_client, lab):
-        from qdash.api.services.run_ledger import RunLedger
+        from qdash.api.services.run_ledger.ledger import RunLedger
 
         session_id = _create_session(test_client)
         original = RunLedger._claim

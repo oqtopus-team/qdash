@@ -10,7 +10,12 @@ from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
 
-from qdash.api.services.agent_session_gate import action_repo, evidence_repo, given
+from qdash.api.services.agent_session_gate import (
+    action_repo,
+    evidence_repo,
+    given,
+    refresh_action_execution,
+)
 
 if TYPE_CHECKING:
     from qdash.repository.agent_session import AgentActionRecord
@@ -23,6 +28,15 @@ FINISHED_RUN_STATUSES = frozenset(
     {"completed", "failed", "cancelled", "canceled", "crashed", "skipped"}
 )
 
+__all__ = [
+    "FINISHED_RUN_STATUSES",
+    "LIST_SESSIONS_SCAN_LIMIT",
+    "evaluations_of",
+    "get_action_document",
+    "refresh_action_execution",
+    "session_run_tasks",
+]
+
 
 def get_action_document(project_id: str, session_id: str, action_id: str) -> AgentActionRecord:
     """One action of the session; 404 when it does not exist."""
@@ -31,27 +45,6 @@ def get_action_document(project_id: str, session_id: str, action_id: str) -> Age
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Agent action '{action_id}' not found",
-        )
-    return doc
-
-
-def refresh_action_execution(doc: AgentActionRecord) -> AgentActionRecord:
-    """Resolve a Prefect operation to its QDash execution without changing flow IDs."""
-    if doc.operation_id is None:
-        return doc
-    # operation_id is the Prefect flow run ID. Actions dispatched before that
-    # was fixed stored the QDash execution ID there instead, so match both.
-    execution = evidence_repo.find_execution_of_operation(doc.project_id, doc.operation_id)
-    if execution is None:
-        return doc
-    if doc.execution_id != execution.execution_id or doc.execution_status != execution.status:
-        doc.execution_id = execution.execution_id
-        doc.execution_status = execution.status
-        # A targeted update, so it never overwrites a concurrent dispatch reservation.
-        action_repo.set_execution(
-            doc.action_id,
-            execution_id=execution.execution_id,
-            execution_status=execution.status,
         )
     return doc
 

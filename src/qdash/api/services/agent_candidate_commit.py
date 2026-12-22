@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 from copy import deepcopy
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -25,12 +25,12 @@ from qdash.api.schemas.agent_session import (
     CommitAgentCandidateRequest,
     CommitAgentCandidateSetRequest,
 )
+from qdash.api.services import agent_session_records as records
 from qdash.api.services.agent_parameter_update import (
     check_commit,
     check_required_evaluation,
     update_authority,
 )
-from qdash.api.services.agent_session import records
 from qdash.api.services.agent_session_gate import (
     ADMITTED_FILTER,
     commit_repo,
@@ -57,7 +57,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import datetime
 
-    from qdash.api.services.agent_session import AgentSessionService
+    from qdash.api.schemas.agent_session import ListAgentCandidatesResponse
     from qdash.repository.agent_session import AgentSessionRecord
 
 CommitT = TypeVar("CommitT", CandidateCommitRecord, CandidateSetCommitRecord)
@@ -149,10 +149,22 @@ def _set_commit_response(doc: CandidateSetCommitRecord) -> AgentCandidateSetComm
     return AgentCandidateSetCommitResponse.model_validate(doc.model_dump())
 
 
+class _CandidateSessionView(Protocol):
+    """The candidate reads of ``AgentSessionService`` that candidate commits go through."""
+
+    def list_action_candidates(
+        self, *, project_id: str, session_id: str, action_id: str
+    ) -> ListAgentCandidatesResponse: ...
+
+    def candidates_reader(
+        self, project_id: str, session_id: str
+    ) -> Callable[[str], list[AgentCandidateResponse]]: ...
+
+
 class AgentCandidateCommitService:
     """Reserve, persist, and audit candidate commits of one agent session service."""
 
-    def __init__(self, sessions: AgentSessionService) -> None:
+    def __init__(self, sessions: _CandidateSessionView) -> None:
         """Read sessions, actions, candidates, and evaluations through ``sessions``."""
         self._sessions = sessions
 

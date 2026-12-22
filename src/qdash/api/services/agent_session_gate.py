@@ -76,7 +76,7 @@ from qdash.repository.calibration_session import MongoCalibrationSessionReposito
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from qdash.repository.agent_session import AgentSessionRecord
+    from qdash.repository.agent_session import AgentActionRecord, AgentSessionRecord
 
 logger = logging.getLogger(__name__)
 
@@ -446,6 +446,27 @@ def release_abandoned_reservations(
     commit_repo.release_abandoned(project_id, session_id, before=cutoff)
 
 
+def refresh_action_execution(doc: AgentActionRecord) -> AgentActionRecord:
+    """Resolve a Prefect operation to its QDash execution without changing flow IDs."""
+    if doc.operation_id is None:
+        return doc
+    # operation_id is the Prefect flow run ID. Actions dispatched before that
+    # was fixed stored the QDash execution ID there instead, so match both.
+    execution = evidence_repo.find_execution_of_operation(doc.project_id, doc.operation_id)
+    if execution is None:
+        return doc
+    if doc.execution_id != execution.execution_id or doc.execution_status != execution.status:
+        doc.execution_id = execution.execution_id
+        doc.execution_status = execution.status
+        # A targeted update, so it never overwrites a concurrent dispatch reservation.
+        action_repo.set_execution(
+            doc.action_id,
+            execution_id=execution.execution_id,
+            execution_status=execution.status,
+        )
+    return doc
+
+
 def in_flight_operations(project_id: str, session_id: str) -> list[dict[str, Any]]:
     """Operations of the session that passed, or may still pass, the gate and have not settled.
 
@@ -453,8 +474,6 @@ def in_flight_operations(project_id: str, session_id: str) -> list[dict[str, Any
     still ``dispatching`` may have passed the gate just before a pause or an end and not
     confirmed yet, so it is listed: whether it starts is not known until it settles.
     """
-    from qdash.api.services.agent_session.records import refresh_action_execution
-
     release_abandoned_reservations(project_id, session_id)
     operations: list[dict[str, Any]] = []
     actions = action_repo.list_unsettled_run_tasks(

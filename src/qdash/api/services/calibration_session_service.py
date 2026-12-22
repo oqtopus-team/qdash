@@ -63,15 +63,25 @@ from qdash.api.services.agent_session_gate import (
     load_agent_session,
     reject_calibration_child,
 )
-from qdash.api.services.execution import execution_summary
-from qdash.api.services.run_ledger import (
-    DISPATCH_STALE_AFTER,
-    PipelineDispatch,
-    RunDispatch,
-    dispatch_status,
-    pipeline_request_hash,
-    run_request_hash,
+from qdash.api.services.calibration_run_state import observe_run_flow
+from qdash.api.services.calibration_session_audit import CalibrationSessionAuditService
+from qdash.api.services.calibration_session_lifecycle import check_automatic_session
+from qdash.api.services.calibration_session_reservations import (
+    RESERVATION_STALE_AFTER,
+    calibration_session_closed,
+    finalize_calibration_child,
+    load_calibration_session,
+    load_owned_calibration_session,
+    recover_stale_pipeline_reservations,
+    reject_unlaunched_run,
+    release_calibration_child,
+    reservation_is_stale,
+    reserve_calibration_child,
 )
+from qdash.api.services.execution import execution_summary
+from qdash.api.services.run_ledger.dispatch_state import DISPATCH_STALE_AFTER, dispatch_status
+from qdash.api.services.run_ledger.hashing import pipeline_request_hash, run_request_hash
+from qdash.api.services.run_ledger.types import PipelineDispatch, RunDispatch
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentSessionStatus, model_label
 from qdash.datamodel.calibration_session import (
@@ -103,6 +113,7 @@ if TYPE_CHECKING:
 # Run hashing and dispatch reads live with the run ledger; re-exported for their callers.
 __all__ = [
     "DISPATCH_STALE_AFTER",
+    "RESERVATION_STALE_AFTER",
     "CalibrationSessionService",
     "CloseBlockers",
     "PipelineDispatch",
@@ -116,9 +127,6 @@ __all__ = [
 
 logger = logging.getLogger("uvicorn.app")
 
-# A reservation older than this whose child was never recorded belongs to a request that
-# stopped (or hangs) between counting the child and writing it.
-RESERVATION_STALE_AFTER = DISPATCH_STALE_AFTER
 # Pipeline runs and agent sessions one detail response lists: the most recent ones, oldest
 # first. Close blockers never depend on this page; they are read from every child.
 MAX_DETAIL_CHILDREN = 100
@@ -149,23 +157,10 @@ def _response(doc: CalibrationSessionRecord) -> CalibrationSessionResponse:
     return CalibrationSessionResponse.model_validate(doc.model_dump())
 
 
-def _reservation_stale(reservation: CalibrationChildReservation) -> bool:
-    reserved = utc(reservation.reserved_at)
-    return reserved is not None and now() - reserved > RESERVATION_STALE_AFTER
-
-
 def _child_label(reservation: CalibrationChildReservation) -> str:
     if reservation.kind == CalibrationChildKind.PIPELINE_RUN:
         return f"run {reservation.child_id}"
     return f"agent session {reservation.child_id}"
-
-
-def calibration_session_closed(calibration_session_id: str) -> HTTPException:
-    """The refusal of a child whose calibration session is closed."""
-    return HTTPException(
-        status_code=status.HTTP_409_CONFLICT,
-        detail=f"Calibration session {calibration_session_id} is closed; start a new one",
-    )
 
 
 class CalibrationSessionService:
@@ -237,9 +232,6 @@ class CalibrationSessionService:
             doc.origin == CalibrationSessionOrigin.AUTOMATIC
             and doc.status == CalibrationSessionStatus.OPEN
         ):
-            # Imported here: the lifecycle check builds on this service.
-            from qdash.api.services.calibration_session_lifecycle import check_automatic_session
-
             check_automatic_session(doc)
             doc = self._load(project_id, calibration_session_id)
         doc = self._recover_pipeline_reservations(doc)
@@ -262,9 +254,6 @@ class CalibrationSessionService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Run '{run_id}' not found in calibration session '{calibration_session_id}'",
             )
-        # Imported here: the state read builds on the lifecycle, which builds on this service.
-        from qdash.api.services.calibration_run_state import observe_run_flow
-
         observation = observe_run_flow(run)
         listed = self._run_response(run).model_dump()
         listed["flow_end_state"] = observation.end_state
@@ -363,7 +352,7 @@ class CalibrationSessionService:
         else:
             for reservation in pending:
                 if reservation.kind == CalibrationChildKind.PIPELINE_RUN:
-                    _reject_unlaunched_run(reservation)
+                    reject_unlaunched_run(reservation)
                 else:
                     _reject_unadmitted_agent(project_id, reservation, actor=username)
         return self.get(project_id=project_id, calibration_session_id=calibration_session_id)
@@ -388,25 +377,14 @@ class CalibrationSessionService:
         that follows sees it. The caller writes the child with ``child_id``, then calls
         ``finalize_child``; on a failure known to have written nothing, ``release_child``.
         """
-        doc = self._owned(project_id, calibration_session_id, username)
-        if doc.chip_id != chip_id:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=(
-                    f"Calibration session {calibration_session_id} is on chip {doc.chip_id}, "
-                    f"not {chip_id}"
-                ),
-            )
-        reservation = CalibrationChildReservation(
-            reservation_id=f"csr-{uuid4()}",
+        return reserve_calibration_child(
+            project_id=project_id,
+            calibration_session_id=calibration_session_id,
+            chip_id=chip_id,
+            username=username,
             kind=kind,
             child_id=child_id,
-            reserved_by=username,
-            reserved_at=now(),
         )
-        if not _SESSIONS.reserve_child(project_id, calibration_session_id, reservation):
-            raise calibration_session_closed(calibration_session_id)
-        return reservation
 
     @staticmethod
     def finalize_child(
@@ -424,27 +402,24 @@ class CalibrationSessionService:
         ``admitted_reservation_ids``: the durable proof the agent session's admission is read
         from, so a crash before the agent session records it loses nothing.
         """
-        return _SESSIONS.remove_reservation(
-            project_id, calibration_session_id, reservation_id, admit=admit, at=now()
+        return finalize_calibration_child(
+            project_id=project_id,
+            calibration_session_id=calibration_session_id,
+            reservation_id=reservation_id,
+            admit=admit,
         )
 
     def release_child(
         self, *, project_id: str, calibration_session_id: str, reservation_id: str
     ) -> None:
         """Remove the reservation of a child known not to have been written or started."""
-        try:
-            self.finalize_child(
-                project_id=project_id,
-                calibration_session_id=calibration_session_id,
-                reservation_id=reservation_id,
-            )
-        except Exception:
-            # It stays pending: a close refuses it while recent and reports it after.
-            logger.exception(
-                "Failed to release reservation %s of calibration session %s",
-                reservation_id,
-                calibration_session_id,
-            )
+        # Through ``self.finalize_child``, so a replaced removal applies here too.
+        release_calibration_child(
+            project_id=project_id,
+            calibration_session_id=calibration_session_id,
+            reservation_id=reservation_id,
+            finalize=self.finalize_child,
+        )
 
     # -- Association, as the run ledger uses it ---------------------------------------------
 
@@ -474,7 +449,7 @@ class CalibrationSessionService:
     @staticmethod
     def reject_unlaunched(reservation: CalibrationChildReservation) -> None:
         """Record the run of a reservation that will never launch as ``rejected``."""
-        _reject_unlaunched_run(reservation)
+        reject_unlaunched_run(reservation)
 
     @staticmethod
     def closed(calibration_session_id: str) -> HTTPException:
@@ -485,33 +460,16 @@ class CalibrationSessionService:
 
     @staticmethod
     def _load(project_id: str, calibration_session_id: str) -> CalibrationSessionRecord:
-        doc = _SESSIONS.find(project_id, calibration_session_id)
-        if doc is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Calibration session '{calibration_session_id}' not found",
-            )
-        return doc
+        return load_calibration_session(project_id, calibration_session_id)
 
     def _owned(
         self, project_id: str, calibration_session_id: str, username: str
     ) -> CalibrationSessionRecord:
-        doc = self._load(project_id, calibration_session_id)
-        if doc.created_by != username:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=(
-                    f"Calibration session {calibration_session_id} was created by "
-                    f"{doc.created_by}; only they can start or close work in it"
-                ),
-            )
-        return doc
+        return load_owned_calibration_session(project_id, calibration_session_id, username)
 
     def _detail(
         self, doc: CalibrationSessionRecord, blockers: CloseBlockers
     ) -> CalibrationSessionDetailResponse:
-        from qdash.api.services.calibration_session_audit import CalibrationSessionAuditService
-
         search = CalibrationSessionAuditService().search(doc)
         return CalibrationSessionDetailResponse(
             **_response(doc).model_dump(),
@@ -539,28 +497,12 @@ class CalibrationSessionService:
     ) -> CalibrationSessionRecord:
         """Reject pipeline runs whose request stopped before launching them.
 
-        A pipeline run is launched only by the request that removed its reservation, so a
-        reservation still pending long after it was made belongs to a launch that never
-        happened. Removing it first makes that request, if it is only slow, find it gone and
-        refuse to launch.
+        Each stale reservation is removed through ``finalize_child``, so a replaced removal
+        applies here too (``calibration_session_reservations``).
         """
-        stale = [
-            reservation
-            for reservation in doc.pending_children
-            if reservation.kind == CalibrationChildKind.PIPELINE_RUN
-            and _reservation_stale(reservation)
-        ]
-        if not stale:
-            return doc
-        for reservation in stale:
-            removed = CalibrationSessionService.finalize_child(
-                project_id=doc.project_id,
-                calibration_session_id=doc.calibration_session_id,
-                reservation_id=reservation.reservation_id,
-            )
-            if removed:
-                _reject_unlaunched_run(reservation)
-        return CalibrationSessionService._load(doc.project_id, doc.calibration_session_id)
+        return recover_stale_pipeline_reservations(
+            doc, finalize=CalibrationSessionService.finalize_child
+        )
 
     def _blockers(self, doc: CalibrationSessionRecord) -> CloseBlockers:
         """What still runs, waits, or is being started, read from every child of the session.
@@ -571,7 +513,7 @@ class CalibrationSessionService:
         """
         found = CloseBlockers()
         for reservation in doc.pending_children:
-            if not _reservation_stale(reservation):
+            if not reservation_is_stale(reservation):
                 found.blockers.append(f"{_child_label(reservation)} is being started")
             elif (
                 reservation.kind == CalibrationChildKind.AGENT_SESSION
@@ -727,27 +669,6 @@ class CloseBlockers:
     blockers: list[str] = field(default_factory=list)
     unknown_runs: list[str] = field(default_factory=list)
     unknown_starts: list[CalibrationChildReservation] = field(default_factory=list)
-
-
-def _reject_unlaunched_run(reservation: CalibrationChildReservation) -> None:
-    """Mark the run of a pipeline reservation that never launched as rejected.
-
-    Matches only the attempt that holds this reservation and is still ``dispatching``, so a
-    run another attempt holds, or one already settled, is left alone.
-    """
-    if reservation.kind != CalibrationChildKind.PIPELINE_RUN:
-        return
-    try:
-        session_children.reject_unlaunched_run(
-            reservation.child_id,
-            reservation.reservation_id,
-            error="The run was not launched: its request stopped, or the "
-            "calibration session was closed, before the launch",
-            at=now(),
-        )
-    except Exception:
-        # It stays dispatching, which a read reports as unknown once stale.
-        logger.exception("Failed to record pipeline run %s as not launched", reservation.child_id)
 
 
 def _reject_unadmitted_agent(

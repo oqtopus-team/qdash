@@ -47,7 +47,7 @@ class _Sessions:
 
 @pytest.fixture(autouse=True)
 def _ledger_is_the_fake(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.api.services.run_ledger import RunLedger
+    from qdash.api.services.run_ledger.ledger import RunLedger
 
     monkeypatch.setattr(
         "qdash.api.services.calibration_run_launch.RunLedger",

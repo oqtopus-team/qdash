@@ -1,4 +1,9 @@
-"""Idempotent run launches and their association with calibration sessions."""
+"""Idempotent run launches and their association with calibration sessions.
+
+The package exports the pure dispatch, hashing, and type helpers. Import ``RunLedger`` from
+``qdash.api.services.run_ledger.ledger``: it depends on the calibration audit, which reads
+the dispatch helpers below, so importing it here would close an import cycle.
+"""
 
 from qdash.api.services.run_ledger.dispatch_state import (
     DEFINITE_REFUSALS,
@@ -11,7 +16,6 @@ from qdash.api.services.run_ledger.hashing import (
     run_request_hash,
     scoped_request_hash,
 )
-from qdash.api.services.run_ledger.ledger import RunLedger
 from qdash.api.services.run_ledger.types import (
     PipelineDispatch,
     RecordedPlan,
@@ -25,7 +29,6 @@ __all__ = [
     "PipelineDispatch",
     "RecordedPlan",
     "RunDispatch",
-    "RunLedger",
     "RunProvenance",
     "dispatch_status",
     "pipeline_request_hash",

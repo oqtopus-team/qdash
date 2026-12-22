@@ -6,11 +6,11 @@ from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
 
+from qdash.api.services import agent_session_records as records
 from qdash.api.services.agent_parameter_update import downstream_refusal
-from qdash.api.services.agent_session import records
 from qdash.api.services.agent_session.mappers import measurement_key
-from qdash.api.services.agent_session.records import FINISHED_RUN_STATUSES
 from qdash.api.services.agent_session_gate import action_repo, given
+from qdash.api.services.agent_session_records import FINISHED_RUN_STATUSES
 from qdash.datamodel.agent_session import AgentActionType
 
 if TYPE_CHECKING:

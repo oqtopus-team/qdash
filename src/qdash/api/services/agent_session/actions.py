@@ -16,10 +16,6 @@ from qdash.api.services.agent_session.proposals import (
     checked_qubit_rounds,
     policy_rejection,
 )
-from qdash.api.services.agent_session.records import (
-    get_action_document,
-    refresh_action_execution,
-)
 from qdash.api.services.agent_session_gate import (
     ADMITTED_FILTER,
     action_repo,
@@ -28,6 +24,10 @@ from qdash.api.services.agent_session_gate import (
     operation_refusal,
     raw_document,
     session_repo,
+)
+from qdash.api.services.agent_session_records import (
+    get_action_document,
+    refresh_action_execution,
 )
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import (

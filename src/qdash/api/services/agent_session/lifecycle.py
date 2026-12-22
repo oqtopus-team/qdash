@@ -16,7 +16,6 @@ from qdash.api.schemas.agent_session import (
 from qdash.api.services.agent_parameter_update import paused_session_overlap
 from qdash.api.services.agent_plugin_events import emit_session_event
 from qdash.api.services.agent_session.mappers import session_response
-from qdash.api.services.agent_session.records import LIST_SESSIONS_SCAN_LIMIT
 from qdash.api.services.agent_session_gate import (
     admit_calibration_child,
     expire_session_if_due,
@@ -29,7 +28,12 @@ from qdash.api.services.agent_session_gate import (
     settle_calibration_admission,
     to_bson,
 )
-from qdash.api.services.calibration_session_service import CalibrationSessionService
+from qdash.api.services.agent_session_records import LIST_SESSIONS_SCAN_LIMIT
+from qdash.api.services.calibration_session_reservations import (
+    finalize_calibration_child,
+    release_calibration_child,
+    reserve_calibration_child,
+)
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import (
     AgentAutonomy,
@@ -98,7 +102,6 @@ def create_session(
         }
     )
     session_id = str(uuid4())
-    calibration = CalibrationSessionService()
     calibration_session_id = body.calibration_session_id
     if calibration_session_id is None:
         # A session started without a calibration session gets an automatic one, so the
@@ -114,7 +117,7 @@ def create_session(
         ).calibration_session_id
     # Checked and reserved in the calibration session before the session exists; the
     # relation grants nothing, so the policy above stays the only authority.
-    reservation = calibration.reserve_child(
+    reservation = reserve_calibration_child(
         project_id=project_id,
         calibration_session_id=calibration_session_id,
         chip_id=body.chip_id,
@@ -144,7 +147,7 @@ def create_session(
             records_runs=True,
         )
     except BaseException:
-        calibration.release_child(
+        release_calibration_child(
             project_id=project_id,
             calibration_session_id=calibration_session_id,
             reservation_id=reservation.reservation_id,
@@ -153,7 +156,7 @@ def create_session(
     # A duplicate is not written, so nothing can run in it: its reservation is released.
     session_repo.insert(
         doc,
-        on_duplicate=lambda: calibration.release_child(
+        on_duplicate=lambda: release_calibration_child(
             project_id=project_id,
             calibration_session_id=calibration_session_id,
             reservation_id=reservation.reservation_id,
@@ -162,7 +165,7 @@ def create_session(
     # Any other insert failure leaves the reservation pending: whether the session was
     # written is unknown, and a close reports it until it is found or acknowledged. A
     # session written meanwhile stays unadmitted until a load decides it.
-    finalized = calibration.finalize_child(
+    finalized = finalize_calibration_child(
         project_id=project_id,
         calibration_session_id=calibration_session_id,
         reservation_id=reservation.reservation_id,
