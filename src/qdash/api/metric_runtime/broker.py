@@ -52,7 +52,7 @@ from qdash.api.services.metrics_service import (
     _get_task_timestamp,
 )
 from qdash.common.config.metrics import load_metrics_config
-from qdash.dbmodel.odm import SortDirection
+from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
