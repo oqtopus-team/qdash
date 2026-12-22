@@ -107,6 +107,7 @@ class FakeExperiment:
 
     def __init__(self, drop: Iterable[str] = ()) -> None:
         self.calls: list[tuple[str, list[str], dict[str, Any]]] = []
+        self.readout_amplitudes_seen: list[dict[str, float]] = []
         self.drop = set(drop)
         self.saves = 0
         self.calib_note = SimpleNamespace(save=self._save)
@@ -135,6 +136,7 @@ class FakeExperiment:
     def _measure(self, name: str, targets: Iterable[str], **kwargs: Any) -> FakeResult:
         labels = list(targets)
         self.calls.append((name, labels, kwargs))
+        self.readout_amplitudes_seen.append(dict(self.params.readout_amplitude))
         if self.raise_on_call is not None:
             raise self.raise_on_call
         return FakeResult(label for label in labels if label not in self.drop)
@@ -331,6 +333,19 @@ GROUP_TASKS: list[tuple[type[QubexTask], str]] = [
     (CheckDRAGHPIPulse, "repeat_sequence"),
     (CheckDRAGPIPulse, "repeat_sequence"),
 ]
+# Every task whose group measurement applies the qubits' readout amplitudes.
+AMPLITUDE_TASKS: list[tuple[type[QubexTask], str]] = [
+    *GROUP_TASKS,
+    (CheckRamsey, "ramsey_experiment"),
+]
+# Amplitudes the session held before the batch: one batch qubit and one other label.
+SESSION_READOUT_AMPLITUDES: dict[str, float] = {"Q00": 0.5, "Q99": 0.7}
+
+
+def _stored_readout_amplitudes(labels: Iterable[str]) -> dict[str, Any]:
+    return {label: pytest.approx(0.01 * (1 + int(label[1:]))) for label in labels}
+
+
 EACH_QUBIT_TASKS: list[tuple[type[QubexTask], str]] = [
     (CreateHPIPulse, "calibrate_hpi_pulse"),
     (CreatePIPulse, "calibrate_pi_pulse"),
@@ -362,17 +377,37 @@ class TestGroupMeasurement:
         assert sorted(batch.results, key=int) == QIDS
         assert batch.errors == {}
 
-    @pytest.mark.parametrize(("task_class", "call"), GROUP_TASKS, ids=_ids(GROUP_TASKS))
+    @pytest.mark.parametrize(("task_class", "call"), AMPLITUDE_TASKS, ids=_ids(AMPLITUDE_TASKS))
     def test_each_qubit_measures_with_its_own_stored_amplitude(
         self, task_class: type[QubexTask], call: str
     ) -> None:
         backend = _backend(task_class)
+        backend.exp.params.readout_amplitude.update(SESSION_READOUT_AMPLITUDES)
 
         _runner(task_class()).run(backend, QIDS)
 
-        assert backend.exp.params.readout_amplitude == {
-            _label(qid): pytest.approx(0.01 * (1 + int(qid))) for qid in QIDS
+        assert backend.exp.readout_amplitudes_seen == [
+            {**SESSION_READOUT_AMPLITUDES, **_stored_readout_amplitudes(labels)}
+            for _, labels, _ in backend.exp.calls
+        ]
+        assert backend.exp.params.readout_amplitude == SESSION_READOUT_AMPLITUDES
+
+    @pytest.mark.parametrize(("task_class", "call"), AMPLITUDE_TASKS, ids=_ids(AMPLITUDE_TASKS))
+    def test_a_failed_group_measurement_restores_the_session_amplitudes(
+        self, task_class: type[QubexTask], call: str
+    ) -> None:
+        backend = _backend(task_class)
+        backend.exp.params.readout_amplitude.update(SESSION_READOUT_AMPLITUDES)
+        backend.exp.raise_on_call = Quel3ExecutionOutcomeUnknown("trigger state unknown")
+
+        with pytest.raises(Quel3HardwareStateError):
+            _runner(task_class()).run(backend, QIDS)
+
+        assert backend.exp.readout_amplitudes_seen[0] == {
+            **SESSION_READOUT_AMPLITUDES,
+            **_stored_readout_amplitudes(backend.exp.calls[0][1]),
         }
+        assert backend.exp.params.readout_amplitude == SESSION_READOUT_AMPLITUDES
 
     def test_rabi_measures_every_group_target_simultaneously(self) -> None:
         backend = _backend(CheckRabi)
@@ -471,9 +506,11 @@ class TestEachQubitMeasurement:
             (call, [_label(qid)]) for qid in order
         ]
         assert run_result.r2 == dict.fromkeys(order, 0.99)
-        assert backend.exp.params.readout_amplitude == {
-            _label(qid): pytest.approx(0.01 * (1 + int(qid))) for qid in QIDS
-        }
+        assert backend.exp.readout_amplitudes_seen == [
+            {_label(qid): pytest.approx(0.01 * (1 + int(qid)))} for qid in order
+        ]
+        # Each run's session override is undone once its measurement ends.
+        assert backend.exp.params.readout_amplitude == {}
 
     def test_a_qubit_whose_run_finds_no_fit_fails_alone(self) -> None:
         backend = _backend(CreateHPIPulse, drop={"Q04"})
@@ -488,11 +525,11 @@ class TestEachQubitMeasurement:
     def test_a_qubit_whose_run_fails_its_checks_fails_alone(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def restore(_self: QubexTask, _backend: Any, qid: str) -> None:
+        def prepare_run(_self: QubexTask, _backend: Any, qid: str) -> None:
             if qid == "4":
                 raise ValueError("no Rabi source task")
 
-        monkeypatch.setattr(QubexTask, "_restore_rabi_context", restore)
+        monkeypatch.setattr(QubexTask, "prepare_run", prepare_run)
         backend = _backend(CreatePIPulse)
 
         batch = CreatePIPulse().batch_runner.run(backend, ["0", "4", "8"]).raw_result
@@ -1182,7 +1219,9 @@ class TestCalibrationNoteSaveFailures:
 
     def _rabi_saving_in_postprocess(self, monkeypatch: pytest.MonkeyPatch, qids: list[str]) -> Any:
         """A ``CheckRabi`` backend whose fits pass, so postprocess reaches its note save."""
-        monkeypatch.setattr(check_rabi, "_rabi_validation_error", lambda _result, _label: None)
+        monkeypatch.setattr(
+            check_rabi, "_rabi_validation_error", lambda _task, _result, _label: None
+        )
         backend = _backend(CheckRabi, qids)
         backend.exp.ctx = SimpleNamespace(store_rabi_params=lambda _params: None)
         self._failing_note(backend)

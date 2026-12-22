@@ -15,8 +15,8 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.output_units import from_ghz
 from qdash_qubex.tasks._runtime.validation import finite_value_error
 from qdash_qubex.tasks.base import (
@@ -99,7 +99,7 @@ class CheckJAZZ(QubexTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
-        measured, spectator = (exp.get_qubit_label(int(q)) for q in qid.split("-"))
+        measured, spectator = self.get_coupling_labels(backend, qid)
         result = exp.jazz_experiment(
             target_qubit=measured,
             spectator_qubit=spectator,

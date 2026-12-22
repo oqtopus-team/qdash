@@ -7,11 +7,11 @@ from datetime import UTC, datetime
 import pytest
 
 from qdash.api.lib.errors import AppError
-from qdash.api.services.flow.execution_plan import resolve_execution_plan
-from qdash.api.services.flow.flow_metadata import (
+from qdash.api.lib.flow_metadata import (
     declared_session_name,
     is_flow_decorator,
 )
+from qdash.api.services.flow.execution_plan import resolve_execution_plan
 from qdash.api.services.flow.plan_preview import build_execution_plan
 from qdash.api.services.flow.target_defaults import (
     resolve_target_defaults,

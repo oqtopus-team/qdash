@@ -48,24 +48,28 @@ export function withDetectedCodeLanguages(blocks: BlockRecord[]): BlockRecord[] 
   return blocks.map(withDetectedLanguage);
 }
 
+/** The fields of a changed block that detection reads; BlockNote's `Block` satisfies it. */
+type ChangedBlock = { id: string; type: string; content?: unknown };
+
+/** The part of a BlockNote `BlocksChanged` entry that detection reads. */
 type BlockChangeRecord = {
   type: "insert" | "delete" | "update" | "move";
-  block: BlockRecord;
-  prevBlock?: BlockRecord;
+  block: ChangedBlock;
+  prevBlock?: ChangedBlock;
 };
 
 /** Returns the ids of code blocks inserted, or updated with changed text, by `changes`. */
-export function changedCodeBlockIds(changes: BlockChangeRecord[]): string[] {
+export function changedCodeBlockIds(changes: readonly BlockChangeRecord[]): string[] {
   const ids: string[] = [];
 
   for (const change of changes) {
     if (change.block.type !== "codeBlock") continue;
 
     if (change.type === "insert") {
-      ids.push(change.block.id as string);
+      ids.push(change.block.id);
     } else if (change.type === "update" && change.prevBlock) {
       if (inlineText(change.block.content) !== inlineText(change.prevBlock.content)) {
-        ids.push(change.block.id as string);
+        ids.push(change.block.id);
       }
     }
   }
@@ -82,9 +86,7 @@ export function useCodeBlockLanguageDetection(editor: QDashEditor): void {
     const pendingIds = new Set<string>();
 
     const unsubscribe = editor.onChange((_editor, context) => {
-      const changedIds = changedCodeBlockIds(
-        context.getChanges() as unknown as BlockChangeRecord[],
-      );
+      const changedIds = changedCodeBlockIds(context.getChanges());
       if (changedIds.length === 0) return;
       for (const id of changedIds) pendingIds.add(id);
 

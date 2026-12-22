@@ -51,7 +51,10 @@ from qdash.plugin_sdk import (
     run_logger,
 )
 from qdash_qubex.tasks._runtime.batch_errors import ends_batch, measured_batch_scope
-from qdash_qubex.tasks._runtime.parameter_overrides import overridden_control_params
+from qdash_qubex.tasks._runtime.parameter_overrides import (
+    overridden_control_params,
+    session_parameter_overrides,
+)
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     guard_quel3_execution,
     managed_modified_frequencies,
@@ -311,34 +314,40 @@ class OneQubitBatchRunner(BatchRunner):
         """A batch qid's resolved input value."""
         return self._batch_inputs[qid][name].value
 
-    def apply_input_amplitudes(
-        self, backend: QubexBackend, qids: list[str], names: tuple[str, ...]
-    ) -> list[str]:
-        """Write each qubit's input amplitudes into the Qubex params, as ``run`` does.
+    @contextmanager
+    def readout_amplitudes(
+        self, backend: QubexBackend, qids: list[str]
+    ) -> Generator[list[str], None, None]:
+        """Apply each qubit's input readout amplitude to the Qubex params for one block.
 
-        Returns the qubit labels of ``qids`` in order.
+        As ``run`` does through ``session_overrides``, every amplitude is restored
+        on exit, also when the measurement raises, so a batch never leaves its
+        amplitudes in the session. Yields the qubit labels of ``qids`` in order.
         """
-        exp = self.task.get_experiment(backend)
         labels = [self.task.get_qubit_label(backend, qid) for qid in qids]
-        for qid, label in zip(qids, labels, strict=True):
-            for name in names:
-                getattr(exp.params, name)[label] = self.input_value(qid, name)
-        return labels
+        with session_parameter_overrides(
+            self.task.get_experiment(backend),
+            readout_amplitude={
+                label: self.input_value(qid, "readout_amplitude")
+                for qid, label in zip(qids, labels, strict=True)
+            },
+        ):
+            yield labels
 
     def repeat_pulse_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Repeat each qubit's calibrated ``group_pulse`` in one sequence, as ``run`` does."""
         if self.group_pulse is None:
             raise NotImplementedError(f"{self.task.name} sets no group_pulse")
         exp = self.task.get_experiment(backend)
-        labels = self.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
         pulses = getattr(exp, self.group_pulse)
         run_parameters = self.task.run_parameters
-        result = exp.repeat_sequence(
-            sequence={label: pulses[label] for label in labels},
-            repetitions=run_parameters["repetitions"].get_value(),
-            n_shots=run_parameters["shots"].get_value(),
-            shot_interval=run_parameters["interval"].get_value(),
-        )
+        with self.readout_amplitudes(backend, qids) as labels:
+            result = exp.repeat_sequence(
+                sequence={label: pulses[label] for label in labels},
+                repetitions=run_parameters["repetitions"].get_value(),
+                n_shots=run_parameters["shots"].get_value(),
+                shot_interval=run_parameters["interval"].get_value(),
+            )
         return dict.fromkeys(qids, result)
 
     @contextmanager

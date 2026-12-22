@@ -2,11 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { AxiosAdapter, GenericAbortSignal, InternalAxiosRequestConfig } from "axios";
 
-import { AXIOS_INSTANCE, customInstance } from "@/lib/api/custom-instance";
+import {
+  AXIOS_INSTANCE,
+  customInstance,
+  DEFAULT_REQUEST_TIMEOUT_MS,
+} from "@/lib/api/custom-instance";
 import { isApiCancellation } from "@/lib/utils/apiError";
 
 const originalAdapter = AXIOS_INSTANCE.defaults.adapter;
 let seenSignals: (GenericAbortSignal | undefined)[] = [];
+let seenTimeouts: Record<string, number | undefined> = {};
 let markStarted: () => void = () => {};
 let started: Promise<void> = Promise.resolve();
 
@@ -25,11 +30,13 @@ const pendingAdapter: AxiosAdapter = (config: InternalAxiosRequestConfig) => {
 
 const okAdapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => {
   seenSignals.push(config.signal);
+  seenTimeouts[config.url ?? ""] = config.timeout;
   return { data: { ok: true }, status: 200, statusText: "OK", headers: {}, config };
 };
 
 beforeEach(() => {
   seenSignals = [];
+  seenTimeouts = {};
   started = new Promise((resolve) => {
     markStarted = resolve;
   });
@@ -115,5 +122,23 @@ describe("customInstance", () => {
     // Aborting the caller afterwards no longer reaches the finished request.
     caller.abort();
     expect(seenSignals[0]?.aborted).toBe(false);
+  });
+
+  it("applies the default timeout unless the request sets its own", async () => {
+    AXIOS_INSTANCE.defaults.adapter = okAdapter;
+
+    await Promise.all([
+      customInstance({ url: "/a", method: "GET" }),
+      customInstance({ url: "/b", method: "GET" }, { timeout: 5_000 }),
+      customInstance({ url: "/c", method: "GET", timeout: 0 }),
+      customInstance({ url: "/d", method: "GET", responseType: "blob" }),
+    ]);
+
+    expect(seenTimeouts).toEqual({
+      "/a": DEFAULT_REQUEST_TIMEOUT_MS,
+      "/b": 5_000,
+      "/c": 0,
+      "/d": 0,
+    });
   });
 });

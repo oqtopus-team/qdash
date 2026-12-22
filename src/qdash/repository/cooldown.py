@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from qdash.datamodel.note import NoteModel
 from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.cooldown import CooldownDocument
+from qdash.dbmodel.lookups import invalidate_cooldown_lookup
 from qdash.dbmodel.odm import SortDirection
 
 # The stored cool-down this repository returns and accepts. Services name it through this
@@ -148,6 +149,7 @@ class MongoCooldownRepository:
         chip.current_cooldown_id = cooldown_id
         chip.system_info.update_time()
         chip.save()
+        invalidate_cooldown_lookup(project_id=project_id, chip_id=chip_id)
 
     def clear_chip_current_cooldown(
         self, *, project_id: str, chip_id: str, cooldown_id: str
@@ -159,3 +161,4 @@ class MongoCooldownRepository:
         chip.current_cooldown_id = None
         chip.system_info.update_time()
         chip.save()
+        invalidate_cooldown_lookup(project_id=project_id, chip_id=chip_id)

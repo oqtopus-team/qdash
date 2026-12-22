@@ -9,7 +9,7 @@ import yaml
 from qdash.api.lib.task_catalog import RABI_NORMALIZATION_INPUT_UNITS
 from qdash.common.units import convert_unit
 from qdash.plugin_sdk import BaseTask, ParameterDef, Unit, unit_family
-from qdash_qubex.tasks import params
+from qdash_qubex import params
 from qdash_qubex.tasks.base import RABI_CONTEXT_PARAMETERS
 
 ROOT = Path(__file__).resolve().parents[4]

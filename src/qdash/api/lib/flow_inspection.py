@@ -16,7 +16,7 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
-from qdash.api.services.flow.flow_metadata import is_flow_decorator
+from qdash.api.lib.flow_metadata import is_flow_decorator
 
 _SCALAR_TYPES: dict[str, str] = {
     "str": "string",

@@ -510,34 +510,39 @@ class MongoChipRepository:
         if chip is None:
             return None
 
-        pipeline = [
+        want_metrics = metric_keys is not None and len(metric_keys) > 0
+        # One aggregation reads the chip's qubits once for both the count and the averages.
+        facets: dict[str, list[dict[str, Any]]] = {
+            "count": [{"$group": {"_id": None, "qubit_count": {"$sum": 1}}}]
+        }
+        if want_metrics:
+            facets["metrics"] = self._metric_average_stages(metric_keys or [])
+        pipeline: list[dict[str, Any]] = [
             {"$match": {"project_id": project_id, "chip_id": chip_id}},
-            {"$group": {"_id": None, "qubit_count": {"$sum": 1}}},
+            {"$facet": facets},
         ]
-
         results = list(QubitDocument.aggregate(pipeline).run())
-        if not results:
+        facet = results[0] if results else {}
+        counts = facet.get("count") or []
+        # MongoDB emits no group for a chip without qubits; treat a zero count the same.
+        if not counts or not counts[0].get("qubit_count"):
             return {"qubit_count": 0, "averages": {}}
 
         averages: dict[str, float | None] = {}
-        if metric_keys is not None and len(metric_keys) > 0:
-            averages = self._average_metrics_in_units(
-                project_id, chip_id, metric_keys, target_units or {}, expected_units or {}
+        if want_metrics:
+            averages = self._pool_metric_averages(
+                facet.get("metrics") or [],
+                metric_keys or [],
+                target_units or {},
+                expected_units or {},
             )
 
-        return {"qubit_count": results[0]["qubit_count"], "averages": averages}
+        return {"qubit_count": counts[0]["qubit_count"], "averages": averages}
 
     @staticmethod
-    def _average_metrics_in_units(
-        project_id: str,
-        chip_id: str,
-        metric_keys: list[str],
-        target_units: Mapping[str, Unit | None],
-        expected_units: Mapping[str, str],
-    ) -> dict[str, float | None]:
-        """Average each metric over qubits after converting every stored unit to its target."""
-        pipeline = [
-            {"$match": {"project_id": project_id, "chip_id": chip_id}},
+    def _metric_average_stages(metric_keys: list[str]) -> list[dict[str, Any]]:
+        """Stages after the chip match that average each metric per stored unit."""
+        return [
             {"$project": {"metrics": {"$objectToArray": "$data"}}},
             {"$unwind": "$metrics"},
             {"$match": {"metrics.k": {"$in": metric_keys}}},
@@ -550,8 +555,17 @@ class MongoChipRepository:
                 }
             },
         ]
+
+    @staticmethod
+    def _pool_metric_averages(
+        unit_means: list[dict[str, Any]],
+        metric_keys: list[str],
+        target_units: Mapping[str, Unit | None],
+        expected_units: Mapping[str, str],
+    ) -> dict[str, float | None]:
+        """Average each metric over qubits after converting every stored unit to its target."""
         buckets: dict[str, list[tuple[int, float, float | None]]] = {}
-        for doc in QubitDocument.aggregate(pipeline).run():
+        for doc in unit_means:
             metric = doc["_id"]["metric"]
             mean = metric_value_in_unit(
                 doc.get("value"),

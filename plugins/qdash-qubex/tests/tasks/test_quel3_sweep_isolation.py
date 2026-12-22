@@ -205,6 +205,7 @@ def test_qubit_spectroscopy_sweeps_with_isolated_drive_port(monkeypatch, batch: 
     monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
     monkeypatch.setattr(task, "_recover_f01", lambda _exp, _qid, _label, result, **_kw: result)
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, qid: f"Q{int(qid):02d}")
+    monkeypatch.setattr(task, "get_resonator_label", lambda _backend, qid: "R" + f"Q{int(qid):02d}")
     monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
     monkeypatch.setattr(
         task, "_modified_qubit_readout_frequencies", lambda *args, **kwargs: nullcontext()
@@ -243,6 +244,7 @@ def test_resonator_spectroscopy_sweeps_with_isolated_readout_port(monkeypatch, b
     exp.resonator_spectroscopy.side_effect = _record_sweeps(controller, sweeps)
     monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, qid: f"Q{int(qid):02d}")
+    monkeypatch.setattr(task, "get_resonator_label", lambda _backend, qid: "R" + f"Q{int(qid):02d}")
     monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
     monkeypatch.setattr(task, "_frequency_range", lambda _qid=None: [10.0, 10.1])
 

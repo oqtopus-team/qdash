@@ -100,8 +100,6 @@ _MUX_IDS = [task_class.name for task_class, _ in MUX_BATCH_TASKS]
 # The legacy batch hooks the executor calls only on a task without a runner.
 _LEGACY_HOOKS = (
     "batch_run",
-    "prepare_batch_inputs",
-    "batch_input_parameters",
     "post_batch_run_parameters",
     "prepare_batch_mux_participants",
     "extract_batch_raw_data",

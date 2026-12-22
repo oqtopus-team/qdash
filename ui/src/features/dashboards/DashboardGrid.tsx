@@ -22,6 +22,8 @@ import {
   settlePlacements,
 } from "./layout";
 
+import "./dashboard-grid.css";
+
 /** Content width in px below which panels stack full width in reading order. */
 const STACK_BELOW_PX = 640;
 

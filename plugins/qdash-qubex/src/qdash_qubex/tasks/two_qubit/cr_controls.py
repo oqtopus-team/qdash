@@ -84,11 +84,6 @@ def resolve_bound(run_value: Any, inherited_value: Any, name: str, default: floa
     return value
 
 
-def cr_pair_label(exp: Any, qid: str) -> str:
-    """Return the Qubex CR label for a coupling qid, for example ``"0-1"`` -> ``"Q00-Q01"``."""
-    return "-".join(str(exp.get_qubit_label(int(q))) for q in qid.split("-"))
-
-
 def copy_cr_entry(calib_note: Any, label: str) -> dict[str, Any] | None:
     """Return a deep copy of one pair's CR note entry, or ``None`` when absent."""
     entry = calib_note.get_cr_param(label)

@@ -14,7 +14,6 @@ from qdash.api.lib.errors import (
     ValidationError,
 )
 from qdash.api.schemas.execution import CancelExecutionResponse
-from qdash.api.services.orchestration import default_flow_run_controller
 from qdash.repository.execution_finalizer import mark_executions_cancelling_by_flow_run_id
 
 if TYPE_CHECKING:
@@ -49,6 +48,8 @@ async def cancel_flow_run(
     Raises 400 for a malformed ID, 403/409 when the project cannot cancel the run, and 500
     (``execution_cancel_failed``) when the orchestrator cannot be reached.
     """
+    from qdash.api.adapters.prefect.defaults import default_flow_run_controller
+
     controller = flow_runs or default_flow_run_controller()
     try:
         parsed_flow_run_id = UUID(flow_run_id)
