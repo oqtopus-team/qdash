@@ -70,13 +70,19 @@ def ends_batch(error: BaseException) -> bool:
 
     A cancellation or termination, or an error a plugin marks ``abort_batch_retry``
     (the hardware state is unknown), counts wherever it is linked: a task often
-    raises an ordinary ``ValueError`` while handling one.
+    raises an ordinary ``ValueError`` while handling one. A ``TaskPersistenceError``
+    forbids a retry too, but the measured qids after it must still be stored, so its
+    own marker does not end the batch.
     """
     return any(
         isinstance(linked, (asyncio.CancelledError, concurrent.futures.CancelledError))
+        or (
+            getattr(linked, "abort_batch_retry", False) is True
+            and not isinstance(linked, TaskPersistenceError)
+        )
         or any(cls.__name__ in _RUN_ENDING_ERROR_NAMES for cls in type(linked).__mro__)
         for linked in linked_errors(error)
-    ) or aborts_batch_retry(error)
+    )
 
 
 def is_qid_validation_failure(error: BaseException) -> bool:
@@ -104,3 +110,26 @@ def persistence_error(
     return TaskPersistenceError(
         f"Task {task_name} measured {qids} but recording its results failed: {error}"
     )
+
+
+def raise_unless_active(
+    task_name: str, recording_error: Exception, active_error: BaseException | None
+) -> None:
+    """Raise a cleanup ``recording_error`` only when no other error is propagating.
+
+    A cancellation or a task failure already on its way to the caller is what the
+    caller must see; the recording error is logged and attached to it as a note.
+    A note is invisible to the call runner, so when the recording error forbids a
+    batch retry (the batch was measured), the active error carries that marker too.
+    """
+    if active_error is None:
+        raise recording_error
+    logger.error(
+        "Recording %s failed while %s was propagating: %s",
+        task_name,
+        type(active_error).__name__,
+        recording_error,
+    )
+    active_error.add_note(f"Recording {task_name} afterwards also failed: {recording_error}")
+    if aborts_batch_retry(recording_error):
+        active_error.abort_batch_retry = True  # ty: ignore[missing-attribute]

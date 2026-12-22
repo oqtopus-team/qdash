@@ -166,7 +166,7 @@ class MuxDistributor:
 
         A member whose result or history cannot be stored does not stop the others:
         every member is distributed first, then the first error that ends the batch
-        or is a persistence failure is raised.
+        is raised, else the first persistence failure.
 
         Parameters
         ----------
@@ -229,8 +229,10 @@ class MuxDistributor:
                 recording_errors.append(error)
         if recording_errors:
             raise next(
-                (e for e in recording_errors if ends_batch(e) or is_persistence_failure(e)),
-                recording_errors[0],
+                (e for e in recording_errors if ends_batch(e)),
+                next(
+                    (e for e in recording_errors if is_persistence_failure(e)), recording_errors[0]
+                ),
             )
 
     def _distribute_to_qid(

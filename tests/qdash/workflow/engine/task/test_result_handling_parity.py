@@ -134,11 +134,17 @@ def test_batch_representative_failure_still_fans_out(
     harness.assert_completed_with("2", 5.7)
 
 
+class _HardwareStateUnknown(RuntimeError):
+    """A plugin error that leaves the hardware state unknown, so the batch must end."""
+
+    abort_batch_retry = True
+
+
 def test_representative_batch_ending_error_is_not_deferred(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     harness = _mux_harness(monkeypatch)
-    harness.notes.error = TaskPersistenceError("note store lost; hardware state unknown")
+    harness.notes.error = _HardwareStateUnknown("note store lost; hardware state unknown")
     task = _mux_task(_result(value=5.3), {"0": 0.99, "1": 0.99, "2": 0.99})
 
     with pytest.raises(TaskExecutionError, match="hardware state unknown"):
@@ -400,13 +406,11 @@ def test_mux_member_history_failure_distributes_the_rest_and_keeps_the_deferred_
     spy = _CleanupSpy(harness)
     task = _mux_task(_result(value=5.3), {"0": 0.1, "1": 0.99, "2": 0.99})
 
-    with pytest.raises(TaskExecutionError) as raised:
+    # A persistence error reaches the caller unwrapped: it says the run measured.
+    with pytest.raises(TaskPersistenceError, match="MUX member 1") as raised:
         harness.execute(task, "0")
 
-    cause = raised.value.__cause__
-    assert isinstance(cause, TaskPersistenceError)
-    assert "MUX member 1" in str(cause)
-    assert any("R² value too low" in note for note in getattr(cause, "__notes__", []))
+    assert any("R² value too low" in note for note in getattr(raised.value, "__notes__", []))
     # Member 2 comes after the failed member and is still distributed and recorded.
     harness.assert_completed_with("2", 5.7)
     assert harness.history.last("2").status == TaskStatusModel.COMPLETED
@@ -668,7 +672,28 @@ def test_repeated_attempt_without_r2_clears_the_previous_r2(
         assert QUALITY_METRIC_R2 not in harness.task(qid).quality_metrics
 
 
-def test_mux_member_persistence_failure_propagates_after_the_fanout(
+def _fail_db_save_for(harness: _Harness, qid: str) -> None:
+    from pymongo.errors import OperationFailure
+
+    write = harness.db.update_calib_data
+
+    def update_calib_data(*, qid: str, **kwargs: Any) -> None:
+        if qid == failing:
+            raise OperationFailure("write conflict")
+        write(qid=qid, **kwargs)
+
+    failing = qid
+    harness.db.update_calib_data = update_calib_data
+
+
+def _assert_representative_kept(harness: _Harness, qid: str, value: float) -> None:
+    """The representative's saved result is neither failed nor rolled back."""
+    assert value != PRIOR.value
+    harness.assert_completed_with(qid, value)
+    assert harness.history.last(qid).status == TaskStatusModel.COMPLETED
+
+
+def test_mux_member_persistence_failure_keeps_the_saved_representative(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from pymongo.errors import OperationFailure
@@ -676,26 +701,97 @@ def test_mux_member_persistence_failure_propagates_after_the_fanout(
     from qdash.workflow.service._internal.call_runner import aborts_batch_retry
 
     harness = _mux_harness(monkeypatch)
-    write = harness.db.update_calib_data
-
-    def update_calib_data(*, qid: str, **kwargs: Any) -> None:
-        if qid == "1":
-            raise OperationFailure("write conflict")
-        write(qid=qid, **kwargs)
-
-    harness.db.update_calib_data = update_calib_data
+    _fail_db_save_for(harness, "1")
     task = _mux_task(_result(value=5.3), {"0": 0.99, "1": 0.99, "2": 0.99})
 
-    with pytest.raises(TaskExecutionError) as raised:
+    with pytest.raises(TaskPersistenceError, match="MUX member 1") as raised:
         harness.execute(task, "0")
 
-    cause = raised.value.__cause__
-    assert isinstance(cause, TaskPersistenceError)
-    assert "MUX member 1" in str(cause)
-    assert isinstance(cause.__cause__, OperationFailure)
-    assert aborts_batch_retry(raised.value)
+    assert aborts_batch_retry(raised.value) is True
+    assert isinstance(raised.value.__cause__, OperationFailure)
+    _assert_representative_kept(harness, "0", 5.3)
     harness.assert_failed_without_outputs("1")
-    assert harness.history.last("1").status == TaskStatusModel.FAILED
     # Member 2 comes after the failed member and is still distributed and recorded.
     harness.assert_completed_with("2", 5.7)
     assert harness.history.last("2").status == TaskStatusModel.COMPLETED
+
+
+def test_batch_mux_member_persistence_failure_still_postprocesses_later_muxes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qdash.workflow.service._internal.call_runner import aborts_batch_retry
+
+    qids = ["0", "1", "2", "4", "5", "6"]
+    harness = _Harness(
+        monkeypatch,
+        qids,
+        mux_mapping=MuxMapping.from_groups({0: ["0", "1", "2"], 1: ["4", "5", "6"]}),
+    )
+    _fail_db_save_for(harness, "1")
+    values = {"0": 5.3, "1": 6.5, "2": 5.7, "4": 5.1, "5": 5.2, "6": 5.4}
+    task = _Task(
+        {qid: _result(value=value) for qid, value in values.items()},
+        r2=dict.fromkeys(qids, 0.99),
+        is_mux_level=True,
+    )
+
+    with pytest.raises(TaskPersistenceError) as raised:
+        harness.executor.execute_batch(
+            cast("Any", task),
+            cast("Any", harness.backend),
+            ["0", "4"],
+            execution_record=harness.record,
+            mux_fanout={"0": ["1", "2"], "4": ["5", "6"]},
+        )
+
+    assert aborts_batch_retry(raised.value) is True
+    _assert_representative_kept(harness, "0", 5.3)
+    harness.assert_failed_without_outputs("1")
+    harness.assert_completed_with("2", 5.7)
+    # The next measured MUX is not skipped by the first MUX's storage failure.
+    _assert_representative_kept(harness, "4", 5.1)
+    for qid in ("5", "6"):
+        harness.assert_completed_with(qid, values[qid])
+        assert harness.history.last(qid).status == TaskStatusModel.COMPLETED
+
+
+def test_a_persistence_error_forbids_a_retry_without_ending_the_batch() -> None:
+    from qdash.workflow.engine.task.errors import (
+        aborts_batch_retry,
+        ends_batch,
+        is_persistence_failure,
+    )
+
+    persistence = TaskPersistenceError("history lost")
+    assert is_persistence_failure(persistence)
+    assert aborts_batch_retry(persistence)
+    assert not ends_batch(persistence)
+
+    assert ends_batch(_HardwareStateUnknown("port not restored"))
+
+    for cause in (asyncio.CancelledError(), _HardwareStateUnknown("port not restored")):
+        chained = TaskPersistenceError("history lost")
+        chained.__cause__ = cause
+        assert ends_batch(chained)
+
+
+def test_a_repeated_run_that_fails_to_start_is_recorded_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(monkeypatch, ["0"])
+    task = _Task({"0": _result(value=5.3)}, r2={"0": 0.99})
+    harness.execute(task, "0")
+    harness.assert_completed_with("0", 5.3)
+
+    def start_task(_self: object, _task_name: str, _task_type: str, _qid: str) -> None:
+        raise RuntimeError("state store unavailable")
+
+    # Fails before the status leaves the first run's COMPLETED.
+    monkeypatch.setattr(type(harness.state), "start_task", start_task)
+
+    with pytest.raises(TaskExecutionError, match="state store unavailable"):
+        harness.execute(task, "0")
+
+    assert harness.task("0").status == TaskStatusModel.FAILED
+    assert harness.task("0").output_parameters == {}
+    assert harness.history.last("0").status == TaskStatusModel.FAILED

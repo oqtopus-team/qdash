@@ -24,17 +24,22 @@ from qdash.workflow.engine.task.artifacts import (
 from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.errors import (
     QID_VALIDATION_ERRORS,
-    aborts_batch_retry,
     ends_batch,
     is_persistence_failure,
+    is_qid_validation_failure,
     persistence_error,
+    raise_unless_active,
 )
 from qdash.workflow.engine.task.events import TaskEventEmitter
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
 from qdash.workflow.engine.task.mux_distributor import MuxDistributor
 from qdash.workflow.engine.task.plugin_overrides import apply_task_overrides
-from qdash.workflow.engine.task.postprocess_policy import PostprocessApplier, record_r2_metric
+from qdash.workflow.engine.task.postprocess_policy import (
+    PostprocessApplier,
+    fans_out,
+    record_r2_metric,
+)
 from qdash.workflow.engine.task.result_processor import (
     FidelityValidationError,
     R2ValidationError,
@@ -188,6 +193,9 @@ class TaskExecutor:
         result = TaskExecutionResult(task_name=task_name, task_type=task_type, qid=qid)
         # The error propagating out of the try block, which cleanup must never replace.
         active_error: BaseException | None = None
+        # Holds the qid once this invocation recorded its outcome, so a MUX member's
+        # later failure neither records it again nor rolls back its saved result.
+        terminal_qids: set[str] = set()
 
         try:
             self._start_task(task_name, task_type, qid)
@@ -213,6 +221,7 @@ class TaskExecutor:
 
             if run_result is None:
                 self._mark_completed(result, "No run result", "Completed without run result")
+                terminal_qids.add(qid)
                 return execution_record, result
 
             # Save raw results before task-specific postprocessing can fail.
@@ -225,23 +234,31 @@ class TaskExecutor:
             )
 
             postprocess_result = self._run_postprocess(task, backend, run_result, qid)
-            if postprocess_result:
-                result.output_parameters = self._postprocess.apply_and_distribute(
-                    task, backend, run_result, postprocess_result, qid, execution_record
-                )
-
-            self._mark_completed(result, f"{task_name} is completed", "Completed")
+            self._postprocess_single(
+                task,
+                backend,
+                run_result,
+                postprocess_result,
+                result,
+                execution_record,
+                terminal_qids,
+            )
             if execution_record is not None:
                 execution_record = self._update_execution(execution_record)
 
         except (R2ValidationError, FidelityValidationError, ValueError) as e:
             active_error = e
-            self._record_failure(result, e)
+            if qid not in terminal_qids:
+                self._record_failure(result, e)
             raise
 
         except Exception as e:
             active_error = e
-            self._record_failure(result, e)
+            if qid not in terminal_qids:
+                self._record_failure(result, e)
+            if isinstance(e, TaskPersistenceError):
+                # Already says the measurement ran; it reaches the caller unwrapped.
+                raise
             raise TaskExecutionError(f"Task {task_name} failed: {e}") from e
 
         except BaseException as e:
@@ -253,7 +270,7 @@ class TaskExecutor:
                 task_name, task_type, [qid], execution_record
             )
             if recording_errors:
-                _raise_unless_active(task_name, recording_errors[0], active_error)
+                raise_unless_active(task_name, recording_errors[0], active_error)
 
         result.calib_data_delta = self.state_manager.calib_data
 
@@ -380,7 +397,7 @@ class TaskExecutor:
                 task_name, task_type, started_qids, execution_record
             )
             if recording_errors:
-                _raise_unless_active(
+                raise_unless_active(
                     task_name,
                     self._batch_recording_error(task_name, qids, recording_errors[0], acquired),
                     active_error,
@@ -603,7 +620,9 @@ class TaskExecutor:
         history at once, so the files stay referenced when postprocess raises or the
         worker dies before the final record is written.
         """
-        raw_data_by_qid = self._extract_raw_data_isolated(extract, task_name, task_type, qids)
+        raw_data_by_qid = self._artifacts.extract_raw_data_isolated(
+            extract, task_name, task_type, qids
+        )
         for qid, raw_data in raw_data_by_qid.items():
             saved = self._artifacts.save_raw_data(raw_data, task_name, task_type, qid)
             if saved and execution_record is not None:
@@ -613,51 +632,6 @@ class TaskExecutor:
                     task_id=task_model.task_id,
                     raw_data_path=list(task_model.raw_data_path),
                 )
-
-    def _extract_raw_data_isolated(
-        self,
-        extract: "Callable[[list[str]], Mapping[str, list[Any]]]",
-        task_name: str,
-        task_type: str,
-        qids: list[str],
-    ) -> dict[str, list[Any]]:
-        """Return each qid's raw data, extracting qid by qid when the batch call fails.
-
-        A batch extraction that raises is retried for each qid on its own, so one qid's
-        bad result costs only that qid its raw data. A qid that still fails is left out
-        and gets a ``raw_data_save_failed`` warning.
-        """
-        try:
-            extracted = extract(qids)
-            return {qid: list(extracted.get(qid, [])) for qid in qids}
-        except Exception as err:
-            if len(qids) == 1:
-                self._warn_extraction_failed(task_name, task_type, qids[0], err)
-                return {}
-            logger.warning(
-                "Failed to extract raw data for task=%s qids=%s; retrying qid by qid",
-                task_name,
-                qids,
-                exc_info=True,
-            )
-        raw_data_by_qid: dict[str, list[Any]] = {}
-        for qid in qids:
-            try:
-                raw_data_by_qid[qid] = list(extract([qid]).get(qid, []))
-            except Exception as err:
-                self._warn_extraction_failed(task_name, task_type, qid, err)
-        return raw_data_by_qid
-
-    def _warn_extraction_failed(
-        self, task_name: str, task_type: str, qid: str, error: Exception
-    ) -> None:
-        logger.warning(
-            "Failed to extract raw data for task=%s qid=%s; continuing to postprocess",
-            task_name,
-            qid,
-            exc_info=error,
-        )
-        self._artifacts.record_raw_data_failure(task_name, task_type, qid, error, stage="extracted")
 
     def _postprocess_batch(
         self,
@@ -689,36 +663,42 @@ class TaskExecutor:
             eligible = self._mux_distributor.batch_representatives(list(results))
             fanout = {qid: members for qid, members in mux_fanout.items() if qid in eligible}
         # The batch already measured every qid, so one qid's error fails only that
-        # qid: the others are still postprocessed and the batch returns per-qid
-        # results, as the caller records them. Only a persistence failure is raised,
-        # after the loop, so the measured batch is never retried.
+        # qid: the others, and every representative's MUX members, are still
+        # postprocessed and the batch returns per-qid results, as the caller records
+        # them. Only a persistence failure is raised, after the loop, so the measured
+        # batch is never retried.
         persistence_failure: Exception | None = None
         for qid, result in results.items():
             try:
                 postprocess_result = self._run_postprocess(task, backend, run_result, qid)
                 # A task that returns no postprocess result completes without outputs,
                 # as in a single run.
+                representative_error = self._apply_and_record(
+                    task,
+                    backend,
+                    run_result,
+                    postprocess_result,
+                    result,
+                    execution_record,
+                    fan_out=qid in fanout,
+                )
+                terminal_qids.add(qid)
                 if postprocess_result and qid in fanout:
-                    result.output_parameters = self._postprocess.apply_and_distribute(
+                    self._postprocess.distribute(
                         task,
                         backend,
                         run_result,
-                        postprocess_result,
                         qid,
                         execution_record,
                         members=fanout[qid],
+                        representative_error=representative_error,
                     )
-                elif postprocess_result:
-                    result.output_parameters = self._postprocess.apply(
-                        task, backend, run_result, postprocess_result, qid, execution_record
-                    )
-                self._mark_completed(result, f"{result.task_name} is completed", "Completed")
-                terminal_qids.add(qid)
             except Exception as e:
                 if ends_batch(e):
                     raise
-                self._record_failure(result, e)
-                terminal_qids.add(qid)
+                if qid not in terminal_qids:
+                    self._record_failure(result, e)
+                    terminal_qids.add(qid)
                 if not is_persistence_failure(e):
                     continue
                 if persistence_failure is None:
@@ -727,6 +707,74 @@ class TaskExecutor:
                     persistence_failure.add_note(f"A later qid of the batch also failed: {e!r}")
         if persistence_failure is not None:
             raise persistence_failure
+
+    def _postprocess_single(
+        self,
+        task: TaskProtocol,
+        backend: "BaseBackend",
+        run_result: RunResult,
+        postprocess_result: PostProcessResult | None,
+        result: TaskExecutionResult,
+        execution_record: "ExecutionRecord | None",
+        terminal_qids: set[str],
+    ) -> None:
+        """Apply a single run's result, record its outcome, then fan it out.
+
+        The qid joins ``terminal_qids`` once its outcome is recorded.
+        """
+        representative_error = self._apply_and_record(
+            task,
+            backend,
+            run_result,
+            postprocess_result,
+            result,
+            execution_record,
+            fan_out=fans_out(task, execution_record),
+        )
+        terminal_qids.add(result.qid)
+        if postprocess_result:
+            self._postprocess.distribute(
+                task,
+                backend,
+                run_result,
+                result.qid,
+                execution_record,
+                representative_error=representative_error,
+            )
+        if representative_error is not None:
+            raise representative_error
+
+    def _apply_and_record(
+        self,
+        task: TaskProtocol,
+        backend: "BaseBackend",
+        run_result: RunResult,
+        postprocess_result: PostProcessResult | None,
+        result: TaskExecutionResult,
+        execution_record: "ExecutionRecord | None",
+        *,
+        fan_out: bool,
+    ) -> Exception | None:
+        """Apply one qid's result and record its outcome before any MUX fan-out.
+
+        Recording first means a member's later failure never rolls back a result
+        that was already saved. A representative that fans out (``fan_out``) and is
+        rejected is recorded failed, and the rejection is returned so the caller
+        raises it only after the fan-out: it must not withhold the members' results.
+        Any other error is raised unrecorded.
+        """
+        if postprocess_result:
+            try:
+                result.output_parameters = self._postprocess.apply(
+                    task, backend, run_result, postprocess_result, result.qid, execution_record
+                )
+            except Exception as e:
+                if not fan_out or not is_qid_validation_failure(e):
+                    raise
+                self._record_failure(result, e)
+                return e
+        self._mark_completed(result, f"{result.task_name} is completed", "Completed")
+        return None
 
     def _start_task(self, task_name: str, task_type: str, qid: str) -> None:
         """Create the task record if needed and mark it as running."""
@@ -941,26 +989,3 @@ class TaskExecutor:
         return execution_record.merge_calib_data(
             calib_data=self.state_manager.calib_data,
         )
-
-
-def _raise_unless_active(
-    task_name: str, recording_error: Exception, active_error: BaseException | None
-) -> None:
-    """Raise a cleanup ``recording_error`` only when no other error is propagating.
-
-    A cancellation or a task failure already on its way to the caller is what the
-    caller must see; the recording error is logged and attached to it as a note.
-    A note is invisible to the call runner, so when the recording error forbids a
-    batch retry (the batch was measured), the active error carries that marker too.
-    """
-    if active_error is None:
-        raise recording_error
-    logger.error(
-        "Recording %s failed while %s was propagating: %s",
-        task_name,
-        type(active_error).__name__,
-        recording_error,
-    )
-    active_error.add_note(f"Recording {task_name} afterwards also failed: {recording_error}")
-    if aborts_batch_retry(recording_error):
-        active_error.abort_batch_retry = True  # ty: ignore[missing-attribute]
