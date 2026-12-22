@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
 
 import { themeChange } from "theme-change";
 import { AVAILABLE_THEMES, DARK_THEMES, type ThemeName } from "@/constants/themes";
@@ -17,25 +25,31 @@ function parseTheme(value: string | null | undefined): Theme | null {
   return AVAILABLE_THEMES.includes(value as Theme) ? (value as Theme) : null;
 }
 
+function readSavedTheme(): string | null {
+  return localStorage.getItem("theme");
+}
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const defaultTheme = parseTheme(useRuntimeConfig().defaultTheme) ?? "light";
-  const [theme, setThemeState] = useState<Theme>(defaultTheme);
+  // Resolved during the first render, the way the pre-paint script in index.html resolves it,
+  // so no render or paint ever shows the default theme before the saved one.
+  const [theme, setThemeState] = useState<Theme>(
+    () => parseTheme(readSavedTheme()) ?? defaultTheme,
+  );
+
+  // Before paint, so a document the pre-paint script could not settle is fixed unseen.
+  useLayoutEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
 
   // The default is fixed for the page's lifetime, so this runs once on mount.
   useEffect(() => {
-    const savedTheme = localStorage.getItem("theme");
-    const initialTheme = parseTheme(savedTheme) ?? defaultTheme;
-    if (savedTheme && savedTheme !== initialTheme) {
-      localStorage.setItem("theme", initialTheme);
+    const savedTheme = readSavedTheme();
+    if (savedTheme && parseTheme(savedTheme) === null) {
+      localStorage.setItem("theme", defaultTheme);
     }
-    setThemeState(initialTheme);
-    document.documentElement.setAttribute("data-theme", initialTheme);
     themeChange(false);
   }, [defaultTheme]);
-
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-  }, [theme]);
 
   const setTheme = useCallback((newTheme: Theme) => {
     setThemeState(newTheme);

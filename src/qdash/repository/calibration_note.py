@@ -349,7 +349,8 @@ class MongoCalibrationNoteRepository:
         last_error: DuplicateKeyError | None = None
         for attempt in range(max_retries):
             try:
-                collection.find_one_and_update(
+                # update_one: the chip-wide master note is not read back to the worker.
+                collection.update_one(
                     query_filter,
                     {
                         "$set": update_ops,

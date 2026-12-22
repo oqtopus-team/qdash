@@ -33,15 +33,7 @@ _LIGHT_ONLY_BG_50 = re.compile(
     r"|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-50\b"
 )
 # Current `as unknown as` counts. Lower an entry when you remove casts; never raise one.
-_AS_UNKNOWN_AS_BASELINE: dict[str, int] = {
-    "ui/src/components/charts/Plot.tsx": 1,
-    "ui/src/contexts/agentChat/wire.ts": 1,
-    "ui/src/hooks/useMetricsConfig.ts": 1,
-    "ui/src/lib/blocknote/codeBlockLanguage.ts": 1,
-    "ui/src/lib/fileWorkspace.ts": 1,
-    "ui/src/lib/forum/exportThreadZip.ts": 2,
-    "ui/src/lib/transformStep.ts": 1,
-}
+_AS_UNKNOWN_AS_BASELINE: dict[str, int] = {}
 
 _DEFAULT_LINE_LIMIT = 1000
 # Current line counts of files over the default limit. Lower an entry when a file shrinks

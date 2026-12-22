@@ -55,6 +55,9 @@ class FakeExperiment:
     def get_qubit_label(self, qid: int) -> str:
         return f"Q{qid:02d}"
 
+    def get_resonator_label(self, qid: int) -> str:
+        return "R" + self.get_qubit_label(qid)
+
     def qubit_spectroscopy(self, label: str, **kwargs: Any) -> dict[str, Any]:
         self.spectroscopy_calls.append(
             {"label": label, "active_overrides": dict(self.active_overrides), **kwargs}

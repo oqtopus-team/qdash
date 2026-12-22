@@ -18,8 +18,10 @@ operation IDs, [API contracts](../../../docs/src/content/docs/developer-guide/ap
 - Put `except AppError: raise` (or `except HTTPException: raise` in a service not yet migrated)
   before any broad `except Exception`. `tests/infra/test_code_quality_guardrails.py` fails on a
   broad handler that swallows one.
-- Persist through `src/qdash/repository/` and the ODM in `qdash.dbmodel.odm`. Never import
-  `bunnet`; Ruff `TID251` rejects it. Routers and `lib/` never import `qdash.dbmodel`.
+- Persist through `src/qdash/repository/`, and import shared ODM types such as
+  `SortDirection` from `qdash.repository.types`. Only the database bootstrap in `db/` imports
+  `qdash.dbmodel`; `tests/infra/test_api_import_boundaries.py` enforces it. Never import
+  `bunnet`; Ruff `TID251` rejects it.
 - Call Prefect only from `adapters/prefect/`. Services depend on the protocols in
   `services/orchestration.py` and take an implementation as a constructor argument.
   `tests/infra/test_api_import_boundaries.py` enforces both rules.

@@ -20,7 +20,7 @@ from qdash.plugin_sdk import (
     ParameterDef,
     TaskResultParameters,
 )
-from qdash_qubex.tasks import params
+from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import DEFAULT_RABI_R2_THRESHOLD
 
 logger = logging.getLogger(__name__)

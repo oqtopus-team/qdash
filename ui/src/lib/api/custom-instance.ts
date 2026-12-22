@@ -30,13 +30,21 @@ AXIOS_INSTANCE.interceptors.request.use((config) => {
   return config;
 });
 
+/**
+ * Milliseconds a generated API request may take before it fails with a timeout, so a hung
+ * connection surfaces as an error instead of an endless spinner. A request may pass its own
+ * `timeout` (`0` waits forever). Blob downloads stream large exports and have no default.
+ */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
+
 interface CancellablePromise<T> extends Promise<T> {
   cancel: () => void;
 }
 
 /**
  * Sends a request through the shared Axios instance. The returned promise's `cancel()`
- * aborts it, and so does a caller-supplied `signal` (TanStack Query passes one).
+ * aborts it, and so does a caller-supplied `signal` (TanStack Query passes one). A request
+ * without its own `timeout` gets `DEFAULT_REQUEST_TIMEOUT_MS`, except a blob download.
  */
 export const customInstance = <T>(
   config: AxiosRequestConfig,
@@ -55,9 +63,12 @@ export const customInstance = <T>(
     for (const signal of callerSignals) signal.removeEventListener("abort", abort);
   };
 
+  const merged: AxiosRequestConfig = { ...config, ...options };
+  const timeout =
+    merged.timeout ?? (merged.responseType === "blob" ? 0 : DEFAULT_REQUEST_TIMEOUT_MS);
   const promise = AXIOS_INSTANCE<T>({
-    ...config,
-    ...options,
+    ...merged,
+    timeout,
     signal: controller.signal,
   }).finally(detach) as CancellablePromise<AxiosResponse<T>>;
 

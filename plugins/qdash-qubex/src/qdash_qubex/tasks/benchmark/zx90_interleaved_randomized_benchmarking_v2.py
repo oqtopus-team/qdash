@@ -17,7 +17,7 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
-from qdash_qubex.tasks import params
+from qdash_qubex import params
 from qdash_qubex.tasks.base import readout_duration_run_parameter
 from qdash_qubex.tasks.benchmark.paired_interleaved_randomized_benchmarking import (
     PairedIRBTask,
@@ -108,10 +108,8 @@ class ZX90InterleavedRandomizedBenchmarkingV2(PairedIRBTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
-        control_qid, target_qid = qid.split("-", maxsplit=1)
-        control = self.get_qubit_label(backend, control_qid)
-        target = self.get_qubit_label(backend, target_qid)
-        label = f"{control}-{target}"
+        control, target = self.get_coupling_labels(backend, qid)
+        label = self.get_coupling_label(backend, qid)
         x90 = {qubit: exp.drag_hpi_pulse[qubit] for qubit in (control, target)}
         x180 = {control: exp.drag_pi_pulse[control]}
         zx90 = exp.zx90(control, target, x180=x180, **self._resolved_zx90_kwargs())

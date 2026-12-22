@@ -28,6 +28,7 @@ from qdash.api.dependencies import (
     get_project_import_service,
     get_project_service,
     get_provenance_service,
+    get_run_triage_service,
     get_task_file_service,
     get_task_result_service,
     get_task_service,
@@ -50,6 +51,7 @@ from qdash.api.services.note import NoteService
 from qdash.api.services.project_import import ProjectImportService
 from qdash.api.services.project_service import ProjectService
 from qdash.api.services.provenance import ProvenanceService
+from qdash.api.services.run_triage_service import RunTriageService
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.api.services.task_service import TaskService
@@ -76,6 +78,7 @@ NoteServiceDep = Annotated[NoteService, Depends(get_note_service)]
 ProjectImportServiceDep = Annotated[ProjectImportService, Depends(get_project_import_service)]
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 ProvenanceServiceDep = Annotated[ProvenanceService, Depends(get_provenance_service)]
+RunTriageServiceDep = Annotated[RunTriageService, Depends(get_run_triage_service)]
 TaskFileServiceDep = Annotated[TaskFileService, Depends(get_task_file_service)]
 TaskResultServiceDep = Annotated[TaskResultService, Depends(get_task_result_service)]
 TaskServiceDep = Annotated[TaskService, Depends(get_task_service)]

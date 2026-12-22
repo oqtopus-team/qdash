@@ -12,7 +12,7 @@ import {
   type QDashQueryValue,
 } from "@oqtopus-team/qdash-sdk";
 
-import { qdashRequestSignal } from "./connection-scope.js";
+import { qdashRequestSignal } from "./request-signal.js";
 import {
   checkInteger,
   checkTaskHistory,

@@ -69,6 +69,40 @@ def test_writer_file_streams_to_the_given_path(tmp_path: Path) -> None:
     assert path.read_text(encoding="utf-8") == "a,b\n1,2\n"
 
 
+def test_path_file_copies_the_source_when_saved(tmp_path: Path) -> None:
+    source = tmp_path / "run" / "Result.H5"
+    source.parent.mkdir()
+    source.write_bytes(b"\x89HDF first")
+    artifact = RawDataFile.from_path(source, media_type="application/x-hdf5")
+    source.write_bytes(b"\x89HDF saved")
+
+    path = artifact.write(tmp_path / "raw.h5")
+
+    assert (artifact.extension, artifact.media_type) == ("h5", "application/x-hdf5")
+    assert path.read_bytes() == b"\x89HDF saved"
+    assert source.read_bytes() == b"\x89HDF saved"
+
+
+def test_path_file_takes_an_explicit_extension(tmp_path: Path) -> None:
+    source = tmp_path / "result"
+    source.write_bytes(b"PAR1")
+
+    assert RawDataFile.from_path(str(source), extension="parquet").extension == "parquet"
+    with pytest.raises(ValueError, match="Unsafe or empty raw data file extension"):
+        RawDataFile.from_path(source)
+
+
+def test_path_file_conforms_only_while_its_source_exists(tmp_path: Path) -> None:
+    source = tmp_path / "shots.npz"
+    source.write_bytes(b"PK\x03\x04")
+    artifact = RawDataFile.from_path(source)
+
+    _run_with_raw_data([artifact])
+    source.unlink()
+    with pytest.raises(AssertionError, match="failed to write: FileNotFoundError"):
+        _run_with_raw_data([artifact])
+
+
 @pytest.mark.parametrize(
     ("extension", "expected"),
     [(".H5", "h5"), ("npz", "npz"), ("tar.gz", "tar.gz"), ("x-custom_1", "x-custom_1")],

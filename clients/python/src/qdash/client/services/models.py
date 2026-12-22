@@ -1285,6 +1285,24 @@ class ArchiveFlowResponse(BaseModel):
     """
 
 
+class ArtifactMetadataResponse(BaseModel):
+    """
+    File metadata of a calibration artifact in any format.
+    """
+
+    filename: Annotated[str, Field(title="Filename")]
+    extension: Annotated[str, Field(title="Extension")]
+    """
+    Lowercase file extension without the dot, or empty
+    """
+    media_type: Annotated[str, Field(title="Media Type")]
+    size_bytes: Annotated[int, Field(ge=0, title="Size Bytes")]
+    previewable: Annotated[bool, Field(title="Previewable")]
+    """
+    Whether `previewArtifactByPath` can build a table preview of the file
+    """
+
+
 class ArtifactPreviewResponse(BaseModel):
     """
     Tabular preview of a NetCDF calibration artifact.

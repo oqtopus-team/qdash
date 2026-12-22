@@ -105,11 +105,9 @@ class PairedIRBTask(QubexTask):
     ) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        readout_amplitude = self._get_readout_amplitude_value()
-        readout_amplitudes = exp.params.readout_amplitude
-        original_readout_amplitude = readout_amplitudes.get(label)
-        readout_amplitudes[label] = readout_amplitude
-        try:
+        with self.session_overrides(
+            backend, readout_amplitude={label: self._get_readout_amplitude_value()}
+        ):
             hpi = exp.drag_hpi_pulse[label]
             return self._run_paired_irb(
                 backend,
@@ -120,11 +118,6 @@ class PairedIRBTask(QubexTask):
                 interleaved_waveform=hpi if gate == "X90" else exp.drag_pi_pulse[label],
                 x90={label: hpi},
             )
-        finally:
-            if original_readout_amplitude is None:
-                readout_amplitudes.pop(label, None)
-            else:
-                readout_amplitudes[label] = original_readout_amplitude
 
     @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:

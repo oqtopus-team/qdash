@@ -40,9 +40,9 @@ measurement.
 ## Raw data
 
 QDash saves the data a task measured before `postprocess()` runs, so it survives a failed fit.
-Return it from `extract_raw_data()` as `PreFitRawData` (or another `NetCDFDataModel`); the
-default returns nothing. The raw-data models are experimental until QDash settles a
-format-agnostic artifact contract, so their shape may still change in a minor release.
+Return it from `extract_raw_data()` as `PreFitRawData` (or another `NetCDFDataModel`) for NetCDF,
+or as a `RawDataFile` for any other format; the default returns nothing. The raw-data types are
+experimental, so their shape may still change in a minor release.
 
 ```python
 import numpy as np
@@ -61,6 +61,17 @@ class CheckResonator(MyLabTask):
                 source_type="my_lab.resonator",
             )
         ]
+```
+
+A `RawDataFile` holds bytes, JSON, a copy of an existing file, or a writer callable, and QDash
+stores it under its `extension`:
+
+```python
+from qdash.plugin_sdk import RawDataFile
+
+RawDataFile.from_json({"shots": [0, 1, 1]})
+RawDataFile.from_path(run_dir / "result.h5", media_type="application/x-hdf5")
+RawDataFile.from_writer(extension="npz", writer=lambda path: np.savez(path, signal=signal))
 ```
 
 The conformance kit writes every returned item to a temporary file, as QDash does: a

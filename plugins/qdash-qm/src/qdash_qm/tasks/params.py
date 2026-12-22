@@ -1,7 +1,7 @@
 """Calibration parameters the ``qm`` tasks write to the QDash database.
 
 The names, storage units, and descriptions match the QDash Qubex registry
-(``qdash_qubex.tasks.params``), so results from either backend land on the same metrics;
+(``qdash_qubex.params``), so results from either backend land on the same metrics;
 ``pi_scale`` and ``readout_snr`` are the only ones Qubex does not define. The Qubex registry is
 not imported because its package imports ``qubex``. The task catalog reads
 this module statically, so every definition must stay a module-level

@@ -29,6 +29,18 @@ class ArtifactPreviewResponse(BaseModel):
     truncated: bool
 
 
+class ArtifactMetadataResponse(BaseModel):
+    """File metadata of a calibration artifact in any format."""
+
+    filename: str
+    extension: str = Field(description="Lowercase file extension without the dot, or empty")
+    media_type: str
+    size_bytes: int = Field(ge=0)
+    previewable: bool = Field(
+        description="Whether `previewArtifactByPath` can build a table preview of the file"
+    )
+
+
 class ExecutionLockStatusResponse(BaseModel):
     """Response model for the fetch_execution_lock_status endpoint."""
 
