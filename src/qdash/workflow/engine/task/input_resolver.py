@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.workflow.engine.task import snapshot_parameters
 from qdash.workflow.engine.task.types import (
-    BatchInputParametersTask,
     PostBatchRunParametersTask,
     batch_runner_of,
 )
@@ -255,8 +254,8 @@ class TaskInputResolver:
         The task's ``batch_runner`` resolves the qid's stored calibration inputs
         first, so run parameters that depend on them (such as a sweep narrowed by the
         qid's frequency window) are recorded as measured, and then keeps the run
-        parameters recorded for the qid. A task without a runner uses its optional
-        legacy ``prepare_batch_inputs`` and ``batch_input_parameters`` hooks instead.
+        parameters recorded for the qid. A task without a runner records no inputs
+        for the qid, only its run parameters.
         """
         runner = batch_runner_of(task)
         if runner is not None:
@@ -269,27 +268,7 @@ class TaskInputResolver:
             run_params = self.resolve_and_record_run_parameters(task, backend, qid)
             runner.record_run_parameters(qid)
             return run_params
-        prepare_batch_inputs = getattr(task, "prepare_batch_inputs", None)
-        if callable(prepare_batch_inputs):
-            prepare_batch_inputs(backend, qid)
-        self.record_batch_input_parameters(task, qid)
         return self.resolve_and_record_run_parameters(task, backend, qid)
-
-    def record_batch_input_parameters(self, task: "TaskProtocol", qid: str) -> None:
-        """Record the inputs a batch task resolved for ``qid`` on ``qid``'s result.
-
-        Only a task implementing ``batch_input_parameters`` records any, so the
-        qid's record names the calibration it ran with, as a single run's does,
-        and a re-execution can replay it from the snapshot.
-        """
-        if not isinstance(task, BatchInputParametersTask):
-            return
-        parameters = task.batch_input_parameters(qid)
-        if parameters is None:
-            return
-        self.state_manager.put_input_parameters(
-            task.get_name(), dict(parameters), task.get_task_type(), qid
-        )
 
     def record_post_batch_run_parameters(self, task: "TaskProtocol", qids: list[str]) -> None:
         """Re-record the qids whose run parameters the batch run changed.

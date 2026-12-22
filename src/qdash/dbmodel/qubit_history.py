@@ -78,7 +78,12 @@ class QubitHistoryDocument(Document):
 
     @classmethod
     def create_history(cls, qubit: QubitModel) -> "QubitHistoryDocument":
-        """Create a history record from a QubitDocument."""
+        """Record today's history for a QubitDocument with one atomic upsert.
+
+        The first call of the day creates the record with fresh ``system_info``; later
+        calls refresh its data and keep that ``system_info``. Concurrent first writers
+        of the same qid never race on the unique daily key.
+        """
         today = local_now().strftime("%Y%m%d")
         cooldown_id = current_cooldown_id(project_id=qubit.project_id, chip_id=qubit.chip_id)
         username = qubit.username
@@ -86,33 +91,18 @@ class QubitHistoryDocument(Document):
             msg = "QubitDocument.username is required to create history"
             raise ValueError(msg)
         user_id = qubit.user_id or user_id_for_username(username)
-        existing_history = cls.find_one(
-            {
-                "project_id": qubit.project_id,
-                "chip_id": qubit.chip_id,
-                "qid": qubit.qid,
-                "recorded_date": today,
-            }
-        ).run()
-        if existing_history is not None:
-            history = existing_history
-            history.user_id = user_id
-            history.username = username
-            history.data = qubit.data
-            history.status = qubit.status
-            history.cooldown_id = cooldown_id
-        else:
-            # Create a new history record
-            history = cls(
-                project_id=qubit.project_id,
-                user_id=user_id,
-                username=username,
-                qid=qubit.qid,
-                status=qubit.status,
-                chip_id=qubit.chip_id,
-                data=qubit.data,
-                cooldown_id=cooldown_id,
-                system_info=SystemInfoModel(),
-            )
-        history.save()
-        return history
+        history = cls(
+            project_id=qubit.project_id,
+            user_id=user_id,
+            username=username,
+            qid=qubit.qid,
+            status=qubit.status,
+            chip_id=qubit.chip_id,
+            data=qubit.data,
+            cooldown_id=cooldown_id,
+            system_info=SystemInfoModel(),
+            recorded_date=today,
+        )
+        return history.upsert_by(
+            ("project_id", "chip_id", "qid", "recorded_date"), insert_only=("system_info",)
+        )

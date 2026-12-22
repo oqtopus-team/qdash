@@ -1,9 +1,8 @@
 """Tests that downstream tasks pass resolved pulse waveforms explicitly to Qubex."""
 
-from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import DEFAULT, MagicMock
 
 import pytest
 
@@ -87,11 +86,11 @@ def test_t2_echo_passes_resolved_pi_pulse_as_cpmg(
     task.input_parameters["readout_amplitude"] = InputParameterModel(value=0.2)
     if isinstance(task, CheckT2EchoAverage):
         task.run_parameters["n_runs"].value = 1
-    monkeypatch.setattr(task, "_apply_frequency_override", lambda *_args: nullcontext())
-    monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
+    monkeypatch.setattr(task, "_control_frequency_override", lambda *_args: {})
 
     task.run(cast("QubexBackend", _backend_for(exp)), "1")
 
+    assert exp.params.readout_amplitude == {}
     assert task_type.input_spec["pi_amplitude"].resolution == "database_required"
     assert task_type.input_spec["pi_duration"].resolution == "database_required"
     pi.shifted.assert_called_once_with(pytest.approx(1.5707963267948966))
@@ -145,6 +144,7 @@ def test_check_cross_resonance_passes_control_and_target_x90_explicitly(
     raw_result.data = {"figs_history": []}
     raw_result.__getitem__.side_effect = {"coeffs_history": []}.__getitem__
     obtain_cr_params = MagicMock(return_value=raw_result)
+    seen: list[dict[str, float]] = []
     cr_params = {
         "duration": 100.0,
         "cr_amplitude": 0.2,
@@ -165,6 +165,9 @@ def test_check_cross_resonance_passes_control_and_target_x90_explicitly(
         calib_note=SimpleNamespace(get_cr_param=lambda _label: cr_params),
     )
     monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
+    obtain_cr_params.side_effect = lambda *_args, **_kwargs: (
+        seen.append(dict(exp.params.readout_amplitude)) or DEFAULT
+    )
 
     task.run(cast("QubexBackend", _backend_for(exp)), "0-1")
 
@@ -175,7 +178,8 @@ def test_check_cross_resonance_passes_control_and_target_x90_explicitly(
     assert obtain_cr_params.call_args.kwargs["adiabatic_safe_factor"] == 0.7
     assert obtain_cr_params.call_args.kwargs["max_amplitude"] == 0.8
     assert obtain_cr_params.call_args.kwargs["max_time_range"] == 4096
-    assert exp.params.readout_amplitude == {"Q00": 0.2, "Q01": 0.3}
+    assert seen == [{"Q00": 0.2, "Q01": 0.3}]
+    assert exp.params.readout_amplitude == {}
     for role in ("control", "target"):
         assert task.input_spec[f"{role}_drag_hpi_duration"].resolution == "database_required"
 

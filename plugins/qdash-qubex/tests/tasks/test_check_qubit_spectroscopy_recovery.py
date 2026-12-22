@@ -134,6 +134,7 @@ def _single_task(
     exp = _box_experiment(sweeps)
     monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, qid: f"Q{int(qid):02d}")
+    monkeypatch.setattr(task, "get_resonator_label", lambda _backend, qid: "R" + f"Q{int(qid):02d}")
     monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
     monkeypatch.setattr(
         task, "_modified_qubit_readout_frequencies", lambda *args, **kwargs: nullcontext()
@@ -719,6 +720,7 @@ def _multiplexed(monkeypatch: pytest.MonkeyPatch, sweeps: Sweeps) -> tuple[Any, 
     monkeypatch.setattr(check_qubit_spectroscopy, "multiplexed_multi_qubit_spectroscopy", shim)
     exp = _box_experiment(sweeps)
     exp.get_qubit_label = lambda qid: f"Q{qid:02d}"
+    exp.get_resonator_label = lambda qid: "R" + f"Q{qid:02d}"
     exp.calib_note = SimpleNamespace(save=lambda: None)
     return (task, FakeBackend(exp)), targets_per_call
 

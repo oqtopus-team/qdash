@@ -144,13 +144,6 @@ class RunnerTask:
         self.events.append("legacy:batch_run")
         return RunResult(raw_result={qid: {} for qid in qids})
 
-    def prepare_batch_inputs(self, backend: Any, qid: str) -> None:
-        self.events.append("legacy:prepare_batch_inputs")
-
-    def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
-        self.events.append("legacy:batch_input_parameters")
-        return None
-
     def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
         self.events.append("legacy:post_batch_run_parameters")
         return None
@@ -360,10 +353,6 @@ def test_a_task_without_a_runner_runs_its_legacy_batch_hooks(
 
     assert all(result.success for result in results.values())
     assert [event for event in task.events if event.startswith(("legacy", "extract"))] == [
-        "legacy:prepare_batch_inputs",
-        "legacy:batch_input_parameters",
-        "legacy:prepare_batch_inputs",
-        "legacy:batch_input_parameters",
         "legacy:prepare_batch_mux_participants",
         "legacy:batch_run",
         "legacy:post_batch_run_parameters",

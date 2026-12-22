@@ -361,7 +361,7 @@ def test_an_unknown_outcome_in_a_plain_resonator_spectroscopy_aborts(monkeypatch
     monkeypatch.setattr(module, "supports_centered_sweep", lambda _exp: False)
 
     with pytest.raises(Quel3HardwareStateError, match="resonator spectroscopy of Q00"):
-        task._measure(SimpleNamespace(resonator_spectroscopy=spectroscopy), "Q00", None)
+        task._measure(SimpleNamespace(resonator_spectroscopy=spectroscopy), "Q00", "RQ00", None)
 
 
 def test_a_restore_qubex_could_not_finish_while_measuring_the_delay_aborts() -> None:

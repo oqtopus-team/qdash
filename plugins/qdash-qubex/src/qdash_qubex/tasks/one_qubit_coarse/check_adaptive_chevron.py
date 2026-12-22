@@ -21,13 +21,16 @@ from qdash.plugin_sdk import (
     outputs,
     run_logger,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.chevron import (
     multiplexed_adaptive_chevron,
     temporary_readout_amplitudes,
 )
-from qdash_qubex.tasks._multiplexed.sweep import default_max_readout_span_ghz
+from qdash_qubex.tasks._multiplexed.sweep import (
+    max_readout_span_ghz,
+    record_default_max_readout_span,
+)
 from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
 from qdash_qubex.tasks._runtime.quel3_workarounds import guard_quel3_execution
 from qdash_qubex.tasks.base import (
@@ -199,9 +202,14 @@ class CheckAdaptiveChevron(QubexTask):
         resonant_frequency_value, target_amplitude_value = fitted_outputs(
             result, label, amplitude_bounds=(CONTROL_AMPLITUDE_MIN, CONTROL_AMPLITUDE_MAX)
         )
-        self.output_parameters["qubit_frequency"].value = resonant_frequency_value
-        self.output_parameters["control_amplitude"].value = target_amplitude_value
-        output_parameters = self.attach_execution_id(execution_id)
+        # A batch postprocesses every qid with this one task, so build fresh outputs.
+        output_parameters = self.build_output_parameters(
+            execution_id,
+            {
+                "qubit_frequency": resonant_frequency_value,
+                "control_amplitude": target_amplitude_value,
+            },
+        )
 
         figures = build_figures(result, label, resonant_frequency_value)
         validation_error = self._validation_error(result, label)
@@ -216,7 +224,8 @@ class CheckAdaptiveChevron(QubexTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
-        label = exp.get_qubit_label(int(qid))
+        label = self.get_qubit_label(backend, qid)
+        resonator_label = self.get_resonator_label(backend, qid)
 
         readout_frequency = self.input_parameters["readout_frequency"]
         control_frequency = self.input_parameters["control_frequency"]
@@ -250,12 +259,15 @@ class CheckAdaptiveChevron(QubexTask):
 
         amplitudes = retry_amplitudes(ctrl_amp_value, self._retry_power_offsets_db())
 
-        exp.params.readout_amplitude[label] = readout_amp
         attempts: list[Attempt] = []
-        with self._modified_qubit_readout_frequencies(
-            exp,
-            qubit_label=label,
-            frequency_overrides={label: control_freq, "R" + label: readout_freq},
+        with (
+            self.session_overrides(backend, readout_amplitude={label: readout_amp}),
+            self._modified_qubit_readout_frequencies(
+                exp,
+                qubit_label=label,
+                resonator_label=resonator_label,
+                frequency_overrides={label: control_freq, resonator_label: readout_freq},
+            ),
         ):
             for amplitude in amplitudes:
                 attempt_result = self._run_adaptive_chevron(
@@ -282,26 +294,6 @@ class CheckAdaptiveChevron(QubexTask):
         result["readout_amplitude_used"] = readout_amp
         return RunResult(raw_result=result)
 
-    def _run_value(self, name: str) -> Any:
-        """A run parameter's value, or its declared default when the snapshot lacks it."""
-        parameter = self.run_parameters.get(name)
-        if parameter is None:
-            parameter = self.run_spec[name].create_model()
-        return None if parameter.value is None else parameter.get_value()
-
-    def _max_readout_span(self, exp: Any) -> float:
-        """The explicit readout span override, or the backend default when it is blank."""
-        span = self._run_value("max_readout_span_ghz")
-        return default_max_readout_span_ghz(exp) if span is None else float(span)
-
-    def _resolve_max_readout_span(self, backend: QubexBackend) -> None:
-        """Record the backend's default readout span when multiplexing leaves it blank."""
-        parameter = self.run_parameters.get("max_readout_span_ghz")
-        if parameter is None or parameter.value is not None:
-            return
-        if self._run_value("multiplex_qubits"):
-            parameter.value = default_max_readout_span_ghz(self.get_experiment(backend))
-
     @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
         """Restore missing run parameters and record the backend's default readout span."""
@@ -309,7 +301,11 @@ class CheckAdaptiveChevron(QubexTask):
         for name in SNAPSHOT_DEFAULTED_RUN_PARAMETERS:
             if name not in self.run_parameters:
                 self.run_parameters[name] = self.run_spec[name].create_model()
-        self._resolve_max_readout_span(backend)
+        record_default_max_readout_span(
+            self.run_parameters,
+            multiplexed=bool(self._run_value("multiplex_qubits")),
+            get_exp=lambda: self.get_experiment(backend),
+        )
 
     def _retry_power_offsets_db(self) -> list[float]:
         return parse_retry_power_offsets(self._run_value("retry_power_offsets_db"))
@@ -363,6 +359,7 @@ class CheckAdaptiveChevron(QubexTask):
         """
         exp = self.get_experiment(backend)
         labels = {qid: self.get_qubit_label(backend, qid) for qid in qids}
+        resonator_labels = {labels[qid]: self.get_resonator_label(backend, qid) for qid in qids}
         inputs: dict[str, ChevronInputs] = {}
         input_errors: dict[str, str] = {}
         for qid, label in labels.items():
@@ -398,7 +395,9 @@ class CheckAdaptiveChevron(QubexTask):
             }
             if not amplitudes:
                 break
-            result = self._measure_units(exp, unit_labels, inputs, amplitudes, slots)
+            result = self._measure_units(
+                exp, unit_labels, inputs, amplitudes, slots, resonator_labels
+            )
             for label, amplitude in amplitudes.items():
                 error = self._validation_error(result, label)
                 attempts[label].record(amplitude, result, error)
@@ -435,6 +434,7 @@ class CheckAdaptiveChevron(QubexTask):
         inputs: Mapping[str, ChevronInputs],
         amplitudes: Mapping[str, float],
         slots: Mapping[str, int],
+        resonator_labels: Mapping[str, str],
     ) -> dict[str, Any]:
         """One attempt for the qubits in ``amplitudes``, merged into one result.
 
@@ -455,7 +455,10 @@ class CheckAdaptiveChevron(QubexTask):
                 merge_unit_result(merged, result)
             return merged
         for labels in active_units:
-            result = self._run_single(exp, labels[0], inputs[labels[0]], amplitudes[labels[0]])
+            label = labels[0]
+            result = self._run_single(
+                exp, label, resonator_labels[label], inputs[label], amplitudes[label]
+            )
             merged["readout_groups"].append(labels)
             merge_unit_result(merged, result)
         return merged
@@ -488,7 +491,9 @@ class CheckAdaptiveChevron(QubexTask):
                 readout_amplitudes={label: inputs[label].readout_amplitude for label in labels},
                 mux_slots={label: slots[label] for label in labels if label in slots} or None,
                 mux_units=mux_units,
-                max_readout_span_ghz=self._max_readout_span(exp),
+                max_readout_span_ghz=max_readout_span_ghz(
+                    self._run_value("max_readout_span_ghz"), exp
+                ),
                 allow_adjacent=bool(self._run_value("allow_adjacent_multiplex")),
                 n_shots=self.run_parameters["shots"].get_value(),
                 shot_interval=self.run_parameters["interval"].get_value(),
@@ -497,7 +502,12 @@ class CheckAdaptiveChevron(QubexTask):
             )
 
     def _run_single(
-        self, exp: Any, label: str, inputs: ChevronInputs, amplitude: float
+        self,
+        exp: Any,
+        label: str,
+        resonator_label: str,
+        inputs: ChevronInputs,
+        amplitude: float,
     ) -> dict[str, Any]:
         """Measure one qubit with the Qubex adaptive chevron under ``run``'s settings."""
         with (
@@ -505,9 +515,10 @@ class CheckAdaptiveChevron(QubexTask):
             self._modified_qubit_readout_frequencies(
                 exp,
                 qubit_label=label,
+                resonator_label=resonator_label,
                 frequency_overrides={
                     label: inputs.control_frequency,
-                    "R" + label: inputs.readout_frequency,
+                    resonator_label: inputs.readout_frequency,
                 },
             ),
         ):

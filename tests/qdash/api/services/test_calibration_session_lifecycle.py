@@ -804,7 +804,15 @@ class TestSweeper:
                 finished.set()
                 return []
 
-        task = run_lifecycle_sweeper(Blocking(), interval_seconds=0.01)  # ty: ignore[invalid-argument-type]
+        class Idle:
+            async def sweep(self, *, stop: Any = None) -> int:
+                return 0
+
+        task = run_lifecycle_sweeper(
+            Blocking(),  # ty: ignore[invalid-argument-type]
+            triage=Idle(),
+            interval_seconds=0.01,
+        )
         assert task is not None
         await asyncio.to_thread(started.wait, 5)
         task.cancel()
@@ -845,18 +853,15 @@ class TestSweeper:
 
 
 @pytest.mark.asyncio
-async def test_the_sweeper_keeps_one_triage_service_so_its_sweeps_rotate(monkeypatch):
+async def test_the_sweeper_keeps_one_triage_service_so_its_sweeps_rotate():
     import asyncio
 
-    from qdash.api.services import run_triage_service
     from qdash.api.services.calibration_session_lifecycle import run_lifecycle_sweeper
 
-    created: list[object] = []
     swept = asyncio.Event()
 
     class Triage:
         def __init__(self) -> None:
-            created.append(self)
             self.sweeps = 0
 
         async def sweep(self, *, stop: Any = None) -> int:
@@ -869,13 +874,17 @@ async def test_the_sweeper_keeps_one_triage_service_so_its_sweeps_rotate(monkeyp
         def sweep(self, *, stop: Any) -> list[Any]:
             return []
 
-    monkeypatch.setattr(run_triage_service, "RunTriageService", Triage)
-    task = run_lifecycle_sweeper(Idle(), interval_seconds=0.01)  # ty: ignore[invalid-argument-type]
+    triage = Triage()
+    task = run_lifecycle_sweeper(
+        Idle(),  # ty: ignore[invalid-argument-type]
+        triage=triage,
+        interval_seconds=0.01,
+    )
     await asyncio.wait_for(swept.wait(), timeout=5)
     task.cancel()
     await asyncio.wait({task})
 
-    assert len(created) == 1
+    assert triage.sweeps >= 3
 
 
 def test_no_environment_setting_controls_the_sweep():

@@ -3,8 +3,8 @@
 A task's ``extract_raw_data`` returns artifacts QDash writes under the calibration
 directory. Any object satisfying :class:`RawDataArtifact` (a file ``extension``, an optional
 ``media_type``, and ``write(path)``) is accepted, so a plugin may store HDF5, NPZ, JSON, or
-any other format. :class:`RawDataFile` builds one from bytes, a JSON payload, or a writer
-callable. NetCDF remains the default and the only format the QDash UI previews.
+any other format. :class:`RawDataFile` builds one from bytes, a JSON payload, an existing
+file, or a writer callable. NetCDF remains the default and the only format the QDash UI previews.
 
 ``NetCDFDataModel`` is a QDash-owned Pydantic base that writes one model as one NetCDF4
 file without importing Qubex. It writes the layout of Qubex ``DataModel`` (format
@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -47,6 +48,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from qdash.plugin_sdk._netcdf_lock import NETCDF_LOCK
 
 if TYPE_CHECKING:
+    import os
     from collections.abc import Callable
 
     import numpy as np
@@ -126,11 +128,12 @@ def normalize_raw_data_extension(extension: str) -> str:
 class RawDataFile:
     """A raw-data artifact of any format, held as bytes or produced by a writer.
 
-    Give exactly one of ``content`` or ``writer``; the factories :meth:`from_json` and
-    :meth:`from_writer` cover the common cases::
+    Give exactly one of ``content`` or ``writer``; the factories :meth:`from_json`,
+    :meth:`from_path`, and :meth:`from_writer` cover the common cases::
 
         RawDataFile(content=h5_bytes, extension="h5", media_type="application/x-hdf5")
         RawDataFile.from_json({"shots": [0, 1, 1]})
+        RawDataFile.from_path(run_dir / "result.h5", media_type="application/x-hdf5")
         RawDataFile.from_writer(extension="npz", writer=lambda path: np.savez(path, x=x))
 
     A writer receives the destination path and must create the file there; its return value
@@ -166,6 +169,29 @@ class RawDataFile:
         """Return a file holding ``payload`` as strict UTF-8 JSON (no NaN or infinity)."""
         text = json.dumps(payload, ensure_ascii=False, allow_nan=False)
         return cls(content=text.encode("utf-8"), extension=extension, media_type=media_type)
+
+    @classmethod
+    def from_path(
+        cls,
+        source: str | os.PathLike[str],
+        *,
+        extension: str | None = None,
+        media_type: str | None = None,
+    ) -> RawDataFile:
+        """Return a file that copies ``source``, an existing file, when QDash saves it.
+
+        ``extension`` defaults to the last suffix of ``source``, so ``result.h5`` is stored
+        as ``h5``. The copy happens at save time, so ``source`` must still exist then; keep
+        it outside a temporary directory the task removes before returning.
+        """
+        source_path = Path(source)
+        if extension is None:
+            extension = source_path.suffix
+        return cls(
+            extension=extension,
+            writer=lambda path: shutil.copyfile(source_path, path),
+            media_type=media_type,
+        )
 
     @classmethod
     def from_writer(

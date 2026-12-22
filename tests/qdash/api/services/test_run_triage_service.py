@@ -434,6 +434,37 @@ class TestAutoRecover:
         assert AgentSessionDocument.find({}).count() == 0
         assert "no agent session was opened" in chat.calls[0].opening
 
+    @pytest.mark.asyncio
+    async def test_the_provided_service_opens_recovery_sessions_through_the_dependency_layer(
+        self, monkeypatch
+    ):
+        from qdash.api import dependencies
+
+        class Refusing:
+            def create_session(self, **_: Any) -> Any:
+                raise RuntimeError("opened through the provider")
+
+        requested: list[Refusing] = []
+
+        def provider() -> Refusing:
+            requested.append(Refusing())
+            return requested[-1]
+
+        monkeypatch.setattr(dependencies, "get_agent_session_service", provider)
+        _session()
+        _run(mode=RunTriageMode.AUTO_RECOVER)
+        _execution("cpr-1")
+        _lobster_tasks()
+        claimed = RunTriageService.claim("cpr-1")
+        assert claimed is not None
+
+        await dependencies.get_run_triage_service().execute(claimed, RunFlowEndState.COMPLETED)
+
+        triage = _triage()
+        assert len(requested) == 1
+        assert triage.status == RunTriageStatus.FAILED
+        assert triage.error == "RuntimeError: opened through the provider"
+
     def test_retry_budget_is_per_qubit_and_capped(self):
         config = RunTriageConfig(enabled=True, max_retries_per_qubit=2, max_total_retries=5)
         assert retry_budget(config, 1) == 2

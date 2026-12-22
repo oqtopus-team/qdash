@@ -4,18 +4,41 @@ from __future__ import annotations
 
 import json
 import math
+import mimetypes
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from netCDF4 import Dataset
 
-from qdash.api.schemas.execution import ArtifactPreviewResponse
+from qdash.api.schemas.execution import ArtifactMetadataResponse, ArtifactPreviewResponse
 from qdash.plugin_sdk._netcdf_lock import NETCDF_LOCK
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 _PREVIEW_ROW_LIMIT = 50
+_PREVIEWABLE_EXTENSIONS = frozenset({"nc"})
+
+
+def artifact_media_type(path: Path) -> str:
+    """Return the media type to serve ``path`` with; unknown formats are binary.
+
+    Raw data may be in any format a plugin chose, and Starlette would label an unknown
+    extension (``.h5``, ``.npz``, ``.parquet``) as ``text/plain``.
+    """
+    return mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+
+
+def describe_artifact(path: Path) -> ArtifactMetadataResponse:
+    """Return the file metadata of an artifact without reading its contents."""
+    extension = path.suffix.removeprefix(".").lower()
+    return ArtifactMetadataResponse(
+        filename=path.name,
+        extension=extension,
+        media_type=artifact_media_type(path),
+        size_bytes=path.stat().st_size,
+        previewable=extension in _PREVIEWABLE_EXTENSIONS,
+    )
 
 
 def _json_metadata(dataset: Dataset) -> dict[str, Any]:

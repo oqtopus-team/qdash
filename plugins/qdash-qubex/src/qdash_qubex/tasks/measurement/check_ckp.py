@@ -20,10 +20,11 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
-from qdash_qubex.tasks import params
+from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
     first_validation_error,
+    validate_shots_interval,
 )
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -136,10 +137,9 @@ class CheckCKP(QubexTask):
         return ProgressPlan(5, 18)
 
     def _run_kwargs(self) -> dict[str, Any]:
-        n_shots = int(self.run_parameters["shots"].get_value())
-        interval = float(self.run_parameters["interval"].get_value())
-        if n_shots <= 0 or not math.isfinite(interval) or interval <= 0:
-            raise ValueError("shots and interval must be finite and positive")
+        n_shots, interval = validate_shots_interval(
+            self.run_parameters["shots"].get_value(), self.run_parameters["interval"].get_value()
+        )
         target_min_qubit_detuning = float(
             self.run_parameters["target_min_qubit_detuning"].get_value()
         )

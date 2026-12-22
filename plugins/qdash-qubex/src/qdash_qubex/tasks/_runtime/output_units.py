@@ -31,3 +31,26 @@ def from_ghz(value: Any, unit: Unit | str) -> float | None:
 def to_ghz(value: float, unit: Unit | str) -> float:
     """Convert a declared input value in ``unit`` to GHz, the frequency unit of Qubex."""
     return convert_unit(value, unit, Unit.GHz)
+
+
+def from_ns(value: float, unit: Unit | str) -> float:
+    """Convert a Qubex time in ns to ``unit``.
+
+    A NaN or infinite value is returned unchanged rather than raising, so the
+    output validation of the task still sees and rejects it; it is never coerced.
+    """
+    number = float(value)
+    if not math.isfinite(number):
+        return number
+    return convert_unit(number, Unit.ns, unit)
+
+
+def to_ns(value: float, unit: Unit | str) -> float:
+    """Convert a time in ``unit`` to ns, the time unit of Qubex.
+
+    A NaN or infinite value is returned unchanged, as in :func:`from_ns`.
+    """
+    number = float(value)
+    if not math.isfinite(number):
+        return number
+    return convert_unit(number, unit, Unit.ns)

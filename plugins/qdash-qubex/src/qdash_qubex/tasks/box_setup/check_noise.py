@@ -32,5 +32,4 @@ class CheckNoise(QubexTask):
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         exp.check_noise()
-        self.save_calibration(backend)
         return RunResult(raw_result=None)

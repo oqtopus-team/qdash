@@ -156,7 +156,8 @@ class BackendSaver:
     - Saving calibration data to MongoDB (qubit and coupling repositories)
     - Updating calibration notes on the backend
     - Updating backend parameter files (e.g. Qubex YAML)
-    - Saving MUX qubit results to the database
+
+    Single, batch and MUX-distributed results all save through :meth:`save`.
 
     Parameters
     ----------
@@ -216,46 +217,6 @@ class BackendSaver:
         """
         if backend.accepts_task(task):
             self._save_calibration(task, execution_record, qid, backend, success)
-
-    def save_mux_qid(
-        self,
-        task: TaskProtocol,
-        execution_record: ExecutionRecord,
-        qid: str,
-        backend: BaseBackend | None = None,
-    ) -> None:
-        """Save MUX task results for a single qid to database.
-
-        Parameters
-        ----------
-        task : TaskProtocol
-            The task instance
-        execution_record : ExecutionRecord
-            The execution record
-        qid : str
-            The qubit ID
-        backend : BaseBackend | None
-            Backend used to sync parameter files for immediate downstream tasks.
-        """
-        # Output parameters were already processed and stored (and calib_data
-        # updated) by put_output_parameters during MUX distribution.
-        task_model = self._state_manager.get_task(task.get_name(), task.get_task_type(), qid)
-        plan = self._build_persistence_plan(task, task_model.output_parameters)
-
-        if not plan.output_parameters or not _is_publishable_task(task_model):
-            return
-        if not self._update_calibration_parameters:
-            self._mark_database_not_updated(task_model, plan)
-            return
-
-        from qdash.repository import MongoQubitCalibrationRepository
-
-        previous_data = self._write_calibration_db(
-            MongoQubitCalibrationRepository(), execution_record, qid, plan
-        )
-        if backend is not None:
-            self._update_backend_params(backend, execution_record, qid, plan.persisted_parameters)
-        self._attach_previous_database_values(task_model, plan, previous_data)
 
     def _save_calibration(
         self,

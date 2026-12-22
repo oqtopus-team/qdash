@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import logging
 import math
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -423,8 +422,8 @@ class _RamseyAxis:
 def _ramsey_postprocess(
     monkeypatch: pytest.MonkeyPatch, refit: Callable[..., Any]
 ) -> PostProcessResult:
+    # No Prefect run context: CheckRamsey must log through run_logger's fallback.
     task = CheckRamsey()
-    monkeypatch.setattr("prefect.get_run_logger", lambda: logging.getLogger("test"))
     monkeypatch.setattr(task, "get_experiment", lambda _backend: SimpleNamespace())
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
     raw = {

@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from qdash.api.services import run_triage_service
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.api.services.run_triage_service import (
     STOPPED_WITH_API,
     RunTriageService,
@@ -294,7 +295,12 @@ class TestFairSweeps:
             )
         # The two oldest still run; only the newest ended.
         prefect = FakePrefect({"fr-0": "RUNNING", "fr-1": "RUNNING", "fr-2": "CANCELLED"})
-        service = RunTriageService(chat_runner=FakeChat(), read_flow_states=prefect, sweep_batch=2)
+        service = RunTriageService(
+            agent_sessions=AgentSessionService,
+            chat_runner=FakeChat(),
+            read_flow_states=prefect,
+            sweep_batch=2,
+        )
 
         await _sweep(service)
         assert _triage("cpr-2").status == RunTriageStatus.PENDING
