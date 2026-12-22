@@ -16,6 +16,7 @@ import {
   sendJson,
 } from "./server/http.ts";
 import { handleActiveChat, handleChat } from "./server/chat-routes.ts";
+import { handleCompact, handleContext, handleHandoff } from "./server/context-routes.ts";
 import { handleEvaluate, handleEvaluationPrompts } from "./server/evaluation-routes.ts";
 import { handleSteer, handleSteerStatus } from "./server/steer-routes.ts";
 import { gracefulShutdown, shutdownGraceMs } from "./server/shutdown.ts";
@@ -82,6 +83,7 @@ const stores = new Map<string, StoreHold>();
 const ctx: ServerContext = {
   runtime,
   stores,
+  readers: new Map(),
   config: {
     maxBodyBytes: MAX_BODY_BYTES,
     chatTiming: { wrapUpMs: CHAT_WRAP_UP_MS, timeoutMs: CHAT_TIMEOUT_MS, pingMs: CHAT_PING_MS },
@@ -175,6 +177,9 @@ const PROTECTED_ROUTES: readonly ProtectedRoute[] = [
   { method: "POST", url: "/chat/steer", label: "steer", handle: bound(handleSteer) },
   { method: "POST", url: "/chat/abort", label: "abort", handle: bound(handleAbortChat) },
   { method: "POST", url: "/chat/branch", label: "branch", handle: bound(handleBranch) },
+  { method: "POST", url: "/chat/context", label: "context", handle: bound(handleContext) },
+  { method: "POST", url: "/chat/compact", label: "compact", handle: bound(handleCompact) },
+  { method: "POST", url: "/chat/handoff", label: "handoff", handle: bound(handleHandoff) },
   {
     method: "DELETE",
     url: "/session",

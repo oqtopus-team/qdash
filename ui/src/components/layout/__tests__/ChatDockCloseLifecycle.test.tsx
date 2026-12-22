@@ -38,7 +38,8 @@ vi.mock("@/contexts/ProjectContext", () => ({
     switchProject: vi.fn(),
   }),
 }));
-vi.mock("@/client/agent/agent", () => ({
+vi.mock("@/client/agent/agent", async () => ({
+  ...(await import("@/test/chatContextMocks")).chatContextClientMocks,
   useGetAgentConfig: () => ({ data: undefined }),
   useGetAgentPreferences: () => ({ data: undefined }),
   useListAgentSkills: () => ({ data: undefined }),

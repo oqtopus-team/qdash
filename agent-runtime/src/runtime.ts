@@ -29,10 +29,12 @@ import {
   chatSystemPromptOf,
   type BranchRequest,
   type ChatSystemPrompt,
+  type ContextRequest,
   type OpenDurableSession,
   type SessionRequest,
   type StoreTarget,
 } from "./chat/session-api.ts";
+import type { ContextSnapshot, HandoffBrief } from "./chat/context-ops.ts";
 import { SessionStores, type BuildChatRegistry } from "./chat/session-store.ts";
 import {
   CODEMODE_GUIDELINE,
@@ -108,6 +110,7 @@ export {
   sessionStorageName,
   type BranchRequest,
   type ChatSystemPrompt,
+  type ContextRequest,
   type OpenDurableSession,
   type SessionRequest,
   type StoreTarget,
@@ -503,6 +506,24 @@ export class SharedRuntime {
     auth: QDashAuth,
   ): Promise<{ conversationId: ConversationId; created: boolean }> {
     return this.stores.forkSession(request, auth);
+  }
+
+  /** How full a chat's model context is, read without a writer. */
+  contextSnapshot(request: ContextRequest): Promise<ContextSnapshot> {
+    return this.stores.contextSnapshot(request);
+  }
+
+  /** Compact an idle chat's context now; the caller holds the store. */
+  compactSession(
+    request: ContextRequest & { instructions?: string },
+    auth: QDashAuth,
+  ): Promise<{ compacted: boolean; summary: string | null; context: ContextSnapshot }> {
+    return this.stores.compactSession(request, auth);
+  }
+
+  /** A brief that continues a chat in a new one, written without changing the chat. */
+  handoffBrief(request: ContextRequest & { goal?: string }): Promise<HandoffBrief> {
+    return this.stores.handoffBrief(request);
   }
 }
 

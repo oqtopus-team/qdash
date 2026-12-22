@@ -190,6 +190,13 @@ export async function handleDeleteSession(
     );
     return;
   }
+  if (ctx.readers.has(key)) {
+    sendJson(res, 409, {
+      error: "This chat's context is being read. Try again in a moment.",
+      reason: "store_busy",
+    });
+    return;
+  }
   ctx.stores.set(key, { kind: "delete" });
   let outcome;
   try {

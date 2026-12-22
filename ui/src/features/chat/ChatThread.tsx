@@ -1,5 +1,6 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import {
+  Fragment,
   forwardRef,
   useCallback,
   useEffect,
@@ -22,6 +23,10 @@ import { ChatFollowProvider } from "@/contexts/ChatFollowContext";
 import { withViewTransition } from "@/lib/viewTransition";
 import { ChatComposer, type ChatComposerHandle } from "@/features/chat/ChatComposer";
 import { ChatContextBar } from "@/features/chat/ChatContextBar";
+import { ChatContextMeter } from "@/features/chat/ChatContextMeter";
+import { ChatCompactionBoundary, compactionIndex } from "@/features/chat/ChatCompactionBoundary";
+import { ChatHandoffDialog } from "@/features/chat/ChatHandoffDialog";
+import { compactCommand, useChatContext } from "@/features/chat/useChatContext";
 import { ChatLinkPreviewProvider } from "@/features/chat/ChatLinkPreview";
 import { ChatNotice, ChatPendingSteers } from "@/features/chat/ChatPendingSteers";
 import { DetachedTurnRow } from "@/features/chat/ChatTurnStatus";
@@ -213,6 +218,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
     branchFrom,
     canBranchAt,
     branchingIndex,
+    startChat,
   } = useAgentChat(sessionId);
   const { data: preferences } = useGetAgentPreferences({ query: { staleTime: 60_000 } });
   // Offered after `/` in the composer; without the runtime the menu simply stays closed.
@@ -267,6 +273,27 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
   const streamedFrom = streamed && streamed.session === sessionKey ? streamed.from : null;
   const sentCount = messages.filter((m) => m.role === "user").length + steers.length;
 
+  const chatContext = useChatContext({
+    sessionId: session?.id,
+    hasMessages: messageCount > 0,
+    isStreaming,
+    messageCount,
+  });
+  const { compact, handoff } = chatContext;
+  const latestCompaction = chatContext.usage?.latest_compaction ?? null;
+  const boundaryIndex = latestCompaction ? compactionIndex(messages, latestCompaction) : null;
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const startHandoff = useCallback(
+    async (goal: string | undefined) => {
+      const brief = await handoff(goal);
+      startChat(brief.title);
+      // The new chat opens with the brief in the composer, for the user to review and send.
+      setInput(brief.prompt);
+      setHandoffOpen(false);
+    },
+    [handoff, startChat],
+  );
+
   // Focus the composer on session switch
   useEffect(() => {
     composerRef.current?.focus();
@@ -284,6 +311,13 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
     (text: string) => {
       const trimmed = text.trim();
       if (!trimmed || isLoadingMessages || isPending()) return;
+      const focus = compactCommand(trimmed);
+      if (focus !== null) {
+        // `/compact [focus]` compacts this chat's context; it is never sent as a message.
+        if (!isStreaming) setInput("");
+        void compact(focus || undefined);
+        return;
+      }
       if (isStreaming) {
         // The answer in progress reads it after its current step; figures wait for a new message.
         if (attachments.length === 0 && steer(trimmed)) setInput("");
@@ -298,14 +332,34 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
         clear();
       });
     },
-    [attachments, clear, isLoadingMessages, isPending, isStreaming, send, steer],
+    [attachments, clear, compact, isLoadingMessages, isPending, isStreaming, send, steer],
   );
 
   const focusComposer = useCallback(() => composerRef.current?.focus(), []);
 
   const composer = (
     <>
-      <ChatContextBar context={context} investigation={session?.investigation} page={page} />
+      <div className="flex items-start gap-1">
+        <div className="min-w-0 flex-1">
+          <ChatContextBar context={context} investigation={session?.investigation} page={page} />
+        </div>
+        {chatContext.usage && (
+          <div className="pb-2">
+            <ChatContextMeter
+              usage={chatContext.usage}
+              isStreaming={isStreaming}
+              isCompacting={chatContext.isCompacting}
+              onCompact={() => void compact()}
+              onHandoff={() => setHandoffOpen(true)}
+            />
+          </div>
+        )}
+      </div>
+      <ChatHandoffDialog
+        open={handoffOpen}
+        onOpenChange={setHandoffOpen}
+        onHandoff={startHandoff}
+      />
       <ChatComposer
         ref={composerRef}
         value={input}
@@ -397,35 +451,47 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                   <div className="h-24 w-5/6 rounded-[var(--radius-box)] bg-base-content/5 animate-pulse" />
                 </div>
               )}
-              {messages.map((msg, idx) =>
-                msg.role === "user" ? (
-                  <UserMessage
-                    key={idx}
-                    message={msg}
-                    canEdit={!isLoadingMessages && canEditMessage(idx)}
-                    onEdit={(text) => editMessage(idx, text)}
-                  />
-                ) : (
-                  <AssistantMessage
-                    key={idx}
-                    message={msg}
-                    isLast={idx === lastIndex && !liveTurn}
-                    canRetry={canRetryLast}
-                    onRetry={retryLast}
-                    answer={replyAfter(messages, idx)}
-                    onAnswer={submit}
-                    onDecide={decide}
-                    onOther={focusComposer}
-                    onRate={(feedback) => rateAnswer(idx, feedback)}
-                    canContinue={canContinue}
-                    onContinue={continueLast}
-                    canBranch={canBranchAt(idx)}
-                    branching={idx === branchingIndex}
-                    onBranch={() => branchFrom(idx)}
-                    finishedHere={streamedFrom !== null && idx >= streamedFrom}
-                  />
-                ),
+              {latestCompaction && boundaryIndex === -1 && (
+                <ChatCompactionBoundary
+                  compaction={latestCompaction}
+                  count={chatContext.usage?.compaction_count ?? 1}
+                />
               )}
+              {messages.map((msg, idx) => (
+                <Fragment key={idx}>
+                  {msg.role === "user" ? (
+                    <UserMessage
+                      message={msg}
+                      canEdit={!isLoadingMessages && canEditMessage(idx)}
+                      onEdit={(text) => editMessage(idx, text)}
+                    />
+                  ) : (
+                    <AssistantMessage
+                      message={msg}
+                      isLast={idx === lastIndex && !liveTurn}
+                      canRetry={canRetryLast}
+                      onRetry={retryLast}
+                      answer={replyAfter(messages, idx)}
+                      onAnswer={submit}
+                      onDecide={decide}
+                      onOther={focusComposer}
+                      onRate={(feedback) => rateAnswer(idx, feedback)}
+                      canContinue={canContinue}
+                      onContinue={continueLast}
+                      canBranch={canBranchAt(idx)}
+                      branching={idx === branchingIndex}
+                      onBranch={() => branchFrom(idx)}
+                      finishedHere={streamedFrom !== null && idx >= streamedFrom}
+                    />
+                  )}
+                  {latestCompaction && idx === boundaryIndex && (
+                    <ChatCompactionBoundary
+                      compaction={latestCompaction}
+                      count={chatContext.usage?.compaction_count ?? 1}
+                    />
+                  )}
+                </Fragment>
+              ))}
               {liveTurn && (
                 <LiveAssistantMessage
                   turn={liveTurn}
@@ -442,6 +508,15 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                 onDismiss={dismissSteer}
               />
               {chatNotice && <ChatNotice text={chatNotice} onDismiss={dismissNotice} />}
+              {chatContext.isCompacting && (
+                <p role="status" className="text-xs text-base-content/60">
+                  <span className="loading loading-spinner loading-xs mr-2 align-middle" />
+                  Compacting context…
+                </p>
+              )}
+              {chatContext.notice && (
+                <ChatNotice text={chatContext.notice.text} onDismiss={chatContext.dismissNotice} />
+              )}
             </StickToBottom.Content>
           </ChatFollowProvider>
           <ScrollToBottomButton followKey={sentCount} />

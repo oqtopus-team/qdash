@@ -121,6 +121,17 @@ export interface BranchRequest {
   targetSessionId: string;
 }
 
+/**
+ * A chat whose context is read, compacted, or handed off. The model is the
+ * chat's default, used only while its conversation has none of its own.
+ */
+export interface ContextRequest extends StoreTarget {
+  ownerId: string;
+  sessionId: string;
+  provider?: string;
+  modelName?: string;
+}
+
 /** Return a stable non-identifying filename for one user's QDash session. */
 export function sessionStorageName(ownerId: string, sessionId: string): string {
   return `${createHash("sha256").update(ownerId).update("\0").update(sessionId).digest("hex")}.sqlite`;

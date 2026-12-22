@@ -238,6 +238,8 @@ export function useAgentChat(sessionId?: string | null) {
     branchingIndex: branchingEntry
       ? messages.findIndex((m) => m.role === "assistant" && m.entryId === branchingEntry)
       : -1,
+    /** Open a new general chat titled `title` and make it the active one. */
+    startChat: (title: string) => ctx.createNewSession(null, { title }),
   };
 }
 
