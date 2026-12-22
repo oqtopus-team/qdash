@@ -69,10 +69,14 @@ def record_r2_metric(
     qid: str,
     r2_value: float | None,
 ) -> None:
-    """Store a qid's R² as a task quality metric when the run reported one."""
-    if r2_value is None:
-        return
+    """Store a qid's R² as a task quality metric, or clear it when the run reported none.
+
+    Clearing keeps a repeated attempt from carrying the previous attempt's R².
+    """
     task_model = state_manager.get_task(task_name, task_type, qid)
+    if r2_value is None:
+        task_model.quality_metrics.pop(QUALITY_METRIC_R2, None)
+        return
     task_model.quality_metrics[QUALITY_METRIC_R2] = float(r2_value)
 
 

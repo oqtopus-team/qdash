@@ -19,6 +19,7 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Any, Protocol
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
+from qdash.workflow.engine.task.errors import ends_batch, is_persistence_failure
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
 from qdash.workflow.engine.task.postprocess_policy import record_r2_metric
 from qdash.workflow.engine.task.types import (
@@ -163,8 +164,9 @@ class MuxDistributor:
         but produces results for all qubits in the MUX. This method calls
         postprocess for each other qubit and hands its result to ``apply``.
 
-        A member whose history cannot be recorded does not stop the others: every
-        member is distributed first, then the first recording error is raised.
+        A member whose result or history cannot be stored does not stop the others:
+        every member is distributed first, then the first error that ends the batch
+        or is a persistence failure is raised.
 
         Parameters
         ----------
@@ -226,7 +228,10 @@ class MuxDistributor:
             except Exception as error:
                 recording_errors.append(error)
         if recording_errors:
-            raise recording_errors[0]
+            raise next(
+                (e for e in recording_errors if ends_batch(e) or is_persistence_failure(e)),
+                recording_errors[0],
+            )
 
     def _distribute_to_qid(
         self,
@@ -242,8 +247,9 @@ class MuxDistributor:
     ) -> None:
         """Postprocess, save, and record a MUX task result for a single qubit.
 
-        A failure of this member is recorded on it and never raised; only a
-        failure to record its history, or a cancellation, is.
+        A failure of this member is recorded on it. Only a persistence failure (of
+        its result or its history), an error that ends the batch, or a cancellation
+        is raised: the representative's measurement already ran.
 
         Parameters
         ----------
@@ -276,10 +282,11 @@ class MuxDistributor:
             # Recorded before postprocess so a rejected or failed result still
             # names the calibration and sweep it used and gets provenance USED edges.
             self._record_inputs(task, backend, target_qid, invocation)
-            if run_parameters:
-                self._state_manager.put_run_parameters(
-                    task_name, deepcopy(run_parameters), task_type, target_qid
-                )
+            # Always replaced, even when empty, so a repeated attempt does not keep
+            # the previous attempt's sweep.
+            self._state_manager.put_run_parameters(
+                task_name, deepcopy(run_parameters), task_type, target_qid
+            )
             record_r2_metric(
                 self._state_manager,
                 task_name,
@@ -331,6 +338,13 @@ class MuxDistributor:
                 self._record_failure(task_name, task_type, target_qid, e)
             finally:
                 self._finish(task_name, task_type, target_qid, execution_record)
+            if ends_batch(e) or isinstance(e, TaskPersistenceError):
+                raise
+            if is_persistence_failure(e):
+                raise TaskPersistenceError(
+                    f"Task {task_name} measured MUX member {target_qid} but recording its "
+                    f"result failed: {e}"
+                ) from e
 
         except BaseException as e:
             # A cancellation (for example a Prefect timeout) bypasses the handlers

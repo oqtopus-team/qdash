@@ -40,7 +40,7 @@ from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
 from qdash.workflow.engine.task.result_processor import TaskResultProcessor
 from qdash.workflow.engine.task.state_manager import TaskStateManager
-from qdash.workflow.engine.task.types import TaskExecutionError
+from qdash.workflow.engine.task.types import TaskExecutionError, TaskExecutionResult
 from qdash.workflow.service._internal.runtime.publication import (
     PublicationContext,
     sync_backend_params_before_push,
@@ -375,10 +375,11 @@ class _Harness:
             cast("Any", task), cast("Any", self.backend), qid, execution_record=self.record
         )
 
-    def execute_batch(self, task: _Task) -> None:
-        self.executor.execute_batch(
+    def execute_batch(self, task: _Task) -> dict[str, TaskExecutionResult]:
+        _, results = self.executor.execute_batch(
             cast("Any", task), cast("Any", self.backend), self.qids, execution_record=self.record
         )
+        return results
 
     def task(self, qid: str) -> BaseTaskResultModel:
         return self.state.get_task(TASK, "qubit", qid)
@@ -638,9 +639,10 @@ def test_batch_unexpected_error_rolls_back_its_qid(monkeypatch: pytest.MonkeyPat
     harness.db.fail_for.add("1")
     task = _Task({"0": _result(value=5.3), "1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99})
 
-    with pytest.raises(TaskExecutionError):
-        harness.execute_batch(task)
+    results = harness.execute_batch(task)
 
+    assert results["0"].success
+    assert not results["1"].success
     harness.assert_completed_with("0", 5.3)
     harness.assert_failed_without_outputs("1")
 

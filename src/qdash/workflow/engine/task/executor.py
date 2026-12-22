@@ -27,7 +27,6 @@ from qdash.workflow.engine.task.errors import (
     aborts_batch_retry,
     ends_batch,
     is_persistence_failure,
-    is_qid_validation_failure,
     persistence_error,
 )
 from qdash.workflow.engine.task.events import TaskEventEmitter
@@ -203,10 +202,14 @@ class TaskExecutor:
                 task, backend, qid, execution_record, initial_run_parameters
             )
             result.r2 = run_result.r2 if run_result else None
-            if run_result is not None and run_result.r2 is not None:
-                record_r2_metric(
-                    self.state_manager, task_name, task_type, qid, run_result.r2.get(qid)
-                )
+            # Recorded even without an R², so a repeated attempt clears a stale one.
+            record_r2_metric(
+                self.state_manager,
+                task_name,
+                task_type,
+                qid,
+                run_result.r2.get(qid) if run_result and run_result.r2 is not None else None,
+            )
 
             if run_result is None:
                 self._mark_completed(result, "No run result", "Completed without run result")
@@ -685,11 +688,11 @@ class TaskExecutor:
         ):
             eligible = self._mux_distributor.batch_representatives(list(results))
             fanout = {qid: members for qid, members in mux_fanout.items() if qid in eligible}
-        # The batch already measured every qid, so one qid's unexpected error fails
-        # that qid and the others are still postprocessed; it is raised afterwards so
-        # the batch still reports it, as a single run would. A persistence failure
-        # outranks an earlier ordinary error, so the measured batch is never retried.
-        unexpected_error: Exception | None = None
+        # The batch already measured every qid, so one qid's error fails only that
+        # qid: the others are still postprocessed and the batch returns per-qid
+        # results, as the caller records them. Only a persistence failure is raised,
+        # after the loop, so the measured batch is never retried.
+        persistence_failure: Exception | None = None
         for qid, result in results.items():
             try:
                 postprocess_result = self._run_postprocess(task, backend, run_result, qid)
@@ -716,10 +719,14 @@ class TaskExecutor:
                     raise
                 self._record_failure(result, e)
                 terminal_qids.add(qid)
-                if not is_qid_validation_failure(e):
-                    unexpected_error = _more_severe(unexpected_error, e)
-        if unexpected_error is not None:
-            raise unexpected_error
+                if not is_persistence_failure(e):
+                    continue
+                if persistence_failure is None:
+                    persistence_failure = e
+                else:
+                    persistence_failure.add_note(f"A later qid of the batch also failed: {e!r}")
+        if persistence_failure is not None:
+            raise persistence_failure
 
     def _start_task(self, task_name: str, task_type: str, qid: str) -> None:
         """Create the task record if needed and mark it as running."""
@@ -957,19 +964,3 @@ def _raise_unless_active(
     active_error.add_note(f"Recording {task_name} afterwards also failed: {recording_error}")
     if aborts_batch_retry(recording_error):
         active_error.abort_batch_retry = True  # ty: ignore[missing-attribute]
-
-
-def _more_severe(kept: Exception | None, error: Exception) -> Exception:
-    """The error a batch reports of ``kept`` and a later ``error``.
-
-    The first error is kept unless only the later one is a persistence failure,
-    which must surface so the caller does not measure the batch again; the other
-    error stays visible as a note.
-    """
-    if kept is None:
-        return error
-    if is_persistence_failure(error) and not is_persistence_failure(kept):
-        error.add_note(f"An earlier qid of the batch also failed: {kept!r}")
-        return error
-    kept.add_note(f"A later qid of the batch also failed: {error!r}")
-    return kept

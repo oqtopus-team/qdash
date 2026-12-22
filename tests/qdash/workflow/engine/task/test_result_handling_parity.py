@@ -302,9 +302,14 @@ def test_batch_unexpected_postprocess_error_still_postprocesses_later_qids(
         r2={"0": 0.99, "1": 0.99},
     )
 
-    with pytest.raises(TaskExecutionError, match="'fig'"):
-        harness.execute_batch(task)
+    # Returned, not raised: the caller records each qid as stored, so the completed
+    # qid is neither failed nor measured again.
+    results = harness.execute_batch(task)
 
+    assert not results["0"].success
+    assert results["1"].success
+    assert harness.task("0").status == TaskStatusModel.FAILED
+    assert harness.task("1").status == TaskStatusModel.COMPLETED
     harness.assert_failed_without_outputs("0")
     harness.assert_completed_with("1", 6.5)
     assert harness.history.last("1").status == TaskStatusModel.COMPLETED
@@ -551,9 +556,8 @@ def test_batch_persistence_failure_outranks_an_earlier_unexpected_error(
 
     assert raised.value.abort_batch_retry is True
     assert aborts_batch_retry(raised.value)
-    cause = raised.value.__cause__
-    assert isinstance(cause, OperationFailure)
-    assert any("'fit'" in note for note in cause.__notes__)
+    assert isinstance(raised.value.__cause__, OperationFailure)
+    assert harness.task("0").status == TaskStatusModel.FAILED
     harness.assert_failed_without_outputs("0")
     harness.assert_failed_without_outputs("1")
     harness.assert_completed_with("2", 5.7)
@@ -561,7 +565,7 @@ def test_batch_persistence_failure_outranks_an_earlier_unexpected_error(
 
 
 @pytest.mark.parametrize("history_fails", [True, False])
-def test_measured_batch_error_forbids_a_retry_only_when_cleanup_recording_failed(
+def test_active_error_after_the_measurement_forbids_a_retry_only_when_cleanup_failed(
     monkeypatch: pytest.MonkeyPatch, history_fails: bool
 ) -> None:
     from qdash.workflow.service._internal.call_runner import aborts_batch_retry
@@ -569,13 +573,129 @@ def test_measured_batch_error_forbids_a_retry_only_when_cleanup_recording_failed
     harness = _Harness(monkeypatch, ["0", "1"])
     if history_fails:
         _fail_history_for(harness, "1")
-    task = _Task({"0": KeyError("fig"), "1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99})
 
-    with pytest.raises(TaskExecutionError, match="'fig'") as raised:
+    def record_post_batch_run_parameters(_task: object, _qids: list[str]) -> None:
+        raise KeyError("sweep")
+
+    # Raised after the batch run returned, so the batch counts as measured.
+    monkeypatch.setattr(
+        harness.executor._input_resolver,
+        "record_post_batch_run_parameters",
+        record_post_batch_run_parameters,
+    )
+    task = _Task({"0": _result(value=5.3), "1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99})
+
+    with pytest.raises(TaskExecutionError, match="'sweep'") as raised:
         harness.execute_batch(task)
 
-    # The postprocess error stays what the caller sees; the failed recording after
-    # the measurement must still stop the call runner from measuring again.
+    # The active error stays what the caller sees; the failed recording after the
+    # measurement must still stop the call runner from measuring again.
     assert not isinstance(raised.value, TaskPersistenceError)
     assert isinstance(raised.value.__cause__, KeyError)
     assert aborts_batch_retry(raised.value) is history_fails
+
+
+def test_qid_postprocess_error_with_a_failed_cleanup_raises_a_persistence_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qdash.workflow.service._internal.call_runner import aborts_batch_retry
+
+    harness = _Harness(monkeypatch, ["0", "1"])
+    _fail_history_for(harness, "1")
+    task = _Task({"0": KeyError("fig"), "1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99})
+
+    with pytest.raises(TaskPersistenceError, match="recording its results failed") as raised:
+        harness.execute_batch(task)
+
+    assert aborts_batch_retry(raised.value)
+    assert harness.task("0").status == TaskStatusModel.FAILED
+
+
+def test_repeated_mux_attempt_without_run_parameters_clears_the_members_sweep(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _mux_harness(monkeypatch)
+
+    class _SweepOnceTask(_Task):
+        sweep = True
+
+        @override
+        def resolve_run_parameters(self, _backend: object, _qid: str) -> None:
+            from qdash.plugin_sdk import RunParameterModel
+
+            self.run_parameters = (
+                {"shots": RunParameterModel(value=2048, value_type="int")} if self.sweep else {}
+            )
+
+    task = _SweepOnceTask(
+        {"0": _result(value=5.3), "1": _result(value=6.5), "2": _result(value=5.7)},
+        r2={"0": 0.99, "1": 0.99, "2": 0.99},
+        is_mux_level=True,
+    )
+    harness.execute(task, "0")
+    assert harness.task("1").run_parameters["shots"]["value"] == 2048
+
+    # The representative's next attempt records no sweep; its members copy that
+    # empty record instead of keeping the previous attempt's sweep.
+    task.sweep = False
+    harness.task("0").run_parameters = {}
+    harness.execute(task, "0")
+
+    for qid in ("1", "2"):
+        assert harness.task(qid).run_parameters == {}
+        assert harness.history.last(qid).run_parameters == {}
+
+
+@pytest.mark.parametrize("mode", ["single", "batch", "mux"])
+def test_repeated_attempt_without_r2_clears_the_previous_r2(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    harness = _mux_harness(monkeypatch) if mode == "mux" else _Harness(monkeypatch, ["0"])
+    results: dict[str, PostProcessResult | Exception] = {"0": _result(value=5.3)}
+    if mode == "mux":
+        results.update({"1": _result(value=6.5), "2": _result(value=5.7)})
+    qids = list(results)
+    task = _Task(results, r2=dict.fromkeys(qids, 0.99), is_mux_level=mode == "mux")
+    run = harness.execute_batch if mode == "batch" else lambda t: harness.execute(t, "0")
+
+    run(task)
+    assert all(harness.task(qid).quality_metrics[QUALITY_METRIC_R2] == 0.99 for qid in qids)
+
+    task._r2 = None
+    run(task)
+
+    for qid in qids:
+        assert QUALITY_METRIC_R2 not in harness.task(qid).quality_metrics
+
+
+def test_mux_member_persistence_failure_propagates_after_the_fanout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pymongo.errors import OperationFailure
+
+    from qdash.workflow.service._internal.call_runner import aborts_batch_retry
+
+    harness = _mux_harness(monkeypatch)
+    write = harness.db.update_calib_data
+
+    def update_calib_data(*, qid: str, **kwargs: Any) -> None:
+        if qid == "1":
+            raise OperationFailure("write conflict")
+        write(qid=qid, **kwargs)
+
+    harness.db.update_calib_data = update_calib_data
+    task = _mux_task(_result(value=5.3), {"0": 0.99, "1": 0.99, "2": 0.99})
+
+    with pytest.raises(TaskExecutionError) as raised:
+        harness.execute(task, "0")
+
+    cause = raised.value.__cause__
+    assert isinstance(cause, TaskPersistenceError)
+    assert "MUX member 1" in str(cause)
+    assert isinstance(cause.__cause__, OperationFailure)
+    assert aborts_batch_retry(raised.value)
+    harness.assert_failed_without_outputs("1")
+    assert harness.history.last("1").status == TaskStatusModel.FAILED
+    # Member 2 comes after the failed member and is still distributed and recorded.
+    harness.assert_completed_with("2", 5.7)
+    assert harness.history.last("2").status == TaskStatusModel.COMPLETED
