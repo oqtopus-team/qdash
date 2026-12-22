@@ -10,7 +10,8 @@ const chat: { messages: AgentMessage[]; liveTurn: object | null; sessionId: stri
   sessionId: "s1",
 };
 
-vi.mock("@/client/agent/agent", () => ({
+vi.mock("@/client/agent/agent", async () => ({
+  ...(await import("@/test/chatContextMocks")).chatContextClientMocks,
   useGetAgentPreferences: () => ({ data: undefined }),
   useListAgentSkills: () => ({ data: undefined }),
 }));

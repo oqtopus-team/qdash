@@ -263,6 +263,128 @@ class AgentChatBranchSchema(BaseModel):
     """
 
 
+class Instructions(RootModel[str]):
+    root: Annotated[str, Field(max_length=2000, title="Instructions")]
+    """
+    What the summary should focus on, as typed after /compact
+    """
+
+
+class AgentChatCompactRequest(BaseModel):
+    """
+    A manual compaction of a chat's context.
+    """
+
+    instructions: Annotated[Instructions | None, Field(title="Instructions")] = None
+    """
+    What the summary should focus on, as typed after /compact
+    """
+
+
+class AgentChatCompactionSchema(BaseModel):
+    """
+    The latest compaction of a chat: earlier history the model now sees only summarized.
+    """
+
+    entry_id: Annotated[str, Field(title="Entry Id")]
+    """
+    The compaction's entry in the runtime's transcript
+    """
+    first_kept_entry_id: Annotated[str | None, Field(title="First Kept Entry Id")] = None
+    """
+    The oldest entry the model still sees verbatim after the summary
+    """
+    summary: Annotated[str, Field(title="Summary")]
+    """
+    The summary that replaced the earlier history
+    """
+    created_at: Annotated[int | None, Field(title="Created At")] = None
+    """
+    When the summary was written, in Unix milliseconds
+    """
+
+
+class AgentChatContextModelSchema(BaseModel):
+    """
+    The model whose context window a chat's context is measured against.
+    """
+
+    provider: Annotated[str, Field(title="Provider")]
+    name: Annotated[str, Field(title="Name")]
+
+
+class Utilization(RootModel[float]):
+    root: Annotated[float, Field(ge=0.0, title="Utilization")]
+    """
+    estimated_tokens / context_window; null when the window is unknown
+    """
+
+
+class AgentChatContextResponse(BaseModel):
+    """
+    How full a chat's model context is.
+    """
+
+    estimated_tokens: Annotated[int, Field(ge=0, title="Estimated Tokens")]
+    """
+    Estimated tokens of the model's next request over the context
+    """
+    context_window: Annotated[int | None, Field(title="Context Window")] = None
+    """
+    The model's context window in tokens; null when unknown
+    """
+    utilization: Annotated[Utilization | None, Field(title="Utilization")] = None
+    """
+    estimated_tokens / context_window; null when the window is unknown
+    """
+    active_message_count: Annotated[int, Field(ge=0, title="Active Message Count")]
+    """
+    Messages the model sees, a compaction summary included
+    """
+    compaction_count: Annotated[int, Field(ge=0, title="Compaction Count")]
+    """
+    Compactions of the chat so far
+    """
+    latest_compaction: AgentChatCompactionSchema | None = None
+    model: AgentChatContextModelSchema | None = None
+    """
+    The chat's model; null when none is configured
+    """
+
+
+class Goal(RootModel[str]):
+    root: Annotated[str, Field(max_length=2000, title="Goal")]
+    """
+    What the new chat should focus on
+    """
+
+
+class AgentChatHandoffRequest(BaseModel):
+    """
+    A handoff brief that continues a chat in a new one.
+    """
+
+    goal: Annotated[Goal | None, Field(title="Goal")] = None
+    """
+    What the new chat should focus on
+    """
+
+
+class AgentChatHandoffResponse(BaseModel):
+    """
+    A brief for the first message of a new chat, for the user to review before sending.
+    """
+
+    prompt: Annotated[str, Field(title="Prompt")]
+    """
+    The brief: goal, constraints, progress, and next steps
+    """
+    title: Annotated[str, Field(title="Title")]
+    """
+    A title for the new chat
+    """
+
+
 class AgentChatInvestigationContext(BaseModel):
     """
     The failed execution, or one task of it, that a chat investigates.
@@ -8712,6 +8834,22 @@ class AgentCandidateSetCommitResponse(BaseModel):
     state_version_after: Annotated[int, Field(title="State Version After")]
     created_at: Annotated[AwareDatetime, Field(title="Created At")]
     committed_at: Annotated[AwareDatetime | None, Field(title="Committed At")] = None
+
+
+class AgentChatCompactResponse(BaseModel):
+    """
+    The outcome of a manual compaction.
+    """
+
+    compacted: Annotated[bool, Field(title="Compacted")]
+    """
+    False when the context had nothing old enough to summarize
+    """
+    summary: Annotated[str | None, Field(title="Summary")] = None
+    """
+    The new summary, when compacted
+    """
+    context: AgentChatContextResponse
 
 
 class AgentChatContext(BaseModel):

@@ -148,7 +148,10 @@ them.
 Installed packages register tasks through `BackendSpec.task_modules`, `TaskSpec.modules`, or
 `task_modules` in `config/app/plugins.yaml`. The worker imports each backend's sources lazily on
 first use, applies `inherits_tasks_from` (such as `qubex_emulator` borrowing `qubex` tasks), and
-lets site-local `CALIB_TASKS_EXTRA_PATHS` win. See
+lets site-local `CALIB_TASKS_EXTRA_PATHS` win. The API lists the same tasks in the same order
+without running plugin code: it looks up each module's top-level package with
+`importlib.util.find_spec`, finds the rest of the module path on disk, and parses the source files.
+A module it cannot locate is logged and skipped, and the backend's other tasks stay listed. See
 [Task loading and precedence](/developer-guide/workflow/plugins/manifest-and-resources/#task-loading-and-precedence)
 for the full override order, validation rules, and API static catalog parsing.
 

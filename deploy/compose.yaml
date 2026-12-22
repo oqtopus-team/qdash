@@ -214,7 +214,7 @@ services:
   prefect-server:
     # Keep aligned with the root compose.yaml and the Prefect version in uv.lock.
     <<: *qdash-service
-    image: prefecthq/prefect:3.9.6-python3.11
+    image: prefecthq/prefect:3.9.8-python3.11
     entrypoint: ["/bin/bash", "-c"]
     command: ["prefect server start --host 0.0.0.0"]
     environment:

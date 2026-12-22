@@ -13,15 +13,56 @@ export interface ChatSkill {
   description?: string;
 }
 
+/** A `/command` being typed: the skill name typed so far and where the command sits. */
+export interface SkillToken {
+  query: string;
+  /** Where the command starts in the text (its `/`). */
+  start: number;
+  /** Where the command ends: the first whitespace after it, or the end of the text. */
+  end: number;
+}
+
+const LEADING_SKILL_COMMAND = /^\/skill:\S/;
+
 /**
- * The skill name being typed, or null when the text is not a skill command in
- * progress. The command is the whole text so far: a leading `/`, optionally
- * `skill:`, and no whitespace yet. Once a space or line break follows, the user
- * is writing arguments and the menu stays closed.
+ * The skill command the caret is in, or null when it is in none. A command is a `/`
+ * at the start of the text or after whitespace, optionally `skill:`, then the name with
+ * no whitespace yet; a space or line break after it starts its arguments. Only one skill
+ * runs per message, so once the text starts with `/skill:<name>`, a later `/` is text.
  */
-export function skillQuery(value: string): string | null {
-  const match = /^\/(?:skill:)?(\S*)$/.exec(value);
-  return match ? match[1] : null;
+export function skillToken(value: string, caret: number = value.length): SkillToken | null {
+  const before = value.slice(0, caret);
+  const match = /(^|\s)\/(?:skill:)?(\S*)$/.exec(before);
+  if (!match) return null;
+  const start = match.index + match[1].length;
+  if (start > 0 && LEADING_SKILL_COMMAND.test(value)) return null;
+  const end = caret + (/^\S*/.exec(value.slice(caret))?.[0].length ?? 0);
+  return { query: match[2], start, end };
+}
+
+/**
+ * The text with a picked skill in place of the command being typed, and where the caret
+ * goes. The runtime runs a skill only when the message starts with `/skill:<name>`, so a
+ * command typed later in the text moves to the start, on its own line, and the rest of
+ * the text becomes its arguments.
+ */
+export function applySkill(
+  value: string,
+  token: SkillToken,
+  name: string,
+): { value: string; caret: number } {
+  const invocation = skillInvocation(name);
+  const after = value.slice(token.end).replace(/^[ \t]+/, "");
+  const before = value.slice(0, token.start).replace(/[ \t]+$/, "");
+  if (!before.trim()) {
+    return { value: `${invocation}${after}`, caret: invocation.length };
+  }
+  const head = `${invocation.trimEnd()}\n`;
+  const joined = after && !/\s$/.test(before) && !/^\s/.test(after) ? " " : "";
+  return {
+    value: `${head}${before}${joined}${after}`,
+    caret: head.length + before.length + joined.length,
+  };
 }
 
 /**

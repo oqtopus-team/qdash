@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { AxiosError, AxiosHeaders } from "axios";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { FileWorkspace, GitWorkspaceStatus } from "@/lib/fileWorkspace";
+import { createApiError } from "@/test/apiError";
 
 import { useGitWorkspace } from "../useGitWorkspace";
 
@@ -15,14 +15,7 @@ vi.mock("@/components/ui/Toast", () => ({
 const HEALTHY: GitWorkspaceStatus = { is_git_repo: true, branch: "main", commit: "b4023c48" };
 
 function notFound() {
-  const config = { headers: new AxiosHeaders() };
-  return new AxiosError("Request failed with status code 404", "ERR_BAD_REQUEST", config, null, {
-    status: 404,
-    statusText: "Not Found",
-    headers: {},
-    config,
-    data: { detail: "Not Found" },
-  });
+  return createApiError(404, { detail: "Not Found" });
 }
 
 function makeWorkspace(getGitStatus: FileWorkspace["getGitStatus"]): FileWorkspace {

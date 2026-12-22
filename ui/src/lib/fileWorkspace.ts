@@ -5,7 +5,7 @@
  * toolbar take a workspace instead of importing its client directly.
  */
 
-import { type AxiosResponse, isAxiosError } from "axios";
+import type { AxiosResponse } from "axios";
 
 import {
   getFileContent,
@@ -17,6 +17,7 @@ import {
   saveFileContent,
 } from "@/client/file/file";
 import type { FileTreeNode } from "@/schemas";
+import { getApiErrorStatus } from "@/lib/utils/apiError";
 
 /** Git status as the API reports it (a plain dict on the wire). */
 export interface GitWorkspaceStatus {
@@ -119,8 +120,7 @@ const MAX_WORKSPACE_RETRIES = 3;
  * can pass, so they do not count.
  */
 export function isPermanentWorkspaceError(error: unknown): boolean {
-  if (!isAxiosError(error)) return false;
-  const status = error.response?.status;
+  const status = getApiErrorStatus(error);
   return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
 

@@ -17,7 +17,7 @@ import type {
   TaskFileBackend,
   TaskFileSettings,
 } from "@/schemas";
-import { isAxiosError, type AxiosResponse } from "axios";
+import type { AxiosResponse } from "axios";
 
 import { useGetCurrentUser } from "@/client/auth/auth";
 import { useChatDock } from "@/contexts/ChatDockContext";
@@ -40,7 +40,7 @@ import { pickDefaultTemplate } from "@/lib/flowTemplates";
 import { monoFontFamily, remeasureMonacoFontsWhenLoaded } from "@/lib/fonts";
 import { useNewFlowUrlState } from "@/hooks/url-state/useNewFlowUrlState";
 import { useSearchTextInput } from "@/hooks/url-state/useSearchTextInput";
-import { getApiErrorMessage } from "@/lib/utils/apiError";
+import { getApiErrorMessage, getApiErrorStatus } from "@/lib/utils/apiError";
 
 // Monaco Editor is only available on client side
 const Editor = lazyComponent(() => import("@monaco-editor/react"));
@@ -359,7 +359,7 @@ export function NewFlowPageContent() {
     },
     onError: (error: unknown, { request, context }: SaveSubmission) => {
       if (!context.isCurrent()) return;
-      if (isAxiosError(error) && error.response?.status === 409) {
+      if (getApiErrorStatus(error) === 409) {
         // The inputs stay as they are; only the name has to change.
         setSaveError({ kind: "conflict", name: request.name });
         revealField("name");

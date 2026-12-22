@@ -9,15 +9,15 @@ import { expectNoA11yViolations } from "@/test/a11y";
 afterEach(cleanup);
 
 /** Opens the drawer from a plain button, not a Drawer.Trigger, like the tab bar's More. */
-function Harness() {
+function Harness({ side }: { side?: "bottom" | "right" }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" onClick={() => setOpen(true)}>
         Open sheet
       </button>
-      <Drawer open={open} onOpenChange={setOpen}>
-        <DrawerContent className="lg:hidden">
+      <Drawer open={open} onOpenChange={setOpen} direction={side}>
+        <DrawerContent className="lg:hidden" side={side}>
           <DrawerTitle>Options</DrawerTitle>
           <DrawerDescription>Pick a destination</DrawerDescription>
           <button type="button" onClick={() => setOpen(false)}>
@@ -55,6 +55,17 @@ describe("Drawer", () => {
     for (const inset of ["bottom", "left", "right"]) {
       expect(sheet.className).toContain(`env(safe-area-inset-${inset})`);
     }
+  });
+
+  it("opens on the right edge without the drag bar when asked", () => {
+    render(<Harness side="right" />);
+    const { sheet } = openSheet();
+
+    for (const token of ["right-0", "inset-y-0", "h-dvh"]) {
+      expect(sheet.className).toContain(token);
+    }
+    expect(sheet.className).not.toContain("bottom-0");
+    expect(sheet.querySelector(".rounded-full")).toBeNull();
   });
 
   it("closes on Escape and returns focus to the opener", async () => {

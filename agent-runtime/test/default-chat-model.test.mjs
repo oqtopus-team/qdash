@@ -170,6 +170,41 @@ test("Claude Opus 5.5 is offered on Anthropic's own Messages API, from the bundl
   }
 });
 
+test("Claude Opus 5.6 and Sonnet 5.6 resolve from the bundled catalog like Claude Opus 5.5", async () => {
+  const restore = withoutAnthropicEnv();
+  const { runtime, models, cleanup } = await runtimeWith({});
+  try {
+    assert.equal(
+      models.providers.anthropic,
+      undefined,
+      "no endpoint, sampling, or limits of their own",
+    );
+    for (const id of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+      assert.match(chatYaml, new RegExp(`- provider: anthropic\\n\\s*name: ${id}\\n`));
+      const model = runtime.getModel("anthropic", id);
+      assert.ok(model, `${id} is in the pinned pi-ai catalog`);
+      assert.equal(model.api, "anthropic-messages");
+      assert.equal(model.baseUrl, "https://api.anthropic.com");
+      assert.equal(model.reasoning, true);
+      assert.deepEqual(model.input, ["text", "image"]);
+      assert.equal(model.compat?.forceAdaptiveThinking, true);
+      assert.equal(model.compat?.supportsTemperature, false);
+      // Always thinking, as on Claude Opus 5.5: Off and Minimal run at Low.
+      assert.equal(supportedThinkingLevel(model, "off"), "low");
+      assert.equal(supportedThinkingLevel(model, "minimal"), "low");
+      for (const level of ["low", "medium", "high"])
+        assert.equal(supportedThinkingLevel(model, level), level);
+      assert.match(
+        missingCredentialMessage("anthropic", id, false),
+        new RegExp(`^anthropic/${id} needs ANTHROPIC_API_KEY`),
+      );
+    }
+  } finally {
+    cleanup();
+    restore();
+  }
+});
+
 test("a chat on Claude Opus 5.5 without ANTHROPIC_API_KEY is refused with what to set", async () => {
   assert.equal(NATIVE_API_KEY_ENV.anthropic, "ANTHROPIC_API_KEY");
   const restore = withoutAnthropicEnv();
@@ -237,6 +272,8 @@ test("the commercial evaluation models come from the bundled catalog and accept 
       ["openai", "gpt-6-sol"],
       ["openai", "gpt-6-astra"],
       ["anthropic", "claude-opus-5-5"],
+      ["anthropic", "claude-opus-5-6"],
+      ["anthropic", "claude-sonnet-5-6"],
       ["google", "gemini-4-neon"],
     ]) {
       const model = runtime.getModel(provider, id);

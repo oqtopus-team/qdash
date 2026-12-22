@@ -14,7 +14,6 @@ vi.mock("@/hooks/useMetricsConfig", () => ({
 
 function apiError(status: number, detail: unknown) {
   return Object.assign(new Error(`Request failed with status code ${status}`), {
-    isAxiosError: true,
     response: { status, data: { detail } },
   });
 }
