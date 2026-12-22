@@ -204,3 +204,44 @@ test("a failing remote MCP close does not stop the shutdown", async () => {
 
   assert.deepEqual(events, ["close", "closeAllConnections", "exit 0"]);
 });
+
+test("shutdown disposes process-wide resources after the connections end, before exiting", async () => {
+  const events = [];
+  const shutdown = gracefulShutdown({
+    server: fakeServer(events),
+    holds: new Map(),
+    dispose: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      events.push("dispose");
+    },
+    graceMs: 5_000,
+    pollMs: 1,
+    exit: (code) => events.push(`exit ${code}`),
+    log: () => {},
+    setForceTimer: () => {},
+  });
+
+  await shutdown.shutdown("SIGTERM");
+
+  assert.deepEqual(events, ["close", "closeAllConnections", "dispose", "exit 0"]);
+});
+
+test("a failing dispose is logged and does not stop the shutdown", async () => {
+  const events = [];
+  const logs = [];
+  const shutdown = gracefulShutdown({
+    server: fakeServer(events),
+    holds: new Map(),
+    dispose: async () => Promise.reject(new Error("boom")),
+    graceMs: 5_000,
+    pollMs: 1,
+    exit: (code) => events.push(`exit ${code}`),
+    log: (message) => logs.push(message),
+    setForceTimer: () => {},
+  });
+
+  await shutdown.shutdown("SIGTERM");
+
+  assert.deepEqual(events, ["close", "closeAllConnections", "exit 0"]);
+  assert.ok(logs.some((line) => line.includes("cleanup failed") && line.includes("boom")));
+});
