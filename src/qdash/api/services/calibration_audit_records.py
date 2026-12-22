@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 from fastapi import HTTPException, status
 
 from qdash.api.services.audit_timeline import scalar, scalar_parameters, utc
+from qdash.api.services.run_ledger.dispatch_state import dispatch_status
 from qdash.repository import calibration_audit
 from qdash.repository.calibration_audit import (
     TASK_FIELDS,
@@ -89,8 +90,6 @@ def load_session(project_id: str, calibration_session_id: str) -> CalibrationSes
 
 def run_dispatch_status(run: RunRecord) -> CalibrationPipelineRunStatus:
     """The run's dispatch status with staleness applied, as every other read reports it."""
-    from qdash.api.services.calibration_session_service import dispatch_status
-
     return dispatch_status(run)
 
 

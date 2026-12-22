@@ -309,7 +309,7 @@ class TestLateSettlement:
     def test_the_api_settles_a_run_the_worker_already_bound_to_the_same_flow_run(
         self, init_db: Any
     ) -> None:
-        from qdash.api.services.run_ledger import RunLedger
+        from qdash.api.services.run_ledger.ledger import RunLedger
 
         identity = _api_run()
         claim = self._claim()
@@ -321,7 +321,7 @@ class TestLateSettlement:
     def test_a_launch_reporting_another_flow_run_never_replaces_the_binding(
         self, init_db: Any
     ) -> None:
-        from qdash.api.services.run_ledger import RunLedger
+        from qdash.api.services.run_ledger.ledger import RunLedger
 
         identity = _api_run()
         claim = self._claim()

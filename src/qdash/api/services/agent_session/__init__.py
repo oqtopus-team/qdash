@@ -1,14 +1,15 @@
 """Policy-governed local agent sessions: lifecycle, actions, candidates and their audit."""
 
+from qdash.api.services import agent_session_records as records
 from qdash.api.services.agent_session.audit import (
     MAX_DECISIONS_PER_SESSION,
     AgentSessionAuditService,
 )
-from qdash.api.services.agent_session.records import (
+from qdash.api.services.agent_session.service import AgentSessionService
+from qdash.api.services.agent_session_records import (
     FINISHED_RUN_STATUSES,
     LIST_SESSIONS_SCAN_LIMIT,
 )
-from qdash.api.services.agent_session.service import AgentSessionService
 from qdash.api.services.audit_timeline import (
     CURSOR_PREFIX,
     DEFAULT_PAGE_SIZE,
@@ -34,4 +35,5 @@ __all__ = [
     "SNAPSHOT_ATTEMPTS",
     "AgentSessionAuditService",
     "AgentSessionService",
+    "records",
 ]

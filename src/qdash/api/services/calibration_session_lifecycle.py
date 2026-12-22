@@ -23,7 +23,7 @@ session has no person to close it, so QDash closes it when its work is over, and
   it: a session whose first child is not written yet is never closed.
 
 Each check first applies the recovery every read of a session applies
-(``CalibrationSessionService.recover_stale_reservations``): a pipeline-run reservation pending
+(``calibration_session_reservations.recover_stale_pipeline_reservations``): a pipeline-run reservation pending
 longer than ``RESERVATION_STALE_AFTER`` belongs to a request that stopped before launching, so
 it is removed (the request, if only slow, then refuses to launch) and the run it holds, if
 still ``dispatching``, is recorded ``rejected``. That rejected run then keeps the session open
@@ -78,8 +78,10 @@ from fastapi import HTTPException
 
 from qdash.api.services.agent_execution_links import effective_session_status
 from qdash.api.services.agent_session_gate import in_flight_operations, load_agent_session
-from qdash.api.services.calibration_session_service import CalibrationSessionService
-from qdash.api.services.run_ledger import dispatch_status
+from qdash.api.services.calibration_session_reservations import (
+    recover_stale_pipeline_reservations,
+)
+from qdash.api.services.run_ledger.dispatch_state import dispatch_status
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentSessionStatus
 from qdash.datamodel.calibration_session import (
@@ -361,7 +363,7 @@ class CalibrationSessionLifecycle:
         if doc is None or not _automatic_and_open(doc):
             return LifecycleCheck(calibration_session_id=session_id)
         # The recovery every read of a session applies (see the module docstring).
-        doc = CalibrationSessionService.recover_stale_reservations(doc)
+        doc = recover_stale_pipeline_reservations(doc)
         waiting, ended, flow_runs = _children(doc)
         if waiting:
             _mark_checked(doc)

@@ -11,9 +11,9 @@ from uuid import uuid4
 
 from fastapi import HTTPException, status
 
+from qdash.api.services import agent_session_records as records
 from qdash.api.services.agent_apply_reconciliation import settle_failed_apply_dispatch
 from qdash.api.services.agent_parameter_update import check_apply, update_authority
-from qdash.api.services.agent_session import records
 from qdash.api.services.agent_session.mappers import (
     backend_apply_request_hash,
     candidate_commit_response,

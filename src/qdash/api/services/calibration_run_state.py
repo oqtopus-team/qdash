@@ -19,7 +19,7 @@ from datetime import datetime  # noqa: TC003 - dataclass field type
 from typing import TYPE_CHECKING
 
 from qdash.api.services import calibration_session_lifecycle as lifecycle
-from qdash.api.services.run_ledger import dispatch_status
+from qdash.api.services.run_ledger.dispatch_state import dispatch_status
 from qdash.common.utils.datetime import now
 from qdash.datamodel.run import RunDispatchStatus, RunFlowEndState, RunFlowStatus
 

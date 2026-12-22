@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from qdash.api.services.agent_candidate_commit import AgentCandidateCommitService
 from qdash.api.services.agent_intervention import AgentInterventionService
 from qdash.api.services.agent_session import (
     actions,
@@ -44,7 +45,6 @@ if TYPE_CHECKING:
         StopAgentSessionResponse,
         SubmitAgentActionRequest,
     )
-    from qdash.api.services.agent_candidate_commit import AgentCandidateCommitService
     from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService
     from qdash.datamodel.agent_session import AgentSessionStatus
@@ -69,9 +69,6 @@ class AgentSessionService:
     @property
     def candidate_commits(self) -> AgentCandidateCommitService:
         """Candidate commits, read through this service's session and candidate views."""
-        # Imported here: agent_candidate_commit reads this package's records at import time.
-        from qdash.api.services.agent_candidate_commit import AgentCandidateCommitService
-
         return AgentCandidateCommitService(self)
 
     def candidates_reader(

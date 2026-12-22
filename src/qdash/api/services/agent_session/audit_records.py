@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Required, TypedDict, cast
 
 from qdash.api.services.agent_execution_links import resolve_chip_links, utc
-from qdash.api.services.agent_session.service import AgentSessionService
+from qdash.api.services.agent_session.candidates import gate_task_result
 from qdash.api.services.agent_session_gate import (
     action_repo,
     commit_repo,
@@ -216,7 +216,7 @@ def gate_rows(
     """The session's quality gate verdict on each output of a completed task result."""
     if result.status != "completed":
         return []
-    rows = AgentSessionService.gate_task_result(session, action_id, result)
+    rows = gate_task_result(session, action_id, result)
     return [
         GateRowFacts(
             parameter_name=row.parameter_name,
