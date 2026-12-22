@@ -220,9 +220,15 @@ A task declares its inputs, run parameters, and outputs with `InputParameterSpec
 `RunParameterSpec`, and `OutputParameterSpec`, which share the `ParameterSpec` fields `unit`,
 `value_type`, and `description`. A plugin that reuses a parameter across tasks keeps one
 `ParameterDef` per parameter in a module of its own and derives the task declarations from it
-with `inputs(...)` and `outputs(...)`. Store each value in its canonical unit, and reuse the
-names and units of the Qubex parameters when the quantity is the same, so results from either
-backend land on the same metrics.
+with `inputs(...)` and `outputs(...)`.
+
+QDash stores each output under the name, value, and unit its `output_spec` declares. It does not
+impose one parameter catalog or storage unit on every plugin, because naming and unit conventions
+differ between labs and control software. The Qubex backend's registry in
+`plugins/qdash-qubex/src/qdash_qubex/tasks/params.py` is that backend's own and binds no other
+plugin. A plugin may reuse a key from `config/domain/metrics.yaml` to appear on the core
+dashboard metrics, or name its parameters freely and declare them in its own
+[`metrics.yaml`](/developer-guide/workflow/plugins/manifest-and-resources/#contribute-metrics).
 
 ```python title="my_lab/params.py"
 from qdash.plugin_sdk import ParameterDef, Unit
@@ -310,7 +316,7 @@ class CheckT1(BaseTask):
 | `prepare_run(backend, qid)` | Optional; apply validated inputs to hardware just before running |
 | `run(backend, qid)` | Drive hardware through `backend.get_instance()` and return `RunResult(raw_result=...)`, with `r2` for fitted curves |
 | `extract_raw_data(run_result)` | Optional; return the measured data to save before postprocessing; see [Save raw data](#save-raw-data) |
-| `postprocess(backend, execution_id, run_result, qid)` | Fill `output_parameters` in canonical units and return `PostProcessResult` with figures |
+| `postprocess(backend, execution_id, run_result, qid)` | Fill `output_parameters` in their declared units and return `PostProcessResult` with figures |
 
 `PostProcessResult.validation_error` rejects a result: the executor saves its figures and raw
 data, then marks the task failed. `warnings` record borderline quality and leave the task
