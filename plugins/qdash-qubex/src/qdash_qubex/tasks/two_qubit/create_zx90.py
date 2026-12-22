@@ -21,8 +21,8 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.figures import build_figures, missing_figures_warning
 from qdash_qubex.tasks._runtime.raw_data import scan_raw_data
 from qdash_qubex.tasks._runtime.validation import (

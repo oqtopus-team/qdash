@@ -225,7 +225,7 @@ with `inputs(...)` and `outputs(...)`.
 QDash stores each output under the name, value, and unit its `output_spec` declares. It does not
 impose one parameter catalog or storage unit on every plugin, because naming and unit conventions
 differ between labs and control software. The Qubex backend's registry in
-`plugins/qdash-qubex/src/qdash_qubex/tasks/params.py` is that backend's own and binds no other
+`plugins/qdash-qubex/src/qdash_qubex/params.py` is that backend's own and binds no other
 plugin. A plugin may reuse a key from `config/domain/metrics.yaml` to appear on the core
 dashboard metrics, or name its parameters freely and declare them in its own
 [`metrics.yaml`](/developer-guide/workflow/plugins/manifest-and-resources/#contribute-metrics).

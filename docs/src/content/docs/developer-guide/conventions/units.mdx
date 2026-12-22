@@ -20,7 +20,7 @@ different units, so for frequency and time metrics the API first converts each r
 stored unit to the unit the metric's `unit` and `scale` imply; for other metrics `raw` is the
 stored value.
 
-The Qubex backend's own registry in `plugins/qdash-qubex/src/qdash_qubex/tasks/params.py` fixes
+The Qubex backend's own registry in `plugins/qdash-qubex/src/qdash_qubex/params.py` fixes
 the storage unit of each Qubex parameter. Its parameters that core `metrics.yaml` also shows are:
 
 | Parameter | Qubex stored unit | Core display |
@@ -97,7 +97,7 @@ covers how tasks declare registry units and how
   skips what depends on it.
 - The backend's `SeedImportSpec` reports the unit of each parameter file. The Qubex reader
   reports a file without `meta.unit` in the Qubex base unit, `GHz` or `ns`, of the
-  parameter's unit family in `qdash_qubex/tasks/params.py`, and in the registered unit for
+  parameter's unit family in `qdash_qubex/params.py`, and in the registered unit for
   any other parameter. Core never guesses a backend's base unit: a frequency or time file
   reported without a unit is stored without one.
 - Seed import converts frequency and time values from the reported unit to the canonical

@@ -27,6 +27,7 @@ from qdash.plugin_sdk import (
     run_logger,
 )
 from qdash.plugin_sdk.qubit import canonical_qid
+from qdash_qubex import params
 from qdash_qubex.analysis.spectroscopy import (
     DEFAULT_MIN_WINDOW_GHZ,
     DEFAULT_READOUT_POWER_RETRY_STEP_DB,
@@ -35,7 +36,6 @@ from qdash_qubex.analysis.spectroscopy import (
     ResonatorQubitMappingResult,
 )
 from qdash_qubex.config.mux_mapping import legacy_mux_qids
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.sweep import (
     max_readout_span_ghz,
     record_default_max_readout_span,
