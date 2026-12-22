@@ -38,7 +38,7 @@ from qdash.api.services.pi_chat.payload import target_payload
 
 if TYPE_CHECKING:
     from qdash.agent.config import ModelConfig
-    from qdash.api.services.agent_chat import RuntimeTarget
+    from qdash.api.services.agent_chat.runtime_target import RuntimeTarget
     from qdash.api.services.chat_types import RuntimeModelRef
     from qdash.api.services.pi_chat.config import QDashAuth
 

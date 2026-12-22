@@ -12,7 +12,7 @@ from qdash.agent.config import AgentConfig, ModelConfig
 from qdash.agent.contracts import ChatRequest, TaskChatTarget, TaskContext, TaskContextBundle
 from qdash.agent.prompts.task_chat import build_language_instruction
 from qdash.api.services import pi_chat
-from qdash.api.services.pi_runtime_legacy import translate
+from qdash.api.services.runtime_presentation import relay
 from qdash.api.services.task_chat_opening import collect_task_figures, task_opening_message
 
 _IMAGES_SENT = {
@@ -77,13 +77,23 @@ async def _collect(
     monkeypatch: pytest.MonkeyPatch,
     *,
     stored: list[dict[str, Any]],
-    ndjson: list[dict[str, Any]] | None = None,
+    envelopes: list[dict[str, Any]] | None = None,
     request: ChatRequest | None = None,
 ) -> tuple[dict[str, Any], list[tuple[str, dict[str, Any]]], list[list[dict[str, Any]]]]:
     """Run one turn against a stubbed runtime, returning payload, events and writes."""
     captured: dict[str, Any] = {}
     saved: list[list[dict[str, Any]]] = []
-    lines = ndjson or [{"type": "done", "text": "Looks good", "messages": [{"role": "user"}]}]
+    lines = envelopes or [
+        {
+            "v": 1,
+            "event": "result",
+            "data": {
+                "blocks": [{"type": "text", "content": "Looks good", "chart": None}],
+                "assessment": None,
+            },
+            "internal": {"answer": "Looks good"},
+        }
+    ]
 
     async def ensure_agent_session(_username: str, _session_id: str) -> None:
         return None
@@ -99,7 +109,7 @@ async def _collect(
             for line in lines:
                 yield json.dumps(line)
 
-        async for event in translate(_lines(), extra_result=extra_result):
+        async for event in relay(_lines(), extra_result=extra_result):
             yield event
 
     monkeypatch.setattr(pi_chat.streaming, "stream_payload", fake_stream_payload)

@@ -1,9 +1,9 @@
-"""The API's side of the runtime presentation contract: validation, relay, and parity.
+"""The API's side of the runtime presentation contract: validation and relay.
 
 The shared cases (``agent-runtime/testdata/presentation-v1.json``) hold, for the
 same runtime events, the envelopes the runtime sends and the SSE the chat reads.
 The runtime's tests check the envelopes; these check that the API relays them to
-that SSE, and that the legacy NDJSON adapter yields the same SSE from the events.
+that SSE and refuses any stream that is not the contract.
 """
 
 from __future__ import annotations
@@ -15,13 +15,11 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.agent.contracts.presentation import (
-    MAX_CODEMODE_CALLS,
     PRESENTATION_ACCEPT,
     PresentationError,
     parse_envelope,
 )
 from qdash.api.services.chat_transcript import TurnTranscript
-from qdash.api.services.pi_runtime_legacy import translate
 from qdash.api.services.runtime_presentation import (
     EnvelopeTooLargeError,
     bounded_lines,
@@ -108,29 +106,14 @@ async def test_presentation_preserves_saved_progress_and_replayed_history(
     assert stored(actual) == saved
 
 
-@pytest.mark.parametrize("case", _CASES, ids=[case["name"] for case in _CASES])
 @pytest.mark.asyncio
-async def test_the_legacy_adapter_yields_the_same_sse_from_the_runtime_events(
-    case: dict[str, Any],
-) -> None:
-    legacy = [_parse(sse) async for sse in translate(_lines(*case["runtime_events"]))]
-    assert legacy == case["sse"]
-
-
-@pytest.mark.asyncio
-async def test_both_paths_record_evaluations_and_answers_the_same_way() -> None:
+async def test_the_relay_records_evaluations_and_the_answer() -> None:
     case = next(c for c in _CASES if c["name"] == "evaluation_classification_session")
-    relayed, legacy = _Recorder(), _Recorder()
+    relayed = _Recorder()
     via_contract = await _relay(*case["presentation"], recorder=relayed)
-    via_legacy = [
-        _parse(sse) async for sse in translate(_lines(*case["runtime_events"]), recorder=legacy)
-    ]
 
-    assert via_contract == via_legacy
-    assert (
-        relayed.records == legacy.records == [({"task_id": "task-1", "verdict": "good"}, "entry:5")]
-    )
-    assert relayed.answers == legacy.answers == ["Evaluated."]
+    assert relayed.records == [({"task_id": "task-1", "verdict": "good"}, "entry:5")]
+    assert relayed.answers == ["Evaluated."]
     [evaluation] = [
         data["evaluation"]
         for name, data in via_contract
@@ -336,62 +319,6 @@ async def test_a_refused_envelope_ends_the_stream_explicitly(line: Any, detail: 
     assert "code" not in data
 
 
-@pytest.mark.asyncio
-async def test_the_legacy_adapter_bounds_a_scripts_calls_and_drops_malformed_ones() -> None:
-    calls = [
-        {"name": "qdash_list_chips", "status": "done", "durationMs": 12, "args": {"x": 1}},
-        {"name": "qdash_get_qubit", "status": "", "error": "e" * 400},
-        {"name": "", "status": "done"},
-        {"name": "qdash_bad_time", "status": "done", "durationMs": -1},
-        "not a call",
-    ]
-    events = [
-        _parse(sse)
-        async for sse in translate(
-            _lines(
-                {"type": "tool_end", "name": "codemode", "isError": False, "codemode_calls": calls},
-                {"type": "tool_end", "name": "bash", "isError": False, "codemode_calls": calls},
-            )
-        )
-    ]
-    ends = [data for name, data in events if name == "tool_end"]
-    assert ends[0]["codemode_calls"] == [
-        {"name": "qdash_list_chips", "status": "done", "duration_ms": 12},
-        {"name": "qdash_get_qubit", "status": "unknown", "error": "e" * 300},
-        {"name": "qdash_bad_time", "status": "done"},
-    ]
-    # Only a Code Mode script lists calls.
-    assert "codemode_calls" not in ends[1]
-    assert "codemode_calls_total" not in ends[0]
-
-
-@pytest.mark.asyncio
-async def test_the_legacy_adapter_keeps_a_capped_scripts_true_counts() -> None:
-    calls = [{"name": f"t{i}", "status": "done"} for i in range(MAX_CODEMODE_CALLS)]
-    calls.append({"name": "t_last", "status": "error", "error": "boom"})
-    events = [
-        _parse(sse)
-        async for sse in translate(
-            _lines(
-                {"type": "tool_end", "name": "codemode", "isError": True, "codemode_calls": calls},
-                # A runtime that capped the list itself sends the counts beside it.
-                {
-                    "type": "tool_end",
-                    "name": "codemode",
-                    "isError": True,
-                    "codemode_calls": calls[:MAX_CODEMODE_CALLS],
-                    "codemode_calls_total": 201,
-                    "codemode_calls_failed": 1,
-                },
-            )
-        )
-    ]
-    for data in [data for name, data in events if name == "tool_end"]:
-        assert len(data["codemode_calls"]) == MAX_CODEMODE_CALLS
-        assert data["codemode_calls_total"] == MAX_CODEMODE_CALLS + 1
-        assert data["codemode_calls_failed"] == 1
-
-
 def test_parse_envelope_accepts_a_capped_scripts_counts() -> None:
     data = _tool_end(
         tool="codemode",
@@ -510,18 +437,34 @@ async def test_the_bridge_asks_for_the_contract_and_relays_it(
     assert sent[0].headers["X-QDash-Project-Id"] == "p1"
 
 
+@pytest.mark.parametrize(
+    "content_type", ["application/x-ndjson", "text/plain; charset=utf-8", None]
+)
 @pytest.mark.asyncio
-async def test_the_bridge_reads_a_legacy_runtimes_ndjson(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_bridge_refuses_a_stream_that_is_not_the_contract(
+    monkeypatch: pytest.MonkeyPatch, content_type: str | None
+) -> None:
     import httpx
 
     case = next(c for c in _CASES if c["name"] == "visuals_and_cards")
 
     def handler(_request: httpx.Request) -> httpx.Response:
         body = "".join(json.dumps(line) + "\n" for line in case["runtime_events"])
-        return httpx.Response(200, text=body, headers={"Content-Type": "application/x-ndjson"})
+        response = httpx.Response(200, content=body.encode())
+        if content_type is not None:
+            response.headers["Content-Type"] = content_type
+        return response
 
     _mock_runtime(monkeypatch, handler)
-    assert await _stream_payload() == case["sse"]
+    assert await _stream_payload() == [
+        [
+            "error",
+            {
+                "step": "run_chat",
+                "detail": "Agent runtime did not return a presentation stream",
+            },
+        ]
+    ]
 
 
 @pytest.mark.asyncio

@@ -11,7 +11,7 @@ never the chat.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from qdash.agent.contracts.presentation import (
     MAX_ENVELOPE_CHARS,
@@ -27,7 +27,7 @@ from qdash.api.lib.sse import sse_event
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterable
 
-    from qdash.api.services.pi_chat import EvaluationRecorder
+    from qdash.api.services.chat_types import JsonObject
 
 logger = logging.getLogger(__name__)
 
@@ -36,11 +36,29 @@ logger = logging.getLogger(__name__)
 STREAM_LOST = "stream_lost"
 
 
+class EvaluationRecorder(Protocol):
+    """Where the evaluations a chat turn's planner makes are stored."""
+
+    def record(self, record: JsonObject, call: str | None = None) -> dict[str, str] | None:
+        """Store one evaluation record; return its ids, or None when it was not stored.
+
+        ``call`` names the tool call within the turn by its result's durable entry,
+        the same way in every stream of the turn, so storing it again from a
+        reattached stream stores nothing new. A turn's recorder stores nothing
+        without it.
+        """
+        ...
+
+    def finish(self, answer: str) -> None:
+        """The turn's final answer, kept with the evaluations it made."""
+        ...
+
+
 def presentation_version(content_type: str | None) -> int | None:
-    """The presentation version a runtime response declares, or None for legacy NDJSON.
+    """The presentation version a runtime response declares, or None for another media type.
 
     A response of the presentation media type without a version, or with one this
-    API does not speak, is ``-1``: refused explicitly rather than read as NDJSON.
+    API does not speak, is ``-1``. Both ``None`` and ``-1`` are refused.
     """
     media_type, *params = [part.strip() for part in (content_type or "").split(";")]
     if media_type.lower() != PRESENTATION_MEDIA_TYPE:

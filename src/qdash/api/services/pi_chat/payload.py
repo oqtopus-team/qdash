@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from qdash.api.services.agent_chat import RuntimeTarget
+from qdash.api.services.agent_chat.runtime_target import RuntimeTarget
 from qdash.api.services.pi_chat.config import thinking_level
 
 if TYPE_CHECKING:
