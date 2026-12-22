@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from "axios";
+import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
+import { createApiError } from "@/test/apiError";
 import { renderWithRouter } from "@/test/router";
 
 import { AgentInterventionPageContent } from "../AgentInterventionPageContent";
@@ -109,13 +110,7 @@ const fakeAdapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => 
   if (config.method === "get") {
     gets.push({ url: config.url ?? "", project: requestProject });
     if (failGet) {
-      throw new AxiosError("Request failed", "ERR_BAD_RESPONSE", config, null, {
-        data: { detail: failGet },
-        status: 500,
-        statusText: "Internal Server Error",
-        headers: {},
-        config,
-      });
+      throw createApiError(500, { detail: failGet }, "Request failed");
     }
   }
   if (config.method === "post") {

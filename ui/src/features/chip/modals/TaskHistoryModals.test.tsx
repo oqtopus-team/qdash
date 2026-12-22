@@ -52,12 +52,26 @@ vi.mock("@/features/metrics/ParametersTable", () => ({ ParametersTable: () => nu
 vi.mock("@/features/provenance/ParameterLineageDialog", () => ({
   LineageButton: ({ children }: { children: ReactNode }) => <span>{children}</span>,
 }));
+// Stands in for the evaluations panel's button that opens the chat about this result.
 vi.mock("@/features/evaluations/TaskResultEvaluations", () => ({
-  TaskResultEvaluations: () => null,
+  TaskResultEvaluations: ({ onChat }: { onChat?: () => void }) =>
+    onChat ? (
+      <button type="button" onClick={onChat}>
+        Discuss result
+      </button>
+    ) : null,
 }));
 vi.mock("@/features/forum/TaskResultThreads", () => ({ TaskResultThreads: () => null }));
 vi.mock("@/features/metrics/TaskResultMemo", () => ({ TaskResultMemo: () => null }));
-vi.mock("@/features/chat/DockedChatPanel", () => ({ DockedChatPanel: () => null }));
+vi.mock("@/features/chat/DockedChatPanel", () => ({
+  DockedChatPanel: ({ onClose }: { onClose: () => void }) => (
+    <aside aria-label="Agent">
+      <button type="button" onClick={onClose}>
+        Close chat
+      </button>
+    </aside>
+  ),
+}));
 
 const TARGETS = [
   {
@@ -143,4 +157,18 @@ describe("task history modals", () => {
       expect([isHighlighted("CheckT1"), isHighlighted("CheckT2")]).toEqual([true, false]);
     },
   );
+});
+
+describe("the qubit task history chat", () => {
+  it("loads the docked chat only when the result's chat opens", async () => {
+    mocks.executionTasks = [{ ...mocks.historyTask, qid: "3" }];
+    TARGETS[0].renderModal();
+    expect(screen.queryByRole("complementary", { name: "Agent" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Discuss result" }));
+
+    expect(await screen.findByRole("complementary", { name: "Agent" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close chat" }));
+    expect(screen.queryByRole("complementary", { name: "Agent" })).toBeNull();
+  });
 });

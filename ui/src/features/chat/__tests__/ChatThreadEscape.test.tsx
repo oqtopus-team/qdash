@@ -5,7 +5,8 @@ import { ChatThread } from "../ChatThread";
 
 const chat = vi.hoisted(() => ({ streaming: true, stop: vi.fn() }));
 
-vi.mock("@/client/agent/agent", () => ({
+vi.mock("@/client/agent/agent", async () => ({
+  ...(await import("@/test/chatContextMocks")).chatContextClientMocks,
   useGetAgentPreferences: () => ({ data: undefined }),
   useListAgentSkills: () => ({ data: undefined }),
 }));

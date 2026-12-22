@@ -145,3 +145,16 @@ test("requires an explicit timezone for naive timestamps", () => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("takes a CSV path as given, keeping a leading @ and Unicode spaces as Pi's file tools do", () => {
+  const directory = mkdtempSync(join(tmpdir(), "pi-qdash-timeseries-"));
+  try {
+    const named = "@会議\u3000sensor.csv";
+    writeFileSync(join(directory, named), "time,value\n2026/8/5 21:00,1\n2026/8/5 21:01,2\n");
+    const inspection = inspectExternalCsv({ path: named, timeColumn: "time" }, directory);
+    assert.deepEqual(inspection.headers, ["time", "value"]);
+    assert.throws(() => inspectExternalCsv({ path: "会議\u3000sensor.csv", timeColumn: "time" }, directory), /ENOENT/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

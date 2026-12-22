@@ -19,6 +19,13 @@ export interface ServerConfig {
 export interface ServerContext {
   runtime: SharedRuntime;
   stores: Map<string, StoreHold>;
+  /**
+   * Reads in flight by store (`/chat/context`, `/chat/handoff`). A reader opens the store
+   * without a hold, beside a turn, so a removal checks this instead: it refuses while a
+   * read runs, and a read never starts during a removal. Without it a read that opened a
+   * store just removed would create it again, empty.
+   */
+  readers: Map<string, number>;
   config: ServerConfig;
   /** Planner-less evaluations in flight, for /health. */
   load: { evaluating: number };
@@ -59,6 +66,7 @@ export type StoreHold =
       turnStart: TurnStart | null;
     }
   | { kind: "branch" }
+  | { kind: "compact" }
   | { kind: "delete" }
   | { kind: "stop" };
 
@@ -133,6 +141,27 @@ export function activeFor(ctx: ServerContext, target: RequestTarget): ActiveChat
   return hold?.kind === "chat" && hold.active.runs(target.chat) ? hold.active : undefined;
 }
 
+/**
+ * Run `read` as a reader of the store `key` (see `ServerContext.readers`), or return
+ * undefined without running it while the store is being removed.
+ */
+export async function asStoreReader<T>(
+  ctx: ServerContext,
+  key: string,
+  read: () => Promise<T>,
+): Promise<{ value: T } | undefined> {
+  if (ctx.stores.get(key)?.kind === "delete") return undefined;
+  // Counted before any await: a removal that starts afterwards sees it.
+  ctx.readers.set(key, (ctx.readers.get(key) ?? 0) + 1);
+  try {
+    return { value: await read() };
+  } finally {
+    const left = (ctx.readers.get(key) ?? 1) - 1;
+    if (left > 0) ctx.readers.set(key, left);
+    else ctx.readers.delete(key);
+  }
+}
+
 /** Why a store is held, for a `409` to a request about another of its chats. */
 export function storeBusy(hold: StoreHold): { error: string; reason: "store_busy" } {
   const error =
@@ -140,9 +169,11 @@ export function storeBusy(hold: StoreHold): { error: string; reason: "store_busy
       ? "Another branch of this chat is answering. Wait for it to finish, or stop it, and try again."
       : hold.kind === "branch"
         ? "A branch of this chat is being created. Try again in a moment."
-        : hold.kind === "stop"
-          ? "A deleted branch of this chat is being stopped. Try again in a moment."
-          : "This chat is being deleted.";
+        : hold.kind === "compact"
+          ? "This chat's context is being compacted. Try again in a moment."
+          : hold.kind === "stop"
+            ? "A deleted branch of this chat is being stopped. Try again in a moment."
+            : "This chat is being deleted.";
   return { error, reason: "store_busy" };
 }
 

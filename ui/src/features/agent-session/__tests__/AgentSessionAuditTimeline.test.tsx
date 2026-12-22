@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from "axios";
+import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
+import { createApiError } from "@/test/apiError";
 import { renderWithRouter } from "@/test/router";
 
 import { AgentSessionPageContent } from "../AgentSessionPageContent";
@@ -108,13 +109,7 @@ const fakeAdapter: AxiosAdapter = async (config) => {
   const url = config.url ?? "";
   if (url.endsWith("/audit") || url.endsWith("/audit/export")) {
     if (failAudit) {
-      throw new AxiosError("Request failed", "ERR_BAD_RESPONSE", config, null, {
-        data: { detail: failAudit },
-        status: 403,
-        statusText: "Forbidden",
-        headers: {},
-        config,
-      });
+      throw createApiError(403, { detail: failAudit }, "Request failed");
     }
   }
   if (url.endsWith("/audit/export")) {
@@ -132,13 +127,11 @@ const fakeAdapter: AxiosAdapter = async (config) => {
     const cursor = config.params?.cursor;
     audits.push({ cursor, project: config.headers?.["X-Project-Id"] });
     if (cursor && cursor !== `${snapshot}:2`) {
-      throw new AxiosError("Request failed", "ERR_BAD_REQUEST", config, null, {
-        data: { detail: "The session's audit changed after its first page was read" },
-        status: 409,
-        statusText: "Conflict",
-        headers: {},
-        config,
-      });
+      throw createApiError(
+        409,
+        { detail: "The session's audit changed after its first page was read" },
+        "Request failed",
+      );
     }
     const page = cursor ? EVENTS.slice(2) : EVENTS.slice(0, 2);
     return respond(config, {

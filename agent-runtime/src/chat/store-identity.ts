@@ -116,6 +116,20 @@ export function claimStore(
 }
 
 /**
+ * Whether a request of `generation` may read the store at `storePath`, as
+ * `claimStore` would let it use the store, but writing nothing: a store not
+ * created yet, or a legacy store its first writer adopts, is readable too.
+ * A reader opens the store without a writer and may run beside a turn, so it
+ * needs no hold.
+ */
+export function readableStore(storePath: string, generation: string | undefined): boolean {
+  const record = readRecord(storePath);
+  if (generation === undefined) return !existsSync(storePath) || record.current === undefined;
+  if (record.retired.includes(generation)) return false;
+  return record.current === undefined || record.current === generation;
+}
+
+/**
  * Remove the store at `storePath` if it is `generation`, with its WAL files,
  * its workspace marker, and its steer fences; the generation is retired first,
  * so a removal that dies halfway is finished by a retry and nothing reopens

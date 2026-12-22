@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from "axios";
+import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { EVALUATION_RUNS_SEARCH_DEFAULTS, evaluationRunsSearchSchema } from "@/hooks/url-state";
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
+import { createApiError } from "@/test/apiError";
 import { renderAtRoute, type UrlUpdate } from "@/test/router";
 import type { EvaluationRunSummary } from "@/schemas";
 
@@ -90,13 +91,7 @@ const fakeAdapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => 
   requests.push(params);
   const answer = await reply(params);
   if (answer === "error") {
-    throw new AxiosError("Request failed", "ERR_BAD_RESPONSE", config, null, {
-      data: { detail: "boom" },
-      status: 500,
-      statusText: "Internal Server Error",
-      headers: {},
-      config,
-    });
+    throw createApiError(500, { detail: "boom" }, "Request failed");
   }
   return { data: pageOf(answer, params), status: 200, statusText: "OK", headers: {}, config };
 };
