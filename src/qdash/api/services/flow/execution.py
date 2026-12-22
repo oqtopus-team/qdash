@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.lib.errors import ConflictError, ExternalDependencyError
-from qdash.api.services.orchestration import default_flow_dispatcher
 from qdash.common.config.path_resolver import execution_calib_data_dir
 from qdash.common.execution_resources import (
     ExecutionResourceScope,
@@ -82,6 +81,8 @@ class ExecutionCoordinator:
         """
         self._locks = lock_repository
         self._executions = execution_repository
+        from qdash.api.adapters.prefect.defaults import default_flow_dispatcher
+
         self._prefect = prefect or default_flow_dispatcher()
         self._new_execution_id = id_factory
         self._reconcile_locks = reconcile_locks

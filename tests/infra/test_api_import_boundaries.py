@@ -2,7 +2,9 @@
 
 Routers and ``lib`` reach persistence through repositories and services, never through
 ``qdash.dbmodel``. Prefect is imported only by its adapter in ``qdash.api.adapters.prefect``;
-services depend on the protocols in ``qdash.api.services.orchestration``. Imports under
+services depend on the protocols in ``qdash.api.services.orchestration``, which never imports
+the adapter that implements them. Services never import ``qdash.api.dependencies``: the
+dependency layer builds services and hands them their collaborators. Imports under
 ``TYPE_CHECKING`` and inside functions count as imports, relative imports are resolved against
 the importing file's package, and ``from package import name`` counts as importing
 ``package.name`` as well as ``package``.
@@ -19,6 +21,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SRC_ROOT = REPO_ROOT / "src"
 API_ROOT = SRC_ROOT / "qdash" / "api"
 PREFECT_ADAPTER = API_ROOT / "adapters" / "prefect"
+SERVICES_ROOT = API_ROOT / "services"
+ORCHESTRATION_PORTS = SERVICES_ROOT / "orchestration.py"
 
 
 def _module_name(path: Path) -> str:
@@ -93,6 +97,121 @@ def _violations(paths: Iterable[Path], package: str) -> list[str]:
     ]
 
 
+def _ancestors(module: str) -> list[str]:
+    """The packages Python initializes before ``module``, outermost first."""
+    parts = module.split(".")
+    return [".".join(parts[:index]) for index in range(1, len(parts))]
+
+
+def _graph_from_sources(sources: dict[str, tuple[str, bool]]) -> dict[str, set[str]]:
+    """The modules each of ``sources`` imports, from module name to ``(source, is_package)``.
+
+    Importing ``a.b.c`` first initializes ``a`` and ``a.b``, so an import also depends on
+    each package ``__init__`` above the imported module, except the packages that enclose the
+    importer: those are already initialized when the importer runs.
+    """
+    graph: dict[str, set[str]] = {}
+    for module, (source, is_package) in sources.items():
+        enclosing = {*_ancestors(module), module} if is_package else set(_ancestors(module))
+        targets: set[str] = set()
+        for _, imported in _imported_modules(source, module, is_package=is_package):
+            if imported not in sources:
+                continue
+            targets.update(
+                candidate
+                for candidate in (*_ancestors(imported), imported)
+                if candidate in sources and candidate not in enclosing
+            )
+        targets.discard(module)
+        graph[module] = targets
+    return graph
+
+
+def _import_graph() -> dict[str, set[str]]:
+    """The import graph of every module under ``src/qdash/api``."""
+    return _graph_from_sources(
+        {
+            _module_name(path): (path.read_text(encoding="utf-8"), path.name == "__init__.py")
+            for path in sorted(API_ROOT.rglob("*.py"))
+        }
+    )
+
+
+def _reachable(graph: dict[str, set[str]], start: str) -> set[str]:
+    seen = {start}
+    pending = [start]
+    while pending:
+        for target in graph[pending.pop()]:
+            if target not in seen:
+                seen.add(target)
+                pending.append(target)
+    return seen
+
+
+def _import_cycle_through(graph: dict[str, set[str]], module: str) -> set[str]:
+    """The modules in the same strongly connected component as ``module``, empty if none."""
+    reverse: dict[str, set[str]] = {name: set() for name in graph}
+    for source, targets in graph.items():
+        for target in targets:
+            reverse[target].add(source)
+    component = _reachable(graph, module) & _reachable(reverse, module)
+    return component if len(component) > 1 else set()
+
+
+# Modules whose import graph must stay acyclic: the dependency layer that wires services, the
+# orchestrator ports, and the Prefect adapter that implements them.
+CYCLE_FREE_PACKAGES = (
+    "qdash.api.dependencies",
+    "qdash.api.services.orchestration",
+    "qdash.api.adapters.prefect",
+)
+
+
+def test_wiring_ports_and_prefect_adapter_are_in_no_import_cycle() -> None:
+    graph = _import_graph()
+    modules = sorted(
+        module
+        for module in graph
+        if any(_is_module_or_child(module, package) for package in CYCLE_FREE_PACKAGES)
+    )
+
+    assert modules, "the guarded modules moved; update CYCLE_FREE_PACKAGES"
+    assert {
+        module: sorted(cycle)
+        for module in modules
+        if (cycle := _import_cycle_through(graph, module))
+    } == {}
+
+
+def test_cycle_check_follows_package_init_edges() -> None:
+    """``a.x`` importing ``a.b.c`` initializes ``a.b``, whose ``__init__`` imports ``a.x``."""
+    graph = _graph_from_sources(
+        {
+            "a": ("", True),
+            "a.x": ("def load():\n    from a.b.c import thing\n", False),
+            "a.b": ("from a.x import load\n", True),
+            "a.b.c": ("", False),
+            "a.y": ("from a.b import c\n", False),
+        }
+    )
+
+    assert _import_cycle_through(graph, "a.x") == {"a.x", "a.b"}
+    assert _import_cycle_through(graph, "a.y") == set()
+
+
+def test_cycle_check_ignores_a_package_importing_its_own_submodule() -> None:
+    graph = _graph_from_sources(
+        {
+            "a": ("", True),
+            "a.b": ("from a.b.c import thing\n", True),
+            "a.b.c": ("from a.b.d import other\n", False),
+            "a.b.d": ("", False),
+        }
+    )
+
+    assert _import_cycle_through(graph, "a.b") == set()
+
+
 def test_routers_and_lib_do_not_import_dbmodel() -> None:
     paths = (
         path
@@ -114,6 +233,32 @@ def test_only_the_prefect_adapter_imports_prefect() -> None:
 def test_the_prefect_adapter_is_where_prefect_is_imported() -> None:
     """Guards the check above against passing only because the adapter moved."""
     assert _violations(sorted(PREFECT_ADAPTER.rglob("*.py")), "prefect") != []
+
+
+def test_services_do_not_import_the_dependency_layer() -> None:
+    assert _violations(sorted(SERVICES_ROOT.rglob("*.py")), "qdash.api.dependencies") == []
+
+
+def test_the_orchestration_ports_do_not_import_their_prefect_adapter() -> None:
+    assert _violations([ORCHESTRATION_PORTS], "qdash.api.adapters.prefect") == []
+
+
+def test_scanner_catches_a_lazy_dependency_layer_import_in_a_service() -> None:
+    source = """
+    def provider():
+        from qdash.api.dependencies import get_task_file_service
+    """
+    assert _source_violations(
+        textwrap.dedent(source), "qdash.api.services.example", "qdash.api.dependencies"
+    ) == [(3, "qdash.api.dependencies"), (3, "qdash.api.dependencies.get_task_file_service")]
+    assert (
+        _source_violations(
+            "from ..dependencies import aliases",
+            "qdash.api.services.example",
+            "qdash.api.dependencies",
+        )
+        != []
+    )
 
 
 ROUTER_MODULE = "qdash.api.routers.example"

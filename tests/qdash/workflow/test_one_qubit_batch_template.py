@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from qdash.api.services.flow.flow_metadata import declared_session_name
+from qdash.api.lib.flow_metadata import declared_session_name
 from qdash.api.services.flow.validation import validate_flow_code
 from qdash.datamodel.task_call import StepCalls, normalize_calls
 from qdash.workflow.service._internal.mux_execution import parallel_batch_preflight_problems
