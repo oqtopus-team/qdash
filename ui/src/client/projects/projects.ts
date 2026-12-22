@@ -382,7 +382,8 @@ export const useUpdateProject = <TError = void | HTTPValidationError,
     /**
  * Delete a project and its memberships. Owner only.
  *
- * The owner's default project cannot be deleted; set another default first. Users whose
+ * The owner's default project cannot be deleted; set another default first. A project
+ * with a running workflow or calibration cannot be deleted either (409). Users whose
  * default it was are left without a default project.
  * @summary Delete project
  */
@@ -739,7 +740,8 @@ export const useRemoveProjectMember = <TError = void | HTTPValidationError,
  * Transfer project ownership to another user.
  *
  * The project owner may transfer to an active member; a system administrator may transfer
- * to any user. The previous owner stays in the project as an editor.
+ * to any enabled user. The previous owner stays in the project as an editor, and the
+ * response's ``role`` is the caller's role after the transfer.
  * @summary Transfer project ownership
  */
 export const transferProjectOwnership = (

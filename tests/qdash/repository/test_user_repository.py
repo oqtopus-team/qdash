@@ -114,3 +114,19 @@ def test_delete_for_user_matches_user_id_or_username(init_db: Any) -> None:
 
     remaining = ProjectMembershipDocument.find_all().to_list()
     assert [m.username for m in remaining] == ["bob"]
+
+
+def test_clear_default_project_for_user_only_clears_a_matching_default(init_db: Any) -> None:
+    alice = _user("alice", default_project_id="p-1")
+    _user("bob", default_project_id="p-1")
+    repo = MongoUserRepository()
+
+    assert repo.clear_default_project_for_user(alice.user_id, "p-2") is False
+    assert repo.clear_default_project_for_user(alice.user_id, "p-1") is True
+
+    stored_alice = repo.find_by_username("alice")
+    stored_bob = repo.find_by_username("bob")
+    assert stored_alice is not None
+    assert stored_alice.default_project_id is None
+    assert stored_bob is not None
+    assert stored_bob.default_project_id == "p-1"

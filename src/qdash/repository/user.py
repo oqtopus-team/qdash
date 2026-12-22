@@ -176,6 +176,18 @@ class MongoUserRepository:
             {"$set": {"default_project_id": None}}
         ).run()
 
+    def clear_default_project_for_user(self, user_id: str, project_id: str) -> bool:
+        """Unset one user's default project if it is still ``project_id``; whether it was.
+
+        The comparison and the write are one update, so a default the user switched to
+        another project in the meantime is kept.
+        """
+        result = UserDocument.get_collection().update_one(
+            {"user_id": user_id, "default_project_id": project_id},
+            {"$set": {"default_project_id": None, "system_info.updated_at": now()}},
+        )
+        return result.modified_count > 0
+
     def delete(self, user: UserDocument) -> None:
         """Delete a user document."""
         user.delete()

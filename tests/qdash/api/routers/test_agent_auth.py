@@ -33,6 +33,54 @@ def _chats_never_branched(monkeypatch):
     monkeypatch.setattr(pi_chat, "runtime_target", target)
 
 
+def _member_project_context(user, project_id_header=None):
+    """Stand-in for ``get_project_context``: alice may read every project but "other-project"."""
+    from fastapi import HTTPException
+
+    project_id = project_id_header or user.default_project_id
+    if project_id == "other-project":
+        raise HTTPException(status_code=403, detail="not a member")
+    return SimpleNamespace(project_id=project_id)
+
+
+def test_a_task_chat_in_a_project_the_user_cannot_read_is_refused(monkeypatch):
+    user = UserInDB(
+        user_id="alice-id",
+        username="alice",
+        access_token="alice-token",
+        hashed_password="unused",
+        default_project_id="default-project",
+    )
+    monkeypatch.setattr(
+        auth, "get_user_by_token", lambda token: user if token == user.access_token else None
+    )
+    monkeypatch.setattr(agent_chat_routes, "load_agent_config", lambda: AgentConfig(enabled=True))
+    monkeypatch.setattr(agent_chat_routes, "get_project_context", _member_project_context)
+
+    def refuse(**kwargs):
+        raise AssertionError("no context is read for a project the user cannot read")
+
+    app = FastAPI()
+    app.include_router(agent.router)
+    app.dependency_overrides[get_agent_runtime] = lambda: SimpleNamespace(build_task_context=refuse)
+    body = {
+        "message": "Analyze",
+        "session_id": "s1",
+        "task": {
+            "task_name": "CheckRabi",
+            "chip_id": "chip",
+            "qid": "0",
+            "execution_id": "e1",
+            "task_id": "t1",
+        },
+    }
+    headers = {"Authorization": "Bearer alice-token", "X-Project-Id": "other-project"}
+    with TestClient(app) as client:
+        response = client.post("/chat/stream", json=body, headers=headers)
+
+    assert response.status_code == 403
+
+
 @pytest.mark.parametrize("with_task", [False, True])
 @pytest.mark.parametrize("selected_project", [None, "selected-project"])
 def test_pi_receives_current_user_token_and_project(monkeypatch, with_task, selected_project):
@@ -54,14 +102,21 @@ def test_pi_receives_current_user_token_and_project(monkeypatch, with_task, sele
         yield 'event: result\ndata: {"blocks": []}\n\n'
 
     monkeypatch.setattr(pi_chat, "stream", stream)
-    app = FastAPI()
-    app.include_router(agent.router)
-    app.dependency_overrides[get_agent_runtime] = lambda: SimpleNamespace(
-        build_task_context=lambda **kwargs: TaskContextBundle(
+    monkeypatch.setattr(agent_chat_routes, "get_project_context", _member_project_context)
+    built = []
+
+    def build_task_context(**kwargs):
+        built.append(kwargs)
+        return TaskContextBundle(
             context=TaskContext(task_knowledge_prompt="", chip_id="chip", qid="0"),
             image_base64=None,
             expected_images=[],
-        ),
+        )
+
+    app = FastAPI()
+    app.include_router(agent.router)
+    app.dependency_overrides[get_agent_runtime] = lambda: SimpleNamespace(
+        build_task_context=build_task_context
     )
     body: dict[str, object] = {"message": "Analyze", "session_id": "s1"}
     if with_task:
@@ -83,6 +138,10 @@ def test_pi_receives_current_user_token_and_project(monkeypatch, with_task, sele
             "alice-token", selected_project or "default-project"
         )
         assert (captured[0]["task"] is not None) is with_task
+        # The task context is read from the project the user was authorized for.
+        assert [kwargs["project_id"] for kwargs in built] == (
+            [selected_project or "default-project"] if with_task else []
+        )
         assert "alice-token" not in response.text
         # A later request must supply valid credentials again, including approvals.
         body["approval"] = {"id": "write-1", "approve": True}

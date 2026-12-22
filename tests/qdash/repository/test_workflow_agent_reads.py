@@ -137,10 +137,13 @@ class TestAgentContextRepository:
         _task("old", start_minute=1)
         _task("new", start_minute=2)
         _task("failed", status="failed", start_minute=3)
+        _task("elsewhere", project_id="proj-2", start_minute=4)
         repo = MongoAgentContextRepository(10)
 
-        every = repo.load_task_results("chip-1", None, "", None, None, last_n=10)
-        completed = repo.load_task_results("chip-1", "CheckRabi", "0", "completed", "", last_n=1)
+        every = repo.load_task_results("proj-1", "chip-1", None, "", None, None, last_n=10)
+        completed = repo.load_task_results(
+            "proj-1", "chip-1", "CheckRabi", "0", "completed", "", last_n=1
+        )
 
         assert [doc.task_id for doc in every] == ["failed", "new", "old"]
         assert [doc.task_id for doc in completed] == ["new"]
@@ -149,10 +152,11 @@ class TestAgentContextRepository:
         _task("a", output_parameter_names=["t1"])
         _task("b", qid="1", output_parameter_names=["t2"])
         _task("c", status="failed", output_parameter_names=["ignored"])
+        _task("d", project_id="proj-2", output_parameter_names=["other_project"])
         repo = MongoAgentContextRepository(1)
 
-        names = repo.load_distinct_output_parameter_names("chip-1", "0")
-        fallback = repo.load_output_parameter_name_fallback_docs("chip-1", None)
+        names = repo.load_distinct_output_parameter_names("proj-1", "chip-1", "0")
+        fallback = repo.load_output_parameter_name_fallback_docs("proj-1", "chip-1", None)
 
         assert names == ["t1"]
         assert len(fallback) == 1

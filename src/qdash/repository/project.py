@@ -1,9 +1,12 @@
 """Project repository implementation."""
 
+from datetime import datetime, timedelta
 from typing import Any, TypeAlias
 
+from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from qdash.common.utils.datetime import now
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.project import ProjectDocument
@@ -15,6 +18,22 @@ ProjectRecord: TypeAlias = ProjectDocument
 
 class DuplicateProjectNameError(Exception):
     """The owner already has a project with this name (its unique index rejected the write)."""
+
+
+def _is_name_clash(exc: DuplicateKeyError) -> bool:
+    """Return whether the write broke the unique owner/name index, not another unique key.
+
+    MongoDB names the violated index keys in ``keyPattern``; when a server or test double
+    leaves it out, the owner/name index is assumed, as project IDs are random UUIDs.
+    """
+    details = exc.details or {}
+    key_pattern = details.get("keyPattern")
+    return not isinstance(key_pattern, dict) or "name" in key_pattern
+
+
+def _held_lock(token: str) -> dict[str, Any]:
+    """Query terms matching a project whose transfer lock ``token`` holds and has not expired."""
+    return {"transfer_lock.token": token, "transfer_lock.expires_at": {"$gt": now()}}
 
 
 class MongoProjectRepository:
@@ -58,8 +77,16 @@ class MongoProjectRepository:
 
         Args:
             project: Project document to insert
+
+        Raises:
+            DuplicateProjectNameError: If the owner already has a project with its name.
         """
-        project.insert()
+        try:
+            project.insert()
+        except DuplicateKeyError as exc:
+            if not _is_name_clash(exc):
+                raise
+            raise DuplicateProjectNameError(project.name) from exc
 
     def save(self, project: ProjectDocument) -> None:
         """Save (update) an existing project document.
@@ -73,7 +100,125 @@ class MongoProjectRepository:
         try:
             project.save()
         except DuplicateKeyError as exc:
+            if not _is_name_clash(exc):
+                raise
             raise DuplicateProjectNameError(project.name) from exc
+
+    def replace_owner(
+        self,
+        project_id: str,
+        *,
+        expected_owner_user_id: str,
+        new_owner_user_id: str,
+        new_owner_username: str,
+        lock_token: str,
+        updated_at: datetime,
+    ) -> int | None:
+        """Hand the project to a new owner and return the transfer's epoch, or None.
+
+        The write applies only while ``expected_owner_user_id`` owns the project and
+        ``lock_token`` holds its unexpired transfer lock, compared and set in one update: of
+        two concurrent transfers one fails, and so does one whose lock expired meanwhile.
+        It also increments the project's ``transfer_epoch``, a stored field outside the
+        model, and returns the new value: the fencing token the transfer's membership writes
+        carry, so that a later transfer's writes always win.
+
+        Raises:
+            DuplicateProjectNameError: If the new owner already has a project with its name.
+        """
+        try:
+            updated = ProjectDocument.get_collection().find_one_and_update(
+                {
+                    "project_id": project_id,
+                    "owner_user_id": expected_owner_user_id,
+                    **_held_lock(lock_token),
+                },
+                {
+                    "$set": {
+                        "owner_user_id": new_owner_user_id,
+                        "owner_username": new_owner_username,
+                        "system_info.updated_at": updated_at,
+                    },
+                    "$inc": {"transfer_epoch": 1},
+                },
+                projection={"transfer_epoch": 1},
+                return_document=ReturnDocument.AFTER,
+            )
+        except DuplicateKeyError as exc:
+            if not _is_name_clash(exc):
+                raise
+            raise DuplicateProjectNameError(project_id) from exc
+        return None if updated is None else int(updated["transfer_epoch"])
+
+    def restore_owner_if_epoch(
+        self,
+        project_id: str,
+        *,
+        epoch: int,
+        expected_owner_user_id: str,
+        owner_user_id: str,
+        owner_username: str,
+        updated_at: datetime,
+    ) -> bool:
+        """Give the project back to ``owner_user_id`` if transfer ``epoch`` was the last one."""
+        result = ProjectDocument.get_collection().update_one(
+            {
+                "project_id": project_id,
+                "owner_user_id": expected_owner_user_id,
+                "transfer_epoch": epoch,
+            },
+            {
+                "$set": {
+                    "owner_user_id": owner_user_id,
+                    "owner_username": owner_username,
+                    "system_info.updated_at": updated_at,
+                }
+            },
+        )
+        return result.matched_count > 0
+
+    def has_transfer_lock(self, project_id: str, token: str) -> bool:
+        """Return whether ``token`` still holds the project's unexpired transfer lock."""
+        return (
+            ProjectDocument.get_collection().count_documents(
+                {"project_id": project_id, **_held_lock(token)}, limit=1
+            )
+            > 0
+        )
+
+    def acquire_transfer_lock(self, project_id: str, token: str, ttl_seconds: int = 30) -> bool:
+        """Claim the project's ownership-transfer lock for ``token``; whether it was claimed.
+
+        The lock is an undeclared ``transfer_lock`` field of the stored project, which reads
+        of ``ProjectDocument`` leave out and its saves keep. It is free when absent or past
+        its expiry, so a holder that died releases it after ``ttl_seconds``.
+        """
+        moment = now()
+        result = ProjectDocument.get_collection().update_one(
+            {
+                "project_id": project_id,
+                "$or": [
+                    {"transfer_lock": {"$exists": False}},
+                    {"transfer_lock.expires_at": {"$lte": moment}},
+                ],
+            },
+            {
+                "$set": {
+                    "transfer_lock": {
+                        "token": token,
+                        "expires_at": moment + timedelta(seconds=ttl_seconds),
+                    }
+                }
+            },
+        )
+        return result.matched_count > 0
+
+    def release_transfer_lock(self, project_id: str, token: str) -> None:
+        """Release the project's ownership-transfer lock if ``token`` still holds it."""
+        ProjectDocument.get_collection().update_one(
+            {"project_id": project_id, "transfer_lock.token": token},
+            {"$unset": {"transfer_lock": ""}},
+        )
 
     def delete(self, project: ProjectDocument) -> None:
         """Delete a project document.

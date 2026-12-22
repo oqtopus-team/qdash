@@ -14,7 +14,11 @@ the previous project, so pages load only the selected project's records.
 QDash opens the project named in the link you follow, or else the project you last used in this
 browser. Your default project opens when neither names one, and an API client uses it when it
 names none. To change it, open **Settings → Project** and select **Set as default** on another
-project.
+project. Each browser tab keeps its own project, so switching in one tab does not move the
+others.
+
+Without a default project, an API request that names no project uses the only project you own.
+If you own no project or several, the request fails until you name a project or set a default.
 
 ## Choose a Project Role
 
@@ -45,10 +49,12 @@ default project.
 
 Owning a project gives you Editor access in it, which includes creating chips and running
 calibrations. A chip in any project can use the deployment's physical device, and a running
-calibration blocks only other runs in the same project. Administrators should therefore grant
-**Can create projects** only to users they already trust with device access, and those users
-should coordinate device time with the owners of shared projects. Joining a project grants only
-the role its Owner assigns.
+calibration blocks only other runs in the same project. The Owner can also add other users to
+the project as Editors, and those Editors can then run calibrations on the same device without
+an administrator's approval. Administrators should therefore grant **Can create projects** only
+to users they already trust with device access and with deciding who else gets it, and those
+users should coordinate device time with the owners of shared projects. Joining a project grants
+only the role its Owner assigns.
 
 ## Manage Members
 
@@ -61,10 +67,14 @@ As the project owner:
 
 ![Adding a project member](/qdash/images/guides/add-project-member.gif)
 
+Removing a member also clears their default project when it was this project.
+
 Under **Current project**, the Owner can rename the project, change its description, or delete
-it. Deleting a project removes its project records and memberships and cannot be undone through
-the UI. You cannot delete your own default project; set another default first. Members whose
-default it was are left without a default project.
+it. Deleting a project removes its settings and memberships, so no one can open the project or
+its chips and results afterward; the UI cannot undo it. QDash refuses the deletion while a
+workflow or calibration of the project is running; wait for it to finish or cancel it first. You
+cannot delete your own default project; set another default first. Members whose default it was
+are left without a default project.
 
 ## Share Results
 

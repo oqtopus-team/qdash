@@ -551,6 +551,37 @@ class TestAdminProjectsEndpoints:
         deleted = ProjectDocument.find_one({"project_id": test_project.project_id}).run()
         assert deleted is None
 
+    @pytest.mark.parametrize("busy", ["lock", "running"])
+    def test_cannot_delete_project_with_running_execution(
+        self, test_client, admin_user, project_owner, test_project, admin_headers, busy
+    ):
+        """Admin deletion is refused while the project's execution lock or a run is active."""
+        from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+        from qdash.repository import MongoExecutionLockRepository
+
+        project_id = test_project.project_id
+        if busy == "lock":
+            MongoExecutionLockRepository().lock(project_id, "exec-1")
+        else:
+            ExecutionHistoryDocument(
+                project_id=project_id,
+                username="projectowner",
+                name="flow",
+                execution_id="exec-1",
+                calib_data_path="/tmp/calib",
+                note={},
+                status="running",
+                tags=[],
+                chip_id="chip-1",
+                message="",
+                system_info=SystemInfoModel(),
+            ).insert()
+
+        response = test_client.delete(f"/admin/projects/{project_id}", headers=admin_headers)
+
+        assert response.status_code == 409
+        assert ProjectDocument.find_one({"project_id": project_id}).run() is not None
+
     def test_cannot_delete_own_project(self, test_client, admin_user, admin_headers, init_db):
         """Admin cannot delete their own project."""
         # Create admin's project

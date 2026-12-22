@@ -29,6 +29,7 @@ from qdash.api.schemas.admin import (
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.auth_service import generate_temporary_password
+from qdash.api.services.project_service import ProjectService
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import (
@@ -71,10 +72,16 @@ class AdminService:
         user_repo: MongoUserRepository | None = None,
         project_repo: MongoProjectRepository | None = None,
         membership_repo: MongoProjectMembershipRepository | None = None,
+        project_service: ProjectService | None = None,
     ) -> None:
         self._user_repo = user_repo or MongoUserRepository()
         self._project_repo = project_repo or MongoProjectRepository()
         self._membership_repo = membership_repo or MongoProjectMembershipRepository()
+        self._project_service = project_service or ProjectService(
+            project_repo=self._project_repo,
+            membership_repo=self._membership_repo,
+            user_repo=self._user_repo,
+        )
 
     @staticmethod
     def _user_to_detail(user: UserRecord) -> UserDetailResponse:
@@ -401,7 +408,14 @@ class AdminService:
         return ProjectListResponse(projects=project_list, total=total)
 
     def delete_project(self, project_id: str, admin_username: str) -> SuccessResponse:
-        """Delete a project with cascade cleanup."""
+        """Delete a project with cascade cleanup.
+
+        Raises
+        ------
+        ConflictError
+            If a workflow or calibration of the project is running.
+
+        """
         project = self._project_repo.find_by_id(project_id)
         if not project:
             raise HTTPException(
@@ -420,6 +434,7 @@ class AdminService:
                 detail="Cannot delete your own project",
             )
 
+        self._project_service.ensure_no_running_execution(project_id)
         self._membership_repo.delete_by_project(project_id)
         self._user_repo.clear_default_project(project_id)
         self._project_repo.delete(project)
@@ -571,13 +586,14 @@ class AdminService:
         membership.system_info.update_time()
         self._membership_repo.save(membership)
         invalidate_membership_cache(project_id)
+        # A removed member's default must not keep pointing at a project they cannot read.
+        self._user_repo.clear_default_project_for_user(user.user_id, project_id)
+        invalidate_user_auth_cache(user.user_id)
 
         return SuccessResponse(message=f"Member '{username}' removed from project")
 
     def create_project_for_user(self, username: str) -> UserDetailResponse:
         """Create a default project for a user."""
-        from qdash.api.services.project_service import ProjectService
-
         user = self._user_repo.find_by_username(username)
         if not user:
             raise HTTPException(
@@ -601,8 +617,7 @@ class AdminService:
                 detail=f"User '{username}' already has a project",
             )
 
-        service = ProjectService()
-        project = service.create_project(
+        project = self._project_service.create_project(
             owner_username=username,
             name=f"{username}'s project",
         )

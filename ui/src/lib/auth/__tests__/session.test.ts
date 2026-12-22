@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { buildAuthHeaders, getAccessToken, getProjectId } from "../session";
+import {
+  buildAuthHeaders,
+  getAccessToken,
+  getProjectId,
+  getStoredProjectId,
+  setActiveProjectId,
+} from "../session";
 
 describe("session helpers", () => {
   beforeEach(() => {
@@ -11,6 +17,7 @@ describe("session helpers", () => {
 
   afterEach(() => {
     document.cookie = "access_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+    setActiveProjectId(null);
     localStorage.clear();
   });
 
@@ -24,10 +31,28 @@ describe("session helpers", () => {
     expect(getAccessToken()).toBeNull();
   });
 
-  it("reads the current project id from localStorage", () => {
+  it("starts from the project saved by the last tab", () => {
     localStorage.setItem("qdash_current_project_id", "project-1");
 
     expect(getProjectId()).toBe("project-1");
+  });
+
+  it("keeps this tab's project when another tab saves a different one", () => {
+    setActiveProjectId("project-1");
+    expect(getStoredProjectId()).toBe("project-1");
+
+    localStorage.setItem("qdash_current_project_id", "project-2");
+
+    expect(getProjectId()).toBe("project-1");
+    expect(getStoredProjectId()).toBe("project-2");
+  });
+
+  it("forgets the tab's and the saved project together", () => {
+    setActiveProjectId("project-1");
+    setActiveProjectId(null);
+
+    expect(getProjectId()).toBeNull();
+    expect(getStoredProjectId()).toBeNull();
   });
 
   it("builds auth headers from token and project context", () => {

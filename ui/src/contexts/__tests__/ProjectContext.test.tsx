@@ -3,32 +3,40 @@ import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ProjectProvider, useProject } from "@/contexts/ProjectContext";
+import { getProjectId, setActiveProjectId } from "@/lib/auth/session";
 import { renderWithRouter } from "@/test/router";
 
 const PROJECT_STORAGE_KEY = "qdash_current_project_id";
 
+const SIGNED_IN_USER = { username: "alice", default_project_id: null as string | null };
+
 const authState = vi.hoisted(() => ({
   accessToken: "token" as string | null,
   loading: false,
+  // The signed-in user arrives from `/auth/me` after the token; null until then.
+  user: null as { username: string; default_project_id: string | null } | null,
+  // Whether `/auth/me` is still on its way; false once it answered or failed.
+  userLoading: false,
 }));
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
-    user: { username: "alice", default_project_id: null },
+    user: authState.user,
     accessToken: authState.accessToken,
     loading: authState.loading,
+    userLoading: authState.userLoading,
   }),
 }));
 
 /** Projects the server lists; a test adds one to stand for a project created meanwhile. */
 const listState = vi.hoisted(() => ({
-  projects: [] as Array<{ project_id: string; name: string }>,
+  projects: [] as Array<{ project_id: string; name: string; role?: string }>,
 }));
 
 function listedProjects() {
   return [
-    { project_id: "project-1", name: "One" },
-    { project_id: "project-2", name: "Two" },
+    { project_id: "project-1", name: "One", role: "owner" },
+    { project_id: "project-2", name: "Two", role: "viewer" },
     ...listState.projects,
   ];
 }
@@ -42,7 +50,6 @@ vi.mock("@/client/projects/projects", () => ({
     refetch: () =>
       Promise.resolve().then(() => ({ data: { data: { projects: listedProjects() } } })),
   }),
-  useListProjectMembers: () => ({ data: undefined }),
 }));
 
 /** One request of the probe: the project header it carried, answered by the test. */
@@ -56,13 +63,13 @@ let projectListRequests = 0;
 
 /** A project-scoped query and a project-independent one, like the app's generated hooks. */
 function Probe() {
-  const { projectId, switchProject } = useProject();
+  const { projectId, role, isOwner, switchProject } = useProject();
   const chips = useQuery({
     queryKey: ["/chips"],
-    // Like the axios interceptor, the project header is read from storage per request.
+    // Like the axios interceptor, the project header is read per request.
     queryFn: () =>
       new Promise<string>((resolve) => {
-        chipRequests.push({ project: window.localStorage.getItem(PROJECT_STORAGE_KEY), resolve });
+        chipRequests.push({ project: getProjectId(), resolve });
       }),
   });
   const projects = useQuery({
@@ -75,6 +82,7 @@ function Probe() {
   return (
     <div>
       <p data-testid="project">{projectId ?? "none"}</p>
+      <p data-testid="role">{`${role ?? "none"}${isOwner ? " (owner)" : ""}`}</p>
       <p data-testid="chips">{chips.data ?? "loading"}</p>
       <p data-testid="projects">{projects.data ?? "loading"}</p>
       <button type="button" onClick={() => switchProject("project-2")}>
@@ -87,7 +95,7 @@ function Probe() {
   );
 }
 
-function renderProvider() {
+function renderProvider(url = "/chip") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tree = () => (
     <QueryClientProvider client={client}>
@@ -96,8 +104,8 @@ function renderProvider() {
       </ProjectProvider>
     </QueryClientProvider>
   );
-  const { rerender } = renderWithRouter(tree(), { url: "/chip" });
-  return { client, rerender: () => rerender(tree()) };
+  const { rerender, setUrl } = renderWithRouter(tree(), { url });
+  return { client, rerender: () => rerender(tree()), setUrl };
 }
 
 function answer(project: string, chips: string) {
@@ -114,6 +122,7 @@ describe("ProjectProvider project switch", () => {
   beforeEach(() => {
     chipRequests = [];
     projectListRequests = 0;
+    authState.user = SIGNED_IN_USER;
     window.localStorage.setItem(PROJECT_STORAGE_KEY, "project-1");
   });
 
@@ -121,7 +130,9 @@ describe("ProjectProvider project switch", () => {
     cleanup();
     authState.accessToken = "token";
     authState.loading = false;
+    authState.userLoading = false;
     listState.projects = [];
+    setActiveProjectId(null);
     window.localStorage.clear();
     window.history.replaceState(null, "", "/");
   });
@@ -287,5 +298,80 @@ describe("ProjectProvider project switch", () => {
     authState.loading = false;
     renderProvider();
     await waitFor(() => expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBeNull());
+  });
+
+  it("waits for the user's default project instead of taking the first listed one", async () => {
+    window.localStorage.clear();
+    authState.user = null;
+    authState.userLoading = true;
+    const { rerender } = renderProvider();
+    await act(async () => {});
+    expect(screen.getByTestId("project").textContent).toBe("none");
+
+    authState.user = { username: "alice", default_project_id: "project-2" };
+    authState.userLoading = false;
+    rerender();
+
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-2"));
+    expect(query().get("project")).toBe("project-2");
+    expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBe("project-2");
+  });
+
+  it("falls back to the first project when /auth/me has failed", async () => {
+    window.localStorage.clear();
+    authState.user = null;
+    authState.userLoading = true;
+    const { rerender } = renderProvider();
+    await act(async () => {});
+    expect(screen.getByTestId("project").textContent).toBe("none");
+
+    // The request failed (a 500 or a network error): no user will come.
+    authState.userLoading = false;
+    rerender();
+
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
+    expect(screen.getByTestId("role").textContent).toBe("owner (owner)");
+    expect(query().get("project")).toBe("project-1");
+  });
+
+  it("keeps this tab's requests on its project when another tab switches", async () => {
+    window.history.replaceState(null, "", "/chip?project=project-1");
+    const { client, rerender } = renderProvider();
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
+    answer("project-1", "chips of project-1");
+
+    // Another tab saves its own choice; only new tabs start from it.
+    window.localStorage.setItem(PROJECT_STORAGE_KEY, "project-2");
+    act(() => {
+      void client.invalidateQueries({ queryKey: ["/chips"] });
+    });
+    rerender();
+
+    expect(chipRequests[chipRequests.length - 1]?.project).toBe("project-1");
+    expect(screen.getByTestId("project").textContent).toBe("project-1");
+  });
+
+  it("takes the role from the user's entry in the project list", async () => {
+    window.history.replaceState(null, "", "/chip?project=project-1");
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId("role").textContent).toBe("owner (owner)"));
+
+    act(() => screen.getByRole("button", { name: "Switch" }).click());
+
+    await waitFor(() => expect(screen.getByTestId("role").textContent).toBe("viewer"));
+  });
+
+  it("puts the project back when a navigation on the same page drops it", async () => {
+    window.history.replaceState(null, "", "/settings?project=project-2&tab=agent");
+    const { setUrl } = renderProvider("/settings?project=project-2&tab=agent");
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-2"));
+
+    // As a link to `/settings?tab=project` would, from Settings.
+    window.history.replaceState(null, "", "/settings?tab=project");
+    await setUrl("/settings?tab=project");
+
+    await waitFor(() => expect(query().get("project")).toBe("project-2"));
+    expect(query().get("tab")).toBe("project");
+    expect(screen.getByTestId("project").textContent).toBe("project-2");
   });
 });
