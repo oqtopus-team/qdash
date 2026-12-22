@@ -1,7 +1,7 @@
 """Import boundaries of the API package, checked statically with ``ast``.
 
-Routers and ``lib`` reach persistence through repositories and services, never through
-``qdash.dbmodel``. Prefect is imported only by its adapter in ``qdash.api.adapters.prefect``;
+Only the database bootstrap in ``qdash.api.db`` imports ``qdash.dbmodel``; every other API
+module reaches persistence through ``qdash.repository`` and services. Prefect is imported only by its adapter in ``qdash.api.adapters.prefect``;
 services depend on the protocols in ``qdash.api.services.orchestration``, which never imports
 the adapter that implements them. Services never import ``qdash.api.dependencies``: the
 dependency layer builds services and hands them their collaborators. Imports under
@@ -20,6 +20,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SRC_ROOT = REPO_ROOT / "src"
 API_ROOT = SRC_ROOT / "qdash" / "api"
+DB_ROOT = API_ROOT / "db"
 PREFECT_ADAPTER = API_ROOT / "adapters" / "prefect"
 SERVICES_ROOT = API_ROOT / "services"
 ORCHESTRATION_PORTS = SERVICES_ROOT / "orchestration.py"
@@ -212,14 +213,15 @@ def test_cycle_check_ignores_a_package_importing_its_own_submodule() -> None:
     assert _import_cycle_through(graph, "a.b") == set()
 
 
-def test_routers_and_lib_do_not_import_dbmodel() -> None:
-    paths = (
-        path
-        for directory in ("routers", "lib")
-        for path in sorted((API_ROOT / directory).rglob("*.py"))
-    )
+def test_only_the_db_bootstrap_imports_dbmodel() -> None:
+    paths = (path for path in sorted(API_ROOT.rglob("*.py")) if not path.is_relative_to(DB_ROOT))
 
     assert _violations(paths, "qdash.dbmodel") == []
+
+
+def test_the_db_bootstrap_is_where_dbmodel_is_imported() -> None:
+    """Guards the check above against passing only because the bootstrap moved."""
+    assert _violations(sorted(DB_ROOT.rglob("*.py")), "qdash.dbmodel") != []
 
 
 def test_only_the_prefect_adapter_imports_prefect() -> None:
