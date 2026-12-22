@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  getGetAgentChatContextQueryKey,
   useCompactAgentChatContext,
   useGetAgentChatContext,
   useHandoffAgentChatSession,
@@ -56,7 +57,7 @@ interface UseChatContextOptions {
   /** The chat has messages: a chat without any has an empty context and is not asked. */
   hasMessages: boolean;
   isStreaming: boolean;
-  /** Changes when a turn adds messages; the context is read again once the turn has ended. */
+  /** Changes when the transcript gains or loses messages outside a turn streamed here. */
   messageCount: number;
 }
 
@@ -76,32 +77,60 @@ export function useChatContext({
   });
   const { refetch } = query;
 
-  // Read again after a turn changed the transcript; a session switch fetches by its own key.
-  const seen = useRef({ sessionId, messageCount });
+  // Read again once a turn streamed here ends, even when it replaced the last answer (a retry
+  // or an edit) and left the count as it was, or when the count changed otherwise (a turn
+  // that ran elsewhere). A session switch fetches by its own key.
+  const seen = useRef({ sessionId, messageCount, turnRan: false });
   useEffect(() => {
-    if (isStreaming) return;
+    if (isStreaming) {
+      if (seen.current.sessionId === sessionId) seen.current.turnRan = true;
+      return;
+    }
     const last = seen.current;
-    seen.current = { sessionId, messageCount };
-    if (!enabled || last.sessionId !== sessionId || last.messageCount === messageCount) return;
-    void refetch();
+    seen.current = { sessionId, messageCount, turnRan: false };
+    if (!enabled || last.sessionId !== sessionId) return;
+    if (last.turnRan || last.messageCount !== messageCount) void refetch();
   }, [enabled, isStreaming, messageCount, refetch, sessionId]);
 
-  const { mutateAsync: compactAsync, isPending: isCompacting } = useCompactAgentChatContext();
-  const [notice, setNotice] = useState<CompactNotice | null>(null);
+  const { mutateAsync: compactAsync } = useCompactAgentChatContext({
+    mutation: {
+      // By the compacted chat's key, not the shown one's: the user may have switched away,
+      // and that chat's cached context must not outlive the compaction.
+      onSuccess: (_response, { sessionId: compacted }, _result, { client }) =>
+        client.invalidateQueries({ queryKey: getGetAgentChatContextQueryKey(compacted) }),
+    },
+  });
+  // The chats with a compaction in flight, each counted: compactions of several chats may run
+  // at once, and one of another chat neither shows here nor holds this chat.
+  const [compacting, setCompacting] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const track = useCallback((id: string, delta: 1 | -1) => {
+    setCompacting((running) => {
+      const next = new Map(running);
+      const count = (next.get(id) ?? 0) + delta;
+      if (count > 0) next.set(id, count);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+  const isCompacting = sessionId !== undefined && compacting.has(sessionId);
+  // Tagged with its chat: the thread stays mounted across a session switch.
+  const [notice, setNotice] = useState<{ sessionId: string; notice: CompactNotice } | null>(null);
   const compact = useCallback(
     async (instructions?: string) => {
       if (!sessionId) return;
+      const show = (shown: CompactNotice) => setNotice({ sessionId, notice: shown });
       if (isStreaming) {
-        setNotice({ kind: "error", text: "Wait for the answer to finish before compacting." });
+        show({ kind: "error", text: "Wait for the answer to finish before compacting." });
         return;
       }
       setNotice(null);
+      track(sessionId, 1);
       try {
         const response = await compactAsync({
           sessionId,
           data: instructions ? { instructions } : {},
         });
-        setNotice(
+        show(
           response.data.compacted
             ? { kind: "info", text: "Earlier messages were summarized to free up context." }
             : {
@@ -109,12 +138,13 @@ export function useChatContext({
                 text: "Nothing to compact yet: the recent messages are kept as they are.",
               },
         );
-        void refetch();
       } catch (error) {
-        setNotice({ kind: "error", text: getApiErrorMessage(error, "Compacting failed.") });
+        show({ kind: "error", text: getApiErrorMessage(error, "Compacting failed.") });
+      } finally {
+        track(sessionId, -1);
       }
     },
-    [compactAsync, isStreaming, refetch, sessionId],
+    [compactAsync, isStreaming, sessionId, track],
   );
 
   const { mutateAsync: handoffAsync } = useHandoffAgentChatSession();
@@ -140,7 +170,7 @@ export function useChatContext({
     usage,
     compact,
     isCompacting,
-    notice,
+    notice: notice && notice.sessionId === sessionId ? notice.notice : null,
     dismissNotice: useCallback(() => setNotice(null), []),
     handoff,
   };

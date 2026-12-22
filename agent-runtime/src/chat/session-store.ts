@@ -56,6 +56,7 @@ import {
   type StoreTarget,
 } from "./session-api.ts";
 import { removeStore, workspaceMarker } from "./store-identity.ts";
+import { openStoreForReading } from "./store-reader.ts";
 
 /** Builds the tool registry of one chat for its QDash connection and the user's settings. */
 export type BuildChatRegistry = (
@@ -408,8 +409,9 @@ export class SessionStores {
 
   /**
    * Open a store for reading only, as a viewer: no extension, workspace, or
-   * QDash connection, and no recovery, so it may be read while a turn of the
-   * store runs. `undefined` when the store does not exist yet.
+   * QDash connection, and no recovery, on a read-only SQLite connection that
+   * takes no write lock (see store-reader.ts), so it is read beside a turn of
+   * the store without either waiting. `undefined` when the store does not exist yet.
    */
   private async openForReading(
     request: ContextRequest,
@@ -421,8 +423,9 @@ export class SessionStores {
     // from being removed while it reads (see `ServerContext.readers`), so it cannot be
     // removed between this check and the open.
     if (!existsSync(path)) return undefined;
+    const { storage } = await openStoreForReading(path, READ_BUSY_TIMEOUT_MS);
     const harness = await Harness.open(
-      await openNodeSqliteStorage(path, { busyTimeoutMs: READ_BUSY_TIMEOUT_MS }),
+      storage,
       {
         models: this.modelRuntime,
         registry: createRegistry(),
@@ -583,5 +586,8 @@ export class SessionStores {
   }
 }
 
-/** How long a read of a store waits for a turn's write to finish before it fails. */
+/**
+ * How long a read of a store waits for a SQLite lock before it fails: only WAL
+ * recovery, or the open of a store that still needs a migration, waits on a writer.
+ */
 const READ_BUSY_TIMEOUT_MS = 5_000;

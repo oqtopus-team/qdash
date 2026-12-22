@@ -287,7 +287,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
     isStreaming,
     messageCount,
   });
-  const { compact, handoff } = chatContext;
+  const { compact, handoff, isCompacting } = chatContext;
   const latestCompaction = chatContext.usage?.latest_compaction ?? null;
   const boundaryIndex = latestCompaction ? compactionIndex(messages, latestCompaction) : null;
   const [handoffOpen, setHandoffOpen] = useState(false);
@@ -317,7 +317,8 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
   const submit = useCallback(
     (text: string) => {
       const trimmed = text.trim();
-      if (!trimmed || isLoadingMessages || isPending()) return;
+      // A compaction holds the chat's store: a turn would be refused until it ends.
+      if (!trimmed || isLoadingMessages || isCompacting || isPending()) return;
       const focus = compactCommand(trimmed);
       if (focus !== null) {
         // `/compact [focus]` compacts this chat's context; it is never sent as a message.
@@ -339,7 +340,18 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
         clear();
       });
     },
-    [attachments, clear, compact, isLoadingMessages, isPending, isStreaming, send, setInput, steer],
+    [
+      attachments,
+      clear,
+      compact,
+      isCompacting,
+      isLoadingMessages,
+      isPending,
+      isStreaming,
+      send,
+      setInput,
+      steer,
+    ],
   );
 
   const focusComposer = useCallback(() => composerRef.current?.focus(), []);
@@ -356,7 +368,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
             <ChatContextMeter
               usage={chatContext.usage}
               isStreaming={isStreaming}
-              isCompacting={chatContext.isCompacting}
+              isCompacting={isCompacting}
               onCompact={() => void compact()}
               onHandoff={() => setHandoffOpen(true)}
             />
@@ -376,6 +388,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
         onStop={stop}
         isStreaming={isStreaming}
         disabled={isLoadingMessages || model.status === "none"}
+        sendBlocked={isCompacting}
         placeholder={
           model.status === "none"
             ? "No chat model is available"
@@ -475,21 +488,22 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                   {msg.role === "user" ? (
                     <UserMessage
                       message={msg}
-                      canEdit={!isLoadingMessages && canEditMessage(idx)}
+                      canEdit={!isLoadingMessages && !isCompacting && canEditMessage(idx)}
                       onEdit={(text) => editMessage(idx, text)}
                     />
                   ) : (
                     <AssistantMessage
                       message={msg}
                       isLast={idx === lastIndex && !liveTurn}
-                      canRetry={canRetryLast}
+                      // Also offers the answer's questions and approvals, which start a turn.
+                      canRetry={canRetryLast && !isCompacting}
                       onRetry={retryLast}
                       answer={replyAfter(messages, idx)}
                       onAnswer={submit}
                       onDecide={decide}
                       onOther={focusComposer}
                       onRate={(feedback) => rateAnswer(idx, feedback)}
-                      canContinue={canContinue}
+                      canContinue={canContinue && !isCompacting}
                       onContinue={continueLast}
                       canBranch={canBranchAt(idx)}
                       branching={idx === branchingIndex}
@@ -522,7 +536,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                 onDismiss={dismissSteer}
               />
               {chatNotice && <ChatNotice text={chatNotice} onDismiss={dismissNotice} />}
-              {chatContext.isCompacting && (
+              {isCompacting && (
                 <p role="status" className="text-xs text-base-content/60">
                   <span className="loading loading-spinner loading-xs mr-2 align-middle" />
                   Compacting context…
@@ -550,7 +564,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                   chatTurn={chatTurn}
                   // An explicit, ordinary message: the user's model and approvals apply.
                   onContinue={
-                    isLoadingMessages
+                    isLoadingMessages || isCompacting
                       ? undefined
                       : () => submit(`Continue agent session ${agentSessionId}.`)
                   }

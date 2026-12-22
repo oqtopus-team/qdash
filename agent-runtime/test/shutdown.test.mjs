@@ -41,6 +41,29 @@ test("shutdown waits for open stores to close, then exits cleanly", async () => 
   assert.deepEqual(forced, [7_000]);
 });
 
+test("shutdown waits for a store read without a hold, such as a handoff, to finish", async () => {
+  const events = [];
+  const readers = new Map([["owner/chat", 1]]);
+  const shutdown = gracefulShutdown({
+    server: fakeServer(events),
+    holds: new Map(),
+    readers,
+    graceMs: 5_000,
+    pollMs: 1,
+    exit: (code) => events.push(`exit ${code}`),
+    log: () => {},
+    setForceTimer: () => {},
+  });
+
+  const done = shutdown.shutdown("SIGTERM");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(events, []);
+  readers.delete("owner/chat");
+  await done;
+
+  assert.deepEqual(events, ["close", "closeAllConnections", "exit 0"]);
+});
+
 test("shutdown exits after the grace period when a store stays open", async () => {
   const events = [];
   const logs = [];

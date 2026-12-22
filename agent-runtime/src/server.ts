@@ -80,10 +80,12 @@ if (mcp) {
  * writer per SQLite store, so the routes wait for each other through it.
  */
 const stores = new Map<string, StoreHold>();
+/** Readers of each store without a hold (see `ServerContext.readers`). */
+const readers = new Map<string, number>();
 const ctx: ServerContext = {
   runtime,
   stores,
-  readers: new Map(),
+  readers,
   config: {
     maxBodyBytes: MAX_BODY_BYTES,
     chatTiming: { wrapUpMs: CHAT_WRAP_UP_MS, timeoutMs: CHAT_TIMEOUT_MS, pingMs: CHAT_PING_MS },
@@ -257,6 +259,7 @@ function handleRouteError(res: ServerResponse, error: unknown, route: string): v
 const shutdown = gracefulShutdown({
   server,
   holds: stores,
+  readers,
   load: ctx.load,
   ...(mcp ? { remote: mcp } : {}),
   dispose: () => runtime.dispose(),

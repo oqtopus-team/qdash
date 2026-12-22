@@ -414,7 +414,10 @@ export const UserMessage = memo(function UserMessage({
   onEdit,
 }: {
   message: AgentMessage;
-  /** Nothing is streaming, so the message can be edited and resent. */
+  /**
+   * Nothing streams or holds the chat, so the message can be edited and resent. While false,
+   * an edit already open keeps its text but cannot be sent.
+   */
   canEdit: boolean;
   onEdit: (text: string) => void;
 }) {
@@ -431,10 +434,10 @@ export const UserMessage = memo(function UserMessage({
 
   const submitEdit = useCallback(() => {
     const trimmed = draft.trim();
-    if (!trimmed) return;
+    if (!trimmed || !canEdit) return;
     setEditing(false);
     if (trimmed !== message.content) onEdit(trimmed);
-  }, [draft, message.content, onEdit]);
+  }, [canEdit, draft, message.content, onEdit]);
 
   useEffect(() => {
     if (!editing) return;
@@ -474,7 +477,7 @@ export const UserMessage = memo(function UserMessage({
           <button
             type="button"
             onClick={submitEdit}
-            disabled={!draft.trim()}
+            disabled={!draft.trim() || !canEdit}
             className="btn btn-primary btn-sm"
           >
             Send
