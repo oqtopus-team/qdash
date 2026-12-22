@@ -31,7 +31,7 @@ dependencies = [
     "pillow>=12.2.0",
     "croniter>=6.0.0",
     "python-json-logger>=3.3.0",
-    "prefect-client==3.9.6",
+    "prefect-client==3.9.8",
     "typing-extensions>=4.12.0",
 ]
 
