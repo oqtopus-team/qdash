@@ -924,6 +924,7 @@ def test_re_execute_on_busy_hardware_records_nothing(
     ],
 )
 def test_quick_run_resolves_update_calibration_parameters(
+    init_db: Any,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     fields: dict[str, Any],

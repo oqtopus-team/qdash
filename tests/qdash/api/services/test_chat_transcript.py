@@ -279,3 +279,82 @@ def test_a_classification_drops_nan_and_out_of_range_numbers_without_overflowing
         )
         or {}
     )
+
+
+def test_a_code_mode_scripts_calls_are_stored_with_its_step() -> None:
+    fold = TurnTranscript("r1", _user(), clock=_clock())
+    fold.apply("tool_start", {"id": "s1", "tool": "codemode", "label": "Code mode script"})
+    fold.apply(
+        "tool_end",
+        {
+            "id": "s1",
+            "tool": "codemode",
+            "is_error": True,
+            "output": "mean 5.01",
+            "codemode_calls": [
+                {"name": "qdash_list_chips", "status": "done", "duration_ms": 12},
+                {"name": "qdash_get_qubit", "status": "error", "error": "QDash answered 503"},
+                {"name": "", "status": "done"},
+                {"name": "no_status"},
+                "not a call",
+                {"name": "qdash_bad_time", "status": "done", "duration_ms": True},
+            ],
+        },
+    )
+    fold.apply(
+        "result",
+        {"blocks": [{"type": "text", "content": "Down.", "chart": None}], "assessment": None},
+    )
+
+    _, answer = fold.messages()
+    [script] = _payload(answer)["trace"]["steps"]
+    assert script["status"] == "error"
+    assert script["output"] == "mean 5.01"
+    assert script["codemodeCalls"] == [
+        {"name": "qdash_list_chips", "status": "done", "durationMs": 12},
+        {"name": "qdash_get_qubit", "status": "error", "error": "QDash answered 503"},
+        {"name": "qdash_bad_time", "status": "done"},
+    ]
+    # An uncapped list stores no counts; the list gives them.
+    assert "codemodeCallsTotal" not in script
+    assert "codemodeCallsFailed" not in script
+
+
+def test_a_capped_code_mode_call_list_keeps_the_true_counts() -> None:
+    fold = TurnTranscript("r1", _user(), clock=_clock())
+    fold.apply("tool_start", {"id": "s1", "tool": "codemode", "label": "Code mode script"})
+    fold.apply(
+        "tool_end",
+        {
+            "id": "s1",
+            "tool": "codemode",
+            "is_error": True,
+            "codemode_calls": [{"name": "qdash_list_chips", "status": "done"}] * 200,
+            "codemode_calls_total": 201,
+            "codemode_calls_failed": 1,
+        },
+    )
+    fold.apply("tool_start", {"id": "s2", "tool": "codemode", "label": "Code mode script"})
+    fold.apply(
+        "tool_end",
+        {
+            "id": "s2",
+            "tool": "codemode",
+            "is_error": False,
+            "codemode_calls": [{"name": "qdash_list_chips", "status": "done"}],
+            "codemode_calls_total": True,
+            "codemode_calls_failed": -1,
+        },
+    )
+    fold.apply(
+        "result",
+        {"blocks": [{"type": "text", "content": "Down.", "chart": None}], "assessment": None},
+    )
+
+    _, answer = fold.messages()
+    capped, malformed = _payload(answer)["trace"]["steps"]
+    assert len(capped["codemodeCalls"]) == 200
+    assert capped["codemodeCallsTotal"] == 201
+    assert capped["codemodeCallsFailed"] == 1
+    assert "codemodeCallsTotal" not in malformed
+    assert "codemodeCallsFailed" not in malformed

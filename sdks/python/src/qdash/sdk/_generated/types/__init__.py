@@ -26,7 +26,12 @@ from .agent_candidate_rejection import AgentCandidateRejection
 from .agent_candidate_response import AgentCandidateResponse
 from .agent_candidate_set_commit_response import AgentCandidateSetCommitResponse
 from .agent_chat_branch_schema import AgentChatBranchSchema
+from .agent_chat_compact_response import AgentChatCompactResponse
+from .agent_chat_compaction_schema import AgentChatCompactionSchema
 from .agent_chat_context import AgentChatContext
+from .agent_chat_context_model_schema import AgentChatContextModelSchema
+from .agent_chat_context_response import AgentChatContextResponse
+from .agent_chat_handoff_response import AgentChatHandoffResponse
 from .agent_chat_investigation_context import AgentChatInvestigationContext
 from .agent_chat_message_schema import AgentChatMessageSchema
 from .agent_chat_session_response import AgentChatSessionResponse
@@ -687,7 +692,12 @@ __all__ = [
     "AgentCandidateResponse",
     "AgentCandidateSetCommitResponse",
     "AgentChatBranchSchema",
+    "AgentChatCompactResponse",
+    "AgentChatCompactionSchema",
     "AgentChatContext",
+    "AgentChatContextModelSchema",
+    "AgentChatContextResponse",
+    "AgentChatHandoffResponse",
     "AgentChatInvestigationContext",
     "AgentChatMessageSchema",
     "AgentChatSessionResponse",

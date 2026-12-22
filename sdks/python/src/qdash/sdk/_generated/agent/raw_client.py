@@ -12,7 +12,10 @@ from ..core.pydantic_utilities import parse_obj_as
 from ..core.request_options import RequestOptions
 from ..core.serialization import convert_and_respect_annotation_metadata
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
+from ..types.agent_chat_compact_response import AgentChatCompactResponse
 from ..types.agent_chat_context import AgentChatContext
+from ..types.agent_chat_context_response import AgentChatContextResponse
+from ..types.agent_chat_handoff_response import AgentChatHandoffResponse
 from ..types.agent_chat_message_schema import AgentChatMessageSchema
 from ..types.agent_chat_session_response import AgentChatSessionResponse
 from ..types.agent_chat_share_response import AgentChatShareResponse
@@ -465,6 +468,202 @@ class RawAgentClient:
                     AgentChatSessionResponse,
                     parse_obj_as(
                         type_=AgentChatSessionResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def get_agent_chat_context(
+        self, session_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[AgentChatContextResponse]:
+        """
+        Return the estimated tokens of the chat's model context against the model's window.
+
+        Read-only, also while a turn runs. A chat with no turn yet has an empty context.
+
+        Parameters
+        ----------
+        session_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[AgentChatContextResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"agent/chat/sessions/{quote_path_param(session_id)}/context",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentChatContextResponse,
+                    parse_obj_as(
+                        type_=AgentChatContextResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def compact_agent_chat_context(
+        self,
+        session_id: str,
+        *,
+        instructions: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[AgentChatCompactResponse]:
+        """
+        Summarize the chat's earlier history now, keeping the latest messages verbatim.
+
+        The stored transcript keeps every message; only what the model sees is summarized.
+        Refused with 409 while the chat or one of its branches answers, or while the chat
+        waits for the user's answer or approval.
+
+        Parameters
+        ----------
+        session_id : str
+
+        instructions : typing.Optional[str]
+            What the summary should focus on, as typed after /compact
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[AgentChatCompactResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"agent/chat/sessions/{quote_path_param(session_id)}/compact",
+            method="POST",
+            json={
+                "instructions": instructions,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentChatCompactResponse,
+                    parse_obj_as(
+                        type_=AgentChatCompactResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def handoff_agent_chat_session(
+        self,
+        session_id: str,
+        *,
+        goal: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[AgentChatHandoffResponse]:
+        """
+        Ask the chat's model for a handoff brief: goal, constraints, progress, and next steps.
+
+        The chat itself is not changed. The brief is meant as the first message of a new
+        chat, which the user reviews before sending.
+
+        Parameters
+        ----------
+        session_id : str
+
+        goal : typing.Optional[str]
+            What the new chat should focus on
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[AgentChatHandoffResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"agent/chat/sessions/{quote_path_param(session_id)}/handoff",
+            method="POST",
+            json={
+                "goal": goal,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentChatHandoffResponse,
+                    parse_obj_as(
+                        type_=AgentChatHandoffResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1510,6 +1709,202 @@ class AsyncRawAgentClient:
                     AgentChatSessionResponse,
                     parse_obj_as(
                         type_=AgentChatSessionResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def get_agent_chat_context(
+        self, session_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[AgentChatContextResponse]:
+        """
+        Return the estimated tokens of the chat's model context against the model's window.
+
+        Read-only, also while a turn runs. A chat with no turn yet has an empty context.
+
+        Parameters
+        ----------
+        session_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[AgentChatContextResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"agent/chat/sessions/{quote_path_param(session_id)}/context",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentChatContextResponse,
+                    parse_obj_as(
+                        type_=AgentChatContextResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def compact_agent_chat_context(
+        self,
+        session_id: str,
+        *,
+        instructions: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[AgentChatCompactResponse]:
+        """
+        Summarize the chat's earlier history now, keeping the latest messages verbatim.
+
+        The stored transcript keeps every message; only what the model sees is summarized.
+        Refused with 409 while the chat or one of its branches answers, or while the chat
+        waits for the user's answer or approval.
+
+        Parameters
+        ----------
+        session_id : str
+
+        instructions : typing.Optional[str]
+            What the summary should focus on, as typed after /compact
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[AgentChatCompactResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"agent/chat/sessions/{quote_path_param(session_id)}/compact",
+            method="POST",
+            json={
+                "instructions": instructions,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentChatCompactResponse,
+                    parse_obj_as(
+                        type_=AgentChatCompactResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def handoff_agent_chat_session(
+        self,
+        session_id: str,
+        *,
+        goal: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[AgentChatHandoffResponse]:
+        """
+        Ask the chat's model for a handoff brief: goal, constraints, progress, and next steps.
+
+        The chat itself is not changed. The brief is meant as the first message of a new
+        chat, which the user reviews before sending.
+
+        Parameters
+        ----------
+        session_id : str
+
+        goal : typing.Optional[str]
+            What the new chat should focus on
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[AgentChatHandoffResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"agent/chat/sessions/{quote_path_param(session_id)}/handoff",
+            method="POST",
+            json={
+                "goal": goal,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentChatHandoffResponse,
+                    parse_obj_as(
+                        type_=AgentChatHandoffResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )

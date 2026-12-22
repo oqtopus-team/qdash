@@ -223,6 +223,7 @@ test(
       assert.equal(qdash.calls.filter((line) => line === "POST /forum/posts").length, 1);
 
       assert.equal(await runtime.exited, 0, runtime.output());
+      assert.match(runtime.output(), /TEST_DISPOSED/);
     } finally {
       runtime.child.kill("SIGKILL");
       qdash.server.closeAllConnections();

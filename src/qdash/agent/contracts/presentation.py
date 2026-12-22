@@ -45,6 +45,10 @@ MAX_UI_BLOCK_CHARS = 200_000
 MAX_LABEL_CHARS = 200
 MAX_CLASSIFICATION_TEXT = 200
 MAX_CLASSIFICATION_CATEGORIES = 8
+# Bounds of a Code Mode script's call list (``codemodeCallsFromDetails`` in events.ts).
+MAX_CODEMODE_CALLS = 200
+MAX_CODEMODE_STATUS_CHARS = 32
+MAX_CODEMODE_ERROR_CHARS = 300
 
 Label = Annotated[StrictStr, Field(min_length=1, max_length=MAX_LABEL_CHARS)]
 ShortText = Annotated[StrictStr, Field(min_length=1, max_length=MAX_CLASSIFICATION_TEXT)]
@@ -156,6 +160,15 @@ class _CalibrationSession(_StrictModel):
     chip_id: StrictStr | None = Field(default=None, min_length=1, max_length=200)
 
 
+class _CodemodeCall(_StrictModel):
+    """One tool call a Code Mode script made; the runtime bounds every field."""
+
+    name: Label
+    status: StrictStr = Field(min_length=1, max_length=MAX_CODEMODE_STATUS_CHARS)
+    duration_ms: StrictInt | None = Field(default=None, ge=0)
+    error: StrictStr | None = Field(default=None, min_length=1, max_length=MAX_CODEMODE_ERROR_CHARS)
+
+
 class _ToolEndData(_StrictModel):
     id: StrictStr | None
     tool: Label
@@ -172,6 +185,12 @@ class _ToolEndData(_StrictModel):
     triage_report: dict[str, JsonValue] | None = None
     output: StrictStr | None = Field(default=None, min_length=1)
     exit_code: StrictInt | None = None
+    codemode_calls: list[_CodemodeCall] | None = Field(
+        default=None, min_length=1, max_length=MAX_CODEMODE_CALLS
+    )
+    # The script's true call and failure counts, sent only when ``codemode_calls`` was capped.
+    codemode_calls_total: StrictInt | None = Field(default=None, ge=0)
+    codemode_calls_failed: StrictInt | None = Field(default=None, ge=0)
 
 
 # --- The blocks of an answer --------------------------------------------------------

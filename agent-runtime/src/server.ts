@@ -16,6 +16,7 @@ import {
   sendJson,
 } from "./server/http.ts";
 import { handleActiveChat, handleChat } from "./server/chat-routes.ts";
+import { handleCompact, handleContext, handleHandoff } from "./server/context-routes.ts";
 import { handleEvaluate, handleEvaluationPrompts } from "./server/evaluation-routes.ts";
 import { handleSteer, handleSteerStatus } from "./server/steer-routes.ts";
 import { gracefulShutdown, shutdownGraceMs } from "./server/shutdown.ts";
@@ -79,9 +80,12 @@ if (mcp) {
  * writer per SQLite store, so the routes wait for each other through it.
  */
 const stores = new Map<string, StoreHold>();
+/** Readers of each store without a hold (see `ServerContext.readers`). */
+const readers = new Map<string, number>();
 const ctx: ServerContext = {
   runtime,
   stores,
+  readers,
   config: {
     maxBodyBytes: MAX_BODY_BYTES,
     chatTiming: { wrapUpMs: CHAT_WRAP_UP_MS, timeoutMs: CHAT_TIMEOUT_MS, pingMs: CHAT_PING_MS },
@@ -175,6 +179,9 @@ const PROTECTED_ROUTES: readonly ProtectedRoute[] = [
   { method: "POST", url: "/chat/steer", label: "steer", handle: bound(handleSteer) },
   { method: "POST", url: "/chat/abort", label: "abort", handle: bound(handleAbortChat) },
   { method: "POST", url: "/chat/branch", label: "branch", handle: bound(handleBranch) },
+  { method: "POST", url: "/chat/context", label: "context", handle: bound(handleContext) },
+  { method: "POST", url: "/chat/compact", label: "compact", handle: bound(handleCompact) },
+  { method: "POST", url: "/chat/handoff", label: "handoff", handle: bound(handleHandoff) },
   {
     method: "DELETE",
     url: "/session",
@@ -252,8 +259,10 @@ function handleRouteError(res: ServerResponse, error: unknown, route: string): v
 const shutdown = gracefulShutdown({
   server,
   holds: stores,
+  readers,
   load: ctx.load,
   ...(mcp ? { remote: mcp } : {}),
+  dispose: () => runtime.dispose(),
   graceMs: shutdownGraceMs(process.env.AGENT_RUNTIME_SHUTDOWN_GRACE_MS),
   exit: (code) => process.exit(code),
 });

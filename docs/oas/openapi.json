@@ -6791,6 +6791,218 @@
         }
       }
     },
+    "/agent/chat/sessions/{session_id}/context": {
+      "get": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Get how full a chat session's model context is",
+        "description": "Return the estimated tokens of the chat's model context against the model's window.\n\nRead-only, also while a turn runs. A chat with no turn yet has an empty context.",
+        "operationId": "getAgentChatContext",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChatContextResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/chat/sessions/{session_id}/compact": {
+      "post": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Compact a chat session's model context",
+        "description": "Summarize the chat's earlier history now, keeping the latest messages verbatim.\n\nThe stored transcript keeps every message; only what the model sees is summarized.\nRefused with 409 while the chat or one of its branches answers, or while the chat\nwaits for the user's answer or approval.",
+        "operationId": "compactAgentChatContext",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentChatCompactRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChatCompactResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/chat/sessions/{session_id}/handoff": {
+      "post": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Write a brief that continues a chat session in a new one",
+        "description": "Ask the chat's model for a handoff brief: goal, constraints, progress, and next steps.\n\nThe chat itself is not changed. The brief is meant as the first message of a new\nchat, which the user reviews before sending.",
+        "operationId": "handoffAgentChatSession",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentChatHandoffRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChatHandoffResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agent/chat/sessions/{session_id}/share": {
       "get": {
         "tags": [
@@ -24572,6 +24784,102 @@
         "title": "AgentChatBranchSchema",
         "description": "Where a branched chat came from."
       },
+      "AgentChatCompactRequest": {
+        "properties": {
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions",
+            "description": "What the summary should focus on, as typed after /compact"
+          }
+        },
+        "type": "object",
+        "title": "AgentChatCompactRequest",
+        "description": "A manual compaction of a chat's context."
+      },
+      "AgentChatCompactResponse": {
+        "properties": {
+          "compacted": {
+            "type": "boolean",
+            "title": "Compacted",
+            "description": "False when the context had nothing old enough to summarize"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary",
+            "description": "The new summary, when compacted"
+          },
+          "context": {
+            "$ref": "#/components/schemas/AgentChatContextResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "compacted",
+          "context"
+        ],
+        "title": "AgentChatCompactResponse",
+        "description": "The outcome of a manual compaction."
+      },
+      "AgentChatCompactionSchema": {
+        "properties": {
+          "entry_id": {
+            "type": "string",
+            "title": "Entry Id",
+            "description": "The compaction's entry in the runtime's transcript"
+          },
+          "first_kept_entry_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Kept Entry Id",
+            "description": "The oldest entry the model still sees verbatim after the summary"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "description": "The summary that replaced the earlier history"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At",
+            "description": "When the summary was written, in Unix milliseconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entry_id",
+          "summary"
+        ],
+        "title": "AgentChatCompactionSchema",
+        "description": "The latest compaction of a chat: earlier history the model now sees only summarized."
+      },
       "AgentChatContext": {
         "properties": {
           "taskName": {
@@ -24650,6 +24958,142 @@
         "type": "object",
         "title": "AgentChatContext",
         "description": "What a chat is about: one calibration result, or an investigated failure.\n\nA task chat sets ``taskName``, ``chipId``, ``qid``, ``executionId`` and ``taskId``; an\ninvestigation chat sets only ``investigation``. Unset fields are left out of responses,\nso a task chat context never carries an ``investigation`` key."
+      },
+      "AgentChatContextModelSchema": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "name"
+        ],
+        "title": "AgentChatContextModelSchema",
+        "description": "The model whose context window a chat's context is measured against."
+      },
+      "AgentChatContextResponse": {
+        "properties": {
+          "estimated_tokens": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Estimated Tokens",
+            "description": "Estimated tokens of the model's next request over the context"
+          },
+          "context_window": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Window",
+            "description": "The model's context window in tokens; null when unknown"
+          },
+          "utilization": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utilization",
+            "description": "estimated_tokens / context_window; null when the window is unknown"
+          },
+          "active_message_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Active Message Count",
+            "description": "Messages the model sees, a compaction summary included"
+          },
+          "compaction_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Compaction Count",
+            "description": "Compactions of the chat so far"
+          },
+          "latest_compaction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentChatCompactionSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentChatContextModelSchema"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The chat's model; null when none is configured"
+          }
+        },
+        "type": "object",
+        "required": [
+          "estimated_tokens",
+          "active_message_count",
+          "compaction_count"
+        ],
+        "title": "AgentChatContextResponse",
+        "description": "How full a chat's model context is."
+      },
+      "AgentChatHandoffRequest": {
+        "properties": {
+          "goal": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal",
+            "description": "What the new chat should focus on"
+          }
+        },
+        "type": "object",
+        "title": "AgentChatHandoffRequest",
+        "description": "A handoff brief that continues a chat in a new one."
+      },
+      "AgentChatHandoffResponse": {
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "title": "Prompt",
+            "description": "The brief: goal, constraints, progress, and next steps"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "A title for the new chat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prompt",
+          "title"
+        ],
+        "title": "AgentChatHandoffResponse",
+        "description": "A brief for the first message of a new chat, for the user to review before sending."
       },
       "AgentChatInvestigationContext": {
         "properties": {

@@ -24,6 +24,44 @@ export const THINKING_CHOICES: ReadonlyArray<{
   { value: "high", label: "High", description: "Thorough, slowest" },
 ];
 
+// Claude models whose thinking is adaptive and always on in Pi's catalog: the runtime runs
+// Off at Low on them, so the UI neither offers nor sends Off.
+const ALWAYS_THINKING_MODELS: ReadonlySet<string> = new Set([
+  "claude-opus-5-5",
+  "claude-opus-5-6",
+  "claude-sonnet-5-6",
+]);
+
+/** Whether the model named `name` always thinks, so thinking cannot be turned off. */
+export function isAlwaysThinkingModel(name: string | null | undefined): boolean {
+  return name != null && ALWAYS_THINKING_MODELS.has(name);
+}
+
+/** The choices a model offers: every choice but Off on a model that always thinks. */
+export function thinkingChoicesFor(alwaysThinking: boolean): typeof THINKING_CHOICES {
+  return alwaysThinking
+    ? THINKING_CHOICES.filter((choice) => choice.value !== "off")
+    : THINKING_CHOICES;
+}
+
+/** The choice that runs: Off runs at Low on a model that always thinks. */
+export function supportedThinkingChoice(
+  choice: ChatThinkingChoice,
+  alwaysThinking: boolean,
+): ChatThinkingChoice {
+  return alwaysThinking && choice === "off" ? "low" : choice;
+}
+
+/** A choice's description, noting on Low that the model always thinks. */
+export function thinkingChoiceDescription(
+  choice: (typeof THINKING_CHOICES)[number],
+  alwaysThinking: boolean,
+): string {
+  return alwaysThinking && choice.value === "low"
+    ? "Brief reasoning; this model always thinks"
+    : choice.description;
+}
+
 const STORAGE_KEY = "qdash_chat_thinking";
 
 /** QDash's reasoning_effort vocabulary, as the backend maps it onto thinking levels. */
