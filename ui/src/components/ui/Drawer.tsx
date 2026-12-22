@@ -19,17 +19,27 @@ export function Drawer({ autoFocus = true, ...props }: DrawerProps) {
 // beat them from Tailwind's utility layer.
 const REDUCED_MOTION_CLASS = "motion-reduce:animate-none! motion-reduce:transition-none!";
 
+const SIDE_CLASS = {
+  bottom:
+    "inset-x-0 top-auto bottom-0 mx-auto max-h-[calc(100dvh-env(safe-area-inset-top)-3rem)] w-full rounded-t-[var(--radius-box)] rounded-b-none border-b-0 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]",
+  right:
+    "inset-y-0 right-0 left-auto h-dvh w-[min(40rem,calc(100vw-3rem))] rounded-l-[var(--radius-box)] rounded-r-none border-r-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)]",
+} as const;
+
 /**
  * The sheet itself, portalled over a backdrop. Pass `aria-describedby={undefined}` when it has
  * no `DrawerDescription`.
+ *
+ * `side` places it on the bottom edge (the default) or the right edge; pass the same edge to
+ * `Drawer` as `direction` so the swipe to dismiss follows it.
  *
  * Focus returns to the element that had it when the sheet opened, even when that element is
  * not a `Drawer.Trigger` (for example a tab bar button that sets `open` itself).
  */
 export const DrawerContent = forwardRef<
   ElementRef<typeof DrawerPrimitive.Content>,
-  ComponentPropsWithoutRef<typeof DrawerPrimitive.Content>
->(({ className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+  ComponentPropsWithoutRef<typeof DrawerPrimitive.Content> & { side?: keyof typeof SIDE_CLASS }
+>(({ className, children, onOpenAutoFocus, onCloseAutoFocus, side = "bottom", ...props }, ref) => {
   const openerRef = useRef<HTMLElement | null>(null);
   return (
     <DrawerPrimitive.Portal>
@@ -56,17 +66,20 @@ export const DrawerContent = forwardRef<
           }
         }}
         className={twMerge(
-          "fixed inset-x-0 top-auto bottom-0 z-[1200] mx-auto flex max-h-[calc(100dvh-env(safe-area-inset-top)-3rem)] w-full flex-col rounded-t-[var(--radius-box)] rounded-b-none border border-b-0 border-base-content/10 bg-base-100 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-base-content outline-none",
+          "fixed z-[1200] flex flex-col border border-base-content/10 bg-base-100 text-base-content outline-none",
+          SIDE_CLASS[side],
           REDUCED_MOTION_CLASS,
           className,
         )}
         {...props}
       >
         {/* Drag bar: a visual cue that the sheet can be swiped down. */}
-        <div
-          aria-hidden="true"
-          className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-base-content/20"
-        />
+        {side === "bottom" && (
+          <div
+            aria-hidden="true"
+            className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-base-content/20"
+          />
+        )}
         {children}
       </DrawerPrimitive.Content>
     </DrawerPrimitive.Portal>

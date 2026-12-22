@@ -8,7 +8,8 @@ const { send, steer, chat } = vi.hoisted(() => ({
   steer: vi.fn(),
   chat: { isStreaming: false, steers: [] as unknown[], notice: null as string | null },
 }));
-vi.mock("@/client/agent/agent", () => ({
+vi.mock("@/client/agent/agent", async () => ({
+  ...(await import("@/test/chatContextMocks")).chatContextClientMocks,
   useGetAgentPreferences: () => ({ data: undefined }),
   useListAgentSkills: () => ({ data: undefined }),
 }));

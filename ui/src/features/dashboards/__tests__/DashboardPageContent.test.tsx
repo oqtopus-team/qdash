@@ -349,7 +349,6 @@ describe("DashboardPageContent", () => {
   it("shows a not-found state with a link back to the list on 404", async () => {
     mocks.dashboard = null;
     mocks.error = Object.assign(new Error("Not found"), {
-      isAxiosError: true,
       response: { status: 404, data: { detail: "Dashboard not found" } },
     });
     await renderPage();
@@ -573,7 +572,6 @@ describe("DashboardPageContent", () => {
     mocks.update.mockImplementation((_variables, options) =>
       options.onError(
         Object.assign(new Error("Unprocessable"), {
-          isAxiosError: true,
           response: {
             status: 422,
             data: {

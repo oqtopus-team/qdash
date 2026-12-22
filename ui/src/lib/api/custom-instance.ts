@@ -41,39 +41,38 @@ interface CancellablePromise<T> extends Promise<T> {
   cancel: () => void;
 }
 
-type CallerSignal = NonNullable<AxiosRequestConfig["signal"]>;
-
-/** Abort `controller` when the caller's signal aborts; returns the listener's cleanup. */
-function followSignal(controller: AbortController, signal: CallerSignal | undefined): () => void {
-  if (!signal) return () => {};
-  if (signal.aborted) {
-    controller.abort();
-    return () => {};
-  }
-  const onAbort = () => controller.abort();
-  signal.addEventListener?.("abort", onAbort);
-  return () => signal.removeEventListener?.("abort", onAbort);
-}
-
+/**
+ * Sends a request through the shared Axios instance. The returned promise's `cancel()`
+ * aborts it, and so does a caller-supplied `signal` (TanStack Query passes one). A request
+ * without its own `timeout` gets `DEFAULT_REQUEST_TIMEOUT_MS`, except a blob download.
+ */
 export const customInstance = <T>(
   config: AxiosRequestConfig,
   options?: AxiosRequestConfig,
 ): CancellablePromise<AxiosResponse<T>> => {
-  const merged: AxiosRequestConfig = { ...config, ...options };
-  // One controller serves both the caller's signal (TanStack Query's) and `cancel()`.
   const controller = new AbortController();
-  const unfollow = followSignal(controller, merged.signal);
+  const callerSignals = [config.signal, options?.signal].filter(
+    (signal): signal is AbortSignal => signal instanceof AbortSignal,
+  );
+  const abort = () => controller.abort();
+  for (const signal of callerSignals) {
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+  }
+  const detach = () => {
+    for (const signal of callerSignals) signal.removeEventListener("abort", abort);
+  };
+
+  const merged: AxiosRequestConfig = { ...config, ...options };
   const timeout =
     merged.timeout ?? (merged.responseType === "blob" ? 0 : DEFAULT_REQUEST_TIMEOUT_MS);
   const promise = AXIOS_INSTANCE<T>({
     ...merged,
     timeout,
     signal: controller.signal,
-  }).finally(unfollow) as CancellablePromise<AxiosResponse<T>>;
+  }).finally(detach) as CancellablePromise<AxiosResponse<T>>;
 
-  promise.cancel = () => {
-    controller.abort();
-  };
+  promise.cancel = abort;
 
   return promise;
 };

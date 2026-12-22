@@ -17,7 +17,13 @@ import math
 import re
 from typing import TYPE_CHECKING, Any
 
-from qdash.agent.contracts.presentation import MAX_UI_BLOCK_CHARS
+from qdash.agent.contracts.presentation import (
+    MAX_CODEMODE_CALLS,
+    MAX_CODEMODE_ERROR_CHARS,
+    MAX_CODEMODE_STATUS_CHARS,
+    MAX_LABEL_CHARS,
+    MAX_UI_BLOCK_CHARS,
+)
 from qdash.api.lib.sse import sse_event
 from qdash.api.services.runtime_presentation import STREAM_LOST, evaluation_for_chat
 
@@ -182,6 +188,7 @@ async def translate(
             )
             classification = _classification_for_chat(event.get("classification"))
             calibration_session = _created_calibration_session_for_chat(event)
+            codemode_fields = _codemode_calls_for_chat(event)
             yield sse_event(
                 "tool_end",
                 {
@@ -228,6 +235,8 @@ async def translate(
                         and not isinstance(event.get("exitCode"), bool)
                         else {}
                     ),
+                    # The tool calls a Code Mode script made, for the chat to list.
+                    **codemode_fields,
                 },
             )
             yield sse_event(
@@ -382,6 +391,64 @@ def _classification_for_chat(classification: Any) -> dict[str, Any] | None:
     if reason is not None:
         shown["reason"] = reason
     return shown
+
+
+def _codemode_calls_for_chat(event: dict[str, Any]) -> dict[str, Any]:
+    """The tool calls a Code Mode script made, as the chat lists them.
+
+    Only the known fields of well-formed calls pass, bounded like the runtime's own
+    mapping; a call without a name is dropped. A list capped at ``MAX_CODEMODE_CALLS``
+    (here or by the runtime) carries the script's true call and failure counts.
+    """
+    calls = event.get("codemode_calls")
+    if event.get("name") != "codemode" or not isinstance(calls, list):
+        return {}
+    shown: list[dict[str, Any]] = []
+    total = 0
+    failed = 0
+    for call in calls:
+        if not isinstance(call, dict):
+            continue
+        name = call.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        status = call.get("status")
+        total += 1
+        if status == "error":
+            failed += 1
+        if len(shown) >= MAX_CODEMODE_CALLS:
+            continue
+        entry: dict[str, Any] = {
+            "name": name[:MAX_LABEL_CHARS],
+            "status": status[:MAX_CODEMODE_STATUS_CHARS]
+            if isinstance(status, str) and status
+            else "unknown",
+        }
+        duration = call.get("durationMs")
+        if isinstance(duration, int) and not isinstance(duration, bool) and duration >= 0:
+            entry["duration_ms"] = duration
+        error = call.get("error")
+        if isinstance(error, str) and error:
+            entry["error"] = error[:MAX_CODEMODE_ERROR_CHARS]
+        shown.append(entry)
+    if not shown:
+        return {}
+    # The runtime's own counts cover calls it already left off the list.
+    total = max(total, _whole_count(event.get("codemode_calls_total")) or 0)
+    failed = max(failed, _whole_count(event.get("codemode_calls_failed")) or 0)
+    if total <= len(shown):
+        return {"codemode_calls": shown}
+    return {
+        "codemode_calls": shown,
+        "codemode_calls_total": total,
+        "codemode_calls_failed": failed,
+    }
+
+
+def _whole_count(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
 
 
 _CREATE_CALIBRATION_SESSION_TOOL = "qdash_create_calibration_session"

@@ -1,56 +1,131 @@
-import Axios, { CanceledError, type AxiosAdapter, type InternalAxiosRequestConfig } from "axios";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+import type { AxiosAdapter, GenericAbortSignal, InternalAxiosRequestConfig } from "axios";
 
 import {
   AXIOS_INSTANCE,
   customInstance,
   DEFAULT_REQUEST_TIMEOUT_MS,
 } from "@/lib/api/custom-instance";
+import { isApiCancellation } from "@/lib/utils/apiError";
 
-let seen: InternalAxiosRequestConfig[] = [];
-let originalAdapter: typeof AXIOS_INSTANCE.defaults.adapter;
+const originalAdapter = AXIOS_INSTANCE.defaults.adapter;
+let seenSignals: (GenericAbortSignal | undefined)[] = [];
+let seenTimeouts: Record<string, number | undefined> = {};
+let markStarted: () => void = () => {};
+let started: Promise<void> = Promise.resolve();
 
-/**
- * Holds every request until `settle()`, or rejects one as the real adapters do once its
- * signal aborts. `reached` resolves when the first request arrives.
- */
-function pendingAdapter(): { adapter: AxiosAdapter; settle: () => void; reached: Promise<void> } {
-  const pending: Array<() => void> = [];
-  let arrive = () => {};
-  const reached = new Promise<void>((resolve) => {
-    arrive = resolve;
+// Settles only when the request's signal aborts, like a request still in flight.
+const pendingAdapter: AxiosAdapter = (config: InternalAxiosRequestConfig) => {
+  seenSignals.push(config.signal);
+  markStarted();
+  return new Promise((_resolve, reject) => {
+    const signal = config.signal;
+    if (!signal || !(signal instanceof AbortSignal)) return;
+    const fail = () => reject(Object.assign(new Error("canceled"), { code: "ERR_CANCELED" }));
+    if (signal.aborted) fail();
+    else signal.addEventListener("abort", fail, { once: true });
   });
-  const adapter: AxiosAdapter = (config) => {
-    seen.push(config);
-    return new Promise((resolve, reject) => {
-      const signal = config.signal as AbortSignal;
-      signal.addEventListener("abort", () =>
-        reject(new CanceledError(undefined, undefined, config)),
-      );
-      pending.push(() =>
-        resolve({ data: "ok", status: 200, statusText: "OK", headers: {}, config }),
-      );
-      arrive();
-    });
-  };
-  return { adapter, settle: () => pending.forEach((answer) => answer()), reached };
-}
+};
+
+const okAdapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => {
+  seenSignals.push(config.signal);
+  seenTimeouts[config.url ?? ""] = config.timeout;
+  return { data: { ok: true }, status: 200, statusText: "OK", headers: {}, config };
+};
+
+beforeEach(() => {
+  seenSignals = [];
+  seenTimeouts = {};
+  started = new Promise((resolve) => {
+    markStarted = resolve;
+  });
+});
+
+afterEach(() => {
+  AXIOS_INSTANCE.defaults.adapter = originalAdapter;
+});
 
 describe("customInstance", () => {
-  beforeEach(() => {
-    seen = [];
-    originalAdapter = AXIOS_INSTANCE.defaults.adapter;
+  it("resolves with the response and forwards its own AbortSignal", async () => {
+    AXIOS_INSTANCE.defaults.adapter = okAdapter;
+
+    const response = await customInstance<{ ok: boolean }>({ url: "/ping", method: "GET" });
+
+    expect(response.data).toEqual({ ok: true });
+    expect(seenSignals).toHaveLength(1);
+    expect(seenSignals[0]).toBeInstanceOf(AbortSignal);
+    expect(seenSignals[0]?.aborted).toBe(false);
   });
 
-  afterEach(() => {
-    AXIOS_INSTANCE.defaults.adapter = originalAdapter;
+  it("aborts the request when cancel() is called", async () => {
+    AXIOS_INSTANCE.defaults.adapter = pendingAdapter;
+
+    const promise = customInstance({ url: "/slow", method: "GET" });
+    await started;
+    promise.cancel();
+
+    const error: unknown = await promise.catch((err: unknown) => err);
+    expect(isApiCancellation(error)).toBe(true);
+    expect(seenSignals[0]?.aborted).toBe(true);
+  });
+
+  it("aborts the request when the caller's config.signal aborts", async () => {
+    AXIOS_INSTANCE.defaults.adapter = pendingAdapter;
+    const caller = new AbortController();
+
+    const promise = customInstance({ url: "/slow", method: "GET", signal: caller.signal });
+    await started;
+    // The request carries its own signal, chained to the caller's.
+    expect(seenSignals[0]).not.toBe(caller.signal);
+    caller.abort();
+
+    const error: unknown = await promise.catch((err: unknown) => err);
+    expect(isApiCancellation(error)).toBe(true);
+    expect(seenSignals[0]?.aborted).toBe(true);
+  });
+
+  it("aborts the request when a signal passed in options aborts", async () => {
+    AXIOS_INSTANCE.defaults.adapter = pendingAdapter;
+    const caller = new AbortController();
+
+    const promise = customInstance({ url: "/slow", method: "GET" }, { signal: caller.signal });
+    await started;
+    caller.abort();
+
+    await expect(promise).rejects.toMatchObject({ code: "ERR_CANCELED" });
+    expect(seenSignals[0]?.aborted).toBe(true);
+  });
+
+  it("aborts at once when the caller's signal is already aborted", async () => {
+    AXIOS_INSTANCE.defaults.adapter = pendingAdapter;
+    const caller = new AbortController();
+    caller.abort();
+
+    const promise = customInstance({ url: "/slow", method: "GET", signal: caller.signal });
+
+    await expect(promise).rejects.toMatchObject({ code: "ERR_CANCELED" });
+    // Axios refuses an already aborted request before it reaches the adapter.
+    expect(seenSignals).toHaveLength(0);
+  });
+
+  it("detaches its listener from the caller's signal once the request settles", async () => {
+    AXIOS_INSTANCE.defaults.adapter = okAdapter;
+    const caller = new AbortController();
+    const add = vi.spyOn(caller.signal, "addEventListener");
+    const remove = vi.spyOn(caller.signal, "removeEventListener");
+
+    await customInstance({ url: "/ping", method: "GET", signal: caller.signal });
+
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledWith("abort", add.mock.calls[0]?.[1]);
+    // Aborting the caller afterwards no longer reaches the finished request.
+    caller.abort();
+    expect(seenSignals[0]?.aborted).toBe(false);
   });
 
   it("applies the default timeout unless the request sets its own", async () => {
-    AXIOS_INSTANCE.defaults.adapter = async (config) => {
-      seen.push(config);
-      return { data: "ok", status: 200, statusText: "OK", headers: {}, config };
-    };
+    AXIOS_INSTANCE.defaults.adapter = okAdapter;
 
     await Promise.all([
       customInstance({ url: "/a", method: "GET" }),
@@ -59,61 +134,11 @@ describe("customInstance", () => {
       customInstance({ url: "/d", method: "GET", responseType: "blob" }),
     ]);
 
-    expect(Object.fromEntries(seen.map((config) => [config.url, config.timeout]))).toEqual({
+    expect(seenTimeouts).toEqual({
       "/a": DEFAULT_REQUEST_TIMEOUT_MS,
       "/b": 5_000,
       "/c": 0,
       "/d": 0,
     });
-  });
-
-  it("aborts the request when the caller's signal aborts", async () => {
-    const { adapter, reached } = pendingAdapter();
-    AXIOS_INSTANCE.defaults.adapter = adapter;
-    const caller = new AbortController();
-
-    const request = customInstance({ url: "/slow", method: "GET", signal: caller.signal });
-    await reached;
-    caller.abort();
-
-    await expect(request).rejects.toSatisfy(Axios.isCancel);
-    expect(seen[0]?.signal?.aborted).toBe(true);
-  });
-
-  it("never sends a request whose caller signal has already aborted", async () => {
-    const { adapter } = pendingAdapter();
-    AXIOS_INSTANCE.defaults.adapter = adapter;
-    const caller = new AbortController();
-    caller.abort();
-
-    await expect(customInstance({ url: "/gone", signal: caller.signal })).rejects.toSatisfy(
-      Axios.isCancel,
-    );
-    expect(seen).toEqual([]);
-  });
-
-  it("cancel() aborts the request", async () => {
-    const { adapter, reached } = pendingAdapter();
-    AXIOS_INSTANCE.defaults.adapter = adapter;
-
-    const request = customInstance({ url: "/cancel", method: "GET" });
-    await reached;
-    request.cancel();
-
-    await expect(request).rejects.toSatisfy(Axios.isCancel);
-  });
-
-  it("stops listening to the caller's signal once the request settles", async () => {
-    const { adapter, settle, reached } = pendingAdapter();
-    AXIOS_INSTANCE.defaults.adapter = adapter;
-    const caller = new AbortController();
-
-    const request = customInstance<string>({ url: "/done", signal: caller.signal });
-    await reached;
-    settle();
-    await expect(request).resolves.toMatchObject({ data: "ok" });
-    caller.abort();
-
-    expect(seen[0]?.signal?.aborted).toBe(false);
   });
 });

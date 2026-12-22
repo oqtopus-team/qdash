@@ -116,6 +116,19 @@ describe("the runtime presentation contract, as the chat reads it", () => {
     });
   });
 
+  it("lists the tool calls a Code Mode script made under its step", () => {
+    const { turn } = fold(byName("codemode_calls"));
+    const [script] = turn.steps.filter((s) => s.kind === "tool");
+    expect(script).toMatchObject({
+      tool: "codemode",
+      status: "error",
+      codemodeCalls: [
+        { name: "qdash_list_chips", status: "done", durationMs: 12 },
+        { name: "qdash_get_qubit", status: "error", durationMs: 40, error: "QDash answered 503" },
+      ],
+    });
+  });
+
   it("receives segment boundaries, steers and terminal events in order", () => {
     const names = (scenario: string) =>
       fold(byName(scenario))
