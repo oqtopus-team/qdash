@@ -58,6 +58,7 @@ from qdash.api.services.notification_service import NotificationService
 from qdash.api.services.project_service import ProjectService
 from qdash.api.services.provenance import ProvenanceService
 from qdash.api.services.reanalysis import ReanalysisService
+from qdash.api.services.run_triage_service import RunTriageService
 from qdash.api.services.seed_import_service import SeedImportService
 from qdash.api.services.source_access_service import SourceAccessService
 from qdash.api.services.task_file_service import TaskFileService
@@ -328,6 +329,11 @@ def get_evaluation_service() -> EvaluationService:
 def get_execution_triage_service() -> ExecutionTriageService:
     """Get the service of read-only Agent diagnoses of executions."""
     return ExecutionTriageService()
+
+
+def get_run_triage_service() -> RunTriageService:
+    """Get the service that claims, gates, and runs post-run triages."""
+    return RunTriageService(agent_sessions=get_agent_session_service)
 
 
 @cached_dependency_provider

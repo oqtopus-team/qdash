@@ -29,7 +29,6 @@ from qdash.api.schemas.flow import (
     UpdateScheduleRequest,
     UpdateScheduleResponse,
 )
-from qdash.api.services.orchestration import default_schedule_orchestrator
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -179,6 +178,8 @@ class FlowScheduleService:
     ) -> None:
         """Wire the flow repository and the orchestrator holding the schedules."""
         self._flow_repo = flow_repository
+        from qdash.api.adapters.prefect.defaults import default_schedule_orchestrator
+
         self._schedules = schedules or default_schedule_orchestrator()
 
     async def schedule_flow(

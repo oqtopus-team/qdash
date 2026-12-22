@@ -9,11 +9,13 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
     TaskDocumentation,
+    Unit,
     inputs,
     outputs,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
+from qdash_qubex.tasks._runtime.output_units import from_ns, to_ns
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.benchmark._coherence_limit import make_gate_time_sweep_figure
 
@@ -61,16 +63,11 @@ class Check2QGateCoherenceLimit(QubexTask):
                 f"zx90_gate_time is {gate_time} for {qid}. Skipping coherence limit calculation."
             )
 
-        control_t1_us = self._get_calibration_value("control_t1_average")
-        control_t2_us = self._get_calibration_value("control_t2_echo_average")
-        target_t1_us = self._get_calibration_value("target_t1_average")
-        target_t2_us = self._get_calibration_value("target_t2_echo_average")
-
-        # Convert μs to ns to match gate_time unit
-        control_t1_ns = control_t1_us * 1000
-        control_t2_ns = control_t2_us * 1000
-        target_t1_ns = target_t1_us * 1000
-        target_t2_ns = target_t2_us * 1000
+        # Qubex takes T1 and T2 in ns, the unit of gate_time.
+        control_t1_ns = to_ns(self._get_calibration_value("control_t1_average"), Unit.us)
+        control_t2_ns = to_ns(self._get_calibration_value("control_t2_echo_average"), Unit.us)
+        target_t1_ns = to_ns(self._get_calibration_value("target_t1_average"), Unit.us)
+        target_t2_ns = to_ns(self._get_calibration_value("target_t2_echo_average"), Unit.us)
 
         result = calc_2q_gate_coherence_limit(
             gate_time=gate_time,
@@ -109,8 +106,10 @@ class Check2QGateCoherenceLimit(QubexTask):
             )["fidelity"],
             title=(
                 f"2Q Gate Coherence Limit - {qid}"
-                f" (Ctrl T1={control_t1_ns / 1000:.1f} μs, T2={control_t2_ns / 1000:.1f} μs,"
-                f" Tgt T1={target_t1_ns / 1000:.1f} μs, T2={target_t2_ns / 1000:.1f} μs)"
+                f" (Ctrl T1={from_ns(control_t1_ns, Unit.us):.1f} μs,"
+                f" T2={from_ns(control_t2_ns, Unit.us):.1f} μs,"
+                f" Tgt T1={from_ns(target_t1_ns, Unit.us):.1f} μs,"
+                f" T2={from_ns(target_t2_ns, Unit.us):.1f} μs)"
             ),
         )
         return PostProcessResult(output_parameters=output_parameters, figures=[fig])

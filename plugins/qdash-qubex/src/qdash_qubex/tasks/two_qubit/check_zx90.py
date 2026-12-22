@@ -14,8 +14,8 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -126,10 +126,7 @@ class CheckZX90(QubexTask):
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        exp = self.get_experiment(backend)
-        control, target = (
-            exp.get_qubit_label(int(q)) for q in qid.split("-")
-        )  # e.g., "0-1" → "Q00","Q01"
+        control, target = self.get_coupling_labels(backend, qid)
         result = run_result.raw_result
         output_parameters = self.attach_execution_id(execution_id)
         figures, warnings = build_figures(
@@ -147,9 +144,7 @@ class CheckZX90(QubexTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
-        control, target = (
-            exp.get_qubit_label(int(q)) for q in qid.split("-")
-        )  # e.g., "0-1" → "Q00","Q01"
+        control, target = self.get_coupling_labels(backend, qid)
         x180 = {control: exp.drag_pi_pulse[control]}
         zx90_pulse = exp.zx90(control, target, x180=x180, **self._resolved_zx90_kwargs())
         result = exp.repeat_sequence(

@@ -17,8 +17,8 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.raw_data import extract_state_classifier_raw_data
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
@@ -102,15 +102,16 @@ class EFReadoutClassification(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         require_ef_configuration(exp, label)
-        exp.params.readout_amplitude[label] = self._get_calibration_value("readout_amplitude")
-        with exp.modified_frequencies(
-            {
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            frequencies={
                 exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
                 exp.ctx.resolve_ef_label(label): self._get_calibration_value(
                     "control_frequency_ef"
                 ),
                 exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
-            }
+            },
         ):
             result = exp.build_classifier(
                 targets=label,

@@ -105,6 +105,7 @@ def _task(monkeypatch: pytest.MonkeyPatch, exp: Any) -> CheckResonatorSpectrosco
     task.run_parameters["interval"].value = 654.0
     monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, qid: f"Q{int(qid):02d}")
+    monkeypatch.setattr(task, "get_resonator_label", lambda _backend, qid: "R" + f"Q{int(qid):02d}")
     monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
     return task
 

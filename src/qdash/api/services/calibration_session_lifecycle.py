@@ -79,7 +79,6 @@ from fastapi import HTTPException
 from qdash.api.services.agent_execution_links import effective_session_status
 from qdash.api.services.agent_session_gate import in_flight_operations, load_agent_session
 from qdash.api.services.calibration_session_service import CalibrationSessionService
-from qdash.api.services.orchestration import default_flow_run_controller
 from qdash.api.services.run_ledger import dispatch_status
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentSessionStatus
@@ -139,6 +138,8 @@ def read_prefect_flow_states(flow_run_ids: Sequence[str]) -> dict[str, str | Non
     ids = [flow_run_id for flow_run_id in flow_run_ids if _is_uuid(flow_run_id)]
     if not ids:
         return {}
+    from qdash.api.adapters.prefect.defaults import default_flow_run_controller
+
     return default_flow_run_controller().read_flow_run_states(
         ids, timeout=PREFECT_READ_TIMEOUT_SECONDS
     )
@@ -623,8 +624,8 @@ class TriageSweep(Protocol):
 def run_lifecycle_sweeper(
     lifecycle: CalibrationSessionLifecycle | None = None,
     *,
+    triage: TriageSweep,
     interval_seconds: float = SWEEP_INTERVAL_SECONDS,
-    triage: TriageSweep | None = None,
 ) -> asyncio.Task[None]:
     """Start the loop that closes automatic sessions whose work ended and releases stale locks.
 
@@ -635,22 +636,12 @@ def run_lifecycle_sweeper(
     before closing the database.
 
     After each sweep the loop starts the post-run triage of every run whose flow run ended
-    (``triage``, by default ``RunTriageService``). Each triage claims its run atomically and
-    runs in its own task, so the loop never waits for an Agent turn.
+    (``triage``, a ``RunTriageService`` in production). The loop keeps that one service for its
+    lifetime, so its sweeps rotate through the pending runs. Each triage claims its run
+    atomically and runs in its own task, so the loop never waits for an Agent turn.
     """
     checker = lifecycle or CalibrationSessionLifecycle()
     stop = threading.Event()
-
-    # One service for the loop's lifetime, so its sweeps rotate through the pending runs.
-    triage_service: list[TriageSweep] = [triage] if triage is not None else []
-
-    def triage_sweep() -> TriageSweep:
-        if not triage_service:
-            # Imported here: the triage service builds on this module.
-            from qdash.api.services.run_triage_service import RunTriageService
-
-            triage_service.append(RunTriageService())
-        return triage_service[0]
 
     async def sweep() -> None:
         while True:
@@ -667,7 +658,7 @@ def run_lifecycle_sweeper(
             except Exception:
                 logger.exception("Automatic calibration session sweep failed")
             try:
-                await triage_sweep().sweep(stop=stop)
+                await triage.sweep(stop=stop)
             except Exception:
                 logger.exception("Starting post-run triages failed")
 

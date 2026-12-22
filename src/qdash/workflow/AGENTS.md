@@ -23,7 +23,7 @@ the engine.
   a drift test fails until you do.
 - Declare Qubex inputs and outputs with `inputs(...)` and `outputs(...)` from
   `qdash.plugin_sdk` and the `ParameterDef` registry in
-  `plugins/qdash-qubex/src/qdash_qubex/tasks/params.py`; do not repeat a parameter's unit, type, or description.
+  `plugins/qdash-qubex/src/qdash_qubex/params.py`; do not repeat a parameter's unit, type, or description.
 - Store values in the canonical units in
   [Units](../../../docs/src/content/docs/developer-guide/conventions/units.mdx). Convert to and from Qubex
   units only at the backend boundary.

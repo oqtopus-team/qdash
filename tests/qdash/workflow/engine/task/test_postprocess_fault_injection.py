@@ -40,7 +40,7 @@ from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
 from qdash.workflow.engine.task.result_processor import TaskResultProcessor
 from qdash.workflow.engine.task.state_manager import TaskStateManager
-from qdash.workflow.engine.task.types import TaskExecutionError
+from qdash.workflow.engine.task.types import TaskExecutionError, TaskExecutionResult
 from qdash.workflow.service._internal.runtime.publication import (
     PublicationContext,
     sync_backend_params_before_push,
@@ -48,7 +48,7 @@ from qdash.workflow.service._internal.runtime.publication import (
 from qdash.workflow.service.github import GitHubPushConfig
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Sequence
 
 TASK = "CheckQubitFrequency"
 PARAM = "qubit_frequency"
@@ -70,7 +70,9 @@ class _RecordingHistoryRepo:
     def set_source_task_id(self, *, project_id: str | None, task_id: str, source_task_id: str):
         return None
 
-    def update_progress(self, *, project_id: str | None, task_id: str, progress: object) -> None:
+    def update_progress(
+        self, *, project_id: str | None, task_ids: Sequence[str], progress: object
+    ) -> None:
         return None
 
     def update_raw_data_path(self, **_kwargs: Any) -> None:
@@ -373,10 +375,11 @@ class _Harness:
             cast("Any", task), cast("Any", self.backend), qid, execution_record=self.record
         )
 
-    def execute_batch(self, task: _Task) -> None:
-        self.executor.execute_batch(
+    def execute_batch(self, task: _Task) -> dict[str, TaskExecutionResult]:
+        _, results = self.executor.execute_batch(
             cast("Any", task), cast("Any", self.backend), self.qids, execution_record=self.record
         )
+        return results
 
     def task(self, qid: str) -> BaseTaskResultModel:
         return self.state.get_task(TASK, "qubit", qid)
@@ -636,9 +639,10 @@ def test_batch_unexpected_error_rolls_back_its_qid(monkeypatch: pytest.MonkeyPat
     harness.db.fail_for.add("1")
     task = _Task({"0": _result(value=5.3), "1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99})
 
-    with pytest.raises(TaskExecutionError):
-        harness.execute_batch(task)
+    results = harness.execute_batch(task)
 
+    assert results["0"].success
+    assert not results["1"].success
     harness.assert_completed_with("0", 5.3)
     harness.assert_failed_without_outputs("1")
 
@@ -757,7 +761,7 @@ def test_mux_member_cancelled_during_save_rolls_back_its_outputs(
     harness = _Harness(
         monkeypatch, ["0", "1", "2"], mux_mapping=MuxMapping.from_groups({0: ["0", "1", "2"]})
     )
-    original_save = BackendSaver.save_mux_qid
+    original_save = BackendSaver.save
 
     def cancel_for_member(self: BackendSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
         if qid == "1":
@@ -766,7 +770,7 @@ def test_mux_member_cancelled_during_save_rolls_back_its_outputs(
             raise asyncio.CancelledError
         original_save(self, task, record, qid, *args)
 
-    monkeypatch.setattr(BackendSaver, "save_mux_qid", cancel_for_member)
+    monkeypatch.setattr(BackendSaver, "save", cancel_for_member)
     task = _Task(
         {"0": _result(value=5.3), "1": _result(value=6.5), "2": _result(value=5.7)},
         r2={"0": 0.99, "1": 0.99, "2": 0.99},
@@ -792,7 +796,7 @@ def test_mux_member_history_error_does_not_mask_cancellation(
     harness = _Harness(
         monkeypatch, ["0", "1", "2"], mux_mapping=MuxMapping.from_groups({0: ["0", "1", "2"]})
     )
-    original_save = BackendSaver.save_mux_qid
+    original_save = BackendSaver.save
     original_record = TaskHistoryRecorder.record_task_result
 
     def cancel_for_member(self: BackendSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
@@ -805,7 +809,7 @@ def test_mux_member_history_error_does_not_mask_cancellation(
             raise TaskExecutionError("history store unavailable")
         original_record(self, task, *args)
 
-    monkeypatch.setattr(BackendSaver, "save_mux_qid", cancel_for_member)
+    monkeypatch.setattr(BackendSaver, "save", cancel_for_member)
     monkeypatch.setattr(TaskHistoryRecorder, "record_task_result", fail_for_member)
     task = _Task(
         {"0": _result(value=5.3), "1": _result(value=6.5), "2": _result(value=5.7)},

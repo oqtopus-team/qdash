@@ -46,6 +46,7 @@ from qdash_qubex.tasks._multiplexed.sweep import (
     group_qubits_by_readout_band,
     validated_mux_units,
 )
+from qdash_qubex.tasks._runtime.parameter_overrides import session_parameter_overrides
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     guard_quel3_execution,
     managed_modified_frequencies,
@@ -185,18 +186,8 @@ def temporary_readout_amplitudes(
     exp: Any, amplitudes: Mapping[str, float]
 ) -> Generator[None, None, None]:
     """Set ``exp.params.readout_amplitude`` for each qubit and restore it on exit."""
-    store = exp.params.readout_amplitude
-    originals = {label: (label in store, store.get(label)) for label in amplitudes}
-    try:
-        for label, amplitude in amplitudes.items():
-            store[label] = float(amplitude)
+    with session_parameter_overrides(exp, readout_amplitude=amplitudes):
         yield
-    finally:
-        for label, (present, original) in originals.items():
-            if present:
-                store[label] = original
-            else:
-                store.pop(label, None)
 
 
 def _measure_raw(

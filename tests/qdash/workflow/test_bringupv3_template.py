@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from qdash.api.services.flow.flow_metadata import declared_session_name
+from qdash.api.lib.flow_metadata import declared_session_name
 from qdash.api.services.flow.validation import validate_flow_code
 from qdash.calibration import BringUp
 from qdash.datamodel.calibration_pipeline import BringUpStep

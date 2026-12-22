@@ -10,7 +10,7 @@ from typing import Any, cast
 import numpy as np
 import pytest
 
-from qdash.api.services.flow.flow_metadata import declared_session_name
+from qdash.api.lib.flow_metadata import declared_session_name
 from qdash.api.services.flow.validation import validate_flow_code
 from qdash.common.config.plugins import get_tasks
 from qdash.plugin_sdk import BaseTask

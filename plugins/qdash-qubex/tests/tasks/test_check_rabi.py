@@ -176,8 +176,9 @@ def test_check_rabi_postprocess_marks_non_finite_frequency_failed_after_artifact
     assert result.validation_error == "CheckRabi produced non-finite frequency for Q01: nan"
 
 
+@pytest.mark.parametrize("r2", [0.59, 0.6])
 def test_check_rabi_postprocess_rejects_low_rabi_param_r2(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, r2: float
 ) -> None:
     task = check_rabi_module.CheckRabi()
     task.input_parameters["control_amplitude"] = InputParameterModel(value=0.0125, unit="a.u.")
@@ -218,7 +219,7 @@ def test_check_rabi_postprocess_rejects_low_rabi_param_r2(
                 angle=180.0,
                 noise=0.01,
                 distance=0.9,
-                r2=0.59,
+                r2=r2,
                 reference_phase=0.3,
             )
         },
@@ -231,5 +232,6 @@ def test_check_rabi_postprocess_rejects_low_rabi_param_r2(
         "1",
     )
 
-    assert result.output_parameters["rabi_r2"].value == 0.59
-    assert result.validation_error == "CheckRabi produced rabi_r2 below 0.6 for Q01: 0.59"
+    # The threshold itself fails, matching BaseTask.r2_is_lower_than_threshold.
+    assert result.output_parameters["rabi_r2"].value == r2
+    assert result.validation_error == f"CheckRabi produced rabi_r2 at or below 0.6 for Q01: {r2}"

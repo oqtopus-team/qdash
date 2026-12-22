@@ -7,7 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException, Query, Response, status
 
-from qdash.api.dependencies.aliases import CalibrationSessionServiceDep
+from qdash.api.dependencies.aliases import CalibrationSessionServiceDep, RunTriageServiceDep
 from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.calibration_session import (
     CalibrationDecisionResponse,
@@ -25,7 +25,6 @@ from qdash.api.schemas.calibration_session import (
 from qdash.api.schemas.error import Detail
 from qdash.api.services.audit_timeline import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from qdash.api.services.calibration_session_audit import CalibrationSessionAuditService
-from qdash.api.services.run_triage_service import RunTriageService
 from qdash.datamodel.run_triage import RunTriageConfig, RunTriageState
 
 router = APIRouter(prefix="/calibration-sessions")
@@ -140,6 +139,7 @@ async def triage_calibration_session_run(
     calibration_session_id: str,
     run_id: str,
     ctx: EditorProjectContextDep,
+    triage: RunTriageServiceDep,
     body: Annotated[RunTriageConfig | None, Body()] = None,
 ) -> RunTriageState:
     """Triage the run's failed and borderline tasks with the Agent, as the signed-in user.
@@ -151,7 +151,7 @@ async def triage_calibration_session_run(
     """
     config = body or RunTriageConfig(enabled=True)
     try:
-        return await RunTriageService().trigger(
+        return await triage.trigger(
             project_id=ctx.project_id,
             calibration_session_id=calibration_session_id,
             run_id=run_id,

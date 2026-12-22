@@ -372,3 +372,48 @@ def test_build_couplings_applies_coupling_freshness_window(
     )
 
     assert [c.fidelity for c in couplings] == [expected_fidelity]
+
+
+def test_build_couplings_indexes_cr_params_and_applies_exclusions_once() -> None:
+    request = DeviceTopologyRequest(
+        qubits=["0", "1", "2"],
+        exclude_couplings=["2-1"],
+    )
+    cr_params: dict[str, dict[str, Any]] = {
+        "Q00-Q01": {"duration": 20},
+        "Q01-Q02": {"duration": 30},
+        "Q01-Q00": {"duration": 40},
+        "Q02-Q01": {"duration": 50},
+        "Q03-Q02": {"duration": 60},
+    }
+
+    couplings = _service()._build_couplings(
+        request=request,
+        cr_params=cr_params,
+        coupling_models={},
+        topology=SimpleNamespace(num_qubits=4, couplings=[[0, 1], [1, 2], [2, 3]]),
+        id_mapping={"0": 0, "1": 1, "2": 2},
+    )
+
+    # Grouped by control in request order, cr_params order within a control; 1-2 and 2-1 are
+    # excluded in either direction, and Q03 is not requested.
+    assert [(c.control, c.target, c.gate_duration.rzx90) for c in couplings] == [
+        (0, 1, 20),
+        (1, 0, 40),
+    ]
+
+
+def test_build_couplings_parses_exclusions_only_when_a_coupling_is_built() -> None:
+    malformed = DeviceTopologyRequest(qubits=["0"], exclude_couplings=["0-1-2"])
+
+    # No candidate coupling: the malformed exclusion is never parsed, as before.
+    assert (
+        _service()._build_couplings(
+            request=malformed,
+            cr_params={"Q01-Q00": {"duration": 20}},
+            coupling_models={},
+            topology=_topology(),
+            id_mapping={"0": 0, "1": 1},
+        )
+        == []
+    )

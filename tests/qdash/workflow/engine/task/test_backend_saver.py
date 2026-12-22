@@ -25,59 +25,6 @@ def _mock_backend() -> MagicMock:
     return backend
 
 
-def test_save_mux_qid_syncs_backend_params_for_distributed_outputs() -> None:
-    output_parameters = {
-        "readout_frequency": ParameterModel(value=6.123, unit="GHz"),
-        "readout_amplitude": ParameterModel(value=0.017, unit="a.u."),
-    }
-    state_manager = MagicMock()
-    task_model = SimpleNamespace(
-        output_parameters=output_parameters, status=TaskStatusModel.RUNNING
-    )
-    state_manager.get_task.return_value = task_model
-    execution_record = cast(
-        "ExecutionRecord",
-        SimpleNamespace(
-            chip_id="chip-1",
-            project_id="proj-1",
-        ),
-    )
-    task = MagicMock()
-    task.get_name.return_value = "CheckResonatorSpectroscopy"
-    task.get_task_type.return_value = "qubit"
-    backend = _mock_backend()
-    updater = MagicMock()
-
-    saver = BackendSaver(
-        state_manager=state_manager,
-        username="alice",
-        calib_dir="/tmp/calib",
-        task_manager_id="tm-1",
-    )
-
-    with (
-        patch("qdash.repository.MongoQubitCalibrationRepository") as repo_cls,
-        patch.object(backend, "create_params_updater", return_value=updater),
-    ):
-        repo_cls.return_value.get_calibration_data_for_update.return_value = {
-            "readout_frequency": {"value": 5.987, "unit": "GHz"}
-        }
-        saver.save_mux_qid(task, execution_record, "1", backend)
-
-    repo_cls.return_value.update_calib_data.assert_called_once_with(
-        username="alice",
-        qid="1",
-        chip_id="chip-1",
-        output_parameters=output_parameters,
-        project_id="proj-1",
-    )
-    updater.update.assert_called_once_with("1", output_parameters)
-    assert task_model.output_parameters["readout_frequency"]["value"] == 6.123
-    assert task_model.output_parameters["readout_frequency"]["previous_database_value"] == 5.987
-    assert task_model.output_parameters["readout_amplitude"]["previous_database_value"] is None
-    assert task_model.output_parameters["readout_amplitude"]["database_updated"] is True
-
-
 def test_save_calibration_stages_outputs_when_persistence_is_disabled() -> None:
     output_parameters = {
         "drive_amplitude": ParameterModel(value=0.12, unit="a.u."),
@@ -130,41 +77,6 @@ def test_save_calibration_stages_outputs_when_persistence_is_disabled() -> None:
     updater.update.assert_not_called()
     assert task_model.output_parameters["drive_amplitude"]["value"] == 0.12
     assert task_model.output_parameters["drive_amplitude"]["database_updated"] is False
-
-
-def test_save_mux_qid_marks_outputs_when_persistence_is_disabled() -> None:
-    output_parameters = {
-        "readout_frequency": ParameterModel(value=6.123, unit="GHz"),
-    }
-    task_model = SimpleNamespace(
-        output_parameters=output_parameters, status=TaskStatusModel.RUNNING
-    )
-    state_manager = MagicMock()
-    state_manager.get_task.return_value = task_model
-    execution_record = cast(
-        "ExecutionRecord",
-        SimpleNamespace(chip_id="chip-1", project_id="proj-1"),
-    )
-    task = MagicMock()
-    task.get_name.return_value = "CheckResonatorSpectroscopy"
-    task.get_task_type.return_value = "qubit"
-    backend = _mock_backend()
-
-    saver = BackendSaver(
-        state_manager=state_manager,
-        username="alice",
-        calib_dir="/tmp/calib",
-        task_manager_id="tm-1",
-        update_calibration_parameters=False,
-    )
-
-    with patch("qdash.repository.MongoQubitCalibrationRepository") as repo_cls:
-        saver.save_mux_qid(task, execution_record, "1", backend)
-
-    repo_cls.return_value.update_calib_data.assert_not_called()
-    backend.update.assert_not_called()
-    assert task_model.output_parameters["readout_frequency"]["value"] == 6.123
-    assert task_model.output_parameters["readout_frequency"]["database_updated"] is False
 
 
 def test_save_calibration_records_previous_database_value_for_persisted_output() -> None:
@@ -515,8 +427,7 @@ def test_unsuccessful_save_never_writes_database_or_backend_params(
     assert "database_updated" not in output_parameters["drive_amplitude"].model_dump()
 
 
-@pytest.mark.parametrize("mux", [False, True])
-def test_failed_task_outputs_never_reach_the_database_or_backend_params(mux: bool) -> None:
+def test_failed_task_outputs_never_reach_the_database_or_backend_params() -> None:
     output_parameters = {"qubit_frequency": ParameterModel(value=6.5, unit="GHz")}
     task_model = SimpleNamespace(
         name="CheckQubitFrequency",
@@ -539,10 +450,7 @@ def test_failed_task_outputs_never_reach_the_database_or_backend_params(mux: boo
         patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls,
         patch.object(backend, "create_params_updater", return_value=updater),
     ):
-        if mux:
-            saver.save_mux_qid(task, execution_record, "1", backend)
-        else:
-            saver.save(task, execution_record, "1", backend, success=True)
+        saver.save(task, execution_record, "1", backend, success=True)
 
     qubit_repo_cls.return_value.update_calib_data.assert_not_called()
     updater.update.assert_not_called()

@@ -1787,6 +1787,59 @@
         }
       }
     },
+    "/executions/artifact/metadata": {
+      "get": {
+        "tags": [
+          "execution"
+        ],
+        "summary": "Get the file metadata of a calibration artifact",
+        "description": "Return the name, format, media type, and size of an artifact in any format.\n\nRaw data a plugin stores in a format QDash cannot preview, such as HDF5, NPZ, or\nParquet, is described here so the UI can show it and offer a download.",
+        "operationId": "getArtifactMetadata",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactMetadataResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/executions/artifact/preview": {
       "get": {
         "tags": [
@@ -28862,6 +28915,43 @@
         ],
         "title": "ArchiveFlowResponse",
         "description": "Response after archiving or restoring a flow."
+      },
+      "ArtifactMetadataResponse": {
+        "properties": {
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "extension": {
+            "type": "string",
+            "title": "Extension",
+            "description": "Lowercase file extension without the dot, or empty"
+          },
+          "media_type": {
+            "type": "string",
+            "title": "Media Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Size Bytes"
+          },
+          "previewable": {
+            "type": "boolean",
+            "title": "Previewable",
+            "description": "Whether `previewArtifactByPath` can build a table preview of the file"
+          }
+        },
+        "type": "object",
+        "required": [
+          "filename",
+          "extension",
+          "media_type",
+          "size_bytes",
+          "previewable"
+        ],
+        "title": "ArtifactMetadataResponse",
+        "description": "File metadata of a calibration artifact in any format."
       },
       "ArtifactPreviewResponse": {
         "properties": {

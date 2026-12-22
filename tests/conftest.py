@@ -89,6 +89,16 @@ import plotly.io as _plotly_io  # noqa: E402
 _plotly_io.renderers.default = ""
 
 
+@pytest.fixture(autouse=True)
+def _clear_lookup_caches() -> Generator[None, None, None]:
+    """Keep the user and cool-down lookup caches from answering across tests."""
+    from qdash.dbmodel.lookups import clear_lookup_caches
+
+    clear_lookup_caches()
+    yield
+    clear_lookup_caches()
+
+
 def _patched_create_indexes(self: Any, indexes: list[IndexModel], session: Any = None) -> list[str]:
     """Create IndexModel indexes as MongoDB does, keeping ``partialFilterExpression``.
 

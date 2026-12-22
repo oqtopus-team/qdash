@@ -5,7 +5,7 @@ history persistence operations.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from typing import Annotated, Any, ClassVar, TypeAlias, TypedDict
 
@@ -16,6 +16,9 @@ from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.odm import SortDirection
 
 logger = logging.getLogger(__name__)
+
+# Smallest cursor batch for streaming list heads past excluded executions.
+_MIN_HEAD_BATCH = 100
 
 # The stored execution this repository returns. Services name it through this alias so they
 # depend on the repository's contract, not on the persistence model.
@@ -34,6 +37,16 @@ class ExecutionStartRow(BaseModel):
 
     start_at: datetime | None = None
     status: str
+
+
+class ExecutionHourCountRow(BaseModel):
+    """Executions of one status started in one local hour, as the activity chart counts them."""
+
+    year: int
+    day_of_year: int
+    hour: int
+    status: str
+    count: int
 
 
 # The note keys a list row keeps. A note can hold megabytes of stage results, which only
@@ -164,50 +177,93 @@ class MongoExecutionHistoryRepository:
         project_id: str,
         chip_id: str,
         started_between: tuple[datetime, datetime] | None,
-        excluding: Sequence[str],
+        excluding: Collection[str],
         limit: int,
     ) -> list[ExecutionHeadRow]:
         """The ID and start of a chip's newest executions, except those in ``excluding``.
 
         Newest first; executions started at the same instant are ordered by ID, so the
-        order is stable across reads. Only the two fields are read.
+        order is stable across reads. Only the two fields are read. The excluded IDs are
+        skipped while the cursor streams in index order instead of being sent as a ``$nin``,
+        so the query stays small however many executions are excluded and stops reading
+        once ``limit`` rows are found.
         """
-        query = self._chip_query(project_id, chip_id, started_between)
-        query["execution_id"] = {"$nin": list(excluding)}
+        if limit <= 0:
+            return []
+        skipped = excluding if isinstance(excluding, (set, frozenset)) else frozenset(excluding)
         cursor = (
             ExecutionHistoryDocument.get_collection()
-            .find(query, {"_id": 0, "execution_id": 1, "start_at": 1})
+            .find(
+                self._chip_query(project_id, chip_id, started_between),
+                {"_id": 0, "execution_id": 1, "start_at": 1},
+            )
             .sort(
                 [("start_at", SortDirection.DESCENDING), ("execution_id", SortDirection.DESCENDING)]
             )
-            .limit(limit)
+            # At most ``limit`` rows past the excluded ones are ever needed.
+            .limit(limit + len(skipped))
+            .batch_size(max(limit, _MIN_HEAD_BATCH))
         )
-        return [ExecutionHeadRow(**row) for row in cursor]
+        heads: list[ExecutionHeadRow] = []
+        try:
+            for row in cursor:
+                if row.get("execution_id") in skipped:
+                    continue
+                heads.append(ExecutionHeadRow(**row))
+                if len(heads) >= limit:
+                    break
+        finally:
+            cursor.close()
+        return heads
 
-    def list_started_since(
+    def count_started_by_local_hour(
         self,
         *,
         project_id: str,
         chip_id: str | None,
         since: datetime,
-    ) -> list[ExecutionStartRow]:
-        """Return start time and status of executions started at or after ``since``.
+        timezone: str,
+    ) -> list[ExecutionHourCountRow]:
+        """Count executions started at or after ``since`` per local hour of ``timezone`` and status.
 
         Counts one chip's executions, or every chip's in the project when ``chip_id`` is
-        ``None``; the project filter always applies. Used for activity charts, so the window
-        is bounded by date rather than by count, and only the two counted fields are read.
+        ``None``. MongoDB groups the executions by the
+        calendar date and hour their start falls on in ``timezone`` (an IANA name), so only
+        one row per hour and status is returned however many executions there are. Hours
+        without executions have no row.
         """
         query: dict[str, Any] = {"project_id": project_id, "start_at": {"$gte": since}}
         if chip_id is not None:
             query["chip_id"] = chip_id
-        return (
-            ExecutionHistoryDocument.find(
-                query,
-                sort=[("start_at", SortDirection.ASCENDING)],
+        local = {"date": "$start_at", "timezone": timezone}
+        pipeline: list[dict[str, Any]] = [
+            {"$match": query},
+            {
+                "$group": {
+                    "_id": {
+                        "year": {"$year": local},
+                        "day_of_year": {"$dayOfYear": local},
+                        "hour": {"$hour": local},
+                        "status": "$status",
+                    },
+                    "count": {"$sum": 1},
+                }
+            },
+        ]
+        rows: list[ExecutionHourCountRow] = []
+        for doc in ExecutionHistoryDocument.get_collection().aggregate(pipeline):
+            key = doc["_id"]
+            status = key.get("status")
+            rows.append(
+                ExecutionHourCountRow(
+                    year=int(key["year"]),
+                    day_of_year=int(key["day_of_year"]),
+                    hour=int(key["hour"]),
+                    status=status if isinstance(status, str) else "",
+                    count=int(doc["count"]),
+                )
             )
-            .project(ExecutionStartRow)
-            .run()
-        )
+        return rows
 
     def find_latest_by_project(self, project_id: str) -> ExecutionHistoryDocument | None:
         """Find the most recently started execution for a project."""

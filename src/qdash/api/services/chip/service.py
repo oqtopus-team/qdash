@@ -26,6 +26,7 @@ from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.chip.initializer import ChipInitializer
 from qdash.api.services.note.scope import resolve_metric_note_scope, scope_fields
 from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup
+from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.metrics import (
     load_metrics_config,
     metric_expected_units,
@@ -34,6 +35,7 @@ from qdash.common.config.metrics import (
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError, resolve_topology_mux_mapping
 from qdash.common.units.metrics import resolve_metric_storage_unit
 from qdash.common.utils.datetime import now
+from qdash.datamodel.chip import ChipModel
 from qdash.datamodel.note import NoteModel
 from qdash.repository.chip_admin import MongoChipAdminRepository
 from qdash.repository.protocols import (
@@ -51,7 +53,6 @@ def _get_task_names_cached() -> tuple[str, ...]:
 
     Returns a tuple for cache compatibility.
     """
-    from qdash.api.dependencies import get_task_file_service
     from qdash.common.config.plugins import get_default_backend
 
     try:
@@ -61,7 +62,7 @@ def _get_task_names_cached() -> tuple[str, ...]:
         return ()
 
     try:
-        return tuple(get_task_file_service().task_names(default_backend))
+        return tuple(TaskFileService().task_names(default_backend))
     except HTTPException as exc:
         logger.warning("Task catalog lists no backend %s: %s", default_backend, exc.detail)
         return ()
@@ -141,27 +142,6 @@ class ChipService:
         """
         return self._counter_repo.get_dates_for_chip(project_id, chip_id)
 
-    def get_chip_size(self, project_id: str, chip_id: str) -> int | None:
-        """Get the size of a chip.
-
-        Parameters
-        ----------
-        project_id : str
-            The project identifier
-        chip_id : str
-            The chip identifier
-
-        Returns
-        -------
-        int | None
-            The chip size or None if not found
-
-        """
-        chip = self._chip_repo.find_by_id(project_id, chip_id)
-        if chip is None:
-            return None
-        return chip.size
-
     def get_mux_detail(
         self,
         project_id: str,
@@ -213,51 +193,44 @@ class ChipService:
 
     def _mux_mapping(self, project_id: str, chip_id: str) -> MuxMapping:
         """MUX membership from the chip topology (legacy ``qid // 4`` without one)."""
+        return self._mux_mapping_of(self._require_chip(project_id, chip_id))
+
+    def _require_chip(self, project_id: str, chip_id: str) -> ChipModel:
         chip = self._chip_repo.find_by_id(project_id, chip_id)
         if chip is None:
             raise HTTPException(
                 status_code=404, detail=f"Chip {chip_id} not found in project {project_id}"
             )
+        return chip
+
+    @staticmethod
+    def _mux_mapping_of(chip: ChipModel) -> MuxMapping:
         try:
             return resolve_topology_mux_mapping(chip.topology_id)
         except MuxMappingError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    def get_all_mux_details(
-        self,
-        project_id: str,
-        chip_id: str,
-        chip_size: int,
-    ) -> dict[int, MuxDetailResponse]:
-        """Get all multiplexer details for a chip.
+    def list_mux_details(self, project_id: str, chip_id: str) -> dict[int, MuxDetailResponse]:
+        """Every multiplexer of a chip with its qubits' latest task results.
 
-        Parameters
-        ----------
-        project_id : str
-            The project identifier
-        chip_id : str
-            The chip identifier
-        chip_size : int
-            The size of the chip
-
-        Returns
-        -------
-        dict[int, MuxDetailResponse]
-            Dictionary of mux_id to MuxDetailResponse
-
+        The chip is read once for both its size and its topology; a missing chip is a 404.
         """
+        chip = self._require_chip(project_id, chip_id)
+        return self._mux_details(project_id, chip_id, self._mux_mapping_of(chip), chip.size)
+
+    def _mux_details(
+        self, project_id: str, chip_id: str, mapping: MuxMapping, chip_size: int
+    ) -> dict[int, MuxDetailResponse]:
         task_names = get_task_names()
-        groups = self._mux_mapping(project_id, chip_id).groups_for_qubit_count(chip_size)
+        groups = mapping.groups_for_qubit_count(chip_size)
         qids = [qid for members in groups.values() for qid in members]
 
         task_results = self._latest_results_by_qid(project_id, chip_id, qids, task_names)
 
-        # Build mux details
-        muxes: dict[int, MuxDetailResponse] = {}
-        for mux_id, members in groups.items():
-            muxes[mux_id] = self._build_mux_detail(mux_id, list(members), task_names, task_results)
-
-        return muxes
+        return {
+            mux_id: self._build_mux_detail(mux_id, list(members), task_names, task_results)
+            for mux_id, members in groups.items()
+        }
 
     def _build_mux_detail(
         self,
