@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.agent.contracts.presentation import (
+    MAX_CODEMODE_CALLS,
     PRESENTATION_ACCEPT,
     PresentationError,
     parse_envelope,
@@ -219,6 +220,40 @@ def _tool_end(**fields: Any) -> dict[str, Any]:
             "malformed data",
         ),
         (_env("tool_end", _tool_end(exit_code=True)), "malformed data"),
+        (_env("tool_end", _tool_end(codemode_calls=[])), "malformed data"),
+        (
+            _env("tool_end", _tool_end(codemode_calls=[{"name": "q", "status": "done", "x": 1}])),
+            "malformed data",
+        ),
+        (
+            _env(
+                "tool_end",
+                _tool_end(codemode_calls=[{"name": "q", "status": "error", "error": "e" * 301}]),
+            ),
+            "malformed data",
+        ),
+        (
+            _env("tool_end", _tool_end(codemode_calls=[{"name": "q", "status": "done"}] * 201)),
+            "malformed data",
+        ),
+        (
+            _env(
+                "tool_end",
+                _tool_end(
+                    codemode_calls=[{"name": "q", "status": "done"}], codemode_calls_total=-1
+                ),
+            ),
+            "malformed data",
+        ),
+        (
+            _env(
+                "tool_end",
+                _tool_end(
+                    codemode_calls=[{"name": "q", "status": "done"}], codemode_calls_failed=True
+                ),
+            ),
+            "malformed data",
+        ),
         (
             _env(
                 "tool_end",
@@ -299,6 +334,74 @@ async def test_a_refused_envelope_ends_the_stream_explicitly(line: Any, detail: 
     assert data["step"] == "run_chat"
     assert detail in data["detail"]
     assert "code" not in data
+
+
+@pytest.mark.asyncio
+async def test_the_legacy_adapter_bounds_a_scripts_calls_and_drops_malformed_ones() -> None:
+    calls = [
+        {"name": "qdash_list_chips", "status": "done", "durationMs": 12, "args": {"x": 1}},
+        {"name": "qdash_get_qubit", "status": "", "error": "e" * 400},
+        {"name": "", "status": "done"},
+        {"name": "qdash_bad_time", "status": "done", "durationMs": -1},
+        "not a call",
+    ]
+    events = [
+        _parse(sse)
+        async for sse in translate(
+            _lines(
+                {"type": "tool_end", "name": "codemode", "isError": False, "codemode_calls": calls},
+                {"type": "tool_end", "name": "bash", "isError": False, "codemode_calls": calls},
+            )
+        )
+    ]
+    ends = [data for name, data in events if name == "tool_end"]
+    assert ends[0]["codemode_calls"] == [
+        {"name": "qdash_list_chips", "status": "done", "duration_ms": 12},
+        {"name": "qdash_get_qubit", "status": "unknown", "error": "e" * 300},
+        {"name": "qdash_bad_time", "status": "done"},
+    ]
+    # Only a Code Mode script lists calls.
+    assert "codemode_calls" not in ends[1]
+    assert "codemode_calls_total" not in ends[0]
+
+
+@pytest.mark.asyncio
+async def test_the_legacy_adapter_keeps_a_capped_scripts_true_counts() -> None:
+    calls = [{"name": f"t{i}", "status": "done"} for i in range(MAX_CODEMODE_CALLS)]
+    calls.append({"name": "t_last", "status": "error", "error": "boom"})
+    events = [
+        _parse(sse)
+        async for sse in translate(
+            _lines(
+                {"type": "tool_end", "name": "codemode", "isError": True, "codemode_calls": calls},
+                # A runtime that capped the list itself sends the counts beside it.
+                {
+                    "type": "tool_end",
+                    "name": "codemode",
+                    "isError": True,
+                    "codemode_calls": calls[:MAX_CODEMODE_CALLS],
+                    "codemode_calls_total": 201,
+                    "codemode_calls_failed": 1,
+                },
+            )
+        )
+    ]
+    for data in [data for name, data in events if name == "tool_end"]:
+        assert len(data["codemode_calls"]) == MAX_CODEMODE_CALLS
+        assert data["codemode_calls_total"] == MAX_CODEMODE_CALLS + 1
+        assert data["codemode_calls_failed"] == 1
+
+
+def test_parse_envelope_accepts_a_capped_scripts_counts() -> None:
+    data = _tool_end(
+        tool="codemode",
+        codemode_calls=[{"name": "q", "status": "done"}],
+        codemode_calls_total=201,
+        codemode_calls_failed=1,
+    )
+    parsed = parse_envelope(json.dumps(_env("tool_end", data)))
+    assert parsed.data["codemode_calls_total"] == 201
+    assert parsed.data["codemode_calls_failed"] == 1
 
 
 def test_parse_envelope_bounds_a_line() -> None:

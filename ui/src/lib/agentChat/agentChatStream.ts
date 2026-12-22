@@ -5,6 +5,7 @@
 import type {
   AgentBlocksResult,
   ChatTrace,
+  CodemodeCall,
   ContentBlock,
   CreatedCalibrationSession,
   LiveTurn,
@@ -239,6 +240,9 @@ export function endTool(
     calibration_session?: unknown;
     output?: unknown;
     exit_code?: unknown;
+    codemode_calls?: unknown;
+    codemode_calls_total?: unknown;
+    codemode_calls_failed?: unknown;
   },
 ): TraceStep[] {
   // Match by call id, preferring the call of that id still running: a local model
@@ -266,6 +270,7 @@ export function endTool(
     : [];
   const evaluation = toolEvaluation(payload.evaluation);
   const classification = toolClassification(payload.classification);
+  const codemodeCalls = codemodeCallList(payload.codemode_calls);
   // Both the call that started and the result must be the create tool's.
   const calibrationSession =
     step.tool === payload.tool
@@ -286,8 +291,41 @@ export function endTool(
     ...(calibrationSession ? { calibrationSession } : {}),
     ...(typeof payload.output === "string" && payload.output ? { output: payload.output } : {}),
     ...(typeof payload.exit_code === "number" ? { exitCode: payload.exit_code } : {}),
+    ...(codemodeCalls.length ? { codemodeCalls } : {}),
+    // A capped list's true counts; meaningless without the list.
+    ...(codemodeCalls.length && isCount(payload.codemode_calls_total)
+      ? { codemodeCallsTotal: payload.codemode_calls_total }
+      : {}),
+    ...(codemodeCalls.length && isCount(payload.codemode_calls_failed)
+      ? { codemodeCallsFailed: payload.codemode_calls_failed }
+      : {}),
   };
   return next;
+}
+
+/** A whole, non-negative count. */
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+/** A Code Mode script's call list from a `tool_end` event; malformed calls are dropped. */
+function codemodeCallList(value: unknown): CodemodeCall[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry): CodemodeCall[] => {
+    if (!entry || typeof entry !== "object") return [];
+    const { name, status, duration_ms: durationMs, error } = entry as Record<string, unknown>;
+    if (typeof name !== "string" || !name || typeof status !== "string" || !status) return [];
+    return [
+      {
+        name,
+        status,
+        ...(typeof durationMs === "number" && Number.isFinite(durationMs) && durationMs >= 0
+          ? { durationMs }
+          : {}),
+        ...(typeof error === "string" && error ? { error } : {}),
+      },
+    ];
+  });
 }
 
 /** Index where the trailing answer text starts; everything before it is "work". */

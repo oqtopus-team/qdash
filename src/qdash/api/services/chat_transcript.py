@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from qdash.api.services.chat_types import (
         BlocksResultDict,
         ClassificationOutcome,
+        CodemodeCallDict,
         ContentBlock,
         JsonObject,
         RankedCategoryDict,
@@ -235,6 +236,34 @@ def _tool_classification(value: object) -> ToolClassificationDict | None:
     return result
 
 
+def _codemode_calls(value: object) -> list[CodemodeCallDict]:
+    """A Code Mode script's call list as stored with its step; malformed calls are dropped."""
+    if not isinstance(value, list):
+        return []
+    calls: list[CodemodeCallDict] = []
+    for entry in value:
+        if not isinstance(entry, dict):
+            continue
+        name, status = entry.get("name"), entry.get("status")
+        if not isinstance(name, str) or not name or not isinstance(status, str) or not status:
+            continue
+        call: CodemodeCallDict = {"name": name, "status": status}
+        duration = entry.get("duration_ms")
+        if isinstance(duration, int) and not isinstance(duration, bool) and duration >= 0:
+            call["durationMs"] = duration
+        if isinstance(entry.get("error"), str) and entry["error"]:
+            call["error"] = entry["error"]
+        calls.append(call)
+    return calls
+
+
+def _count(value: object) -> int | None:
+    """A non-negative whole count, or None for anything else."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
 def _answer_start(steps: list[Step]) -> int:
     i = len(steps)
     while i > 0 and steps[i - 1]["kind"] == "text":
@@ -411,6 +440,15 @@ class LiveTurn:
         exit_code = payload.get("exit_code")
         if isinstance(exit_code, (int, float)) and not isinstance(exit_code, bool):
             ended["exitCode"] = exit_code
+        codemode_calls = _codemode_calls(payload.get("codemode_calls"))
+        if codemode_calls:
+            ended["codemodeCalls"] = codemode_calls
+            total = _count(payload.get("codemode_calls_total"))
+            if total is not None:
+                ended["codemodeCallsTotal"] = total
+            failed = _count(payload.get("codemode_calls_failed"))
+            if failed is not None:
+                ended["codemodeCallsFailed"] = failed
         self.steps[idx] = ended
 
     def append_block(self, payload: JsonObject) -> None:
