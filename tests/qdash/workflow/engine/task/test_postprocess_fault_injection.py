@@ -48,7 +48,7 @@ from qdash.workflow.service._internal.runtime.publication import (
 from qdash.workflow.service.github import GitHubPushConfig
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Sequence
 
 TASK = "CheckQubitFrequency"
 PARAM = "qubit_frequency"
@@ -70,7 +70,9 @@ class _RecordingHistoryRepo:
     def set_source_task_id(self, *, project_id: str | None, task_id: str, source_task_id: str):
         return None
 
-    def update_progress(self, *, project_id: str | None, task_id: str, progress: object) -> None:
+    def update_progress(
+        self, *, project_id: str | None, task_ids: Sequence[str], progress: object
+    ) -> None:
         return None
 
     def update_raw_data_path(self, **_kwargs: Any) -> None:
