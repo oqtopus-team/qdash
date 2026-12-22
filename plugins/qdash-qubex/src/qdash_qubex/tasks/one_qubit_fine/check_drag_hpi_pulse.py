@@ -95,7 +95,6 @@ class CheckDRAGHPIPulse(QubexTask):
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
         figures = [result.data[label].plot(normalize=True, return_figure=True)]
@@ -106,16 +105,19 @@ class CheckDRAGHPIPulse(QubexTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
-        labels = [exp.get_qubit_label(int(qid))]
-        readout_amp_param = self.input_parameters["readout_amplitude"]
-        exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
-        drag_hpi_pulse = {qubit: exp.drag_hpi_pulse[qubit] for qubit in labels}
-        result = exp.repeat_sequence(
-            sequence=drag_hpi_pulse,
-            repetitions=self.run_parameters["repetitions"].get_value(),
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
-        )
+        label = self.get_qubit_label(backend, qid)
+        labels = [label]
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+        ):
+            drag_hpi_pulse = {qubit: exp.drag_hpi_pulse[qubit] for qubit in labels}
+            result = exp.repeat_sequence(
+                sequence=drag_hpi_pulse,
+                repetitions=self.run_parameters["repetitions"].get_value(),
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+            )
         self.save_calibration(backend)
         return RunResult(raw_result=result)
 

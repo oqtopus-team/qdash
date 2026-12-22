@@ -25,6 +25,7 @@ from qdash_qubex.tasks._multiplexed.one_qubit import (
     OneQubitBatchRunner,
     per_qubit_postprocess,
 )
+from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -101,11 +102,10 @@ class CheckT2Echo(QubexTask):
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        self.output_parameters["t2_echo"].value = result.data[label].t2 * 0.001  # convert to μs
-        self.output_parameters["t2_echo"].error = result.data[label].t2_err * 0.001  # convert to μs
+        self.output_parameters["t2_echo"].value = from_ns(result.data[label].t2, Unit.us)
+        self.output_parameters["t2_echo"].error = from_ns(result.data[label].t2_err, Unit.us)
         output_parameters = self.attach_execution_id(execution_id)
         figures = [result.data[label].fit()["fig"]]
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
@@ -113,23 +113,22 @@ class CheckT2Echo(QubexTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
-        labels = [exp.get_qubit_label(int(qid))]
-        readout_amp_param = self.input_parameters["readout_amplitude"]
-        exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
-
-        # Apply frequency override if qubit_frequency was explicitly provided
-        with self._apply_frequency_override(backend, qid):
+        label = self.get_qubit_label(backend, qid)
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            frequencies=self._control_frequency_override(backend, qid),
+        ):
             result = exp.t2_experiment(
-                labels,
+                [label],
                 time_range=self.run_parameters["time_range"].get_value(),
-                pi_cpmg=exp.pi_pulse[labels[0]].shifted(np.pi / 2),
+                pi_cpmg=exp.pi_pulse[label].shifted(np.pi / 2),
                 n_shots=self.run_parameters["shots"].get_value(),
                 shot_interval=self.run_parameters["interval"].get_value(),
                 save_image=False,
             )
 
-        r2 = result.data[exp.get_qubit_label(int(qid))].r2
-        self.save_calibration(backend)
+        r2 = result.data[label].r2
         return RunResult(raw_result=result, r2={qid: r2})
 
     @cached_property

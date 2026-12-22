@@ -53,7 +53,7 @@ from qdash_qubex.tasks.cw._resonator_sweep import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     import plotly.graph_objs as go
 
@@ -486,7 +486,7 @@ class CheckResonatorSpectroscopy(QubexTask):
         self._auto_resolved_frequency_range = True
         self._resolved_frequency_ranges[qid] = parameter.get_value()
 
-    def _measure(self, exp: Any, label: str, frequency_range: Any) -> Any:
+    def _measure(self, exp: Any, label: str, resonator_label: str, frequency_range: Any) -> Any:
         """Sweep ``label``'s MUX over ``frequency_range`` and readout power.
 
         A Qubex ``Experiment`` runs the median-centered sweep in
@@ -498,7 +498,7 @@ class CheckResonatorSpectroscopy(QubexTask):
         shot_interval = self.run_parameters["interval"].get_value()
         with (
             guard_quel3_execution(f"resonator spectroscopy of {label}"),
-            quel3_sweep_port_workaround(exp, f"R{label}"),
+            quel3_sweep_port_workaround(exp, resonator_label),
         ):
             if supports_centered_sweep(exp):
                 return centered_resonator_spectroscopy(
@@ -522,11 +522,18 @@ class CheckResonatorSpectroscopy(QubexTask):
         """Run the task."""
         self._resonator_assignment_order()
         exp = self.get_experiment(backend)
-        result = self._measure(exp, self.get_qubit_label(backend, qid), self._frequency_range(qid))
+        result = self._measure(
+            exp,
+            self.get_qubit_label(backend, qid),
+            self.get_resonator_label(backend, qid),
+            self._frequency_range(qid),
+        )
         self.save_calibration(backend)
         return RunResult(raw_result=result)
 
-    def _measure_muxes(self, exp: Any, ranges: dict[str, Any]) -> dict[str, Any]:
+    def _measure_muxes(
+        self, exp: Any, ranges: dict[str, Any], resonator_labels: Mapping[str, str]
+    ) -> dict[str, Any]:
         """Sweep the MUXes of ``ranges``' labels (one per MUX) over their own ranges.
 
         A Qubex ``Experiment`` sweeps them together with
@@ -536,10 +543,13 @@ class CheckResonatorSpectroscopy(QubexTask):
         """
         labels = list(ranges)
         if len(labels) < 2 or not supports_multi_mux_sweep(exp):
-            return {label: self._measure(exp, label, ranges[label]) for label in labels}
+            return {
+                label: self._measure(exp, label, resonator_labels[label], ranges[label])
+                for label in labels
+            }
         with (
             guard_quel3_execution(f"resonator spectroscopy of {', '.join(labels)}"),
-            quel3_sweep_ports_workaround(exp, [f"R{label}" for label in labels]),
+            quel3_sweep_ports_workaround(exp, [resonator_labels[label] for label in labels]),
         ):
             return centered_multi_mux_resonator_spectroscopy(
                 exp,
@@ -573,7 +583,10 @@ class CheckResonatorSpectroscopy(QubexTask):
             qid_by_mux.setdefault(_mux_index(qid), qid)
         if len(qid_by_mux) < 2:
             result: Any = self._measure(
-                exp, self.get_qubit_label(backend, qids[0]), self._frequency_range(qids[0])
+                exp,
+                self.get_qubit_label(backend, qids[0]),
+                self.get_resonator_label(backend, qids[0]),
+                self._frequency_range(qids[0]),
             )
         else:
             label_by_mux = {
@@ -582,6 +595,10 @@ class CheckResonatorSpectroscopy(QubexTask):
             sweeps = self._measure_muxes(
                 exp,
                 {label_by_mux[mux]: self._frequency_range(qid) for mux, qid in qid_by_mux.items()},
+                {
+                    label_by_mux[mux]: self.get_resonator_label(backend, qid)
+                    for mux, qid in qid_by_mux.items()
+                },
             )
             result = {
                 **{label: sweeps[label] for label in label_by_mux.values()},

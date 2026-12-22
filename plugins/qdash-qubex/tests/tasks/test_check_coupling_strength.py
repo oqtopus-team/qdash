@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import MagicMock, patch
+from unittest.mock import DEFAULT, MagicMock, patch
 
 import numpy as np
 import plotly.graph_objects as go
@@ -60,6 +60,10 @@ def test_run_passes_pulses_sweep_and_returns_r2(task_and_experiment) -> None:
     pulses = exp.hpi_pulse
     raw = SimpleNamespace(data={"zeta": -0.00002, "r2": 0.96})
     exp.jazz_experiment.return_value = raw
+    seen: list[dict[str, float]] = []
+    exp.jazz_experiment.side_effect = lambda *_args, **_kwargs: (
+        seen.append(dict(exp.params.readout_amplitude)) or DEFAULT
+    )
     result = task.run(cast("Any", object()), "0-1")
 
     kwargs = exp.jazz_experiment.call_args.kwargs
@@ -78,7 +82,8 @@ def test_run_passes_pulses_sweep_and_returns_r2(task_and_experiment) -> None:
     exp.modified_frequencies.assert_called_once_with(
         {"Q00": 5.0, "Q01": 5.2, "R00": 7.0, "R01": 7.2}
     )
-    assert exp.params.readout_amplitude == {"Q00": 0.1, "Q01": 0.2}
+    assert seen == [{"Q00": 0.1, "Q01": 0.2}]
+    assert exp.params.readout_amplitude == {}
     assert raw.data == {"zeta": -0.00002, "r2": 0.96}
 
 

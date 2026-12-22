@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
 from dataclasses import asdict, dataclass, is_dataclass
 from numbers import Real
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -27,7 +26,12 @@ from qdash.plugin_sdk import (
     outputs,
 )
 from qdash_qubex.tasks import params
-from qdash_qubex.tasks._runtime.validation import require_ef_configuration
+from qdash_qubex.tasks._runtime.output_units import from_ns
+from qdash_qubex.tasks._runtime.validation import (
+    require_ef_configuration,
+    require_mapping,
+    validate_shots_interval,
+)
 from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
 
 if TYPE_CHECKING:
@@ -38,7 +42,6 @@ if TYPE_CHECKING:
 
 DEFAULT_MEASUREMENT_SHOTS = 4096
 DEFAULT_CALIBRATION_SHOTS = 8192
-_NS_TO_US = 1e-3
 # QDash metric names mapped to the Qubex ``derived_times_ns`` keys they publish.
 # Qubex names directional times ``t1_<from>_to_<to>``; QDash keeps the existing ``t1``
 # metric and uses ``t1_fe``/``t1_fg``. The stored artifact keeps the Qubex key names.
@@ -47,6 +50,9 @@ _OUTPUT_TO_QUBEX = {
     "t1_fe": "t1_f_to_e",
     "t1_fg": "t1_f_to_g",
 }
+
+
+_RESULT_NAME = "GEF relaxation"
 
 
 class GEFRelaxationData(DataModel):
@@ -177,15 +183,14 @@ class CheckGEFRelaxation(QubexTask):
                 "strictly positive values; zero is added automatically"
             )
         time_range = np.concatenate(([0.0], positive_time_range))
-        shots = int(self.run_parameters["shots"].get_value())
+        shots, interval = validate_shots_interval(
+            self.run_parameters["shots"].get_value(),
+            self.run_parameters["interval"].get_value(),
+            minimum_shots=2,
+        )
         calibration_shots = int(self.run_parameters["calibration_shots"].get_value())
-        interval = float(self.run_parameters["interval"].get_value())
-        if shots < 2:
-            raise ValueError("shots must be at least two")
         if calibration_shots < 2:
             raise ValueError("calibration_shots must be at least two")
-        if not math.isfinite(interval) or interval <= 0:
-            raise ValueError("interval must be finite and positive")
         return {
             "time_range": time_range.tolist(),
             "gef_measurement_n_shots": shots,
@@ -207,15 +212,16 @@ class CheckGEFRelaxation(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         require_ef_configuration(exp, label)
-        exp.params.readout_amplitude[label] = self._get_calibration_value("readout_amplitude")
-        with exp.modified_frequencies(
-            {
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            frequencies={
                 exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
                 exp.ctx.resolve_ef_label(label): self._get_calibration_value(
                     "control_frequency_ef"
                 ),
                 exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
-            }
+            },
         ):
             result = characterize_gef_relaxation(
                 exp,
@@ -233,13 +239,6 @@ class CheckGEFRelaxation(QubexTask):
         return payload
 
     @staticmethod
-    def _mapping(value: Any, name: str) -> Mapping[str, Any]:
-        """Return a required Qubex result mapping."""
-        if not isinstance(value, Mapping):
-            raise TypeError(f"GEF relaxation result field {name!r} must be a mapping")
-        return value
-
-    @staticmethod
     def _dataclass_mapping(value: Any, name: str) -> dict[str, Any]:
         """Convert one processed Qubex dataclass to a serializable mapping."""
         if isinstance(value, type) or not is_dataclass(value):
@@ -250,9 +249,11 @@ class CheckGEFRelaxation(QubexTask):
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Store processed measurements and fits while excluding raw IQ."""
         payload = self._payload(run_result)
-        data = self._mapping(payload.result.data, "data")
-        measurements_by_target = self._mapping(data["measurements"], "measurements")
-        analysis_by_target = self._mapping(data["analysis"], "analysis")
+        data = require_mapping(payload.result.data, "data", owner=_RESULT_NAME)
+        measurements_by_target = require_mapping(
+            data["measurements"], "measurements", owner=_RESULT_NAME
+        )
+        analysis_by_target = require_mapping(data["analysis"], "analysis", owner=_RESULT_NAME)
         measurements = self._dataclass_mapping(
             measurements_by_target[payload.target], "measurements[target]"
         )
@@ -264,9 +265,13 @@ class CheckGEFRelaxation(QubexTask):
                 analysis_by_target[payload.target], "analysis[target]"
             ),
             measurement_options=dict(
-                self._mapping(data["measurement_options"], "measurement_options")
+                require_mapping(
+                    data["measurement_options"], "measurement_options", owner=_RESULT_NAME
+                )
             ),
-            analysis_options=dict(self._mapping(data["analysis_options"], "analysis_options")),
+            analysis_options=dict(
+                require_mapping(data["analysis_options"], "analysis_options", owner=_RESULT_NAME)
+            ),
         )
         return [artifact]
 
@@ -278,8 +283,8 @@ class CheckGEFRelaxation(QubexTask):
         del backend, qid
         payload = self._payload(run_result)
         result = payload.result
-        data = self._mapping(result.data, "data")
-        analysis_by_target = self._mapping(data["analysis"], "analysis")
+        data = require_mapping(result.data, "data", owner=_RESULT_NAME)
+        analysis_by_target = require_mapping(data["analysis"], "analysis", owner=_RESULT_NAME)
         fit = analysis_by_target[payload.target]
 
         figures_by_name = result.figures or {}
@@ -305,8 +310,8 @@ class CheckGEFRelaxation(QubexTask):
 
         for output_name, qubex_name in _OUTPUT_TO_QUBEX.items():
             estimate = fit.derived_times_ns[qubex_name]
-            self.output_parameters[output_name].value = float(estimate.value) * _NS_TO_US
-            self.output_parameters[output_name].error = float(estimate.standard_error) * _NS_TO_US
+            self.output_parameters[output_name].value = from_ns(estimate.value, Unit.us)
+            self.output_parameters[output_name].error = from_ns(estimate.standard_error, Unit.us)
         return PostProcessResult(
             output_parameters=self.attach_execution_id(execution_id),
             figures=figures,

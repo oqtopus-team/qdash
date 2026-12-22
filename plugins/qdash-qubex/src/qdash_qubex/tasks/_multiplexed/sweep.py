@@ -88,6 +88,26 @@ def default_max_readout_span_ghz(exp: Any) -> float:
     return QUEL3_MAX_READOUT_SPAN_GHZ if backend_kind == "quel3" else DEFAULT_MAX_READOUT_SPAN_GHZ
 
 
+def max_readout_span_ghz(span: Any, exp: Any) -> float:
+    """Return the explicit ``max_readout_span_ghz`` run value, or the backend default if blank."""
+    return default_max_readout_span_ghz(exp) if span is None else float(span)
+
+
+def record_default_max_readout_span(
+    run_parameters: Mapping[str, Any], *, multiplexed: bool, get_exp: Callable[[], Any]
+) -> None:
+    """Record the backend's default span on a blank ``max_readout_span_ghz`` when multiplexing.
+
+    The recorded value keeps the effective span in the execution history; a replay
+    then measures with the same span even when it runs on another backend.
+    ``get_exp`` is called only when a value is recorded.
+    """
+    parameter = run_parameters.get("max_readout_span_ghz")
+    if parameter is None or parameter.value is not None or not multiplexed:
+        return
+    parameter.value = default_max_readout_span_ghz(get_exp())
+
+
 # Mirrors of the Qubex scan_qubit_frequencies constants
 # (qubex/experiment/services/characterization_service.py). Keep them in step
 # with Qubex until this shim is upstreamed.

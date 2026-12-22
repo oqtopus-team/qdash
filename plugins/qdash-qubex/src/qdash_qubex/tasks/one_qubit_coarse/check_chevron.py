@@ -244,7 +244,7 @@ class CheckChevron(QubexTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
-        label = exp.get_qubit_label(int(qid))
+        label = self.get_qubit_label(backend, qid)
 
         control_frequency = self._required_input_value("control_frequency")
         readout_frequency = self._required_input_value("readout_frequency")
@@ -259,11 +259,15 @@ class CheckChevron(QubexTask):
             f"readout_frequency={readout_frequency}"
         )
 
-        exp.params.readout_amplitude[label] = readout_amplitude
-        with self._modified_qubit_readout_frequencies(
-            exp,
-            qubit_label=label,
-            frequency_overrides={label: control_frequency, "R" + label: readout_frequency},
+        resonator_label = self.get_resonator_label(backend, qid)
+        with (
+            self.session_overrides(backend, readout_amplitude={label: readout_amplitude}),
+            self._modified_qubit_readout_frequencies(
+                exp,
+                qubit_label=label,
+                resonator_label=resonator_label,
+                frequency_overrides={label: control_frequency, resonator_label: readout_frequency},
+            ),
         ):
             result = estimate_qubit_frequency_from_chevron(
                 exp=exp,
@@ -302,7 +306,3 @@ class CheckChevron(QubexTask):
         if parameter is None or parameter.value is None:
             raise ValueError(f"{name} input parameter is required")
         return float(parameter.value)
-
-    @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
-        raise NotImplementedError(f"{self.name} does not support batch execution")

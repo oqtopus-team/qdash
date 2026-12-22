@@ -219,10 +219,12 @@ class CheckQubitFrequencyWindow(QubexTask):
         if power_range.size == 0 or not np.all(np.isfinite(power_range)):
             raise ValueError("power_range must contain at least one finite power value")
 
+        resonator_label = self.get_resonator_label(backend, qid)
         with self._modified_qubit_readout_frequencies(
             exp,
             qubit_label=label,
-            frequency_overrides={"R" + label: float(readout_freq_param.value)},
+            resonator_label=resonator_label,
+            frequency_overrides={resonator_label: float(readout_freq_param.value)},
         ):
             raw = exp.qubit_spectroscopy(
                 label,

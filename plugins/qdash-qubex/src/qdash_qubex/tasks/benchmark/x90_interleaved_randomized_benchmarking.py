@@ -98,7 +98,6 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         return self._postprocess_interleaved_rb(
             execution_id,
@@ -113,17 +112,20 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
         """Run the X90 interleaved randomized benchmarking task with timeout."""
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        self._apply_readout_amplitude(exp, label)
-        x90 = {label: exp.drag_hpi_pulse[label]}
-        return self._run_interleaved_rb(
+        with self.session_overrides(
             backend,
-            exp,
-            qid,
-            label,
-            interleaved_clifford="X90",
-            interleaved_waveform=x90,
-            x90=x90,
-        )
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+        ):
+            x90 = {label: exp.drag_hpi_pulse[label]}
+            return self._run_interleaved_rb(
+                backend,
+                exp,
+                qid,
+                label,
+                interleaved_clifford="X90",
+                interleaved_waveform=x90,
+                x90=x90,
+            )
 
     @cached_property
     @override
@@ -146,15 +148,15 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
         Each qubit's reference and interleaved sequences stay paired as in ``run``:
         its own X90 waveform is both its Clifford generator and its interleaved gate.
         """
-        labels, x90 = group_x90(self.batch_runner, backend, qids)
-        result = self.get_experiment(backend).interleaved_randomized_benchmarking(
-            targets=labels,
-            interleaved_clifford="X90",
-            interleaved_waveform=x90,
-            x90=x90,
-            in_parallel=True,
-            **self._rb_sampling_kwargs(),
-        )
+        with group_x90(self.batch_runner, backend, qids) as (labels, x90):
+            result = self.get_experiment(backend).interleaved_randomized_benchmarking(
+                targets=labels,
+                interleaved_clifford="X90",
+                interleaved_waveform=x90,
+                x90=x90,
+                in_parallel=True,
+                **self._rb_sampling_kwargs(),
+            )
         return dict.fromkeys(qids, result)
 
     def _group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:

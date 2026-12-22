@@ -60,6 +60,10 @@ class _DummyExperiment:
         assert qid == 0
         return "Q00"
 
+    def get_resonator_label(self, qid: int) -> str:
+        assert qid == 0
+        return "RQ00"
+
     def modified_frequencies(self, frequencies: dict[str, float]):
         self.modified_frequency_calls.append(frequencies)
         return nullcontext()

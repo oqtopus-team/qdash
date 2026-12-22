@@ -204,10 +204,7 @@ class CheckBellStateTomography(QubexTask):
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        exp = self.get_experiment(backend)
-        label = "-".join(
-            [exp.get_qubit_label(int(q)) for q in qid.split("-")]
-        )  # e.g., "0-1" → "Q00-Q01"
+        label = self.get_coupling_label(backend, qid)
         result = run_result.raw_result
         self.output_parameters["bell_state_fidelity"].value = result["fidelity"]
         output_parameters = self.attach_execution_id(execution_id)
@@ -221,9 +218,7 @@ class CheckBellStateTomography(QubexTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
-        control, target = (
-            exp.get_qubit_label(int(q)) for q in qid.split("-")
-        )  # e.g., "0-1" → "Q00","Q01"
+        control, target = self.get_coupling_labels(backend, qid)
         x180 = {control: exp.drag_pi_pulse[control]}
         zx90 = exp.zx90(control, target, x180=x180, **self._resolved_zx90_kwargs())
         result = exp.bell_state_tomography(
