@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from "axios";
+import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
+import { createApiError } from "@/test/apiError";
 import { INBOX_SEARCH_DEFAULTS, inboxSearchSchema } from "@/hooks/url-state";
 import { renderAtRoute } from "@/test/router";
 import type { NotificationResponse } from "@/schemas";
@@ -43,14 +44,7 @@ const originalAdapter = AXIOS_INSTANCE.defaults.adapter;
 
 const fakeAdapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => {
   const ok = (data: unknown) => ({ data, status: 200, statusText: "OK", headers: {}, config });
-  const fail = () =>
-    new AxiosError("Request failed", "ERR_BAD_RESPONSE", config, null, {
-      data: { detail: "boom" },
-      status: 500,
-      statusText: "Internal Server Error",
-      headers: {},
-      config,
-    });
+  const fail = () => createApiError(500, { detail: "boom" }, "Request failed");
   const markRead = config.url?.match(/^\/notifications\/([^/]+)\/read$/);
   if (markRead) {
     markReadCalls.push(markRead[1]);

@@ -41,6 +41,29 @@ test("shutdown waits for open stores to close, then exits cleanly", async () => 
   assert.deepEqual(forced, [7_000]);
 });
 
+test("shutdown waits for a store read without a hold, such as a handoff, to finish", async () => {
+  const events = [];
+  const readers = new Map([["owner/chat", 1]]);
+  const shutdown = gracefulShutdown({
+    server: fakeServer(events),
+    holds: new Map(),
+    readers,
+    graceMs: 5_000,
+    pollMs: 1,
+    exit: (code) => events.push(`exit ${code}`),
+    log: () => {},
+    setForceTimer: () => {},
+  });
+
+  const done = shutdown.shutdown("SIGTERM");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(events, []);
+  readers.delete("owner/chat");
+  await done;
+
+  assert.deepEqual(events, ["close", "closeAllConnections", "exit 0"]);
+});
+
 test("shutdown exits after the grace period when a store stays open", async () => {
   const events = [];
   const logs = [];
@@ -203,4 +226,45 @@ test("a failing remote MCP close does not stop the shutdown", async () => {
   await shutdown.shutdown("SIGTERM");
 
   assert.deepEqual(events, ["close", "closeAllConnections", "exit 0"]);
+});
+
+test("shutdown disposes process-wide resources after the connections end, before exiting", async () => {
+  const events = [];
+  const shutdown = gracefulShutdown({
+    server: fakeServer(events),
+    holds: new Map(),
+    dispose: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      events.push("dispose");
+    },
+    graceMs: 5_000,
+    pollMs: 1,
+    exit: (code) => events.push(`exit ${code}`),
+    log: () => {},
+    setForceTimer: () => {},
+  });
+
+  await shutdown.shutdown("SIGTERM");
+
+  assert.deepEqual(events, ["close", "closeAllConnections", "dispose", "exit 0"]);
+});
+
+test("a failing dispose is logged and does not stop the shutdown", async () => {
+  const events = [];
+  const logs = [];
+  const shutdown = gracefulShutdown({
+    server: fakeServer(events),
+    holds: new Map(),
+    dispose: async () => Promise.reject(new Error("boom")),
+    graceMs: 5_000,
+    pollMs: 1,
+    exit: (code) => events.push(`exit ${code}`),
+    log: (message) => logs.push(message),
+    setForceTimer: () => {},
+  });
+
+  await shutdown.shutdown("SIGTERM");
+
+  assert.deepEqual(events, ["close", "closeAllConnections", "exit 0"]);
+  assert.ok(logs.some((line) => line.includes("cleanup failed") && line.includes("boom")));
 });

@@ -74,7 +74,7 @@ export function WiringBlockEditor({
       onChange={
         onChange
           ? () => {
-              const blocks = editor.document as unknown as Record<string, unknown>[];
+              const blocks: Record<string, unknown>[] = editor.document;
               void Promise.resolve(editor.blocksToMarkdownLossy(editor.document)).then((md) =>
                 onChange(blocks, md),
               );
