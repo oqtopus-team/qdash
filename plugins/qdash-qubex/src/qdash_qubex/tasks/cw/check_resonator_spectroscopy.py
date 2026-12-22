@@ -21,6 +21,7 @@ from qdash.plugin_sdk import (
     run_logger,
     set_figure_role,
 )
+from qdash_qubex import params
 from qdash_qubex.analysis.spectroscopy import (
     NUM_RESONATORS,
     BareShiftBoundary,
@@ -36,7 +37,6 @@ from qdash_qubex.analysis.spectroscopy import (
     peak_positions_from_assignment_order,
     remove_known_false_spikes_from_figure,
 )
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.quel3_workarounds import (

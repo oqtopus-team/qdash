@@ -23,7 +23,7 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
 )
-from qdash_qubex.tasks import params
+from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
     require_ef_configuration,
     require_mapping,

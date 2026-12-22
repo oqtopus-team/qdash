@@ -25,13 +25,13 @@ from qdash.plugin_sdk import (
     set_figure_role,
 )
 from qdash.plugin_sdk.quality_warnings import frequency_edge_warning
+from qdash_qubex import params
 from qdash_qubex.analysis.spectroscopy import (
     EstimateQubitFrequencyConfig,
     compute_coarse_control_amplitude,
     mark_coarse_control_amplitude,
 )
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.cw import multiplexed_multi_qubit_spectroscopy
 from qdash_qubex.tasks._multiplexed.sweep import (
     max_readout_span_ghz,

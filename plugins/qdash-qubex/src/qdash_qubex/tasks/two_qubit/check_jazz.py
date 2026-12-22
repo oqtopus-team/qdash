@@ -15,8 +15,8 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.output_units import from_ghz
 from qdash_qubex.tasks._runtime.validation import finite_value_error
 from qdash_qubex.tasks.base import (

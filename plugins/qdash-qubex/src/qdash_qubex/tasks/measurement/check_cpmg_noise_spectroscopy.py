@@ -21,7 +21,7 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
 )
-from qdash_qubex.tasks import params
+from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import require_mapping, validate_shots_interval
 from qdash_qubex.tasks.base import (
     QubexTask,

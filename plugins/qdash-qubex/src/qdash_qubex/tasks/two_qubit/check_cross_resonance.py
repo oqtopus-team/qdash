@@ -19,8 +19,8 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.output_units import to_ghz
 from qdash_qubex.tasks._runtime.raw_data import cr_tomography_raw_data

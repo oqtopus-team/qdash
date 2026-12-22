@@ -16,7 +16,7 @@ from qdash_qubex.config.seed_import import (
     registered_parameter_units,
 )
 from qdash_qubex.manifest import MANIFEST
-from qdash_qubex.tasks.params import ALL_PARAMS
+from qdash_qubex.params import ALL_PARAMS
 
 
 def test_the_manifest_imports_seeds_with_the_qubex_spec() -> None:

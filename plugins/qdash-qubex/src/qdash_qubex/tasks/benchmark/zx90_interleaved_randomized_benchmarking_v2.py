@@ -17,7 +17,7 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
-from qdash_qubex.tasks import params
+from qdash_qubex import params
 from qdash_qubex.tasks.base import readout_duration_run_parameter
 from qdash_qubex.tasks.benchmark.paired_interleaved_randomized_benchmarking import (
     PairedIRBTask,

@@ -19,14 +19,14 @@ effective input and run values.
 ### Shared parameter definitions
 
 Qubex tasks declare calibration inputs and outputs from the registry in
-`plugins/qdash-qubex/src/qdash_qubex/tasks/params.py`. Each `ParameterDef` there fixes one
+`plugins/qdash-qubex/src/qdash_qubex/params.py`. Each `ParameterDef` there fixes one
 parameter's storage unit, value type, and description, so tasks do not repeat them.
 `inputs(...)` and `outputs(...)` from `qdash.plugin_sdk` build the same
 `input_spec` and `output_spec` dicts a task could write by hand:
 
 ```python
 from qdash.plugin_sdk import InputParameterSpec, inputs, outputs
-from qdash_qubex.tasks import params
+from qdash_qubex import params
 
 input_spec = inputs(
     params.control_frequency,
