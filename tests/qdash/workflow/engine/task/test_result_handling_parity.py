@@ -5,7 +5,7 @@ A MUX member goes through the same ``PostprocessApplier.apply`` and
 records its run parameters, quality metrics and provenance, and reaches the
 backend saver; a representative's validation failure is raised only after the
 fan-out; and a storage failure for one qid never skips the others or the
-execution's finalization. Storage is faked by the fault-injection harness.
+execution update. Storage is faked by the fault-injection harness.
 """
 
 from __future__ import annotations
@@ -370,40 +370,69 @@ def _fail_history_for(harness: _Harness, qid: str, *, terminal_only: bool = True
     harness.history.save = save
 
 
-def _chip_snapshots(harness: _Harness) -> MagicMock:
-    chip_history = MagicMock()
-    harness.executor.history_recorder.chip_history_repo = chip_history
-    return chip_history
+class _CleanupSpy:
+    """Record each execution update and whether a history write had failed before it.
+
+    Chip history is snapshotted once per execution by ``finish_calibration``, never
+    per task, so the snapshot repository must stay untouched.
+    """
+
+    def __init__(self, harness: _Harness) -> None:
+        self.chip_history = MagicMock()
+        harness.executor.history_recorder.chip_history_repo = self.chip_history
+        self.history_failed = False
+        self.updates_after_failure: list[bool] = []
+        recorder = harness.executor.history_recorder
+        record = recorder.record_task_result
+        update = harness.executor._update_execution
+
+        def recording_record(task: Any, execution_model: Any) -> None:
+            try:
+                record(task, execution_model)
+            except Exception:
+                self.history_failed = True
+                raise
+
+        def recording_update(execution_record: Any) -> Any:
+            self.updates_after_failure.append(self.history_failed)
+            return update(execution_record)
+
+        recorder.record_task_result = recording_record
+        harness.executor._update_execution = recording_update
+
+    def assert_updated_after_history_failure(self) -> None:
+        assert self.updates_after_failure[-1:] == [True]
+        self.chip_history.create_history.assert_not_called()
 
 
-def test_single_history_failure_still_finalizes_the_execution(
+def test_single_history_failure_still_updates_the_execution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     harness = _Harness(monkeypatch, ["0"])
     _fail_history_for(harness, "0")
-    chip_history = _chip_snapshots(harness)
+    spy = _CleanupSpy(harness)
     task = _Task({"0": _result(value=5.3)}, r2={"0": 0.99})
 
     with pytest.raises(RuntimeError, match="history store unavailable"):
         harness.execute(task, "0")
 
-    chip_history.create_history.assert_called_once()
+    spy.assert_updated_after_history_failure()
     assert harness.record.calib_data.qubit["0"][PARAM].value == 5.3
 
 
-def test_batch_history_failure_records_the_other_qids_and_finalizes(
+def test_batch_history_failure_records_the_other_qids_and_updates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     harness = _Harness(monkeypatch, ["0", "1"])
     _fail_history_for(harness, "0")
-    chip_history = _chip_snapshots(harness)
+    spy = _CleanupSpy(harness)
     task = _Task({"0": _result(value=5.3), "1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99})
 
     with pytest.raises(TaskPersistenceError, match="recording its results failed"):
         harness.execute_batch(task)
 
     assert harness.history.last("1").status == TaskStatusModel.COMPLETED
-    chip_history.create_history.assert_called_once()
+    spy.assert_updated_after_history_failure()
 
 
 def test_mux_member_history_failure_distributes_the_rest_and_keeps_the_deferred_error(
@@ -411,7 +440,7 @@ def test_mux_member_history_failure_distributes_the_rest_and_keeps_the_deferred_
 ) -> None:
     harness = _mux_harness(monkeypatch)
     _fail_history_for(harness, "1", terminal_only=False)
-    chip_history = _chip_snapshots(harness)
+    spy = _CleanupSpy(harness)
     task = _mux_task(_result(value=5.3), {"0": 0.1, "1": 0.99, "2": 0.99})
 
     with pytest.raises(TaskExecutionError) as raised:
@@ -425,7 +454,7 @@ def test_mux_member_history_failure_distributes_the_rest_and_keeps_the_deferred_
     harness.assert_completed_with("2", 5.7)
     assert harness.history.last("2").status == TaskStatusModel.COMPLETED
     assert harness.history.last("0").status == TaskStatusModel.FAILED
-    chip_history.create_history.assert_called_once()
+    spy.assert_updated_after_history_failure()
 
 
 def test_mux_member_without_postprocess_result_completes_without_outputs(
@@ -490,14 +519,14 @@ def test_history_failure_in_cleanup_never_masks_a_cancellation(
     monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
     harness = _Harness(monkeypatch, ["0", "1"])
-    chip_history = _chip_snapshots(harness)
+    spy = _CleanupSpy(harness)
     task = _CancelledRun(lambda: _fail_every_history_write(harness))
 
     with pytest.raises(asyncio.CancelledError) as raised:
         _run(harness, task, mode)
 
     assert any("history store unavailable" in note for note in raised.value.__notes__)
-    chip_history.create_history.assert_called_once()
+    spy.assert_updated_after_history_failure()
 
 
 def test_history_failure_in_cleanup_never_masks_a_representative_r2_failure(

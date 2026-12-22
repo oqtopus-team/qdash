@@ -139,7 +139,7 @@ export function usePacedText(target: string): string {
 }
 
 /** Code the model is typing into a tool call, paced and following the newest line. */
-function LiveCode({
+export function LiveCode({
   language,
   title,
   children,

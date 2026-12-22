@@ -9,13 +9,21 @@ internal units.
 
 <Diagram name="units-conversion" caption="Where QDash converts units between the backend, storage, the API, and the UI." />
 
-## Canonical storage units
+## Storage and display units
 
-The registry in `plugins/qdash-qubex/src/qdash_qubex/tasks/params.py` fixes the storage unit of each
-shared parameter. `config/domain/metrics.yaml` sets how the UI shows it: `display = stored * scale`
-in the metric's `unit`.
+A task's `output_spec` sets the unit a value is stored in, and QDash stores the value in that
+unit. Core defines no global storage unit per parameter name, because labs and control software
+use different names and units. A metric in `metrics.yaml` (core `config/domain/metrics.yaml`
+merged with each plugin's file) sets how the UI shows it: `display = raw * scale` in the
+metric's `unit`. `raw` is the value the API returns. Records of one metric may be stored in
+different units, so for frequency and time metrics the API first converts each record from its
+stored unit to the unit the metric's `unit` and `scale` imply; for other metrics `raw` is the
+stored value.
 
-| Parameter | Stored unit | Display |
+The Qubex backend's own registry in `plugins/qdash-qubex/src/qdash_qubex/tasks/params.py` fixes
+the storage unit of each Qubex parameter. Its parameters that core `metrics.yaml` also shows are:
+
+| Parameter | Qubex stored unit | Core display |
 | --- | --- | --- |
 | `qubit_frequency`, `charging_energy` | `GHz` | `GHz`, scale `1` |
 | `qubit_anharmonicity`, `qubit_qubit_coupling_strength` | `MHz` | `MHz`, scale `1` |
@@ -23,8 +31,10 @@ in the metric's `unit`.
 | `t1`, `t2_echo`, `t2_star` | `μs` | `μs`, scale `1` |
 | `x90_gate_fidelity`, `average_readout_fidelity` | `a.u.` | `%`, scale `100` |
 
-Task-local or experimental parameters may declare a `unit` inline in their specs instead of a
-registry entry.
+Qubex task-local or experimental parameters may declare a `unit` inline in their specs instead
+of a registry entry. Another backend keeps its own names and units and declares matching metrics
+in its plugin `metrics.yaml`; see
+[Contribute metrics](/developer-guide/workflow/plugins/manifest-and-resources/#contribute-metrics).
 
 ## Unit vocabulary
 
@@ -107,6 +117,8 @@ covers how tasks declare registry units and how
   magnitude in scientific notation so small values keep their precision.
 
 ## Adding or changing a unit
+
+For a Qubex parameter:
 
 1. Set `unit=Unit.<MEMBER>` on the `ParameterDef` in `params.py`, or on the task's inline spec.
 2. Update the metric's `unit` and `scale` in `config/domain/metrics.yaml` so that `scale`

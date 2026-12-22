@@ -342,6 +342,23 @@ export class PresentationStream {
     if (typeof event.output === "string" && event.output) data.output = event.output;
     if (Number.isInteger(event.exitCode)) data.exit_code = event.exitCode;
 
+    // The tool calls a Code Mode script made (bounded by events.ts), for the chat to list.
+    if (event.codemode_calls?.length) {
+      data.codemode_calls = event.codemode_calls.map((call) => ({
+        name: call.name,
+        status: call.status,
+        ...(call.durationMs !== undefined ? { duration_ms: call.durationMs } : {}),
+        ...(call.error ? { error: call.error } : {}),
+      }));
+      // A capped list carries the true counts beside it.
+      if (Number.isInteger(event.codemode_calls_total)) {
+        data.codemode_calls_total = event.codemode_calls_total;
+      }
+      if (Number.isInteger(event.codemode_calls_failed)) {
+        data.codemode_calls_failed = event.codemode_calls_failed;
+      }
+    }
+
     emit("tool_end", data, internal);
     emit("status", {
       step: "thinking",

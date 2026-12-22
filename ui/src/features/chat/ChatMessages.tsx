@@ -1,17 +1,16 @@
 import React, { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   AlertTriangle,
-  Bug,
   Check,
   CheckCircle2,
   CircleSlash,
   Copy,
   Download,
-  ExternalLink,
   GitBranch,
   ImageIcon,
   LoaderCircle,
   Pencil,
+  Quote,
   RotateCcw,
   Square,
   StepForward,
@@ -37,7 +36,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip
 import { useToast } from "@/components/ui/Toast";
 import { API_BASE_URL } from "@/lib/api/baseUrl";
 import { copyText } from "@/lib/utils/clipboard";
-import { BUG_REPORT_URL, buildChatErrorReport, classifyChatError } from "@/lib/chatErrorReport";
+import { quoteMarkdown, selectedTextWithin } from "@/lib/chatQuote";
+import { classifyChatError } from "@/lib/chatErrorReport";
+import { ChatErrorReport } from "@/features/chat/ChatErrorReport";
 import {
   answerFileName,
   answerMarkdown,
@@ -47,6 +48,7 @@ import {
   type WrittenFile,
 } from "@/lib/chatDownloads";
 import { answerStartIndex } from "@/lib/agentChat/agentChatStream";
+import { parseBlocksContent, uiPayload } from "@/lib/agentChat/chatBlocks";
 import { answerFeedback } from "@/hooks/useAgentChat";
 import type {
   AnswerFeedback,
@@ -60,19 +62,6 @@ import type {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function parseBlocksContent(content: string): AgentBlocksResult | null {
-  if (!content.startsWith("{")) return null;
-  try {
-    const data = JSON.parse(content);
-    if (data.blocks && Array.isArray(data.blocks)) {
-      return data as AgentBlocksResult;
-    }
-  } catch {
-    // Not JSON
-  }
-  return null;
-}
 
 /** Plain text of an assistant message, for copying; a composed UI contributes its fallback text. */
 export function messageText(content: string): string {
@@ -102,6 +91,7 @@ function ActionButton({
   onClick,
   active,
   disabled = false,
+  keepSelection = false,
   children,
 }: {
   label: string;
@@ -111,6 +101,8 @@ function ActionButton({
   /** A toggle and whether it is on, e.g. the rating the user gave; unset for a plain action. */
   active?: boolean;
   disabled?: boolean;
+  /** Pressing the button leaves the user's text selection alone, for actions that read it. */
+  keepSelection?: boolean;
   children: React.ReactNode;
 }) {
   const hintId = useId();
@@ -120,6 +112,7 @@ function ActionButton({
         <button
           type="button"
           onClick={onClick}
+          onMouseDown={keepSelection ? (e) => e.preventDefault() : undefined}
           disabled={disabled}
           className={`btn btn-ghost btn-xs btn-square ${
             active ? "text-primary" : "text-base-content/45 hover:text-base-content"
@@ -311,11 +304,17 @@ function BlocksContent({
   blocks,
   interaction,
   finishedHere = false,
+  onOpenUi,
+  openUiIndex = null,
 }: {
   blocks: AgentBlocksResult;
   interaction: InteractionState;
   /** The answer of a turn this view streamed, now ended. */
   finishedHere?: boolean;
+  /** Opens (or closes) the answer's composed UI at this block index in the artifact panel. */
+  onOpenUi?: (blockIndex: number) => void;
+  /** The block index of this answer the artifact panel shows, if any. */
+  openUiIndex?: number | null;
 }) {
   const figures = blocks.trace ? figuresInSteps(blocks.trace.steps) : [];
   const files = writtenFiles(blocks.trace?.steps);
@@ -359,7 +358,14 @@ function BlocksContent({
           return <EditProposalCard key={i} edit={block.edit} state={state} />;
         }
         if (block.type === "ui") {
-          return <ChatUiBlock key={i} ui={block.ui ?? { fallback: block.content ?? "" }} />;
+          return (
+            <ChatUiBlock
+              key={i}
+              ui={uiPayload(block)}
+              onOpenInPanel={onOpenUi && (() => onOpenUi(i))}
+              openInPanel={openUiIndex === i}
+            />
+          );
         }
         if (block.type === "chart" && block.chart) {
           return (
@@ -409,7 +415,10 @@ export const UserMessage = memo(function UserMessage({
   onEdit,
 }: {
   message: AgentMessage;
-  /** Nothing is streaming, so the message can be edited and resent. */
+  /**
+   * Nothing streams or holds the chat, so the message can be edited and resent. While false,
+   * an edit already open keeps its text but cannot be sent.
+   */
   canEdit: boolean;
   onEdit: (text: string) => void;
 }) {
@@ -426,10 +435,10 @@ export const UserMessage = memo(function UserMessage({
 
   const submitEdit = useCallback(() => {
     const trimmed = draft.trim();
-    if (!trimmed) return;
+    if (!trimmed || !canEdit) return;
     setEditing(false);
     if (trimmed !== message.content) onEdit(trimmed);
-  }, [draft, message.content, onEdit]);
+  }, [canEdit, draft, message.content, onEdit]);
 
   useEffect(() => {
     if (!editing) return;
@@ -469,7 +478,7 @@ export const UserMessage = memo(function UserMessage({
           <button
             type="button"
             onClick={submitEdit}
-            disabled={!draft.trim()}
+            disabled={!draft.trim() || !canEdit}
             className="btn btn-primary btn-sm"
           >
             Send
@@ -520,67 +529,6 @@ export const UserMessage = memo(function UserMessage({
   );
 });
 
-/**
- * A bug-report draft for the last answer that ended with an application error. The user
- * reads and copies it and opens the repository's bug form themselves; nothing is sent.
- */
-function ChatErrorReport({ error }: { error: string }) {
-  const toast = useToast();
-  const [open, setOpen] = useState(false);
-  const draftId = useId();
-  const draft = open
-    ? buildChatErrorReport({ message: error, path: window.location.pathname })
-    : "";
-  const copy = () =>
-    copyText(draft).then(
-      () => toast.success("Report draft copied"),
-      () => toast.error("Failed to copy to clipboard"),
-    );
-  return (
-    <div className="flex w-full flex-col gap-2">
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        className="btn btn-ghost btn-sm self-start"
-        aria-expanded={open}
-        aria-controls={draftId}
-      >
-        <Bug data-icon="inline-start" />
-        Report this error
-      </button>
-      {open && (
-        <div id={draftId} className="flex flex-col gap-2">
-          <p className="text-xs text-base-content/60">
-            This looks like an application fault. Review the draft, remove anything private, and
-            post it yourself; QDash does not file issues.
-          </p>
-          <textarea
-            readOnly
-            value={draft}
-            aria-label="Bug report draft"
-            className="textarea textarea-sm h-48 w-full font-mono"
-          />
-          <div className="flex flex-wrap gap-1">
-            <button type="button" onClick={copy} className="btn btn-ghost btn-sm">
-              <Copy data-icon="inline-start" />
-              Copy draft
-            </button>
-            <a
-              href={BUG_REPORT_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-ghost btn-sm"
-            >
-              Open the GitHub bug form
-              <ExternalLink data-icon="inline-end" />
-            </a>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export const AssistantMessage = memo(function AssistantMessage({
   message,
   isLast,
@@ -597,9 +545,18 @@ export const AssistantMessage = memo(function AssistantMessage({
   branching = false,
   onBranch,
   finishedHere = false,
+  onOpenUi,
+  openUiIndex = null,
+  onQuote,
 }: {
   message: AgentMessage;
   isLast: boolean;
+  /** Opens (or closes) one of this answer's composed UIs in the artifact panel. */
+  onOpenUi?: (blockIndex: number) => void;
+  /** The block index of this answer the artifact panel shows, if any. */
+  openUiIndex?: number | null;
+  /** Quote the text selected in the answer, or the whole answer, in the next message. */
+  onQuote?: (quote: string) => void;
   /** The answer of a turn this view streamed, now ended, rather than one loaded with the chat. */
   finishedHere?: boolean;
   canRetry: boolean;
@@ -619,6 +576,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   onOther: InteractionState["onOther"];
   onRate: (feedback: AnswerFeedback) => void;
 }) {
+  const contentRef = useRef<HTMLDivElement>(null);
   if (isErrorMessage(message)) {
     return (
       <AssistantRow className="animate-fade-in-up">
@@ -655,17 +613,27 @@ export const AssistantMessage = memo(function AssistantMessage({
 
   const blocks = parseBlocksContent(message.content);
   const feedback = answerFeedback(message);
+  const text = messageText(message.content);
+  const quote =
+    onQuote && !blocks?.in_progress && text.trim()
+      ? () => onQuote(quoteMarkdown(selectedTextWithin(contentRef.current) || text))
+      : undefined;
   return (
     <AssistantRow className="group">
-      {blocks ? (
-        <BlocksContent
-          blocks={blocks}
-          interaction={{ active: isLast && canRetry, answer, onAnswer, onDecide, onOther }}
-          finishedHere={finishedHere}
-        />
-      ) : (
-        <ChatMarkdown>{message.content}</ChatMarkdown>
-      )}
+      {/* Bounds the text a quote may take from the user's selection; adds no box of its own. */}
+      <div ref={contentRef} className="contents">
+        {blocks ? (
+          <BlocksContent
+            blocks={blocks}
+            interaction={{ active: isLast && canRetry, answer, onAnswer, onDecide, onOther }}
+            finishedHere={finishedHere}
+            onOpenUi={onOpenUi}
+            openUiIndex={openUiIndex}
+          />
+        ) : (
+          <ChatMarkdown>{message.content}</ChatMarkdown>
+        )}
+      </div>
       <div
         className={`mt-1.5 -ml-1.5 flex items-center gap-0.5 transition-opacity ${
           isLast || feedback || branching
@@ -673,7 +641,17 @@ export const AssistantMessage = memo(function AssistantMessage({
             : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
         }`}
       >
-        <CopyButton text={messageText(message.content)} />
+        <CopyButton text={text} />
+        {quote && (
+          <ActionButton
+            label="Quote in reply"
+            hint="Quotes the text you selected in this answer, or the whole answer"
+            onClick={quote}
+            keepSelection
+          >
+            <Quote className="w-3.5 h-3.5" />
+          </ActionButton>
+        )}
         {!blocks?.in_progress && !blocks?.stopped && hasAnswerMarkdown(message.content) && (
           <ActionButton
             label="Save as Markdown"

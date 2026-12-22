@@ -23,6 +23,11 @@ mock.module("../../src/runtime.ts", () => ({
       chatModels: async () => [],
       evaluationModels: async () => [],
       chatSystemPrompt: () => ({}),
+      // Resolves after a delay, so the test sees the server await cleanup before exiting.
+      dispose: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        console.log("TEST_DISPOSED");
+      },
     }),
   },
   answerText: async () => "",

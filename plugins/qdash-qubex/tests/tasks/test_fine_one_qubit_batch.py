@@ -86,6 +86,7 @@ class FakeExperiment:
         self.saves = 0
         self.calib_note = SimpleNamespace(save=self._save)
         self.params = SimpleNamespace(readout_amplitude={}, control_amplitude={})
+        self.readout_amplitudes_seen: list[dict[str, float]] = []
         self.drag_hpi_pulse: dict[str, str] = {
             _label(qid): f"x90:{_label(qid)}" for qid in range(64)
         }
@@ -104,6 +105,7 @@ class FakeExperiment:
     def _record(self, name: str, targets: Iterable[str], **kwargs: Any) -> list[str]:
         labels = list(targets)
         self.calls.append((name, labels, kwargs))
+        self.readout_amplitudes_seen.append(dict(self.params.readout_amplitude))
         if self.raise_on_call is not None:
             raise self.raise_on_call
         if self.fail_target in labels:
@@ -397,9 +399,10 @@ class TestReadoutClassification:
         assert sorted(path.name for path in saved.iterdir()) == [
             f"{_label(qid)}.pkl" for qid in QIDS
         ]
-        assert backend.exp.params.readout_amplitude == {
-            _label(qid): pytest.approx(0.01 * (1 + int(qid))) for qid in QIDS
-        }
+        assert backend.exp.readout_amplitudes_seen == [
+            {_label(qid): pytest.approx(0.01 * (1 + int(qid))) for qid in group} for group in GROUPS
+        ]
+        assert backend.exp.params.readout_amplitude == {}
 
     @pytest.mark.parametrize("simultaneous_shape", [True, False])
     def test_state_data_reads_both_qubex_shapes(self, simultaneous_shape: bool) -> None:
@@ -625,6 +628,30 @@ def test_an_unknown_hardware_outcome_ends_the_batch(task_class: type[QubexTask],
 
     assert raised.value.abort_batch_retry is True
     assert len(backend.exp.calls) == 1
+
+
+@pytest.mark.parametrize(("task_class", "call"), GROUP_TASKS, ids=_ids(GROUP_TASKS))
+@pytest.mark.parametrize("fails", [False, True], ids=["success", "failure"])
+def test_a_group_measurement_restores_the_session_readout_amplitudes(
+    task_class: type[QubexTask], call: str, fails: bool
+) -> None:
+    session = {"Q00": 0.5, "Q99": 0.7}
+    backend = _backend(task_class)
+    backend.exp.params.readout_amplitude.update(session)
+    if fails:
+        backend.exp.raise_on_call = Quel3ExecutionOutcomeUnknown("trigger state unknown")
+
+    if fails:
+        with pytest.raises(Quel3HardwareStateError):
+            _runner(task_class()).run(backend, QIDS)
+    else:
+        _runner(task_class()).run(backend, QIDS)
+
+    assert backend.exp.readout_amplitudes_seen == [
+        {**session, **{label: pytest.approx(0.01 * (1 + int(label[1:]))) for label in labels}}
+        for _, labels, _ in backend.exp.calls
+    ]
+    assert backend.exp.params.readout_amplitude == session
 
 
 @pytest.mark.parametrize(("task_class", "call"), ALL_TASKS, ids=_ids(ALL_TASKS))

@@ -6,7 +6,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { isAxiosError } from "axios";
 import {
   ArrowLeft,
   CircleAlert,
@@ -43,11 +42,10 @@ import {
   describeFormatProblem,
   formatEditorDocument,
   type FormatRun,
-  type FormatterEditor,
 } from "@/lib/pythonFormatter";
 import type { MetricScriptEditorContext } from "@/types/agentChat";
 import { appHotkeys } from "@/lib/appHotkeys";
-import { getApiErrorMessage } from "@/lib/utils/apiError";
+import { getApiErrorMessage, getApiErrorStatus } from "@/lib/utils/apiError";
 
 import { describeMetricError } from "./errors";
 import { declaredHops } from "./hops";
@@ -107,23 +105,8 @@ interface ScriptReport {
   code: string;
 }
 
-interface MonacoEditorLike {
-  revealLineInCenter: (line: number) => void;
-  setPosition: (position: { lineNumber: number; column: number }) => void;
-  focus: () => void;
-  getModel: () => unknown;
-}
-
-interface DisposableModel {
-  dispose?: () => void;
-}
-
-interface MonacoLike {
-  editor?: {
-    setModelMarkers?: (model: unknown, owner: string, markers: unknown[]) => void;
-  };
-  MarkerSeverity?: { Error: number };
-}
+type MonacoEditor = Parameters<OnMount>[0];
+type Monaco = Parameters<OnMount>[1];
 
 function Section({
   title,
@@ -203,8 +186,8 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
   );
 
   // Editor handles for jumping to diagnostics and marking them in the text.
-  const editorRef = useRef<MonacoEditorLike | null>(null);
-  const monacoRef = useRef<MonacoLike | null>(null);
+  const editorRef = useRef<MonacoEditor | null>(null);
+  const monacoRef = useRef<Monaco | null>(null);
   const [editorMounts, setEditorMounts] = useState(0);
   // Format Document run from the context menu or Shift+Alt+F reports here.
   const reportFormatRun = useCallback(
@@ -223,8 +206,8 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
     reportFormatRunRef.current = reportFormatRun;
   });
   const handleMount = useCallback<OnMount>((editor, monaco) => {
-    editorRef.current = editor as unknown as MonacoEditorLike;
-    monacoRef.current = monaco as unknown as MonacoLike;
+    editorRef.current = editor;
+    monacoRef.current = monaco;
     remeasureMonacoFontsWhenLoaded(monaco);
     // Format Document formats with the project's Ruff settings; detached when the editor goes.
     attachPythonFormatter(monaco, editor, {
@@ -263,7 +246,7 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
   // layout); drop the model once the page itself goes away.
   useEffect(
     () => () => {
-      (editorRef.current?.getModel() as DisposableModel | null | undefined)?.dispose?.();
+      editorRef.current?.getModel()?.dispose?.();
     },
     [],
   );
@@ -372,10 +355,7 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
     if (!canFormat) return;
     setIsFormatting(true);
     try {
-      reportFormatRun(
-        await formatEditorDocument(editorRef.current as FormatterEditor | null, code),
-        true,
-      );
+      reportFormatRun(await formatEditorDocument(editorRef.current, code), true);
     } finally {
       setIsFormatting(false);
     }
@@ -385,7 +365,7 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
   // cannot be parsed is saved as written: it becomes a revision with errors and the last
   // valid revision stays active. A draft edited while the formatter ran is not saved.
   const formatForSave = async (draft: string): Promise<string | null> => {
-    const run = await formatEditorDocument(editorRef.current as FormatterEditor | null, draft);
+    const run = await formatEditorDocument(editorRef.current, draft);
     if (run.status === "stale") {
       toast.warning("Not saved: the script changed while it was being formatted", {
         description: "Save again to save the current text.",
@@ -486,7 +466,7 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
     );
   }
   if (!script) {
-    const notFound = isAxiosError(doc.error) && doc.error.response?.status === 404;
+    const notFound = getApiErrorStatus(doc.error) === 404;
     return (
       <PageContainer maxWidth>
         <ErrorCard

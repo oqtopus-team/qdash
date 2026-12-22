@@ -33,7 +33,10 @@ from qdash_qubex.analysis.spectroscopy import (
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.cw import multiplexed_multi_qubit_spectroscopy
-from qdash_qubex.tasks._multiplexed.sweep import default_max_readout_span_ghz
+from qdash_qubex.tasks._multiplexed.sweep import (
+    max_readout_span_ghz,
+    record_default_max_readout_span,
+)
 from qdash_qubex.tasks._runtime.batch_errors import ends_batch
 from qdash_qubex.tasks._runtime.batch_inputs import (
     mux_units,
@@ -414,13 +417,6 @@ class CheckQubitSpectroscopy(QubexTask):
             self._optional_input_float("qubit_frequency_window_max"),
         )
 
-    def _run_value(self, name: str) -> Any:
-        """A run parameter's value, or its declared default when the snapshot lacks it."""
-        parameter = self.run_parameters.get(name)
-        if parameter is None:
-            parameter = self.run_spec[name].create_model()
-        return None if parameter.value is None else parameter.get_value()
-
     def _retry_option(self, name: str) -> Any:
         """A recovery retry option, or None (disabled) when a replayed snapshot lacks it.
 
@@ -432,19 +428,6 @@ class CheckQubitSpectroscopy(QubexTask):
         if parameter is None or parameter.value is None:
             return None
         return parameter.get_value()
-
-    def _max_readout_span(self, exp: Any) -> float:
-        """The explicit readout span override, or the backend default when it is blank."""
-        span = self._run_value("max_readout_span_ghz")
-        return default_max_readout_span_ghz(exp) if span is None else float(span)
-
-    def _resolve_max_readout_span(self, backend: QubexBackend) -> None:
-        """Record the backend's default readout span when multiplexing leaves it blank."""
-        parameter = self.run_parameters.get("max_readout_span_ghz")
-        if parameter is None or parameter.value is not None:
-            return
-        if self._run_value("multiplex_qubits"):
-            parameter.value = default_max_readout_span_ghz(self.get_experiment(backend))
 
     def _frequency_range(self) -> Any:
         """Return an explicit override, or let qubex select by control box type."""
@@ -482,7 +465,11 @@ class CheckQubitSpectroscopy(QubexTask):
         """Populate the effective device-specific sweep before it is recorded."""
         super().resolve_run_parameters(backend, qid)
         self._full_band_qids.discard(qid)
-        self._resolve_max_readout_span(backend)
+        record_default_max_readout_span(
+            self.run_parameters,
+            multiplexed=bool(self._run_value("multiplex_qubits")),
+            get_exp=lambda: self.get_experiment(backend),
+        )
         parameter = self.run_parameters["frequency_range"]
         if parameter.value is not None and not self._auto_resolved_frequency_range:
             return
@@ -505,13 +492,15 @@ class CheckQubitSpectroscopy(QubexTask):
         if readout_freq_param is None or readout_freq_param.value is None:
             raise ValueError("readout_frequency input parameter is required")
 
+        resonator_label = self.get_resonator_label(backend, qid)
         with (
             guard_quel3_execution(f"qubit spectroscopy of {label}"),
             quel3_sweep_port_workaround(exp, label),
             self._modified_qubit_readout_frequencies(
                 exp,
                 qubit_label=label,
-                frequency_overrides={"R" + label: float(readout_freq_param.value)},
+                resonator_label=resonator_label,
+                frequency_overrides={resonator_label: float(readout_freq_param.value)},
             ),
         ):
 
@@ -572,9 +561,14 @@ class CheckQubitSpectroscopy(QubexTask):
         results = {}
         for qid, values in self._resolved_batch_inputs(backend, qids).items():
             label = self.get_qubit_label(backend, qid)
+            resonator_label = self.get_resonator_label(backend, qid)
 
             def measure(
-                amplitude: float, frequency_range: Any, label: str = label, values: Any = values
+                amplitude: float,
+                frequency_range: Any,
+                label: str = label,
+                resonator_label: str = resonator_label,
+                values: Any = values,
             ) -> Any:
                 with (
                     guard_quel3_execution(f"qubit spectroscopy of {label}"),
@@ -582,7 +576,8 @@ class CheckQubitSpectroscopy(QubexTask):
                     self._modified_qubit_readout_frequencies(
                         exp,
                         qubit_label=label,
-                        frequency_overrides={"R" + label: values.readout_frequency},
+                        resonator_label=resonator_label,
+                        frequency_overrides={resonator_label: values.readout_frequency},
                     ),
                 ):
                     return exp.qubit_spectroscopy(
@@ -658,7 +653,9 @@ class CheckQubitSpectroscopy(QubexTask):
                 simultaneous_drive=bool(self.run_parameters["simultaneous_drive"].get_value()),
                 shots=int(self.run_parameters["shots"].get_value()),
                 interval=float(self.run_parameters["interval"].get_value()),
-                max_readout_span_ghz=self._max_readout_span(exp),
+                max_readout_span_ghz=max_readout_span_ghz(
+                    self._run_value("max_readout_span_ghz"), exp
+                ),
                 allow_adjacent=bool(self._run_value("allow_adjacent_multiplex")),
                 mux_slots={labels[qid]: slots[qid] for qid in unit if qid in slots} or None,
                 drive_context=lambda targets: quel3_sweep_ports_workaround(exp, targets),

@@ -96,15 +96,13 @@ class CheckOptimalReadoutFrequency(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
 
-        # Apply frequency override if qubit_frequency was explicitly provided
-        with self._apply_frequency_override(backend, qid):
-            result = exp.find_optimal_readout_frequency(
-                target=label,
-                readout_amplitude=self._readout_amplitude(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                objective="fidelity",
-            )
+        result = exp.find_optimal_readout_frequency(
+            target=label,
+            readout_amplitude=self._readout_amplitude(),
+            n_shots=self.run_parameters["shots"].get_value(),
+            shot_interval=self.run_parameters["interval"].get_value(),
+            objective="fidelity",
+        )
 
         self.save_calibration(backend)
         return RunResult(raw_result=result)

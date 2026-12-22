@@ -81,10 +81,13 @@ def fixed_chevron_inputs(
         if ef_label is not None:
             stack.enter_context(_restore_entry(lambda: note.pi_params, ef_label))
         task._restore_qubit_pulse_context(backend, qid)
-        stack.enter_context(_restore_entry(lambda: exp.params.control_amplitude, label))
-        stack.enter_context(_restore_entry(lambda: exp.params.readout_amplitude, label))
-        exp.params.control_amplitude[label] = control_amplitude
-        exp.params.readout_amplitude[label] = readout_amplitude
+        stack.enter_context(
+            task.session_overrides(
+                backend,
+                readout_amplitude={label: readout_amplitude},
+                control_amplitude={label: control_amplitude},
+            )
+        )
         yield
 
 

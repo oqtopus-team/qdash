@@ -40,6 +40,7 @@ import {
   TURN_RUNNING,
 } from "@/contexts/agentChat/constants";
 import { announceTurn, apiGetSession } from "@/contexts/agentChat/api";
+import { returnChatDraft } from "@/lib/chatDrafts";
 import {
   TranscriptConflict,
   abortableDelay,
@@ -497,8 +498,10 @@ export function useRunTurn(store: ChatStore, updateSessionMessages: UpdateSessio
           }
           const message = err instanceof Error ? err.message : "Request failed";
           if (err instanceof TranscriptConflict) {
-            // Nothing was sent: the saved chat changed in another window. Show it as saved.
+            // Nothing was sent: the saved chat changed in another window, or another answer
+            // runs. Show the chat as saved, and give the message back to write again.
             outcome = "forget";
+            if (plan.draft) returnChatDraft(sessionId, plan.draft);
             setNotice(sessionId, message);
             updateSessionMessages(sessionId, original, { save: false });
             void apiGetSession(sessionId)

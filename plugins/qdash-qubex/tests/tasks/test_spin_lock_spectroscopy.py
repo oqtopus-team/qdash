@@ -173,9 +173,9 @@ def test_run_filters_unreachable_frequencies_and_uses_fallback_durations(
     assert kwargs["save_image"] is False
     assert "enable_tqdm" not in kwargs
     assert experiment.modified_frequency_calls == [{"Q00": 5.0, "RQ00": 6.1}]
-    assert experiment.params.control_amplitude["Q00"] == 0.02
     assert experiment.pulse.control_amplitudes_seen == [0.02, 0.02, 0.02]
-    assert experiment.params.readout_amplitude["Q00"] == 0.03
+    assert experiment.params.control_amplitude == {"Q00": 0.01}
+    assert experiment.params.readout_amplitude == {"Q00": 0.0}
 
 
 def test_run_uses_available_qdash_coherence_time(monkeypatch: pytest.MonkeyPatch) -> None:

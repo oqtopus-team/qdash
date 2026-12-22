@@ -32,7 +32,7 @@ def test_flow_name_follows_prefect(source: str, expected: str) -> None:
 
 
 def test_parameter_schema_matches_prefect_for_simple_annotations() -> None:
-    """Simple annotations map to the JSON types Prefect records (checked against 3.9.6)."""
+    """Simple annotations map to the JSON types Prefect records (checked against 3.9.8)."""
     source = """
 from typing import Any, Optional, Union
 

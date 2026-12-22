@@ -1,7 +1,10 @@
+export type { AgentChatCompactRequest } from "./AgentChatCompactRequest.js";
+export type { AgentChatHandoffRequest } from "./AgentChatHandoffRequest.js";
 export type { AgentPreferencesUpdate } from "./AgentPreferencesUpdate.js";
 export type { CreateAgentChatBranchRequest } from "./CreateAgentChatBranchRequest.js";
 export type { CreateAgentChatSessionRequest } from "./CreateAgentChatSessionRequest.js";
 export type { DeleteAgentChatSessionRequest } from "./DeleteAgentChatSessionRequest.js";
+export type { GetAgentChatContextRequest } from "./GetAgentChatContextRequest.js";
 export type { GetAgentChatSessionRequest } from "./GetAgentChatSessionRequest.js";
 export type { GetAgentChatShareRequest } from "./GetAgentChatShareRequest.js";
 export type { GetAgentChatShareStatusRequest } from "./GetAgentChatShareStatusRequest.js";

@@ -115,7 +115,7 @@ def _finite_rabi_validation_error(value: Any, field_name: str, label: str) -> st
     return None
 
 
-def _rabi_validation_error(result: Any, label: str) -> str | None:
+def _rabi_validation_error(task: QubexTask, result: Any, label: str) -> str | None:
     rabi_params = getattr(result, "rabi_params", None) or {}
     rabi_param = rabi_params.get(label) if hasattr(rabi_params, "get") else None
     if rabi_param is None:
@@ -143,8 +143,8 @@ def _rabi_validation_error(result: Any, label: str) -> str | None:
         return error
     if r2 is None:
         raise RuntimeError("r2 is not set")
-    if float(r2) < DEFAULT_RABI_R2_THRESHOLD:
-        return f"CheckRabi produced rabi_r2 below {DEFAULT_RABI_R2_THRESHOLD} for {label}: {r2}"
+    if task.r2_is_lower_than_threshold(float(r2)):
+        return f"CheckRabi produced rabi_r2 at or below {task.r2_threshold} for {label}: {r2}"
     return None
 
 
@@ -232,7 +232,7 @@ class CheckRabi(QubexTask):
         """Process the results of the task."""
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        validation_error = _rabi_validation_error(result, label)
+        validation_error = _rabi_validation_error(self, result, label)
         if validation_error is None:
             # Stored here, not in run(), so the raw data is saved before this can fail.
             exp = self.get_experiment(backend)
@@ -304,9 +304,7 @@ class CheckRabi(QubexTask):
         if readout_amplitude_param is None:
             raise RuntimeError("readout_amplitude_param is not set")
 
-        # Get readout_amplitude from input_parameters (loaded from DB)
-        readout_amp = readout_amplitude_param.value
-        exp.params.readout_amplitude[label] = readout_amp
+        readout_amp = self._get_calibration_value("readout_amplitude")
 
         run_logger(logger).info(
             f"[run] CheckRabi params for {label}: "
@@ -315,15 +313,16 @@ class CheckRabi(QubexTask):
             f"readout_amplitude={readout_amp}"
         )
 
-        result = exp.obtain_rabi_params(
-            amplitudes={label: control_amplitude_param.value},
-            frequencies={label: control_frequency_param.value},
-            time_range=self.run_parameters["time_range"].get_value(),
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
-            targets=label,
-            store_params=False,
-        )
+        with self.session_overrides(backend, readout_amplitude={label: readout_amp}):
+            result = exp.obtain_rabi_params(
+                amplitudes={label: control_amplitude_param.value},
+                frequencies={label: control_frequency_param.value},
+                time_range=self.run_parameters["time_range"].get_value(),
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+                targets=label,
+                store_params=False,
+            )
 
         r2_candidates = _extract_rabi_r2_candidates(result, label)
         r2 = _extract_rabi_r2(result, label)
@@ -355,7 +354,7 @@ class CheckRabi(QubexTask):
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Measure every group qubit's Rabi oscillation in one call, as ``run`` does for one."""
         runner = self.batch_runner
-        labels = runner.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
+        labels = [self.get_qubit_label(backend, qid) for qid in qids]
         amplitudes = {
             label: runner.input_value(qid, "control_amplitude")
             for qid, label in zip(qids, labels, strict=True)
@@ -368,17 +367,18 @@ class CheckRabi(QubexTask):
             f"[batch_run] CheckRabi params: control_amplitude={amplitudes}, "
             f"control_frequency={frequencies}"
         )
-        result = self.get_experiment(backend).obtain_rabi_params(
-            amplitudes=amplitudes,
-            frequencies=frequencies,
-            time_range=self.run_parameters["time_range"].get_value(),
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
-            targets=labels,
-            store_params=False,
-            # Qubex measures several targets one at a time unless asked otherwise.
-            simultaneous=True,
-        )
+        with runner.readout_amplitudes(backend, qids):
+            result = self.get_experiment(backend).obtain_rabi_params(
+                amplitudes=amplitudes,
+                frequencies=frequencies,
+                time_range=self.run_parameters["time_range"].get_value(),
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+                targets=labels,
+                store_params=False,
+                # Qubex measures several targets one at a time unless asked otherwise.
+                simultaneous=True,
+            )
         return dict.fromkeys(qids, result)
 
     def _missing_result(self, backend: QubexBackend, qid: str, result: Any) -> str | None:

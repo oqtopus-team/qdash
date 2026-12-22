@@ -36,7 +36,10 @@ from qdash_qubex.analysis.spectroscopy import (
 )
 from qdash_qubex.config.mux_mapping import legacy_mux_qids
 from qdash_qubex.tasks import params
-from qdash_qubex.tasks._multiplexed.sweep import default_max_readout_span_ghz
+from qdash_qubex.tasks._multiplexed.sweep import (
+    max_readout_span_ghz,
+    record_default_max_readout_span,
+)
 from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks.base import QubexTask
@@ -408,13 +411,6 @@ class CheckResonatorQubitMapping(QubexTask):
         """One qubit spectroscopy per measured pair: 2x2 up to 4x4 in a MUX."""
         return ProgressPlan(4, 16)
 
-    def _run_value(self, name: str) -> Any:
-        parameter = self.run_parameters.get(name)
-        if parameter is None:
-            # Snapshots recorded before the parameter existed use its default.
-            parameter = self.run_spec[name].create_model()
-        return None if parameter.value is None else parameter.get_value()
-
     def _frequency_range(self) -> Any:
         """Return the drive sweep, or None to let qubex choose its default band."""
         parameter = self.run_parameters["frequency_range"]
@@ -431,7 +427,11 @@ class CheckResonatorQubitMapping(QubexTask):
         super().resolve_run_parameters(backend, qid)
         self._resolve_frequency_range(backend, qid)
         self._resolve_stored_readouts(backend, qid)
-        self._resolve_max_readout_span(backend)
+        record_default_max_readout_span(
+            self.run_parameters,
+            multiplexed=bool(self._run_value("multiplex_readout")),
+            get_exp=lambda: self.get_experiment(backend),
+        )
         self._auto_run_values = {name: self.run_parameters[name].value for name in blank}
         self._batch_run_parameters[qid] = {
             name: self.run_parameters[name].model_copy(deep=True) for name in PER_MUX_RUN_PARAMETERS
@@ -453,14 +453,6 @@ class CheckResonatorQubitMapping(QubexTask):
     def _run_parameters_of(self, qid: str) -> AbstractContextManager[None]:
         """Use ``qid``'s resolved per-MUX run parameters inside the block."""
         return swapped_parameters(self.run_parameters, self._batch_run_parameters.get(qid, {}))
-
-    def _resolve_max_readout_span(self, backend: QubexBackend) -> None:
-        """Record the backend's default readout span when multiplexing leaves it blank."""
-        parameter = self.run_parameters.get("max_readout_span_ghz")
-        if parameter is None or parameter.value is not None:
-            return
-        if self._run_value("multiplex_readout"):
-            parameter.value = default_max_readout_span_ghz(self.get_experiment(backend))
 
     def _resolve_frequency_range(self, backend: QubexBackend, qid: str) -> None:
         parameter = self.run_parameters["frequency_range"]
@@ -573,11 +565,6 @@ class CheckResonatorQubitMapping(QubexTask):
                 simultaneous_drive=self._run_value("simultaneous_drive"),
             )
 
-    def _max_readout_span(self, exp: Any) -> float:
-        """The explicit readout span override, or the backend default when it is blank."""
-        span = self._run_value("max_readout_span_ghz")
-        return default_max_readout_span_ghz(exp) if span is None else float(span)
-
     def _sweep(
         self,
         exp: Any,
@@ -592,7 +579,7 @@ class CheckResonatorQubitMapping(QubexTask):
             interval=self._run_value("interval"),
             simultaneous_drive=self._run_value("simultaneous_drive"),
             multiplex_readout=bool(self._run_value("multiplex_readout")),
-            max_readout_span_ghz=self._max_readout_span(exp),
+            max_readout_span_ghz=max_readout_span_ghz(self._run_value("max_readout_span_ghz"), exp),
             measure_pair=self._measure_pair,
             task_name=self.name,
             withhold=withhold,

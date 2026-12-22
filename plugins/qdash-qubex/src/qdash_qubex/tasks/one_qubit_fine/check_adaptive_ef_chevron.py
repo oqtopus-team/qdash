@@ -157,13 +157,14 @@ class CheckAdaptiveEFChevron(QubexTask):
         control_amplitude = self._get_calibration_value("control_amplitude")
         ge_frequency = self._get_calibration_value("control_frequency")
         ef_frequency = resolve_ef_seed_frequency(exp, label, ge_frequency)
-        exp.params.control_amplitude[label] = control_amplitude
-        exp.params.readout_amplitude[label] = self._get_calibration_value("readout_amplitude")
-        with exp.modified_frequencies(
-            {
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            control_amplitude={label: control_amplitude},
+            frequencies={
                 exp.ctx.resolve_ge_label(label): ge_frequency,
                 exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
-            }
+            },
         ):
             result = estimate_ef_frequency_from_chevron_adaptive(
                 exp=exp,
@@ -178,7 +179,3 @@ class CheckAdaptiveEFChevron(QubexTask):
                 save_image=False,
             )
         return RunResult(raw_result=result)
-
-    @override
-    def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
-        raise NotImplementedError(f"{self.name} does not support batch execution")

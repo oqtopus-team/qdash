@@ -21,11 +21,24 @@ To work from a terminal instead, use the [Pi CLI](/user-guide/pi-cli/).
 Confirm the project and chip, then ask a specific question. Name the time range when it matters;
 chat does not automatically send it. Start a new chat when the goal changes substantially.
 
-To use a calibration skill, type `/` at the start of the message. Select a skill, add the
-chip, targets, and goal after its name, then send. Selecting a skill leaves the message
-in the composer for review. For example, `/skill:qdash-zx90-optimization` guides a search
-on one directed coupling. Supply the allowed parameter bounds and hardware time budget,
-then review each proposed pipeline before it runs.
+To use a calibration skill, type `/` at the start of the message or after a space. Select a
+skill with the arrow keys and **Enter** or **Tab**, or with the mouse, then add the chip,
+targets, and goal after its name and send. A skill runs only from the start of a message, so
+a skill selected later in the text moves to the first line and the rest of the text becomes
+its input. Selecting a skill leaves the message in the composer for review. For example,
+`/skill:qdash-zx90-optimization` guides a search on one directed coupling. Supply the allowed
+parameter bounds and hardware time budget, then review each proposed pipeline before it runs.
+
+Unsent text stays with its chat in this browser: switching chats or reloading the page
+restores it, and sending the message clears it. If the message is refused before the answer
+starts, for example because another answer is still running in that chat, the text returns
+to the message box ahead of anything you typed since. The browser keeps drafts of up to
+100,000 characters for your 20 most recently edited chats. A longer draft, or one the
+browser has no room for, is not kept; a note under the message box says so.
+
+To reply to part of an answer, select that text and use **Quote in reply** below the answer.
+Without a selection, the whole answer is quoted; a long answer is shortened. The quote is
+added to your message as a Markdown blockquote.
 
 ### Check What the Agent Uses
 
@@ -44,6 +57,12 @@ will check next. Open **Worked for …** or **Work history** above a completed a
 these updates and tool activity. If an answer fails, any content received before the error stays
 in the conversation; treat it as unfinished.
 
+When the assistant runs a script that reads QDash data, the chat shows it as a card with its
+duration, how many tool calls it made, and how many failed. Select **Inspect** to open the
+script's **Steps** (each tool call with its status, time, and error), **Script**, and **Output**.
+For a script that made more than 200 tool calls, **Steps** lists the first 200; the call and
+failure counts still include every call.
+
 ### Add to an Answer in Progress, or Continue One
 
 Send a message while an answer runs to add guidance after its current step. Send figures in a
@@ -58,6 +77,26 @@ If **Report this error** appears, review its draft before posting it yourself.
 Use **Branch from here** on a completed answer to explore another direction. Branches share
 workspace files as they are now and answer one at a time. Deleting the last chat using a
 workspace removes it.
+
+### Manage a Long Chat
+
+The percentage beside the context labels shows how much of the model's context the chat uses.
+It turns yellow from 75% and red from 90%. Select it to see the token estimate, the messages
+the model sees, and how often earlier history was summarized.
+
+When a chat grows long, the Agent summarizes its earlier messages. An **Earlier messages were
+summarized** marker in the conversation shows where; select it to read the summary. The model
+sees the messages above the marker only through the summary, so restate any detail it misses. The stored conversation keeps every
+message.
+
+- To summarize now, select **Compact context**, or send `/compact`. Add a focus after the
+  command, such as `/compact keep the qubit IDs and fit results`. Compacting is refused while
+  an answer is running or while the chat waits for your reply or approval; try again once it
+  has finished.
+- To continue the work in a fresh chat, select **Handoff to new chat** and optionally say what
+  the new chat should focus on. The model writes a brief of the goal, progress, and next steps.
+  A new chat opens with the brief in the message box; review it, then send. The original chat
+  is not changed.
 
 ### Ask Agent Beside Any Page {#ask-ai-beside-any-page}
 

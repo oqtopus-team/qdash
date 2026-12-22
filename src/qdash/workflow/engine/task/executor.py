@@ -434,7 +434,7 @@ class TaskExecutor:
             except Exception:
                 logger.exception("Failed to record %s failure for qid=%s", task_name, qid)
         if execution_record is not None:
-            execution_record = self._finalize_execution(execution_record)
+            execution_record = self._update_execution(execution_record)
         return execution_record
 
     def _find_task(self, task_name: str, task_type: str, qid: str) -> BaseTaskResultModel | None:
@@ -892,9 +892,9 @@ class TaskExecutor:
         qids: "Sequence[str]",
         execution_record: "ExecutionRecord | None",
     ) -> tuple["ExecutionRecord | None", list[Exception]]:
-        """End each qid's run, record its history, and finalize the execution once.
+        """End each qid's run, record its history, and update the execution once.
 
-        A storage error never skips the remaining qids or the finalization: every
+        A storage error never skips the remaining qids or the execution update: every
         step is attempted, and the errors are returned for the caller to raise.
         """
         errors: list[Exception] = []
@@ -908,20 +908,13 @@ class TaskExecutor:
                 errors.append(error)
         if execution_record is not None:
             try:
-                execution_record = self._finalize_execution(execution_record)
+                # Chip history is snapshotted once per execution by finish_calibration,
+                # not per task: every task would rewrite the same daily document.
+                execution_record = self._update_execution(execution_record)
             except Exception as error:
-                logger.exception("Failed to finalize the execution after %s", task_name)
+                logger.exception("Failed to update the execution after %s", task_name)
                 errors.append(error)
         return execution_record, errors
-
-    def _finalize_execution(self, execution_record: "ExecutionRecord") -> "ExecutionRecord":
-        """Snapshot chip history and merge the final calibration data."""
-        self.history_recorder.create_chip_history_snapshot(
-            self.username,
-            chip_id=execution_record.chip_id,
-            project_id=execution_record.project_id,
-        )
-        return self._update_execution(execution_record)
 
     def _save_to_backend(
         self,

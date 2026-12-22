@@ -26,6 +26,7 @@ from qdash_qubex.tasks._multiplexed.one_qubit import (
     OneQubitBatchRunner,
     per_qubit_postprocess,
 )
+from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -99,11 +100,10 @@ class CheckT1(QubexTask):
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        self.output_parameters["t1"].value = result.data[label].t1 * 0.001  # convert to μs
-        self.output_parameters["t1"].error = result.data[label].t1_err * 0.001  # convert to μs
+        self.output_parameters["t1"].value = from_ns(result.data[label].t1, Unit.us)
+        self.output_parameters["t1"].error = from_ns(result.data[label].t1_err, Unit.us)
         output_parameters = self.attach_execution_id(execution_id)
         figures = [result.data[label].fit()["fig"]]
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
@@ -111,19 +111,19 @@ class CheckT1(QubexTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
-        labels = [exp.get_qubit_label(int(qid))]
-        readout_amp_param = self.input_parameters["readout_amplitude"]
-        exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
+        label = self.get_qubit_label(backend, qid)
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+        ):
+            result = exp.t1_experiment(
+                time_range=self.run_parameters["time_range"].get_value(),
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+                targets=[label],
+            )
 
-        result = exp.t1_experiment(
-            time_range=self.run_parameters["time_range"].get_value(),
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
-            targets=labels,
-        )
-
-        self.save_calibration(backend)
-        r2 = result.data[exp.get_qubit_label(int(qid))].r2
+        r2 = result.data[label].r2
         return RunResult(raw_result=result, r2={qid: r2})
 
     @cached_property
@@ -141,11 +141,11 @@ class CheckT1(QubexTask):
 
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Measure every group qubit's T1 in one Qubex call, as ``run`` does for one."""
-        labels = self.batch_runner.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
-        result = self.get_experiment(backend).t1_experiment(
-            time_range=self.run_parameters["time_range"].get_value(),
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
-            targets=labels,
-        )
+        with self.batch_runner.readout_amplitudes(backend, qids) as labels:
+            result = self.get_experiment(backend).t1_experiment(
+                time_range=self.run_parameters["time_range"].get_value(),
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+                targets=labels,
+            )
         return dict.fromkeys(qids, result)

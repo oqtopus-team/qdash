@@ -25,6 +25,11 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AgentChatCompactRequest,
+  AgentChatCompactResponse,
+  AgentChatContextResponse,
+  AgentChatHandoffRequest,
+  AgentChatHandoffResponse,
   AgentChatSessionResponse,
   AgentChatShareResponse,
   AgentChatShareStatusResponse,
@@ -641,6 +646,240 @@ export const useBranchAgentChatSession = <TError = HTTPValidationError,
         TContext
       > => {
       return useMutation(getBranchAgentChatSessionMutationOptions(options), queryClient);
+    }
+    /**
+ * Return the estimated tokens of the chat's model context against the model's window.
+ *
+ * Read-only, also while a turn runs. A chat with no turn yet has an empty context.
+ * @summary Get how full a chat session's model context is
+ */
+export const getAgentChatContext = (
+    sessionId: string,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<AgentChatContextResponse>(
+      {url: `/agent/chat/sessions/${sessionId}/context`, method: 'GET', signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetAgentChatContextQueryKey = (sessionId: string,) => {
+    return [
+    `/agent/chat/sessions/${sessionId}/context`
+    ] as const;
+    }
+
+
+export const getGetAgentChatContextQueryOptions = <TData = Awaited<ReturnType<typeof getAgentChatContext>>, TError = HTTPValidationError>(sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentChatContext>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAgentChatContextQueryKey(sessionId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAgentChatContext>>> = ({ signal }) => getAgentChatContext(sessionId, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: sessionId !== null && sessionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAgentChatContext>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAgentChatContextQueryResult = NonNullable<Awaited<ReturnType<typeof getAgentChatContext>>>
+export type GetAgentChatContextQueryError = HTTPValidationError
+
+
+export function useGetAgentChatContext<TData = Awaited<ReturnType<typeof getAgentChatContext>>, TError = HTTPValidationError>(
+ sessionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentChatContext>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAgentChatContext>>,
+          TError,
+          Awaited<ReturnType<typeof getAgentChatContext>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAgentChatContext<TData = Awaited<ReturnType<typeof getAgentChatContext>>, TError = HTTPValidationError>(
+ sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentChatContext>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAgentChatContext>>,
+          TError,
+          Awaited<ReturnType<typeof getAgentChatContext>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAgentChatContext<TData = Awaited<ReturnType<typeof getAgentChatContext>>, TError = HTTPValidationError>(
+ sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentChatContext>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get how full a chat session's model context is
+ */
+
+export function useGetAgentChatContext<TData = Awaited<ReturnType<typeof getAgentChatContext>>, TError = HTTPValidationError>(
+ sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentChatContext>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAgentChatContextQueryOptions(sessionId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Summarize the chat's earlier history now, keeping the latest messages verbatim.
+ *
+ * The stored transcript keeps every message; only what the model sees is summarized.
+ * Refused with 409 while the chat or one of its branches answers, or while the chat
+ * waits for the user's answer or approval.
+ * @summary Compact a chat session's model context
+ */
+export const compactAgentChatContext = (
+    sessionId: string,
+    agentChatCompactRequest: AgentChatCompactRequest,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<AgentChatCompactResponse>(
+      {url: `/agent/chat/sessions/${sessionId}/compact`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: agentChatCompactRequest, signal
+    },
+      options);
+    }
+
+
+
+
+export const getCompactAgentChatContextMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof compactAgentChatContext>>, TError,{sessionId: string;data: AgentChatCompactRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof compactAgentChatContext>>, TError,{sessionId: string;data: AgentChatCompactRequest}, TContext> => {
+
+const mutationKey = ['compactAgentChatContext'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof compactAgentChatContext>>, {sessionId: string;data: AgentChatCompactRequest}> = (props) => {
+          const {sessionId,data} = props ?? {};
+
+          return  compactAgentChatContext(sessionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CompactAgentChatContextMutationResult = NonNullable<Awaited<ReturnType<typeof compactAgentChatContext>>>
+    export type CompactAgentChatContextMutationBody = AgentChatCompactRequest
+    export type CompactAgentChatContextMutationError = HTTPValidationError
+
+    /**
+ * @summary Compact a chat session's model context
+ */
+export const useCompactAgentChatContext = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof compactAgentChatContext>>, TError,{sessionId: string;data: AgentChatCompactRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof compactAgentChatContext>>,
+        TError,
+        {sessionId: string;data: AgentChatCompactRequest},
+        TContext
+      > => {
+      return useMutation(getCompactAgentChatContextMutationOptions(options), queryClient);
+    }
+    /**
+ * Ask the chat's model for a handoff brief: goal, constraints, progress, and next steps.
+ *
+ * The chat itself is not changed. The brief is meant as the first message of a new
+ * chat, which the user reviews before sending.
+ * @summary Write a brief that continues a chat session in a new one
+ */
+export const handoffAgentChatSession = (
+    sessionId: string,
+    agentChatHandoffRequest: AgentChatHandoffRequest,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<AgentChatHandoffResponse>(
+      {url: `/agent/chat/sessions/${sessionId}/handoff`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: agentChatHandoffRequest, signal
+    },
+      options);
+    }
+
+
+
+
+export const getHandoffAgentChatSessionMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof handoffAgentChatSession>>, TError,{sessionId: string;data: AgentChatHandoffRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof handoffAgentChatSession>>, TError,{sessionId: string;data: AgentChatHandoffRequest}, TContext> => {
+
+const mutationKey = ['handoffAgentChatSession'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof handoffAgentChatSession>>, {sessionId: string;data: AgentChatHandoffRequest}> = (props) => {
+          const {sessionId,data} = props ?? {};
+
+          return  handoffAgentChatSession(sessionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type HandoffAgentChatSessionMutationResult = NonNullable<Awaited<ReturnType<typeof handoffAgentChatSession>>>
+    export type HandoffAgentChatSessionMutationBody = AgentChatHandoffRequest
+    export type HandoffAgentChatSessionMutationError = HTTPValidationError
+
+    /**
+ * @summary Write a brief that continues a chat session in a new one
+ */
+export const useHandoffAgentChatSession = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof handoffAgentChatSession>>, TError,{sessionId: string;data: AgentChatHandoffRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof handoffAgentChatSession>>,
+        TError,
+        {sessionId: string;data: AgentChatHandoffRequest},
+        TContext
+      > => {
+      return useMutation(getHandoffAgentChatSessionMutationOptions(options), queryClient);
     }
     /**
  * Return the snapshot of one of the caller's chats shared with the current project.

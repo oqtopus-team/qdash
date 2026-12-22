@@ -75,11 +75,12 @@ def capture_task_progress(
             progress_data = progress.to_dict()
             for task_model in task_models:
                 task_model.note = {**task_model.note, "progress": progress_data}
-                history_recorder.update_progress(
-                    project_id=project_id,
-                    task_id=task_model.task_id,
-                    progress=progress,
-                )
+            # A batch shares one progress stream; one write covers all its qids.
+            history_recorder.update_progress(
+                project_id=project_id,
+                task_ids=[task_model.task_id for task_model in task_models],
+                progress=progress,
+            )
 
         return report
 
