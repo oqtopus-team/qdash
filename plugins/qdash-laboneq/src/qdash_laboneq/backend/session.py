@@ -32,6 +32,7 @@ import logging
 import os
 import re
 import socket
+import stat
 import threading
 import time
 from contextlib import suppress
@@ -346,7 +347,7 @@ class SetupLease:
                 "does not provide"
             ) from e
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+        fd = _open_lock_file(path)
         try:
             while True:
                 try:
@@ -403,6 +404,35 @@ class SetupLease:
     ) -> None:
         """Release the lease."""
         self.release()
+
+
+def _open_lock_file(path: Path) -> int:
+    """Open or create the lock file at ``path``, refusing anything but a regular file.
+
+    The lock directory is shared with other users, so the file at a predictable name may have
+    been replaced. Writing the holder truncates the file, so a symbolic link must never be
+    followed (``O_NOFOLLOW``) and the opened object must be a regular file.
+
+    Raises:
+        OSError: If ``path`` is a symbolic link or not a regular file, or cannot be opened.
+
+    """
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(path, flags, 0o666)
+    except OSError as e:
+        if path.is_symlink():
+            raise OSError(e.errno, f"Refusing the lock file {path}: it is a symbolic link") from e
+        raise
+    try:
+        regular = stat.S_ISREG(os.fstat(fd).st_mode)
+    except BaseException:
+        os.close(fd)
+        raise
+    if not regular:
+        os.close(fd)
+        raise OSError(f"Refusing the lock file {path}: it is not a regular file")
+    return fd
 
 
 def _write_holder(fd: int, setup_key: str) -> None:
@@ -503,12 +533,12 @@ def call_with_timeout(
         raise ExperimentTimeoutError(f"LabOne Q {what} did not finish within {timeout_s:g} s")
     if interrupted is not None:
         # The helper thread finished before the call was abandoned and will not clean up, and
-        # the value never reaches the caller: clean it up here.
+        # the value never reaches the caller. The cleanup may block on the instruments, so it
+        # runs on a thread of its own rather than holding up the interrupted caller.
         if on_late is not None:
-            try:
-                on_late(values[0] if values else None)
-            except Exception:
-                _LOGGER.exception("Cleanup after an interrupted LabOne Q %s failed", what)
+            cleanup = on_late
+            value = values[0] if values else None
+            _notify(lambda: cleanup(value), f"cleanup after an interrupted {what}")
         raise interrupted
     if errors:
         raise errors[0]
@@ -517,6 +547,8 @@ def call_with_timeout(
 
 def _notify(action: Callable[[], None], what: str) -> threading.Thread:
     """Run ``action`` on a daemon thread, so a blocking vendor call never holds up the caller.
+
+    Its failure is logged, not raised: it is an abort or a cleanup nobody waits for.
 
     Returns the thread, so whoever releases the setup can wait for ``action`` to finish first.
     """
@@ -668,8 +700,9 @@ class LabOneQSession:
         """Run ``request`` and release ``run_lease``, or hand it to the abandoned run.
 
         A run that fails or is interrupted leaves the LabOne Q session in an unknown state, so
-        the session disconnects and the next run reconnects. A run that times out is abandoned
-        at once: the runner is asked to abort on another thread, the session forgets the runner,
+        the session disconnects and the next run reconnects; the disconnect runs on a helper
+        thread that keeps the leases until it is done, so the failure returns at once. A run
+        that times out is abandoned at once: the runner is asked to abort on another thread, the session forgets the runner,
         and the helper thread releases the leases only when the run, the abort, and the close
         have all returned, so the caller waits about ``run_timeout_s`` and no longer, and nothing
         of the abandoned run touches the setup once someone else holds it.
@@ -704,19 +737,17 @@ class LabOneQSession:
                 abandoned=abandoned,
             )
         except BaseException:
+            # The session forgets the runner and its lease either way; whoever cleans up owns
+            # them now and releases the leases only after the runner is closed.
             with self._state_lock:
-                if abandoned.is_set():
-                    # The helper thread owns the runner and the leases now.
-                    if self._runner is runner:
-                        self._runner = None
-                    if self._session_lease is session_lease:
-                        self._session_lease = None
-                else:
-                    try:
-                        self._release()
-                    finally:
-                        if run_lease is not None:
-                            run_lease.release()
+                if self._runner is runner:
+                    self._runner = None
+                if self._session_lease is session_lease:
+                    self._session_lease = None
+            if not abandoned.is_set():
+                # The run failed promptly, but closing the runner may block on the
+                # instruments: close it on a helper thread so the failure returns at once.
+                _notify(lambda: late(None), "cleanup after a failed run")
             raise
         if run_lease is not None:
             run_lease.release()

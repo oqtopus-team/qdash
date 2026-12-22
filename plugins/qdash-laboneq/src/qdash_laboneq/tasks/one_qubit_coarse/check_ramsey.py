@@ -19,7 +19,12 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
-from qdash_laboneq.analysis.fitting import FitError, FitResult, fit_damped_cosine
+from qdash_laboneq.analysis.fitting import (
+    FitError,
+    FitResult,
+    fit_damped_cosine,
+    oscillation_frequency_range,
+)
 from qdash_laboneq.analysis.plotting import fit_figure
 from qdash_laboneq.analysis.signal import projected_signal
 from qdash_laboneq.backend import ExperimentRequest
@@ -98,19 +103,22 @@ class CheckRamsey(LabOneQTask):
         """Convert the delays to seconds and check the detuning resolves on the delay grid.
 
         Raises:
-            ValueError: If a delay is negative, the detuning is not positive or exceeds the
-                Nyquist frequency of the delay step, or the count or an input is invalid.
+            ValueError: If a delay is negative, the detuning lies outside the frequencies the
+                fringe fit resolves on the delay grid, or the count or an input is invalid.
 
         """
         delays = self.run_sweep("delay_range") * _S_PER_NS
         detuning = self.run_float("detuning")
         if delays[0] < 0:
             raise ValueError("delay_range must not be negative")
-        nyquist = 0.5 / float(np.min(np.diff(delays)))
-        if not 0 < detuning < nyquist:
+        # The fringe fit searches this range; on a nonuniform grid its upper end is set by
+        # the mean delay step, not the smallest one.
+        lowest, highest = oscillation_frequency_range(delays)
+        if not lowest < detuning < highest:
             raise ValueError(
-                f"detuning must be positive and below the Nyquist frequency {nyquist:.0f} Hz of "
-                "the delay step"
+                f"detuning must lie between {lowest:.0f} Hz (a quarter period over the delays) "
+                f"and {highest:.0f} Hz (the Nyquist frequency of the mean delay step), the "
+                "range the fringe fit resolves"
             )
         temporary = self.temporary_parameters()
         drive = self.native_or_baseline(temporary, baseline, "resonance_frequency_ge")

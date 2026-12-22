@@ -273,3 +273,33 @@ def test_a_value_that_overflows_in_the_conversion_is_refused() -> None:
         PARAMETER_MAP["t1"].to_qdash(1e308)
     with pytest.raises(ParameterMappingError, match="out of range"):
         native_changes({"readout_frequency": {"value": 1e308, "unit": "GHz"}})
+
+
+def test_hardware_preflight_expands_the_qpu_path_before_reading_its_provenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qdash_laboneq.backend.export import QpuExporter
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    emulated = QpuExporter(
+        tmp_path / "exports",
+        baseline=load_qpu(qpu_document()),
+        mode="emulation",
+        resolve_uid=lambda qid: f"q{qid}",
+    )
+    emulated.update("0", {"t1": {"value": 31.25, "unit": "μs"}})
+    hardware = options(mode="hardware", server_host="ds", qpu="~/exports/qpu.json")
+    with pytest.raises(PreflightError, match="emulation mode"):
+        load_setup(hardware)
+
+
+def test_a_new_export_dir_needs_only_a_writable_existing_ancestor(tmp_path: Path) -> None:
+    nested = tmp_path / "exports" / "laboneq" / "lab"
+    load_setup(options(export_dir=str(nested)))
+    assert not (tmp_path / "exports").exists()
+
+    a_file = tmp_path / "a-file"
+    a_file.write_text("")
+    for export_dir in (a_file, a_file / "sub" / "dir"):
+        with pytest.raises(PreflightError, match="not a writable directory"):
+            load_setup(options(export_dir=str(export_dir)))

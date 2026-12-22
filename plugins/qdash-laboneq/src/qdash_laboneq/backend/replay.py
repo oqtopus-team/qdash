@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from qdash_laboneq.backend.qpu import QuantumElementView
     from qdash_laboneq.backend.session import AcquisitionResult, DataOrigin, ExperimentRequest
 
-RECORDING_FORMAT: Final = "qdash-laboneq-replay/1"
+RECORDING_FORMAT: Final = "qdash-laboneq-replay/2"
 
 # Offsets of the modelled qubit from its baseline, which the tune-up should recover.
 RESONATOR_OFFSET_HZ: Final = 600_000.0
@@ -181,6 +181,41 @@ def _complex_pair(value: Any, where: str) -> complex:
     return complex(value[0], value[1])
 
 
+def acquisition_settings(request: ExperimentRequest, element: QuantumElementView) -> dict[str, Any]:
+    """Return what an acquisition depends on besides its sweep, as plain JSON values.
+
+    That is the experiment options (``count``, the Ramsey ``detuning``), the temporary
+    parameters, and the quantum element's effective parameters: the serialized ones with the
+    temporary parameters applied, which hold the drive and readout frequencies, the local
+    oscillators, and the pulse amplitudes. A recording replays only for the same settings.
+    """
+    effective = {**dict(element.parameters), **dict(request.temporary_parameters)}
+    settings = {
+        "options": dict(request.options),
+        "temporary_parameters": dict(request.temporary_parameters),
+        "parameters": effective,
+    }
+    # The JSON round trip makes NumPy scalars plain values, as they are once recorded.
+    return json.loads(json.dumps(settings, allow_nan=False, default=_json_scalar))
+
+
+def _json_scalar(value: object) -> object:
+    if isinstance(value, np.generic):
+        return value.item()
+    raise TypeError(f"{type(value).__name__} is not a JSON value")
+
+
+def _component(value: object, shape: tuple[int, ...], where: str) -> np.ndarray:
+    try:
+        array = np.asarray(value, dtype=np.float64)
+    except (TypeError, ValueError) as e:
+        raise LabOneQConfigError(f"{where} is not a list of numbers: {e}") from e
+    if array.shape != shape:
+        # NumPy would broadcast a shorter component; a recording must match point by point.
+        raise LabOneQConfigError(f"{where} has shape {array.shape}; the sweep has {shape}")
+    return array
+
+
 class RecordedReplay:
     """Acquisitions recorded earlier, replayed for the same sweep only."""
 
@@ -198,7 +233,7 @@ class RecordedReplay:
 
         Raises:
             LabOneQConfigError: If there is no recording, it is malformed, or it was taken
-                with another sweep or other calibration states.
+                with another sweep, other acquisition settings, or other calibration states.
 
         """
         path = recording_path(self.directory, request.experiment, request.qubit)
@@ -220,12 +255,19 @@ class RecordedReplay:
             raise LabOneQConfigError(
                 f"Replay recording {path} was taken with another sweep than {request.name} asks"
             )
+        expected = acquisition_settings(request, element)
+        if document.get("settings") != expected:
+            raise LabOneQConfigError(
+                f"Replay recording {path} was taken with other acquisition settings (options, "
+                f"temporary parameters, or {element.uid} parameters) than {request.name} uses "
+                "now; record it again"
+            )
         result = document.get("result")
         if not isinstance(result, dict):
             raise LabOneQConfigError(f"{path} has no result")
-        data = np.asarray(result.get("real"), dtype=np.float64) + 1j * np.asarray(
-            result.get("imag"), dtype=np.float64
-        )
+        real = _component(result.get("real"), request.sweep.shape, f"{path} result.real")
+        imag = _component(result.get("imag"), request.sweep.shape, f"{path} result.imag")
+        data = real + 1j * imag
         raw_traces = document.get("cal_traces") or {}
         if not isinstance(raw_traces, dict) or set(raw_traces) != set(cal_states):
             raise LabOneQConfigError(
@@ -243,8 +285,15 @@ class RecordedReplay:
         )
 
 
-def write_recording(result: AcquisitionResult, replay_dir: str | Path) -> Path:
-    """Record an acquisition so a later emulation can replay it; returns the file written."""
+def write_recording(
+    result: AcquisitionResult, replay_dir: str | Path, element: QuantumElementView
+) -> Path:
+    """Record an acquisition so a later emulation can replay it; returns the file written.
+
+    ``element`` is the quantum element as the session loaded it (``LabOneQBackend.baseline``),
+    whose effective parameters are recorded with the experiment options, so the recording is
+    replayed only for an acquisition with the same settings.
+    """
     path = recording_path(replay_dir, result.request.experiment, result.request.qubit)
     path.parent.mkdir(parents=True, exist_ok=True)
     document = {
@@ -252,6 +301,7 @@ def write_recording(result: AcquisitionResult, replay_dir: str | Path) -> Path:
         "experiment": result.request.experiment,
         "qubit": result.request.qubit,
         "origin": result.origin,
+        "settings": acquisition_settings(result.request, element),
         "sweep": result.request.sweep.tolist(),
         "result": {"real": result.data.real.tolist(), "imag": result.data.imag.tolist()},
         "cal_traces": {

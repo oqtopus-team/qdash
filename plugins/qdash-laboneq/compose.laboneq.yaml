@@ -10,28 +10,59 @@
 # Without further settings it runs the emulation demo shipped in the worker image. For a lab
 # setup, set LABONEQ_PLUGINS to a hardware plugins.yaml (see examples/hardware/) and
 # LABONEQ_CONFIG_DIR to the directory with its device_setup.yaml and qpu.json.
+# The deployment's override tree (QDASH_CONFIG_OVERRIDE_PATH, ./config by default) stays in
+# effect: laboneq-config copies it into the laboneq-config volume before the other services
+# start and merges LABONEQ_PLUGINS over its app/plugins.yaml there (mappings by key, the
+# LabOne Q values winning), and api and both workers read that copy. Run
+# `docker compose ... up -d` again after changing either file.
 # Compose resolves the relative paths below, extends included, against deploy/, the first
 # file's directory.
 
 services:
-  api:
-    build:
+  laboneq-config:
+    # Runs once per `up`: writes the combined override tree, then exits.
+    build: &laboneq-api-build
       context: ../plugins/qdash-laboneq
       dockerfile: Dockerfile.api
       args:
         QDASH_API_IMAGE: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
     image: qdash-laboneq-api:${QDASH_VERSION:-latest}
+    # Root only to write the fresh volume; the files it writes are world-readable.
+    user: "0"
+    restart: "no"
+    network_mode: none
+    entrypoint:
+      - /app/.venv/bin/python
+      - -m
+      - qdash_laboneq.compose_config
+      - /app/config.d
+      - /laboneq/plugins.yaml
+      - /app/laboneq-config
+    command: []
+    volumes:
+      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config.d:ro
+      - laboneq-config:/app/laboneq-config
+    configs:
+      - source: laboneq-plugins
+        target: /laboneq/plugins.yaml
+
+  api:
+    build: *laboneq-api-build
+    image: qdash-laboneq-api:${QDASH_VERSION:-latest}
     environment: &laboneq-environment
       DEFAULT_BACKEND: laboneq
       QDASH_CONFIG_OVERRIDE_DIR: /app/laboneq-config
-    configs: &laboneq-configs
-      - source: laboneq-plugins
-        target: /app/laboneq-config/app/plugins.yaml
+    volumes: &laboneq-config-volume
+      - laboneq-config:/app/laboneq-config:ro
+    depends_on: &laboneq-config-ready
+      laboneq-config:
+        condition: service_completed_successfully
 
   user-flow-worker:
     # The backend runs on its own worker; this one keeps the API's default and configuration.
     environment: *laboneq-environment
-    configs: *laboneq-configs
+    volumes: *laboneq-config-volume
+    depends_on: *laboneq-config-ready
 
   laboneq-worker:
     # Same environment, data, and dependencies as user-flow-worker, on its own image and pool.
@@ -44,8 +75,9 @@ services:
         QDASH_WORKER_BASE: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-worker-base-py312:${QDASH_VERSION:-latest}
     image: qdash-laboneq-worker:${QDASH_VERSION:-latest}
     environment: *laboneq-environment
-    configs: *laboneq-configs
+    depends_on: *laboneq-config-ready
     volumes:
+      - laboneq-config:/app/laboneq-config:ro
       - laboneq-worker-logs:/app/logs
       # Device setup descriptor and serialized QPU of a lab setup, read-only.
       - ${LABONEQ_CONFIG_DIR:-../plugins/qdash-laboneq/examples/hardware}:/laboneq_config:ro
@@ -56,11 +88,13 @@ services:
       - ${LABONEQ_LOCK_DIR:-laboneq-locks}:/laboneq_locks
 
 configs:
-  # Merged over the image's config/app/plugins.yaml; keys not set here keep the image's values.
+  # Merged over the deployment's and the image's app/plugins.yaml; keys not set here keep
+  # their values.
   laboneq-plugins:
     file: ${LABONEQ_PLUGINS:-../plugins/qdash-laboneq/examples/emulation/plugins.yaml}
 
 volumes:
+  laboneq-config:
   laboneq-worker-logs:
   laboneq-exports:
   laboneq-locks:

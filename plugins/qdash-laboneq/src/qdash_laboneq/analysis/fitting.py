@@ -31,6 +31,9 @@ _REFINE_PASSES: Final = 4
 _OSCILLATION_OVERSAMPLE: Final = 8
 _DECAY_GRID_POINTS: Final = 48
 _REFINE_POINTS: Final = 33
+# Largest number of floats one batch of candidate curves may hold (8 MiB): the grids grow
+# with the square of the sweep size, so they are searched in batches, never all at once.
+_BATCH_ELEMENTS: Final = 1 << 20
 
 
 class FitError(ValueError):
@@ -171,6 +174,25 @@ def _sorted_distinct(x: np.ndarray, y: np.ndarray, what: str) -> tuple[np.ndarra
     return x, y
 
 
+def _argmin_batched(
+    count: int, points: int, rss_of: Callable[[np.ndarray], np.ndarray], *, width: int = 1
+) -> int:
+    """Return the index of the candidate with the smallest residual, searching in batches.
+
+    ``rss_of`` gets an array of candidate indices and returns their residuals; each batch
+    holds at most ``_BATCH_ELEMENTS`` floats of ``width`` basis rows of ``points`` points per
+    candidate. Ties go to the lowest index, as ``np.argmin`` over the whole grid would.
+    """
+    per_batch = max(1, _BATCH_ELEMENTS // (points * width))
+    best_index, best_rss = 0, math.inf
+    for start in range(0, count, per_batch):
+        rss = rss_of(np.arange(start, min(start + per_batch, count)))
+        local = int(np.argmin(rss))
+        if float(rss[local]) < best_rss:
+            best_index, best_rss = start + local, float(rss[local])
+    return best_index
+
+
 def _narrow(grid: np.ndarray, index: int, *, log: bool) -> np.ndarray:
     lo, hi = grid[max(index - 1, 0)], grid[min(index + 1, grid.size - 1)]
     return (np.geomspace if log else np.linspace)(lo, hi, _REFINE_POINTS)
@@ -247,9 +269,16 @@ def fit_lorentzian(f: np.ndarray, y: np.ndarray) -> FitResult:
     widths = np.geomspace(w_low, w_high, _LORENTZ_WIDTH_POINTS)
     center, width = float(centers[0]), float(widths[0])
     for _ in range(_REFINE_PASSES):
-        basis = _lorentzian(f[None, None, :], centers[:, None, None], widths[None, :, None])
-        _, _, rss = _project(basis, y)
-        i, j = np.unravel_index(int(np.argmin(rss)), rss.shape)
+
+        def lorentzian_rss(
+            k: np.ndarray, cs: np.ndarray = centers, ws: np.ndarray = widths
+        ) -> np.ndarray:
+            i, j = np.divmod(k, ws.size)
+            return _project(_lorentzian(f[None, :], cs[i][:, None], ws[j][:, None]), y)[2]
+
+        i, j = divmod(
+            _argmin_batched(centers.size * widths.size, f.size, lorentzian_rss), widths.size
+        )
         center, width = float(centers[i]), float(widths[j])
         c_lo, c_hi = centers[max(i - 1, 0)], centers[min(i + 1, centers.size - 1)]
         w_lo, w_hi = widths[max(j - 1, 0)], widths[min(j + 1, widths.size - 1)]
@@ -293,8 +322,13 @@ def fit_lorentzian(f: np.ndarray, y: np.ndarray) -> FitResult:
     )
 
 
-def _oscillation_frequencies(x: np.ndarray) -> tuple[float, float]:
-    """Return the frequency search range of a sweep: a quarter period over it to Nyquist."""
+def oscillation_frequency_range(x: np.ndarray) -> tuple[float, float]:
+    """Return the frequencies the oscillation fits search for a sorted sweep ``x``.
+
+    From a quarter period over the sweep to the Nyquist frequency of its mean spacing, in the
+    inverse units of ``x``. A task checks its expected frequency against this range before it
+    acquires, so it never takes data the fit cannot resolve.
+    """
     span = float(x[-1] - x[0])
     return 0.25 / span, 0.5 * (x.size - 1) / span
 
@@ -313,14 +347,17 @@ def fit_cosine_rabi(x: np.ndarray, y: np.ndarray) -> FitResult:
     """
     x, y = _clean(x, y, minimum=5)
     x, y = _sorted_distinct(x, y, "Amplitudes")
-    low, high = _oscillation_frequencies(x)
+    low, high = oscillation_frequency_range(x)
     frequencies = np.linspace(low, high, _OSCILLATION_OVERSAMPLE * x.size)
     frequency = float(frequencies[0])
     for _ in range(_REFINE_PASSES):
-        phase = 2 * np.pi * frequencies[:, None] * x[None, :]
-        basis = np.stack([np.ones_like(phase), np.cos(phase), np.sin(phase)], axis=-2)
-        _, rss_grid = _solve_linear(basis, y)
-        best = int(np.argmin(rss_grid))
+
+        def cosine_rss(k: np.ndarray, fs: np.ndarray = frequencies) -> np.ndarray:
+            phase = 2 * np.pi * fs[k][:, None] * x[None, :]
+            basis = np.stack([np.ones_like(phase), np.cos(phase), np.sin(phase)], axis=-2)
+            return _solve_linear(basis, y)[1]
+
+        best = _argmin_batched(frequencies.size, x.size, cosine_rss, width=3)
         frequency = float(frequencies[best])
         frequencies = _narrow(frequencies, best, log=False)
     omega = 2 * np.pi * frequency
@@ -378,18 +415,25 @@ def fit_damped_cosine(t: np.ndarray, y: np.ndarray) -> FitResult:
     """
     t, y = _clean(t, y, minimum=6)
     t, y = _sorted_distinct(t, y, "Delays")
-    f_low, f_high = _oscillation_frequencies(t)
+    f_low, f_high = oscillation_frequency_range(t)
     tau_low, tau_high = float(np.min(np.diff(t))), 10 * float(t[-1])
     frequencies = np.linspace(f_low, f_high, _OSCILLATION_OVERSAMPLE * t.size)
     taus = np.geomspace(tau_low, tau_high, _DECAY_GRID_POINTS)
     frequency, tau = float(frequencies[0]), float(taus[0])
     for _ in range(_REFINE_PASSES):
-        phase = 2 * np.pi * frequencies[:, None, None] * t[None, None, :]
-        envelope = np.exp(-t[None, None, :] / taus[None, :, None])
-        cos, sin = envelope * np.cos(phase), envelope * np.sin(phase)
-        basis = np.stack([np.ones_like(cos), cos, sin], axis=-2)
-        _, rss_grid = _solve_linear(basis, y)
-        i, j = np.unravel_index(int(np.argmin(rss_grid)), rss_grid.shape)
+
+        def fringe_rss(
+            k: np.ndarray, fs: np.ndarray = frequencies, ts: np.ndarray = taus
+        ) -> np.ndarray:
+            i, j = np.divmod(k, ts.size)
+            phase = 2 * np.pi * fs[i][:, None] * t[None, :]
+            envelope = np.exp(-t[None, :] / ts[j][:, None])
+            cos, sin = envelope * np.cos(phase), envelope * np.sin(phase)
+            return _solve_linear(np.stack([np.ones_like(cos), cos, sin], axis=-2), y)[1]
+
+        i, j = divmod(
+            _argmin_batched(frequencies.size * taus.size, t.size, fringe_rss, width=3), taus.size
+        )
         frequency, tau = float(frequencies[i]), float(taus[j])
         frequencies = _narrow(frequencies, int(i), log=False)
         taus = _narrow(taus, int(j), log=True)

@@ -98,11 +98,21 @@ For a lab setup, point the overlay at your files (paths relative to `deploy/`, o
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `LABONEQ_PLUGINS` | `examples/emulation/plugins.yaml` | The `config/app/plugins.yaml` override with the backend's options |
+| `LABONEQ_PLUGINS` | `examples/emulation/plugins.yaml` | The backend's options, merged over the deployment's `app/plugins.yaml` |
 | `LABONEQ_CONFIG_DIR` | `examples/hardware` | Mounted read-only at `/laboneq_config`: `device_setup.yaml` and `qpu.json` |
 | `LABONEQ_LOCK_DIR` | a named volume | Mounted at `/laboneq_locks`; a directory shared with other users of the instruments |
 
 Exports are kept in the `laboneq-exports` volume, mounted at `/laboneq_exports`.
+
+The deployment's configuration overrides (`QDASH_CONFIG_OVERRIDE_PATH`, `deploy/config` by
+default) stay in effect. QDash reads a single override directory, so before the other services
+start a one-shot `laboneq-config` service (`python -m qdash_laboneq.compose_config`) copies
+that tree into the `laboneq-config` volume and merges `LABONEQ_PLUGINS` over its
+`app/plugins.yaml` there: mappings merge by key, a list or any other value from
+`LABONEQ_PLUGINS` replaces the deployment's, and every other file, such as
+`app/settings.yaml` or `agent/`, is copied as is. `api`, `user-flow-worker`, and
+`laboneq-worker` read that copy. Run the `up` command again after changing either side. A
+deployment that still has only the legacy `app/backend.yaml` is refused, as QDash refuses it.
 
 ## Configure
 
@@ -173,7 +183,9 @@ problem it found:
 - every `qubit_map` target present in the QPU, and the QPU's elements of the supported class;
 - in `hardware` mode, any `<...>`, `xxxx`, `changeme`, or `placeholder` left in the descriptor or
   `server_host`, any instrument address that is not a `DEVnnnn` serial, and a QPU exported from
-  an emulation session (see [Export accepted calibration](#export-accepted-calibration)).
+  an emulation session (see [Export accepted calibration](#export-accepted-calibration));
+- in either mode, a `replay_dir` that is not a directory, and an `export_dir` whose nearest
+  existing ancestor is not a writable directory (preflight creates nothing).
 
 Unit mapping between QDash outputs and the native `TunableTransmonQubit` parameters is fixed and
 explicit; a value in an unexpected unit, or one that is not finite before or after the
@@ -215,12 +227,16 @@ and exports record the mode. The setup lock key of an emulated setup is
 ### Replay recordings
 
 `replay_dir` holds one JSON file per experiment and quantum element,
-`<replay_dir>/<experiment>/<uid>.json`, in the `qdash-laboneq-replay/1` format that
+`<replay_dir>/<experiment>/<uid>.json`, in the `qdash-laboneq-replay/2` format that
 `qdash_laboneq.backend.replay.write_recording` writes from an acquisition: the sweep, the
-complex result, and the calibration traces. A missing recording, a different sweep, or missing
-calibration states is an error; it never falls back to the synthetic model. To record a
-hardware run for later replay, call `write_recording(run_result.raw_result, replay_dir)` on the
-`RunResult` of a task run on hardware.
+complex result, the calibration traces, and the acquisition settings (the experiment options,
+the temporary parameters, and the quantum element's parameters with them applied). A missing
+recording, a different sweep, different settings, a real or imaginary part that does not match
+the sweep's shape, or missing calibration states is an error; it never falls back to the
+synthetic model. Recordings in the `/1` format, which kept no settings, are refused; record
+them again. To record a hardware run for later replay, call
+`write_recording(run_result.raw_result, replay_dir, element)` on the `RunResult` of a task run
+on hardware, with the quantum element of the run's QPU.
 
 ## Set up the hardware
 
@@ -292,9 +308,12 @@ loaded is never changed. Without them, the QPU baseline is used. The output name
 descriptions match the Qubex and qm tasks, so results from each backend land on the same
 metrics.
 
-The `LabOne Q Calibration` template runs the five tasks in the order of the table on MUX 0, one
-qubit at a time (`execution_mode="sequential"`), because the backend runs one experiment at a
-time on a setup. `mux_ids` selects other MUXes, otherwise `qids` selects qubits.
+The `LabOne Q Calibration` template runs the five tasks in the order of the table, one qubit at
+a time (`execution_mode="sequential"`), because the backend runs one experiment at a time on a
+setup. `mux_ids` selects MUXes, otherwise `qids` selects qubits. With neither, it calibrates
+qubits `0` and `1`, the two quantum elements of the example QPU: a MUX of a chip without a
+topology covers four qubits, and the tasks refuse a qubit the QPU does not define. For a lab's
+own QPU, edit `QIDS` in the template or pass `mux_ids` or `qids`.
 
 The spectroscopies fit a Lorentzian to the magnitude of the IQ signal (a dip for the
 resonator). Rabi, T1, and Ramsey use the `g` and `e` calibration traces the experiments acquire
@@ -304,8 +323,9 @@ covariance: `A·cos(2πfa + φ) + C` for Rabi (the pi amplitude is the first amp
 the extremum opposite to the zero-amplitude signal, and the pi/2 amplitude where the
 oscillation has turned half as far), `A·exp(-t/T) + C` for T1, and `A·exp(-t/T)·cos(2πft + φ) + C` for Ramsey. Following
 laboneq-applications, the Ramsey `qubit_frequency` is the drive frequency plus the detuning
-minus the fitted fringe frequency; a detuning above the Nyquist frequency of the delay step is
-refused.
+minus the fitted fringe frequency. The fringe fit searches from a quarter period over the
+delays up to the Nyquist frequency of the mean delay step, so a `detuning` outside that range
+is refused before the experiment runs.
 
 ## Data integrity
 
@@ -341,7 +361,9 @@ rejection, not a zero. The figure, a Plotly JSON `FigureArtifact`, is still save
   `qdash-laboneq-<key>.lock` in that directory, so QDash workers in other processes and on
   other hosts that share the directory wait too. The lock file records the holder's host, PID,
   and start time, and a claim that times out raises `SetupBusyError` naming that holder. Other
-  tools can honor the same lock by taking an exclusive `flock` on the files.
+  tools can honor the same lock by taking an exclusive `flock` on the files. Because the
+  directory is shared, a lock file that is a symbolic link or not a regular file is refused,
+  never followed or truncated.
 - Connecting, every experiment, and disconnecting run under the lease. With the default
   `execution` scope each of them claims the setup for itself, so a `disconnect()` waits for
   another owner instead of disconnecting under it, and raises `SetupBusyError` (leaving the
@@ -351,8 +373,9 @@ rejection, not a zero. The figure, a Plotly JSON `FigureArtifact`, is still save
   once, about `connect_timeout_s` or `run_timeout_s` after it started. The run is asked to
   abort, and its helper thread keeps the runner and the lease: it closes the runner and
   releases the lease only after the vendor call has returned, so the next owner never shares
-  the setup with an abandoned call. The next task reconnects. A run that fails closes the
-  session the same way, at once.
+  the setup with an abandoned call. The next task reconnects, replacing the closed session. A
+  run that fails returns its error at once too: a helper thread closes the runner and only then
+  releases the lease.
 
 ## Export accepted calibration
 
@@ -364,18 +387,21 @@ results it accepted. The export uses LabOne Q's own serialization:
 - `<export_dir>/qpu.json` is the current export, which a later session or another LabOne Q user
   loads with `laboneq.serializers.load`. It starts as a copy of the baseline QPU.
 - `<export_dir>/versions/qpu-vNNNN.json` keeps every version, never overwritten.
-- `<export_dir>/audit.jsonl` records each write, rollback, restore, and failed verification: the
+- `<export_dir>/audit.jsonl` records each write, rollback, restore, and failed write: the
   version, the quantum element, each native parameter with its previous and new value, the mode,
   and the SHA-256 of the file before and after.
 - `qpu.json.provenance.json`, and one sidecar per version, records the mode that produced the
-  values.
+  values. `qpu.json` and its sidecar are published as a pair: a write that fails part way puts
+  the previous pair back (or removes both on the first export), removes the new version files,
+  and records `write_failed` in the audit log.
 
 Each write changes only the mapped native parameters of one quantum element, in native units,
 and preserves every other field as read. Values are checked first (frequencies and times
 positive and finite, amplitudes in `(0, 1]`). The file is written atomically, read back and
 compared with the intended document, and loaded with `laboneq.serializers.from_dict` and
 compared parameter by parameter; a write that fails verification is undone before the error
-propagates. Rollback restores the previous values of the fields a write changed, and reports a
+propagates. The first export is written even when the values equal the baseline, so `verify`
+has a file to check; later writes that change nothing are skipped. Rollback restores the previous values of the fields a write changed, and reports a
 conflict instead of overwriting a field that changed since.
 
 To use an export, point `qpu` at `<export_dir>/qpu.json` (or a version file). Hardware

@@ -185,6 +185,26 @@ def test_invalid_run_parameters_fail_before_the_setup_is_claimed(
     assert lab.experiments == []
 
 
+def test_ramsey_refuses_a_detuning_the_fringe_fit_cannot_resolve(emulated, lab) -> None:
+    from qdash_laboneq.analysis.fitting import oscillation_frequency_range
+
+    # A short first step would allow 62.5 MHz by the smallest step, but the fit searches only
+    # up to the Nyquist frequency of the mean step: 525 kHz on this grid.
+    delays: list[float] = [0, 8, *range(1_000, 20_001, 1_000)]
+    _, highest = oscillation_frequency_range(np.asarray(delays) * 1e-9)
+    assert highest == pytest.approx(525e3)
+    task = CheckRamsey()
+    task.run_parameters["delay_range"].value_type = "list"
+    task.run_parameters["delay_range"].value = delays
+    task.run_parameters["detuning"].value = 1.4e6
+    task.preprocess(emulated, "0")
+    with pytest.raises(ValueError, match="Nyquist frequency of the mean delay step"):
+        task.prepare_run(emulated, "0")
+    task.run_parameters["detuning"].value = 400e3
+    task.prepare_run(emulated, "0")
+    assert lab.experiments == []
+
+
 def test_an_unknown_qubit_fails_in_prepare_run(emulated) -> None:
     with pytest.raises(LabOneQConfigError, match="qubit_map"):
         CheckT1().prepare_run(emulated, "9")

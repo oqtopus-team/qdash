@@ -35,6 +35,7 @@ import re
 import tempfile
 import threading
 from collections.abc import Callable, Generator, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -63,6 +64,14 @@ _EXPORT_LOCK: Final = threading.Lock()
 
 NativeLoader = Callable[[Mapping[str, Any]], Mapping[str, Mapping[str, Any]]]
 """Loads a serialized QPU with LabOne Q and returns each element's parameters by UID."""
+
+
+@dataclass(frozen=True)
+class _Published:
+    """The bytes of the current export and of its provenance sidecar; ``None`` if absent."""
+
+    qpu: bytes | None
+    provenance: bytes | None
 
 
 class ExportError(RuntimeError):
@@ -187,12 +196,23 @@ class QpuExporter:
             finally:
                 os.close(fd)
 
-    def _read_current(self) -> tuple[QpuDocument, bytes | None]:
-        if not self.current_path.is_file():
-            return self.baseline, None
+    @property
+    def current_provenance_path(self) -> Path:
+        """The provenance sidecar of the current export."""
+        return provenance_path(self.current_path)
+
+    def _read_pair(self) -> _Published:
+        """Return the bytes of the current export and of its provenance, ``None`` if absent."""
+        qpu = self.current_path.read_bytes() if self.current_path.is_file() else None
+        sidecar = self.current_provenance_path
+        return _Published(qpu, sidecar.read_bytes() if sidecar.is_file() else None)
+
+    def _read_current(self) -> tuple[QpuDocument, _Published]:
+        published = self._read_pair()
+        if published.qpu is None:
+            return self.baseline, published
         self._check_current_provenance()
-        data = self.current_path.read_bytes()
-        return parse_qpu(data.decode("utf-8"), str(self.current_path)), data
+        return parse_qpu(published.qpu.decode("utf-8"), str(self.current_path)), published
 
     def _check_current_provenance(self) -> None:
         """Refuse to build on an export another mode produced, or one of unknown origin.
@@ -272,57 +292,77 @@ class QpuExporter:
     def _write(
         self,
         document: QpuDocument,
-        previous: bytes | None,
+        previous: _Published,
         entry: Mapping[str, Any],
     ) -> int:
         """Write ``document`` as the next version and the current export, verified.
 
-        Returns the version number. On a failed verification the previous current export is
-        restored and the version file removed.
+        The export and its provenance are published as a pair: the provenance first, so the
+        export is never visible without the mode that produced it, then the export, the
+        verification, and the audit entry. If any step after the version file's exclusive
+        creation fails, writing that file included, the previous pair is put back and the new
+        version removed before the error propagates. Returns the version number.
         """
         version = self._next_version()
         data = document.to_json().encode("utf-8")
         version_path = self.export_dir / VERSIONS_DIR / f"qpu-v{version:04d}.json"
-        provenance = {
-            "mode": self.mode,
-            "version": version,
-            "baseline": self.baseline.source,
-            "laboneq_creator": document.creator,
-            "sha256": _sha256(data),
-        }
-        version_path.parent.mkdir(parents=True, exist_ok=True)
-        with version_path.open("xb") as handle:
-            handle.write(data)
-        _atomic_write(provenance_path(version_path), json.dumps(provenance).encode())
-        _atomic_write(self.current_path, data)
-        try:
-            self._verify_document(document)
-        except BaseException:
-            self._put_back(previous)
-            version_path.unlink(missing_ok=True)
-            provenance_path(version_path).unlink(missing_ok=True)
-            self._audit({**entry, "event": "verify_failed", "version": version})
-            raise
-        _atomic_write(provenance_path(self.current_path), json.dumps(provenance).encode())
-        self._audit(
+        provenance = json.dumps(
             {
-                **entry,
-                "version": version,
-                "file": str(version_path),
-                "sha256_before": _sha256(previous),
-                "sha256_after": _sha256(data),
                 "mode": self.mode,
-                "native_verified": self._native_loader is not None,
+                "version": version,
+                "baseline": self.baseline.source,
+                "laboneq_creator": document.creator,
+                "sha256": _sha256(data),
             }
-        )
+        ).encode()
+        version_path.parent.mkdir(parents=True, exist_ok=True)
+        # Exclusive create: a version file that already exists is never touched, and one this
+        # call created is removed again by the recovery below.
+        handle = version_path.open("xb")
+        try:
+            with handle:
+                handle.write(data)
+            _atomic_write(provenance_path(version_path), provenance)
+            _atomic_write(self.current_provenance_path, provenance)
+            _atomic_write(self.current_path, data)
+            self._verify_document(document)
+            # Inside the recovery: an update whose audit entry is missing is not published.
+            self._audit(
+                {
+                    **entry,
+                    "version": version,
+                    "file": str(version_path),
+                    "sha256_before": _sha256(previous.qpu),
+                    "sha256_after": _sha256(data),
+                    "mode": self.mode,
+                    "native_verified": self._native_loader is not None,
+                }
+            )
+        except BaseException:
+            try:
+                self._put_back(previous)
+            finally:
+                version_path.unlink(missing_ok=True)
+                provenance_path(version_path).unlink(missing_ok=True)
+                with contextlib.suppress(Exception):
+                    self._audit({**entry, "event": "write_failed", "version": version})
+            raise
         return version
 
-    def _put_back(self, previous: bytes | None) -> None:
-        if previous is None:
+    def _put_back(self, previous: _Published) -> None:
+        """Put the export and its provenance back to ``previous``, removing absent ones.
+
+        The export goes first when it is removed and last when it is written, so it is never
+        left without the provenance that belongs to it.
+        """
+        if previous.qpu is None:
             self.current_path.unlink(missing_ok=True)
-            provenance_path(self.current_path).unlink(missing_ok=True)
+        if previous.provenance is None:
+            self.current_provenance_path.unlink(missing_ok=True)
         else:
-            _atomic_write(self.current_path, previous)
+            _atomic_write(self.current_provenance_path, previous.provenance)
+        if previous.qpu is not None:
+            _atomic_write(self.current_path, previous.qpu)
 
     def target_files(self, output_parameters: dict[str, Any]) -> set[str]:
         """Return the current export if any output maps to a native parameter."""
@@ -333,12 +373,20 @@ class QpuExporter:
         return {str(self.current_path)} if mapped else set()
 
     def snapshot(self, qid: str, output_parameters: dict[str, Any]) -> dict[str, bytes | None]:
-        """Return the bytes of the current export, or ``None`` before the first export."""
+        """Return the bytes of the current export and of its provenance.
+
+        Either is ``None`` while it does not exist. :meth:`restore` puts both back together,
+        so a restored export never carries the provenance of another version.
+        """
         del qid
         if not self.target_files(output_parameters):
             return {}
-        path = self.current_path
-        return {str(path): path.read_bytes() if path.is_file() else None}
+        with self._locked():
+            published = self._read_pair()
+        return {
+            str(self.current_path): published.qpu,
+            str(self.current_provenance_path): published.provenance,
+        }
 
     def update(self, qid: str, output_parameters: dict[str, Any]) -> set[str]:
         """Export the accepted outputs of ``qid``; returns the files changed."""
@@ -361,11 +409,14 @@ class QpuExporter:
         with self._locked():
             current, previous = self._read_current()
             element = current.element(uid)
-            if all(element.parameters.get(k) == v for k, v in changes.items()):
+            unchanged = all(element.parameters.get(k) == v for k, v in changes.items())
+            # Without an export yet, write one even for the baseline's values, so the accepted
+            # result exists as an export that verify() and a later session can read.
+            if unchanged and previous.qpu is not None:
                 return set()
             updated = current.with_parameters(uid, changes)
             undo = ParamsFileUndo(
-                existed=previous is not None,
+                existed=previous.qpu is not None,
                 previous_data={"element": uid},
                 fields={
                     name: ParamsFieldUndo(
@@ -396,13 +447,16 @@ class QpuExporter:
         """Return the current export if it holds the accepted outputs of ``qid``.
 
         Raises:
-            ExportError: If a native parameter differs from the accepted value.
+            ExportError: If there is no export, or a native parameter differs from the accepted
+                value.
 
         """
         uid, changes = self._changes(qid, output_parameters)
         if not changes:
             return set()
-        current, _ = self._read_current()
+        current, published = self._read_current()
+        if published.qpu is None:
+            raise ExportError(f"{self.current_path} does not exist; nothing was exported")
         element = current.element(uid)
         for name, value in changes.items():
             if element.parameters.get(name) != value:
@@ -440,7 +494,7 @@ class QpuExporter:
                     and not conflicts
                     and reverted.document == self.baseline.document
                 ):
-                    self._put_back(None)
+                    self._put_back(_Published(None, None))
                     self._audit({"event": "rollback", "element": uid, "removed": path})
                     removed.append(path)
                     continue
@@ -454,10 +508,23 @@ class QpuExporter:
         )
 
     def restore(self, snapshot: dict[str, bytes | None]) -> None:
-        """Put the current export back to a :meth:`snapshot`."""
+        """Put the current export and its provenance back to a :meth:`snapshot`, together.
+
+        Raises:
+            LabOneQConfigError: If the snapshot names a file this exporter does not publish.
+
+        """
+        known = {str(self.current_path), str(self.current_provenance_path)}
+        unknown = sorted(set(snapshot) - known)
+        if unknown:
+            raise LabOneQConfigError(f"{unknown[0]} is not this exporter's current export")
+        if not snapshot:
+            return
+        # A snapshot without the provenance entry predates the export or holds none of it.
+        restored = _Published(
+            snapshot.get(str(self.current_path)),
+            snapshot.get(str(self.current_provenance_path)),
+        )
         with self._locked():
-            for path, data in snapshot.items():
-                if Path(path) != self.current_path:
-                    raise LabOneQConfigError(f"{path} is not this exporter's current export")
-                self._put_back(data)
-                self._audit({"event": "restore", "sha256_after": _sha256(data)})
+            self._put_back(restored)
+            self._audit({"event": "restore", "sha256_after": _sha256(restored.qpu)})

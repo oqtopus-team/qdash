@@ -70,8 +70,12 @@ class LabOneQSetup:
 
 
 def provenance_path(qpu_path: str | Path) -> Path:
-    """Return the sidecar a QDash export writes next to a serialized QPU."""
-    path = Path(qpu_path)
+    """Return the sidecar a QDash export writes next to a serialized QPU.
+
+    The path is expanded as ``load_qpu`` expands it, so ``~/exports/qpu.json`` finds the
+    sidecar of the file that is actually loaded.
+    """
+    path = Path(qpu_path).expanduser()
     return path.with_name(path.name + PROVENANCE_SUFFIX)
 
 
@@ -139,8 +143,12 @@ def _directory_problems(options: LabOneQBackendOptions) -> list[str]:
     if options.replay_dir is not None and not Path(options.replay_dir).expanduser().is_dir():
         problems.append(f"replay_dir {options.replay_dir} is not a directory")
     if options.export_dir is not None:
-        export_dir = Path(options.export_dir).expanduser()
-        existing = export_dir if export_dir.exists() else export_dir.parent
+        export_dir = Path(options.export_dir).expanduser().absolute()
+        # The exporter creates missing directories, so a new export_dir needs only its nearest
+        # existing ancestor to be a writable directory. Nothing is created here.
+        existing = export_dir
+        while not existing.exists() and existing != existing.parent:
+            existing = existing.parent
         if not existing.is_dir() or not os.access(existing, os.W_OK):
             problems.append(f"export_dir {options.export_dir} is not a writable directory")
     return problems

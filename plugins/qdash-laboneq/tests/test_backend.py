@@ -193,3 +193,19 @@ def test_the_lock_keys_name_the_data_server_and_every_instrument(make_backend) -
         "device/dev12001",
     )
     assert make_backend("emulation").lock_keys() == ("emulation/test_setup",)
+
+
+def test_connect_replaces_a_session_a_failed_run_closed(make_backend, lab) -> None:
+    from fake_laboneq import request
+
+    backend = make_backend("hardware")
+    backend.connect()
+    lab.fail_run = RuntimeError("sequencer error")
+    with pytest.raises(RuntimeError, match="sequencer error"):
+        backend.run_experiment(request())
+    lab.fail_run = None
+    assert not backend.is_connected
+    backend.connect()
+    assert backend.is_connected
+    assert len(lab.connects) == 2
+    backend.disconnect()

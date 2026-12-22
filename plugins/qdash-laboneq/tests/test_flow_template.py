@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
+from helpers import EXAMPLES
 from qdash.calibration import MuxTargets, OneQubit, QubitTargets, TaskCall
 
 from qdash.api.services.flow.target_defaults import flow_parameter_names, resolve_target_defaults
@@ -80,12 +81,16 @@ def test_the_backend_choice_is_part_of_the_resolved_context() -> None:
     assert other["context"] == FakeContext("alice", "lab", "p", "custom")
 
 
-def test_defaults_to_mux_0_one_qubit_at_a_time() -> None:
+def test_defaults_to_the_example_qpu_s_two_qubits_one_at_a_time() -> None:
     result = run_flow(username="alice")
 
+    # The example QPU defines q0 and q1 only; a default MUX would expand to four qubits.
+    assert result["targets"] == QubitTargets(qids=["0", "1"])
+    assert template.QIDS == ["0", "1"]
+    example = json.loads((EXAMPLES / "emulation" / "qpu.json").read_text(encoding="utf-8"))
+    uids = {element["__data__"]["uid"] for element in example["__data__"]["quantum_elements"]}
+    assert {f"q{qid}" for qid in template.QIDS} == uids
     # Sequential matches the backend's one-experiment-at-a-time setup lock.
-    assert result["targets"] == MuxTargets(mux_ids=[0], exclude_qids=[])
-    assert template.MUX_IDS == [0]
     [step] = result["steps"]
     assert isinstance(step, OneQubit)
     assert step.step_id == "calibration"
@@ -133,7 +138,7 @@ def test_the_default_task_list_is_not_shared_between_runs() -> None:
 
 
 def test_execution_dialog_reads_the_template_default_targets() -> None:
-    assert resolve_target_defaults(SOURCE, FUNCTION, {}) == FlowTargetOverride(mux_ids=[0])
+    assert resolve_target_defaults(SOURCE, FUNCTION, {}) == FlowTargetOverride(qids=["0", "1"])
 
 
 @pytest.mark.parametrize(

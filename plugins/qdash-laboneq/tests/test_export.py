@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import pytest
 from helpers import qpu_document
 
 from qdash.plugin_sdk import ConfigPersistenceCapability, ParamsApplyRecord
-from qdash_laboneq.backend import LabOneQExportCapability, PreflightError
+from qdash_laboneq.backend import LabOneQConfigError, LabOneQExportCapability, PreflightError
 from qdash_laboneq.backend.export import ExportError, QpuExporter
 from qdash_laboneq.backend.preflight import load_setup, provenance_path
 from qdash_laboneq.backend.qpu import load_qpu, parse_qpu
@@ -148,7 +149,7 @@ def test_a_failed_round_trip_restores_the_previous_export(tmp_path) -> None:
         "qpu-v0001.json",
         "qpu-v0001.json.provenance.json",
     ]
-    assert audit(bad)[-1]["event"] == "verify_failed"
+    assert audit(bad)[-1]["event"] == "write_failed"
 
 
 def test_apply_records_undo_and_rollback_restores_untouched_fields(tmp_path) -> None:
@@ -184,10 +185,11 @@ def test_snapshot_and_restore(tmp_path) -> None:
     target = exporter(tmp_path)
     assert target.snapshot("0", {"ramsey_frequency": {"value": 1, "unit": "MHz"}}) == {}
     snapshot = target.snapshot("0", T1)
-    assert snapshot == {str(target.current_path): None}
+    assert snapshot == {str(target.current_path): None, str(target.current_provenance_path): None}
     target.update("0", T1)
     target.restore(snapshot)
     assert not target.current_path.exists()
+    assert not target.current_provenance_path.exists()
 
 
 def test_hardware_refuses_to_load_an_export_from_emulation(make_backend, tmp_path) -> None:
@@ -289,3 +291,187 @@ def test_the_workflow_exports_a_task_s_accepted_outputs_through_the_capability(
     [entry] = audit(updater)
     assert set(entry["changes"]) == {"ge_drive_amplitude_pi", "ge_drive_amplitude_pi2"}
     assert entry["mode"] == "hardware"
+
+
+def test_restoring_a_snapshot_restores_the_provenance_of_that_version(tmp_path) -> None:
+    target = exporter(tmp_path)
+    target.update("0", T1)
+    first = target.snapshot("0", T1)
+    first_provenance = json.loads(target.current_provenance_path.read_text())
+    assert first_provenance["version"] == 1
+    target.update("0", {"t1": {"value": 20.0, "unit": "μs"}})
+    assert json.loads(target.current_provenance_path.read_text())["version"] == 2
+
+    target.restore(first)
+    restored = json.loads(target.current_provenance_path.read_text())
+    assert restored == first_provenance
+    assert restored["sha256"] == hashlib.sha256(target.current_path.read_bytes()).hexdigest()
+    with pytest.raises(LabOneQConfigError, match="not this exporter"):
+        target.restore({str(tmp_path / "other.json"): None})
+
+
+@pytest.mark.parametrize("failing", ["provenance", "qpu"])
+@pytest.mark.parametrize("first", [True, False])
+def test_a_failed_publication_puts_the_previous_pair_back(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, failing: str, first: bool
+) -> None:
+    from qdash_laboneq.backend import export as export_module
+
+    target = exporter(tmp_path)
+    if not first:
+        target.update("0", T1)
+    before = {
+        path: path.read_bytes()
+        for path in (target.current_path, target.current_provenance_path)
+        if path.exists()
+    }
+    broken = target.current_provenance_path if failing == "provenance" else target.current_path
+    real_write = export_module._atomic_write
+    failures = [OSError("disk full")]
+
+    def failing_write(path: Path, data: bytes) -> None:
+        # Fails once, so putting the previous pair back can succeed.
+        if path == broken and failures:
+            raise failures.pop()
+        real_write(path, data)
+
+    monkeypatch.setattr(export_module, "_atomic_write", failing_write)
+    with pytest.raises(OSError, match="disk full"):
+        target.update("0", {"t1": {"value": 20.0, "unit": "μs"}})
+    monkeypatch.undo()
+
+    after = {
+        path: path.read_bytes()
+        for path in (target.current_path, target.current_provenance_path)
+        if path.exists()
+    }
+    assert after == before
+    versions = sorted(p.name for p in (target.export_dir / "versions").glob("*.json"))
+    assert versions == ([] if first else ["qpu-v0001.json", "qpu-v0001.json.provenance.json"])
+    assert audit(target)[-1]["event"] == "write_failed"
+
+
+def _published(target: QpuExporter) -> dict[Path, bytes]:
+    return {
+        path: path.read_bytes()
+        for path in (target.current_path, target.current_provenance_path)
+        if path.exists()
+    }
+
+
+def _version_files(target: QpuExporter) -> list[str]:
+    return sorted(p.name for p in (target.export_dir / "versions").glob("*.json"))
+
+
+class _BrokenVersionFile:
+    """A version file handle that fails part way through writing it, or when closing it."""
+
+    def __init__(self, handle: IO[bytes], failing: str) -> None:
+        self._handle = handle
+        self._failing = failing
+
+    def __enter__(self) -> _BrokenVersionFile:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._handle.close()
+        if self._failing == "close":
+            raise OSError("disk full")
+
+    def write(self, data: bytes) -> int:
+        if self._failing == "write":
+            self._handle.write(data[: len(data) // 2])
+            raise OSError("disk full")
+        return self._handle.write(data)
+
+
+@pytest.mark.parametrize("failing", ["write", "close"])
+@pytest.mark.parametrize("first", [True, False])
+def test_a_partially_written_version_file_is_recovered(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, failing: str, first: bool
+) -> None:
+    target = exporter(tmp_path)
+    if not first:
+        target.update("0", T1)
+    before = _published(target)
+    real_open = Path.open
+
+    def open_version(self: Path, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        handle = real_open(self, mode, *args, **kwargs)
+        return _BrokenVersionFile(handle, failing) if mode == "xb" else handle
+
+    monkeypatch.setattr(Path, "open", open_version)
+    with pytest.raises(OSError, match="disk full"):
+        target.update("0", {"t1": {"value": 20.0, "unit": "μs"}})
+    monkeypatch.undo()
+
+    assert _published(target) == before
+    assert _version_files(target) == (
+        [] if first else ["qpu-v0001.json", "qpu-v0001.json.provenance.json"]
+    )
+    assert audit(target)[-1]["event"] == "write_failed"
+    assert audit(target)[-1]["version"] == (1 if first else 2)
+
+
+def test_an_existing_version_file_is_never_touched(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = exporter(tmp_path)
+    target.update("0", T1)
+    version = target.export_dir / "versions" / "qpu-v0001.json"
+    kept = {path: path.read_bytes() for path in (version, provenance_path(version))}
+    before = _published(target)
+    monkeypatch.setattr(target, "_next_version", lambda: 1)
+
+    with pytest.raises(FileExistsError):
+        target.update("0", {"t1": {"value": 20.0, "unit": "μs"}})
+
+    assert {path: path.read_bytes() for path in kept} == kept
+    assert _published(target) == before
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_an_export_whose_audit_entry_fails_is_not_published(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, first: bool
+) -> None:
+    target = exporter(tmp_path)
+    if not first:
+        target.update("0", T1)
+    before = _published(target)
+    real_audit = target._audit
+    failures = [OSError("audit log unwritable")]
+
+    def failing_audit(entry: Any) -> None:
+        # Only the success entry fails, so the write_failed entry is recorded.
+        if entry["event"] == "export" and failures:
+            raise failures.pop()
+        real_audit(entry)
+
+    monkeypatch.setattr(target, "_audit", failing_audit)
+    with pytest.raises(OSError, match="audit log unwritable"):
+        target.update("0", {"t1": {"value": 20.0, "unit": "μs"}})
+    monkeypatch.undo()
+
+    assert _published(target) == before
+    assert _version_files(target) == (
+        [] if first else ["qpu-v0001.json", "qpu-v0001.json.provenance.json"]
+    )
+    assert [entry["event"] for entry in audit(target)] == (
+        ["write_failed"] if first else ["export", "write_failed"]
+    )
+
+
+def test_the_first_export_is_written_even_with_the_baseline_s_values(tmp_path) -> None:
+    target = exporter(tmp_path)
+    baseline_pi = {"pi_amplitude": {"value": 0.5, "unit": "a.u."}}
+    assert target.baseline.element("q0").parameters["ge_drive_amplitude_pi"] == 0.5
+    with pytest.raises(ExportError, match="nothing was exported"):
+        target.verify("0", baseline_pi)
+
+    assert target.update("0", baseline_pi) == {str(target.current_path)}
+    assert target.current_path.is_file()
+    assert target.current_provenance_path.is_file()
+    assert target.verify("0", baseline_pi) == {str(target.current_path)}
+    # Once the export exists, the same values again change nothing.
+    assert target.update("0", baseline_pi) == set()
+    assert [entry["event"] for entry in audit(target)] == ["export"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 
@@ -145,8 +146,10 @@ def test_a_failed_run_closes_the_session_and_releases_the_lease() -> None:
     live.open()
     with pytest.raises(RuntimeError, match="instrument fault"):
         live.run(request())
-    assert runner.closed == 1
     assert not live.is_open
+    # The runner is closed on a helper thread, which releases the lease when it is done.
+    wait_for(lambda: claimable("s"))
+    assert runner.closed == 1
     with SetupLease("s", timeout_s=0.05, poll_interval_s=0.01):
         pass
 
@@ -393,9 +396,10 @@ def test_an_interrupt_as_the_call_finishes_still_cleans_up(
     with pytest.raises(Interrupt):
         call()
     monkeypatch.undo()
-    assert runner.closed == 1
     assert not live.is_open
-    assert claimable(key)
+    # The cleanup runs on a helper thread and releases the lease only after the close.
+    wait_for(lambda: claimable(key))
+    assert runner.closed == 1
     if step == "run":
         assert len(runner.runs) == 1
 
@@ -428,7 +432,64 @@ def test_an_interrupt_as_the_call_finishes_hands_the_value_to_on_late(
             abandoned=abandoned,
         )
     monkeypatch.undo()
-    assert late == ["runner"]
+    wait_for(lambda: late == ["runner"])
     assert abandoned.is_set()
     # Nothing was left running, so there was nothing to stop.
     assert stopped == []
+
+
+class BlockingClose(RecordingRunner):
+    """A runner whose close() blocks until the test lets it go, as a wedged disconnect would."""
+
+    def __init__(self, *, error: BaseException) -> None:
+        super().__init__(error=error)
+        self.close_entered = threading.Event()
+        self.close_release = threading.Event()
+
+    @override
+    def close(self) -> None:
+        self.close_entered.set()
+        self.close_release.wait(5)
+        super().close()
+
+
+@pytest.mark.parametrize("scope", ["execution", "session"])
+def test_a_failed_run_returns_at_once_while_a_helper_closes_the_runner(scope: str) -> None:
+    runner = BlockingClose(error=RuntimeError("instrument fault"))
+    key = f"failed-{scope}"
+    live = session(runner, scope=scope, key=key)
+    live.open()
+    start = time.monotonic()
+    with pytest.raises(RuntimeError, match="instrument fault"):
+        live.run(request())
+    assert time.monotonic() - start < 0.15
+    assert not live.is_open
+    assert runner.close_entered.wait(2)
+    # The disconnect is still blocked: the helper thread keeps the setup until it is done.
+    assert not claimable(key)
+    runner.close_release.set()
+    wait_for(lambda: claimable(key))
+    assert runner.closed == 1
+
+
+def test_a_lock_file_that_is_a_symbolic_link_is_refused(tmp_path) -> None:
+    victim = tmp_path / "victim.txt"
+    victim.write_text("precious")
+    lease = SetupLease("linked", timeout_s=0.05, poll_interval_s=0.01, lock_dir=tmp_path)
+    [path] = lease.lock_paths
+    path.symlink_to(victim)
+    with pytest.raises(OSError, match="symbolic link"):
+        lease.acquire()
+    assert not lease.held
+    assert victim.read_text() == "precious"
+    # The process lock taken before the file was refused is released again.
+    assert claimable("linked")
+
+
+def test_a_lock_file_that_is_not_a_regular_file_is_refused(tmp_path) -> None:
+    lease = SetupLease("fifo", timeout_s=0.05, poll_interval_s=0.01, lock_dir=tmp_path)
+    [path] = lease.lock_paths
+    os.mkfifo(path)
+    with pytest.raises(OSError, match="not a regular file"):
+        lease.acquire()
+    assert not lease.held

@@ -14,11 +14,13 @@ Default task order (each task reads the values the ones before it stored):
     - CheckT1: energy relaxation time
     - CheckRamsey: T2* and the qubit frequency, refined with a virtual detuning
 
-Targets are MUXes, as in the emulator templates. The flow resolves each MUX to its qubits from
-the chip and runs them one at a time by default (``execution_mode="sequential"``): the backend
-runs one experiment at a time under its setup lock, so parallel modes only queue behind it.
-``mux_ids`` selects MUXes, otherwise ``qids`` selects qubits. With neither, the flow calibrates
-``MUX_IDS``, MUX 0.
+``mux_ids`` selects MUXes, which the flow resolves to their qubits from the chip, otherwise
+``qids`` selects qubits. With neither, the flow calibrates ``QIDS``, qubits 0 and 1: the two
+quantum elements of the example QPU. A MUX of a chip without a topology covers four qubits, more
+than that QPU defines, so the default names the qubits instead. A hardware deployment edits
+``QIDS`` or passes ``mux_ids`` for its own chip. Qubits run one at a time by default
+(``execution_mode="sequential"``): the backend runs one experiment at a time under its setup
+lock, so parallel modes only queue behind it.
 
 The backend maps a numeric qubit ID ``"N"`` to quantum element ``qN`` unless the deployment's
 ``qubit_map`` option names another.
@@ -58,10 +60,10 @@ LABONEQ_CALIBRATION_TASKS: list[TaskCall] = [
     TaskCall(name="CheckRamsey"),
 ]
 
-# MUXes the template calibrates when neither mux_ids nor qids is given. Edit this list to
-# choose others, for example [0, 1]. Keep it a literal list so the execution dialog can show
-# these default targets.
-MUX_IDS: list[int] = [0]
+# Qubits the template calibrates when neither mux_ids nor qids is given: the two quantum
+# elements (q0, q1) of the example QPU. Edit this list for another QPU, or pass mux_ids. Keep it
+# a literal list so the execution dialog can show these default targets.
+QIDS: list[str] = ["0", "1"]
 
 
 @calibration_flow(session_name="LabOne Q Calibration")
@@ -83,9 +85,10 @@ def laboneq_calibration(
     Args:
         username: User name (from UI)
         chip_id: Chip ID (default: "LABONEQ-2Q")
-        mux_ids: MUX IDs to calibrate. Default: MUX_IDS (MUX 0) when qids is not given either.
+        mux_ids: MUX IDs to calibrate
         exclude_qids: Qubit IDs to leave out of the selected MUXes
-        qids: Qubit IDs to calibrate when mux_ids is not set
+        qids: Qubit IDs to calibrate when mux_ids is not set. Default: QIDS (qubits 0 and 1,
+            the example QPU) when mux_ids is not given either.
         execution_mode: How the one-qubit targets run (default: "sequential", one qubit at a
             time, which matches the one-experiment-at-a-time setup lock):
             - "sequential": one MUX and one qubit at a time
@@ -113,7 +116,7 @@ def laboneq_calibration(
     elif qids is not None:
         targets = QubitTargets(qids=qids)
     else:
-        targets = MuxTargets(mux_ids=MUX_IDS, exclude_qids=exclude_qids)
+        targets = QubitTargets(qids=QIDS)
     steps = [
         OneQubit(
             step_id="calibration",

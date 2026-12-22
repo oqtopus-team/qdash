@@ -164,6 +164,9 @@ class LabOneQBackend(BaseBackend):
     def connect(self) -> None:
         """Run the preflight and open the LabOne Q session; idempotent.
 
+        A session that a failed or timed-out run closed is replaced, so ``connect()`` always
+        leaves the backend connected or raises.
+
         Raises:
             PreflightError: If the configuration fails preflight.
             SetupBusyError: If the ``session`` lock scope cannot claim the setup in time.
@@ -173,7 +176,11 @@ class LabOneQBackend(BaseBackend):
         """
         with self._lock:
             if self._session is not None:
-                return
+                if self._session.is_open:
+                    return
+                # A failed or timed-out run closed it; connect again from the files.
+                self._session = None
+                self._setup = None
             setup = self.preflight()
             factory = self._runner_factory
             session = LabOneQSession(
@@ -233,10 +240,6 @@ class LabOneQBackend(BaseBackend):
     def get_instance(self) -> LabOneQSession:
         """Return the open LabOne Q session, connecting (or reconnecting) first when needed."""
         with self._lock:
-            if self._session is not None and not self._session.is_open:
-                # A failed or timed-out run closed it; connect again from the files.
-                self._session = None
-                self._setup = None
             self.connect()
             if self._session is None:
                 raise RuntimeError("The LabOne Q session failed to open")

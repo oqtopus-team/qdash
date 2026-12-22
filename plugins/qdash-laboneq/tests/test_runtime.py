@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 from fake_laboneq import PLACEHOLDER, FakeLab, fake_api, request
-from helpers import backend_options
+from helpers import backend_options, qpu_document
 from typing_extensions import override
 
 from qdash_laboneq.backend.config import LabOneQBackendOptions
@@ -124,8 +124,9 @@ def test_a_replay_of_another_shape_is_refused(lab: FakeLab) -> None:
 def test_recorded_replays_are_used_verbatim_and_never_fall_back(
     lab: FakeLab, tmp_path: Path
 ) -> None:
-    measured = runner(lab, "hardware").run(request("lifetime_measurement"))
-    write_recording(measured, tmp_path)
+    hardware = runner(lab, "hardware")
+    measured = hardware.run(request("lifetime_measurement"))
+    write_recording(measured, tmp_path, hardware.setup.qpu.element("q0"))
 
     replayed = runner(lab, replay_dir=str(tmp_path)).run(request("lifetime_measurement"))
     assert replayed.origin == "emulation_replay"
@@ -166,3 +167,45 @@ def test_loading_the_api_without_the_extra_names_it() -> None:
     with pytest.raises(ImportError, match=r"qdash-laboneq\[backend\]"):
         load_laboneq_api()
     assert "backend extra" in MISSING_LABONEQ_MESSAGE
+
+
+def test_a_recording_replays_only_for_the_same_acquisition_settings(
+    lab: FakeLab, tmp_path: Path
+) -> None:
+    hardware = runner(lab, "hardware")
+    q0 = hardware.setup.qpu.element("q0")
+    write_recording(hardware.run(request("ramsey")), tmp_path, q0)
+    replaying = runner(lab, replay_dir=str(tmp_path))
+    assert replaying.run(request("ramsey")).origin == "emulation_replay"
+
+    other_detuning = request("ramsey", options={"count": 16, "detuning": 2e6})
+    other_count = request("ramsey", options={"count": 32, "detuning": 1e6})
+    other_drive = request("ramsey", temporary_parameters={"resonance_frequency_ge": 5.001e9})
+    for changed in (other_detuning, other_count, other_drive):
+        with pytest.raises(LabOneQConfigError, match="other acquisition settings"):
+            replaying.run(changed)
+
+    # A changed baseline, such as a new drive frequency in the QPU, invalidates it too.
+    document = qpu_document()
+    document["__data__"]["quantum_elements"][0]["__data__"]["parameters"][
+        "resonance_frequency_ge"
+    ] = 5.002e9
+    with pytest.raises(LabOneQConfigError, match="other acquisition settings"):
+        runner(lab, replay_dir=str(tmp_path), qpu=document).run(request("ramsey"))
+
+
+@pytest.mark.parametrize("component", ["real", "imag"])
+def test_a_recording_with_a_short_component_is_refused(
+    lab: FakeLab, tmp_path: Path, component: str
+) -> None:
+    hardware = runner(lab, "hardware")
+    write_recording(
+        hardware.run(request("lifetime_measurement")), tmp_path, hardware.setup.qpu.element("q0")
+    )
+    recording = tmp_path / "lifetime_measurement" / "q0.json"
+    document = json.loads(recording.read_text())
+    # NumPy would broadcast a one-point component over the sweep.
+    document["result"][component] = document["result"][component][:1]
+    recording.write_text(json.dumps(document))
+    with pytest.raises(LabOneQConfigError, match=rf"result\.{component} has shape \(1,\)"):
+        runner(lab, replay_dir=str(tmp_path)).run(request("lifetime_measurement"))
