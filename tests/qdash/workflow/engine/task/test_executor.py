@@ -632,7 +632,7 @@ class TestTaskExecutorExecuteTask:
         mock_state_manager.update_task_status_to_failed.assert_called()
         mock_state_manager.update_task_status_to_completed.assert_called()
 
-    def test_execute_batch_emits_one_outcome_per_qid_when_a_later_qid_raises(
+    def test_execute_batch_records_one_outcome_per_qid_when_a_later_qid_raises(
         self,
         executor: TaskExecutor,
         mock_state_manager: MagicMock,
@@ -653,8 +653,10 @@ class TestTaskExecutorExecuteTask:
 
         task.postprocess = MagicMock(side_effect=postprocess)
 
-        with pytest.raises(TaskExecutionError, match="qid 4 crashed"):
-            executor.execute_batch(task, MockSession(), ["0", "4"])  # ty: ignore[invalid-argument-type]
+        _, results = executor.execute_batch(task, MockSession(), ["0", "4"])  # ty: ignore[invalid-argument-type]
+
+        assert not results["0"].success
+        assert not results["4"].success
 
         failures = [event for event in event_hook if isinstance(event, TaskFailedEvent)]
         assert len(failures) == len(event_hook)

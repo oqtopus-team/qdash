@@ -89,17 +89,12 @@ class _BackendSaver:
     def __init__(self, state_manager: TaskStateManager) -> None:
         self._state_manager = state_manager
         self.saves: dict[str, tuple[bool, set[str]]] = {}
-        self.mux_saves: dict[str, set[str]] = {}
 
     def save(
         self, task: Any, _record: ExecutionRecord, qid: str, _backend: Any, success: bool
     ) -> None:
         model = self._state_manager.get_task(task.get_name(), task.get_task_type(), qid)
         self.saves[qid] = (success, set(model.output_parameters))
-
-    def save_mux_qid(self, task: Any, _record: ExecutionRecord, qid: str, _backend: Any) -> None:
-        model = self._state_manager.get_task(task.get_name(), task.get_task_type(), qid)
-        self.mux_saves[qid] = set(model.output_parameters)
 
 
 class _FigureTask(MockTask):
@@ -153,7 +148,6 @@ class _Harness:
         )
         self.backend_saver = _BackendSaver(self.state)
         self.executor._backend_saver = cast("Any", self.backend_saver)
-        self.executor._mux_distributor._backend_saver = cast("Any", self.backend_saver)
         self.repository = MockExecutionRepository()
         self.record = ExecutionRecord.create(
             username="alice",
@@ -336,7 +330,8 @@ def test_mux_distribution_isolates_figure_failures_per_qid(tmp_path: Path) -> No
     member = harness.task("1")
     assert member.status == TaskStatusModel.COMPLETED
     assert set(member.output_parameters) == {"qubit_frequency"}
-    assert harness.backend_saver.mux_saves == {"1": {"qubit_frequency"}}
+    assert harness.backend_saver.saves["1"] == (True, {"qubit_frequency"})
+    assert harness.backend_saver.saves["2"] == (False, set())
     assert harness.execution_calib_data("1").keys() == {"qubit_frequency"}
     rejected = harness.task("2")
     assert rejected.status == TaskStatusModel.FAILED
@@ -370,5 +365,5 @@ def test_mux_distribution_survives_a_figure_saver_crash(
     assert _codes(member) == ["low_quality_level", FIGURE_SAVE_FAILED]
     assert member.figure_path == []
     assert _names(member.raw_data_path) == ["CheckFigureFaults_1_raw_0.nc"]
-    assert harness.backend_saver.mux_saves == {"1": {"qubit_frequency"}}
+    assert harness.backend_saver.saves["1"] == (True, {"qubit_frequency"})
     _assert_recorded_everywhere(harness, "1", TaskStatusModel.COMPLETED)
