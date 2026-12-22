@@ -63,7 +63,7 @@ let projectListRequests = 0;
 
 /** A project-scoped query and a project-independent one, like the app's generated hooks. */
 function Probe() {
-  const { projectId, role, isOwner, switchProject } = useProject();
+  const { projectId, role, isOwner, loading, switchProject } = useProject();
   const chips = useQuery({
     queryKey: ["/chips"],
     // Like the axios interceptor, the project header is read per request.
@@ -82,6 +82,7 @@ function Probe() {
   return (
     <div>
       <p data-testid="project">{projectId ?? "none"}</p>
+      <p data-testid="loading">{loading ? "loading" : "ready"}</p>
       <p data-testid="role">{`${role ?? "none"}${isOwner ? " (owner)" : ""}`}</p>
       <p data-testid="chips">{chips.data ?? "loading"}</p>
       <p data-testid="projects">{projects.data ?? "loading"}</p>
@@ -317,6 +318,24 @@ describe("ProjectProvider project switch", () => {
     expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBe("project-2");
   });
 
+  it("reports loading while the first project waits for /auth/me", async () => {
+    window.localStorage.clear();
+    authState.user = null;
+    authState.userLoading = true;
+    const { rerender } = renderProvider();
+    await act(async () => {});
+    // The list has loaded, but without a project yet the tab is not ready to show anything.
+    expect(screen.getByTestId("project").textContent).toBe("none");
+    expect(screen.getByTestId("loading").textContent).toBe("loading");
+
+    authState.user = { username: "alice", default_project_id: "project-2" };
+    authState.userLoading = false;
+    rerender();
+
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-2"));
+    expect(screen.getByTestId("loading").textContent).toBe("ready");
+  });
+
   it("falls back to the first project when /auth/me has failed", async () => {
     window.localStorage.clear();
     authState.user = null;
@@ -324,12 +343,14 @@ describe("ProjectProvider project switch", () => {
     const { rerender } = renderProvider();
     await act(async () => {});
     expect(screen.getByTestId("project").textContent).toBe("none");
+    expect(screen.getByTestId("loading").textContent).toBe("loading");
 
     // The request failed (a 500 or a network error): no user will come.
     authState.userLoading = false;
     rerender();
 
     await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
+    expect(screen.getByTestId("loading").textContent).toBe("ready");
     expect(screen.getByTestId("role").textContent).toBe("owner (owner)");
     expect(query().get("project")).toBe("project-1");
   });

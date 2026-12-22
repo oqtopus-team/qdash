@@ -313,6 +313,12 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   );
   const canEdit = can("write");
 
+  // While the first project waits for `/auth/me`, the tab has projects but none chosen yet;
+  // reporting that as loaded would flash the no-project state until the user arrives.
+  const awaitingSelection =
+    projectId === null && projects.length > 0 && (authLoading || userLoading);
+  const loading = isLoading || awaitingSelection;
+
   const value = useMemo<ProjectContextType>(
     () => ({
       currentProject: activeProject,
@@ -324,7 +330,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       isViewer,
       canEdit,
       can,
-      loading: isLoading,
+      loading,
       switchProject,
       refreshProjects,
     }),
@@ -338,7 +344,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       isViewer,
       canEdit,
       can,
-      isLoading,
+      loading,
       switchProject,
       refreshProjects,
     ],

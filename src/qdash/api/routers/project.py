@@ -243,6 +243,4 @@ def transfer_ownership(
         current_user, project_id=project_id, new_owner_username=new_owner.username
     )
     # The caller's role after the transfer: a previous owner is now an editor.
-    return ProjectService.to_project_response(
-        project, service.member_role(project.project_id, current_user)
-    )
+    return ProjectService.to_project_response(project, service.member_role(project, current_user))

@@ -97,7 +97,7 @@ def _get_membership_role(project_id: str, username: str, user_id: str | None) ->
 
 
 def effective_project_role(
-    project: "ProjectDocument", user: User, membership_role: ProjectRole | None
+    project: "ProjectDocument", user_id: str | None, membership_role: ProjectRole | None
 ) -> ProjectRole | None:
     """The user's role in the project, with the project's owner field as the single owner.
 
@@ -105,9 +105,17 @@ def effective_project_role(
     owner named by ``project.owner_user_id``, such as one an interrupted transfer left
     behind, counts as Editor. Without a membership, only that owner has access, as Owner.
     """
-    is_owner = bool(user.user_id) and project.owner_user_id == user.user_id
     if membership_role is None:
+        is_owner = bool(user_id) and project.owner_user_id == user_id
         return ProjectRole.OWNER if is_owner else None
+    return effective_membership_role(project, user_id, membership_role)
+
+
+def effective_membership_role(
+    project: "ProjectDocument", user_id: str | None, membership_role: ProjectRole
+) -> ProjectRole:
+    """An active membership's role, an owner one of anyone but the project's owner as Editor."""
+    is_owner = bool(user_id) and project.owner_user_id == user_id
     if membership_role == ProjectRole.OWNER and not is_owner:
         return ProjectRole.EDITOR
     return membership_role
@@ -140,7 +148,7 @@ def _check_permission(
         )
 
     role = effective_project_role(
-        project, user, _get_membership_role(project_id, user.username, user.user_id)
+        project, user.user_id, _get_membership_role(project_id, user.username, user.user_id)
     )
     if role is None:
         raise HTTPException(

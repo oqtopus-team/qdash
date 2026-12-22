@@ -70,6 +70,7 @@ class ProjectOwnershipMixin:
         project_id: str,
         new_owner_username: str,
         admin_username: str,
+        expected_owner_user_id: str | None = None,
     ) -> ProjectRecord:
         """Transfer project ownership to another user.
 
@@ -85,6 +86,9 @@ class ProjectOwnershipMixin:
             The new owner's username.
         admin_username : str
             The admin performing the transfer.
+        expected_owner_user_id : str | None
+            When set, the owner the requester was authorized as; the transfer is refused
+            if the project has another owner once the lock is held.
 
         Returns
         -------
@@ -98,6 +102,8 @@ class ProjectOwnershipMixin:
             400 if new owner is already the owner.
         ValidationError
             If the new owner's account is disabled.
+        PermissionDeniedError
+            If ``expected_owner_user_id`` no longer owns the project.
         ConflictError
             If another transfer of the project is in progress or changed the owner first, or
             the new owner already owns a project with the same name; memberships are left
@@ -118,7 +124,7 @@ class ProjectOwnershipMixin:
             )
         try:
             return self._transfer_ownership_locked(
-                project_id, new_owner_username, admin_username, token
+                project_id, new_owner_username, admin_username, token, expected_owner_user_id
             )
         finally:
             self._release_transfer_lock(project_id, token)
@@ -131,7 +137,12 @@ class ProjectOwnershipMixin:
             logger.exception("Could not release the transfer lock of project %s", project_id)
 
     def _transfer_ownership_locked(
-        self, project_id: str, new_owner_username: str, admin_username: str, token: str
+        self,
+        project_id: str,
+        new_owner_username: str,
+        admin_username: str,
+        token: str,
+        expected_owner_user_id: str | None,
     ) -> ProjectRecord:
         """Transfer ownership while ``token`` holds the project's transfer lock.
 
@@ -143,6 +154,12 @@ class ProjectOwnershipMixin:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Project '{project_id}' not found",
+            )
+        # An owner's request was authorized before the lock: a transfer that completed
+        # meanwhile made someone else the owner, whom the request may not overrule.
+        if expected_owner_user_id is not None and project.owner_user_id != expected_owner_user_id:
+            raise PermissionDeniedError(
+                "Only the project owner or a system administrator can transfer ownership"
             )
 
         target_user = self._user_repo.find_one({"username": new_owner_username})
@@ -373,9 +390,21 @@ class ProjectOwnershipMixin:
                 updated_at=membership.system_info.updated_at,
                 epoch=epoch,
             )
-        repo.ensure_owner_role_with_epoch(
+        ensured = repo.ensure_owner_role_with_epoch(
             undo.project_id, undo.old_owner_user_id, updated_at=now(), epoch=epoch
         )
+        if not ensured:
+            # The owner may have had no membership; one a later transfer wrote is kept, as
+            # the unique membership index refuses the insert.
+            repo.create_membership_with_epoch(
+                undo.project_id,
+                user_id=undo.old_owner_user_id,
+                username=undo.old_owner_username,
+                role=ProjectRole.OWNER,
+                invited_by_user_id=None,
+                invited_by=None,
+                epoch=epoch,
+            )
 
     def transfer_ownership_as(
         self, requester: User, project_id: str, new_owner_username: str
@@ -402,7 +431,7 @@ class ProjectOwnershipMixin:
             # As for every project permission, an owner membership left behind by an
             # interrupted transfer does not make its holder the owner.
             role = effective_project_role(
-                project, requester, membership.role if membership is not None else None
+                project, requester.user_id, membership.role if membership is not None else None
             )
             if role != ProjectRole.OWNER:
                 raise PermissionDeniedError(
@@ -421,15 +450,19 @@ class ProjectOwnershipMixin:
                 raise ValidationError(
                     f"User '{new_owner_username}' must be an active member of the project"
                 )
+        is_admin = requester.system_role == SystemRole.ADMIN
         return self.transfer_ownership(
             project_id=project_id,
             new_owner_username=new_owner_username,
             admin_username=requester.username,
+            expected_owner_user_id=None if is_admin else requester.user_id,
         )
 
-    def member_role(self, project_id: str, user: User) -> ProjectRole | None:
-        """Return ``user``'s active role in the project, or None when they are not a member."""
+    def member_role(self, project: ProjectRecord, user: User) -> ProjectRole | None:
+        """Return ``user``'s role in the project as permission checks give it, or None."""
         membership = self._membership_repo.get_active_membership(
-            project_id, user.username, user.user_id
+            project.project_id, user.username, user.user_id
         )
-        return membership.role if membership is not None else None
+        return effective_project_role(
+            project, user.user_id, membership.role if membership is not None else None
+        )

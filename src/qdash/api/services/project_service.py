@@ -18,6 +18,7 @@ from qdash.api.lib.errors import (
     PermissionDeniedError,
     ValidationError,
 )
+from qdash.api.lib.project import effective_membership_role
 from qdash.api.schemas.project import MemberResponse, ProjectResponse
 from qdash.api.services.project_ownership import ProjectOwnershipMixin
 from qdash.datamodel.execution import ExecutionStatusModel
@@ -247,18 +248,34 @@ class ProjectService(ProjectOwnershipMixin):
         project = self._project_repo.find_by_id(project_id)
         if project is None:
             raise NotFoundError(f"Project '{project_id}' not found")
-        membership = self._membership_repo.get_active_membership(
-            project_id, requester.username, requester.user_id
-        )
-        if membership is None and project.owner_user_id != requester.user_id:
+        if not self._has_access(project_id, requester, project):
             raise PermissionDeniedError(f"You do not have access to project '{project_id}'")
         if not self._user_repo.set_default_project(requester.user_id, project_id):
             raise NotFoundError(f"User '{requester.username}' not found")
         invalidate_user_auth_cache(requester.user_id)
+        # A removal that ran between the check and the write cleared no default yet: check
+        # again and take the default back, so it never names a project the user left.
+        if not self._has_access(project_id, requester):
+            self._user_repo.clear_default_project_for_user(requester.user_id, project_id)
+            invalidate_user_auth_cache(requester.user_id)
+            raise PermissionDeniedError(f"You do not have access to project '{project_id}'")
         user = self._user_repo.find_one({"user_id": requester.user_id})
         if user is None:
             raise NotFoundError(f"User '{requester.username}' not found")
         return user
+
+    def _has_access(
+        self, project_id: str, user: User, project: ProjectRecord | None = None
+    ) -> bool:
+        """Return whether ``user`` is an active member or the owner of the project."""
+        if project is None:
+            project = self._project_repo.find_by_id(project_id)
+            if project is None:
+                return False
+        membership = self._membership_repo.get_active_membership(
+            project_id, user.username, user.user_id
+        )
+        return membership is not None or project.owner_user_id == user.user_id
 
     def set_user_default_project(self, user: UserRecord, project_id: str) -> None:
         """Set the default project for a user and persist only that field.
@@ -298,7 +315,12 @@ class ProjectService(ProjectOwnershipMixin):
         roles = {m.project_id: m.role for m in memberships}
         projects = self._project_repo.find({"project_id": {"$in": list(roles)}})
         projects.sort(key=lambda project: (project.name.casefold(), project.project_id))
-        return [(project, roles[project.project_id]) for project in projects]
+        # The same role the project's permission checks give, an owner membership of
+        # anyone but the project's owner counting as Editor.
+        return [
+            (project, effective_membership_role(project, user_id, roles[project.project_id]))
+            for project in projects
+        ]
 
     def update_project(self, project: ProjectRecord, data: dict[str, Any]) -> ProjectRecord:
         """Update project fields.

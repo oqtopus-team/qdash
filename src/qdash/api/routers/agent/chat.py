@@ -384,7 +384,7 @@ async def chat_stream(
 
         task_bundle = None
         images_sent: JsonObject | None = None
-        if request.task is not None and task_project_id is not None:
+        if request.task is not None and task_project_id is not None and not request.reattach:
             yield sse_event(
                 "status",
                 {"step": "build_context", "message": "タスク結果のコンテキストを構築中..."},
