@@ -37,9 +37,9 @@ display mapping belongs in the runtime. Shared cases in
 `agent-runtime/testdata/presentation-v1.json` check runtime output, API relay, and UI folding.
 
 Each subscriber rebuilds presentation state from the turn's replay, preserving segment order
-on reattach. Older runtimes returning plain NDJSON use `pi_runtime_legacy.py`; retain this adapter
-until deployed runtimes all support the presentation contract. Existing saved message formats
-and the API/UI transcript reducers are unchanged.
+on reattach. The API relays only the presentation contract: a runtime response with any other
+`Content-Type`, including plain `application/x-ndjson` or none, ends the turn with an explicit
+`error` event. Existing saved message formats and the API/UI transcript reducers are unchanged.
 
 Text before or between tool calls becomes work history; text after the last tool call becomes
 the final answer. `agent-runtime/src/context/prompt.ts` requests concise progress updates at meaningful

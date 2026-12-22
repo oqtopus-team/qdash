@@ -2,9 +2,9 @@
 
 The runtime decides what the chat shows of a turn and streams it in the
 presentation contract (``qdash.agent.contracts.presentation``); the API validates
-and relays it as QDash's SSE (``runtime_presentation``), or maps an older
-runtime's plain NDJSON (``pi_runtime_legacy``). Pi owns its durable execution
-state; MongoDB owns the user-facing session metadata and rendered messages.
+and relays it as QDash's SSE (``runtime_presentation``) and refuses any other
+stream. Pi owns its durable execution state; MongoDB owns the user-facing
+session metadata and rendered messages.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import logging
 from contextlib import AsyncExitStack
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 import httpx
 
@@ -22,9 +22,9 @@ from qdash.api.lib.sse import sse_event
 from qdash.api.services.pi_chat.config import REQUEST_TIMEOUT, RUNTIME_URL, runtime_headers
 from qdash.api.services.pi_chat.payload import request_payload
 from qdash.api.services.pi_chat.runtime import ensure_agent_session
-from qdash.api.services.pi_runtime_legacy import translate
 from qdash.api.services.runtime_presentation import (
     STREAM_LOST,
+    EvaluationRecorder,
     bounded_lines,
     presentation_version,
     relay,
@@ -36,29 +36,11 @@ if TYPE_CHECKING:
 
     from qdash.agent.config import AgentConfig
     from qdash.agent.contracts import ChatRequest, TaskContextBundle
-    from qdash.api.services.agent_chat import RuntimeTarget
+    from qdash.api.services.agent_chat.runtime_target import RuntimeTarget
     from qdash.api.services.chat_types import JsonObject, RuntimeChatPayload
     from qdash.api.services.pi_chat.config import QDashAuth
 
 logger = logging.getLogger(__name__)
-
-
-class EvaluationRecorder(Protocol):
-    """Where the evaluations a chat turn's planner makes are stored."""
-
-    def record(self, record: JsonObject, call: str | None = None) -> dict[str, str] | None:
-        """Store one evaluation record; return its ids, or None when it was not stored.
-
-        ``call`` names the tool call within the turn by its result's durable entry,
-        the same way in every stream of the turn, so storing it again from a
-        reattached stream stores nothing new. A turn's recorder stores nothing
-        without it.
-        """
-        ...
-
-    def finish(self, answer: str) -> None:
-        """The turn's final answer, kept with the evaluations it made."""
-        ...
 
 
 async def stream(
@@ -151,8 +133,7 @@ async def stream_payload(
 
     Shared by chat and analysis: the two differ only in how the payload is built
     and what they attach to the final result. The runtime is asked for the
-    presentation contract; a runtime that answers with plain NDJSON is read
-    through the legacy adapter.
+    presentation contract; any other stream is refused with an ``error``.
     """
     try:
         headers = {**runtime_headers(), **auth.headers(), "Accept": PRESENTATION_ACCEPT}
@@ -187,17 +168,25 @@ async def stream_payload(
                 )
                 return
             if version is None:
-                # An older runtime ignored the Accept header and sent plain NDJSON.
-                events = translate(
-                    response.aiter_lines(), extra_result=extra_result, step=step, recorder=recorder
+                # Plain NDJSON, text, or no Content-Type: not a presentation stream.
+                logger.warning(
+                    "Pi agent runtime answered without a presentation stream (Content-Type %r)",
+                    response.headers.get("content-type"),
                 )
-            else:
-                events = relay(
-                    bounded_lines(response.aiter_text()),
-                    extra_result=extra_result,
-                    step=step,
-                    recorder=recorder,
+                yield sse_event(
+                    "error",
+                    {
+                        "step": step,
+                        "detail": "Agent runtime did not return a presentation stream",
+                    },
                 )
+                return
+            events = relay(
+                bounded_lines(response.aiter_text()),
+                extra_result=extra_result,
+                step=step,
+                recorder=recorder,
+            )
             async for event in events:
                 yield event
     except httpx.HTTPError as exc:

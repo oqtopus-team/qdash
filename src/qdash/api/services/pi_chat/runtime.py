@@ -14,18 +14,16 @@ import httpx
 from pydantic import ValidationError
 
 from qdash.agent.contracts.models import ChatTurnStart
-from qdash.api.services.agent_chat import (
+from qdash.api.services.agent_chat.branching import (
     BranchRefusedError,
     ForkedBranch,
     ForkSettledError,
-    RuntimeTarget,
-    StopOutcome,
-    store_generation,
-    store_in_use,
 )
-from qdash.api.services.agent_chat import (
+from qdash.api.services.agent_chat.runtime_target import RuntimeTarget
+from qdash.api.services.agent_chat.runtime_target import (
     runtime_target as _stored_runtime_target,
 )
+from qdash.api.services.agent_chat.store import store_generation, store_in_use
 from qdash.api.services.pi_chat.config import FORK_TIMEOUT, RUNTIME_URL, runtime_headers
 from qdash.api.services.pi_chat.payload import target_payload, turn_start_payload
 from qdash.repository.agent_chat_session import (
@@ -34,6 +32,7 @@ from qdash.repository.agent_chat_session import (
 )
 
 if TYPE_CHECKING:
+    from qdash.api.services.agent_chat.removal import StopOutcome
     from qdash.api.services.chat_types import (
         ActiveRuntimeTurnDict,
         ChatTurnStartDict,
