@@ -39,13 +39,16 @@ interface HandoffBody extends ContextBody {
   goal?: unknown;
 }
 
-/** Longest focus or goal text accepted, in characters. */
+/**
+ * Longest focus or goal text accepted, in Unicode code points: the unit the API's
+ * Pydantic `max_length` counts, so an emoji counts once, not as two UTF-16 units.
+ */
 export const MAX_FOCUS_CHARS = 2_000;
 
-/** A focus or goal the user typed, trimmed; undefined when unset or blank. */
-function focusText(value: unknown): string | undefined | null {
+/** A focus or goal the user typed, trimmed; undefined when unset or blank, null when invalid. */
+export function focusText(value: unknown): string | undefined | null {
   if (value === undefined || value === null) return undefined;
-  if (typeof value !== "string" || value.length > MAX_FOCUS_CHARS) return null;
+  if (typeof value !== "string" || Array.from(value).length > MAX_FOCUS_CHARS) return null;
   return value.trim() || undefined;
 }
 

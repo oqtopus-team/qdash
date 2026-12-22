@@ -342,13 +342,23 @@ function handoffSource(
     if (estimateTextTokens(source) + overhead <= inputTokens) return source;
   }
   // Still too large: keep the newest messages that fit, with the first one (an
-  // earlier summary, when the chat was compacted) leading them.
+  // earlier summary, when the chat was compacted) leading them while it fits.
+  // A first message too large on its own is dropped, so recent work still hands off.
   const strict = SUMMARY_ATTEMPTS.at(-1)!;
-  const [first, ...rest] = messages;
-  for (let start = 1; start < rest.length; start++) {
-    const kept = first ? [first, ...rest.slice(start)] : rest.slice(start);
+  const fits = (kept: readonly Message[]): string | undefined => {
     const source = summarySource(kept, strict);
-    if (estimateTextTokens(source) + overhead <= inputTokens) return source;
+    return estimateTextTokens(source) + overhead <= inputTokens ? source : undefined;
+  };
+  const [first, ...rest] = messages;
+  if (first) {
+    for (let start = 1; start < rest.length; start++) {
+      const source = fits([first, ...rest.slice(start)]);
+      if (source !== undefined) return source;
+    }
+  }
+  for (let start = 0; start < rest.length; start++) {
+    const source = fits(rest.slice(start));
+    if (source !== undefined) return source;
   }
   return undefined;
 }

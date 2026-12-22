@@ -44,15 +44,15 @@ export function ChatHandoffDialog({
     }
   });
 
+  // Escape, the overlay, and Cancel all close through here, so a reopened dialog starts clean.
+  const changeOpen = (next: boolean) => {
+    if (isSubmitting) return;
+    if (!next) reset();
+    onOpenChange(next);
+  };
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (isSubmitting) return;
-        if (!next) reset();
-        onOpenChange(next);
-      }}
-    >
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogContent>
         <DialogTitle>Continue in a new chat</DialogTitle>
         <DialogDescription className="mt-2 text-sm text-base-content/70">
@@ -83,7 +83,7 @@ export function ChatHandoffDialog({
               type="button"
               className="btn btn-ghost btn-sm"
               disabled={isSubmitting}
-              onClick={() => onOpenChange(false)}
+              onClick={() => changeOpen(false)}
             >
               Cancel
             </button>

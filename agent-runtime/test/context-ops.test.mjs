@@ -235,6 +235,61 @@ test("a handoff asks the model once with thinking off and writes nothing to the 
   }
 });
 
+/** A conversation over fixed `messages` and a model whose replies `requests` records. */
+function fixedChat(messages) {
+  const ref = { provider: "faux", modelId: "small" };
+  const requests = [];
+  const conversation = {
+    id: 1,
+    context: async () => ({ messages }),
+    commit: async (body) => body({ doc: async () => ({ model: ref }) }),
+  };
+  const models = {
+    getModel: () => ({ contextWindow: 16_000, maxTokens: 2_048 }),
+    completeSimple: async (_model, request) => {
+      requests.push(request);
+      return {
+        role: "assistant",
+        content: [{ type: "text", text: "Title: Recent work\n\n## Goal\n- Continue" }],
+        stopReason: "stop",
+      };
+    },
+  };
+  return { conversation, models, requests };
+}
+
+const userMessage = (text) => ({ role: "user", content: text, timestamp: 0 });
+const assistantMessage = (text) => ({
+  role: "assistant",
+  content: [{ type: "text", text }],
+  stopReason: "stop",
+  timestamp: 0,
+});
+
+test("a handoff over its budget drops old messages and keeps the first one when it fits", async () => {
+  const recent = Array.from({ length: 40 }, (_, i) =>
+    i % 2 ? assistantMessage(`A${i} ${FILLER}`) : userMessage(`Q${i} ${FILLER}`),
+  );
+  const chat = fixedChat([userMessage("FIRST summary of Q12"), ...recent]);
+  const brief = await writeHandoff(chat.conversation, chat.models, undefined, undefined, context);
+  assert.equal(brief.title, "Recent work");
+  const source = chat.requests[0].messages[0].content[0].text;
+  assert.match(source, /\[User\]: FIRST summary of Q12/);
+  assert.doesNotMatch(source, /\[User\]: Q0 /);
+  assert.match(source, /\[Assistant\]: A39 /);
+});
+
+test("a handoff drops a first message too large on its own and hands off recent work", async () => {
+  const huge = userMessage(`FIRST ${"x".repeat(200_000)}`);
+  const chat = fixedChat([huge, userMessage("Q1 plot T1"), assistantMessage("A1 plotted T1")]);
+  const brief = await writeHandoff(chat.conversation, chat.models, undefined, undefined, context);
+  assert.equal(brief.title, "Recent work");
+  const source = chat.requests[0].messages[0].content[0].text;
+  assert.doesNotMatch(source, /FIRST/);
+  assert.match(source, /\[User\]: Q1 plot T1/);
+  assert.match(source, /\[Assistant\]: A1 plotted T1/);
+});
+
 test("a handoff of an empty chat or a failed reply is refused", async () => {
   const chat = await openChat({
     handoff: () => fauxAssistantMessage([], { stopReason: "error", errorMessage: "HTTP 503" }),

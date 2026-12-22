@@ -76,6 +76,8 @@ interface ChatComposerProps {
   onStop: () => void;
   isStreaming: boolean;
   disabled?: boolean;
+  /** Nothing can be sent now (a compaction holds the chat), though the text stays editable. */
+  sendBlocked?: boolean;
   placeholder?: string;
   modelOptions: ModelOption[];
   selectedModelKey: string;
@@ -127,6 +129,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
     onStop,
     isStreaming,
     disabled = false,
+    sendBlocked = false,
     placeholder = "Ask a question",
     modelOptions,
     selectedModelKey,
@@ -223,7 +226,8 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
   const attachmentsFull = (attachments?.length ?? 0) >= MAX_ATTACHMENTS;
   const hasText = value.trim().length > 0;
   const canSteer = isStreaming && steerable && hasText && !disabled && !(attachments?.length ?? 0);
-  const canSend = (hasText && !isStreaming && !disabled && !isStaging) || canSteer;
+  const canSend =
+    !sendBlocked && ((hasText && !isStreaming && !disabled && !isStaging) || canSteer);
 
   // The skill menu: open while the caret is in a `/command` in a focused, idle composer.
   // A steer is read as plain text, so the menu stays closed while an answer streams.
