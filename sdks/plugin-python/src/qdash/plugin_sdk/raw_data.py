@@ -44,6 +44,8 @@ from typing import (
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from qdash.plugin_sdk._netcdf_lock import NETCDF_LOCK
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -241,7 +243,10 @@ class NetCDFDataModel(BaseModel):
             name: _encode(getattr(self, name), arrays, (name,)) for name in type(self).model_fields
         }
         payload[_META_KEY] = {"format": self.format_name, "version": self.format_version}
-        with Dataset(path_obj, mode="w", format="NETCDF4", auto_complex=True) as dataset:
+        with (
+            NETCDF_LOCK,
+            Dataset(path_obj, mode="w", format="NETCDF4", auto_complex=True) as dataset,
+        ):
             dataset.setncattr(_ATTR_FORMAT, self.format_name)
             dataset.setncattr(_ATTR_FORMAT_VERSION, self.format_version)
             dataset.setncattr(_ATTR_MODEL_CLASS, f"{type(self).__module__}.{type(self).__name__}")
@@ -255,7 +260,7 @@ class NetCDFDataModel(BaseModel):
         """Restore a model written by ``save_netcdf`` or by a Qubex ``DataModel``."""
         from netCDF4 import Dataset
 
-        with Dataset(Path(path), mode="r", auto_complex=True) as dataset:
+        with NETCDF_LOCK, Dataset(Path(path), mode="r", auto_complex=True) as dataset:
             attributes = dataset.ncattrs()
             if _ATTR_FORMAT in attributes:
                 format_name = str(dataset.getncattr(_ATTR_FORMAT))

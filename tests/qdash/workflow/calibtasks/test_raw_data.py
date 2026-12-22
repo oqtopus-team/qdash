@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
+import netCDF4
 import numpy as np
 import numpy.typing as npt
 import pytest
 from netCDF4 import Dataset
 
+from qdash.api.services import artifact_preview_service
 from qdash.api.services.artifact_preview_service import preview_netcdf
+from qdash.plugin_sdk._netcdf_lock import NETCDF_LOCK
 from qdash.plugin_sdk.raw_data import ArrayRawData, NetCDFDataModel, PreFitRawData
 
 if TYPE_CHECKING:
@@ -135,3 +140,86 @@ def test_files_interoperate_with_qubex_data_model(tmp_path: Path) -> None:
         assert loaded.target == "Q00"
         np.testing.assert_array_equal(loaded.data, data)
         np.testing.assert_array_equal(loaded.axes["time"], axis)
+
+
+class _DatasetTracker:
+    """Wrap ``netCDF4.Dataset`` and record how open datasets overlap across threads."""
+
+    def __init__(self, real: Any) -> None:
+        self._real = real
+        self._guard = threading.Lock()
+        self._active = 0
+        self.max_active = 0
+        self.opened_without_lock = 0
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        tracker = self
+
+        class _Tracked:
+            def __init__(self) -> None:
+                tracker._enter()
+                self._dataset = tracker._real(*args, **kwargs)
+
+            def __enter__(self) -> Any:
+                return self._dataset.__enter__()
+
+            def __exit__(self, *exc: object) -> Any:
+                try:
+                    return self._dataset.__exit__(*exc)
+                finally:
+                    tracker._exit()
+
+        return _Tracked()
+
+    def _enter(self) -> None:
+        if not _lock_held_by_another_thread():
+            self.opened_without_lock += 1
+        with self._guard:
+            self._active += 1
+            self.max_active = max(self.max_active, self._active)
+
+    def _exit(self) -> None:
+        with self._guard:
+            self._active -= 1
+
+
+def _lock_held_by_another_thread() -> bool:
+    """Whether a probe thread fails to take the lock, so the calling thread holds it."""
+    acquired: list[bool] = []
+
+    def probe() -> None:
+        got = NETCDF_LOCK.acquire(blocking=False)
+        if got:
+            NETCDF_LOCK.release()
+        acquired.append(got)
+
+    thread = threading.Thread(target=probe)
+    thread.start()
+    thread.join()
+    return not acquired[0]
+
+
+def test_artifact_preview_and_sdk_reader_share_one_netcdf_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = PreFitRawData(
+        target="Q01", data=np.arange(8, dtype=np.float64), source_type="sweep"
+    ).save_netcdf(tmp_path / "raw.nc")
+    tracker = _DatasetTracker(Dataset)
+    monkeypatch.setattr(netCDF4, "Dataset", tracker)
+    monkeypatch.setattr(artifact_preview_service, "Dataset", tracker)
+    workers = 8
+    barrier = threading.Barrier(workers)
+
+    def read(index: int) -> int:
+        barrier.wait()
+        if index % 2:
+            return preview_netcdf(path).total_rows
+        return int(PreFitRawData.load_netcdf(path).data.size)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(read, range(workers)))
+
+    assert results == [8] * workers
+    assert tracker.opened_without_lock == 0
+    assert tracker.max_active == 1

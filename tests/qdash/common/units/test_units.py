@@ -130,6 +130,12 @@ def test_convert_unit_rejects_unknown_units() -> None:
         convert_unit(1.0, "invalid", Unit.ns)
 
 
+@pytest.mark.parametrize("malformed", ["ns (", "ns)", "1/", '"', "ns ** **"])
+def test_convert_unit_reports_malformed_units_as_value_errors(malformed: str) -> None:
+    with pytest.raises(ValueError, match="Malformed unit"):
+        convert_unit(1.0, malformed, Unit.us)
+
+
 def test_decibels_convert_only_to_decibels() -> None:
     assert convert_unit(10, Unit.dB, Unit.dB) == 10.0
 

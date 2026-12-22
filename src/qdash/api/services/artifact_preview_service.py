@@ -10,6 +10,7 @@ import numpy as np
 from netCDF4 import Dataset
 
 from qdash.api.schemas.execution import ArtifactPreviewResponse
+from qdash.plugin_sdk._netcdf_lock import NETCDF_LOCK
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -76,7 +77,7 @@ def _axis_variables(
 
 def preview_netcdf(path: Path, limit: int = _PREVIEW_ROW_LIMIT) -> ArtifactPreviewResponse:
     """Read at most ``limit`` flattened values from a QDash/Qubex NetCDF file."""
-    with Dataset(path, mode="r") as dataset:
+    with NETCDF_LOCK, Dataset(path, mode="r") as dataset:
         metadata = _json_metadata(dataset)
         variables = dataset.variables
         if not variables:

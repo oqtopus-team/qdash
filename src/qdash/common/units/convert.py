@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import tokenize
 from typing import Any, Final
 
 import pint
@@ -77,8 +78,8 @@ def convert_unit(value: float, from_unit: Unit | str, to_unit: Unit | str) -> fl
     ``dB`` converts only to ``dB``.
 
     Raises:
-        ValueError: If ``value`` is a bool or not finite, a unit is unknown, the units have
-            different dimensions, or a logarithmic unit is converted to another unit.
+        ValueError: If ``value`` is a bool or not finite, a unit is unknown or malformed, the
+            units have different dimensions, or a logarithmic unit is converted to another unit.
     """
     number = require_finite_number(value)
     source, target = pint_unit_name(from_unit), pint_unit_name(to_unit)
@@ -95,4 +96,7 @@ def convert_unit(value: float, from_unit: Unit | str, to_unit: Unit | str) -> fl
         raise ValueError(f"Cannot convert {from_unit!r} to {to_unit!r}") from None
     except (pint.errors.UndefinedUnitError, AttributeError, TypeError) as exc:
         raise ValueError(f"Unknown unit in {from_unit!r} -> {to_unit!r}: {exc}") from None
+    except (tokenize.TokenError, SyntaxError, AssertionError):
+        # Pint's expression parser raises these for malformed strings such as "ns (" or "1/".
+        raise ValueError(f"Malformed unit in {from_unit!r} -> {to_unit!r}") from None
     return _scale(number, factor)
