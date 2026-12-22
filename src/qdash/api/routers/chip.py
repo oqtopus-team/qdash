@@ -424,19 +424,7 @@ def list_chip_muxes(
         List of multiplexer details
 
     """
-    # Get chip size
-    chip_size = chip_service.get_chip_size(ctx.project_id, chip_id)
-    if chip_size is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Chip {chip_id} not found in project {ctx.project_id}",
-        )
-
-    muxes = chip_service.get_all_mux_details(
-        project_id=ctx.project_id,
-        chip_id=chip_id,
-        chip_size=chip_size,
-    )
+    muxes = chip_service.list_mux_details(ctx.project_id, chip_id)
 
     return ListMuxResponse(muxes=muxes)
 
