@@ -69,9 +69,11 @@ describe("tool step transitions", () => {
     const group = screen.getByTestId("tool-group-summary");
     expect(group.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(group);
-    for (const name of [/Writing fit.py/, /Running bun/, /Running a script/, /Writing flow rabi/]) {
+    for (const name of [/Writing fit.py/, /Running bun/, /Writing flow rabi/]) {
       expect(expanded(name)).toBe("false");
     }
+    // A script is a card whose details open in a sheet, not in place.
+    expect(screen.getByRole("button", { name: /Inspect script: Running a script/ })).toBeTruthy();
     expect(screen.queryByText("bun run test")).toBeNull();
   });
 

@@ -57,6 +57,12 @@ will check next. Open **Worked for …** or **Work history** above a completed a
 these updates and tool activity. If an answer fails, any content received before the error stays
 in the conversation; treat it as unfinished.
 
+When the assistant runs a script that reads QDash data, the chat shows it as a card with its
+duration, how many tool calls it made, and how many failed. Select **Inspect** to open the
+script's **Steps** (each tool call with its status, time, and error), **Script**, and **Output**.
+For a script that made more than 200 tool calls, **Steps** lists the first 200; the call and
+failure counts still include every call.
+
 ### Add to an Answer in Progress, or Continue One
 
 Send a message while an answer runs to add guidance after its current step. Send figures in a

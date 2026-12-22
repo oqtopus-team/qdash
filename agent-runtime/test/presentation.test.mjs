@@ -70,6 +70,27 @@ test("an evaluation record travels in internal, with the entry that names the ca
   });
 });
 
+test("a capped Code Mode call list carries the script's true call and failure counts", () => {
+  const end = (extra) =>
+    mapAll([
+      { type: "tool_start", name: "codemode", id: "s1" },
+      {
+        type: "tool_end",
+        name: "codemode",
+        id: "s1",
+        isError: true,
+        codemode_calls: [{ name: "qdash_list_chips", status: "done" }],
+        ...extra,
+      },
+    ]).find((e) => e.event === "tool_end").data;
+  const capped = end({ codemode_calls_total: 201, codemode_calls_failed: 1 });
+  assert.equal(capped.codemode_calls_total, 201);
+  assert.equal(capped.codemode_calls_failed, 1);
+  const plain = end({});
+  assert.equal("codemode_calls_total" in plain, false);
+  assert.equal("codemode_calls_failed" in plain, false);
+});
+
 test("nothing is mapped after a terminal event", () => {
   const stream = new PresentationStream();
   assert.equal(stream.map({ type: "noop", reason: "nothing_to_answer" }).length, 1);

@@ -43,6 +43,53 @@ describe("agentChatStream", () => {
     expect(tool(steps)).toMatchObject({ status: "done", output: "Wrote 19 bytes", exitCode: 0 });
   });
 
+  it("keeps a Code Mode script's well-formed calls and drops the rest", () => {
+    let steps = startTool([], { id: "s1", tool: "codemode", label: "Code mode script" });
+    steps = endTool(steps, {
+      id: "s1",
+      tool: "codemode",
+      is_error: true,
+      codemode_calls: [
+        { name: "qdash_list_chips", status: "done", duration_ms: 12 },
+        { name: "qdash_get_qubit", status: "error", error: "QDash answered 503" },
+        { name: "", status: "done" },
+        { name: "qdash_query" },
+        { name: "qdash_bad", status: "done", duration_ms: -1 },
+        "not a call",
+      ],
+    });
+    expect(tool(steps).codemodeCalls).toEqual([
+      { name: "qdash_list_chips", status: "done", durationMs: 12 },
+      { name: "qdash_get_qubit", status: "error", error: "QDash answered 503" },
+      { name: "qdash_bad", status: "done" },
+    ]);
+    steps = startTool([], { id: "s2", tool: "codemode", label: "Code mode script" });
+    steps = endTool(steps, { id: "s2", tool: "codemode", codemode_calls: "nope" });
+    expect(tool(steps).codemodeCalls).toBeUndefined();
+  });
+
+  it("keeps a capped Code Mode list's true counts, only beside a list and only when well-formed", () => {
+    const calls = [{ name: "qdash_list_chips", status: "done" }];
+    let steps = startTool([], { id: "s1", tool: "codemode", label: "Code mode script" });
+    steps = endTool(steps, {
+      id: "s1",
+      tool: "codemode",
+      codemode_calls: calls,
+      codemode_calls_total: 201,
+      codemode_calls_failed: 1,
+    });
+    expect(tool(steps)).toMatchObject({ codemodeCallsTotal: 201, codemodeCallsFailed: 1 });
+    for (const extra of [
+      { codemode_calls: calls, codemode_calls_total: -1, codemode_calls_failed: 1.5 },
+      { codemode_calls_total: 201, codemode_calls_failed: 1 },
+    ]) {
+      steps = startTool([], { id: "s2", tool: "codemode", label: "Code mode script" });
+      steps = endTool(steps, { id: "s2", tool: "codemode", ...extra });
+      expect(tool(steps).codemodeCallsTotal).toBeUndefined();
+      expect(tool(steps).codemodeCallsFailed).toBeUndefined();
+    }
+  });
+
   it("ends the running call when the model reused an id that already ended", () => {
     // A local model gives every call of the turn the same id.
     let steps = startTool([], { id: "call_0", tool: "qcal_evaluate", label: "Evaluate" });
