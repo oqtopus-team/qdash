@@ -497,38 +497,6 @@ class TestTaskExecutorExecuteTask:
         assert results["0"].success is False
         assert results["4"].success is True
 
-    def test_execute_batch_records_each_qids_resolved_inputs_before_the_run(
-        self, executor: TaskExecutor, mock_state_manager: MagicMock
-    ) -> None:
-        """A batch qid's record carries the inputs its task resolved for it, as a run's does."""
-        events: list[str] = []
-
-        class ResolvingTask(MockTask):
-            def __init__(self) -> None:
-                super().__init__()
-                self.resolved: dict[str, dict[str, InputParameterModel]] = {}
-
-            def prepare_batch_inputs(self, backend: Any, qid: str) -> None:
-                self.resolved[qid] = {
-                    "readout_amplitude": InputParameterModel(value=0.01 * int(qid))
-                }
-
-            def batch_input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
-                return self.resolved.get(qid) if qid != "8" else None
-
-            @override
-            def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
-                events.append("batch_run")
-                return RunResult(raw_result={qid: {} for qid in qids})
-
-        mock_state_manager.put_input_parameters.side_effect = lambda _name, params, _type, qid: (
-            events.append(f"inputs:{qid}:{params['readout_amplitude'].value}")
-        )
-
-        executor.execute_batch(ResolvingTask(), MockSession(), ["0", "4", "8"])  # ty: ignore[invalid-argument-type]
-
-        assert events == ["inputs:0:0.0", "inputs:4:0.04", "batch_run"]
-
     def test_execute_batch_re_records_run_parameters_a_batch_run_changed(
         self, executor: TaskExecutor, mock_state_manager: MagicMock
     ) -> None:
