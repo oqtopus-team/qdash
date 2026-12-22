@@ -56,6 +56,12 @@ export type NdjsonEvent =
       output?: string;
       /** A command's exit status (`bash`). */
       exitCode?: number;
+      /** The tool calls a Code Mode script made, in order; bounded (see `codemodeCallsFromDetails`). */
+      codemode_calls?: CodemodeCall[];
+      /** How many calls the script made, when `codemode_calls` was capped and lists fewer. */
+      codemode_calls_total?: number;
+      /** How many of all the script's calls failed, when `codemode_calls` was capped. */
+      codemode_calls_failed?: number;
       /**
        * The durable entry of the tool's result, when it has one: it names the call the same way in the original
        * stream of a turn and in every stream that replays it, whatever ID the model gave the call.
@@ -275,7 +281,66 @@ export type SessionEventLike = {
  */
 const OUTPUT_TOOLS = new Set(["bash", "read", "write", "edit", "codemode"]);
 /** Longest error text of one script tool call in the summary. */
-const MAX_NESTED_ERROR_CHARS = 300;
+export const MAX_NESTED_ERROR_CHARS = 300;
+/** Most script tool calls a tool_end line lists; a longer script keeps its first calls. */
+export const MAX_CODEMODE_CALLS = 200;
+/** Longest tool name and status of one listed script tool call. */
+const MAX_CODEMODE_NAME_CHARS = 200;
+const MAX_CODEMODE_STATUS_CHARS = 32;
+
+/** One tool call a Code Mode script made, as the chat lists it. */
+export interface CodemodeCall {
+  name: string;
+  /** Code Mode's own status word, such as `done` or `error`; `unknown` when it gave none. */
+  status: string;
+  /** Whole milliseconds. */
+  durationMs?: number;
+  /** The call's error on one line, at most `MAX_NESTED_ERROR_CHARS`. */
+  error?: string;
+}
+
+/** A Code Mode script's listed calls, with the counts of every call it made. */
+export interface CodemodeCallList {
+  /** The first `MAX_CODEMODE_CALLS` calls, in order. */
+  calls: CodemodeCall[];
+  /** How many calls the script made, listed or not. */
+  total: number;
+  /** How many of all the script's calls failed (status `error`), listed or not. */
+  failed: number;
+}
+
+/**
+ * The tool calls a Code Mode script made, from its result's details
+ * (`CodemodeToolDetails.calls`): only the known fields, bounded, at most
+ * `MAX_CODEMODE_CALLS`, beside the true counts so a capped list never
+ * undercounts. A call without a name is dropped and not counted.
+ */
+export function codemodeCallsFromDetails(details: unknown): CodemodeCallList | undefined {
+  const calls = (details as { calls?: unknown } | undefined)?.calls;
+  if (!Array.isArray(calls)) return undefined;
+  const out: CodemodeCall[] = [];
+  let total = 0;
+  let failed = 0;
+  for (const call of calls) {
+    if (!call || typeof call !== "object") continue;
+    const { name, status, durationMs, error } = call as Record<string, unknown>;
+    if (typeof name !== "string" || !name) continue;
+    total += 1;
+    if (status === "error") failed += 1;
+    if (out.length >= MAX_CODEMODE_CALLS) continue;
+    const state = typeof status === "string" && status ? status : "unknown";
+    const why = typeof error === "string" ? error.replace(/\s+/g, " ").trim() : "";
+    out.push({
+      name: name.slice(0, MAX_CODEMODE_NAME_CHARS),
+      status: state.slice(0, MAX_CODEMODE_STATUS_CHARS),
+      ...(typeof durationMs === "number" && Number.isFinite(durationMs) && durationMs >= 0
+        ? { durationMs: Math.round(durationMs) }
+        : {}),
+      ...(why ? { error: why.slice(0, MAX_NESTED_ERROR_CHARS) } : {}),
+    });
+  }
+  return out.length ? { calls: out, total, failed } : undefined;
+}
 
 /**
  * The tool calls a Code Mode script made, one line each, from its result's
@@ -302,6 +367,31 @@ export function nestedCallSummary(details: unknown): string | undefined {
 }
 /** Longest output a tool_end line carries; the tail, as the model's own window keeps the tail. */
 export const MAX_TOOL_OUTPUT_CHARS = 4000;
+
+/**
+ * A Code Mode script's printed text followed by its call footer, within
+ * `MAX_TOOL_OUTPUT_CHARS`. Each part is bounded on its own so the cut never
+ * falls inside the footer, whose `Tool calls:` header the chat looks for: the
+ * footer keeps its header and as many whole call lines as fit (leaving the
+ * printed text up to half the room), and the printed text keeps its tail.
+ */
+function codemodeOutput(text: string | undefined, footer: string): string {
+  const reserved = text ? Math.min(text.length, MAX_TOOL_OUTPUT_CHARS / 2) + 2 : 0;
+  const footerRoom = MAX_TOOL_OUTPUT_CHARS - reserved;
+  let kept = footer;
+  if (footer.length > footerRoom) {
+    const [header, ...lines] = footer.split("\n");
+    kept = header;
+    for (const line of lines) {
+      if (kept.length + 1 + line.length > footerRoom) break;
+      kept += `\n${line}`;
+    }
+  }
+  if (!text) return kept;
+  const room = MAX_TOOL_OUTPUT_CHARS - kept.length - 2;
+  const printed = text.length > room ? `…${text.slice(-(room - 1))}` : text;
+  return `${printed}\n\n${kept}`;
+}
 
 /**
  * What a workspace tool answered: `bash` reports `{ output, exitCode }` as its
@@ -337,8 +427,7 @@ function toolOutput(event: SessionEventLike): { output?: string; exitCode?: numb
   if (event.toolName === "codemode") {
     const details = event.result?.details ?? event.entry?.model?.[0]?.details;
     const summary = nestedCallSummary(details);
-    // Last, so the tail kept below always shows which calls ran and failed.
-    if (summary) text = text ? `${text}\n\n${summary}` : summary;
+    if (summary) text = codemodeOutput(text, summary);
   }
   if (text && text.length > MAX_TOOL_OUTPUT_CHARS) text = `…${text.slice(-MAX_TOOL_OUTPUT_CHARS)}`;
   return { ...(text ? { output: text } : {}), ...(exitCode !== undefined ? { exitCode } : {}) };
@@ -442,6 +531,8 @@ export function toNdjsonEvents(event: SessionEventLike): NdjsonEvent[] {
     );
     const triageContext = triageContextFromDetails(event.toolName, details, isError);
     const triageReport = triageReportFromDetails(event.toolName, details, isError);
+    const codemodeCalls =
+      event.toolName === "codemode" ? codemodeCallsFromDetails(details) : undefined;
     out.push({
       type: "tool_end",
       name: event.toolName ?? "unknown",
@@ -452,6 +543,14 @@ export function toNdjsonEvents(event: SessionEventLike): NdjsonEvent[] {
       ...(triageContext ? { triageContext } : {}),
       ...(triageReport ? { triageReport } : {}),
       ...toolOutput(event),
+      ...(codemodeCalls ? { codemode_calls: codemodeCalls.calls } : {}),
+      // Only a capped list needs the true counts; otherwise the list itself gives them.
+      ...(codemodeCalls && codemodeCalls.total > codemodeCalls.calls.length
+        ? {
+            codemode_calls_total: codemodeCalls.total,
+            codemode_calls_failed: codemodeCalls.failed,
+          }
+        : {}),
       isError,
       ...(event.toolCallId ? { id: event.toolCallId } : {}),
       ...(event.entry && typeof event.entryId === "string" ? { entry_id: event.entryId } : {}),

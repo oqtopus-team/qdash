@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { AxiosError, type AxiosResponse } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -16,6 +15,7 @@ import {
 } from "@/hooks/url-state/useNewFlowUrlState";
 import { stringifySearch } from "@/lib/router/search";
 import { expectNoA11yViolations } from "@/test/a11y";
+import { createApiError } from "@/test/apiError";
 import { renderAtRoute } from "@/test/router";
 
 const mocks = vi.hoisted(() => ({
@@ -158,13 +158,7 @@ async function save() {
 }
 
 function conflict(name: string) {
-  return new AxiosError("Request failed with status code 409", "ERR_BAD_REQUEST", undefined, null, {
-    status: 409,
-    statusText: "Conflict",
-    headers: {},
-    config: {},
-    data: { detail: `Flow '${name}' already exists. Choose another name.` },
-  } as AxiosResponse);
+  return createApiError(409, { detail: `Flow '${name}' already exists. Choose another name.` });
 }
 
 describe("NewFlowPageContent", () => {

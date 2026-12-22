@@ -22,7 +22,7 @@ import { TaskResultThreads } from "@/features/forum/TaskResultThreads";
 import { TaskResultMemo } from "@/features/metrics/TaskResultMemo";
 import type { TaskChatContext } from "@/types/agentChat";
 import { useChatDock } from "@/contexts/ChatDockContext";
-import { DockedChatPanel } from "@/features/chat/DockedChatPanel";
+import { LazyDockedChatPanel } from "@/features/chat/LazyDockedChatPanel";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { TaskWarningsBadge, TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import {
@@ -517,7 +517,7 @@ export function TargetTaskHistoryModal({
             {isChatOpen && (
               <div className="hidden md:flex w-[26rem] xl:w-[30rem] flex-shrink-0 border-l border-base-300 bg-base-100 min-h-0">
                 <div className="w-full h-full min-h-0">
-                  <DockedChatPanel onClose={() => setIsChatOpen(false)} />
+                  <LazyDockedChatPanel onClose={() => setIsChatOpen(false)} />
                 </div>
               </div>
             )}

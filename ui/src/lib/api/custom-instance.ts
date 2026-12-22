@@ -34,20 +34,34 @@ interface CancellablePromise<T> extends Promise<T> {
   cancel: () => void;
 }
 
+/**
+ * Sends a request through the shared Axios instance. The returned promise's `cancel()`
+ * aborts it, and so does a caller-supplied `signal` (TanStack Query passes one).
+ */
 export const customInstance = <T>(
   config: AxiosRequestConfig,
   options?: AxiosRequestConfig,
 ): CancellablePromise<AxiosResponse<T>> => {
-  const source = Axios.CancelToken.source();
-  const promise = AXIOS_INSTANCE({
+  const controller = new AbortController();
+  const callerSignals = [config.signal, options?.signal].filter(
+    (signal): signal is AbortSignal => signal instanceof AbortSignal,
+  );
+  const abort = () => controller.abort();
+  for (const signal of callerSignals) {
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+  }
+  const detach = () => {
+    for (const signal of callerSignals) signal.removeEventListener("abort", abort);
+  };
+
+  const promise = AXIOS_INSTANCE<T>({
     ...config,
     ...options,
-    cancelToken: source.token,
-  }).then((data) => data) as CancellablePromise<AxiosResponse<T>>;
+    signal: controller.signal,
+  }).finally(detach) as CancellablePromise<AxiosResponse<T>>;
 
-  promise.cancel = () => {
-    source.cancel("Query was cancelled");
-  };
+  promise.cancel = abort;
 
   return promise;
 };

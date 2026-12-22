@@ -1,19 +1,15 @@
-import { AppLink } from "@/components/ui/AppLink";
-
 import { useEffect, useId, useState } from "react";
 import { twMerge } from "tailwind-merge";
 import { Ban, Brain, ChevronRight, CircleX, History, Wrench } from "lucide-react";
 import { useChatFollowing } from "@/contexts/ChatFollowContext";
-import type {
-  ChatTrace as ChatTraceData,
-  ToolClassification,
-  ToolEvaluation,
-  TraceStep,
-  TurnConnection,
-} from "@/types/agentChat";
+import type { ChatTrace as ChatTraceData, TraceStep, TurnConnection } from "@/types/agentChat";
 import { ChatMarkdown } from "@/features/chat/ChatMarkdown";
 import { FigureStrip, figuresInSteps } from "@/features/chat/ChatFigures";
 import { ToolDetails, hasDetails, stepPreview, toolIcon } from "@/features/chat/ToolStepDetails";
+import { ClassificationPanel, EvaluationPanel } from "@/features/chat/ToolStepPanels";
+import { ChatCodemodeCard } from "@/features/chat/ChatCodemodeCard";
+import { CodemodeSheetHost } from "@/features/chat/ChatCodemodeSheetHost";
+import { codemodeData, codemodeFailure } from "@/features/chat/codemodeData";
 import {
   ExecutionProgress,
   executionIdFromArgs,
@@ -28,108 +24,13 @@ import {
 import { Loader } from "@/components/ui/Loader";
 import {
   activityShownInTrace,
+  CODEMODE_TOOL,
   currentActivity,
   formatDuration,
   QUIET_AFTER_MS,
   stepTitle,
   useNow,
 } from "@/features/chat/traceActivity";
-
-/** Which model judged a plot and, on request, exactly what it was sent. */
-function EvaluationPanel({ evaluation }: { evaluation: ToolEvaluation }) {
-  return (
-    <div className="mt-1.5 text-xs text-base-content/60">
-      <div>
-        Judged by{" "}
-        <span className="font-mono text-base-content/75">
-          {evaluation.model ?? "the conversation model"}
-        </span>
-        {evaluation.fallback && (
-          <span className="text-warning/80"> · fallback, no calibration VLM configured</span>
-        )}
-        {evaluation.runId && (
-          <>
-            {" · "}
-            <AppLink href={`/evaluations/${evaluation.runId}`} className="link link-hover">
-              recorded as an evaluation
-            </AppLink>
-          </>
-        )}
-      </div>
-      <details className="mt-1">
-        <summary className="cursor-pointer select-none text-base-content/50 hover:text-base-content/80">
-          What the model saw
-        </summary>
-        <pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap rounded-md bg-base-200/60 p-2 font-mono text-xs leading-relaxed text-base-content/70">
-          {evaluation.prompt}
-        </pre>
-      </details>
-    </div>
-  );
-}
-
-const OUTCOME_BADGE: Record<ToolClassification["outcome"], { label: string; className: string }> = {
-  classified: { label: "Classified", className: "badge-success" },
-  ambiguous: { label: "Unclear", className: "badge-warning" },
-  failed: { label: "No answer", className: "badge-error" },
-};
-
-const percent = (value: number) => `${Math.round(value * 100)}%`;
-
-/** What the classifier answered, which model it was, and on request every category's share. */
-function ClassificationPanel({ classification }: { classification: ToolClassification }) {
-  const badge = OUTCOME_BADGE[classification.outcome];
-  const { category, probability, margin, probabilities, reason } = classification;
-  return (
-    <div className="mt-1.5 text-xs text-base-content/60" data-testid="classification-panel">
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-        <span className={`badge badge-soft badge-xs ${badge.className}`}>{badge.label}</span>
-        {/* A clear answer names its category in the row title; an unclear one only here. */}
-        {category && classification.outcome === "ambiguous" && (
-          <span>
-            leaning <span className="font-mono text-base-content/80">{category}</span>
-          </span>
-        )}
-        {probability !== undefined && (
-          <span className="tabular-nums">
-            {percent(probability)}
-            {margin !== undefined && <>, lead {percent(margin)}</>}
-          </span>
-        )}
-        <span>
-          · by <span className="font-mono text-base-content/75">{classification.classifier}</span>
-        </span>
-      </div>
-      {classification.outcome === "failed" && reason && (
-        <p className="mt-0.5 text-base-content/55">The classifier gave no answer: {reason}.</p>
-      )}
-      {probabilities && probabilities.length > 1 && (
-        <details className="mt-1">
-          <summary className="cursor-pointer select-none text-base-content/50 hover:text-base-content/80">
-            All categories
-          </summary>
-          <ul className="mt-1 space-y-0.5">
-            {probabilities.map((entry) => (
-              <li
-                key={entry.category}
-                className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_3rem] items-center gap-2"
-              >
-                <span className="truncate font-mono text-base-content/70">{entry.category}</span>
-                <progress
-                  className="progress progress-neutral h-1.5"
-                  value={Math.round(entry.probability * 100)}
-                  max={100}
-                  aria-label={`${entry.category} probability`}
-                />
-                <span className="text-right tabular-nums">{percent(entry.probability)}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </div>
-  );
-}
 
 type ToolStep = Extract<TraceStep, { kind: "tool" }>;
 
@@ -144,6 +45,8 @@ const TOOL_STATUS_LABEL: Record<ToolStep["status"], string> = {
 
 /** The last line a failed call printed, to keep the failure readable while its row is folded. */
 function failureLine(step: ToolStep): string | null {
+  // A script's output ends with its call list; its own failure is in what it printed.
+  if (step.tool === CODEMODE_TOOL) return codemodeFailure(step, codemodeData(step));
   const failed = step.status === "error" || (step.exitCode !== undefined && step.exitCode !== 0);
   if (!failed || !step.output) return null;
   const lines = step.output.split("\n").filter((line) => line.trim());
@@ -382,15 +285,32 @@ function isStepActive(step: TraceStep): boolean {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** What a folded group would hide but must not: failures, executions and, live, figures. */
-function FoldedGroupNotes({ steps, showFigures }: { steps: ToolStep[]; showFigures: boolean }) {
-  const failures = steps.filter((s) => s.status === "error");
+function FoldedGroupNotes({
+  steps,
+  showFigures,
+  now,
+  live,
+}: {
+  steps: ToolStep[];
+  showFigures: boolean;
+  now: number;
+  live: boolean;
+}) {
+  // A script that failed, or is being written or run, keeps its card in view.
+  const scripts = steps.filter(
+    (s) => s.tool === CODEMODE_TOOL && (s.status === "error" || (live && isStepActive(s))),
+  );
+  const failures = steps.filter((s) => s.status === "error" && s.tool !== CODEMODE_TOOL);
   const waits = steps
     .map((step) => ({ step, executionId: waitedExecution(step) }))
     .filter((w): w is { step: ToolStep; executionId: string } => w.executionId !== null);
   const figures = showFigures ? figuresInSteps(steps) : [];
-  if (failures.length === 0 && waits.length === 0 && figures.length === 0) return null;
+  if (scripts.length + failures.length + waits.length + figures.length === 0) return null;
   return (
     <div className={`${ROW_INDENT} flex min-w-0 flex-col gap-1`}>
+      {scripts.map((step, i) => (
+        <ChatCodemodeCard key={`script-${i}`} step={step} now={now} showFigures={false} />
+      ))}
       {failures.map((step, i) => {
         const line = failureLine(step);
         return (
@@ -514,7 +434,14 @@ function WorkGroup({
           <RowChevron open={!folded} />
         </button>
       )}
-      {folded && <FoldedGroupNotes steps={tools} showFigures={live && !figuresOutside} />}
+      {folded && (
+        <FoldedGroupNotes
+          steps={tools}
+          showFigures={live && !figuresOutside}
+          now={now}
+          live={live}
+        />
+      )}
       {/* Hidden, not unmounted, while folded: rows keep what the user opened. */}
       <ol
         id={contentId}
@@ -523,7 +450,9 @@ function WorkGroup({
       >
         {steps.map((step, j) => (
           <li key={`${step.kind}-${start + j}`} className="min-w-0">
-            {step.kind === "tool" ? (
+            {step.kind === "tool" && step.tool === CODEMODE_TOOL ? (
+              <ChatCodemodeCard step={step} now={now} showFigures={!folded} />
+            ) : step.kind === "tool" ? (
               // A draft's ID can change when execution starts; the position cannot.
               <ToolStepRow step={step} now={now} extrasOutside={folded} />
             ) : (
@@ -548,31 +477,33 @@ function TraceSteps({
   const running = live && steps.some((s) => s.kind === "thinking" || s.kind === "tool");
   const now = useNow(running);
   return (
-    <ol className="flex flex-col gap-2">
-      {groupTraceSteps(steps).map((segment) =>
-        segment.kind === "work" ? (
-          <li key={`work-${segment.start}`} className="min-w-0">
-            <WorkGroup
-              steps={segment.steps}
-              start={segment.start}
-              now={now}
-              live={live}
-              figuresOutside={figuresOutside}
-            />
-          </li>
-        ) : (
-          // Prose between calls stays outside every group.
-          <li key={`text-${segment.index}`} className="min-w-0">
-            <ChatMarkdown
-              className="text-sm text-base-content/70"
-              streaming={live && segment.index === steps.length - 1}
-            >
-              {segment.step.text}
-            </ChatMarkdown>
-          </li>
-        ),
-      )}
-    </ol>
+    <CodemodeSheetHost steps={steps} now={now}>
+      <ol className="flex flex-col gap-2">
+        {groupTraceSteps(steps).map((segment) =>
+          segment.kind === "work" ? (
+            <li key={`work-${segment.start}`} className="min-w-0">
+              <WorkGroup
+                steps={segment.steps}
+                start={segment.start}
+                now={now}
+                live={live}
+                figuresOutside={figuresOutside}
+              />
+            </li>
+          ) : (
+            // Prose between calls stays outside every group.
+            <li key={`text-${segment.index}`} className="min-w-0">
+              <ChatMarkdown
+                className="text-sm text-base-content/70"
+                streaming={live && segment.index === steps.length - 1}
+              >
+                {segment.step.text}
+              </ChatMarkdown>
+            </li>
+          ),
+        )}
+      </ol>
+    </CodemodeSheetHost>
   );
 }
 
@@ -620,6 +551,8 @@ export function ChatTraceSummary({
   const [open, setOpen] = useState(false);
   const following = useChatFollowing();
   const [held, setHeld] = useState(() => finishedHere && !following);
+  // A stored trace has ended: its steps carry their end times, so no clock needs to tick.
+  const now = useNow(false);
   useEffect(() => {
     if (held && following) setHeld(false);
   }, [held, following]);
@@ -662,7 +595,14 @@ export function ChatTraceSummary({
           aria-hidden="true"
         />
       </button>
-      {!open && <FoldedGroupNotes steps={trace.steps.filter(isTool)} showFigures={false} />}
+      {!open && (
+        <FoldedGroupNotes
+          steps={trace.steps.filter(isTool)}
+          showFigures={false}
+          now={now}
+          live={false}
+        />
+      )}
       {/* Hidden, not unmounted, while folded: rows keep what the user opened. */}
       <div id={contentId} hidden={!open} className={`${ROW_INDENT} mt-2`}>
         <TraceSteps steps={trace.steps} live={false} figuresOutside />

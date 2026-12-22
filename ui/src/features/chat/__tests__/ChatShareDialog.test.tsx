@@ -138,7 +138,6 @@ describe("ChatShareDialog", () => {
   it("shows why sharing was refused", () => {
     mocks.publish.mockImplementation((_vars: unknown, options: MutateOptions) =>
       options.onError?.({
-        isAxiosError: true,
         response: { status: 409, data: { detail: "This chat has answers from another project" } },
       }),
     );
