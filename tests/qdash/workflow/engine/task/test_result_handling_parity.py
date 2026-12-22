@@ -26,12 +26,10 @@ from qdash.datamodel.task import BaseTaskResultModel, TaskStatusModel
 from qdash.plugin_sdk import (
     CalibrationNoteCapability,
     ConfigPersistenceCapability,
-    InputParameterModel,
     OutputParameterModel,
     PostProcessResult,
     RunResult,
 )
-from qdash.repository.provenance.parameter_version import parameter_version_entity_id
 from qdash.workflow.engine.task.types import TaskExecutionError, TaskPersistenceError
 from tests.qdash.workflow.engine.task.test_postprocess_fault_injection import (
     PARAM,
@@ -312,52 +310,6 @@ def test_batch_unexpected_postprocess_error_still_postprocesses_later_qids(
     assert harness.history.last("1").status == TaskStatusModel.COMPLETED
 
 
-class _LegacyBatchInputsTask(_Task):
-    """A legacy batch task that resolves each qid's inputs in ``prepare_batch_inputs``."""
-
-    def prepare_batch_inputs(self, _backend: object, qid: str) -> None:
-        self.input_parameters = {
-            "qubit_frequency": InputParameterModel(
-                value=5.0 + int(qid),
-                unit="GHz",
-                execution_id="exec-spec",
-                task_id=f"task-spec-{qid}",
-            ),
-            "unresolved": InputParameterModel(value=None, unit="GHz"),
-        }
-
-
-def test_legacy_batch_records_prepared_inputs_and_used_provenance(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    harness = _Harness(monkeypatch, ["0", "1"])
-    monkeypatch.setattr(
-        harness.provenance,
-        "get_by_entity_id",
-        lambda entity_id: SimpleNamespace(entity_id=entity_id, project_id="project-1"),
-    )
-    task = _LegacyBatchInputsTask(
-        {"0": _result(value=5.3), "1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99}
-    )
-
-    harness.execute_batch(task)
-
-    for qid in ("0", "1"):
-        inputs = harness.history.last(qid).input_parameters
-        assert set(inputs) == {"qubit_frequency"}
-        assert inputs["qubit_frequency"].task_id == f"task-spec-{qid}"
-    used = [r["target_id"] for r in harness.provenance.relations if r["relation_type"] == "used"]
-    assert set(used) == {
-        parameter_version_entity_id(
-            parameter_name="qubit_frequency",
-            qid=qid,
-            execution_id="exec-spec",
-            task_id=f"task-spec-{qid}",
-        )
-        for qid in ("0", "1")
-    }
-
-
 def _fail_history_for(harness: _Harness, qid: str, *, terminal_only: bool = True) -> None:
     original = harness.history.save
 
@@ -606,3 +558,24 @@ def test_batch_persistence_failure_outranks_an_earlier_unexpected_error(
     harness.assert_failed_without_outputs("1")
     harness.assert_completed_with("2", 5.7)
     assert harness.history.last("2").status == TaskStatusModel.COMPLETED
+
+
+@pytest.mark.parametrize("history_fails", [True, False])
+def test_measured_batch_error_forbids_a_retry_only_when_cleanup_recording_failed(
+    monkeypatch: pytest.MonkeyPatch, history_fails: bool
+) -> None:
+    from qdash.workflow.service._internal.call_runner import aborts_batch_retry
+
+    harness = _Harness(monkeypatch, ["0", "1"])
+    if history_fails:
+        _fail_history_for(harness, "1")
+    task = _Task({"0": KeyError("fig"), "1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99})
+
+    with pytest.raises(TaskExecutionError, match="'fig'") as raised:
+        harness.execute_batch(task)
+
+    # The postprocess error stays what the caller sees; the failed recording after
+    # the measurement must still stop the call runner from measuring again.
+    assert not isinstance(raised.value, TaskPersistenceError)
+    assert isinstance(raised.value.__cause__, KeyError)
+    assert aborts_batch_retry(raised.value) is history_fails

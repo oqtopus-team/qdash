@@ -24,6 +24,7 @@ from qdash.workflow.engine.task.artifacts import (
 from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.errors import (
     QID_VALIDATION_ERRORS,
+    aborts_batch_retry,
     ends_batch,
     is_persistence_failure,
     is_qid_validation_failure,
@@ -942,6 +943,8 @@ def _raise_unless_active(
 
     A cancellation or a task failure already on its way to the caller is what the
     caller must see; the recording error is logged and attached to it as a note.
+    A note is invisible to the call runner, so when the recording error forbids a
+    batch retry (the batch was measured), the active error carries that marker too.
     """
     if active_error is None:
         raise recording_error
@@ -952,6 +955,8 @@ def _raise_unless_active(
         recording_error,
     )
     active_error.add_note(f"Recording {task_name} afterwards also failed: {recording_error}")
+    if aborts_batch_retry(recording_error):
+        active_error.abort_batch_retry = True  # ty: ignore[missing-attribute]
 
 
 def _more_severe(kept: Exception | None, error: Exception) -> Exception:

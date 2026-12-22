@@ -157,17 +157,6 @@ class BaseTask(ABC):
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:
         """Apply resolved and validated inputs immediately before execution."""
 
-    def prepare_batch_inputs(self, backend: BaseBackend, qid: str) -> None:
-        """Resolve one qid's own calibration inputs at the start of a batch.
-
-        Batch execution has no preprocess. The executor calls this for each qid,
-        after any snapshot is applied and before ``resolve_run_parameters``, so a
-        task whose ``batch_run`` reads each qid's stored inputs can resolve them
-        here and record run parameters that depend on them. A task with a
-        :attr:`batch_runner` resolves them in ``BatchRunner.prepare_inputs``
-        instead, and the executor does not call this. The default does nothing.
-        """
-
     def resolve_distributed_inputs(
         self, backend: BaseBackend, qid: str
     ) -> dict[str, InputParameterModel]:

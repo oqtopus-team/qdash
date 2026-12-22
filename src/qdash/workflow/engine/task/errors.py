@@ -56,6 +56,15 @@ def is_persistence_failure(error: BaseException) -> bool:
     )
 
 
+def aborts_batch_retry(error: BaseException) -> bool:
+    """Whether ``error``, an error it was raised from or during, or a group member is
+    marked ``abort_batch_retry``: the hardware state is unknown or already measured,
+    so the batch must not be retried."""
+    return any(
+        getattr(linked, "abort_batch_retry", False) is True for linked in linked_errors(error)
+    )
+
+
 def ends_batch(error: BaseException) -> bool:
     """Whether ``error`` must end the batch instead of failing one qid.
 
@@ -65,10 +74,9 @@ def ends_batch(error: BaseException) -> bool:
     """
     return any(
         isinstance(linked, (asyncio.CancelledError, concurrent.futures.CancelledError))
-        or getattr(linked, "abort_batch_retry", False) is True
         or any(cls.__name__ in _RUN_ENDING_ERROR_NAMES for cls in type(linked).__mro__)
         for linked in linked_errors(error)
-    )
+    ) or aborts_batch_retry(error)
 
 
 def is_qid_validation_failure(error: BaseException) -> bool:
