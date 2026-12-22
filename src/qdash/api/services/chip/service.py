@@ -26,6 +26,7 @@ from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.chip.initializer import ChipInitializer
 from qdash.api.services.note.scope import resolve_metric_note_scope, scope_fields
 from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup
+from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.metrics import (
     load_metrics_config,
     metric_expected_units,
@@ -52,7 +53,6 @@ def _get_task_names_cached() -> tuple[str, ...]:
 
     Returns a tuple for cache compatibility.
     """
-    from qdash.api.dependencies import get_task_file_service
     from qdash.common.config.plugins import get_default_backend
 
     try:
@@ -62,7 +62,7 @@ def _get_task_names_cached() -> tuple[str, ...]:
         return ()
 
     try:
-        return tuple(get_task_file_service().task_names(default_backend))
+        return tuple(TaskFileService().task_names(default_backend))
     except HTTPException as exc:
         logger.warning("Task catalog lists no backend %s: %s", default_backend, exc.detail)
         return ()

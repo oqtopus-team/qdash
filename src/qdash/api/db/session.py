@@ -214,6 +214,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         FastAPI application instance
 
     """
+    from qdash.api.dependencies import get_run_triage_service
     from qdash.api.logging_config import setup_logging
     from qdash.api.services.agent_intervention import run_intervention_sweeper
     from qdash.api.services.agent_intervention.sweeper import SHUTDOWN_WAIT_SECONDS
@@ -225,7 +226,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     stop_sweeping = threading.Event()
     sweeper = run_intervention_sweeper(stop=stop_sweeping)
     # Closes automatic calibration sessions whose work ended, including after a crash.
-    lifecycle_sweeper = run_lifecycle_sweeper()
+    lifecycle_sweeper = run_lifecycle_sweeper(triage=get_run_triage_service())
     try:
         yield
     finally:
