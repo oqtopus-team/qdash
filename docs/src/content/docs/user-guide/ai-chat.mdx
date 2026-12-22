@@ -21,11 +21,24 @@ To work from a terminal instead, use the [Pi CLI](/user-guide/pi-cli/).
 Confirm the project and chip, then ask a specific question. Name the time range when it matters;
 chat does not automatically send it. Start a new chat when the goal changes substantially.
 
-To use a calibration skill, type `/` at the start of the message. Select a skill, add the
-chip, targets, and goal after its name, then send. Selecting a skill leaves the message
-in the composer for review. For example, `/skill:qdash-zx90-optimization` guides a search
-on one directed coupling. Supply the allowed parameter bounds and hardware time budget,
-then review each proposed pipeline before it runs.
+To use a calibration skill, type `/` at the start of the message or after a space. Select a
+skill with the arrow keys and **Enter** or **Tab**, or with the mouse, then add the chip,
+targets, and goal after its name and send. A skill runs only from the start of a message, so
+a skill selected later in the text moves to the first line and the rest of the text becomes
+its input. Selecting a skill leaves the message in the composer for review. For example,
+`/skill:qdash-zx90-optimization` guides a search on one directed coupling. Supply the allowed
+parameter bounds and hardware time budget, then review each proposed pipeline before it runs.
+
+Unsent text stays with its chat in this browser: switching chats or reloading the page
+restores it, and sending the message clears it. If the message is refused before the answer
+starts, for example because another answer is still running in that chat, the text returns
+to the message box ahead of anything you typed since. The browser keeps drafts of up to
+100,000 characters for your 20 most recently edited chats. A longer draft, or one the
+browser has no room for, is not kept; a note under the message box says so.
+
+To reply to part of an answer, select that text and use **Quote in reply** below the answer.
+Without a selection, the whole answer is quoted; a long answer is shortened. The quote is
+added to your message as a Markdown blockquote.
 
 ### Check What the Agent Uses
 

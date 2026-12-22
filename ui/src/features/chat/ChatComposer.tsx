@@ -6,6 +6,7 @@ import React, {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -45,7 +46,9 @@ import {
   type ChatThinkingChoice,
   type ChatThinkingLevel,
 } from "@/lib/agentChat/chatThinking";
-import { matchSkills, skillInvocation, skillQuery, type ChatSkill } from "@/lib/chatSkills";
+import { applySkill, matchSkills, skillToken, type ChatSkill } from "@/lib/chatSkills";
+import { withQuote } from "@/lib/chatQuote";
+import { SkillSlashMenu, skillOptionId } from "@/features/chat/SkillSlashMenu";
 import type { ModelOption } from "@/lib/agentChat/agentModels";
 import type { ChatModelListStatus } from "@/hooks/useChatModelSelection";
 
@@ -93,6 +96,8 @@ interface ChatComposerProps {
   /** Files picked, pasted, or dropped; the owner stages them. */
   onAttach?: (files: File[]) => void;
   onRemoveAttachment?: (id: string) => void;
+  /** Why the text is not kept as a draft, when it is not. */
+  draftNotice?: string;
   /** Narrow surfaces: smaller type and a shorter model label. */
   compact?: boolean;
   /**
@@ -101,14 +106,17 @@ interface ChatComposerProps {
    */
   steerable?: boolean;
   /**
-   * Skills the runtime has loaded. Typing `/` at the start of a message offers
-   * them; picking one inserts `/skill:<name> ` for the user to add arguments.
+   * Skills the runtime has loaded. Typing `/` at the start of a message or after a space
+   * offers them; picking one starts the message with `/skill:<name> ` for the user to add
+   * arguments.
    */
   skills?: readonly ChatSkill[];
 }
 
 export interface ChatComposerHandle {
   focus: () => void;
+  /** Add a Markdown blockquote after the text and focus the field below it. */
+  appendQuote: (quote: string) => void;
 }
 
 export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(function ChatComposer(
@@ -133,6 +141,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
     attachmentNotice,
     onAttach,
     onRemoveAttachment,
+    draftNotice,
     compact = false,
     steerable = false,
     skills = NO_SKILLS,
@@ -143,7 +152,46 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState("");
-  useImperativeHandle(ref, () => ({ focus: () => textareaRef.current?.focus() }), []);
+  // Where the caret is in the text it was read from; text set from outside puts it at the end.
+  const [caret, setCaret] = useState({ value, at: value.length });
+  const caretAt = caret.value === value ? caret.at : value.length;
+  // Where to put the caret once text set here renders.
+  const pendingCaret = useRef<number | null>(null);
+
+  const replaceText = useCallback(
+    (next: string, at: number) => {
+      pendingCaret.current = at;
+      setCaret({ value: next, at });
+      onChange(next);
+      textareaRef.current?.focus();
+    },
+    [onChange],
+  );
+
+  const syncCaret = useCallback((e: React.SyntheticEvent<HTMLTextAreaElement>) => {
+    const { value: text, selectionStart: at } = e.currentTarget;
+    setCaret((prev) => (prev.value === text && prev.at === at ? prev : { value: text, at }));
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    const at = pendingCaret.current;
+    if (!el || at === null || el.value !== value) return;
+    pendingCaret.current = null;
+    el.setSelectionRange(at, at);
+  }, [value]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => textareaRef.current?.focus(),
+      appendQuote: (quote: string) => {
+        const next = withQuote(value, quote);
+        replaceText(next, next.length);
+      },
+    }),
+    [replaceText, value],
+  );
 
   // Grow with the content up to MAX_HEIGHT_PX, then scroll.
   const fitHeight = useCallback(() => {
@@ -177,14 +225,15 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
   const canSteer = isStreaming && steerable && hasText && !disabled && !(attachments?.length ?? 0);
   const canSend = (hasText && !isStreaming && !disabled && !isStaging) || canSteer;
 
-  // The skill menu: open while a leading `/command` is typed into a focused, idle composer.
+  // The skill menu: open while the caret is in a `/command` in a focused, idle composer.
   // A steer is read as plain text, so the menu stays closed while an answer streams.
   const skillListId = useId();
   const [focused, setFocused] = useState(false);
   // Escape closes the menu for the text it was pressed on; typing reopens it.
   const [dismissedValue, setDismissedValue] = useState<string | null>(null);
   const [active, setActive] = useState({ query: "", index: 0 });
-  const query = skills.length && !isStreaming && !disabled ? skillQuery(value) : null;
+  const token = skills.length && !isStreaming && !disabled ? skillToken(value, caretAt) : null;
+  const query = token?.query ?? null;
   const skillMatches = useMemo(
     () => (query === null ? [] : matchSkills(skills, query)),
     [query, skills],
@@ -192,7 +241,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
   const skillMenuOpen = focused && skillMatches.length > 0 && dismissedValue !== value;
   // A new query starts at the top match.
   const activeIndex = active.query === query ? Math.min(active.index, skillMatches.length - 1) : 0;
-  const activeOptionId = `${skillListId}-option-${activeIndex}`;
+  const activeOptionId = skillOptionId(skillListId, activeIndex);
 
   useEffect(() => {
     if (!skillMenuOpen) return;
@@ -202,10 +251,11 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
   const selectSkill = useCallback(
     (skill: ChatSkill) => {
       // Inserted, not sent: the user adds arguments and sends as usual.
-      onChange(skillInvocation(skill.name));
-      textareaRef.current?.focus();
+      if (!token) return;
+      const next = applySkill(value, token, skill.name);
+      replaceText(next.value, next.caret);
     },
-    [onChange],
+    [replaceText, token, value],
   );
 
   const handleKeyDown = useCallback(
@@ -308,6 +358,11 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
           {notice || attachmentNotice}
         </p>
       )}
+      {draftNotice && (
+        <p role="status" className="text-xs text-base-content/60 px-1 pb-2">
+          {draftNotice}
+        </p>
+      )}
       {isStaging && (
         <p role="status" className="text-xs text-base-content/60 px-1 pb-2">
           Preparing images…
@@ -339,46 +394,26 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
       )}
       <div className="relative">
         {skillMenuOpen && (
-          <ul
+          <SkillSlashMenu
             id={skillListId}
-            role="listbox"
-            aria-label="Skills"
-            className="menu menu-sm absolute bottom-full left-0 right-0 z-50 mb-2 max-h-64 flex-nowrap overflow-y-auto rounded-box border border-base-300 bg-base-100 shadow-lg"
-          >
-            {skillMatches.map((skill, i) => (
-              <li
-                key={skill.name}
-                id={`${skillListId}-option-${i}`}
-                role="option"
-                aria-selected={i === activeIndex}
-              >
-                <div
-                  className={`flex flex-col items-start gap-0.5 ${i === activeIndex ? "menu-focus" : ""}`}
-                  onMouseDown={(e) => {
-                    // Keep focus in the message field.
-                    e.preventDefault();
-                    selectSkill(skill);
-                  }}
-                  onMouseMove={() => {
-                    if (i !== activeIndex) setActive({ query: query ?? "", index: i });
-                  }}
-                >
-                  <span className="font-mono text-xs">/skill:{skill.name}</span>
-                  {skill.description && (
-                    <span className="line-clamp-2 text-xs text-base-content/60">
-                      {skill.description}
-                    </span>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
+            skills={skillMatches}
+            activeIndex={activeIndex}
+            onActivate={(index) => setActive({ query: query ?? "", index })}
+            onPick={selectSkill}
+          />
         )}
         <textarea
           ref={textareaRef}
           value={value}
           disabled={disabled}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            setCaret({ value: e.target.value, at: e.target.selectionStart });
+            onChange(e.target.value);
+          }}
+          // The caret also moves with arrow keys and clicks, which change no text.
+          onSelect={syncCaret}
+          onKeyUp={syncCaret}
+          onClick={syncCaret}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           onFocus={() => setFocused(true)}

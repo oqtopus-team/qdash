@@ -15,6 +15,7 @@ import { useChatScrollIntent } from "@/hooks/useChatScrollIntent";
 import { useChatSuggestions, type ChatSuggestion } from "@/hooks/useChatSuggestions";
 import { replyAfter, useAgentChat } from "@/hooks/useAgentChat";
 import { useChatAttachments } from "@/hooks/useChatAttachments";
+import { useChatDraft } from "@/hooks/useChatDraft";
 import { useChatGreeting } from "@/hooks/useChatGreeting";
 import { useAuth } from "@/contexts/AuthContext";
 import { useChatPageSummary } from "@/contexts/ChatDockContext";
@@ -219,7 +220,13 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
   const { data: skillList } = useListAgentSkills({
     query: { staleTime: 5 * 60_000, retry: false },
   });
-  const [input, setInput] = useState("");
+  const { username } = useAuth();
+  // Unsent text stays with its chat across switches and reloads; a send forgets it.
+  const {
+    text: input,
+    setText: setInput,
+    stored: draftStored,
+  } = useChatDraft(session?.id, username ?? "");
   const { attachments, attach, remove, clear, isStaging, notice, isPending } = useChatAttachments(
     session?.id,
   );
@@ -298,10 +305,11 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
         clear();
       });
     },
-    [attachments, clear, isLoadingMessages, isPending, isStreaming, send, steer],
+    [attachments, clear, isLoadingMessages, isPending, isStreaming, send, setInput, steer],
   );
 
   const focusComposer = useCallback(() => composerRef.current?.focus(), []);
+  const quote = useCallback((text: string) => composerRef.current?.appendQuote(text), []);
 
   const composer = (
     <>
@@ -326,6 +334,11 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
         onRemoveAttachment={remove}
         isStaging={isStaging}
         attachmentNotice={notice}
+        draftNotice={
+          draftStored
+            ? undefined
+            : "Not kept as a draft: too long, or no browser storage left. Reloading loses it."
+        }
         modelOptions={model.options}
         selectedModelKey={model.selected.key}
         onModelChange={model.select}
@@ -423,6 +436,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                     branching={idx === branchingIndex}
                     onBranch={() => branchFrom(idx)}
                     finishedHere={streamedFrom !== null && idx >= streamedFrom}
+                    onQuote={quote}
                   />
                 ),
               )}
