@@ -7,7 +7,8 @@ const { chat, send } = vi.hoisted(() => ({
   chat: { sessionId: "s1", messages: [] as { role: string; content: string }[] },
   send: vi.fn(),
 }));
-vi.mock("@/client/agent/agent", () => ({
+vi.mock("@/client/agent/agent", async () => ({
+  ...(await import("@/test/chatContextMocks")).chatContextClientMocks,
   useGetAgentPreferences: () => ({ data: undefined }),
   useListAgentSkills: () => ({ data: undefined }),
 }));

@@ -17,7 +17,8 @@ const { chat, dock } = vi.hoisted(() => ({
   dock: { present: true, page: null as PageContextSummary | null },
 }));
 
-vi.mock("@/client/agent/agent", () => ({
+vi.mock("@/client/agent/agent", async () => ({
+  ...(await import("@/test/chatContextMocks")).chatContextClientMocks,
   useGetAgentPreferences: () => ({ data: undefined }),
   useListAgentSkills: () => ({ data: undefined }),
 }));

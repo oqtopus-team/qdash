@@ -72,6 +72,26 @@ Use **Branch from here** on a completed answer to explore another direction. Bra
 workspace files as they are now and answer one at a time. Deleting the last chat using a
 workspace removes it.
 
+### Manage a Long Chat
+
+The percentage beside the context labels shows how much of the model's context the chat uses.
+It turns yellow from 75% and red from 90%. Select it to see the token estimate, the messages
+the model sees, and how often earlier history was summarized.
+
+When a chat grows long, the Agent summarizes its earlier messages. An **Earlier messages were
+summarized** marker in the conversation shows where; select it to read the summary. The model
+sees the messages above the marker only through the summary, so restate any detail it misses. The stored conversation keeps every
+message.
+
+- To summarize now, select **Compact context**, or send `/compact`. Add a focus after the
+  command, such as `/compact keep the qubit IDs and fit results`. Compacting is refused while
+  an answer is running or while the chat waits for your reply or approval; try again once it
+  has finished.
+- To continue the work in a fresh chat, select **Handoff to new chat** and optionally say what
+  the new chat should focus on. The model writes a brief of the goal, progress, and next steps.
+  A new chat opens with the brief in the message box; review it, then send. The original chat
+  is not changed.
+
 ### Ask Agent Beside Any Page {#ask-ai-beside-any-page}
 
 Open **Ask Agent** beside a workflow, metric script, or dashboard. The assistant can read unsaved

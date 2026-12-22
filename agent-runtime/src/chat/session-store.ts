@@ -11,6 +11,7 @@ import {
   createRegistry,
   Harness,
   ROOT_CONVERSATION_ID,
+  type Conversation,
   type ConversationId,
   type Harness as DurableHarness,
   type HarnessSettings,
@@ -35,9 +36,21 @@ import { compactionBudget, type CompactionBudget } from "./budget.ts";
 import { CHAT_QUEUE_SETTINGS, readSteerReceipt, type SteerOutcome } from "./chat-control.ts";
 import type { ChatRegistry } from "./chat-registry.ts";
 import {
+  compactConversation,
+  ContextOpError,
+  emptySnapshot,
+  manualCompactionBudget,
+  readContextSnapshot,
+  writeHandoff,
+  type ContextSnapshot,
+  type HandoffBrief,
+  type ModelLookup,
+} from "./context-ops.ts";
+import {
   fitInputContent,
   sessionStorageName,
   type BranchRequest,
+  type ContextRequest,
   type OpenDurableSession,
   type SessionRequest,
   type StoreTarget,
@@ -379,4 +392,196 @@ export class SessionStores {
       await close();
     }
   }
+
+  /** Model limits from the runtime's catalog, for a context snapshot. */
+  private readonly lookupModel: ModelLookup = (ref) =>
+    this.modelRuntime.getModel(ref.provider, ref.modelId);
+
+  /** The chat's default model as a reference, or undefined when the catalog lacks it. */
+  private fallbackModel(request: ContextRequest): ModelRef | undefined {
+    if (!request.provider || !request.modelName) return undefined;
+    const provider = PROVIDER_ALIASES[request.provider] ?? request.provider;
+    return this.modelRuntime.getModel(provider, request.modelName)
+      ? { provider, modelId: request.modelName }
+      : undefined;
+  }
+
+  /**
+   * Open a store for reading only, as a viewer: no extension, workspace, or
+   * QDash connection, and no recovery, so it may be read while a turn of the
+   * store runs. `undefined` when the store does not exist yet.
+   */
+  private async openForReading(
+    request: ContextRequest,
+  ): Promise<{ harness: DurableHarness; close(): Promise<void> } | undefined> {
+    const storeSessionId = request.storeSessionId ?? request.sessionId;
+    const storageName = sessionStorageName(request.ownerId, storeSessionId);
+    const path = join(this.config.stateDir, storageName);
+    // Opening a missing store would create an empty one. The caller keeps the store
+    // from being removed while it reads (see `ServerContext.readers`), so it cannot be
+    // removed between this check and the open.
+    if (!existsSync(path)) return undefined;
+    const harness = await Harness.open(
+      await openNodeSqliteStorage(path, { busyTimeoutMs: READ_BUSY_TIMEOUT_MS }),
+      {
+        models: this.modelRuntime,
+        registry: createRegistry(),
+        readOnly: true,
+        onReport: (report) => logDurableReport(storageName, report),
+      },
+      BACKGROUND_CONTEXT,
+    );
+    return { harness, close: () => harness.close(BACKGROUND_CONTEXT) };
+  }
+
+  /** The request's conversation in an open store, or undefined for a root not created yet. */
+  private async conversationOf(
+    harness: DurableHarness,
+    request: ContextRequest,
+  ): Promise<Conversation | undefined> {
+    if (request.conversationId === undefined) {
+      return harness.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT);
+    }
+    try {
+      return await openBranch(harness, request.conversationId, BACKGROUND_CONTEXT);
+    } catch (error) {
+      if (error instanceof BranchError) {
+        throw new ContextOpError("conversation_not_found", "the chat's conversation was not found");
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * How full a chat's model context is, read from its store without a writer
+   * (see `openForReading`). A chat without a store yet has an empty context.
+   */
+  async contextSnapshot(request: ContextRequest): Promise<ContextSnapshot> {
+    const fallback = this.fallbackModel(request);
+    const opened = await this.openForReading(request);
+    if (!opened) return emptySnapshot(fallback, this.lookupModel);
+    try {
+      const conversation = await this.conversationOf(opened.harness, request);
+      if (!conversation) return emptySnapshot(fallback, this.lookupModel);
+      return await readContextSnapshot(
+        conversation,
+        this.lookupModel,
+        fallback,
+        BACKGROUND_CONTEXT,
+      );
+    } finally {
+      await opened.close();
+    }
+  }
+
+  /**
+   * Compact an idle chat's context now, with the chat's tools and QDash's
+   * compaction hook installed (see context-ops.ts). The conversation's own
+   * model decides the thresholds; the manual compaction keeps less recent
+   * context than a turn's would. The caller holds the store exclusively.
+   */
+  async compactSession(
+    request: ContextRequest & { instructions?: string },
+    auth: QDashAuth,
+  ): Promise<{ compacted: boolean; summary: string | null; context: ContextSnapshot }> {
+    const fallback = this.fallbackModel(request);
+    // Read first, without a writer: the conversation's model sets the thresholds the writer opens with.
+    const reading = await this.openForReading(request);
+    if (!reading) {
+      return {
+        compacted: false,
+        summary: null,
+        context: emptySnapshot(fallback, this.lookupModel),
+      };
+    }
+    let snapshot: ContextSnapshot;
+    try {
+      const conversation = await this.conversationOf(reading.harness, request);
+      if (!conversation) {
+        return {
+          compacted: false,
+          summary: null,
+          context: emptySnapshot(fallback, this.lookupModel),
+        };
+      }
+      snapshot = await readContextSnapshot(
+        conversation,
+        this.lookupModel,
+        fallback,
+        BACKGROUND_CONTEXT,
+      );
+    } finally {
+      await reading.close();
+    }
+    const ref = snapshot.model;
+    const model = ref ? this.modelRuntime.getModel(ref.provider, ref.name) : undefined;
+    if (!ref || !model) throw new ContextOpError("no_model", "the chat's model is not available");
+    const budget = manualCompactionBudget(compactionBudget(model.contextWindow, model.maxTokens));
+    const { harness, close } = await this.openStore(
+      request.ownerId,
+      request.storeSessionId ?? request.sessionId,
+      auth,
+      {
+        settings: {
+          compaction: {
+            enabled: true,
+            ...budget,
+            modelOverrides: { [`${ref.provider}/${ref.name}`]: budget },
+          },
+        },
+      },
+    );
+    try {
+      const conversation = await this.conversationOf(harness, request);
+      if (!conversation) {
+        throw new ContextOpError("conversation_not_found", "the chat's conversation was not found");
+      }
+      const result = await compactConversation(
+        harness,
+        conversation,
+        request.instructions,
+        BACKGROUND_CONTEXT,
+      );
+      const context = await readContextSnapshot(
+        conversation,
+        this.lookupModel,
+        fallback,
+        BACKGROUND_CONTEXT,
+      );
+      return { ...result, context };
+    } finally {
+      await close();
+    }
+  }
+
+  /**
+   * A brief that continues a chat in a new one, written by the chat's model
+   * from its store opened for reading only: the chat is neither changed nor
+   * compacted.
+   */
+  async handoffBrief(request: ContextRequest & { goal?: string }): Promise<HandoffBrief> {
+    const opened = await this.openForReading(request);
+    if (!opened) {
+      throw new ContextOpError("empty_conversation", "the chat has nothing to hand off yet");
+    }
+    try {
+      const conversation = await this.conversationOf(opened.harness, request);
+      if (!conversation) {
+        throw new ContextOpError("empty_conversation", "the chat has nothing to hand off yet");
+      }
+      return await writeHandoff(
+        conversation,
+        this.modelRuntime,
+        this.fallbackModel(request),
+        request.goal,
+        BACKGROUND_CONTEXT,
+        { timeoutMs: this.config.modelStreamTimeoutMs },
+      );
+    } finally {
+      await opened.close();
+    }
+  }
 }
+
+/** How long a read of a store waits for a turn's write to finish before it fails. */
+const READ_BUSY_TIMEOUT_MS = 5_000;

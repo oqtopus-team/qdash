@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { MAX_CHAT_DRAFT_CHARS, readChatDraft, returnChatDraft } from "@/lib/chatDrafts";
 import { useChatDraft } from "../useChatDraft";
 
 beforeEach(() => localStorage.clear());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const render = (chatId: string | null, scope = "alice") =>
   renderHook(({ id, user }) => useChatDraft(id, user), {
@@ -25,6 +28,59 @@ describe("useChatDraft", () => {
     expect(result.current.text).toBe("draft for a");
     rerender({ id: "b", user: "alice" });
     expect(result.current.text).toBe("draft for b");
+  });
+
+  it("sets the draft of the chat it is switching to, leaving the shown chat's alone", () => {
+    const { result, rerender } = render("a");
+    act(() => result.current.setText("draft for a"));
+    act(() => result.current.setTextOf("b", "brief for b"));
+    expect(readChatDraft("alice:b")).toBe("brief for b");
+    expect(readChatDraft("alice:a")).toBe("draft for a");
+
+    rerender({ id: "b", user: "alice" });
+    expect(result.current.text).toBe("brief for b");
+    rerender({ id: "a", user: "alice" });
+    expect(result.current.text).toBe("draft for a");
+  });
+
+  it("keeps a draft for another chat that storage refuses until that chat is shown", () => {
+    const long = "x".repeat(MAX_CHAT_DRAFT_CHARS + 1);
+    const { result, rerender } = render("a");
+    act(() => result.current.setText("draft for a"));
+    act(() => result.current.setTextOf("b", long));
+    // The shown chat renders again before the switch.
+    rerender({ id: "a", user: "alice" });
+    expect(result.current.text).toBe("draft for a");
+    expect(result.current.stored).toBe(true);
+    expect(readChatDraft("alice:b")).toBe("");
+
+    rerender({ id: "b", user: "alice" });
+    expect(result.current.text).toBe(long);
+    expect(result.current.stored).toBe(false);
+    rerender({ id: "a", user: "alice" });
+    expect(result.current.text).toBe("draft for a");
+  });
+
+  it("keeps a draft for another chat when storage cannot be written", () => {
+    const { result, rerender } = render("a");
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    act(() => result.current.setTextOf("b", "brief for b"));
+    rerender({ id: "a", user: "alice" });
+    expect(result.current.text).toBe("");
+
+    rerender({ id: "b", user: "alice" });
+    expect(result.current.text).toBe("brief for b");
+    expect(result.current.stored).toBe(false);
+  });
+
+  it("sets the shown chat's own draft directly", () => {
+    const { result } = render("a");
+    act(() => result.current.setTextOf("a", "brief for a"));
+    expect(result.current.text).toBe("brief for a");
+    expect(result.current.stored).toBe(true);
+    expect(readChatDraft("alice:a")).toBe("brief for a");
   });
 
   it("restores the draft after a reload", () => {
