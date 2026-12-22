@@ -7,7 +7,7 @@ import threading
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
 
-from qdash.api.db.session import create_initial_admin
+from qdash.api.lifespan import create_initial_admin
 from qdash.api.services.agent_intervention import run_intervention_sweeper
 from qdash.api.services.agent_intervention import sweeper as sweeper_module
 from qdash.datamodel.system_info import SystemInfoModel
@@ -32,7 +32,7 @@ def test_initial_admin_created_by_another_worker_is_not_an_error(
 
     with (
         patch.object(UserDocument, "find_one", return_value=missing),
-        patch("qdash.api.services.project_service.ProjectService") as projects,
+        patch("qdash.api.lifespan.ProjectService") as projects,
     ):
         create_initial_admin()
 

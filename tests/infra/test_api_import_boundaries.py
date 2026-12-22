@@ -4,7 +4,10 @@ Only the database bootstrap in ``qdash.api.db`` imports ``qdash.dbmodel``; every
 module reaches persistence through ``qdash.repository`` and services. Prefect is imported only by its adapter in ``qdash.api.adapters.prefect``;
 services depend on the protocols in ``qdash.api.services.orchestration``, which never imports
 the adapter that implements them. Services never import ``qdash.api.dependencies``: the
-dependency layer builds services and hands them their collaborators. Imports under
+dependency layer builds services and hands them their collaborators. The database layer in
+``qdash.api.db`` sits below both: it never imports ``qdash.api.services`` or
+``qdash.api.dependencies``, and the process lifespan that wires them to it lives in
+``qdash.api.lifespan``. Imports under
 ``TYPE_CHECKING`` and inside functions count as imports, relative imports are resolved against
 the importing file's package, and ``from package import name`` counts as importing
 ``package.name`` as well as ``package``.
@@ -239,6 +242,41 @@ def test_the_prefect_adapter_is_where_prefect_is_imported() -> None:
 
 def test_services_do_not_import_the_dependency_layer() -> None:
     assert _violations(sorted(SERVICES_ROOT.rglob("*.py")), "qdash.api.dependencies") == []
+
+
+@pytest.mark.parametrize("package", ["qdash.api.services", "qdash.api.dependencies"])
+def test_the_db_layer_does_not_import_services_or_the_dependency_layer(package: str) -> None:
+    assert _violations(sorted(DB_ROOT.rglob("*.py")), package) == []
+
+
+DB_SESSION_MODULE = "qdash.api.db.session"
+
+
+@pytest.mark.parametrize("package", ["qdash.api.services", "qdash.api.dependencies"])
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import {package}",
+        "from {package} import anything",
+        """
+        def lifespan():
+            from {package} import anything
+        """,
+        """
+        from typing import TYPE_CHECKING
+
+        if TYPE_CHECKING:
+            from {package} import anything
+        """,
+        "from ..{leaf} import anything",
+        "from .. import {leaf}",
+    ],
+)
+def test_scanner_catches_every_form_of_an_upward_import_from_the_db_layer(
+    source: str, package: str
+) -> None:
+    code = textwrap.dedent(source).format(package=package, leaf=package.rpartition(".")[2])
+    assert _source_violations(code, DB_SESSION_MODULE, package) != []
 
 
 def test_the_orchestration_ports_do_not_import_their_prefect_adapter() -> None:
