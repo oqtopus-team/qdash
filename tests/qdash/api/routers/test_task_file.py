@@ -18,8 +18,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from qdash.api.dependencies import get_task_file_service
+from qdash.api.lib.auth import get_current_active_user
 from qdash.api.lib.task_catalog import load_bundled_task_catalog
 from qdash.api.routers import task_file
+from qdash.api.schemas.auth import User
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import clear_cache
@@ -167,6 +169,11 @@ def client(site: Site) -> TestClient:
     app.include_router(task_file.router)
     service = TaskFileService(extra_paths=[site.extra])
     app.dependency_overrides[get_task_file_service] = lambda: service
+    # The API mounts this router behind authentication; without X-Project-Id the task
+    # list needs no project, so only the signed-in user is provided.
+    app.dependency_overrides[get_current_active_user] = lambda: User(
+        user_id="user-1", username="alice"
+    )
     return TestClient(app)
 
 
