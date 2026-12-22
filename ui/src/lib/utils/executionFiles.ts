@@ -20,6 +20,21 @@ export function isNetcdfArtifact(path: string): boolean {
   return artifactExtension(path) === "nc";
 }
 
+const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
+
+/** Human-readable size in binary (1024-based) units, such as "1.5 MB". */
+export function formatByteSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "";
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < BYTE_UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const digits = unit === 0 || value >= 10 ? 0 : 1;
+  return `${value.toFixed(digits)} ${BYTE_UNITS[unit]}`;
+}
+
 /** First stored figure path of a task result, which may hold one path or a list. */
 export function firstFigurePath(figurePath: string | string[] | null | undefined): string | null {
   if (Array.isArray(figurePath)) return figurePath[0] || null;

@@ -26,6 +26,7 @@ import type {
 
 import type {
   AgentSessionGraphResponse,
+  ArtifactMetadataResponse,
   ArtifactPreviewResponse,
   CancelExecutionResponse,
   Detail,
@@ -38,6 +39,7 @@ import type {
   ExecutionResponseDetail,
   ExecutionTriageResponse,
   ExecutionTriagesResponse,
+  GetArtifactMetadataParams,
   GetExecutionActivityParams,
   GetFigureByPathParams,
   HTTPValidationError,
@@ -362,6 +364,103 @@ export function useDownloadArtifactsAsArchive<TData = Awaited<ReturnType<typeof 
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getDownloadArtifactsAsArchiveQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Return the name, format, media type, and size of an artifact in any format.
+ *
+ * Raw data a plugin stores in a format QDash cannot preview, such as HDF5, NPZ, or
+ * Parquet, is described here so the UI can show it and offer a download.
+ * @summary Get the file metadata of a calibration artifact
+ */
+export const getArtifactMetadata = (
+    params: GetArtifactMetadataParams,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ArtifactMetadataResponse>(
+      {url: `/executions/artifact/metadata`, method: 'GET',
+        params, signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetArtifactMetadataQueryKey = (params?: GetArtifactMetadataParams,) => {
+    return [
+    `/executions/artifact/metadata`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetArtifactMetadataQueryOptions = <TData = Awaited<ReturnType<typeof getArtifactMetadata>>, TError = Detail | HTTPValidationError>(params: GetArtifactMetadataParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getArtifactMetadata>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetArtifactMetadataQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getArtifactMetadata>>> = ({ signal }) => getArtifactMetadata(params, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getArtifactMetadata>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetArtifactMetadataQueryResult = NonNullable<Awaited<ReturnType<typeof getArtifactMetadata>>>
+export type GetArtifactMetadataQueryError = Detail | HTTPValidationError
+
+
+export function useGetArtifactMetadata<TData = Awaited<ReturnType<typeof getArtifactMetadata>>, TError = Detail | HTTPValidationError>(
+ params: GetArtifactMetadataParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getArtifactMetadata>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getArtifactMetadata>>,
+          TError,
+          Awaited<ReturnType<typeof getArtifactMetadata>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetArtifactMetadata<TData = Awaited<ReturnType<typeof getArtifactMetadata>>, TError = Detail | HTTPValidationError>(
+ params: GetArtifactMetadataParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getArtifactMetadata>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getArtifactMetadata>>,
+          TError,
+          Awaited<ReturnType<typeof getArtifactMetadata>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetArtifactMetadata<TData = Awaited<ReturnType<typeof getArtifactMetadata>>, TError = Detail | HTTPValidationError>(
+ params: GetArtifactMetadataParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getArtifactMetadata>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get the file metadata of a calibration artifact
+ */
+
+export function useGetArtifactMetadata<TData = Awaited<ReturnType<typeof getArtifactMetadata>>, TError = Detail | HTTPValidationError>(
+ params: GetArtifactMetadataParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getArtifactMetadata>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetArtifactMetadataQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
