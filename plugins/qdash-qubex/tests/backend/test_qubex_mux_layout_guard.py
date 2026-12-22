@@ -19,6 +19,7 @@ from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.topology import load_topology
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.workflow.backends.factory import create_backend
+from qdash.workflow.service._internal.pipeline_runner import run_pipeline
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.mux_mapping import check_qubex_mux_mapping, qubex_mux_mapping_errors
 
@@ -387,7 +388,7 @@ def test_runner_checks_a_resolved_mapping_before_saving_notes(
 # ------------------------------------------------------------- ExecutionRuntime
 
 LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
-PIPELINE = "qdash.workflow.service._internal.runtime.pipeline"
+PIPELINE = "qdash.workflow.service._internal.pipeline_runner"
 TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
 
 
@@ -450,7 +451,7 @@ def test_calib_session_pipeline_rejects_qubex_before_reserving(
     monkeypatch.setattr(f"{PIPELINE}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="not supported by the Qubex backend"):
-        session.run_pipeline(QubitTargets(["0"]), [])
+        run_pipeline(session, QubitTargets(["0"]), [])
 
     lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()

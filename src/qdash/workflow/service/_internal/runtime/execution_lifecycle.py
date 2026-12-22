@@ -9,13 +9,13 @@ that transition from how their block ends. Workers borrow their owner's Executio
 never record a terminal status.
 
 The runtime exposes each of these as a method; the functions take it as their first
-argument, as :mod:`.pipeline` does.
+argument.
 """
 
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from prefect import get_run_logger
 
@@ -31,7 +31,10 @@ from qdash.workflow.service._internal.runtime.execution_config import (
     build_snapshot_loader,
     create_transform_record,
 )
-from qdash.workflow.service._internal.runtime.publication import push_to_github_if_configured
+from qdash.workflow.service._internal.runtime.publication import (
+    PublicationContext,
+    push_to_github_if_configured,
+)
 from qdash.workflow.service._internal.runtime.publication import (
     update_chip_history as publish_chip_history,
 )
@@ -45,15 +48,17 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
     from qdash.workflow.engine.execution.record import ExecutionRecord
-    from qdash.workflow.service._internal.runtime.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime.protocols import LifecycleRuntime
     from qdash.workflow.service._internal.types import (
         GitHubPushResultsDict,
         HardwareReservationNoteDict,
     )
 
+_Runtime = TypeVar("_Runtime", bound="LifecycleRuntime")
+
 
 def open_execution(
-    runtime: ExecutionRuntime, qids: list[str], *, connect_backend: bool = True
+    runtime: LifecycleRuntime, qids: list[str], *, connect_backend: bool = True
 ) -> None:
     """Create ``runtime``'s Execution state and backend for ``qids``.
 
@@ -119,7 +124,7 @@ def open_execution(
         raise
 
 
-def execution_note(runtime: ExecutionRuntime, flow_run_id: str | None) -> dict[str, Any]:
+def execution_note(runtime: LifecycleRuntime, flow_run_id: str | None) -> dict[str, Any]:
     """The note of an Execution ``runtime`` opens: settings note, flow run, run identity
     and reservation."""
     note = dict(runtime.note or {})
@@ -139,7 +144,7 @@ def execution_note(runtime: ExecutionRuntime, flow_run_id: str | None) -> dict[s
     return note
 
 
-def pull_github_config(runtime: ExecutionRuntime) -> str | None:
+def pull_github_config(runtime: LifecycleRuntime) -> str | None:
     """Pull the GitHub configuration for the runner and return its commit id."""
     if not GitHubIntegration.check_credentials() or runtime.github_integration is None:
         get_run_logger().warning("GitHub credentials not configured, skipping pull")
@@ -147,8 +152,21 @@ def pull_github_config(runtime: ExecutionRuntime) -> str | None:
     return runtime.github_integration.pull_config()
 
 
+def publication_context(runtime: LifecycleRuntime) -> PublicationContext:
+    """Snapshot what publishing ``runtime``'s owned Execution reads."""
+    return PublicationContext(
+        record=runtime._record,
+        backend=runtime.backend,
+        chip_id=runtime.chip_id,
+        project_id=runtime.project_id,
+        execution_id=runtime.execution_id,
+        push_config=runtime.github_push_config,
+        github_integration=runtime.github_integration,
+    )
+
+
 def finish(
-    runtime: ExecutionRuntime,
+    runtime: LifecycleRuntime,
     *,
     update_chip_history: bool,
     push_to_github: bool | None,
@@ -177,13 +195,13 @@ def finish(
                 project_id=runtime.project_id,
                 logger=logger,
             )
-        return push_to_github_if_configured(runtime._publication_context(), logger, push_to_github)
+        return push_to_github_if_configured(publication_context(runtime), logger, push_to_github)
     finally:
         # A completed session stays initialized; only fail, cancel and abandon reset it.
         runtime._release_resources(reset_initialized=False)
 
 
-def fail(runtime: ExecutionRuntime, error_message: str) -> None:
+def fail(runtime: LifecycleRuntime, error_message: str) -> None:
     """Mark the owned Execution as failed and release its resources."""
     try:
         # Workers borrow their owner's Execution and must not close it.
@@ -201,7 +219,7 @@ def fail(runtime: ExecutionRuntime, error_message: str) -> None:
         runtime._release_resources()
 
 
-def cancel(runtime: ExecutionRuntime) -> None:
+def cancel(runtime: LifecycleRuntime) -> None:
     """Mark the owned Execution as cancelled and release its resources."""
     try:
         record = runtime.execution_record
@@ -213,7 +231,7 @@ def cancel(runtime: ExecutionRuntime) -> None:
         runtime._release_resources()
 
 
-def close_after(runtime: ExecutionRuntime, exc: BaseException) -> None:
+def close_after(runtime: LifecycleRuntime, exc: BaseException) -> None:
     """Record how an owned Execution ended and release its resources."""
     run_logger = get_run_logger()
     if is_cancellation(exc):
@@ -231,8 +249,8 @@ def close_after(runtime: ExecutionRuntime, exc: BaseException) -> None:
 
 @contextlib.contextmanager
 def owned_execution(
-    runtime: ExecutionRuntime, qids: list[str], *, connect_backend: bool = True
-) -> Generator[ExecutionRuntime, None, None]:
+    runtime: _Runtime, qids: list[str], *, connect_backend: bool = True
+) -> Generator[_Runtime, None, None]:
     """Open ``runtime``'s Execution for ``qids`` and close it however the block ends.
 
     See :meth:`ExecutionRuntime.owned_execution`.
@@ -250,7 +268,7 @@ def owned_execution(
 
 
 @contextlib.contextmanager
-def transform_execution(runtime: ExecutionRuntime) -> Generator[ExecutionRecord, None, None]:
+def transform_execution(runtime: LifecycleRuntime) -> Generator[ExecutionRecord, None, None]:
     """Record a transform step in its own Execution, without hardware.
 
     See :meth:`ExecutionRuntime.transform_execution`.
@@ -274,7 +292,7 @@ def transform_execution(runtime: ExecutionRuntime) -> Generator[ExecutionRecord,
         raise
 
 
-def close_transform_after(runtime: ExecutionRuntime, exc: BaseException) -> None:
+def close_transform_after(runtime: LifecycleRuntime, exc: BaseException) -> None:
     """Record how a transform step's Execution ended; it holds no resource."""
     record = runtime._transform_record
     if record is None:

@@ -2,7 +2,7 @@
 
 import sys
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 from pydantic import ValidationError
@@ -14,7 +14,6 @@ from qdash.workflow.service._internal.flow_targets import (
     override_target,
     read_target_override,
 )
-from qdash.workflow.service._internal.runtime import ExecutionRuntime
 from qdash.workflow.service._internal.settings import RuntimeSettings
 from qdash.workflow.service.steps import GenerateCRSchedule, OneQubit, TwoQubit
 from qdash.workflow.service.targets import AllMuxTargets, CouplingTargets, MuxTargets, QubitTargets
@@ -73,7 +72,9 @@ def test_context_override_replaces_the_pipeline_targets(monkeypatch):
         flow_run=SimpleNamespace(context={TARGET_CONTEXT_KEY: override.model_dump()})
     )
     run_pipeline = MagicMock(return_value={})
-    monkeypatch.setattr(ExecutionRuntime, "run_pipeline", run_pipeline)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.pipeline_runner.run_pipeline", run_pipeline
+    )
     settings = RuntimeSettings(
         username="user", chip_id="chip", project_id="project", backend_name="qubex_emulator"
     )
@@ -83,7 +84,7 @@ def test_context_override_replaces_the_pipeline_targets(monkeypatch):
     ):
         runs.run_calibration(settings, MuxTargets([0]), [])
 
-    run_pipeline.assert_called_once_with(QubitTargets(["9"]), [])
+    run_pipeline.assert_called_once_with(ANY, QubitTargets(["9"]), [])
 
 
 def test_workers_never_read_the_override():
@@ -196,7 +197,9 @@ def test_selected_pairs_reach_the_pipeline_as_targets(monkeypatch):
         flow_run=SimpleNamespace(context={TARGET_CONTEXT_KEY: SELECTED.model_dump()})
     )
     run_pipeline = MagicMock(return_value={})
-    monkeypatch.setattr(ExecutionRuntime, "run_pipeline", run_pipeline)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.pipeline_runner.run_pipeline", run_pipeline
+    )
     settings = RuntimeSettings(
         username="user", chip_id="chip", project_id="project", backend_name="qubex_emulator"
     )
@@ -208,5 +211,5 @@ def test_selected_pairs_reach_the_pipeline_as_targets(monkeypatch):
         runs.run_calibration(settings, CouplingTargets([("0", "1")]), steps)
 
     run_pipeline.assert_called_once_with(
-        CouplingTargets([("63", "85"), ("85", "63"), ("64", "42")]), steps
+        ANY, CouplingTargets([("63", "85"), ("85", "63"), ("64", "42")]), steps
     )

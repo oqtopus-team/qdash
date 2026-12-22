@@ -23,7 +23,7 @@ Every owned Execution is opened and closed by :meth:`ExecutionRuntime.owned_exec
 backend, no tasks, nothing published). Both record success, failure or
 cancellation, or leave the Execution open for the Prefect terminal hooks after an
 external termination signal (see :mod:`.execution_lifecycle`). Pipelines are driven
-by :mod:`.pipeline`; configuration, calib data, reservation, topology, task
+by :mod:`qdash.workflow.service._internal.pipeline_runner`; configuration, calib data, reservation, topology, task
 finalization and publication live in the sibling modules of this package.
 """
 
@@ -56,18 +56,13 @@ if TYPE_CHECKING:
         TaskRunResult,
     )
     from qdash.workflow.engine.task.context import TaskContext
-    from qdash.workflow.service._internal.plan_approval import ApprovedPlanCheck
-    from qdash.workflow.service._internal.types import (
-        CalibrationPlanDict,
-        GitHubPushResultsDict,
-        PipelineResultsDict,
-    )
+    from qdash.workflow.service._internal.runtime.publication import PublicationContext
+    from qdash.workflow.service._internal.types import GitHubPushResultsDict
     from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
-    from qdash.workflow.service.steps import Step
-    from qdash.workflow.service.targets import Target
 
 from typing_extensions import override
 
+import qdash.workflow.service._internal.runtime.execution_lifecycle as execution_lifecycle
 from qdash.common.mux_mapping import MuxMappingSnapshot
 from qdash.workflow.engine.task_parameters import (
     INPUT,
@@ -77,10 +72,8 @@ from qdash.workflow.engine.task_parameters import (
     validate_task_names,
 )
 from qdash.workflow.service._internal import prefect_context
-from qdash.workflow.service._internal.runtime import execution_lifecycle, pipeline
 from qdash.workflow.service._internal.runtime.execution_data import ExecutionDataAccess
 from qdash.workflow.service._internal.runtime.headless import disable_interactive_plotly
-from qdash.workflow.service._internal.runtime.publication import PublicationContext
 from qdash.workflow.service._internal.runtime.reservation import RuntimeReservation
 from qdash.workflow.service._internal.runtime.topology import RuntimeTopology
 from qdash.workflow.service._internal.settings import (
@@ -489,15 +482,7 @@ class ExecutionRuntime(ExecutionDataAccess):
 
     def _publication_context(self) -> PublicationContext:
         """Snapshot what publishing this runtime's owned Execution reads."""
-        return PublicationContext(
-            record=self._record,
-            backend=self.backend,
-            chip_id=self.chip_id,
-            project_id=self.project_id,
-            execution_id=self.execution_id,
-            push_config=self.github_push_config,
-            github_integration=self.github_integration,
-        )
+        return execution_lifecycle.publication_context(self)
 
     def finish_calibration(
         self,
@@ -620,33 +605,3 @@ class ExecutionRuntime(ExecutionDataAccess):
         self._transform_record = None
         self.execution_id = None
         self.settings = settings
-
-    def run_pipeline(
-        self,
-        targets: Target,
-        steps: Sequence[Step],
-        *,
-        approved_plan: ApprovedPlanCheck | None = None,
-    ) -> PipelineResultsDict:
-        """Reserve the whole plan, then run every step it reaches in its own Execution.
-
-        ``approved_plan`` checks a run started from a stored plan against that plan once its
-        targets and steps are resolved, before anything is reserved or measured.
-
-        Calibration steps open their Execution with :meth:`owned_execution`;
-        transform steps with :meth:`transform_execution`, which records the
-        step's outcome without hardware. The first step, of either kind, keeps
-        the execution ID adopted while reserving. A step the run never reaches
-        gets no Execution. See :func:`.pipeline.run_pipeline`.
-
-        Returns:
-            Dictionary with typed results from each step
-        """
-        return pipeline.run_pipeline(self, targets, steps, approved_plan=approved_plan)
-
-    def calibration_plan(self, steps: Sequence[Step]) -> CalibrationPlanDict:
-        """The validated plan recorded in every step Execution's note.
-
-        See :func:`.pipeline.calibration_plan`.
-        """
-        return pipeline.calibration_plan(self, steps)
