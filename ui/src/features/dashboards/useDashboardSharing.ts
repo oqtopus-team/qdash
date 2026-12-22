@@ -1,12 +1,10 @@
 import { useMemo, useState } from "react";
 
-import { isAxiosError } from "axios";
-
 import type { useUpdateDashboard } from "@/client/dashboard/dashboard";
 import { useListMetricScripts } from "@/client/metric-script/metric-script";
 import type { DashboardPanelResponse, DashboardResponse } from "@/schemas";
 import { useToast } from "@/components/ui/Toast";
-import { getApiErrorMessage } from "@/lib/utils/apiError";
+import { getApiErrorMessage, getApiErrorStatus } from "@/lib/utils/apiError";
 
 import { readMetricScriptConfig } from "./panelConfig";
 
@@ -65,7 +63,7 @@ export function useDashboardSharing({
           toast.success(shared ? "Dashboard is now private" : "Dashboard shared with the project");
         },
         onError: (error) => {
-          if (!shared && isAxiosError(error) && error.response?.status === 422) {
+          if (!shared && getApiErrorStatus(error) === 422) {
             setSharingBlocked({ message: getApiErrorMessage(error, "Failed to change sharing") });
             return;
           }

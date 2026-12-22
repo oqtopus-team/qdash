@@ -1,7 +1,5 @@
 import { useMemo } from "react";
 
-import { isAxiosError } from "axios";
-
 import { useListChipConfigSources, useListChips } from "@/client/chip/chip";
 import { useGetExecution } from "@/client/execution/execution";
 import { useGetFlow } from "@/client/flow/flow";
@@ -10,6 +8,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { isExecutionInProgress } from "@/lib/executionStatus";
 import type { JourneyState } from "@/lib/firstCalibrationJourney";
+import { getApiErrorStatus } from "@/lib/utils/apiError";
 import type { ChipResponse, ListConfigSourcesResponse } from "@/schemas";
 
 import { journeyQueryKeys, type JourneyScope } from "./journeyQueryKeys";
@@ -27,9 +26,7 @@ function lookup<T>(
   if (!enabled) return { status: "none" };
   if (query.data !== undefined) return { status: "ready", data: query.data };
   if (query.isError) {
-    return isAxiosError(query.error) && query.error.response?.status === 404
-      ? { status: "missing" }
-      : { status: "error" };
+    return getApiErrorStatus(query.error) === 404 ? { status: "missing" } : { status: "error" };
   }
   return { status: "loading" };
 }

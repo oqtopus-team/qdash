@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 
-import { isAxiosError } from "axios";
 import { AppLink } from "@/components/ui/AppLink";
 import { ArrowLeft, ExternalLink, GitBranch } from "lucide-react";
 
@@ -10,6 +9,7 @@ import {
   useGetProvenanceImpact,
   useGetProvenanceLineage,
 } from "@/client/provenance/provenance";
+import { getApiErrorStatus } from "@/lib/utils/apiError";
 import { QubitTile } from "@/components/ui/QubitTile";
 import { formatParameterValue } from "@/lib/formatParameterValue";
 import type { ProvenanceTarget } from "@/lib/provenanceTarget";
@@ -25,7 +25,7 @@ const VERSION_LIMIT = 50;
 
 /** True when the API answered 404: the requested entity does not exist in this project. */
 function isNotFound(error: unknown): boolean {
-  return isAxiosError(error) && error.response?.status === 404;
+  return getApiErrorStatus(error) === 404;
 }
 
 /** One step of in-panel exploration: a parameter and, optionally, which version to show. */

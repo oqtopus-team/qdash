@@ -69,7 +69,7 @@ vi.mock("@/client/provenance/provenance", () => ({
       data: data ? { data } : undefined,
       isLoading,
       isError: status !== undefined,
-      error: status !== undefined ? { isAxiosError: true, response: { status } } : null,
+      error: status !== undefined ? { response: { status } } : null,
     };
   },
   useGetProvenanceLineage: (
