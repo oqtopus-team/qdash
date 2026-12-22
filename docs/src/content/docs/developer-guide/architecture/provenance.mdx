@@ -22,7 +22,12 @@ Use the model's ID generators for entities and activities; all writers must shar
 
 ## Record Published Values
 
-The task recorder saves history first, then records provenance when enabled. It resolves current
+`TaskHistoryRecorder` saves history first, then calls `ProvenanceRecorder.record_from_task()`
+when provenance is enabled and the task status is terminal (`COMPLETED`, `FAILED`, `SKIPPED`, or
+`CANCELLED`); `RUNNING` writes skip it. Stale-task finalization marks a task left `RUNNING` by a
+worker crash directly in `task_result_history`; it neither publishes parameters nor records
+provenance. Publication runs during postprocessing, before the terminal history write, so such a
+task may already have published values that have no provenance. The recorder resolves current
 input entities, creates versions only for successfully written output destinations, and links
 them to the activity and inputs. New versions close the previous current version; a unique index
 protects version numbers.

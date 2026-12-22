@@ -10,7 +10,7 @@ from typing import Any, TypeAlias, TypedDict
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.user import SystemRole
-from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel.lookups import invalidate_user_lookup, user_id_for_username
 from qdash.dbmodel.user import UserDocument
 
 logger = logging.getLogger(__name__)
@@ -107,6 +107,7 @@ class MongoUserRepository:
 
         """
         user.insert()
+        invalidate_user_lookup(user.username)
 
     def save(self, user: UserDocument) -> None:
         """Save (update) an existing user document.
@@ -118,6 +119,7 @@ class MongoUserRepository:
 
         """
         user.save()
+        invalidate_user_lookup(user.username)
 
     def user_id_for_username(self, username: str | None) -> str | None:
         """Return the user ID for ``username``, or None when it is empty or unknown."""
@@ -177,3 +179,4 @@ class MongoUserRepository:
     def delete(self, user: UserDocument) -> None:
         """Delete a user document."""
         user.delete()
+        invalidate_user_lookup(user.username)

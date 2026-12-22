@@ -104,8 +104,8 @@ class RunTriageService:
     def __init__(
         self,
         *,
+        agent_sessions: Callable[[], AgentSessionService],
         chat_runner: TriageChatRunner | None = None,
-        agent_sessions: Callable[[], AgentSessionService] | None = None,
         read_flow_states: Callable[[Sequence[str]], Mapping[str, str | None]] | None = None,
         sweep_batch: int = TRIAGE_SWEEP_BATCH,
     ) -> None:
@@ -357,7 +357,7 @@ class RunTriageService:
             skill_name=TRIAGE_SKILL_NAME,
             calibration_session_id=_joinable_session(run, username),
         )
-        created = self._agent_session_service().create_session(
+        created = self._agent_sessions().create_session(
             project_id=run.project_id, username=username, body=body
         )
         return created.session_id
@@ -403,7 +403,7 @@ class RunTriageService:
         from qdash.api.schemas.agent_session import StopAgentSessionRequest
 
         def stop() -> None:
-            self._agent_session_service().stop_session(
+            self._agent_sessions().stop_session(
                 project_id=run.project_id,
                 session_id=agent_session_id,
                 username=username,
@@ -424,13 +424,6 @@ class RunTriageService:
                 agent_session_id,
                 run.run_id,
             )
-
-    def _agent_session_service(self) -> AgentSessionService:
-        if self._agent_sessions is not None:
-            return self._agent_sessions()
-        from qdash.api.dependencies import get_agent_session_service
-
-        return get_agent_session_service()
 
     # -- Lifecycle -----------------------------------------------------------------------
 

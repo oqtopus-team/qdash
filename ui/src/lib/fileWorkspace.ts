@@ -16,7 +16,7 @@ import {
   gitPushConfig,
   saveFileContent,
 } from "@/client/file/file";
-import type { FileTreeNode } from "@/schemas";
+import type { FileContentResponse, FileTreeNode } from "@/schemas";
 import { getApiErrorStatus } from "@/lib/utils/apiError";
 
 /** Git status as the API reports it (a plain dict on the wire). */
@@ -30,16 +30,6 @@ export interface GitWorkspaceStatus {
   untracked_files?: string[];
   has_remote_updates?: boolean;
   message?: string;
-}
-
-interface WorkspaceFileContent {
-  content: string;
-  base_content: string;
-  is_saved_change: boolean;
-  path: string;
-  name: string;
-  size: number;
-  modified: string;
 }
 
 interface GitPullResult {
@@ -70,7 +60,7 @@ export interface FileWorkspace {
   seedImport: boolean;
   bulkDownload: boolean;
   getTree: () => Promise<FileTreeNode[]>;
-  getContent: (path: string) => Promise<WorkspaceFileContent>;
+  getContent: (path: string) => Promise<FileContentResponse>;
   /** A raster image in the workspace, for Markdown previews (the request carries the token). */
   getImage: (path: string) => Promise<Blob>;
   saveContent: (path: string, content: string) => Promise<{ message: string; path: string }>;
@@ -89,8 +79,7 @@ export const CONFIG_WORKSPACE: FileWorkspace = {
   seedImport: true,
   bulkDownload: true,
   getTree: () => getFileTree().then(data),
-  getContent: (path) =>
-    getFileContent({ path }).then((r) => r.data as unknown as WorkspaceFileContent),
+  getContent: (path) => getFileContent({ path }).then(data),
   getImage: (path) => getFileImage({ path }).then(data),
   saveContent: (path, content) =>
     saveFileContent({ path, content }).then((r) => r.data as { message: string; path: string }),

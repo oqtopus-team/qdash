@@ -39,8 +39,9 @@ Inject providers with `Depends`; do not construct services in routes. Inject col
 service constructors so tests can replace external systems.
 Services reach the workflow orchestrator through the protocols in `services/orchestration.py`;
 only `adapters/prefect/` imports Prefect, and the `default_*` factories in that module wire the
-Prefect adapters when a service is built without one. Routers and `lib/` reach persistence
-through repositories and services, not `qdash.dbmodel`.
+Prefect adapters when a service is built without one. Only the database bootstrap in `db/`
+imports `qdash.dbmodel`; every other API module reaches persistence through repositories and
+services.
 `tests/infra/test_api_import_boundaries.py` enforces both rules.
 `@cached_dependency_provider` caches long-lived providers. Tests that change their configuration
 must call `clear_dependency_caches()`; HTTP tests must restore `app.dependency_overrides`.

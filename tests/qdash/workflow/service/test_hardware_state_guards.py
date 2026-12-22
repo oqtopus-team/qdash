@@ -334,7 +334,9 @@ def _history_failing_executor(saved: list[str], fail_on: str) -> Any:
     executor: Any = object.__new__(TaskExecutor)
     executor.history_recorder = SimpleNamespace(record_task_result=save)
     executor.state_manager = MagicMock()
-    executor.state_manager.get_task.side_effect = lambda _name, _kind, qid: SimpleNamespace(qid=qid)
+    executor.state_manager.get_task.side_effect = lambda _name, _kind, qid: SimpleNamespace(
+        qid=qid, quality_metrics={}
+    )
     executor._events = MagicMock()
     executor._events.require_task_allowed.return_value = SimpleNamespace(overrides={})
     executor._reject_batch_input_overrides = MagicMock()

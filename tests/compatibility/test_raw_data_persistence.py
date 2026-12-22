@@ -222,10 +222,13 @@ def test_batch_raw_data_survives_a_postprocess_that_raises(
 ) -> None:
     run = make_executor(tmp_path)
 
-    with pytest.raises(TaskExecutionError, match="fit diverged"):
-        run.execute_batch(tasks["CheckSweepRaises"](), connected(), QIDS)
+    # The batch already measured every qid, so a raising postprocess fails each qid
+    # on its own instead of aborting the batch.
+    _, results = run.execute_batch(tasks["CheckSweepRaises"](), connected(), QIDS)
 
+    assert not any(result.success for result in results.values())
     for qid in QIDS:
+        assert "fit diverged" in results[qid].message
         assert_saved_sweep(saved_paths(run, "CheckSweepRaises", qid), qid)
 
 

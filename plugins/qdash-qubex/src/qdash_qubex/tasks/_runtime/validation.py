@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -11,6 +12,8 @@ if TYPE_CHECKING:
     from qubex import Experiment
 
 DEFAULT_RABI_R2_THRESHOLD = 0.6
+
+_COUNT_WORDS = {2: "two"}
 
 
 def require_ef_configuration(exp: Experiment, label: str) -> None:
@@ -63,3 +66,33 @@ def finite_value_error(
 
 def first_validation_error(*errors: str | None) -> str | None:
     return next((error for error in errors if error is not None), None)
+
+
+def validate_shots_interval(
+    shots: Any, interval: Any, *, minimum_shots: int = 1
+) -> tuple[int, float]:
+    """Return ``(shots, interval)`` for Qubex, rejecting too few shots or a bad interval.
+
+    ``shots`` must be at least ``minimum_shots`` and ``interval`` (ns) finite and positive.
+    """
+    n_shots = int(shots)
+    shot_interval = float(interval)
+    if n_shots < minimum_shots:
+        if minimum_shots <= 1:
+            raise ValueError("shots must be positive")
+        raise ValueError(
+            f"shots must be at least {_COUNT_WORDS.get(minimum_shots, str(minimum_shots))}"
+        )
+    if not math.isfinite(shot_interval) or shot_interval <= 0:
+        raise ValueError("interval must be finite and positive")
+    return n_shots, shot_interval
+
+
+def require_mapping(value: Any, name: str, *, owner: str) -> Mapping[str, Any]:
+    """Return ``value`` if it is a mapping; otherwise raise ``TypeError`` naming the field.
+
+    ``owner`` names the result in the message, as in ``"CPMG result field 'data'"``.
+    """
+    if not isinstance(value, Mapping):
+        raise TypeError(f"{owner} result field {name!r} must be a mapping")
+    return value

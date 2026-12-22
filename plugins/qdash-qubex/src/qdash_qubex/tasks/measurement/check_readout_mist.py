@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
 from dataclasses import asdict, dataclass, is_dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -24,8 +23,12 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
 )
-from qdash_qubex.tasks import params
-from qdash_qubex.tasks._runtime.validation import require_ef_configuration
+from qdash_qubex import params
+from qdash_qubex.tasks._runtime.validation import (
+    require_ef_configuration,
+    require_mapping,
+    validate_shots_interval,
+)
 from qdash_qubex.tasks.base import QubexTask
 
 if TYPE_CHECKING:
@@ -36,6 +39,9 @@ if TYPE_CHECKING:
 
 DEFAULT_MEASUREMENT_SHOTS = 4096
 DEFAULT_CALIBRATION_SHOTS = 8192
+
+
+_RESULT_NAME = "Readout MIST"
 
 
 class ReadoutMISTData(DataModel):
@@ -151,19 +157,18 @@ class CheckReadoutMIST(QubexTask):
         """Return validated options passed directly to Qubex."""
         cycle_gap = float(self.run_parameters["cycle_gap"].get_value())
         measure_reference = self.run_parameters["measure_reference"].get_value()
-        shots = int(self.run_parameters["shots"].get_value())
+        shots, interval = validate_shots_interval(
+            self.run_parameters["shots"].get_value(),
+            self.run_parameters["interval"].get_value(),
+            minimum_shots=2,
+        )
         calibration_shots = int(self.run_parameters["calibration_shots"].get_value())
-        interval = float(self.run_parameters["interval"].get_value())
         if not math.isfinite(cycle_gap) or cycle_gap < 0:
             raise ValueError("cycle_gap must be finite and nonnegative")
         if not isinstance(measure_reference, bool):
             raise TypeError("measure_reference must be boolean")
-        if shots < 2:
-            raise ValueError("shots must be at least two")
         if calibration_shots < 2:
             raise ValueError("calibration_shots must be at least two")
-        if not math.isfinite(interval) or interval <= 0:
-            raise ValueError("interval must be finite and positive")
         return {
             "cycle_gap_ns": cycle_gap,
             "measure_reference": measure_reference,
@@ -186,15 +191,16 @@ class CheckReadoutMIST(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         require_ef_configuration(exp, label)
-        exp.params.readout_amplitude[label] = self._get_calibration_value("readout_amplitude")
-        with exp.modified_frequencies(
-            {
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            frequencies={
                 exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
                 exp.ctx.resolve_ef_label(label): self._get_calibration_value(
                     "control_frequency_ef"
                 ),
                 exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
-            }
+            },
         ):
             result = characterize_readout_mist(
                 exp,
@@ -212,13 +218,6 @@ class CheckReadoutMIST(QubexTask):
         return payload
 
     @staticmethod
-    def _mapping(value: Any, name: str) -> Mapping[str, Any]:
-        """Return a required Qubex result mapping."""
-        if not isinstance(value, Mapping):
-            raise TypeError(f"Readout MIST result field {name!r} must be a mapping")
-        return value
-
-    @staticmethod
     def _dataclass_mapping(value: Any, name: str) -> dict[str, Any]:
         """Convert one processed Qubex dataclass to a serializable mapping."""
         if isinstance(value, type) or not is_dataclass(value):
@@ -229,7 +228,7 @@ class CheckReadoutMIST(QubexTask):
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Store processed measurements and fits while excluding raw IQ and schedules."""
         payload = self._payload(run_result)
-        data = self._mapping(payload.result.data, "data")
+        data = require_mapping(payload.result.data, "data", owner=_RESULT_NAME)
         measurements = self._dataclass_mapping(data["measurements"], "measurements")
         artifact = ReadoutMISTData(
             target=payload.target,
@@ -237,11 +236,17 @@ class CheckReadoutMIST(QubexTask):
             measurements=measurements,
             analysis=self._dataclass_mapping(data["analysis"], "analysis"),
             measurement_options=dict(
-                self._mapping(data["measurement_options"], "measurement_options")
+                require_mapping(
+                    data["measurement_options"], "measurement_options", owner=_RESULT_NAME
+                )
             ),
-            analysis_options=dict(self._mapping(data["analysis_options"], "analysis_options")),
+            analysis_options=dict(
+                require_mapping(data["analysis_options"], "analysis_options", owner=_RESULT_NAME)
+            ),
             readout_cycle_timing=dict(
-                self._mapping(data["readout_cycle_timing"], "readout_cycle_timing")
+                require_mapping(
+                    data["readout_cycle_timing"], "readout_cycle_timing", owner=_RESULT_NAME
+                )
             ),
         )
         return [artifact]
@@ -253,7 +258,7 @@ class CheckReadoutMIST(QubexTask):
         """Retain both diagnostic figures and require all requested fits to succeed."""
         del backend, execution_id, qid
         result = self._payload(run_result).result
-        data = self._mapping(result.data, "data")
+        data = require_mapping(result.data, "data", owner=_RESULT_NAME)
         analysis = data["analysis"]
         validation_error = None
         if not analysis.actual.success:

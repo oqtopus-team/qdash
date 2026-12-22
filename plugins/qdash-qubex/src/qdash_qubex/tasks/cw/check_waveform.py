@@ -113,7 +113,6 @@ class CheckWaveform(QubexTask):
         """Run the task."""
         label = self.get_qubit_label(backend, qid)
         result = self._check_waveform(backend, label)
-        self.save_calibration(backend)
         return RunResult(raw_result=result)
 
     @cached_property
@@ -126,5 +125,4 @@ class CheckWaveform(QubexTask):
         """Run the task for a batch of qubits."""
         labels = [self.get_qubit_label(backend, qid) for qid in qids]
         result = self._check_waveform(backend, labels)
-        self.save_calibration(backend)
         return RunResult(raw_result=result)

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { RuntimeConfigProvider } from "@/contexts/RuntimeConfigContext";
@@ -91,5 +91,61 @@ describe("ThemeProvider", () => {
     );
 
     await waitFor(() => expect(screen.getByText("synthwave")).toBeTruthy());
+  });
+
+  it("renders the saved theme from the first render, never the default first", () => {
+    vi.stubEnv("VITE_DEFAULT_THEME", "light");
+    localStorage.setItem("theme", "dracula");
+    const rendered: string[] = [];
+    function RecordTheme() {
+      rendered.push(useTheme().theme);
+      return null;
+    }
+
+    render(
+      <ThemeProvider>
+        <RecordTheme />
+      </ThemeProvider>,
+    );
+
+    // Set before paint, without waiting for a passive effect.
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dracula");
+    expect(new Set(rendered)).toEqual(new Set(["dracula"]));
+  });
+
+  it("replaces an unknown saved theme with the default", async () => {
+    vi.stubEnv("VITE_DEFAULT_THEME", "dark");
+    localStorage.setItem("theme", "retired-theme");
+
+    render(
+      <ThemeProvider>
+        <ThemeValue />
+      </ThemeProvider>,
+    );
+
+    expect(screen.getByText("dark")).toBeTruthy();
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    await waitFor(() => expect(localStorage.getItem("theme")).toBe("dark"));
+  });
+
+  it("keeps the saved theme and the document in step when the theme changes", () => {
+    localStorage.setItem("theme", "nord");
+    let change: (theme: "coffee") => void = () => {};
+    function Changer() {
+      const { theme, setTheme } = useTheme();
+      change = setTheme;
+      return <span>{theme}</span>;
+    }
+
+    render(
+      <ThemeProvider>
+        <Changer />
+      </ThemeProvider>,
+    );
+    act(() => change("coffee"));
+
+    expect(screen.getByText("coffee")).toBeTruthy();
+    expect(document.documentElement.getAttribute("data-theme")).toBe("coffee");
+    expect(localStorage.getItem("theme")).toBe("coffee");
   });
 });

@@ -27,7 +27,6 @@ from qdash.api.schemas.admin import (
 )
 from qdash.api.services.execution.reconciliation import LockReconciler, read_flow_run_states
 from qdash.api.services.execution_reconciliation import OPEN_EXECUTION_STATUSES, is_uuid
-from qdash.api.services.orchestration import default_flow_run_controller
 from qdash.repository.execution_finalizer import fail_open_executions
 from qdash.repository.project import MongoProjectRepository
 
@@ -284,6 +283,8 @@ class AdminExecutionLockService:
         """Move still-active flow runs to Cancelling; record why one could not be cancelled."""
         if not flow_run_ids:
             return []
+        from qdash.api.adapters.prefect.defaults import default_flow_run_controller
+
         controller = self._flow_runs or default_flow_run_controller()
         try:
             states = read_flow_run_states(flow_run_ids, controller)

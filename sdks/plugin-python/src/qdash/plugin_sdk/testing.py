@@ -677,7 +677,6 @@ def _check_batch_run(
         run_result = runner.run(backend, [qid])
         source = "batch_runner.run()"
     else:
-        task.prepare_batch_inputs(backend, qid)
         task.resolve_run_parameters(backend, qid)
         try:
             run_result = task.batch_run(backend, [qid])

@@ -6,6 +6,7 @@ AST task catalog keeps parsing them; only run and postprocess logic lives here.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Final
 
 from qdash.plugin_sdk import PostProcessResult, RunResult
@@ -13,6 +14,8 @@ from qdash_qubex.tasks._multiplexed.one_qubit import LONG_SWEEP_MAX_TARGETS_PER_
 from qdash_qubex.tasks.base import QubexTask
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from qdash_qubex.backend import QubexBackend
     from qdash_qubex.tasks._multiplexed.one_qubit import OneQubitBatchRunner
 
@@ -27,13 +30,6 @@ GROUP_RB_MAX_TARGETS_PER_ACQUISITION: Final = LONG_SWEEP_MAX_TARGETS_PER_ACQUISI
 
 class RBTask(QubexTask):
     """Base for tasks that run Qubex randomized benchmarking on one target."""
-
-    def _apply_readout_amplitude(self, exp: Any, label: str) -> None:
-        """Set the resolved readout amplitude on the experiment for ``label``.
-
-        ``exp`` is ``Any`` like ``QubexTask.get_experiment``; the value is written unchanged.
-        """
-        exp.params.readout_amplitude[label] = self.input_parameters["readout_amplitude"].value
 
     def _rb_sampling_kwargs(self) -> dict[str, Any]:
         """Return the trial, shot, and interval arguments shared by every RB call."""
@@ -106,10 +102,14 @@ def check_drag_hpi_pulse(task: QubexTask, backend: QubexBackend, qid: str) -> No
         raise ValueError(f"no DRAG HPI pulse for {label}: {missing!r}") from missing
 
 
+@contextmanager
 def group_x90(
     runner: OneQubitBatchRunner, backend: QubexBackend, qids: list[str]
-) -> tuple[list[str], dict[str, Any]]:
-    """An RB group's labels, with each qubit's readout amplitude set, and X90 waveforms."""
+) -> Generator[tuple[list[str], dict[str, Any]], None, None]:
+    """An RB group's labels and X90 waveforms, with each qubit's readout amplitude set.
+
+    The amplitudes are restored when the block exits, also when it raises.
+    """
     exp = runner.task.get_experiment(backend)
-    labels = runner.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
-    return labels, {label: exp.drag_hpi_pulse[label] for label in labels}
+    with runner.readout_amplitudes(backend, qids) as labels:
+        yield labels, {label: exp.drag_hpi_pulse[label] for label in labels}

@@ -756,7 +756,7 @@ computed_unit = ParameterDef(name="computed_unit", unit=UNIT, description="Skipp
 
 REGISTRY_TASK_SOURCE = """
 from qdash.plugin_sdk import inputs, outputs
-from qdash_qubex.tasks import params as qp
+from qdash_qubex import params as qp
 
 DEFAULT = 0.25
 
@@ -789,14 +789,14 @@ def _registry_tree(tmp_path: Path) -> tuple[Path, Path]:
     root = tmp_path / "root"
     for package in ("qdash_qubex", "qdash_qubex/tasks"):
         _write(root / package / "__init__.py", "raise RuntimeError('imported')\n")
-    _write(root / "qdash_qubex/tasks/params.py", REGISTRY_SOURCE)
+    _write(root / "qdash_qubex/params.py", REGISTRY_SOURCE)
     task = _write(tmp_path / "tasks/qubex/registry_task.py", REGISTRY_TASK_SOURCE)
     return root, task
 
 
 def test_registry_definitions_are_read_statically(tmp_path: Path) -> None:
     root, _ = _registry_tree(tmp_path)
-    module = ast.parse((root / "qdash_qubex/tasks/params.py").read_text())
+    module = ast.parse((root / "qdash_qubex/params.py").read_text())
 
     assert read_parameter_definitions(module) == {
         "drag_hpi_duration": {"name": "drag_hpi_duration", "unit": "ns", "description": "Duration"},
@@ -893,7 +893,7 @@ def test_registry_aliases_follow_relative_imports(tmp_path: Path) -> None:
     root, _ = _registry_tree(tmp_path)
     task = _write(
         root / "qdash_qubex/tasks/local_task.py",
-        "from . import params\n\n"
+        "from .. import params\n\n"
         "class LocalTask:\n"
         '    name = "LocalTask"\n'
         "    input_spec = inputs(params.qubit_frequency)\n",
@@ -943,7 +943,7 @@ def test_unreadable_fallback_defaults_are_omitted(tmp_path: Path) -> None:
     root, _ = _registry_tree(tmp_path)
     task = _write(
         tmp_path / "tasks/qubex/fallback_task.py",
-        "from qdash_qubex.tasks import params\n\n"
+        "from qdash_qubex import params\n\n"
         "class FallbackTask:\n"
         '    name = "FallbackTask"\n'
         "    input_spec = inputs(params.qubit_frequency.or_default(compute()))\n",
@@ -966,7 +966,7 @@ def _extract_registry_inputs(tmp_path: Path, entries: str) -> dict[str, dict[str
     task = _write(
         tmp_path / "tasks/qubex/entries_task.py",
         "import qdash.datamodel.task as task\n"
-        "from qdash_qubex.tasks import params\n\n"
+        "from qdash_qubex import params\n\n"
         "class EntriesTask:\n"
         '    name = "EntriesTask"\n'
         f"    input_spec = inputs({entries})\n",
