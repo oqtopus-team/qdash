@@ -34,7 +34,7 @@ from qdash.workflow.service._internal.scheduling_tasks import (
 
 if TYPE_CHECKING:
     from qdash.datamodel.task_call import StepCalls
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
     from qdash.workflow.service._internal.types import StageResultsMap, TargetResultsMap
 
 
@@ -82,13 +82,13 @@ class OneQubitStrategy(ABC):
     @abstractmethod
     def execute(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         config: OneQubitConfig,
     ) -> StageResultsMap:
         """Execute the 1-qubit calibration strategy.
 
         Args:
-            session: ExecutionRuntime instance with username, chip_id, etc.
+            session: Step runtime with username, chip_id, etc.
             config: Configuration for the calibration
 
         Returns:
@@ -96,7 +96,7 @@ class OneQubitStrategy(ABC):
         """
         ...
 
-    def _scheduler(self, session: ExecutionRuntime) -> OneQubitScheduler:
+    def _scheduler(self, session: StepRuntime) -> OneQubitScheduler:
         """One-qubit scheduler on the chip wiring and the session's pinned MUX mapping."""
         return OneQubitScheduler(
             chip_id=session.chip_id,
@@ -125,7 +125,7 @@ class OneQubitParallelByMuxStrategy(OneQubitStrategy):
     @override
     def execute(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         config: OneQubitConfig,
     ) -> StageResultsMap:
         """Run the MUX groups of each stage in parallel, stages one after another."""
@@ -198,7 +198,7 @@ class OneQubitParallelBatchStrategy(OneQubitStrategy):
     @override
     def execute(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         config: OneQubitConfig,
     ) -> StageResultsMap:
         """Check the plan, pack the chunks, and run each stage's chunks in parallel."""
@@ -249,7 +249,7 @@ class OneQubitParallelByRoundStrategy(OneQubitStrategy):
     @override
     def execute(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         config: OneQubitConfig,
     ) -> StageResultsMap:
         """Execute the rounds one after another, the qubits of a round in parallel."""
@@ -298,7 +298,7 @@ class OneQubitSimultaneousSpectroscopyStrategy(OneQubitStrategy):
     @override
     def execute(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         config: OneQubitConfig,
     ) -> StageResultsMap:
         """Execute local-index spectroscopy steps as hardware-aware batches."""
@@ -340,7 +340,7 @@ class OneQubitSequentialStrategy(OneQubitStrategy):
     @override
     def execute(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         config: OneQubitConfig,
     ) -> StageResultsMap:
         """Run the MUX groups one after another in the parent session."""

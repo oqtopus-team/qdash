@@ -31,8 +31,8 @@ if TYPE_CHECKING:
     from qdash.workflow.service._internal.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service._internal.runtime.runtime import ExecutionRuntime
     from qdash.workflow.service._internal.types import CalibrationPlanDict, PipelineResultsDict
-    from qdash.workflow.service.steps import Step, StepContext
-    from qdash.workflow.service.steps.base import TransformStep
+    from qdash.workflow.service.steps.base import Step, TransformStep
+    from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import Target
 
 
@@ -161,14 +161,24 @@ def run_pipeline(
     *,
     approved_plan: ApprovedPlanCheck | None = None,
 ) -> PipelineResultsDict:
-    """Reserve the whole plan, then run every step it reaches in its own Execution.
+    """Reserve the whole plan, then run every step it reaches in ``runtime``, each in its own Execution.
 
-    See :meth:`ExecutionRuntime.run_pipeline`.
+    ``approved_plan`` checks a run started from a stored plan against that plan once its
+    targets and steps are resolved, before anything is reserved or measured.
+
+    Calibration steps open their Execution with
+    :meth:`ExecutionRuntime.owned_execution`; transform steps with
+    :meth:`ExecutionRuntime.transform_execution`, which records the step's outcome
+    without hardware. The first step, of either kind, keeps the execution ID adopted
+    while reserving. A step the run never reaches gets no Execution.
+
+    Returns:
+        Dictionary with typed results from each step
     """
     from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
-    from qdash.workflow.service.steps import StepContext, StepSequence
     from qdash.workflow.service.steps.base import TransformStep
-    from qdash.workflow.service.steps.pipeline import plan_step_keys
+    from qdash.workflow.service.steps.context import StepContext
+    from qdash.workflow.service.steps.pipeline import StepSequence, plan_step_keys
 
     run_logger = get_run_logger()
     if runtime.is_worker:

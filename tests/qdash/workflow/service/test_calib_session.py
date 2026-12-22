@@ -19,6 +19,7 @@ from qdash.workflow.service._internal.lifecycle import (
 from qdash.workflow.service._internal.lifecycle import (
     is_external_termination as _is_external_termination,
 )
+from qdash.workflow.service._internal.pipeline_runner import run_pipeline
 from qdash.workflow.service._internal.runtime import (
     ExecutionRuntime,
     RuntimeRepositories,
@@ -866,7 +867,7 @@ class TestRunPipelineFailureLogging:
         session = _session(execution_id="20240101-001", lock_repo=mock_lock_repo)
 
         with pytest.raises(RuntimeError, match="boom"):
-            session.run_pipeline(QubitTargets(["0"]), [BoomStep()])
+            run_pipeline(session, QubitTargets(["0"]), [BoomStep()])
 
 
 @pytest.fixture
@@ -1051,7 +1052,8 @@ def test_pipeline_owns_one_execution_per_calibration_step(
         counter_repo=IncrementingExecutionCounterRepository(2),
     )
 
-    session.run_pipeline(
+    run_pipeline(
+        session,
         QubitTargets(["0", "1"]),
         steps=[
             OneQubit(
@@ -1115,7 +1117,8 @@ def test_pipeline_preflight_rejects_bringupv2_under_simultaneous_spectroscopy(
     session = _session(lock_repo=env.lock, counter_repo=IncrementingExecutionCounterRepository(2))
 
     with pytest.raises(ValueError, match="simultaneous_spectroscopy cannot run this step") as error:
-        session.run_pipeline(
+        run_pipeline(
+            session,
             QubitTargets(["0", "1", "2", "3"]),
             steps=[
                 ConfigureAll(mux_ids=[0]),
@@ -1144,7 +1147,8 @@ def test_pipeline_preflight_rejects_parallel_batch_bringup_on_qubit_targets(
     session = _session(lock_repo=env.lock, counter_repo=IncrementingExecutionCounterRepository(2))
 
     with pytest.raises(ValueError, match="parallel_batch needs MUX targets, got QubitTargets"):
-        session.run_pipeline(
+        run_pipeline(
+            session,
             QubitTargets(["0", "1", "2", "3"]),
             steps=[
                 ConfigureAll(mux_ids=[0]),
@@ -1171,7 +1175,8 @@ def test_pipeline_preflight_rejects_parallel_batch_targets_without_a_representat
     session = _session(lock_repo=env.lock, counter_repo=IncrementingExecutionCounterRepository(2))
 
     with pytest.raises(ValueError, match="parallel_batch cannot run these targets") as error:
-        session.run_pipeline(
+        run_pipeline(
+            session,
             QubitTargets(["1", "2", "3"]),
             steps=[
                 ConfigureAll(mux_ids=[0]),
@@ -1224,7 +1229,8 @@ def test_pipeline_failure_preserves_completed_steps(
         counter_repo=FakeExecutionCounterRepository(2),
     )
     with pytest.raises(CancelledRun if cancel else RuntimeError):
-        session.run_pipeline(
+        run_pipeline(
+            session,
             QubitTargets(["0"]),
             steps=[
                 FirstStep(),
@@ -1257,7 +1263,7 @@ def test_single_step_without_api_reservation_creates_one_execution(
         lock_repo=env.lock,
         counter_repo=FakeExecutionCounterRepository(2),
     )
-    session.run_pipeline(QubitTargets(["0"]), steps=[OneQubit(tasks=[TaskCall(name="CheckRabi")])])
+    run_pipeline(session, QubitTargets(["0"]), steps=[OneQubit(tasks=[TaskCall(name="CheckRabi")])])
 
     assert len(env.records) == 1
     assert env.records[0].status == "completed"
@@ -1291,7 +1297,8 @@ def test_two_qubit_steps_reuse_their_pipeline_execution(pipeline_execution_env, 
         default_run_parameters={"interval": {"value": 1024, "value_type": "int"}},
         task_defaults={"CheckRabi": {"run": {"shots": {"value": 2048, "value_type": "int"}}}},
     )
-    session.run_pipeline(
+    run_pipeline(
+        session,
         QubitTargets(["0", "1"]),
         steps=[
             TwoQubit(tasks=[TaskCall(name="CheckCrossResonance")]),
@@ -1393,7 +1400,8 @@ def test_pipeline_blocks_on_later_step_resources_before_running_any_step(
     monkeypatch.setattr(OneQubit, "execute", run_step)
     session = _session(username="alice", chip_id="chip-1", project_id="project-1", lock_repo=repo)
     with pytest.raises(RuntimeError, match="already running"):
-        session.run_pipeline(
+        run_pipeline(
+            session,
             QubitTargets(["0"]),
             [OneQubit(tasks=[TaskCall(name="CheckRabi")]), ConfigureAll(mux_ids=[1])],
         )
@@ -1441,12 +1449,14 @@ def test_pipeline_retains_whole_plan_and_releases_its_original_owner(
     )
     if fail:
         with pytest.raises(RuntimeError, match="second step failed"):
-            session.run_pipeline(
+            run_pipeline(
+                session,
                 QubitTargets(["0"]),
                 [OneQubit(tasks=[TaskCall(name="CheckRabi")]), ConfigureAll(mux_ids=[1])],
             )
     else:
-        session.run_pipeline(
+        run_pipeline(
+            session,
             QubitTargets(["0"]),
             [OneQubit(tasks=[TaskCall(name="CheckRabi")]), ConfigureAll(mux_ids=[1])],
         )
@@ -1481,7 +1491,8 @@ def test_pipeline_rejects_unplanned_targets_before_later_hardware_step(
         lock_repo=pipeline_execution_env.lock,
     )
     with pytest.raises(RuntimeError, match="outside the workflow"):
-        session.run_pipeline(
+        run_pipeline(
+            session,
             QubitTargets(["0", "1"]),
             [GenerateCRSchedule(), OneQubit(tasks=[TaskCall(name="CheckRabi")])],
         )
@@ -1577,7 +1588,7 @@ def test_pipeline_keeps_supplied_reservation_owner(pipeline_execution_env, monke
         execution_id="exec-reserved",
         lock_repo=pipeline_execution_env.lock,
     )
-    session.run_pipeline(QubitTargets(["0"]), [OneQubit(tasks=[TaskCall(name="CheckRabi")])])
+    run_pipeline(session, QubitTargets(["0"]), [OneQubit(tasks=[TaskCall(name="CheckRabi")])])
     assert pipeline_execution_env.lock.try_lock_calls == ["exec-reserved"]
     assert pipeline_execution_env.lock.unlock_calls == ["exec-reserved"]
     with pytest.raises(RuntimeError, match="No hardware reservation"):
@@ -1694,7 +1705,7 @@ class TestRunPipelineAbortHandling:
         exc = RuntimeError("boom")
 
         with pytest.raises(RuntimeError):
-            session.run_pipeline(QubitTargets(["0"]), [RaisingStep(exc=exc)])
+            run_pipeline(session, QubitTargets(["0"]), [RaisingStep(exc=exc)])
 
         fail.assert_called_once()
         cancel.assert_not_called()
@@ -1709,7 +1720,7 @@ class TestRunPipelineAbortHandling:
         exc = CancelledRun("cancelled")
 
         with pytest.raises(CancelledRun):
-            session.run_pipeline(QubitTargets(["0"]), [RaisingStep(exc=exc)])
+            run_pipeline(session, QubitTargets(["0"]), [RaisingStep(exc=exc)])
 
         cancel.assert_called_once()
         fail.assert_not_called()
@@ -1724,7 +1735,7 @@ class TestRunPipelineAbortHandling:
         exc = TerminationSignal("SIGTERM")
 
         with pytest.raises(TerminationSignal):
-            session.run_pipeline(QubitTargets(["0"]), [RaisingStep(exc=exc)])
+            run_pipeline(session, QubitTargets(["0"]), [RaisingStep(exc=exc)])
 
         abandon.assert_called_once()
         fail.assert_not_called()
@@ -1894,7 +1905,8 @@ def test_pipeline_steps_share_settings_except_their_metadata(pipeline_execution_
         ),
     )
 
-    session.run_pipeline(
+    run_pipeline(
+        session,
         QubitTargets(["0"]),
         [
             OneQubit(step_id="first", tasks=[TaskCall(name="CheckRabi")]),
@@ -1935,7 +1947,8 @@ def test_configure_all_layout_reaches_later_steps_and_their_workers(
         lock_repo=pipeline_execution_env.lock, counter_repo=FakeExecutionCounterRepository(2)
     )
 
-    session.run_pipeline(
+    run_pipeline(
+        session,
         QubitTargets(["0"]),
         [
             ConfigureAll(

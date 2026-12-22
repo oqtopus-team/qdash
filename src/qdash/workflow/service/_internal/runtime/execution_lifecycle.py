@@ -9,13 +9,13 @@ that transition from how their block ends. Workers borrow their owner's Executio
 never record a terminal status.
 
 The runtime exposes each of these as a method; the functions take it as their first
-argument, as :mod:`.pipeline` does.
+argument.
 """
 
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from prefect import get_run_logger
 
@@ -31,7 +31,10 @@ from qdash.workflow.service._internal.runtime.execution_config import (
     build_snapshot_loader,
     create_transform_record,
 )
-from qdash.workflow.service._internal.runtime.publication import push_to_github_if_configured
+from qdash.workflow.service._internal.runtime.publication import (
+    PublicationContext,
+    push_to_github_if_configured,
+)
 from qdash.workflow.service._internal.runtime.publication import (
     update_chip_history as publish_chip_history,
 )
@@ -44,16 +47,130 @@ from qdash.workflow.service.github import GitHubIntegration
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+    from qdash.common.execution_resources import ExecutionResourceScope
+    from qdash.common.mux_mapping import MuxMapping
+    from qdash.plugin_sdk import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
-    from qdash.workflow.service._internal.runtime.runtime import ExecutionRuntime
+    from qdash.workflow.engine.task.context import TaskContext
+    from qdash.workflow.service._internal.settings import RuntimeSettings
     from qdash.workflow.service._internal.types import (
         GitHubPushResultsDict,
         HardwareReservationNoteDict,
     )
+    from qdash.workflow.service.github import GitHubPushConfig
+
+
+class _ReservationState(Protocol):
+    """The hardware reservation state a runtime's lifecycle reads."""
+
+    lock_acquired: bool
+    reserved_scope: ExecutionResourceScope | None
+
+
+class _TopologyView(Protocol):
+    """The MUX topology query an Execution opens with."""
+
+    def backend_mux_mapping(self, backend: type[BaseBackend]) -> MuxMapping | None: ...
+
+
+class _ExecutionRuntime(Protocol):
+    """The members of ``ExecutionRuntime`` this module reads and sets.
+
+    A structural mirror, so this module never imports :mod:`.runtime`, which imports it.
+    The private members are runtime state this module owns together with the runtime.
+    """
+
+    settings: RuntimeSettings
+    qids: list[str] | None
+    execution_id: str | None
+    github_integration: GitHubIntegration | None
+    execution_record: ExecutionRecord | None
+    _initialized: bool
+    _configuration_mode: str | None
+    _runner: ExecutionRunner | None
+    _transform_record: ExecutionRecord | None
+
+    @property
+    def is_worker(self) -> bool: ...
+
+    @property
+    def username(self) -> str: ...
+
+    @property
+    def chip_id(self) -> str: ...
+
+    @property
+    def project_id(self) -> str: ...
+
+    @property
+    def backend_name(self) -> str: ...
+
+    @property
+    def flow_name(self) -> str | None: ...
+
+    @property
+    def note(self) -> dict[str, Any] | None: ...
+
+    @property
+    def github_push_config(self) -> GitHubPushConfig: ...
+
+    @property
+    def task_context(self) -> TaskContext | None: ...
+
+    @property
+    def backend(self) -> BaseBackend | None: ...
+
+    @property
+    def _record(self) -> ExecutionRecord: ...
+
+    @property
+    def _reservation(self) -> _ReservationState: ...
+
+    @property
+    def _topology(self) -> _TopologyView: ...
+
+    def resource_scope(self, parameters: dict[str, Any]) -> ExecutionResourceScope: ...
+
+    def finish_calibration(
+        self,
+        update_chip_history: bool = True,
+        push_to_github: bool | None = None,
+    ) -> GitHubPushResultsDict | None: ...
+
+    def fail_calibration(self, error_message: str = "") -> None: ...
+
+    def cancel_calibration(self) -> None: ...
+
+    def abandon_calibration(self) -> None: ...
+
+    def _initialize(self, qids: list[str], *, connect_backend: bool = True) -> None: ...
+
+    def _ensure_execution_id(self) -> str: ...
+
+    def _acquire_resource_scope(self, scope: ExecutionResourceScope) -> None: ...
+
+    def _validate_resource_scope(self, parameters: dict[str, Any]) -> None: ...
+
+    def _release_lock_if_acquired(self) -> None: ...
+
+    def _release_resources(self, *, reset_initialized: bool = True) -> None: ...
+
+    def _execution_note(self, flow_run_id: str | None) -> dict[str, Any]: ...
+
+    def _calibration_note(self, run_name: str | None) -> dict[str, str]: ...
+
+    def _pull_github_config(self) -> str | None: ...
+
+    def _close_after(self, exc: BaseException) -> None: ...
+
+    def _close_transform_after(self, exc: BaseException) -> None: ...
+
+
+_Runtime = TypeVar("_Runtime", bound="_ExecutionRuntime")
 
 
 def open_execution(
-    runtime: ExecutionRuntime, qids: list[str], *, connect_backend: bool = True
+    runtime: _ExecutionRuntime, qids: list[str], *, connect_backend: bool = True
 ) -> None:
     """Create ``runtime``'s Execution state and backend for ``qids``.
 
@@ -119,7 +236,7 @@ def open_execution(
         raise
 
 
-def execution_note(runtime: ExecutionRuntime, flow_run_id: str | None) -> dict[str, Any]:
+def execution_note(runtime: _ExecutionRuntime, flow_run_id: str | None) -> dict[str, Any]:
     """The note of an Execution ``runtime`` opens: settings note, flow run, run identity
     and reservation."""
     note = dict(runtime.note or {})
@@ -139,7 +256,7 @@ def execution_note(runtime: ExecutionRuntime, flow_run_id: str | None) -> dict[s
     return note
 
 
-def pull_github_config(runtime: ExecutionRuntime) -> str | None:
+def pull_github_config(runtime: _ExecutionRuntime) -> str | None:
     """Pull the GitHub configuration for the runner and return its commit id."""
     if not GitHubIntegration.check_credentials() or runtime.github_integration is None:
         get_run_logger().warning("GitHub credentials not configured, skipping pull")
@@ -147,8 +264,21 @@ def pull_github_config(runtime: ExecutionRuntime) -> str | None:
     return runtime.github_integration.pull_config()
 
 
+def publication_context(runtime: _ExecutionRuntime) -> PublicationContext:
+    """Snapshot what publishing ``runtime``'s owned Execution reads."""
+    return PublicationContext(
+        record=runtime._record,
+        backend=runtime.backend,
+        chip_id=runtime.chip_id,
+        project_id=runtime.project_id,
+        execution_id=runtime.execution_id,
+        push_config=runtime.github_push_config,
+        github_integration=runtime.github_integration,
+    )
+
+
 def finish(
-    runtime: ExecutionRuntime,
+    runtime: _ExecutionRuntime,
     *,
     update_chip_history: bool,
     push_to_github: bool | None,
@@ -177,13 +307,13 @@ def finish(
                 project_id=runtime.project_id,
                 logger=logger,
             )
-        return push_to_github_if_configured(runtime._publication_context(), logger, push_to_github)
+        return push_to_github_if_configured(publication_context(runtime), logger, push_to_github)
     finally:
         # A completed session stays initialized; only fail, cancel and abandon reset it.
         runtime._release_resources(reset_initialized=False)
 
 
-def fail(runtime: ExecutionRuntime, error_message: str) -> None:
+def fail(runtime: _ExecutionRuntime, error_message: str) -> None:
     """Mark the owned Execution as failed and release its resources."""
     try:
         # Workers borrow their owner's Execution and must not close it.
@@ -201,7 +331,7 @@ def fail(runtime: ExecutionRuntime, error_message: str) -> None:
         runtime._release_resources()
 
 
-def cancel(runtime: ExecutionRuntime) -> None:
+def cancel(runtime: _ExecutionRuntime) -> None:
     """Mark the owned Execution as cancelled and release its resources."""
     try:
         record = runtime.execution_record
@@ -213,7 +343,7 @@ def cancel(runtime: ExecutionRuntime) -> None:
         runtime._release_resources()
 
 
-def close_after(runtime: ExecutionRuntime, exc: BaseException) -> None:
+def close_after(runtime: _ExecutionRuntime, exc: BaseException) -> None:
     """Record how an owned Execution ended and release its resources."""
     run_logger = get_run_logger()
     if is_cancellation(exc):
@@ -231,8 +361,8 @@ def close_after(runtime: ExecutionRuntime, exc: BaseException) -> None:
 
 @contextlib.contextmanager
 def owned_execution(
-    runtime: ExecutionRuntime, qids: list[str], *, connect_backend: bool = True
-) -> Generator[ExecutionRuntime, None, None]:
+    runtime: _Runtime, qids: list[str], *, connect_backend: bool = True
+) -> Generator[_Runtime, None, None]:
     """Open ``runtime``'s Execution for ``qids`` and close it however the block ends.
 
     See :meth:`ExecutionRuntime.owned_execution`.
@@ -250,7 +380,7 @@ def owned_execution(
 
 
 @contextlib.contextmanager
-def transform_execution(runtime: ExecutionRuntime) -> Generator[ExecutionRecord, None, None]:
+def transform_execution(runtime: _ExecutionRuntime) -> Generator[ExecutionRecord, None, None]:
     """Record a transform step in its own Execution, without hardware.
 
     See :meth:`ExecutionRuntime.transform_execution`.
@@ -274,7 +404,7 @@ def transform_execution(runtime: ExecutionRuntime) -> Generator[ExecutionRecord,
         raise
 
 
-def close_transform_after(runtime: ExecutionRuntime, exc: BaseException) -> None:
+def close_transform_after(runtime: _ExecutionRuntime, exc: BaseException) -> None:
     """Record how a transform step's Execution ended; it holds no resource."""
     record = runtime._transform_record
     if record is None:

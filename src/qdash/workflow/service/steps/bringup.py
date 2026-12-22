@@ -36,8 +36,8 @@ from qdash.workflow.service.steps.base import CalibrationStep
 from qdash.workflow.service.tasks import BRINGUP_TASKS
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
-    from qdash.workflow.service.steps.pipeline import StepContext
+    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
+    from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import Target
 
 
@@ -147,7 +147,7 @@ class BringUp(CalibrationStep):
         return {"bringup"}
 
     @override
-    def preflight(self, session: ExecutionRuntime) -> None:
+    def preflight(self, session: StepRuntime) -> None:
         """Reject a batch plan its mode cannot run, before ConfigureAll or any hardware work.
 
         ``parallel_batch`` needs batch-capable tasks;
@@ -165,7 +165,7 @@ class BringUp(CalibrationStep):
             check_simultaneous_spectroscopy_plan(session, self.step_calls(session))
 
     @override
-    def preflight_targets(self, session: ExecutionRuntime, targets: Target) -> None:
+    def preflight_targets(self, session: StepRuntime, targets: Target) -> None:
         """Reject ``parallel_batch`` targets it cannot run, before ConfigureAll.
 
         ``parallel_batch`` needs MUX targets, and a MUX whose members stay
@@ -189,7 +189,7 @@ class BringUp(CalibrationStep):
     @override
     def execute(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:
@@ -266,7 +266,7 @@ class BringUp(CalibrationStep):
 
     def _execute_direct(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         qids: list[str],
         plan: StepCalls | None = None,
     ) -> dict[str, Any]:
