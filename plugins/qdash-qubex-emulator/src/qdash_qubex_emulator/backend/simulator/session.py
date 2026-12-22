@@ -6,20 +6,19 @@ import json
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from .results import _EmulatedCalibNote, _EmulatedControlParams
-    from .simulation import QubexEmulatorExperiment
 
 
 class _SessionMixin:
     """Session, service-facade, and hardware-control stubs."""
 
     @property
-    def ctx(self) -> QubexEmulatorExperiment:
+    def ctx(self) -> Self:
         """Return a context-like object for facade compatibility."""
         return self
 
@@ -62,35 +61,35 @@ class _SessionMixin:
         yield
 
     @property
-    def session_service(self) -> QubexEmulatorExperiment:
+    def session_service(self) -> Self:
         return self
 
     @property
-    def measurement_service(self) -> QubexEmulatorExperiment:
+    def measurement_service(self) -> Self:
         return self
 
     @property
-    def calibration_service(self) -> QubexEmulatorExperiment:
+    def calibration_service(self) -> Self:
         return self
 
     @property
-    def characterization_service(self) -> QubexEmulatorExperiment:
+    def characterization_service(self) -> Self:
         return self
 
     @property
-    def benchmarking_service(self) -> QubexEmulatorExperiment:
+    def benchmarking_service(self) -> Self:
         return self
 
     @property
-    def optimization_service(self) -> QubexEmulatorExperiment:
+    def optimization_service(self) -> Self:
         return self
 
     @property
-    def tool(self) -> QubexEmulatorExperiment:
+    def tool(self) -> Self:
         return self
 
     @property
-    def util(self) -> QubexEmulatorExperiment:
+    def util(self) -> Self:
         return self
 
     def discretize_time_range(self, values: Any, sampling_period: float | None = None) -> Any:
@@ -113,19 +112,19 @@ class _SessionMixin:
         return [array[index : index + chunk_size] for index in range(0, len(array), chunk_size)]
 
     @property
-    def measurement(self) -> QubexEmulatorExperiment:
+    def measurement(self) -> Self:
         return self
 
     @property
-    def system_manager(self) -> QubexEmulatorExperiment:
+    def system_manager(self) -> Self:
         return self
 
     @property
-    def config_loader(self) -> QubexEmulatorExperiment:
+    def config_loader(self) -> Self:
         return self
 
     @property
-    def experiment_system(self) -> QubexEmulatorExperiment:
+    def experiment_system(self) -> Self:
         return self
 
     @property
@@ -137,15 +136,15 @@ class _SessionMixin:
         return self._control_params
 
     @property
-    def control_system(self) -> QubexEmulatorExperiment:
+    def control_system(self) -> Self:
         return self
 
     @property
-    def device_controller(self) -> QubexEmulatorExperiment:
+    def device_controller(self) -> Self:
         return self
 
     @property
-    def backend_controller(self) -> QubexEmulatorExperiment:
+    def backend_controller(self) -> Self:
         return self
 
     @property
@@ -197,7 +196,7 @@ class _SessionMixin:
     def is_connected(self) -> bool:
         return self._connected
 
-    def connect(self, *args: Any, **kwargs: Any) -> QubexEmulatorExperiment:
+    def connect(self, *args: Any, **kwargs: Any) -> Self:
         self._connected = True
         return self
 
