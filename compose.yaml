@@ -101,7 +101,7 @@ services:
   prefect-server:
     # Keep aligned with the Prefect version in uv.lock for worker API compatibility.
     <<: *qdash-service
-    image: prefecthq/prefect:3.9.6-python3.11
+    image: prefecthq/prefect:3.9.8-python3.11
     entrypoint: ["/bin/bash", "-c"]
     command: ["prefect server start --host 0.0.0.0"]
     environment:
