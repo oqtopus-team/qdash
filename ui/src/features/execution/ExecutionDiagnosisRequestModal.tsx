@@ -15,6 +15,10 @@ import {
 import {
   levelOfEffort,
   THINKING_CHOICES,
+  isAlwaysThinkingModel,
+  supportedThinkingChoice,
+  thinkingChoiceDescription,
+  thinkingChoicesFor,
   thinkingLevelForRequest,
   type ChatThinkingChoice,
   type ChatThinkingLevel,
@@ -150,6 +154,9 @@ export function ExecutionDiagnosisRequestModal({
     modelKey === null ? chatModels.selected : resolveChatModelOption(chatModels.options, modelKey);
   const resolvedModel = option.resolvedModel ?? null;
   const modelDefault = levelOfEffort(option.reasoningEffort);
+  const alwaysThinking = isAlwaysThinkingModel(resolvedModel?.name);
+  // Off runs at Low on a model that always thinks, so it is shown and sent as Low.
+  const effectiveThinking = supportedThinkingChoice(thinking, alwaysThinking);
   const noModel = chatModels.status === "none";
   // Wait for the list so the Settings default is what gets sent; a failed load leaves the
   // server's default in force.
@@ -187,7 +194,7 @@ export function ExecutionDiagnosisRequestModal({
       qid,
       taskId,
       model: resolvedModel,
-      thinking,
+      thinking: effectiveThinking,
       evaluationModel: resolvedEvaluationModel,
       includeProvenance,
     });
@@ -241,7 +248,15 @@ export function ExecutionDiagnosisRequestModal({
               <select
                 className="select w-full min-w-0 max-w-full"
                 value={option.key}
-                onChange={(event) => setModelKey(event.target.value)}
+                onChange={(event) => {
+                  const key = event.target.value;
+                  const next = resolveChatModelOption(chatModels.options, key).resolvedModel;
+                  setModelKey(key);
+                  // Keep Low after switching away from a model that always thinks.
+                  setThinking((current) =>
+                    supportedThinkingChoice(current, isAlwaysThinkingModel(next?.name)),
+                  );
+                }}
                 disabled={isPending}
                 aria-label="Agent model"
               >
@@ -269,15 +284,15 @@ export function ExecutionDiagnosisRequestModal({
             <legend className="fieldset-legend">Thinking</legend>
             <select
               className="select w-full min-w-0 max-w-full"
-              value={thinking}
+              value={effectiveThinking}
               onChange={(event) => setThinking(event.target.value as ChatThinkingChoice)}
               disabled={isPending || noModel}
               aria-label="Thinking"
             >
-              {THINKING_CHOICES.map((choice) => (
+              {thinkingChoicesFor(alwaysThinking).map((choice) => (
                 <option key={choice.value} value={choice.value}>
                   {choice.value === "auto" ? autoLabel(modelDefault) : choice.label} —{" "}
-                  {choice.description}
+                  {thinkingChoiceDescription(choice, alwaysThinking)}
                 </option>
               ))}
             </select>
@@ -337,8 +352,9 @@ export function ExecutionDiagnosisRequestModal({
           >
             Will diagnose <strong>{scopeLabel}</strong> read-only with{" "}
             <strong>{resolvedModel ? resolvedModel.name : "the server's default model"}</strong>,
-            thinking <strong>{thinkingLabel(thinking, modelDefault)}</strong>, evaluating figures
-            with <strong>{evaluationSummary(resolvedEvaluationModel, noEvaluationModel)}</strong>,{" "}
+            thinking <strong>{thinkingLabel(effectiveThinking, modelDefault)}</strong>, evaluating
+            figures with{" "}
+            <strong>{evaluationSummary(resolvedEvaluationModel, noEvaluationModel)}</strong>,{" "}
             {includeProvenance ? (
               <>
                 <strong>reading</strong> chip-scoped provenance

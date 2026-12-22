@@ -20,8 +20,8 @@ from qdash.plugin_sdk.compatibility import (
 def test_sdk_api_version_is_the_fixed_contract_version() -> None:
     # The contract version is independent of the package version release tags set; raise
     # it only when the plugin contract changes.
-    assert PLUGIN_SDK_API_VERSION == "1.0.0"
-    assert parse_semver(PLUGIN_SDK_API_VERSION) == (1, 0, 0)
+    assert PLUGIN_SDK_API_VERSION == "1.2.0"
+    assert parse_semver(PLUGIN_SDK_API_VERSION) == (1, 2, 0)
 
 
 @pytest.mark.parametrize(

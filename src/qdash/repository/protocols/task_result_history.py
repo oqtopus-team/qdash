@@ -1,6 +1,6 @@
 """Task result history repository protocol."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any, Literal, Protocol, TypeVar, runtime_checkable
 
@@ -30,9 +30,15 @@ class TaskResultHistoryRepository(Protocol):
         ...
 
     def update_progress(
-        self, *, project_id: str | None, task_id: str, progress: dict[str, object]
+        self, *, project_id: str | None, task_ids: Sequence[str], progress: dict[str, object]
     ) -> None:
-        """Update a live task progress snapshot."""
+        """Update one live progress snapshot on each given task."""
+        ...
+
+    def update_raw_data_path(
+        self, *, project_id: str | None, task_id: str, raw_data_path: list[str]
+    ) -> None:
+        """Store the task's saved raw data paths before postprocessing runs."""
         ...
 
     def find_latest_by_chip_and_qids(

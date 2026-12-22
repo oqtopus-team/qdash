@@ -23,6 +23,7 @@ import { ErrorCard } from "@/components/ui/ErrorCard";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
+import { useAutoAnimate } from "@/hooks/useAutoAnimate";
 import { useAuth } from "@/contexts/AuthContext";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -126,6 +127,7 @@ function DashboardGroup({
   dashboards: DashboardResponse[];
   renderRow: (dashboard: DashboardResponse) => ReactNode;
 }) {
+  const listRef = useAutoAnimate<HTMLUListElement>();
   const headingId = `dashboards-${title.toLowerCase().replace(/\W+/g, "-")}`;
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
@@ -134,7 +136,10 @@ function DashboardGroup({
         <span className="ml-2 text-xs font-normal text-base-content/60">{dashboards.length}</span>
       </h2>
       {dashboards.length > 0 ? (
-        <ul className="divide-y divide-base-content/10 rounded-[var(--radius-box)] border border-base-content/10 bg-base-100">
+        <ul
+          ref={listRef}
+          className="divide-y divide-base-content/10 rounded-[var(--radius-box)] border border-base-content/10 bg-base-100"
+        >
           {dashboards.map(renderRow)}
         </ul>
       ) : (

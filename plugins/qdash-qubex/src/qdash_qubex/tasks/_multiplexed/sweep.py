@@ -48,6 +48,12 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import numpy as np
 from qxpulse import FlatTop, Gaussian, PulseSchedule
 
+from qdash_qubex.tasks._runtime.quel3_workarounds import (
+    guard_quel3_execution,
+    managed_modified_frequencies,
+    managed_sweep_configuration,
+)
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 
@@ -80,6 +86,26 @@ def default_max_readout_span_ghz(exp: Any) -> float:
     """
     backend_kind = getattr(getattr(exp, "system_manager", None), "backend_kind", None)
     return QUEL3_MAX_READOUT_SPAN_GHZ if backend_kind == "quel3" else DEFAULT_MAX_READOUT_SPAN_GHZ
+
+
+def max_readout_span_ghz(span: Any, exp: Any) -> float:
+    """Return the explicit ``max_readout_span_ghz`` run value, or the backend default if blank."""
+    return default_max_readout_span_ghz(exp) if span is None else float(span)
+
+
+def record_default_max_readout_span(
+    run_parameters: Mapping[str, Any], *, multiplexed: bool, get_exp: Callable[[], Any]
+) -> None:
+    """Record the backend's default span on a blank ``max_readout_span_ghz`` when multiplexing.
+
+    The recorded value keeps the effective span in the execution history; a replay
+    then measures with the same span even when it runs on another backend.
+    ``get_exp`` is called only when a value is recorded.
+    """
+    parameter = run_parameters.get("max_readout_span_ghz")
+    if parameter is None or parameter.value is not None or not multiplexed:
+        return
+    parameter.value = default_max_readout_span_ghz(get_exp())
 
 
 # Mirrors of the Qubex scan_qubit_frequencies constants
@@ -263,6 +289,22 @@ def group_qubits_by_readout_band(
     return adjacent if len(adjacent) < len(diagonal) else diagonal
 
 
+def validated_mux_units(
+    labels: Sequence[str], mux_units: Sequence[Sequence[str]]
+) -> list[list[str]]:
+    """``mux_units`` without empty MUXes, checked to cover ``labels`` exactly once."""
+    flat = [label for unit in mux_units for label in unit]
+    if len(set(flat)) != len(flat):
+        raise ValueError(f"mux_units must not repeat a label, got {[list(u) for u in mux_units]}")
+    missing = sorted(set(labels) - set(flat))
+    extra = sorted(set(flat) - set(labels))
+    if missing or extra:
+        raise ValueError(
+            f"mux_units must cover the targets exactly: missing {missing}, extra {extra}"
+        )
+    return [list(unit) for unit in mux_units if unit]
+
+
 @contextmanager
 def centered_readout_group(
     exp: Any,
@@ -297,7 +339,13 @@ def centered_readout_group(
                     f"Qubex planned {len(plan)} sweep segments to center {resonator_label} "
                     f"at {center:.6f} GHz, expected 1"
                 )
-            stack.enter_context(system_manager.modified_sweep_configuration(plan[0].configuration))
+            stack.enter_context(
+                managed_sweep_configuration(
+                    system_manager,
+                    plan[0].configuration,
+                    context=f"centering {resonator_label}",
+                )
+            )
         yield
 
 
@@ -397,7 +445,9 @@ def multiplexed_qubit_spectroscopy(
             for rows in signals.values():
                 rows.append([])
             for segment in plan:
-                with ctx.system_manager.modified_sweep_configuration(segment.configuration):
+                with managed_sweep_configuration(
+                    ctx.system_manager, segment.configuration, context=f"scanning {qubit_label}"
+                ):
                     for control_frequency in segment.values:
                         with PulseSchedule([qubit_label, *resonator_labels]) as schedule:
                             schedule.add(
@@ -419,8 +469,16 @@ def multiplexed_qubit_spectroscopy(
                                         tau=DEFAULT_QUBIT_FREQUENCY_SCAN_READOUT_RAMPTIME,
                                     ),
                                 )
-                        with ctx.modified_frequencies(
-                            {qubit_label: float(control_frequency), **logical_readout_frequencies}
+                        with (
+                            guard_quel3_execution(f"scanning {qubit_label}"),
+                            managed_modified_frequencies(
+                                ctx,
+                                {
+                                    qubit_label: float(control_frequency),
+                                    **logical_readout_frequencies,
+                                },
+                                context=f"scanning {qubit_label}",
+                            ),
                         ):
                             result = ctx.measurement.execute(
                                 schedule=schedule,

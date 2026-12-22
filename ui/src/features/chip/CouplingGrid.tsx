@@ -22,6 +22,7 @@ import {
   GridViewport,
 } from "@/components/ui/GridViewControls";
 import { RegionZoomToggle } from "@/components/ui/RegionZoomToggle";
+import { TaskTileStatusMark } from "@/components/ui/TaskTileStatus";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
 import { useCouplingTaskResults } from "@/hooks/useCouplingTaskResults";
 import { useFullscreenPanel } from "@/hooks/useFullscreenPanel";
@@ -36,11 +37,12 @@ import {
   muxLabelPosition,
   type MuxGroupBox,
 } from "@/lib/utils/mux-groups";
+import { firstFigurePath } from "@/lib/utils/executionFiles";
 import { calculateGridDimension } from "@/lib/utils/grid-layout";
 
 const NO_MUX_GROUPS: MuxGroupBox[] = [];
 
-interface CouplingGridProps {
+export interface CouplingGridProps {
   chipId: string;
   topologyId: string;
   selectedTask: string;
@@ -286,7 +288,13 @@ export function CouplingGrid({
   const activeScale = currentScale ?? initialScale;
   const effectiveCellSize = displayCellSize * (viewMode === "pan-zoom" ? activeScale : 1);
   const showLabels = effectiveCellSize >= 20 || zoomMode === "region";
-  const showFigures = effectiveCellSize >= 50 || zoomMode === "region";
+  // Below 50px the figure tile thins its chrome so the overlays leave the figure visible.
+  const compactFigures = effectiveCellSize < 50;
+  // Landscape figure cards, like most result plots. A coupling sits half a pitch from its
+  // perpendicular neighbors on both axes, so a card no taller than half a pitch never
+  // overlaps them, and a width under one pitch clears the next parallel coupling.
+  const couplingFigureHeight = Math.max(0, (displayCellSize + gap) / 2 - 2);
+  const couplingFigureWidth = couplingFigureHeight * (4 / 3);
 
   // Helper function to get qubit position from topology (explicit) or computed
   const getQubitPosition = (qid: number) => {
@@ -417,9 +425,7 @@ export function CouplingGrid({
         .map((task) => {
           const qid1 = task.baseQid1;
           const qid2 = task.baseQid2;
-          const figurePath = Array.isArray(task.figure_path)
-            ? task.figure_path[0]
-            : task.figure_path || null;
+          const figurePath = firstFigurePath(task.figure_path);
           const pos1 = getQubitPosition(qid1);
           const pos2 = getQubitPosition(qid2);
           const row1 = pos1.row;
@@ -446,12 +452,14 @@ export function CouplingGrid({
                 ? "bg-error"
                 : "bg-warning";
 
-          // Zoomed-out: status-colored dot
-          if (!showFigures) {
+          const label = `${task.couplingId}: ${task.status}`;
+
+          // Without a figure: status-colored dot
+          if (!figurePath) {
             return (
               <CouplingStatusDot
                 key={task.couplingId}
-                label={`${task.couplingId}: ${task.status}`}
+                label={label}
                 onClick={() => {
                   if (download.isSelecting) {
                     if (canBeDownloaded) download.toggle(task.couplingId);
@@ -478,62 +486,77 @@ export function CouplingGrid({
             );
           }
 
-          // Zoomed-in: full figure
           return (
-            <button
-              key={task.couplingId}
-              onClick={() => {
-                if (download.isSelecting) {
-                  if (canBeDownloaded) {
-                    download.toggle(task.couplingId);
-                  }
-                } else {
-                  setSelectedTaskInfo({
-                    couplingId: task.couplingId,
-                    taskName: selectedTask,
-                  });
-                }
-              }}
-              style={{
-                position: "absolute",
-                top: centerY,
-                left: centerX,
-                width: displayCellSize * 0.6,
-                height: displayCellSize * 0.6,
-              }}
-              className={`rounded-xl bg-white shadow-xs border border-base-300/60 overflow-hidden transition-colors duration-200 hover:border-primary/40 -translate-x-1/2 -translate-y-1/2 ${
-                download.isSelecting && isSelectedForDownload
-                  ? "ring-2 ring-primary ring-offset-2"
-                  : ""
-              } ${download.isSelecting && !canBeDownloaded ? "opacity-40 cursor-not-allowed" : ""}`}
-            >
-              {figurePath && (
-                <div className="absolute inset-1">
-                  <TaskFigure
-                    path={figurePath}
-                    qid={String(task.couplingId)}
-                    className="w-full h-full object-contain"
-                    hideExpandButton
-                  />
-                </div>
-              )}
-              {/* Download selection overlay */}
-              {download.isSelecting && canBeDownloaded && (
-                <div
-                  className={`absolute inset-0 flex items-center justify-center transition-colors ${
-                    isSelectedForDownload
-                      ? "bg-primary/20"
-                      : "bg-transparent hover:bg-base-content/10"
-                  }`}
+            <Tooltip key={task.couplingId}>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={label}
+                  aria-disabled={(download.isSelecting && !canBeDownloaded) || undefined}
+                  onClick={() => {
+                    if (download.isSelecting) {
+                      if (canBeDownloaded) {
+                        download.toggle(task.couplingId);
+                      }
+                    } else {
+                      setSelectedTaskInfo({
+                        couplingId: task.couplingId,
+                        taskName: selectedTask,
+                      });
+                    }
+                  }}
+                  style={{
+                    position: "absolute",
+                    top: centerY,
+                    left: centerX,
+                    width: couplingFigureWidth,
+                    height: couplingFigureHeight,
+                  }}
+                  className={`${compactFigures ? "rounded-md" : "rounded-xl"} bg-white shadow-xs border border-base-300/60 overflow-hidden transition-colors duration-200 hover:border-primary/40 -translate-x-1/2 -translate-y-1/2 ${
+                    download.isSelecting && isSelectedForDownload
+                      ? `ring-2 ring-primary ${compactFigures ? "ring-offset-1" : "ring-offset-2"}`
+                      : ""
+                  } ${download.isSelecting && !canBeDownloaded ? "opacity-40 cursor-not-allowed" : ""}`}
                 >
-                  {isSelectedForDownload && (
-                    <div className="bg-primary text-primary-content rounded-full p-1">
-                      <Check size={16} />
+                  <div className={`absolute ${compactFigures ? "inset-0" : "inset-px"}`}>
+                    <TaskFigure
+                      path={figurePath}
+                      qid={String(task.couplingId)}
+                      className="w-full h-full object-contain"
+                      hideExpandButton
+                    />
+                  </div>
+                  <TaskTileStatusMark
+                    status={task.status}
+                    variant="figure"
+                    className={
+                      compactFigures
+                        ? "absolute bottom-px right-px scale-50 origin-bottom-right"
+                        : "absolute bottom-0.5 right-0.5 scale-75 origin-bottom-right"
+                    }
+                  />
+                  {/* Download selection overlay */}
+                  {download.isSelecting && canBeDownloaded && (
+                    <div
+                      className={`absolute inset-0 flex items-center justify-center transition-colors ${
+                        isSelectedForDownload
+                          ? "bg-primary/20"
+                          : "bg-transparent hover:bg-base-content/10"
+                      }`}
+                    >
+                      {isSelectedForDownload && (
+                        <div
+                          className={`bg-primary text-primary-content rounded-full ${compactFigures ? "p-0.5" : "p-1"}`}
+                        >
+                          <Check size={compactFigures ? 8 : 16} />
+                        </div>
+                      )}
                     </div>
                   )}
-                </div>
-              )}
-            </button>
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>{label}</TooltipContent>
+            </Tooltip>
           );
         })}
 
@@ -565,7 +588,7 @@ export function CouplingGrid({
       />
       {/* View mode toggle and Download controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg py-2">
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <GridViewModeSwitch value={viewMode} onValueChange={changeViewMode} />
 
           <div

@@ -1,3 +1,5 @@
+import logging
+from functools import cached_property
 from typing import Any, ClassVar
 
 import plotly.graph_objects as go
@@ -15,17 +17,29 @@ from qdash.plugin_sdk import (
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskWarning,
     Unit,
     inputs,
     outputs,
+    run_logger,
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
+    OneQubitBatchRunner,
+    has_label,
+    per_qubit_postprocess,
+)
+from qdash_qubex.tasks._runtime.figures import build_figures, figure_generation_warning
+from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks.base import (
     QubexTask,
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
+
+module_logger = logging.getLogger(__name__)
 
 
 class CheckRamsey(QubexTask):
@@ -158,17 +172,14 @@ class CheckRamsey(QubexTask):
         return fig
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
         """Process the results of the task."""
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
 
-        # Check if results contain the expected label
-        from prefect import get_run_logger
-
-        logger = get_run_logger()
+        logger = run_logger(module_logger)
 
         # Debug: Check what labels are actually in the data
         x_labels = (
@@ -213,8 +224,9 @@ class CheckRamsey(QubexTask):
         # Determine which fit was successful based on R2
         # R2 is used to determine if fit was successful (not exceptions)
         # Handle cases where one or both experiments failed
-        x_fit = result_x.fit() if result_x is not None else None
-        y_fit = result_y.fit() if result_y is not None else None
+        refit_warnings: list[TaskWarning] = []
+        x_fit = self._refit(result_x, qid, refit_warnings)
+        y_fit = self._refit(result_y, qid, refit_warnings)
 
         x_r2 = result_x.r2 if result_x is not None and hasattr(result_x, "r2") else None
         y_r2 = result_y.r2 if result_y is not None and hasattr(result_y, "r2") else None
@@ -283,48 +295,75 @@ class CheckRamsey(QubexTask):
                 f"No valid Ramsey result available for Q{qid}. "
                 "Both X and Y axis experiments returned no data."
             )
-        if selected_fit is None:
-            raise ValueError(
-                f"No valid Ramsey fit available for Q{qid}. Fit failed for the selected axis."
-            )
 
         logger.info("  Bare frequency: %.6f GHz", selected_result.bare_freq)
 
-        self.output_parameters["ramsey_frequency"].value = (
-            selected_fit["f"] * 1000
-        )  # convert to MHz
-        self.output_parameters["ramsey_frequency"].error = selected_fit["f_err"] * 1000
+        if selected_fit is not None:
+            ramsey_frequency = selected_fit["f"]
+            ramsey_frequency_error = selected_fit["f_err"] * 1000  # convert to MHz
+            t2_star_error = from_ns(selected_fit["tau_err"], Unit.us)
+        else:
+            # The re-fit only adds uncertainties and figures; the run already fitted
+            # the fringe, so its values are published without uncertainties.
+            ramsey_frequency = selected_result.ramsey_freq
+            ramsey_frequency_error = None
+            t2_star_error = None
+        self.output_parameters["ramsey_frequency"].value = ramsey_frequency * 1000  # MHz
+        self.output_parameters["ramsey_frequency"].error = ramsey_frequency_error
         self.output_parameters["qubit_frequency"].value = selected_result.bare_freq
-        self.output_parameters["t2_star"].value = selected_result.t2 * 0.001  # convert to μs
-        self.output_parameters["t2_star"].error = selected_fit["tau_err"] * 0.001  # convert to μs
+        self.output_parameters["t2_star"].value = from_ns(selected_result.t2, Unit.us)
+        self.output_parameters["t2_star"].error = t2_star_error
         output_parameters = self.attach_execution_id(execution_id)
 
         # Always include all available figures (regardless of fit success)
         # Even if fits failed (low R2), the figures are still useful for debugging
-        figures = []
-        if x_fit is not None:
-            figures.append(x_fit["fig"])
-        if y_fit is not None:
-            figures.append(y_fit["fig"])
-        # Only create XY plane figure if both X and Y data are available
-        if result_x is not None and result_y is not None:
-            figures.append(self.make_figure(result_x, result_y, label))
+        def make_figures() -> list[Any]:
+            figures: list[Any] = []
+            if x_fit is not None:
+                figures.append(x_fit["fig"])
+            if y_fit is not None:
+                figures.append(y_fit["fig"])
+            # Only create XY plane figure if both X and Y data are available
+            if result_x is not None and result_y is not None:
+                figures.append(self.make_figure(result_x, result_y, label))
+            return figures
 
+        figures, warnings = build_figures(make_figures, task_name=self.name, qid=qid)
         raw_data = [selected_result.data]
         return PostProcessResult(
-            output_parameters=output_parameters, figures=figures, raw_data=raw_data
+            output_parameters=output_parameters,
+            figures=figures,
+            raw_data=raw_data,
+            warnings=[*refit_warnings, *warnings],
         )
+
+    def _refit(self, result: Any, qid: str, warnings: list[TaskWarning]) -> Any:
+        """Re-fit one axis for its uncertainties and figure; None when it cannot be redone.
+
+        Qubex builds the fit figure inside ``fit()`` and has no figure-free fit, so a
+        plotting error there would otherwise fail a Ramsey the run already fitted.
+        ``plot=False`` keeps Qubex from also showing the figure.
+        """
+        if result is None:
+            return None
+        try:
+            return result.fit(plot=False)
+        except Exception as error:
+            warning = figure_generation_warning(self.name, qid, error)
+            run_logger(module_logger).warning(warning.message)
+            warnings.append(warning)
+            return None
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run the task."""
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        readout_amp_param = self.input_parameters["readout_amplitude"]
-        exp.params.readout_amplitude[label] = readout_amp_param.value
-
-        # Apply frequency override if qubit_frequency was explicitly provided
-        with self._apply_frequency_override(backend, qid):
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            frequencies=self._control_frequency_override(backend, qid),
+        ):
             result_y = exp.ramsey_experiment(
                 time_range=self.run_parameters["time_range"].get_value(),
                 n_shots=self.run_parameters["shots"].get_value(),
@@ -347,10 +386,7 @@ class CheckRamsey(QubexTask):
         self.save_calibration(backend)
         result = {"x": result_x, "y": result_y}
 
-        # Debug: Log what data was returned
-        from prefect import get_run_logger
-
-        logger = get_run_logger()
+        logger = run_logger(module_logger)
         logger.info("Ramsey experiment completed for Q%s", qid)
         logger.info("  X-axis result type: %s", type(result_x))
         logger.info("  Y-axis result type: %s", type(result_y))
@@ -379,3 +415,57 @@ class CheckRamsey(QubexTask):
             r2 = None
 
         return RunResult(raw_result=result, r2={qid: r2})
+
+    @cached_property
+    @override
+    def batch_runner(self) -> OneQubitBatchRunner:
+        """Runs every batch, one Y and one X Ramsey call per group.
+
+        One long delay sweep per target; fewer targets a call keep its waveforms in memory.
+        """
+        return OneQubitBatchRunner(
+            self,
+            measure_group=self._measure_group,
+            max_targets_per_acquisition=LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
+            group_r2=self._group_r2,
+            missing_result=self._missing_result,
+        )
+
+    def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
+        """Measure every group qubit's Y and X fringes together, as ``run`` does for one."""
+        exp = self.get_experiment(backend)
+        runner = self.batch_runner
+        results: dict[str, Any] = {}
+        with (
+            runner.readout_amplitudes(backend, qids) as labels,
+            runner.group_frequency_overrides(backend, qids),
+        ):
+            for axis in ("Y", "X"):
+                results[axis.lower()] = exp.ramsey_experiment(
+                    time_range=self.run_parameters["time_range"].get_value(),
+                    n_shots=self.run_parameters["shots"].get_value(),
+                    shot_interval=self.run_parameters["interval"].get_value(),
+                    detuning=self.run_parameters["detuning"].get_value(),
+                    second_rotation_axis=axis,
+                    spectator_state="0",
+                    targets=labels,
+                )
+        result = {"x": results["x"], "y": results["y"]}
+        return dict.fromkeys(qids, result)
+
+    def _missing_result(self, backend: QubexBackend, qid: str, result: Any) -> str | None:
+        """As ``postprocess``, a qubit fails only when neither fringe holds it."""
+        label = self.get_qubit_label(backend, qid)
+        if has_label(result["x"], label) or has_label(result["y"], label):
+            return None
+        return f"Qubex returned neither a Y nor an X fringe for {label}"
+
+    def _group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The higher of the X and Y fringe R², as ``run`` reports it."""
+        label = self.get_qubit_label(backend, qid)
+        values = [
+            float(data.r2)
+            for data in (result["x"].data.get(label), result["y"].data.get(label))
+            if data is not None and getattr(data, "r2", None) is not None
+        ]
+        return max(values) if values else None

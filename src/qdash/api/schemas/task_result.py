@@ -12,6 +12,9 @@ from qdash.plugin_sdk import ParameterModel, TaskWarning
 
 _INVOCATION = "Planned step and call this result executed; null for older results."
 _WARNINGS = "Borderline quality warnings the task reported; empty for clean or older results."
+_REANALYZABLE = (
+    "Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)"
+)
 
 
 class TaskResult(BaseModel):
@@ -38,6 +41,7 @@ class TaskResult(BaseModel):
     task_type: str | None = None
     invocation: TaskInvocation | None = Field(default=None, description=_INVOCATION)
     warnings: list[TaskWarning] = Field(default_factory=list, description=_WARNINGS)
+    reanalyzable: bool = Field(default=False, description=_REANALYZABLE)
     default_view: bool = True
 
 

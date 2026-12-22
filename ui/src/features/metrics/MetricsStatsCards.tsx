@@ -1,5 +1,7 @@
 import { useMemo } from "react";
 
+import { AnimatedNumber, AnimatedText } from "@/components/ui/AnimatedNumber";
+
 interface MetricDataItem {
   value: number | null;
   task_id?: string | null;
@@ -85,17 +87,20 @@ export function MetricsStatsCards({
     return 3;
   };
 
-  const renderValue = (value: number | null) =>
-    value === null ? (
-      <span aria-label="No data">—</span>
-    ) : (
-      <span className="tabular-nums">
-        {value.toLocaleString(undefined, {
-          minimumFractionDigits: getDecimals(value),
-          maximumFractionDigits: getDecimals(value),
-        })}
-      </span>
+  const renderValue = (value: number | null) => {
+    if (value === null) return <span aria-label="No data">—</span>;
+    const decimals = getDecimals(value);
+    const format = {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+      useGrouping: true,
+    };
+    return (
+      <AnimatedText label={value.toLocaleString("en-US", format)} className="tabular-nums">
+        <AnimatedNumber value={value} format={format} />
+      </AnimatedText>
     );
+  };
 
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">

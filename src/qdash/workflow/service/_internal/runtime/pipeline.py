@@ -196,6 +196,7 @@ def run_pipeline(
         # reserved or measured, so a bad round fails the run up front.
         for step in pipeline:
             step.preflight(runtime)
+            step.preflight_targets(runtime, targets)
         if approved_plan is not None:
             approved_plan(
                 targets=targets,

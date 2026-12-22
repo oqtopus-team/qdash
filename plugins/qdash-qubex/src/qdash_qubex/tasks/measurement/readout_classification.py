@@ -1,3 +1,8 @@
+import os
+import tempfile
+from collections.abc import Mapping
+from functools import cached_property
+from pathlib import Path
 from typing import Any, ClassVar
 
 import numpy as np
@@ -20,15 +25,35 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
-from qdash_qubex.tasks._runtime.raw_data import extract_state_classifier_raw_data
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    OneQubitBatchRunner,
+    QubitGroupResults,
+    per_qubit_postprocess,
+)
+from qdash_qubex.tasks._runtime.figures import build_figures
+from qdash_qubex.tasks._runtime.raw_data import (
+    extract_qubex_raw_data,
+    extract_state_classifier_raw_data,
+)
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
     first_validation_error,
 )
-from qdash_qubex.tasks.base import (
-    QubexTask,
-    readout_duration_run_parameter,
-)
+from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
+
+_CLASSIFIER_KEYS = ("classifiers", "readout_fidelities", "average_readout_fidelity", "data")
+
+
+def state_data(result: Any, label: str) -> Mapping[Any, Any]:
+    """``label``'s measured IQ data by prepared state, from either Qubex result shape.
+
+    ``build_classifier`` nests one target's data as ``data[label][label][state]``
+    when it trains targets one by one, and as ``data[label][state]`` when it
+    trains them together (``simultaneous=True``).
+    """
+    entry = result["data"][label]
+    nested = entry.get(label) if isinstance(entry, Mapping) else None
+    return nested if isinstance(nested, Mapping) else entry
 
 
 class ReadoutClassification(QubexTask):
@@ -92,11 +117,11 @@ class ReadoutClassification(QubexTask):
     def plot_section_from_result(
         self, backend: QubexBackend, result: dict[str, Any], qid: str, bins: int = 60
     ) -> go.Figure:
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         clf = result["classifiers"][label]
-        z0 = result["data"][label][label][0]
-        z1 = result["data"][label][label][1]
+        states = state_data(result, label)
+        z0 = states[0]
+        z1 = states[1]
 
         # Discrimination axis (c0→c1) and midpoint m
         c0, c1 = clf.centers[0], clf.centers[1]
@@ -150,10 +175,10 @@ class ReadoutClassification(QubexTask):
         return fig
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
         self.output_parameters["average_readout_fidelity"].value = result[
@@ -162,17 +187,6 @@ class ReadoutClassification(QubexTask):
         self.output_parameters["readout_fidelity_0"].value = result["readout_fidelities"][label][0]
         self.output_parameters["readout_fidelity_1"].value = result["readout_fidelities"][label][1]
         output_parameters = self.attach_execution_id(execution_id)
-        prep0_fig = result.figures[f"{label}_prepared_0"].update_layout(
-            title=f"State Classification: {label} (prep 0)"
-        )
-        prep1_fig = result.figures[f"{label}_prepared_1"].update_layout(
-            title=f"State Classification: {label} (prep 1)"
-        )
-        figures: list[go.Figure] = [
-            self.plot_section_from_result(backend, result, qid),
-            prep0_fig,
-            prep1_fig,
-        ]
         validation_error = first_validation_error(
             finite_value_error(
                 self.output_parameters["average_readout_fidelity"].value,
@@ -193,10 +207,22 @@ class ReadoutClassification(QubexTask):
                 maximum=1.0,
             ),
         )
+
+        def make_figures() -> list[go.Figure]:
+            prep0_fig = result.figures[f"{label}_prepared_0"].update_layout(
+                title=f"State Classification: {label} (prep 0)"
+            )
+            prep1_fig = result.figures[f"{label}_prepared_1"].update_layout(
+                title=f"State Classification: {label} (prep 1)"
+            )
+            return [self.plot_section_from_result(backend, result, qid), prep0_fig, prep1_fig]
+
+        figures, warnings = build_figures(make_figures, task_name=self.name, qid=qid)
         return PostProcessResult(
             output_parameters=output_parameters,
             figures=figures,
             validation_error=validation_error,
+            warnings=warnings,
         )
 
     @override
@@ -211,14 +237,91 @@ class ReadoutClassification(QubexTask):
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        readout_amp_param = self.input_parameters["readout_amplitude"]
-        exp.params.readout_amplitude[label] = readout_amp_param.value
-        result = exp.build_classifier(
-            targets=label,
-            save_dir=exp.classifier_dir,
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
-            readout_duration=self.run_parameters["readout_duration"].get_value(),
-        )
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+        ):
+            result = exp.build_classifier(
+                targets=label,
+                save_dir=exp.classifier_dir,
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+                readout_duration=self.run_parameters["readout_duration"].get_value(),
+            )
         self.save_calibration(backend)
         return RunResult(raw_result=result)
+
+    @cached_property
+    @override
+    def batch_runner(self) -> OneQubitBatchRunner:
+        """Runs every batch, one classifier measurement per group; ``run`` reports no R²."""
+        return OneQubitBatchRunner(
+            self,
+            measure_group=self._measure_group,
+            reports_r2=False,
+            missing_result=self._missing_result,
+            persist_qubit_result=self._persist_qubit_result,
+            extract_raw_data=self._batch_raw_data,
+        )
+
+    def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
+        """Train every group qubit's classifier from one simultaneous measurement."""
+        exp = self.get_experiment(backend)
+        with self.batch_runner.readout_amplitudes(backend, qids) as labels:
+            result = exp.build_classifier(
+                targets=labels,
+                # Each accepted qubit's classifier is saved on its own afterwards, so a
+                # failed save fails that qubit instead of the measured group.
+                save_classifier=False,
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+                readout_duration=self.run_parameters["readout_duration"].get_value(),
+                # Without it Qubex measures the targets one after another.
+                simultaneous=True,
+            )
+        return dict.fromkeys(qids, result)
+
+    def _persist_qubit_result(self, backend: QubexBackend, qid: str, result: Any) -> None:
+        """Save the qubit's classifier where ``run``'s ``build_classifier`` saves it."""
+        exp = self.get_experiment(backend)
+        label = self.get_qubit_label(backend, qid)
+        path = Path(exp.classifier_dir) / exp.chip_id / f"{label}.pkl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Written beside the classifier and swapped in whole, so a failed or
+        # interrupted write never leaves a truncated classifier in its place.
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=".partial-", suffix=f".{path.name}", dir=path.parent
+        )
+        os.close(descriptor)
+        partial = Path(temporary)
+        try:
+            result["classifiers"][label].save(partial)
+            partial.replace(path)  # an atomic rename within the directory
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
+
+    def _missing_result(self, backend: QubexBackend, qid: str, result: Any) -> str | None:
+        """A qubit fails when Qubex left it out of any part of the classifier result."""
+        label = self.get_qubit_label(backend, qid)
+        for key in _CLASSIFIER_KEYS:
+            part = result[key]
+            if not isinstance(part, Mapping) or label not in part:
+                return f"Qubex returned no {key} for {label}"
+        return None
+
+    def _batch_raw_data(self, batch: QubitGroupResults, qids: list[str]) -> dict[str, list[Any]]:
+        """Each qid's measured data and a snapshot of its own classifier only."""
+        raw: dict[str, list[Any]] = {}
+        for qid in qids:
+            result = batch.results.get(qid)
+            label = batch.labels.get(qid)
+            if result is None or label is None:
+                raw[qid] = []
+                continue
+            own = {key: {label: result[key][label]} for key in _CLASSIFIER_KEYS}
+            raw[qid] = [
+                *extract_qubex_raw_data(own),
+                *extract_state_classifier_raw_data(own),
+            ]
+        return raw

@@ -15,7 +15,7 @@ import { WAIT_EXECUTION } from "../lib/session/waits.js";
 import { registerQueryTool } from "./query.js";
 import { registerTimeseriesComparisonTool } from "./timeseries.js";
 
-export function registerExecutionAndResultTools(pi: ExtensionAPI): void {
+export function registerExecutionAndResultTools(pi: Pick<ExtensionAPI, "registerTool">): void {
   registerQueryTool(pi, {
     name: "qdash_get_timeseries",
     label: "QDash Timeseries",

@@ -29,7 +29,7 @@ A working plugin needs only a few names; everything else in `qdash.plugin_sdk` i
 | --- | --- | --- |
 | Registration | A `PluginSpec` with `id`, `name`, `version`, a literal `sdk_api_version`, and one `BackendSpec` or `TaskSpec` | `HookSpec`, `KnowledgeSpec`, and the experimental `BeforeHookSpec`, `ExporterSpec`, `ApiRouteSpec`, `AgentToolSpec`, `SchedulerSpec` |
 | Backend (`BaseBackend`) | `name`, `connect()`, `get_instance()` | `disconnect()`, `is_connected`, a `BackendManifest`, `load_wiring_ir()`, the scheduler hooks, and `capabilities` such as `WiringCapability`, `ConfigPersistenceCapability`, `SessionModeCapability`, `BeforeTaskRunHook`, and `CalibrationNoteCapability` |
-| Task (`BaseTask`) | `name`, `backend`, `task_type`, `preprocess()`, `run()`, `postprocess()` | `input_spec`, `run_spec`, `output_spec`, `documentation`, `extract_raw_data()`, and `batch_run()`, which by default raises `NotImplementedError` |
+| Task (`BaseTask`) | `name`, `backend`, `task_type`, `preprocess()`, `run()`, `postprocess()` | `input_spec`, `run_spec`, `output_spec`, `documentation`, `extract_raw_data()`, and `batch_runner`, a `BatchRunner` that runs a batch of qids (contract 1.2.0); `batch_run()` remains for tasks without one and by default raises `NotImplementedError` |
 
 Declare parameters with `ParameterDef`, `inputs(...)`, and `outputs(...)`, resolve stored inputs
 in `preprocess()` with `resolve_database_inputs(...)`, and return `PreProcessResult`,
@@ -63,9 +63,10 @@ class CheckResonator(MyLabTask):
         ]
 ```
 
-The conformance kit writes every returned item to a temporary NetCDF file and fails an item
-whose `save_netcdf` leaves no non-empty file. When `netCDF4` is not installed, it skips the
-write for items that need it, so install `netCDF4` in the plugin's test environment (it stays
+The conformance kit writes every returned item to a temporary file, as QDash does: a
+`RawDataArtifact` such as `RawDataFile` through `write()` with its `extension`, and any other
+item as NetCDF. It fails an item whose writer leaves no non-empty regular file. When `netCDF4`
+is not installed, it skips the NetCDF write for items that need it, so install `netCDF4` in the plugin's test environment (it stays
 optional at run time) to exercise serialization. Pass
 `require_raw_data=True` to `run_plugin_conformance(...)` or `assert_task_conforms(...)` when every
 task measures, so a task that returns no raw data fails. See

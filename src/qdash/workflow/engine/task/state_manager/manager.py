@@ -134,6 +134,11 @@ class TaskStateManager(BaseModel):
             task.elapsed_time = None
             task.message = ""
             task.stack_trace = ""
+            # Artifacts belong to the attempt that saved them; the earlier attempt's
+            # history row keeps its own paths.
+            task.raw_data_path = []
+            task.figure_path = []
+            task.json_figure_path = []
         task.status = TaskStatusModel.RUNNING
         task.start_at = now()
         # Warnings describe one attempt's result; a new attempt starts without them.

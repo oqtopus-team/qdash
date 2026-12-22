@@ -3,7 +3,7 @@ import { forwardRef, useEffect, useId, useMemo, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Plus, Trash2, X } from "lucide-react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
 import {
@@ -15,6 +15,7 @@ import {
   useUpdateCooldown,
 } from "@/client/cooldown/cooldown";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { DatePicker } from "@/components/ui/DatePicker";
 import { SelectedLabel } from "@/components/ui/SelectedLabel";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
@@ -104,7 +105,7 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
   const startedAtErrorId = `${startedAtId}-error`;
   const endedAtErrorId = `${endedAtId}-error`;
   const {
-    register,
+    control,
     handleSubmit,
     reset,
     watch,
@@ -316,18 +317,27 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
                     <label htmlFor={startedAtId} className="text-xs text-base-content/60">
                       Started
                     </label>
-                    <input
-                      id={startedAtId}
-                      type="date"
-                      className={`input input-xs input-bordered tabular-nums${
-                        errors.startedAt ? " input-error" : ""
-                      }`}
-                      {...register("startedAt", { onChange: handleDateEdit })}
-                      aria-required="true"
-                      aria-invalid={Boolean(errors.startedAt)}
-                      aria-describedby={errors.startedAt ? startedAtErrorId : undefined}
-                      disabled={updateMutation.isPending}
-                      autoFocus
+                    <Controller
+                      control={control}
+                      name="startedAt"
+                      render={({ field }) => (
+                        <DatePicker
+                          id={startedAtId}
+                          buttonRef={field.ref}
+                          size="xs"
+                          value={field.value}
+                          onChange={(date) => {
+                            field.onChange(date);
+                            handleDateEdit();
+                          }}
+                          error={Boolean(errors.startedAt)}
+                          ariaRequired
+                          ariaInvalid={Boolean(errors.startedAt)}
+                          ariaDescribedBy={errors.startedAt ? startedAtErrorId : undefined}
+                          disabled={updateMutation.isPending}
+                          autoFocus
+                        />
+                      )}
                     />
                     {errors.startedAt && (
                       <p id={startedAtErrorId} className="mt-1 w-0 min-w-full text-xs text-error">
@@ -339,17 +349,28 @@ export const CooldownItem = forwardRef<HTMLDivElement, CooldownItemProps>(functi
                     <label htmlFor={endedAtId} className="text-xs text-base-content/60">
                       Ended (empty = active)
                     </label>
-                    <input
-                      id={endedAtId}
-                      type="date"
-                      className={`input input-xs input-bordered tabular-nums${
-                        errors.endedAt ? " input-error" : ""
-                      }`}
-                      {...register("endedAt", { onChange: handleDateEdit })}
-                      min={draftStartedAt || undefined}
-                      aria-invalid={Boolean(errors.endedAt)}
-                      aria-describedby={errors.endedAt ? endedAtErrorId : undefined}
-                      disabled={updateMutation.isPending}
+                    <Controller
+                      control={control}
+                      name="endedAt"
+                      render={({ field }) => (
+                        <DatePicker
+                          id={endedAtId}
+                          buttonRef={field.ref}
+                          size="xs"
+                          clearable
+                          placeholder="Active"
+                          value={field.value}
+                          onChange={(date) => {
+                            field.onChange(date);
+                            handleDateEdit();
+                          }}
+                          min={draftStartedAt || undefined}
+                          error={Boolean(errors.endedAt)}
+                          ariaInvalid={Boolean(errors.endedAt)}
+                          ariaDescribedBy={errors.endedAt ? endedAtErrorId : undefined}
+                          disabled={updateMutation.isPending}
+                        />
+                      )}
                     />
                     {errors.endedAt && (
                       <p id={endedAtErrorId} className="mt-1 w-0 min-w-full text-xs text-error">

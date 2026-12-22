@@ -1,5 +1,5 @@
 import type { ScriptDiagnostic } from "@/schemas";
-import { getApiErrorMessage } from "@/lib/utils/apiError";
+import { getApiErrorDetail, getApiErrorMessage, getApiErrorStatus } from "@/lib/utils/apiError";
 
 /** A failed validation, preview or evaluation, normalized for display. */
 export interface MetricRunError {
@@ -30,10 +30,8 @@ function readDiagnostics(value: unknown): ScriptDiagnostic[] {
  * `detail = {message, diagnostics, log}`; other errors carry a string or a validation list.
  */
 export function describeMetricError(error: unknown, fallback: string): MetricRunError {
-  const response = (error as { response?: { status?: unknown; data?: { detail?: unknown } } })
-    ?.response;
-  const status = typeof response?.status === "number" ? response.status : null;
-  const detail = response?.data?.detail;
+  const status = errorStatus(error);
+  const detail = getApiErrorDetail(error);
   if (isRecord(detail)) {
     return {
       status,
@@ -54,6 +52,5 @@ export function describeMetricError(error: unknown, fallback: string): MetricRun
 
 /** HTTP status of a failed request, or null. */
 export function errorStatus(error: unknown): number | null {
-  const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
-  return typeof status === "number" ? status : null;
+  return getApiErrorStatus(error) ?? null;
 }

@@ -1,4 +1,5 @@
-from typing import ClassVar
+from functools import cached_property, partial
+from typing import Any, ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
@@ -17,11 +18,21 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    OneQubitBatchRunner,
+    optional_r2,
+    per_qubit_postprocess,
+)
 from qdash_qubex.tasks.base import (
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
-from qdash_qubex.tasks.benchmark._irb_common import RBTask
+from qdash_qubex.tasks.benchmark._irb_common import (
+    GROUP_RB_MAX_TARGETS_PER_ACQUISITION,
+    RBTask,
+    check_drag_hpi_pulse,
+    group_x90,
+)
 
 
 class RandomizedBenchmarking(RBTask):
@@ -87,10 +98,10 @@ class RandomizedBenchmarking(RBTask):
     )
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
         self.output_parameters["average_gate_fidelity"].value = result[label]["avg_gate_fidelity"]
@@ -106,13 +117,44 @@ class RandomizedBenchmarking(RBTask):
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        self._apply_readout_amplitude(exp, label)
-        x90 = {label: exp.drag_hpi_pulse[label]}
-        result = exp.randomized_benchmarking(
-            targets=label,
-            x90=x90,
-            **self._rb_sampling_kwargs(),
-        )
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+        ):
+            result = exp.randomized_benchmarking(
+                targets=label,
+                x90={label: exp.drag_hpi_pulse[label]},
+                **self._rb_sampling_kwargs(),
+            )
         self.save_calibration(backend)
         r2 = result[label]["r2"]
         return RunResult(raw_result=result, r2={qid: r2})
+
+    @cached_property
+    @override
+    def batch_runner(self) -> OneQubitBatchRunner:
+        """Runs every batch, benchmarking each group in one Qubex call.
+
+        The group runs in parallel; ``_irb_common`` explains what its qubits share.
+        """
+        return OneQubitBatchRunner(
+            self,
+            measure_group=self._measure_group,
+            max_targets_per_acquisition=GROUP_RB_MAX_TARGETS_PER_ACQUISITION,
+            check_qubit=partial(check_drag_hpi_pulse, self),
+            group_r2=self._group_r2,
+        )
+
+    def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
+        """Benchmark every group qubit at once, in parallel, as ``run`` does for one."""
+        with group_x90(self.batch_runner, backend, qids) as (labels, x90):
+            result = self.get_experiment(backend).randomized_benchmarking(
+                targets=labels,
+                x90=x90,
+                in_parallel=True,
+                **self._rb_sampling_kwargs(),
+            )
+        return dict.fromkeys(qids, result)
+
+    def _group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        return optional_r2(result[self.get_qubit_label(backend, qid)]["r2"])

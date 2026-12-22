@@ -131,10 +131,7 @@ class ZX90InterleavedRandomizedBenchmarking(InterleavedRBTask):
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        exp = self.get_experiment(backend)
-        label = "-".join(
-            [exp.get_qubit_label(int(q)) for q in qid.split("-")]
-        )  # e.g., "0-1" → "Q00-Q01"
+        label = self.get_coupling_label(backend, qid)
         return self._postprocess_interleaved_rb(
             execution_id,
             run_result,
@@ -146,8 +143,8 @@ class ZX90InterleavedRandomizedBenchmarking(InterleavedRBTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
-        control, target = (exp.get_qubit_label(int(q)) for q in qid.split("-"))
-        label = f"{control}-{target}"
+        control, target = self.get_coupling_labels(backend, qid)
+        label = self.get_coupling_label(backend, qid)
         x90 = {
             control: exp.drag_hpi_pulse[control],
             target: exp.drag_hpi_pulse[target],

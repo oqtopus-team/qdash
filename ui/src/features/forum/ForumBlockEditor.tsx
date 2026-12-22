@@ -152,7 +152,7 @@ export function ForumBlockEditor({
   useEffect(() => {
     if (!snapshotRef) return;
     snapshotRef.current = async () => ({
-      blocks: cloneBlocks(editor.document as unknown as Record<string, unknown>[]),
+      blocks: cloneBlocks(editor.document),
       markdown: await editor.blocksToMarkdownLossy(editor.document),
     });
     return () => {
@@ -185,7 +185,7 @@ export function ForumBlockEditor({
         editable={editable}
         theme={colorScheme}
         onChange={() => {
-          const blocks = cloneBlocks(editor.document as unknown as Record<string, unknown>[]);
+          const blocks = cloneBlocks(editor.document);
           void Promise.resolve(editor.blocksToMarkdownLossy(editor.document)).then((md) =>
             onChange(blocks, md),
           );

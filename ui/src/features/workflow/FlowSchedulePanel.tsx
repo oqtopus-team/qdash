@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { DatePicker } from "@/components/ui/DatePicker";
 import { useToast } from "@/components/ui/Toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
@@ -72,7 +73,7 @@ export function FlowSchedulePanel({ flowName, archived = false }: FlowSchedulePa
   const queryClient = useQueryClient();
   const toast = useToast();
   const [scheduleToDeleteId, setScheduleToDeleteId] = useState<string | null>(null);
-  const dateInputRef = useRef<HTMLInputElement>(null);
+  const dateInputRef = useRef<HTMLButtonElement>(null);
 
   // Fetch schedules for this flow
   const { data: schedulesData, isLoading } = useQuery({
@@ -300,19 +301,19 @@ export function FlowSchedulePanel({ flowName, archived = false }: FlowSchedulePa
               <label className="label" htmlFor="schedule-date-input">
                 <span className="label-text text-xs">Date (JST)</span>
               </label>
-              <input
+              <DatePicker
                 id="schedule-date-input"
-                ref={dateInputRef}
-                type="date"
-                className={`input input-bordered input-sm text-xs ${
-                  errors.scheduledTime ? "input-error" : ""
-                }`}
-                aria-invalid={Boolean(errors.scheduledTime)}
-                aria-describedby={errors.scheduledTime ? "schedule-time-error" : undefined}
+                buttonRef={dateInputRef}
+                size="sm"
+                clearable
+                className="text-xs"
+                error={Boolean(errors.scheduledTime)}
+                ariaInvalid={Boolean(errors.scheduledTime)}
+                ariaDescribedBy={errors.scheduledTime ? "schedule-time-error" : undefined}
                 value={scheduledTime.split("T")[0] || ""}
-                onChange={(e) => {
+                onChange={(date) => {
                   const timePart = scheduledTime.split("T")[1] || "00:00";
-                  setScheduledTime(`${e.target.value}T${timePart}`);
+                  setScheduledTime(`${date}T${timePart}`);
                 }}
               />
               {errors.scheduledTime && (

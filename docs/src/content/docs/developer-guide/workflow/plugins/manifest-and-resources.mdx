@@ -161,7 +161,7 @@ of each type:
 | `ParameterYamlSyncSpec` | Manual parameter edits also update the chip's `params/` YAML through `file_names_resolver` and `applier`; needs `ConfigTreeSpec` |
 | `MuxLayoutSpec` | `validator` rejects MUX layouts the backend cannot drive, and `requirement` explains the rule |
 | `SessionRunPolicySpec` | Backend rules for session run values: `session_run_parameters_builder` picks the shared run values a single catalog task run opens its session with, `preflight_validator` adds problems to the pipeline `/validate` dry run from a `PreflightContext`, `session_run_parameters` lists run parameters a re-executed task accepts for the whole session, and `reexecution_run_parameters_builder` picks a re-execution's shared run values from the recorded result |
-| `ReanalysisSpec` | The chip page can re-run a task's analysis on its stored raw figure through `TaskReanalyzer` entries |
+| `ReanalysisSpec` | The chip page can re-run a task's analysis on its stored raw figure through `TaskReanalyzer` entries. A stored result is re-analyzed only by the backend it was measured on, so a backend that reuses another backend's analyzers lists the same spec, as `qubex_emulator` does with the `qubex` one; `inherits_tasks_from` does not carry capabilities. An inline figure, or a result recorded before results stored their backend, uses the default backend's analyzer first, then any other backend's |
 
 The other manifest fields apply to every backend:
 
@@ -234,7 +234,16 @@ logged and skipped without hiding other plugins' tasks.
 A backend adds metric definitions with a `metrics.yaml` file that its manifest's
 `metrics_path_resolver` returns. QDash reads only the file's `qubit_metrics` and
 `coupling_metrics` sections, in the format of the core `config/domain/metrics.yaml`, and a
-metric's `unit` may be a custom label:
+metric's `unit` may be a custom label.
+
+A metric entry controls how QDash presents a stored parameter: its title, display `unit`, `scale`
+(`display = raw * scale`), evaluation mode, thresholds, and color range. It does not change
+what a task stores. `raw` is the value the API returns: for a frequency or time metric, QDash
+converts each record on read from the unit stored with it to the unit the entry's `unit` and
+`scale` imply, and for any other metric `raw` is the stored value; see
+[Unit Handling](/developer-guide/conventions/units/). A plugin whose outputs reuse a core key
+shares that core metric and needs no entry of its own; a plugin with its own parameter names
+declares a metric for each one it wants shown:
 
 ```yaml title="my_lab/metrics.yaml"
 qubit_metrics:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock
@@ -22,6 +23,8 @@ from qdash_qubex.tasks.cw._qubit_spectroscopy import (
 from qdash_qubex.tasks.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from qdash_qubex.backend import QubexBackend
 else:
     QubexBackend = Any
@@ -37,12 +40,28 @@ class FakeExperiment:
             experiment_system=SimpleNamespace(get_control_box_for_qubit=lambda _label: box)
         )
         self.spectroscopy_calls: list[dict[str, Any]] = []
+        self.frequency_overrides: list[dict[str, float]] = []
+        self.active_overrides: dict[str, float] = {}
+
+    @contextmanager
+    def modified_frequencies(self, overrides: dict[str, float]) -> Generator[None, None, None]:
+        self.frequency_overrides.append(dict(overrides))
+        self.active_overrides = dict(overrides)
+        try:
+            yield
+        finally:
+            self.active_overrides = {}
 
     def get_qubit_label(self, qid: int) -> str:
         return f"Q{qid:02d}"
 
+    def get_resonator_label(self, qid: int) -> str:
+        return "R" + self.get_qubit_label(qid)
+
     def qubit_spectroscopy(self, label: str, **kwargs: Any) -> dict[str, Any]:
-        self.spectroscopy_calls.append({"label": label, **kwargs})
+        self.spectroscopy_calls.append(
+            {"label": label, "active_overrides": dict(self.active_overrides), **kwargs}
+        )
         return {"fig": go.Figure()}
 
 
@@ -93,9 +112,9 @@ def _fake_shim(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 def _run(task: CheckQubitSpectroscopy, backend: Any, qids: list[str]) -> Any:
     """Resolve each qid's inputs and run parameters, then run the batch, as the executor does."""
     for qid in qids:
-        task.prepare_batch_inputs(cast("QubexBackend", backend), qid)
+        task.batch_runner.prepare_inputs(cast("QubexBackend", backend), qid)
         task.resolve_run_parameters(cast("QubexBackend", backend), qid)
-    return task.batch_run(cast("QubexBackend", backend), qids)
+    return task.batch_runner.run(cast("QubexBackend", backend), qids)
 
 
 def test_multiplexing_is_off_by_default() -> None:
@@ -105,7 +124,7 @@ def test_multiplexing_is_off_by_default() -> None:
     assert spec["allow_adjacent_multiplex"].default is False
 
 
-def test_batch_run_scans_each_mux_with_its_own_inputs(monkeypatch) -> None:
+def test_batch_run_scans_every_mux_in_one_call_with_its_own_inputs(monkeypatch) -> None:
     task, calibrations = _task(monkeypatch)
     calibrations["2"]["resonator_frequency"] = calibrations["2"].pop("readout_frequency")
     calls = _fake_shim(monkeypatch)
@@ -114,15 +133,15 @@ def test_batch_run_scans_each_mux_with_its_own_inputs(monkeypatch) -> None:
 
     result = _run(task, FakeBackend(exp), ["0", "1", "2", "3", "4"])
 
-    assert [call["targets"] for call in calls] == [["Q00", "Q01", "Q02", "Q03"], ["Q04"]]
+    assert [call["targets"] for call in calls] == [["Q00", "Q01", "Q02", "Q03", "Q04"]]
     call = calls[0]
+    assert call["mux_units"] == [["Q00", "Q01", "Q02", "Q03"], ["Q04"]]
     assert call["exp"] is exp
     assert call["readout_frequencies"] == pytest.approx(
-        {"Q00": 10.0, "Q01": 10.05, "Q02": 10.1, "Q03": 10.15}
+        {"Q00": 10.0, "Q01": 10.05, "Q02": 10.1, "Q03": 10.15, "Q04": 10.2}
     )
     assert call["readout_amplitudes"]["Q03"] == pytest.approx(0.04)
-    assert call["mux_slots"] == {"Q00": 0, "Q01": 1, "Q02": 2, "Q03": 3}
-    assert calls[1]["mux_slots"] == {"Q04": 0}
+    assert call["mux_slots"] == {"Q00": 0, "Q01": 1, "Q02": 2, "Q03": 3, "Q04": 0}
     # Each sweep is its own window snapped to the control box grid.
     np.testing.assert_allclose(call["frequency_ranges"]["Q00"], np.arange(4.0, 4.4, 0.005))
     np.testing.assert_allclose(call["frequency_ranges"]["Q03"], np.arange(4.3, 4.7, 0.005))
@@ -184,8 +203,13 @@ def test_postprocess_uses_each_qubits_window(monkeypatch) -> None:
     _fake_shim(monkeypatch)
     monkeypatch.setattr(
         qubit_spectroscopy_analysis,
-        "estimate_and_mark_qubit_figure",
-        lambda *_args, **_kwargs: (go.Figure(), _f01(4.401)),
+        "estimate_qubit_frequency_from_figure",
+        lambda *_args, **_kwargs: _f01(4.401),
+    )
+    monkeypatch.setattr(
+        qubit_spectroscopy_analysis,
+        "create_qubit_marked_figure",
+        lambda *_args, **_kwargs: go.Figure(),
     )
     backend = FakeBackend(FakeExperiment())
     run_result = _run(task, backend, ["0", "1"])
@@ -207,8 +231,13 @@ def test_qubit_without_inputs_fails_alone(monkeypatch) -> None:
     calls = _fake_shim(monkeypatch)
     monkeypatch.setattr(
         qubit_spectroscopy_analysis,
-        "estimate_and_mark_qubit_figure",
-        lambda *_args, **_kwargs: (go.Figure(), _f01(4.2)),
+        "estimate_qubit_frequency_from_figure",
+        lambda *_args, **_kwargs: _f01(4.2),
+    )
+    monkeypatch.setattr(
+        qubit_spectroscopy_analysis,
+        "create_qubit_marked_figure",
+        lambda *_args, **_kwargs: go.Figure(),
     )
     backend = FakeBackend(FakeExperiment())
 
@@ -239,9 +268,9 @@ def test_snapshot_inputs_cannot_be_replayed_as_a_batch(monkeypatch) -> None:
     assert "snapshot" in failed.validation_error
 
 
-def test_batch_without_multiplexing_keeps_the_sequential_qubex_path(monkeypatch) -> None:
-    task, _ = _task(monkeypatch, multiplex=False)
-    task.input_parameters["readout_amplitude"].value = 0.07
+def test_batch_without_multiplexing_measures_each_qubit_with_its_own_inputs(monkeypatch) -> None:
+    task, calibrations = _task(monkeypatch, multiplex=False)
+    del calibrations["1"]["qubit_frequency_window_min"]
     calls = _fake_shim(monkeypatch)
     exp = FakeExperiment()
     monkeypatch.setattr(task, "_recover_f01", lambda _exp, _qid, _label, result, **_kw: result)
@@ -250,8 +279,14 @@ def test_batch_without_multiplexing_keeps_the_sequential_qubex_path(monkeypatch)
 
     assert calls == []
     assert [call["label"] for call in exp.spectroscopy_calls] == ["Q00", "Q01"]
-    assert exp.spectroscopy_calls[0]["readout_amplitude"] == pytest.approx(0.07)
-    np.testing.assert_allclose(exp.spectroscopy_calls[1]["frequency_range"], np.arange(*BOX_RANGE))
+    q00, q01 = exp.spectroscopy_calls
+    assert q00["readout_amplitude"] == pytest.approx(0.01)
+    assert q00["readout_frequency"] == pytest.approx(10.0)
+    assert q00["active_overrides"] == pytest.approx({"RQ00": 10.0})
+    np.testing.assert_allclose(q00["frequency_range"], np.arange(4.0, 4.4, 0.005))
+    assert q01["readout_amplitude"] == pytest.approx(0.02)
+    assert q01["active_overrides"] == pytest.approx({"RQ01": 10.05})
+    np.testing.assert_allclose(q01["frequency_range"], np.arange(*BOX_RANGE))
     assert set(result.raw_result) == {"Q00", "Q01"}
 
 
@@ -261,8 +296,13 @@ def test_executor_records_each_qubits_own_window_sweep(monkeypatch) -> None:
     calls = _fake_shim(monkeypatch)
     monkeypatch.setattr(
         qubit_spectroscopy_analysis,
-        "estimate_and_mark_qubit_figure",
-        lambda *_args, **_kwargs: (go.Figure(), _f01(4.2)),
+        "estimate_qubit_frequency_from_figure",
+        lambda *_args, **_kwargs: _f01(4.2),
+    )
+    monkeypatch.setattr(
+        qubit_spectroscopy_analysis,
+        "create_qubit_marked_figure",
+        lambda *_args, **_kwargs: go.Figure(),
     )
     state_manager = MagicMock()
     state_manager.get_task.return_value = QubitTaskModel(
@@ -300,13 +340,100 @@ def test_executor_records_each_qubits_own_window_sweep(monkeypatch) -> None:
         np.testing.assert_allclose(call["frequency_ranges"][label], np.arange(*recorded[qid]))
 
 
-def test_batch_inputs_hook_is_a_no_op_without_multiplexing(monkeypatch) -> None:
+def test_batch_inputs_hook_narrows_the_sweep_without_multiplexing(monkeypatch) -> None:
     task, _ = _task(monkeypatch, multiplex=False)
     backend = cast("QubexBackend", FakeBackend(FakeExperiment()))
 
-    task.prepare_batch_inputs(backend, "0")
-    task.resolve_run_parameters(backend, "0")
+    task.batch_runner.prepare_inputs(backend, "3")
+    task.resolve_run_parameters(backend, "3")
 
-    # Without multiplexing the sweep resolves from the shared inputs, as before.
-    assert task.run_parameters["frequency_range"].value == BOX_RANGE
-    assert task._batch_qubit_inputs == {}
+    # The recorded sweep is qid 3's own window, the sweep batch_run measures.
+    assert task.run_parameters["frequency_range"].value == pytest.approx((4.3, 4.7, 0.005))
+    assert set(task._batch_qubit_inputs) == {"3"}
+
+
+def _executor(state_manager: MagicMock) -> TaskExecutor:
+    result_processor = MagicMock()
+    result_processor.process_output_parameters.return_value = {}
+    data_saver = MagicMock()
+    data_saver.save_figures.return_value = ([], [])
+    return TaskExecutor(
+        state_manager=state_manager,
+        calib_dir="/tmp/calib",
+        execution_id="exec-001",
+        task_manager_id="tm-001",
+        result_processor=result_processor,
+        data_saver=data_saver,
+    )
+
+
+@pytest.mark.parametrize("missing_for_q04", [False, True])
+def test_executor_runs_a_sequential_batch_across_muxes_from_stored_inputs(
+    monkeypatch, missing_for_q04: bool
+) -> None:
+    """Regression: without multiplexing the batch never reads the shared input parameters."""
+    task, calibrations = _task(monkeypatch, multiplex=False)
+    if missing_for_q04:
+        del calibrations["4"]["readout_amplitude"]
+    shim_calls = _fake_shim(monkeypatch)
+    monkeypatch.setattr(
+        qubit_spectroscopy_analysis,
+        "estimate_qubit_frequency_from_figure",
+        lambda *_args, **_kwargs: _f01(4.2),
+    )
+    monkeypatch.setattr(
+        qubit_spectroscopy_analysis,
+        "create_qubit_marked_figure",
+        lambda *_args, **_kwargs: go.Figure(),
+    )
+    state_manager = MagicMock()
+    state_manager.get_task.return_value = QubitTaskModel(
+        name="CheckQubitSpectroscopy", qid="0", task_id="task-001", status=TaskStatusModel.RUNNING
+    )
+    exp = FakeExperiment()
+
+    _, results = _executor(state_manager).execute_batch(
+        task, cast("Any", FakeBackend(exp)), ["0", "4"]
+    )
+
+    assert shim_calls == []
+    assert task.input_parameters["readout_amplitude"].value is None
+    measured = {call["label"]: call for call in exp.spectroscopy_calls}
+    q00 = measured["Q00"]
+    assert q00["readout_amplitude"] == pytest.approx(0.01)
+    assert q00["readout_frequency"] == pytest.approx(10.0)
+    np.testing.assert_allclose(q00["frequency_range"], np.arange(4.0, 4.4, 0.005))
+    assert results["0"].success
+    if missing_for_q04:
+        assert set(measured) == {"Q00"}
+        assert not results["4"].success
+        assert "readout_amplitude" in results["4"].message
+    else:
+        q04 = measured["Q04"]
+        assert q04["readout_amplitude"] == pytest.approx(0.05)
+        assert q04["readout_frequency"] == pytest.approx(10.2)
+        assert q04["active_overrides"] == pytest.approx({"RQ04": 10.2})
+        np.testing.assert_allclose(q04["frequency_range"], np.arange(4.4, 4.8, 0.005))
+        assert set(results) == {"0", "4"}
+    recorded = {
+        call.args[3]: tuple(call.args[1]["frequency_range"]["value"])
+        for call in state_manager.put_run_parameters.call_args_list
+    }
+    assert recorded["0"] == pytest.approx((4.0, 4.4, 0.005))
+
+
+def test_a_port_left_unrestored_in_the_multi_mux_scan_aborts_the_batch(monkeypatch) -> None:
+    from qdash_qubex.tasks._runtime.quel3_workarounds import Quel3PortRestoreError
+
+    task, _ = _task(monkeypatch)
+    calls: list[list[str]] = []
+
+    def run(_exp: Any, targets: list[str], **_kwargs: Any) -> dict[str, Any]:
+        calls.append(list(targets))
+        raise Quel3PortRestoreError("port unit0:tx_p02")
+
+    monkeypatch.setattr(check_qubit_spectroscopy, "multiplexed_multi_qubit_spectroscopy", run)
+
+    with pytest.raises(Quel3PortRestoreError, match="unit0:tx_p02"):
+        _run(task, FakeBackend(FakeExperiment()), ["0", "4"])
+    assert calls == [["Q00", "Q04"]]

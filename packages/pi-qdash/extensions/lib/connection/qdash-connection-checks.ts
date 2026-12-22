@@ -155,8 +155,18 @@ export function mediaTypeForPath(path: string): string {
   if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
   if (lower.endsWith(".gif")) return "image/gif";
   if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".svg")) return "image/svg+xml";
   if (lower.endsWith(".json")) return "application/json";
   return "application/octet-stream";
+}
+
+// Raster formats model APIs and the TUI take as images. SVG is a vector document they reject,
+// so an SVG figure is handled as text.
+const VISION_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+/** Whether a figure of this media type can be attached as an image a model can see. */
+export function isVisionImageType(mediaType: string): boolean {
+  return VISION_IMAGE_TYPES.has(mediaType.split(";")[0].trim().toLowerCase());
 }
 
 /** A response body as JSON when it parses, else as text; undefined when empty. */

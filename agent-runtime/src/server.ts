@@ -1,6 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
 import {
+  codeModeByEnv,
+  createQDashMcpHandler,
+  isMcpRequestTarget,
+  readOnlyByEnv,
+} from "@oqtopus-team/qdash-mcp";
+
+import {
   ensureRuntimeTokenFile,
   hasBearerToken,
   readJsonBody,
@@ -9,6 +16,7 @@ import {
   sendJson,
 } from "./server/http.ts";
 import { handleActiveChat, handleChat } from "./server/chat-routes.ts";
+import { handleCompact, handleContext, handleHandoff } from "./server/context-routes.ts";
 import { handleEvaluate, handleEvaluationPrompts } from "./server/evaluation-routes.ts";
 import { handleSteer, handleSteerStatus } from "./server/steer-routes.ts";
 import { gracefulShutdown, shutdownGraceMs } from "./server/shutdown.ts";
@@ -37,14 +45,47 @@ const RUNTIME_TOKEN = runtimeToken();
 const runtime = await SharedRuntime.create();
 console.log(`[agent-runtime] tools: ${runtime.listToolNames().join(", ")}`);
 
+// The remote MCP endpoint (packages/qdash-mcp). Its callers are QDash users: each request
+// carries the user's own QDash bearer token, which QDash at QDASH_BASE_URL checks. The
+// runtime bearer secret is neither required nor accepted there.
+const QDASH_BASE_URL = process.env.QDASH_BASE_URL?.trim();
+// QDASH_WEB_URL, the browser-facing address, is read once here for links in tool results;
+// tools inside a remote call never read the environment themselves.
+const QDASH_WEB_URL = process.env.QDASH_WEB_URL?.trim();
+// Writes are offered over sessions, each reviewed write approved by its user through MCP
+// elicitation (a client without it cannot run one); QDASH_MCP_READ_ONLY=1 or true opts out.
+const MCP_ENABLE_WRITES = !readOnlyByEnv(process.env);
+// Code Mode (qdash_search and qdash_execute: read-only scripts in a QuickJS sandbox) is on;
+// QDASH_MCP_CODE_MODE=0 or false opts out.
+const MCP_ENABLE_CODE_MODE = codeModeByEnv(process.env);
+const mcp = QDASH_BASE_URL
+  ? createQDashMcpHandler({
+      baseUrl: QDASH_BASE_URL,
+      ...(QDASH_WEB_URL ? { webUrl: QDASH_WEB_URL } : {}),
+      enableWrites: MCP_ENABLE_WRITES,
+      enableCodeMode: MCP_ENABLE_CODE_MODE,
+    })
+  : undefined;
+if (mcp) {
+  console.log(
+    `[agent-runtime] remote MCP at /mcp: ${MCP_ENABLE_WRITES ? "writes enabled (elicitation approval)" : "read-only"}`,
+  );
+  console.log(
+    `[agent-runtime] remote MCP Code Mode: ${MCP_ENABLE_CODE_MODE ? "on (qdash_search, qdash_execute)" : "off"}`,
+  );
+}
+
 /**
  * What holds each store, by owner and store session (see StoreHold): one open
  * writer per SQLite store, so the routes wait for each other through it.
  */
 const stores = new Map<string, StoreHold>();
+/** Readers of each store without a hold (see `ServerContext.readers`). */
+const readers = new Map<string, number>();
 const ctx: ServerContext = {
   runtime,
   stores,
+  readers,
   config: {
     maxBodyBytes: MAX_BODY_BYTES,
     chatTiming: { wrapUpMs: CHAT_WRAP_UP_MS, timeoutMs: CHAT_TIMEOUT_MS, pingMs: CHAT_PING_MS },
@@ -138,6 +179,9 @@ const PROTECTED_ROUTES: readonly ProtectedRoute[] = [
   { method: "POST", url: "/chat/steer", label: "steer", handle: bound(handleSteer) },
   { method: "POST", url: "/chat/abort", label: "abort", handle: bound(handleAbortChat) },
   { method: "POST", url: "/chat/branch", label: "branch", handle: bound(handleBranch) },
+  { method: "POST", url: "/chat/context", label: "context", handle: bound(handleContext) },
+  { method: "POST", url: "/chat/compact", label: "compact", handle: bound(handleCompact) },
+  { method: "POST", url: "/chat/handoff", label: "handoff", handle: bound(handleHandoff) },
   {
     method: "DELETE",
     url: "/session",
@@ -151,16 +195,40 @@ function protectedRouteFor(req: IncomingMessage): ProtectedRoute | undefined {
   return PROTECTED_ROUTES.find((route) => route.method === req.method && route.url === req.url);
 }
 
-// Health is the only route open without the runtime bearer. Every other route is
-// refused before its body is read when the bearer is missing or wrong.
+/** Answer the remote MCP endpoint, which authenticates its callers itself. */
+function handleMcp(req: IncomingMessage, res: ServerResponse): void {
+  // Draining, the endpoint itself admits only the answers its running calls wait for.
+  if (shutdown.draining && !mcp) {
+    sendJson(res, 503, { error: "draining" });
+    return;
+  }
+  if (!mcp) {
+    sendJson(res, 503, { error: "remote MCP is not configured: QDASH_BASE_URL is not set" });
+    return;
+  }
+  mcp.handle(req, res).catch((error: unknown) => handleRouteError(res, error, "mcp"));
+}
+
+// Health and the remote MCP endpoint are the only routes open without the runtime
+// bearer; /mcp requires the caller's own QDash bearer instead. Every other route is
+// refused before its body is read when the runtime bearer is missing or wrong.
 const server = createServer((req, res) => {
   if (req.method === "GET" && req.url === "/health") {
     sendHealth(res);
     return;
   }
+  if (isMcpRequestTarget(req.url)) {
+    handleMcp(req, res);
+    return;
+  }
   const route = protectedRouteFor(req);
   if (!route) {
     res.writeHead(404).end();
+    return;
+  }
+  // Draining, the server keeps listening for the remote MCP endpoint only: no new work starts.
+  if (shutdown.draining) {
+    sendJson(res, 503, { error: "draining" });
     return;
   }
   if (!authorized(req)) {
@@ -185,13 +253,16 @@ function handleRouteError(res: ServerResponse, error: unknown, route: string): v
   }
 }
 
-// On SIGTERM (container stop) or SIGINT, stop accepting requests and let open
+// On SIGTERM (container stop) or SIGINT, refuse new work (503) and let open
 // stores close and running evaluations finish before exiting, within
 // AGENT_RUNTIME_SHUTDOWN_GRACE_MS.
 const shutdown = gracefulShutdown({
   server,
   holds: stores,
+  readers,
   load: ctx.load,
+  ...(mcp ? { remote: mcp } : {}),
+  dispose: () => runtime.dispose(),
   graceMs: shutdownGraceMs(process.env.AGENT_RUNTIME_SHUTDOWN_GRACE_MS),
   exit: (code) => process.exit(code),
 });

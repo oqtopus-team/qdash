@@ -13,10 +13,11 @@ Extracted from TaskExecutor to isolate MUX distribution concerns.
 
 import logging
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
+from qdash.workflow.engine.task.artifacts import TaskArtifactSaver
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
 from qdash.workflow.engine.task.postprocess_policy import (
     R2Evaluation,
@@ -24,7 +25,11 @@ from qdash.workflow.engine.task.postprocess_policy import (
     evaluate_r2,
     validate_output_parameters,
 )
-from qdash.workflow.engine.task.types import PostprocessValidationError, truncate_stack_trace
+from qdash.workflow.engine.task.types import (
+    PostprocessValidationError,
+    TaskPersistenceError,
+    truncate_stack_trace,
+)
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -133,7 +138,7 @@ class MuxDistributor:
         self._state_manager = state_manager
         self._execution_id = execution_id
         self._result_processor = result_processor
-        self._data_saver = data_saver
+        self._artifacts = TaskArtifactSaver(state_manager, data_saver)
         self._history_recorder = history_recorder
         self._backend_saver = backend_saver
         self._mux_mapping = mux_mapping
@@ -156,6 +161,27 @@ class MuxDistributor:
             )
         return self._mux_mapping
 
+    def batch_representatives(self, qids: "list[str]") -> set[str]:
+        """The qids of a batch that may fan a MUX-level result out to their MUX members.
+
+        A qid qualifies when it is its MUX's representative (local slot 0) and no
+        other qid of the batch belongs to the same MUX, so a batch that already
+        names a MUX's members keeps each member's own result. Qids the pinned
+        mapping does not place in a MUX never fan out. A batch fans out only the
+        qualifying qids its caller asks for (``TaskExecutor.execute_batch``'s
+        ``mux_fanout``).
+        """
+        mapping = self._mux_mapping
+        if mapping is None:
+            return set()
+        mux_by_qid = {qid: mapping.find_mux(qid) for qid in qids}
+        batch_muxes = [mux_id for mux_id in mux_by_qid.values() if mux_id is not None]
+        return {
+            qid
+            for qid, mux_id in mux_by_qid.items()
+            if mux_id is not None and batch_muxes.count(mux_id) == 1 and mapping.slot_of(qid) == 0
+        }
+
     def distribute(
         self,
         task: "TaskProtocol",
@@ -163,6 +189,7 @@ class MuxDistributor:
         execution_record: "ExecutionRecord",
         run_result: "RunResult",
         representative_qid: str,
+        members: "Collection[str] | None" = None,
     ) -> None:
         """Distribute MUX task results to other qubits in the MUX.
 
@@ -183,6 +210,9 @@ class MuxDistributor:
             The run result from the representative qubit's execution
         representative_qid : str
             The representative qubit ID (the one that executed the task)
+        members : Collection[str] | None
+            The MUX members that may receive the result; ``None`` fans out to every
+            member. Members outside the representative's MUX are ignored.
         """
         # Members come from the execution's pinned mapping, so a topology edited
         # or repaired during the run cannot redirect results; an explicit mapping
@@ -204,8 +234,11 @@ class MuxDistributor:
         # Members are canonical IDs; compare the representative in the same form
         # so that "Q12" never receives a second result as member "12".
         representative_member = canonical_qid(representative_qid)
+        allowed = None if members is None else {canonical_qid(qid) for qid in members}
         for target_qid in mapping.qids_of(mux_id):
             if target_qid == representative_member:
+                continue
+            if allowed is not None and target_qid not in allowed:
                 continue
             self._distribute_to_qid(
                 task,
@@ -260,14 +293,12 @@ class MuxDistributor:
                 self._state_manager.get_task(task_name, task_type, target_qid).warnings = list(
                     postprocess_result.warnings
                 )
-                # Figures are saved first so a rejected result keeps them for review.
-                if postprocess_result.figures:
-                    png_paths, json_paths = self._data_saver.save_figures(
-                        postprocess_result.figures, task_name, task_type, target_qid
-                    )
-                    self._state_manager.set_figure_paths(
-                        task_name, task_type, target_qid, png_paths, json_paths
-                    )
+                # Artifacts are saved first so a rejected result keeps them for review.
+                # As for the representative, a figure failure becomes a warning and
+                # never skips the raw data or the backend save.
+                self._artifacts.save_postprocess_artifacts(
+                    postprocess_result, task_name, task_type, target_qid
+                )
                 # A rejected result publishes nothing and is not saved to the database.
                 _reject_validation_error(postprocess_result.validation_error)
                 outputs = (
@@ -356,10 +387,27 @@ class MuxDistributor:
         target_qid: str,
         execution_record: "ExecutionRecord",
     ) -> None:
-        """End one distributed qid's run and record its result in history."""
+        """End one distributed qid's run and record its result in history.
+
+        The representative's measurement already ran, so a failed history write
+        surfaces as ``TaskPersistenceError``: retrying the batch would measure again.
+        """
         self._state_manager.end_task(task_name, task_type, target_qid)
         executed_task = self._state_manager.get_task(task_name, task_type, target_qid)
-        self._history_recorder.record_task_result(executed_task, execution_record.to_datamodel())
+        try:
+            self._history_recorder.record_task_result(
+                executed_task, execution_record.to_datamodel()
+            )
+        except Exception as e:
+            if isinstance(e, TaskPersistenceError) or getattr(e, "abort_batch_retry", False):
+                raise
+            logger.exception(
+                "Failed to record distributed history for qid=%s (task=%s)", target_qid, task_name
+            )
+            raise TaskPersistenceError(
+                f"Task {task_name} measured MUX member {target_qid} but recording its "
+                f"history failed: {e}"
+            ) from e
 
     def _record_inputs(
         self,

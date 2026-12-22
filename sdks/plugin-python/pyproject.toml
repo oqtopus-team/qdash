@@ -34,7 +34,7 @@ dev = [
 typecheck = [
     "numpy>=1.26.0",
     "netcdf4>=1.7.4",
-    "prefect==3.9.6",
+    "prefect==3.9.8",
 ]
 
 [build-system]

@@ -1,4 +1,5 @@
-from typing import ClassVar
+from functools import cached_property
+from typing import Any, ClassVar
 
 from qubex.experiment.experiment_constants import DEFAULT_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
@@ -16,6 +17,10 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    OneQubitBatchRunner,
+    per_qubit_postprocess,
+)
 from qdash_qubex.tasks.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -86,10 +91,10 @@ class CheckDRAGHPIPulse(QubexTask):
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
         figures = [result.data[label].plot(normalize=True, return_figure=True)]
@@ -100,15 +105,30 @@ class CheckDRAGHPIPulse(QubexTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
-        labels = [exp.get_qubit_label(int(qid))]
-        readout_amp_param = self.input_parameters["readout_amplitude"]
-        exp.params.readout_amplitude[labels[0]] = readout_amp_param.value
-        drag_hpi_pulse = {qubit: exp.drag_hpi_pulse[qubit] for qubit in labels}
-        result = exp.repeat_sequence(
-            sequence=drag_hpi_pulse,
-            repetitions=self.run_parameters["repetitions"].get_value(),
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
-        )
+        label = self.get_qubit_label(backend, qid)
+        labels = [label]
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+        ):
+            drag_hpi_pulse = {qubit: exp.drag_hpi_pulse[qubit] for qubit in labels}
+            result = exp.repeat_sequence(
+                sequence=drag_hpi_pulse,
+                repetitions=self.run_parameters["repetitions"].get_value(),
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+            )
         self.save_calibration(backend)
         return RunResult(raw_result=result)
+
+    @cached_property
+    @override
+    def batch_runner(self) -> OneQubitBatchRunner:
+        """Runs every batch; ``run`` reports no R²."""
+        return OneQubitBatchRunner(
+            self, measure_group=self._measure_group, reports_r2=False, group_pulse="drag_hpi_pulse"
+        )
+
+    def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
+        """Repeat every group qubit's pulse in one sequence, as ``run`` does for one."""
+        return self.batch_runner.repeat_pulse_group(backend, qids)

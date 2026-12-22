@@ -1,5 +1,7 @@
 """Configuration tasks preserve readout isolation and select usable EF channels."""
 
+import concurrent.futures
+import math
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
@@ -8,10 +10,17 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.workflow.calibtasks.instances import generate_task_instances
+from qdash.workflow.service._internal.call_runner import aborts_batch_retry
 from qdash_qubex.backend import QubexBackend
+from qdash_qubex.tasks._runtime.quel3_workarounds import Quel3HardwareStateError
 from qdash_qubex.tasks._runtime.validation import require_ef_configuration
-from qdash_qubex.tasks.box_setup.configure import Configure, ConfigureEF
+from qdash_qubex.tasks.box_setup.configure import (
+    BatchConfigurationError,
+    Configure,
+    ConfigureEF,
+)
 from qdash_qubex.tasks.box_setup.configure_all import ConfigureAll
+from qdash_qubex.tasks.box_setup.readout_configure import ReadoutConfigure
 
 
 class ConfigurationExperiment:
@@ -108,7 +117,7 @@ def test_configure_ef_then_configure_uses_cr_mode_and_preserves_readout_isolatio
         parallel=False,
         target_labels=["Q00_ge", "R00"],
     )
-    assert exp.calib_note.save.call_count == 2
+    exp.calib_note.save.assert_not_called()
 
 
 def test_configure_can_explicitly_restore_cr_mode() -> None:
@@ -173,7 +182,7 @@ def test_configuration_does_not_require_ef_measurement_channels(
         parallel=False,
         target_labels=["Q00_ge", "R00"],
     )
-    exp.calib_note.save.assert_called_once_with()
+    exp.calib_note.save.assert_not_called()
     assert exp.configuration_mode == "ge-cr-cr"
 
 
@@ -253,3 +262,145 @@ def test_configure_all_rejects_invalid_configuration_mode_before_connecting() ->
         task.run(cast("Any", backend), "")
 
     experiment.assert_not_called()
+
+
+@pytest.mark.parametrize("qubits", [[0], [0.0], ["0"]])
+def test_readout_configure_accepts_integral_qubit_ids(qubits: list[Any]) -> None:
+    exp = ConfigurationExperiment()
+    resonators = [
+        SimpleNamespace(qubit="Q00", frequency=10.0),
+        SimpleNamespace(qubit="Q01", frequency=10.1),
+    ]
+    system = SimpleNamespace(resonators=resonators)
+    cast("Any", exp).config_loader = SimpleNamespace(get_experiment_system=lambda **_kw: system)
+    task = ReadoutConfigure()
+    task.run_parameters["qubits"].value = qubits
+
+    task.run(_backend(exp), "")
+
+    assert resonators[0].frequency == 10.0
+    assert math.isnan(resonators[1].frequency)
+    exp.system_manager.set_experiment_system.assert_called_once_with(system)
+    exp.system_manager.push.assert_called_once_with(["box-1"], confirm=False)
+
+
+def test_a_batch_loads_and_pushes_its_qubits_once() -> None:
+    exp = ConfigurationExperiment()
+    exp.targets["Q04_ge"] = SimpleNamespace(
+        label="Q04_ge",
+        qubit="Q04",
+        channel=SimpleNamespace(id="ctrl:4", port=SimpleNamespace(box_id="box-1")),
+    )
+
+    result = Configure().batch_runner.run(_backend(exp), ["0", "4"])
+
+    assert result.raw_result is None
+    exp.system_manager.load.assert_called_once_with(
+        chip_id="chip",
+        config_dir="/config",
+        params_dir="/params",
+        targets_to_exclude=["R01"],
+        configuration_mode="ge-cr-cr",
+    )
+    exp.system_manager.push.assert_called_once_with(
+        box_ids=["box-1"],
+        confirm=False,
+        parallel=False,
+        target_labels=["Q00_ge", "Q04_ge", "R00", "R04"],
+    )
+    assert exp.calib_note.save.call_count == 1
+
+
+def test_a_batch_keeps_the_resonators_it_configures_on_a_shared_port() -> None:
+    exp = ConfigurationExperiment()
+
+    Configure().batch_runner.run(_backend(exp), ["0", "1"])
+
+    assert exp.system_manager.load.call_args.kwargs["targets_to_exclude"] == []
+
+
+def test_a_configure_ef_batch_rejects_a_cr_only_mode_before_loading() -> None:
+    exp = ConfigurationExperiment()
+    task = ConfigureEF({"run_parameters": {"configuration_mode": {"value": "ge-cr-cr"}}})
+
+    with pytest.raises(ValueError, match="ConfigureEF requires"):
+        task.batch_runner.run(_backend(exp), ["0", "4"])
+
+    exp.system_manager.load.assert_not_called()
+
+
+def test_a_configure_ef_batch_loads_the_ef_layout() -> None:
+    exp = ConfigurationExperiment()
+
+    ConfigureEF().batch_runner.run(_backend(exp), ["0"])
+
+    assert exp.system_manager.load.call_args.kwargs["configuration_mode"] == "ge-ef-cr"
+    assert "Q00-ef" in exp.system_manager.push.call_args.kwargs["target_labels"]
+
+
+def test_an_unknown_outcome_while_configuring_a_batch_aborts_it() -> None:
+    class Quel3ExecutionOutcomeUnknown(RuntimeError):
+        pass
+
+    exp = ConfigurationExperiment()
+    exp.system_manager.push.side_effect = Quel3ExecutionOutcomeUnknown("trigger state unknown")
+
+    with pytest.raises(Quel3HardwareStateError):
+        Configure().batch_runner.run(_backend(exp), ["0", "4"])
+
+    exp.calib_note.save.assert_not_called()
+
+
+@pytest.mark.parametrize("task_type", [Configure, ConfigureEF])
+@pytest.mark.parametrize("failing", ["load", "push"])
+def test_a_failed_joint_configuration_is_never_retried_mux_by_mux(
+    task_type: type[Configure], failing: str
+) -> None:
+    # Qubex builds a new controller on every load, so configuring each MUX again
+    # would leave only the last one deployed.
+    exp = ConfigurationExperiment()
+    getattr(exp.system_manager, failing).side_effect = TimeoutError("joint push failed")
+
+    with pytest.raises(BatchConfigurationError, match="joint push failed") as raised:
+        task_type().batch_runner.run(_backend(exp), ["0", "4"])
+
+    assert aborts_batch_retry(raised.value)
+    assert isinstance(raised.value.__cause__, TimeoutError)
+    exp.calib_note.save.assert_not_called()
+
+
+def test_a_cancelled_joint_configuration_stays_a_cancellation() -> None:
+    exp = ConfigurationExperiment()
+    exp.system_manager.push.side_effect = concurrent.futures.CancelledError()
+
+    with pytest.raises(concurrent.futures.CancelledError):
+        Configure().batch_runner.run(_backend(exp), ["0", "4"])
+
+
+@pytest.mark.parametrize("task_type", [Configure, ConfigureEF])
+def test_a_chunk_target_that_cannot_be_found_fails_the_joint_configuration(
+    task_type: type[Configure],
+) -> None:
+    # R08 is missing, so finding the chunk's targets fails before any load; a retry
+    # MUX by MUX would still configure only the last MUX.
+    exp = ConfigurationExperiment()
+
+    with pytest.raises(BatchConfigurationError, match="R08") as raised:
+        task_type().batch_runner.run(_backend(exp), ["0", "4", "8"])
+
+    assert aborts_batch_retry(raised.value)
+    assert isinstance(raised.value.__cause__, KeyError)
+    exp.system_manager.load.assert_not_called()
+    exp.calib_note.save.assert_not_called()
+
+
+def test_a_note_that_cannot_be_written_after_the_push_is_never_retried() -> None:
+    exp = ConfigurationExperiment()
+    exp.calib_note.save.side_effect = OSError(28, "No space left on device")
+
+    with pytest.raises(BatchConfigurationError) as raised:
+        Configure().batch_runner.run(_backend(exp), ["0", "4"])
+
+    assert aborts_batch_retry(raised.value)
+    assert isinstance(raised.value.__cause__, OSError)
+    exp.system_manager.push.assert_called_once()

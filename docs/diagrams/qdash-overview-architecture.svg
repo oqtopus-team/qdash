@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 736" role="img" aria-label="QDash in three layers. Interfaces: the web UI, the Python and TypeScript SDKs with the pi CLI, and the optional AI Agent in agent-runtime call the QDash API. QDash core: the FastAPI service handles auth, projects, the task catalog, and provenance; it dispatches runs to the Prefect-based workflow engine and reads and writes storage in MongoDB and calib_data. Core and every plugin depend on the qdash-plugin-sdk contract (PluginSpec, BackendManifest, BaseBackend, BaseTask, optional capabilities, and events); core never imports a plugin. Plugins, Bring Your Own Control: control backends qdash-qubex (the default), qdash-qubex-emulator, qdash-qibocal-emulator, qdash-tergite-emulator, or a lab's own control stack, and extensions such as qdash-slack event hooks and custom hooks, API routes, and Agent tools.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 736" role="img" aria-label="QDash in three layers. Interfaces: the web UI, the Python and TypeScript SDKs with the pi CLI, and the optional AI Agent in agent-runtime call the QDash API. QDash core: the FastAPI service handles auth, projects, the task catalog, and provenance; it dispatches runs to the Prefect-based workflow engine and reads and writes storage in MongoDB and calib_data. Core and every plugin depend on the qdash-plugin-sdk contract (PluginSpec, BackendManifest, BaseBackend, BaseTask, optional capabilities, and events); core never imports a plugin. Plugins, Bring Your Own Control: control backends qdash-qubex (the default), qdash-qubex-emulator, qdash-qibocal-emulator, qdash-tergite-emulator, qdash-qm for Quantum Machines controllers, or a lab's own control stack, and extensions such as qdash-slack event hooks and custom hooks, API routes, and Agent tools.">
   <style>
     .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
     .qd-title { fill: var(--vp-c-text-1, #1c1c1c); font-size: 15px; font-weight: 600; text-anchor: middle; }
@@ -20,6 +20,7 @@
     .qd-accent-head { fill: var(--qd-diag-accent, #3d4ab8); }
     .qd-accent-label { fill: var(--qd-diag-accent, #3d4ab8); font-size: 12px; font-weight: 600; }
     .qd-note { fill: var(--vp-c-text-2, #6b6b6b); font-size: 12px; font-style: italic; text-anchor: middle; }
+    .qd-canvas { fill: var(--qd-diag-canvas, #ffffff); }
   </style>
   <defs>
     <marker id="qd-overview-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -31,6 +32,7 @@
   </defs>
 
   <g class="qd-root">
+    <rect width="100%" height="100%" rx="12" class="qd-canvas"/>
     <!-- Interfaces -->
     <rect x="20" y="10" width="1000" height="112" rx="12" class="qd-frame"/>
     <text x="36" y="34" class="qd-section">INTERFACES</text>
@@ -110,9 +112,12 @@
     <rect x="56" y="656" width="208" height="46" rx="8" class="qd-card"/>
     <text x="160" y="676" class="qd-chip-t">qdash-tergite-emulator</text>
     <text x="160" y="693" class="qd-chip-s">experimental · Tergite</text>
-    <rect x="276" y="656" width="428" height="46" rx="8" class="qd-optional"/>
-    <text x="490" y="676" class="qd-chip-t">Your lab's control stack</text>
-    <text x="490" y="693" class="qd-chip-s">a backend plugin you build on the SDK</text>
+    <rect x="276" y="656" width="208" height="46" rx="8" class="qd-card"/>
+    <text x="380" y="676" class="qd-chip-t">qdash-qm</text>
+    <text x="380" y="693" class="qd-chip-s">experimental · QM / OPX</text>
+    <rect x="496" y="656" width="208" height="46" rx="8" class="qd-optional"/>
+    <text x="600" y="676" class="qd-chip-t">Your lab's control stack</text>
+    <text x="600" y="693" class="qd-chip-s">custom plugin on the SDK</text>
 
     <rect x="740" y="572" width="260" height="138" rx="10" class="qd-group"/>
     <text x="756" y="594" class="qd-group-title">Extensions</text>

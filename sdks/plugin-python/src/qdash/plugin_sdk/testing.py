@@ -56,7 +56,7 @@ from qdash.plugin_sdk._testing_threads import assert_backend_thread_safe
 from qdash.plugin_sdk.backend import BaseBackend
 from qdash.plugin_sdk.capabilities import BeforeTaskRunHook, CalibrationNoteCapability
 from qdash.plugin_sdk.compatibility import PLUGIN_SDK_API_VERSION, is_sdk_api_compatible
-from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact
+from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact, figure_image_problem
 from qdash.plugin_sdk.manifest import BackendCapability, BackendManifest
 from qdash.plugin_sdk.parameters import OutputParameterModel, TaskTypes
 from qdash.plugin_sdk.plugin import KnowledgeSpec, PluginSpec
@@ -531,7 +531,14 @@ def _figure_problem(figure: object) -> str | None:
     The cases follow the order in which QDash's figure saver dispatches on a figure's type.
     """
     if isinstance(figure, FigureArtifact):
-        return None  # FigureArtifact validates its own payload when it is constructed.
+        # The constructor validates the payload; check the image again in case it was
+        # replaced afterwards, since QDash writes it under its format's extension.
+        if figure.image_bytes is not None and figure.png_bytes is not None:
+            return "is a FigureArtifact with both png_bytes and image_bytes"
+        if figure.image_bytes is not None or figure.image_format is not None:
+            problem = figure_image_problem(figure.image_bytes, figure.image_format)
+            return None if problem is None else f"is a FigureArtifact that {problem}"
+        return None
     if isinstance(figure, bytes | bytearray):
         return None if bytes(figure).startswith(PNG_SIGNATURE) else "is bytes but not PNG data"
     if isinstance(figure, Mapping):
@@ -575,16 +582,20 @@ def assert_task_conforms(
     ``prepare_run``, the ``before_task_run`` of the backend's ``BeforeTaskRunHook``, ``run``, ``extract_raw_data``, and
     ``postprocess``. Each must return its result type, the result must carry no
     ``validation_error``, and every figure must be one QDash can save: a Plotly figure, a
-    ``FigureArtifact``, a Plotly JSON mapping, PNG ``bytes``, or an object with ``savefig()``.
+    ``FigureArtifact`` (PNG, SVG, WebP, or JPEG image and/or Plotly JSON), a Plotly JSON
+    mapping, PNG ``bytes``, or an object with ``savefig()``.
 
     Raw data from ``extract_raw_data`` and in ``PostProcessResult.raw_data`` must be a list
-    whose items QDash can save as NetCDF files: a ``NetCDFArtifact`` such as ``PreFitRawData``,
-    or a numeric array. Each item is written to a temporary file; only a missing netCDF4
-    skips the write. With ``require_raw_data``, ``extract_raw_data`` must return at least one
-    item, as a measurement task that saves its data before postprocessing does. With
-    ``run_batch``, a task that supports ``batch_run`` also runs it once on ``[qid]`` (a
-    ``batch_run`` that raises ``NotImplementedError`` is skipped), and
-    ``extract_batch_raw_data`` must map that qid to raw data under the same rules.
+    whose items QDash can save as files: a ``RawDataArtifact`` such as ``RawDataFile`` or
+    ``PreFitRawData`` with a safe ``extension``, a ``NetCDFArtifact``, or a numeric array.
+    Each item is written to a temporary file and must leave a non-empty regular file; only a
+    NetCDF write that fails because netCDF4 is missing skips the check. With
+    ``require_raw_data``, ``extract_raw_data`` must return at least one item, as a
+    measurement task that saves its data before postprocessing does. With ``run_batch``, a
+    task that supports batch runs also runs its ``batch_runner`` (or, without one, its
+    ``batch_run``) once on ``[qid]`` (a ``batch_run`` that raises ``NotImplementedError`` is
+    skipped), and the batch raw data extraction must map that qid to raw data under the
+    same rules.
 
     Returns:
         The ``PostProcessResult`` when the task ran, otherwise ``None``.
@@ -650,23 +661,35 @@ def _check_batch_run(
     *,
     require_raw_data: bool,
 ) -> None:
-    """Run ``batch_run`` on ``[qid]`` as the executor does and check its raw data.
+    """Run the task's batch on ``[qid]`` as the executor does and check its raw data.
 
-    A ``batch_run`` that raises ``NotImplementedError`` is a placeholder without the
-    ``batch_run_stub`` marker, so the task has no batch run to check.
+    A task with a ``batch_runner`` runs through it; otherwise ``batch_run`` runs, and one
+    that raises ``NotImplementedError`` is a placeholder without the ``batch_run_stub``
+    marker, so the task has no batch run to check.
     """
     task = task_cls()
-    task.prepare_batch_inputs(backend, qid)
-    task.resolve_run_parameters(backend, qid)
-    try:
-        run_result = task.batch_run(backend, [qid])
-    except NotImplementedError:
-        return
+    runner = task.batch_runner
+    if runner is not None:
+        runner.prepare_inputs(backend, qid)
+        task.resolve_run_parameters(backend, qid)
+        runner.record_run_parameters(qid)
+        runner.prepare_mux_participants({})
+        run_result = runner.run(backend, [qid])
+        source = "batch_runner.run()"
+    else:
+        task.resolve_run_parameters(backend, qid)
+        try:
+            run_result = task.batch_run(backend, [qid])
+        except NotImplementedError:
+            return
+        source = "batch_run()"
     _check(
         isinstance(run_result, RunResult),
-        f"{owner} batch_run() returned {type(run_result).__name__}, not a RunResult",
+        f"{owner} {source} returned {type(run_result).__name__}, not a RunResult",
     )
-    extracted = task.extract_batch_raw_data(backend, run_result, [qid])
+    extracted = None if runner is None else runner.extract_raw_data(backend, run_result, [qid])
+    if extracted is None:
+        extracted = task.extract_batch_raw_data(backend, run_result, [qid])
     check_batch_raw_data(owner, extracted, [qid], require=require_raw_data)
 
 

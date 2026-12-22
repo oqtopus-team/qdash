@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from typing import Any
 
@@ -12,7 +13,7 @@ from qdash.agent.contracts import ChatRequest, TaskChatTarget, TaskContext, Task
 from qdash.agent.prompts.task_chat import build_language_instruction
 from qdash.api.services import pi_chat
 from qdash.api.services.pi_runtime_legacy import translate
-from qdash.api.services.task_chat_opening import task_opening_message
+from qdash.api.services.task_chat_opening import collect_task_figures, task_opening_message
 
 _IMAGES_SENT = {
     "experiment_figure": True,
@@ -167,6 +168,29 @@ class TestTaskOpeningMessage:
 
         assert "**AI review**" not in prompt
         assert "knowledge" in prompt
+
+
+def test_task_figures_carry_the_media_type_of_their_bytes() -> None:
+    def b64(data: bytes) -> str:
+        return base64.b64encode(data).decode("ascii")
+
+    bundle = TaskContextBundle(
+        context=TaskContext(task_knowledge_prompt="k", chip_id="chip-1", qid="4"),
+        image_base64=None,
+        expected_images=[(b64(b"\xff\xd8\xff\xe0JFIF"), "expected")],
+        experiment_images=[
+            (b64(b"\x89PNG\r\n\x1a\nIHDR"), "png"),
+            (b64(b"RIFF\x24\x00\x00\x00WEBPVP8 "), "webp"),
+            ("not-base64!", "unknown"),
+        ],
+    )
+
+    assert [figure["mimeType"] for figure in collect_task_figures(bundle)] == [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/png",
+    ]
 
 
 class TestStream:

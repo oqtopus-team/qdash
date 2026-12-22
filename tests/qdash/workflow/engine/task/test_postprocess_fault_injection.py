@@ -31,6 +31,7 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskWarning,
 )
+from qdash.repository.filesystem import FIGURE_SAVE_FAILED
 from qdash.repository.inmemory import InMemoryExecutionRepository
 from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.task.backend_saver import BackendSaver
@@ -47,7 +48,7 @@ from qdash.workflow.service._internal.runtime.publication import (
 from qdash.workflow.service.github import GitHubPushConfig
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Sequence
 
 TASK = "CheckQubitFrequency"
 PARAM = "qubit_frequency"
@@ -69,7 +70,12 @@ class _RecordingHistoryRepo:
     def set_source_task_id(self, *, project_id: str | None, task_id: str, source_task_id: str):
         return None
 
-    def update_progress(self, *, project_id: str | None, task_id: str, progress: object) -> None:
+    def update_progress(
+        self, *, project_id: str | None, task_ids: Sequence[str], progress: object
+    ) -> None:
+        return None
+
+    def update_raw_data_path(self, **_kwargs: Any) -> None:
         return None
 
     def last(self, qid: str) -> BaseTaskResultModel:
@@ -185,7 +191,13 @@ class _DataSaver:
         self.figure_error_qids: set[str] | None = None
 
     def save_figures(
-        self, figures: list[Any], task_name: str, task_type: str, qid: str
+        self,
+        figures: list[Any],
+        task_name: str,
+        task_type: str,
+        qid: str,
+        output_dir: str | None = None,
+        warnings: list[TaskWarning] | None = None,
     ) -> tuple[list[str], list[str]]:
         if self.figure_error is not None and (
             self.figure_error_qids is None or qid in self.figure_error_qids
@@ -193,7 +205,9 @@ class _DataSaver:
             raise self.figure_error
         return [f"fig/{qid}.png"], [f"fig/{qid}.json"]
 
-    def save_raw_data(self, raw_data: list[Any], task_name: str, task_type: str, qid: str):
+    def save_raw_data(
+        self, raw_data: list[Any], task_name: str, task_type: str, qid: str, **_kwargs: Any
+    ) -> list[str]:
         return [f"raw/{qid}.nc"]
 
 
@@ -438,21 +452,40 @@ def _isolated_event_bus() -> Iterator[None]:
     clear_event_bus()
 
 
-@pytest.mark.parametrize("validation_error", [None, "fit diverged"])
-def test_figure_save_error_fails_without_publishing(
-    monkeypatch: pytest.MonkeyPatch, validation_error: str | None
+def _assert_figure_save_warning(harness: _Harness, qid: str) -> None:
+    task = harness.task(qid)
+    assert task.figure_path == []
+    assert task.json_figure_path == []
+    assert [w.code for w in task.warnings] == [FIGURE_SAVE_FAILED]
+
+
+def test_figure_save_error_keeps_the_validated_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Visualization is not part of the result: a figure failure is only a warning.
+    harness = _Harness(monkeypatch, ["0"])
+    harness.saver.figure_error = OSError("disk full")
+    task = _Task({"0": _result(value=5.3)})
+
+    harness.execute(task, "0")
+
+    harness.assert_completed_with("0", 5.3)
+    _assert_figure_save_warning(harness, "0")
+    assert harness.task("0").raw_data_path == ["raw/0.nc"]
+
+
+def test_figure_save_error_does_not_hide_a_validation_error(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     harness = _Harness(monkeypatch, ["0"])
     harness.saver.figure_error = OSError("disk full")
-    task = _Task({"0": _result(validation_error=validation_error)})
+    task = _Task({"0": _result(validation_error="fit diverged")})
 
-    with pytest.raises(TaskExecutionError, match="disk full"):
+    with pytest.raises(ValueError, match="fit diverged"):
         harness.execute(task, "0")
 
     harness.assert_failed_without_outputs("0")
+    _assert_figure_save_warning(harness, "0")
     # Raw data saved before postprocess is still referenced for diagnosis.
     assert harness.task("0").raw_data_path == ["raw/0.nc"]
-    assert harness.notes.updates == []
 
 
 @pytest.mark.parametrize("step", ["validate_r2", "validate_fidelity", "validate_output_values"])
@@ -600,24 +633,9 @@ def test_batch_validation_failure_fails_only_its_qid(monkeypatch: pytest.MonkeyP
     harness.assert_failed_without_outputs("1")
 
 
-@pytest.mark.parametrize(
-    "inject",
-    [
-        pytest.param(lambda h: h.db.fail_for.add("1"), id="database"),
-        pytest.param(
-            lambda h: (
-                setattr(h.saver, "figure_error_qids", {"1"})
-                or setattr(h.saver, "figure_error", OSError("disk full"))
-            ),
-            id="figure",
-        ),
-    ],
-)
-def test_batch_unexpected_error_rolls_back_its_qid(
-    monkeypatch: pytest.MonkeyPatch, inject: Callable[[_Harness], object]
-) -> None:
+def test_batch_unexpected_error_rolls_back_its_qid(monkeypatch: pytest.MonkeyPatch) -> None:
     harness = _Harness(monkeypatch, ["0", "1"])
-    inject(harness)
+    harness.db.fail_for.add("1")
     task = _Task({"0": _result(value=5.3), "1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99})
 
     with pytest.raises(TaskExecutionError):
@@ -631,13 +649,6 @@ def test_batch_unexpected_error_rolls_back_its_qid(
     "inject",
     [
         pytest.param(lambda h: h.db.fail_for.add("1"), id="database"),
-        pytest.param(
-            lambda h: (
-                setattr(h.saver, "figure_error_qids", {"1"})
-                or setattr(h.saver, "figure_error", OSError("disk full"))
-            ),
-            id="figure",
-        ),
         pytest.param(lambda h: None, id="validation_error"),
         pytest.param(lambda h: None, id="postprocess_crash"),
     ],
@@ -672,6 +683,31 @@ def test_mux_distribution_failure_rolls_back_only_that_qid(
         # Diagnostics saved before the member was rejected stay referenced.
         assert harness.task("1").figure_path == ["fig/1.png"]
         assert harness.task("1").json_figure_path == ["fig/1.json"]
+
+
+@pytest.mark.parametrize("mode", ["batch", "mux"])
+def test_figure_save_error_keeps_each_qids_result(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    mux_mapping = MuxMapping.from_groups({0: ["0", "1"]}) if mode == "mux" else None
+    harness = _Harness(monkeypatch, ["0", "1"], mux_mapping=mux_mapping)
+    harness.saver.figure_error_qids = {"1"}
+    harness.saver.figure_error = OSError("disk full")
+    task = _Task(
+        {"0": _result(value=5.3), "1": _result(value=6.5)},
+        r2={"0": 0.99, "1": 0.99},
+        is_mux_level=mode == "mux",
+    )
+
+    if mode == "mux":
+        harness.execute(task, "0")
+    else:
+        harness.execute_batch(task)
+
+    harness.assert_completed_with("0", 5.3)
+    harness.assert_completed_with("1", 6.5)
+    assert harness.task("0").figure_path == ["fig/0.png"]
+    _assert_figure_save_warning(harness, "1")
 
 
 @pytest.mark.parametrize(

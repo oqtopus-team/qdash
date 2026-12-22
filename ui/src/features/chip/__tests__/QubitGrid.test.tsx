@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { expectNoA11yViolations } from "@/test/a11y";
+
 import { QubitGrid } from "../QubitGrid";
 
 const { taskResults, downloadFiguresAsZip, toastError } = vi.hoisted(() => ({
@@ -56,7 +58,7 @@ vi.mock("@/components/ui/Toast", () => ({
 }));
 
 vi.mock("@/components/charts/TaskFigure", () => ({
-  TaskFigure: () => null,
+  TaskFigure: ({ qid }: { qid: string }) => <img alt={`Result for QID ${qid}`} />,
 }));
 
 vi.mock("@/features/chip/modals/TaskHistoryModal", () => ({
@@ -157,5 +159,34 @@ describe("QubitGrid artifact download", () => {
     expect(click).toHaveBeenCalled();
     click.mockRestore();
     alertSpy.mockRestore();
+  });
+});
+
+describe("QubitGrid figures", () => {
+  it("shows figures without a toggle and a status tile for results without one", async () => {
+    taskResults.current = {
+      "0": { status: "completed", figure_path: ["/fig/0.png"] },
+      "1": { status: "failed", figure_path: "/fig/1.png" },
+      "2": { status: "failed", figure_path: null },
+    };
+    const { container } = render(
+      <QubitGrid
+        chipId="chip"
+        topologyId="wide"
+        selectedTask="CheckT1"
+        selectedDate="latest"
+        gridSize={12}
+      />,
+    );
+
+    // The mocked layout gives 40px cells, below the old 50px figure threshold.
+    expect(screen.queryByRole("tablist", { name: "Grid display" })).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Result for QID 0" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Result for QID 1" })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Result for QID 2" })).not.toBeInTheDocument();
+    const statusTile = screen.getByRole("button", { name: "Qubit 2: failed" });
+    expect(statusTile.tagName).toBe("BUTTON");
+    expect(statusTile).toHaveClass("bg-error");
+    await expectNoA11yViolations(container);
   });
 });

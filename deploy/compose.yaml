@@ -119,9 +119,24 @@ services:
     # The image's default command starts the Prefect worker that runs calibrations.
     <<: *qdash-service
     image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-workflow:${QDASH_VERSION:-latest}
+    # Cap the container's memory so a runaway parallel step is OOM-killed inside the
+    # container instead of exhausting the host. Compose rejects an empty value, so set a
+    # size here only when you need one (for example 48g on a 64 GB host):
+    # mem_limit: 48g
     environment:
       <<: *workflow-environment
       PREFECT_LOGGING_SETTINGS_PATH: /app/config/app/logging/prefect.yaml
+      # One BLAS/OpenMP thread per process: each parallel Dask worker is its own process,
+      # so per-library thread pools would oversubscribe the CPUs.
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-1}
+      OPENBLAS_NUM_THREADS: ${OPENBLAS_NUM_THREADS:-1}
+      MKL_NUM_THREADS: ${MKL_NUM_THREADS:-1}
+      NUMEXPR_NUM_THREADS: ${NUMEXPR_NUM_THREADS:-1}
+      # Parallel-step resource limits; see .env.example.
+      QDASH_SKIP_FIGURE_PNG_EXPORT: ${QDASH_SKIP_FIGURE_PNG_EXPORT:-false}
+      QDASH_MAX_PARALLEL_WORKERS: ${QDASH_MAX_PARALLEL_WORKERS:-16}
+      QDASH_DASK_WORKER_MEMORY_LIMIT: ${QDASH_DASK_WORKER_MEMORY_LIMIT:-}
+      QDASH_MONGO_MAX_POOL_SIZE: ${QDASH_MONGO_MAX_POOL_SIZE:-10}
     volumes:
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./qubex-config}:/app/config/qubex-config
@@ -199,7 +214,7 @@ services:
   prefect-server:
     # Keep aligned with the root compose.yaml and the Prefect version in uv.lock.
     <<: *qdash-service
-    image: prefecthq/prefect:3.9.6-python3.11
+    image: prefecthq/prefect:3.9.8-python3.11
     entrypoint: ["/bin/bash", "-c"]
     command: ["prefect server start --host 0.0.0.0"]
     environment:

@@ -234,6 +234,18 @@ describe("calibration builders", () => {
       'OneQubit: rounds need execution_mode "manual"',
     );
     expect(() => oneQubit({ tasks, configure: true } as never)).toThrow(/has no field "configure"/);
+    expect(() => oneQubit({ tasks, max_parallel_workers: 2 })).toThrow(
+      'OneQubit: max_parallel_workers applies only to execution_mode "parallel_batch", not "parallel_by_round"',
+    );
+    expect(() =>
+      oneQubit({ tasks, execution_mode: "parallel_batch", max_parallel_workers: 0 }),
+    ).toThrow(RangeError);
+    expect(oneQubit({ tasks, execution_mode: "parallel_batch", max_parallel_workers: 2 })).toEqual({
+      type: "OneQubit",
+      tasks: [{ name: "CheckT1" }],
+      execution_mode: "parallel_batch",
+      max_parallel_workers: 2,
+    });
     expect(() => twoQubit({ tasks: [] })).toThrow(RangeError);
     expect(() => twoQubit({ tasks, execution_mode: "manual" })).toThrow(/needs rounds/);
     expect(() => twoQubit({ tasks, rounds: [[["0", "1"]]] })).toThrow(

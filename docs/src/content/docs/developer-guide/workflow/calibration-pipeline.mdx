@@ -140,8 +140,17 @@ into a JSON spec; the catalog lists the tasks a chip supports.
 ### Execution Modes
 
 `OneQubit` uses `parallel_by_round` by default, or `parallel_by_mux`, `sequential`,
-`simultaneous_spectroscopy`, or `manual`. `BringUp` uses `parallel_by_mux` by default and has no
-`manual` mode. `TwoQubit` uses `automatic` by default: it runs an earlier `GenerateCRSchedule`
+`simultaneous_spectroscopy`, `parallel_batch`, or `manual`. `BringUp` uses `parallel_by_mux` by
+default and has no `manual` mode. `parallel_batch` runs only tasks with batch support,
+in [box-atomic chunks](/developer-guide/architecture/one-qubit-scheduler/#schedule-forms);
+`BringUp` and `OneQubit` cap their worker processes with `max_parallel_workers`, which other modes
+reject. The one-qubit calibration batch tasks that the `one_qubit_batch` template runs, such as
+`CheckRabi`, `CheckT1`, and `ReadoutClassification`, measure the qubits of a `parallel_batch` chunk
+in groups that hold one qubit of each MUX, the qubit at the same local slot, so two qubits of one
+MUX are never measured together. This slot grouping belongs to those tasks only: bring-up tasks
+such as `CheckQubitSpectroscopy`, `CheckControlAmplitude`, and `CheckAdaptiveChevron` with
+`multiplex_qubits` enabled measure readout-band pairs of one MUX together, and `parallel_by_round`
+orders single-qubit runs into checkerboard rounds instead. `TwoQubit` uses `automatic` by default: it runs an earlier `GenerateCRSchedule`
 schedule or groups the candidates itself, at most `max_parallel_ops` pairs (1 to 100, default 10)
 per group. `manual` runs the step's `rounds` exactly as written: qubit IDs for `OneQubit`,
 directed `[control, target]` pairs for `TwoQubit`. Manual mode requires rounds; rounds without

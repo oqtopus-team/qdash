@@ -256,8 +256,11 @@ def input_parameter_problems(
     return problems
 
 
+_BATCH_MODES = frozenset({"simultaneous_spectroscopy", "parallel_batch"})
+
+
 def batch_input_problems(spec: CalibrationPipelineSpec) -> list[PipelineProblem]:
-    """Input overrides that the batch (simultaneous_spectroscopy) path cannot apply.
+    """Input overrides that the batch (simultaneous_spectroscopy, parallel_batch) path cannot apply.
 
     Batch execution measures every qubit of a batch together and rejects
     calibration input overrides, from the call or from the per-task defaults.
@@ -265,7 +268,8 @@ def batch_input_problems(spec: CalibrationPipelineSpec) -> list[PipelineProblem]
     problems: list[PipelineProblem] = []
     defaults = spec.canonical_task_parameters()
     for step_index, step in enumerate(spec.steps):
-        if getattr(step, "execution_mode", None) != "simultaneous_spectroscopy":
+        mode = getattr(step, "execution_mode", None)
+        if mode not in _BATCH_MODES:
             continue
         own = getattr(step, "tasks", None)
         for task_index, call in enumerate(step_calls(step)):
@@ -281,7 +285,7 @@ def batch_input_problems(spec: CalibrationPipelineSpec) -> list[PipelineProblem]
                 _problem(
                     path,
                     f"call {call.resolved_call_id!r} ({call.name}) sets calibration inputs "
-                    f"{', '.join(sorted(effective['input']))}, which simultaneous_spectroscopy "
+                    f"{', '.join(sorted(effective['input']))}, which {mode} "
                     "batch execution does not support; use another execution_mode or drop the inputs",
                 )
             )

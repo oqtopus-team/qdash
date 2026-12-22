@@ -9,6 +9,7 @@ from pydantic import (
     ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
+    StrictInt,
     field_validator,
     model_serializer,
     model_validator,
@@ -156,15 +157,38 @@ class BringUpStep(_StepBase):
             "parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one "
             "after another. parallel_by_round: rounds of qubits from different MUXes. "
             "sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: "
-            "experimental batch spectroscopy. Bring-up has no manual rounds."
+            "experimental batch spectroscopy. parallel_batch: every call must be a task with batch "
+            "execution; MUXes run in box-atomic chunks, one worker process per chunk, and each "
+            "call runs once over the chunk's MUXes. Bring-up has no manual rounds."
         ),
     )
     # Omitted from dumps when false so existing specs keep their plan digest.
     continue_on_failure: bool = Field(
         default=False, exclude_if=lambda value: not value, description=_CONTINUE_DESCRIPTION
     )
+    # Omitted from dumps when unset so existing specs keep their plan digest.
+    # Strict, as the runtime step and the TypeScript SDK are: no bool or numeric string.
+    max_parallel_workers: StrictInt | None = Field(
+        default=None,
+        ge=1,
+        exclude_if=lambda value: value is None,
+        description=(
+            "parallel_batch only: the most worker processes the step's MUX chunks run in. "
+            "Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value."
+        ),
+    )
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls_or_none)
+
+    @model_validator(mode="after")
+    def _check_max_parallel_workers(self) -> BringUpStep:
+        from qdash.datamodel.calibration_pipeline.catalog import step_name
+        from qdash.datamodel.one_qubit_execution_mode import validate_max_parallel_workers
+
+        validate_max_parallel_workers(
+            self.execution_mode, self.max_parallel_workers, step=step_name(self)
+        )
+        return self
 
 
 class OneQubitStep(_StepBase):
@@ -193,9 +217,30 @@ class OneQubitStep(_StepBase):
         default=None, exclude_if=lambda value: value is None, description=_QUBIT_ROUNDS_DESCRIPTION
     )
     continue_on_failure: bool = Field(default=False, description=_CONTINUE_DESCRIPTION)
+    # Omitted from dumps when unset so existing specs keep their plan digest.
+    # Strict, as the runtime step and the TypeScript SDK are: no bool or numeric string.
+    max_parallel_workers: StrictInt | None = Field(
+        default=None,
+        ge=1,
+        exclude_if=lambda value: value is None,
+        description=(
+            "parallel_batch only: the most worker processes the step's MUX chunks run in. "
+            "Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value."
+        ),
+    )
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
     _check_rounds = model_validator(mode="after")(_check_qubit_rounds)
+
+    @model_validator(mode="after")
+    def _check_max_parallel_workers(self) -> OneQubitStep:
+        from qdash.datamodel.calibration_pipeline.catalog import step_name
+        from qdash.datamodel.one_qubit_execution_mode import validate_max_parallel_workers
+
+        validate_max_parallel_workers(
+            self.execution_mode, self.max_parallel_workers, step=step_name(self)
+        )
+        return self
 
 
 class _FilterReference(_StepBase):

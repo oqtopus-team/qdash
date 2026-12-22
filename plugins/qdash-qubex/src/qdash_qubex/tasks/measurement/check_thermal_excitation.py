@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from qubex.experiment.experiment_constants import DEFAULT_SHOTS
@@ -25,6 +24,7 @@ from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
     first_validation_error,
     require_ef_configuration,
+    validate_shots_interval,
 )
 from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
 
@@ -92,14 +92,9 @@ class CheckThermalExcitation(QubexTask):
     )
 
     def _run_kwargs(self) -> dict[str, Any]:
-        shots = int(self.run_parameters["shots"].get_value())
-        interval = float(self.run_parameters["interval"].get_value())
-        if shots <= 0:
-            msg = "shots must be positive"
-            raise ValueError(msg)
-        if not math.isfinite(interval) or interval <= 0:
-            msg = "interval must be finite and positive"
-            raise ValueError(msg)
+        shots, interval = validate_shots_interval(
+            self.run_parameters["shots"].get_value(), self.run_parameters["interval"].get_value()
+        )
         return {"n_shots": shots, "shot_interval": interval, "plot": False}
 
     @override
@@ -111,15 +106,16 @@ class CheckThermalExcitation(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         require_ef_configuration(exp, label)
-        exp.params.readout_amplitude[label] = self._get_calibration_value("readout_amplitude")
-        with exp.modified_frequencies(
-            {
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            frequencies={
                 exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
                 exp.ctx.resolve_ef_label(label): self._get_calibration_value(
                     "control_frequency_ef"
                 ),
                 exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
-            }
+            },
         ):
             result = measure_thermal_excitation(
                 exp,

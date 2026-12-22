@@ -1,9 +1,13 @@
-import { ChartNoAxesCombined, Download, Eye, FileSpreadsheet } from "lucide-react";
+import { ChartNoAxesCombined, Download, Eye, FileIcon, FileSpreadsheet } from "lucide-react";
 import { useState } from "react";
 
 import { RawDataPreviewDialog } from "./RawDataPreviewDialog";
 import { FigureJsonPreviewDialog } from "./FigureJsonPreviewDialog";
-import { executionArtifactUrl } from "@/lib/utils/executionFiles";
+import {
+  artifactExtension,
+  executionArtifactUrl,
+  isNetcdfArtifact,
+} from "@/lib/utils/executionFiles";
 
 const ARCHIVE_PATH_LIMIT = 100;
 
@@ -16,6 +20,20 @@ interface TaskArtifactDownloadsProps {
 
 function fileName(path: string): string {
   return path.split("/").pop() || "artifact";
+}
+
+function downloadTitle(type: "figure" | "raw", path: string): string {
+  if (type === "figure") return "Download figure JSON";
+  return isNetcdfArtifact(path) ? "Download NetCDF" : "Download raw data";
+}
+
+function ArtifactName({ label, path }: { label: string; path: string }) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="block text-xs font-medium">{label}</span>
+      <span className="block truncate text-xs text-base-content/60">{fileName(path)}</span>
+    </span>
+  );
 }
 
 function archiveUrl(paths: string[]): string {
@@ -79,41 +97,48 @@ export function TaskArtifactDownloads({
   const archiveLimitExceeded = archivePaths.length > ARCHIVE_PATH_LIMIT;
 
   return (
-    <div className="space-y-3">
+    // Columns follow the component's own width, so a narrow side panel keeps one column.
+    <div className="@container space-y-3">
       {artifacts.length > 0 && (
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-2 @sm:grid-cols-2">
           {artifacts.map(({ path, label, type }) => (
             <div
               key={`${type}-${path}`}
               className="flex min-w-0 items-stretch rounded-lg border border-base-300 bg-base-100 transition-colors hover:border-primary/40 hover:bg-base-200"
             >
-              <button
-                type="button"
-                className="flex min-w-0 flex-1 items-center gap-3 rounded-l-lg px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                onClick={() =>
-                  type === "figure" ? setFigurePreviewPath(path) : setRawPreviewPath(path)
-                }
-              >
-                {type === "figure" ? (
-                  <ChartNoAxesCombined className="h-5 w-5 shrink-0 text-primary" />
-                ) : (
-                  <FileSpreadsheet className="h-5 w-5 shrink-0 text-primary" />
-                )}
-                <span className="min-w-0 flex-1">
-                  <span className="block text-xs font-medium">{label}</span>
-                  <span className="block truncate text-xs text-base-content/60">
-                    {fileName(path)}
+              {type === "figure" || isNetcdfArtifact(path) ? (
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-l-lg px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  onClick={() =>
+                    type === "figure" ? setFigurePreviewPath(path) : setRawPreviewPath(path)
+                  }
+                >
+                  {type === "figure" ? (
+                    <ChartNoAxesCombined className="h-5 w-5 shrink-0 text-primary" />
+                  ) : (
+                    <FileSpreadsheet className="h-5 w-5 shrink-0 text-primary" />
+                  )}
+                  <ArtifactName label={label} path={path} />
+                  <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
+                    <Eye className="h-3.5 w-3.5" /> Preview
                   </span>
-                </span>
-                <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
-                  <Eye className="h-3.5 w-3.5" /> Preview
-                </span>
-              </button>
+                </button>
+              ) : (
+                // Only NetCDF raw data has a table preview; other formats are download-only.
+                <div className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2">
+                  <FileIcon className="h-5 w-5 shrink-0 text-base-content/60" />
+                  <ArtifactName label={label} path={path} />
+                  <span className="badge badge-outline badge-sm shrink-0 font-mono uppercase">
+                    {artifactExtension(path) || "file"}
+                  </span>
+                </div>
+              )}
               <a
                 href={executionArtifactUrl(path)}
                 download={fileName(path)}
                 aria-label={`Download ${fileName(path)}`}
-                title={type === "figure" ? "Download figure JSON" : "Download NetCDF"}
+                title={downloadTitle(type, path)}
                 className="flex shrink-0 items-center border-l border-base-300 px-3 text-base-content/60 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <Download className="h-4 w-4" />

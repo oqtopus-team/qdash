@@ -220,9 +220,15 @@ A task declares its inputs, run parameters, and outputs with `InputParameterSpec
 `RunParameterSpec`, and `OutputParameterSpec`, which share the `ParameterSpec` fields `unit`,
 `value_type`, and `description`. A plugin that reuses a parameter across tasks keeps one
 `ParameterDef` per parameter in a module of its own and derives the task declarations from it
-with `inputs(...)` and `outputs(...)`. Store each value in its canonical unit, and reuse the
-names and units of the Qubex parameters when the quantity is the same, so results from either
-backend land on the same metrics.
+with `inputs(...)` and `outputs(...)`.
+
+QDash stores each output under the name, value, and unit its `output_spec` declares. It does not
+impose one parameter catalog or storage unit on every plugin, because naming and unit conventions
+differ between labs and control software. The Qubex backend's registry in
+`plugins/qdash-qubex/src/qdash_qubex/tasks/params.py` is that backend's own and binds no other
+plugin. A plugin may reuse a key from `config/domain/metrics.yaml` to appear on the core
+dashboard metrics, or name its parameters freely and declare them in its own
+[`metrics.yaml`](/developer-guide/workflow/plugins/manifest-and-resources/#contribute-metrics).
 
 ```python title="my_lab/params.py"
 from qdash.plugin_sdk import ParameterDef, Unit
@@ -310,7 +316,7 @@ class CheckT1(BaseTask):
 | `prepare_run(backend, qid)` | Optional; apply validated inputs to hardware just before running |
 | `run(backend, qid)` | Drive hardware through `backend.get_instance()` and return `RunResult(raw_result=...)`, with `r2` for fitted curves |
 | `extract_raw_data(run_result)` | Optional; return the measured data to save before postprocessing; see [Save raw data](#save-raw-data) |
-| `postprocess(backend, execution_id, run_result, qid)` | Fill `output_parameters` in canonical units and return `PostProcessResult` with figures |
+| `postprocess(backend, execution_id, run_result, qid)` | Fill `output_parameters` in their declared units and return `PostProcessResult` with figures |
 
 `PostProcessResult.validation_error` rejects a result: the executor saves its figures and raw
 data, then marks the task failed. `warnings` record borderline quality and leave the task
@@ -318,11 +324,62 @@ completed. `resolve_database_inputs` reads each declared input under its name, a
 fallback names, converts a stored frequency or time into the declared unit, and lists the
 `database_required` inputs it did not find; `raise_for_missing()` then fails preprocess after
 keeping the inputs it did find, so an input override can still supply the rest. A task that
-measures several qubits in one experiment also overrides `batch_run(backend, qids)`; the default
-raises `NotImplementedError`, and `BaseTask.supports_batch_run()` returns `False` until a task
-overrides it. The `documentation` fields
+measures several qubits in one experiment returns a `BatchRunner` from its `batch_runner`
+property; see [Run a batch of qubits](#run-a-batch-of-qubits). The `documentation` fields
 are described in
 [Document a calibration task](/developer-guide/workflow/engine-architecture/#document-a-calibration-task).
+
+### Run a batch of qubits
+
+A task that measures several qubits in one experiment gives QDash a `BatchRunner` (contract
+`1.2.0`), and QDash then runs `parallel_batch` chunks through it instead of running the task once
+per qubit. Return one runner per task instance, because a runner usually keeps per-qid state
+for one batch:
+
+```python title="my_lab/tasks/check_t1.py"
+from functools import cached_property
+
+from typing_extensions import override
+
+from qdash.plugin_sdk import BatchRunner, RunResult
+
+
+class T1Batch(BatchRunner):
+    def __init__(self, task: "CheckT1") -> None:
+        self.task = task
+
+    @override
+    def run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
+        traces = measure_t1_together(backend.get_instance(), qids)
+        return RunResult(raw_result=traces, r2={qid: trace.r2 for qid, trace in traces.items()})
+
+
+class CheckT1(BaseTask):
+    ...
+
+    @cached_property
+    @override
+    def batch_runner(self) -> T1Batch:
+        return T1Batch(self)
+```
+
+Only `run` is required. Batch execution runs no `preprocess` or `prepare_run`, and the executor
+calls the other hooks, which default to doing nothing, in this order:
+
+| Hook | When |
+| --- | --- |
+| `prepare_inputs(backend, qid)` | For each qid, after its re-execution snapshot is applied; resolve the qid's own stored inputs |
+| `input_parameters(qid)` | Right after; the inputs returned are recorded on the qid's result |
+| `record_run_parameters(qid)` | After the task's `resolve_run_parameters` for the qid, while `run_parameters` hold the qid's values |
+| `prepare_mux_participants(participants_by_rep)` | Once before `run`, with each MUX representative and the members it still fans out to |
+| `run(backend, qids)` | Once for the whole batch |
+| `post_run_parameters(qid)` | After `run`, also when it raised; return the run parameters a qid actually ran with when `run` changed them |
+| `extract_raw_data(backend, run_result, qids)` | Before postprocessing; `None` leaves extraction to the task's `extract_batch_raw_data` |
+
+The task's `postprocess` then runs once for each qid on the shared `RunResult`.
+`BaseTask.supports_batch_run()` is true for a task that provides a `batch_runner`. A task
+without one may still override `batch_run(backend, qids)`, as plugins built for contract `1.0.0`
+do; QDash keeps running those, and the default `batch_run` raises `NotImplementedError`.
 
 ### Return figures
 
@@ -332,12 +389,20 @@ QDash saves each entry of `figures` in the `fig` directory of the calibration ru
 | --- | --- |
 | Plotly `Figure` or `FigureWidget` | JSON, and PNG when Kaleido and Chrome/Chromium can render it (failed PNG export logs a warning and keeps JSON) |
 | `FigureArtifact(png_bytes=..., plotly_json=..., role=...)` | The PNG bytes and Plotly JSON it carries (provide at least one) |
+| `FigureArtifact(image_bytes=..., image_format=..., plotly_json=..., role=...)` | The image as `.png`, `.svg`, `.webp`, or `.jpg`, and the Plotly JSON it carries |
 | A Plotly JSON mapping (`{"data": [...], "layout": {...}}`) | JSON |
 | PNG `bytes` | PNG |
 | An object with a `savefig` method (such as a Matplotlib figure) | PNG |
 
 `FigureArtifact` and Plotly JSON mappings let a plugin produce figures without Plotly or an image
-renderer installed. Any other object fails the task with `TypeError`. `set_figure_role(fig, role)`
+renderer installed. The constructors `FigureArtifact.from_png(png_bytes)`,
+`FigureArtifact.from_svg(svg)`, `FigureArtifact.from_image(image_bytes, image_format)`, and
+`FigureArtifact.from_plotly_json(plotly_json)` build the common cases and accept `role=`;
+the image constructors also accept `plotly_json=`. `image_format` is `"png"`, `"svg"`, `"webp"`,
+or `"jpg"` (`"jpeg"` is stored as `"jpg"`), and the bytes must match it; an artifact takes
+`png_bytes` or `image_bytes`, not both. These fields and constructors need contract `1.1.0`, so a
+plugin that uses them sets `REQUIRED_SDK_API_VERSION` to `"1.1.0"`. QDash serves an SVG figure
+with a sandboxing `Content-Security-Policy`, so scripts in it never run. Any other object fails the task with `TypeError`. `set_figure_role(fig, role)`
 tags a figure as `"raw"` or `"marked"`, `run_logger(fallback)` returns the Prefect run logger
 inside a run.
 
@@ -379,10 +444,18 @@ class CheckT1(BaseTask):  # the CheckT1 above; only the addition is shown
         ]
 ```
 
-Name each axis with its unit, as in `delay_us`. A task that overrides `batch_run` returns the same
-items per qid from `extract_batch_raw_data(backend, run_result, qids)`. Items in
+Name each axis with its unit, as in `delay_us`. A batch returns the same items per qid from its
+runner's `extract_raw_data(backend, run_result, qids)`, or, when that returns `None`, from the
+task's `extract_batch_raw_data(backend, run_result, qids)`. Items in
 `PostProcessResult.raw_data` are saved only when `extract_raw_data` saved nothing for that qid,
 and they are lost when `postprocess` raises.
+
+A raw data failure does not fail the task. QDash writes each file under a temporary name in the
+raw data directory and renames it into place, so an interrupted write leaves no partial file. When
+an item cannot be extracted or written, QDash still saves the other items, adds a
+`raw_data_save_failed` warning to the task result, and runs `postprocess`; in a batch, the warning
+applies only to the affected qid. QDash records the saved paths in the task's history before
+`postprocess` runs, so the files stay referenced when `postprocess` raises or the worker stops.
 
 `NetCDFArtifact`, `NetCDFDataModel`, `PreFitRawData`, `ArrayRawData`, and `NDArray` stay
 [experimental](/developer-guide/workflow/plugins/compatibility/#stability-levels) until QDash

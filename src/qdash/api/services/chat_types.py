@@ -75,6 +75,15 @@ class ToolCallDict(TypedDict):
     args: NotRequired[Any]
 
 
+class CodemodeCallDict(TypedDict):
+    """One tool call a Code Mode script made (``CodemodeCall``)."""
+
+    name: str
+    status: str
+    durationMs: NotRequired[int]
+    error: NotRequired[str]
+
+
 class ToolStepDict(ToolCallDict):
     kind: Literal["tool"]
     startedAt: int
@@ -88,6 +97,10 @@ class ToolStepDict(ToolCallDict):
     figures: NotRequired[list[str]]
     evaluation: NotRequired[ToolEvaluationDict]
     classification: NotRequired[ToolClassificationDict]
+    codemodeCalls: NotRequired[list[CodemodeCallDict]]
+    # The script's true counts, present only when ``codemodeCalls`` was capped.
+    codemodeCallsTotal: NotRequired[int]
+    codemodeCallsFailed: NotRequired[int]
 
 
 Step = ThinkingStepDict | TextStepDict | ToolStepDict

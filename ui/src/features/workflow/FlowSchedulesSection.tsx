@@ -7,6 +7,7 @@ import type { FlowScheduleSummary } from "@/schemas";
 
 import { EmptyState } from "@/components/ui/EmptyState";
 import { allFlowSchedulesQueryOptions } from "@/features/workflow/workflowQueries";
+import { useAutoAnimate } from "@/hooks/useAutoAnimate";
 import { formatDateTime } from "@/lib/utils/datetime";
 import { sortSchedulesByNextRun } from "@/lib/utils/flowSchedules";
 
@@ -83,6 +84,8 @@ export function FlowSchedulesSection() {
     ...allFlowSchedulesQueryOptions(),
     refetchInterval: 10000,
   });
+  // Rows slide when a refresh adds, removes, or reorders schedules.
+  const listRef = useAutoAnimate<HTMLDivElement>();
 
   if (isLoading) {
     return (
@@ -139,7 +142,7 @@ export function FlowSchedulesSection() {
         {activeCount} active of {schedules.length} schedules
       </p>
 
-      <div className="mt-2 space-y-2">
+      <div ref={listRef} className="mt-2 space-y-2">
         {sortedSchedules.slice(0, 12).map((schedule) => (
           <ScheduleRow key={schedule.schedule_id} schedule={schedule} />
         ))}

@@ -48,6 +48,7 @@ def test_registry_maps_every_execution_mode_to_its_strategy() -> None:
         "parallel_by_mux": strategy_module.OneQubitParallelByMuxStrategy,
         "simultaneous_spectroscopy": strategy_module.OneQubitSimultaneousSpectroscopyStrategy,
         "sequential": strategy_module.OneQubitSequentialStrategy,
+        "parallel_batch": strategy_module.OneQubitParallelBatchStrategy,
     } == strategy_module.ONE_QUBIT_STRATEGIES
     assert set(strategy_module.ONE_QUBIT_STRATEGIES) == set(ONE_QUBIT_EXECUTION_MODES)
 
@@ -95,6 +96,7 @@ def test_steps_no_longer_take_a_mode_keyword(build: Any) -> None:
 
 def test_parallel_by_round_connects_in_isolated_workers_only() -> None:
     assert OneQubit(tasks=RABI).connect_parent_backend is False
+    assert OneQubit(tasks=RABI, execution_mode="parallel_batch").connect_parent_backend is False
     assert OneQubit(tasks=RABI, execution_mode="parallel_by_mux").connect_parent_backend
     assert OneQubit(tasks=RABI, execution_mode="sequential").connect_parent_backend
 

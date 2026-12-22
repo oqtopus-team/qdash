@@ -1,3 +1,4 @@
+import copy
 import math
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
@@ -9,6 +10,7 @@ from qdash.plugin_sdk import (
     BaseTask,
     InputParameterModel,
     InputParameterSpec,
+    OutputParameterModel,
     ParameterModel,
     PreProcessResult,
     RunParameterSpec,
@@ -18,6 +20,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.config.constants import DEFAULT_READOUT_DURATION
 from qdash_qubex.tasks._runtime import context_restore
+from qdash_qubex.tasks._runtime.batch_errors import batch_note_save
 from qdash_qubex.tasks._runtime.context_restore import (
     CR_CONTEXT_INPUTS,
     EF_RABI_CONTEXT_PARAMETERS,
@@ -34,6 +37,7 @@ from qdash_qubex.tasks._runtime.input_loading import (
 from qdash_qubex.tasks._runtime.parameter_overrides import (
     modified_qubit_readout_frequencies,
     overridden_control_params,
+    session_parameter_overrides,
 )
 from qdash_qubex.tasks._runtime.raw_data import extract_qubex_raw_data
 
@@ -85,6 +89,10 @@ class QubexTask(BaseTask):
     """
 
     backend: str = "qubex"
+    # No Prefect task timeout: hardware runs such as a multi-MUX parallel_batch
+    # legitimately take hours, and a timeout cannot interrupt a blocking hardware
+    # call anyway; it only abandons the run while the hardware keeps measuring.
+    timeout = None
     # name is empty to prevent registration in BaseTask.registry
     # Only concrete subclasses with a name should be registered
 
@@ -258,14 +266,9 @@ class QubexTask(BaseTask):
         if values is None:
             return
         exp = self.get_experiment(backend)
-        control_qid, target_qid = qid.split("-", maxsplit=1)
-        label = "-".join(
-            (
-                self.get_qubit_label(backend, control_qid),
-                self.get_qubit_label(backend, target_qid),
-            )
+        context_restore.restore_cr_param(
+            exp.calib_note, self.get_coupling_label(backend, qid), values
         )
-        context_restore.restore_cr_param(exp.calib_note, label, values)
 
     def _restore_calibration_context(self, backend: "QubexBackend", qid: str) -> None:
         """Synchronize resolved task inputs into the Qubex in-memory context."""
@@ -369,11 +372,26 @@ class QubexTask(BaseTask):
             label = self.get_qubit_label(backend, qid)
             if result_by_label is not None and label in result_by_label:
                 artifacts[qid] = extract_qubex_raw_data(result_by_label[label])
-            elif len(qids) == 1:
+            elif len(qids) == 1 and not self._keyed_by_qubit_labels(backend, result_by_label):
                 artifacts[qid] = extract_qubex_raw_data(raw_result)
             else:
                 artifacts[qid] = []
         return artifacts
+
+    def _keyed_by_qubit_labels(
+        self, backend: "QubexBackend", result_by_label: Mapping[str, Any] | None
+    ) -> bool:
+        """Whether a batch result is keyed by qubit labels, so it belongs to other qubits.
+
+        The executor extracts qid by qid when a batch extraction fails; a one-qid call
+        must then not claim the other qubits' results as its own.
+        """
+        if result_by_label is None:
+            return False
+        labels = getattr(self.get_experiment(backend), "qubit_labels", None)
+        if not isinstance(labels, (list, tuple, set, frozenset)):
+            return False
+        return any(key in labels for key in result_by_label)
 
     def get_experiment(self, backend: "QubexBackend") -> Any:
         """Get the experiment session from QubexBackend.
@@ -421,16 +439,35 @@ class QubexTask(BaseTask):
         exp = self.get_experiment(backend)
         return str(exp.get_resonator_label(int(qid)))
 
+    def get_coupling_labels(self, backend: "QubexBackend", qid: str) -> tuple[str, str]:
+        """Return the ``(control, target)`` qubit labels of a coupling ID such as ``"0-1"``."""
+        control_qid, separator, target_qid = qid.partition("-")
+        if not separator or not control_qid or not target_qid or "-" in target_qid:
+            raise ValueError(f"Coupling ID must look like 'control-target', got {qid!r}")
+        return (
+            self.get_qubit_label(backend, control_qid),
+            self.get_qubit_label(backend, target_qid),
+        )
+
+    def get_coupling_label(self, backend: "QubexBackend", qid: str) -> str:
+        """Return the Qubex coupling label, such as ``"Q00-Q01"``, of a coupling ID."""
+        return "-".join(self.get_coupling_labels(backend, qid))
+
     def save_calibration(self, backend: "QubexBackend") -> None:
         """Save calibration notes after task execution.
+
+        Within a one-qubit batch's ``measured_batch_scope`` every save follows a
+        completed measurement, so a failed write becomes ``CalibrationNoteSaveError``,
+        which QDash does not retry MUX by MUX. Elsewhere the error passes as raised.
 
         Args:
         ----
             backend: Qubex backend object
 
         """
-        exp = self.get_experiment(backend)
-        exp.calib_note.save()
+        with batch_note_save(self, self.name):
+            exp = self.get_experiment(backend)
+            exp.calib_note.save()
 
     def _get_calibration_value(self, param_name: str) -> float:
         """Get value from calibration input parameter.
@@ -459,6 +496,32 @@ class QubexTask(BaseTask):
             return float(input_param.value)
 
         raise ValueError("readout_amplitude input parameter is required")
+
+    def _run_value(self, name: str) -> Any:
+        """A run parameter's value, or its declared default when the snapshot lacks it.
+
+        Re-executions replay snapshots recorded before a run parameter existed, so a
+        missing key falls back to the ``run_spec`` default. A blank value is ``None``.
+        """
+        parameter = self.run_parameters.get(name)
+        if parameter is None:
+            parameter = self.run_spec[name].create_model()
+        return None if parameter.value is None else parameter.get_value()
+
+    def build_output_parameters(
+        self, execution_id: str, values: Mapping[str, Any] | None = None
+    ) -> dict[str, OutputParameterModel]:
+        """Return a copy of ``output_parameters`` with ``values`` and ``execution_id`` set.
+
+        ``self.output_parameters`` is left unchanged, so a batch task can build each
+        qid's outputs without one qid's values leaking into the next.
+        """
+        output_parameters = copy.deepcopy(self.output_parameters)
+        for name, value in (values or {}).items():
+            output_parameters[name].value = value
+        for parameter in output_parameters.values():
+            parameter.execution_id = execution_id
+        return output_parameters
 
     def _is_frequency_overridden(self, backend: "QubexBackend", qid: str) -> bool:
         """Check if control_frequency was explicitly overridden from default.
@@ -541,42 +604,51 @@ class QubexTask(BaseTask):
         ):
             yield
 
+    def _control_frequency_override(self, backend: "QubexBackend", qid: str) -> dict[str, float]:
+        """Return ``{label: control_frequency}`` when the input differs from Qubex, else ``{}``.
+
+        Pass the result as ``frequencies`` to :meth:`session_overrides`.
+        """
+        if not self._is_frequency_overridden(backend, qid):
+            return {}
+        return {
+            self.get_qubit_label(backend, qid): self._get_calibration_value("control_frequency")
+        }
+
     @contextmanager
-    def _apply_frequency_override(
-        self, backend: "QubexBackend", qid: str
+    def session_overrides(
+        self,
+        backend: "QubexBackend",
+        *,
+        readout_amplitude: Mapping[str, float] | None = None,
+        control_amplitude: Mapping[str, float] | None = None,
+        frequencies: Mapping[str, float] | None = None,
     ) -> Generator[None, None, None]:
-        """Context manager to apply frequency override if needed.
+        """Apply per-label Qubex session parameters for one block, then restore them.
 
-        DEPRECATED: Use _apply_parameter_overrides() instead for better flexibility.
-
-        This method checks if the control_frequency was explicitly overridden
-        through a calibration input override. If so, it uses exp.modified_frequencies() to
-        temporarily modify the qubit frequency during task execution.
-
-        Args:
-        ----
-            backend: Qubex backend object
-            qid: Qubit ID
-
-        Yields:
-        ------
-            Context with modified frequencies (or no-op if not overridden)
+        ``readout_amplitude`` and ``control_amplitude`` map Qubex labels to the
+        amplitudes written into ``exp.params``; ``frequencies`` map target labels to
+        frequencies (GHz) applied through Qubex ``modified_frequencies``. Every change
+        is undone on exit, also when the block raises, and a label the session did not
+        have before is removed again.
 
         Example:
         -------
             ```python
-            with self._apply_frequency_override(session, qid):
-                result = exp.obtain_rabi_params(...)
+            with self.session_overrides(
+                backend,
+                readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+                frequencies={ef_label: ef_frequency},
+            ):
+                result = exp.ef_rabi_experiment(...)
             ```
 
         """
-        exp = self.get_experiment(backend)
-        label = self.get_qubit_label(backend, qid)
-
-        if self._is_frequency_overridden(backend, qid):
-            override_freq = self._get_calibration_value("control_frequency")
-            with exp.modified_frequencies({label: override_freq}):
-                yield
-        else:
-            # No override: just execute normally
+        with session_parameter_overrides(
+            self.get_experiment(backend),
+            readout_amplitude=readout_amplitude,
+            control_amplitude=control_amplitude,
+            frequencies=frequencies,
+            context=f"the {self.name} session overrides",
+        ):
             yield

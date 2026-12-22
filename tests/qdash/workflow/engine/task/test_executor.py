@@ -1,5 +1,7 @@
 """Tests for TaskExecutor."""
 
+import asyncio
+import concurrent.futures
 from collections.abc import Iterator, Mapping
 from typing import Any, ClassVar
 from unittest.mock import ANY, MagicMock
@@ -29,6 +31,24 @@ from qdash.workflow.engine.task.result_processor import (
     R2ValidationError,
 )
 from qdash.workflow.engine.task.types import TaskExecutionError, TaskProtocol
+
+
+class CancelledRun(Exception):
+    """Named like ``prefect.exceptions.CancelledRun``, which is matched by name."""
+
+
+class ExternalSignal(BaseException):
+    """Named like ``prefect.exceptions.ExternalSignal``, which is matched by name."""
+
+
+class TerminationSignal(ExternalSignal):
+    """Named like Prefect's ``TerminationSignal``, raised in a flow on SIGTERM."""
+
+
+class _HardwareStateError(RuntimeError):
+    """A plugin error that left the hardware state unknown."""
+
+    abort_batch_retry = True
 
 
 class MockTask:
@@ -324,10 +344,8 @@ class TestTaskExecutorExecuteTask:
         assert result["message"] == "Completed without run result"
         mock_state_manager.update_task_status_to_completed.assert_called_once()
 
-    def test_execute_records_chip_history_in_execution_project(
-        self, executor: TaskExecutor
-    ) -> None:
-        """Test single-task history uses the execution's project and chip scope."""
+    def test_execute_does_not_snapshot_chip_history_per_task(self, executor: TaskExecutor) -> None:
+        """Chip history is left to the execution's finish, not rewritten by each task."""
         task: Any = MockTask()
         task.run = MagicMock(return_value=None)
         session: Any = MockSession()
@@ -337,9 +355,8 @@ class TestTaskExecutorExecuteTask:
 
         executor.execute(task, session, "0", execution_record)
 
-        executor.history_recorder.create_chip_history_snapshot.assert_called_once_with(
-            "admin", chip_id="chip-1", project_id="proj-1"
-        )
+        executor.history_recorder.create_chip_history_snapshot.assert_not_called()
+        execution_record.merge_calib_data.assert_called()
 
     @pytest.mark.parametrize("update_calibration_parameters", [False, True])
     def test_execute_keeps_history_and_artifacts_when_updates_are_disabled(
@@ -389,9 +406,8 @@ class TestTaskExecutorExecuteTask:
             executor.execute(task, backend, "0", execution_record)
 
         # The start record, its refresh after run-parameter resolution, the end
-        # record, the chip snapshot and the artifacts are saved either way.
+        # record and the artifacts are saved either way.
         assert executor.history_recorder.record_task_result.call_count == 3
-        executor.history_recorder.create_chip_history_snapshot.assert_called_once()
         mock_data_saver.save_figures.assert_called_once()
         assert qubit_repo.return_value.update_calib_data.called is update_calibration_parameters
         if not update_calibration_parameters:
@@ -421,6 +437,65 @@ class TestTaskExecutorExecuteTask:
         task.run.assert_not_called()
         assert mock_state_manager.start_task.call_count == 2
         assert mock_state_manager.end_task.call_count == 2
+
+    @pytest.mark.parametrize(
+        "cause",
+        [
+            pytest.param(asyncio.CancelledError, id="asyncio-cancelled"),
+            pytest.param(concurrent.futures.CancelledError, id="futures-cancelled"),
+            pytest.param(lambda: CancelledRun("cancelled"), id="prefect-cancelled-run"),
+            pytest.param(lambda: _HardwareStateError("port unknown"), id="abort-batch-retry"),
+            pytest.param(
+                lambda: ExceptionGroup("stop", [concurrent.futures.CancelledError()]),
+                id="grouped-cancellation",
+            ),
+            pytest.param(lambda: TerminationSignal(15), id="termination-signal"),
+            pytest.param(lambda: ExternalSignal("stop"), id="external-signal"),
+            pytest.param(
+                lambda: BaseExceptionGroup("stop", [TerminationSignal(15)]),
+                id="grouped-termination-signal",
+            ),
+        ],
+    )
+    def test_a_postprocess_error_linked_to_a_batch_ending_error_propagates(
+        self, executor: TaskExecutor, mock_state_manager: MagicMock, cause: Any
+    ) -> None:
+        """A ValueError raised while handling a cancellation or hardware error is not a qid failure."""
+        task: Any = MockTask()
+        task.batch_run = MagicMock(return_value=RunResult(raw_result={"0": {}, "4": {}}))
+        linked = cause()
+
+        def postprocess(_backend: Any, _execution_id: str, _run: Any, qid: str) -> Any:
+            if qid == "0":
+                raise ValueError("interrupted during fit") from linked
+            return PostProcessResult(output_parameters={})
+
+        task.postprocess = postprocess
+        session: Any = MockSession()
+
+        with pytest.raises(ValueError, match="interrupted during fit") as raised:
+            executor.execute_batch(task, session, ["0", "4"])
+
+        assert raised.value.__cause__ is linked
+
+    def test_a_plain_postprocess_value_error_fails_only_its_qid(
+        self, executor: TaskExecutor
+    ) -> None:
+        task: Any = MockTask()
+        task.batch_run = MagicMock(return_value=RunResult(raw_result={"0": {}, "4": {}}))
+
+        def postprocess(_backend: Any, _execution_id: str, _run: Any, qid: str) -> Any:
+            if qid == "0":
+                raise ValueError("fit failed")
+            return PostProcessResult(output_parameters={})
+
+        task.postprocess = postprocess
+        session: Any = MockSession()
+
+        _, results = executor.execute_batch(task, session, ["0", "4"])
+
+        assert results["0"].success is False
+        assert results["4"].success is True
 
     def test_execute_batch_re_records_run_parameters_a_batch_run_changed(
         self, executor: TaskExecutor, mock_state_manager: MagicMock
@@ -506,10 +581,8 @@ class TestTaskExecutorExecuteTask:
         assert "Failed to record post-batch run parameters" in caplog.text
         assert "database unavailable" in caplog.text
 
-    def test_execute_batch_records_chip_history_in_execution_project(
-        self, executor: TaskExecutor
-    ) -> None:
-        """Test batch history uses the execution's project and chip scope."""
+    def test_execute_batch_does_not_snapshot_chip_history(self, executor: TaskExecutor) -> None:
+        """A batch records each qid's result but leaves chip history to the execution."""
         task: Any = MockTask()
         task.batch_run = MagicMock(return_value=None)
         session: Any = MockSession()
@@ -519,9 +592,9 @@ class TestTaskExecutorExecuteTask:
 
         executor.execute_batch(task, session, ["0", "4"], execution_record)
 
-        executor.history_recorder.create_chip_history_snapshot.assert_called_once_with(
-            "admin", chip_id="chip-1", project_id="proj-1"
-        )
+        executor.history_recorder.create_chip_history_snapshot.assert_not_called()
+        # One start record and one final record per qid.
+        assert executor.history_recorder.record_task_result.call_count == 4
 
     def test_execute_batch_continues_after_qid_validation_error(
         self, executor: TaskExecutor, mock_state_manager: MagicMock
@@ -611,7 +684,9 @@ class TestTaskExecutorExecuteTask:
             events.append(f"postprocess:{args[-1]}")
             return original_postprocess(*args)
 
-        def record_save(raw_data: list[Any], _name: str, _type: str, qid: str) -> list[str]:
+        def record_save(
+            raw_data: list[Any], _name: str, _type: str, qid: str, **_kwargs: Any
+        ) -> list[str]:
             events.append(f"save:{qid}")
             return [f"/{qid}.nc"]
 
@@ -791,7 +866,7 @@ class TestTaskExecutorExecuteTask:
             events.append("postprocess")
             return original_postprocess(*args)
 
-        def record_save(*args: Any) -> list[str]:
+        def record_save(*args: Any, **_kwargs: Any) -> list[str]:
             events.append("save")
             return []
 

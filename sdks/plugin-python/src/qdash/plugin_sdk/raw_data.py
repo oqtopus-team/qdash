@@ -1,5 +1,11 @@
 """Serializable raw-data artifacts produced by calibration tasks.
 
+A task's ``extract_raw_data`` returns artifacts QDash writes under the calibration
+directory. Any object satisfying :class:`RawDataArtifact` (a file ``extension``, an optional
+``media_type``, and ``write(path)``) is accepted, so a plugin may store HDF5, NPZ, JSON, or
+any other format. :class:`RawDataFile` builds one from bytes, a JSON payload, or a writer
+callable. NetCDF remains the default and the only format the QDash UI previews.
+
 ``NetCDFDataModel`` is a QDash-owned Pydantic base that writes one model as one NetCDF4
 file without importing Qubex. It writes the layout of Qubex ``DataModel`` (format
 ``qxdata`` version 1), so files stay readable by Qubex and by the API artifact preview:
@@ -21,6 +27,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import (
@@ -38,6 +45,8 @@ from typing import (
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import numpy as np
     import numpy.typing as npt
     from netCDF4 import Dataset
@@ -48,6 +57,9 @@ __all__ = [
     "NetCDFArtifact",
     "NetCDFDataModel",
     "PreFitRawData",
+    "RawDataArtifact",
+    "RawDataFile",
+    "normalize_raw_data_extension",
 ]
 
 
@@ -58,6 +70,120 @@ class NetCDFArtifact(Protocol):
     def save_netcdf(self, path: Path) -> object:
         """Write the artifact to ``path``."""
         ...
+
+
+@runtime_checkable
+class RawDataArtifact(Protocol):
+    """A raw-data artifact that writes itself as one file of any format.
+
+    Attributes:
+        extension: The file extension without a leading dot, such as ``"nc"``, ``"h5"``,
+            ``"npz"``, or ``"json"``. QDash names the stored file with it.
+        media_type: The IANA media type of the file, or ``None`` when unknown.
+    """
+
+    # Read-only, so a class attribute, a frozen dataclass field, or a property satisfies it.
+    @property
+    def extension(self) -> str:
+        """The file extension without a leading dot."""
+        ...
+
+    @property
+    def media_type(self) -> str | None:
+        """The IANA media type of the file, or ``None``."""
+        ...
+
+    def write(self, path: Path) -> Path | None:
+        """Write the artifact to ``path``, which already carries ``extension``."""
+        ...
+
+
+_MAX_EXTENSION_LENGTH: Final = 32
+_EXTENSION_PATTERN: Final = re.compile(r"[a-z0-9]+(?:[._+-][a-z0-9]+)*")
+
+
+def normalize_raw_data_extension(extension: str) -> str:
+    """Return ``extension`` lowercased without a leading dot, or raise ``ValueError``.
+
+    Only ASCII letters, digits, and single ``.``, ``_``, ``+``, or ``-`` separators between
+    them are accepted, so an extension can never add a path component to a file name.
+    """
+    if not isinstance(extension, str):
+        raise TypeError(f"Raw data extension must be a str, got {type(extension).__name__}")
+    normalized = extension.strip().removeprefix(".").lower()
+    if (
+        not normalized
+        or len(normalized) > _MAX_EXTENSION_LENGTH
+        or not _EXTENSION_PATTERN.fullmatch(normalized)
+    ):
+        raise ValueError(f"Unsafe or empty raw data file extension: {extension!r}")
+    return normalized
+
+
+@dataclass(frozen=True)
+class RawDataFile:
+    """A raw-data artifact of any format, held as bytes or produced by a writer.
+
+    Give exactly one of ``content`` or ``writer``; the factories :meth:`from_json` and
+    :meth:`from_writer` cover the common cases::
+
+        RawDataFile(content=h5_bytes, extension="h5", media_type="application/x-hdf5")
+        RawDataFile.from_json({"shots": [0, 1, 1]})
+        RawDataFile.from_writer(extension="npz", writer=lambda path: np.savez(path, x=x))
+
+    A writer receives the destination path and must create the file there; its return value
+    is ignored.
+    """
+
+    extension: str
+    content: bytes | None = None
+    media_type: str | None = None
+    writer: Callable[[Path], object] | None = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "extension", normalize_raw_data_extension(self.extension))
+        if (self.content is None) == (self.writer is None):
+            raise ValueError("RawDataFile needs exactly one of content or writer")
+        if self.content is not None:
+            if not isinstance(self.content, bytes | bytearray | memoryview):
+                raise TypeError(
+                    f"RawDataFile content must be bytes, got {type(self.content).__name__}"
+                )
+            object.__setattr__(self, "content", bytes(self.content))
+        if self.writer is not None and not callable(self.writer):
+            raise TypeError("RawDataFile writer must be callable")
+
+    @classmethod
+    def from_json(
+        cls,
+        payload: object,
+        *,
+        extension: str = "json",
+        media_type: str | None = "application/json",
+    ) -> RawDataFile:
+        """Return a file holding ``payload`` as strict UTF-8 JSON (no NaN or infinity)."""
+        text = json.dumps(payload, ensure_ascii=False, allow_nan=False)
+        return cls(content=text.encode("utf-8"), extension=extension, media_type=media_type)
+
+    @classmethod
+    def from_writer(
+        cls,
+        *,
+        extension: str,
+        writer: Callable[[Path], object],
+        media_type: str | None = None,
+    ) -> RawDataFile:
+        """Return a file that ``writer(path)`` streams to disk when QDash saves it."""
+        return cls(extension=extension, writer=writer, media_type=media_type)
+
+    def write(self, path: Path) -> Path:
+        """Write the file to ``path`` and return it."""
+        path_obj = Path(path)
+        if self.content is not None:
+            path_obj.write_bytes(self.content)
+        elif self.writer is not None:
+            self.writer(path_obj)
+        return path_obj
 
 
 def _require_ndarray(value: Any) -> Any:
@@ -89,12 +215,21 @@ _INVALID_NAME_CHARS: Final = re.compile(r"[^0-9A-Za-z_]")
 
 
 class NetCDFDataModel(BaseModel):
-    """Immutable model whose array fields are stored as NetCDF variables."""
+    """Immutable model whose array fields are stored as NetCDF variables.
+
+    It is a :class:`RawDataArtifact` whose ``write`` calls :meth:`save_netcdf`.
+    """
 
     format_name: ClassVar[str] = "qxdata"
     format_version: ClassVar[int] = 1
+    extension: ClassVar[str] = "nc"
+    media_type: ClassVar[str] = "application/x-netcdf"
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    def write(self, path: Path) -> Path:
+        """Write this model to ``path`` as NetCDF; the :class:`RawDataArtifact` entry point."""
+        return self.save_netcdf(path)
 
     def save_netcdf(self, path: str | Path) -> Path:
         """Write this model to ``path`` as a NetCDF4 file and return the path."""

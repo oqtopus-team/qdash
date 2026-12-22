@@ -59,7 +59,7 @@ export {
  * interrupted call reuses the action or intervention it already created.
  */
 
-export function registerAgentLoopTools(pi: ExtensionAPI, deps: AgentLoopDependencies): void {
+export function registerAgentLoopTools(pi: Pick<ExtensionAPI, "registerTool">, deps: AgentLoopDependencies): void {
   pi.registerTool({
     name: "qdash_list_agent_sessions",
     label: "QDash List Agent Sessions",

@@ -11,7 +11,8 @@ import { ChatThread } from "../ChatThread";
 vi.mock("@/contexts/AgentChatSessionContext", () => ({
   useAgentChatSessionContext: () => ({ activeSession: null, requestSessions: () => {} }),
 }));
-vi.mock("@/client/agent/agent", () => ({
+vi.mock("@/client/agent/agent", async () => ({
+  ...(await import("@/test/chatContextMocks")).chatContextClientMocks,
   useGetAgentPreferences: () => ({ data: undefined }),
   useListAgentSkills: () => ({ data: undefined }),
 }));

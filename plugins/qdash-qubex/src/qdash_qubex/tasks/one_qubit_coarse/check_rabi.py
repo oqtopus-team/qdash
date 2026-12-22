@@ -1,7 +1,10 @@
 import logging
 import math
+from collections.abc import Callable, Mapping
+from functools import cached_property
 from typing import Any, ClassVar
 
+import numpy as np
 import plotly.graph_objects as go
 from qubex.analysis import IQPlotter
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
@@ -22,6 +25,12 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    OneQubitBatchRunner,
+    has_label,
+    per_qubit_postprocess,
+)
+from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.validation import DEFAULT_RABI_R2_THRESHOLD
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -36,35 +45,53 @@ CONTROL_AMPLITUDE_MAX = 1.0
 logger = logging.getLogger(__name__)
 
 
+def _r2_value(read: Callable[[], Any], source: str, label: str) -> float | None:
+    """Return the R² ``read`` produces as a finite float, or None.
+
+    run() reads R² before the raw data is saved, so a missing, non-numeric, non-finite,
+    or raising value only leaves this candidate empty instead of losing the measurement.
+    """
+    try:
+        value = read()
+        if value is None or isinstance(value, (bool, np.bool_)):
+            return None
+        r2 = float(value)
+    except Exception:
+        logger.warning("CheckRabi %s R² for %s is unavailable", source, label, exc_info=True)
+        return None
+    return r2 if math.isfinite(r2) else None
+
+
+def _label_entry(container: Any, label: str) -> Any:
+    entries = container or {}
+    return entries.get(label) if hasattr(entries, "get") else None
+
+
+def _fit_r2(data: Any) -> Any:
+    fit = getattr(data, "fit", None)
+    if not callable(fit):
+        return None
+    fit_result = fit()
+    return fit_result.get("r2") if isinstance(fit_result, dict) else None
+
+
 def _extract_rabi_r2_candidates(result: Any, label: str) -> dict[str, float | None]:
-    """Extract Rabi R² candidates from data/fit and rabi_params."""
-    candidates: dict[str, float | None] = {
-        "data_r2": None,
-        "fit_r2": None,
-        "rabi_params_r2": None,
+    """Extract Rabi R² candidates from data/fit and rabi_params; never raise."""
+    data = _r2_source(lambda: _label_entry(getattr(result, "data", None), label))
+    rabi_param = _r2_source(lambda: _label_entry(getattr(result, "rabi_params", None), label))
+    return {
+        "data_r2": _r2_value(lambda: getattr(data, "r2", None), "data", label),
+        "fit_r2": _r2_value(lambda: _fit_r2(data), "fit", label),
+        "rabi_params_r2": _r2_value(lambda: getattr(rabi_param, "r2", None), "rabi_params", label),
     }
 
-    data_by_label = getattr(result, "data", None) or {}
-    data = data_by_label.get(label) if hasattr(data_by_label, "get") else None
-    if data is not None:
-        data_r2 = getattr(data, "r2", None)
-        if data_r2 is not None:
-            candidates["data_r2"] = float(data_r2)
-        fit = getattr(data, "fit", None)
-        if callable(fit):
-            fit_result = fit()
-            if isinstance(fit_result, dict):
-                fit_r2 = fit_result.get("r2")
-                if fit_r2 is not None:
-                    candidates["fit_r2"] = float(fit_r2)
 
-    rabi_params = getattr(result, "rabi_params", None) or {}
-    rabi_param = rabi_params.get(label) if hasattr(rabi_params, "get") else None
-    rabi_params_r2 = getattr(rabi_param, "r2", None)
-    if rabi_params_r2 is not None:
-        candidates["rabi_params_r2"] = float(rabi_params_r2)
-
-    return candidates
+def _r2_source(read: Callable[[], Any]) -> Any:
+    try:
+        return read()
+    except Exception:
+        logger.warning("CheckRabi result has no readable R² source", exc_info=True)
+        return None
 
 
 def _extract_rabi_r2(result: Any, label: str) -> float | None:
@@ -88,7 +115,7 @@ def _finite_rabi_validation_error(value: Any, field_name: str, label: str) -> st
     return None
 
 
-def _rabi_validation_error(result: Any, label: str) -> str | None:
+def _rabi_validation_error(task: QubexTask, result: Any, label: str) -> str | None:
     rabi_params = getattr(result, "rabi_params", None) or {}
     rabi_param = rabi_params.get(label) if hasattr(rabi_params, "get") else None
     if rabi_param is None:
@@ -116,8 +143,8 @@ def _rabi_validation_error(result: Any, label: str) -> str | None:
         return error
     if r2 is None:
         raise RuntimeError("r2 is not set")
-    if float(r2) < DEFAULT_RABI_R2_THRESHOLD:
-        return f"CheckRabi produced rabi_r2 below {DEFAULT_RABI_R2_THRESHOLD} for {label}: {r2}"
+    if task.r2_is_lower_than_threshold(float(r2)):
+        return f"CheckRabi produced rabi_r2 at or below {task.r2_threshold} for {label}: {r2}"
     return None
 
 
@@ -198,12 +225,20 @@ class CheckRabi(QubexTask):
     )
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
         """Process the results of the task."""
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
+        validation_error = _rabi_validation_error(self, result, label)
+        if validation_error is None:
+            # Stored here, not in run(), so the raw data is saved before this can fail.
+            exp = self.get_experiment(backend)
+            # Only this qubit's fit: a batch result also holds its group's other qubits.
+            exp.ctx.store_rabi_params({label: result.rabi_params[label]})
+            self.save_calibration(backend)
         self.output_parameters["rabi_amplitude"].value = result.rabi_params[label].amplitude
         self.output_parameters["rabi_amplitude"].error = result.data[label].fit()["amplitude_err"]
         self.output_parameters["rabi_frequency"].value = (
@@ -238,15 +273,19 @@ class CheckRabi(QubexTask):
         self.output_parameters["control_amplitude"].value = min(0.0125 / ratio, 0.99)
         self.output_parameters["maximum_rabi_frequency"].value = maximum_rabi_frequency
         output_parameters = self.attach_execution_id(execution_id)
-        figures = [result.data[label].fit().figure]
-        exp = self.get_experiment(backend)
-        iq_plotter = IQPlotter(state_centers=exp.state_centers)
-        iq_plotter.update({label: result.data[label].data})
-        figures.append(go.Figure(iq_plotter._widget.to_dict()))
+
+        def make_figures() -> list[go.Figure]:
+            exp = self.get_experiment(backend)
+            iq_plotter = IQPlotter(state_centers=exp.state_centers)
+            iq_plotter.update({label: result.data[label].data})
+            return [result.data[label].fit().figure, go.Figure(iq_plotter._widget.to_dict())]
+
+        figures, warnings = build_figures(make_figures, task_name=self.name, qid=qid)
         return PostProcessResult(
             output_parameters=output_parameters,
             figures=figures,
-            validation_error=_rabi_validation_error(result, label),
+            validation_error=validation_error,
+            warnings=warnings,
         )
 
     @override
@@ -265,9 +304,7 @@ class CheckRabi(QubexTask):
         if readout_amplitude_param is None:
             raise RuntimeError("readout_amplitude_param is not set")
 
-        # Get readout_amplitude from input_parameters (loaded from DB)
-        readout_amp = readout_amplitude_param.value
-        exp.params.readout_amplitude[label] = readout_amp
+        readout_amp = self._get_calibration_value("readout_amplitude")
 
         run_logger(logger).info(
             f"[run] CheckRabi params for {label}: "
@@ -276,19 +313,17 @@ class CheckRabi(QubexTask):
             f"readout_amplitude={readout_amp}"
         )
 
-        result = exp.obtain_rabi_params(
-            amplitudes={label: control_amplitude_param.value},
-            frequencies={label: control_frequency_param.value},
-            time_range=self.run_parameters["time_range"].get_value(),
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
-            targets=label,
-            store_params=False,
-        )
+        with self.session_overrides(backend, readout_amplitude={label: readout_amp}):
+            result = exp.obtain_rabi_params(
+                amplitudes={label: control_amplitude_param.value},
+                frequencies={label: control_frequency_param.value},
+                time_range=self.run_parameters["time_range"].get_value(),
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+                targets=label,
+                store_params=False,
+            )
 
-        if _rabi_validation_error(result, label) is None:
-            exp.ctx.store_rabi_params(result.rabi_params)
-            self.save_calibration(backend)
         r2_candidates = _extract_rabi_r2_candidates(result, label)
         r2 = _extract_rabi_r2(result, label)
         logger.warning(
@@ -303,3 +338,59 @@ class CheckRabi(QubexTask):
             r2_candidates["rabi_params_r2"],
         )
         return RunResult(raw_result=result, r2={qid: r2})
+
+    @cached_property
+    @override
+    def batch_runner(self) -> OneQubitBatchRunner:
+        """Runs every batch, one Rabi call per group."""
+        return OneQubitBatchRunner(
+            self,
+            measure_group=self._measure_group,
+            group_r2=self._group_r2,
+            missing_result=self._missing_result,
+            save_after_batch=self._save_after_batch,
+        )
+
+    def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
+        """Measure every group qubit's Rabi oscillation in one call, as ``run`` does for one."""
+        runner = self.batch_runner
+        labels = [self.get_qubit_label(backend, qid) for qid in qids]
+        amplitudes = {
+            label: runner.input_value(qid, "control_amplitude")
+            for qid, label in zip(qids, labels, strict=True)
+        }
+        frequencies = {
+            label: runner.input_value(qid, "control_frequency")
+            for qid, label in zip(qids, labels, strict=True)
+        }
+        run_logger(logger).info(
+            f"[batch_run] CheckRabi params: control_amplitude={amplitudes}, "
+            f"control_frequency={frequencies}"
+        )
+        with runner.readout_amplitudes(backend, qids):
+            result = self.get_experiment(backend).obtain_rabi_params(
+                amplitudes=amplitudes,
+                frequencies=frequencies,
+                time_range=self.run_parameters["time_range"].get_value(),
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+                targets=labels,
+                store_params=False,
+                # Qubex measures several targets one at a time unless asked otherwise.
+                simultaneous=True,
+            )
+        return dict.fromkeys(qids, result)
+
+    def _missing_result(self, backend: QubexBackend, qid: str, result: Any) -> str | None:
+        """A qubit fails when Qubex left it out of the fits or of the Rabi parameters."""
+        label = self.get_qubit_label(backend, qid)
+        rabi_params = getattr(result, "rabi_params", None)
+        if has_label(result, label) and isinstance(rabi_params, Mapping) and label in rabi_params:
+            return None
+        return f"Qubex returned no Rabi fit for {label}"
+
+    def _group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        return _extract_rabi_r2(result, self.get_qubit_label(backend, qid))
+
+    def _save_after_batch(self, backend: QubexBackend, r2: Mapping[str, float | None]) -> None:
+        """Save nothing: as after ``run``, postprocess stores each accepted qubit's fit."""

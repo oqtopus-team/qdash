@@ -16,6 +16,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
+from qdash_qubex.tasks._runtime.output_units import from_ns, to_ns
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.benchmark._coherence_limit import make_gate_time_sweep_figure
 
@@ -61,12 +62,9 @@ class Check1QGateCoherenceLimit(QubexTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         gate_time = self.run_parameters["drag_hpi_duration"].get_value()
-        t1_us = self._get_calibration_value("t1_average")
-        t2_us = self._get_calibration_value("t2_echo_average")
-
-        # Convert μs to ns to match gate_time unit
-        t1_ns = t1_us * 1000
-        t2_ns = t2_us * 1000
+        # Qubex takes T1 and T2 in ns, the unit of gate_time.
+        t1_ns = to_ns(self._get_calibration_value("t1_average"), Unit.us)
+        t2_ns = to_ns(self._get_calibration_value("t2_echo_average"), Unit.us)
 
         result = calc_1q_gate_coherence_limit(
             gate_time=gate_time,
@@ -99,7 +97,7 @@ class Check1QGateCoherenceLimit(QubexTask):
             )["fidelity"],
             title=(
                 f"1Q Gate Coherence Limit - {qid} "
-                f"(T1={t1_ns / 1000:.1f} μs, T2={t2_ns / 1000:.1f} μs)"
+                f"(T1={from_ns(t1_ns, Unit.us):.1f} μs, T2={from_ns(t2_ns, Unit.us):.1f} μs)"
             ),
         )
         return PostProcessResult(output_parameters=output_parameters, figures=[fig])

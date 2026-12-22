@@ -9,18 +9,30 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
+from qdash.datamodel.task import TaskStatusModel
 from qdash.repository import (
     MongoChipHistoryRepository,
     MongoTaskResultHistoryRepository,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from qdash.datamodel.execution import ExecutionModel
     from qdash.datamodel.task import BaseTaskResultModel
     from qdash.plugin_sdk import TaskProgress
     from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
 
 logger = logging.getLogger(__name__)
+
+_TERMINAL_TASK_STATUSES = frozenset(
+    {
+        TaskStatusModel.COMPLETED,
+        TaskStatusModel.FAILED,
+        TaskStatusModel.SKIPPED,
+        TaskStatusModel.CANCELLED,
+    }
+)
 
 
 @runtime_checkable
@@ -38,9 +50,15 @@ class TaskResultHistoryRepoProtocol(Protocol):
         ...
 
     def update_progress(
-        self, *, project_id: str | None, task_id: str, progress: dict[str, object]
+        self, *, project_id: str | None, task_ids: Sequence[str], progress: dict[str, object]
     ) -> None:
-        """Update live progress on a task result document."""
+        """Update live progress on the given task result documents."""
+        ...
+
+    def update_raw_data_path(
+        self, *, project_id: str | None, task_id: str, raw_data_path: list[str]
+    ) -> None:
+        """Store saved raw data paths on a task result document."""
         ...
 
 
@@ -108,8 +126,8 @@ class TaskHistoryRecorder:
     ) -> None:
         """Record a task result to the history.
 
-        This method saves the task result to history and optionally
-        records provenance for data lineage tracking.
+        This method saves the task result to history and, once the task reaches a
+        terminal status, optionally records provenance for data lineage tracking.
 
         Parameters
         ----------
@@ -125,8 +143,10 @@ class TaskHistoryRecorder:
             logger.exception("Failed to record task result")
             raise
 
-        # Record provenance if enabled (non-blocking)
-        if self.provenance_recorder is not None:
+        # Provenance is recorded once, from the final state: the activity is upserted by
+        # task id and outputs are versioned only on completion, so the RUNNING writes
+        # would be overwritten and only repeat the input-entity lookups.
+        if self.provenance_recorder is not None and task.status in _TERMINAL_TASK_STATUSES:
             try:
                 self.provenance_recorder.record_from_task(task, execution_model)
             except Exception as e:
@@ -134,14 +154,35 @@ class TaskHistoryRecorder:
                 logger.warning("Failed to record provenance for task %s: %s", task.name, e)
 
     def update_progress(
-        self, *, project_id: str | None, task_id: str, progress: TaskProgress
+        self, *, project_id: str | None, task_ids: Sequence[str], progress: TaskProgress
     ) -> None:
-        """Persist a live task progress snapshot without result side effects."""
+        """Persist one live progress snapshot on every given task, without result side effects."""
         self.task_result_history_repo.update_progress(
             project_id=project_id,
-            task_id=task_id,
+            task_ids=task_ids,
             progress=progress.to_dict(),
         )
+
+    def update_raw_data_path(
+        self, *, project_id: str | None, task_id: str, raw_data_path: list[str]
+    ) -> None:
+        """Persist the task's raw data paths as soon as the files are saved.
+
+        Postprocessing can fail or the worker can crash before the task's final
+        record is written; this keeps the saved files referenced in history. A
+        storage error is logged and not raised: the final record writes the paths
+        again.
+        """
+        try:
+            self.task_result_history_repo.update_raw_data_path(
+                project_id=project_id, task_id=task_id, raw_data_path=raw_data_path
+            )
+        except Exception:
+            logger.warning(
+                "Failed to persist raw data paths for task %s before postprocess",
+                task_id,
+                exc_info=True,
+            )
 
     def set_source_task_id(
         self,

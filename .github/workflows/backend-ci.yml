@@ -24,6 +24,7 @@ on:
       - "plugins/qdash-qubex-emulator/**"
       - "plugins/qdash-qibocal-emulator/**"
       - "plugins/qdash-tergite-emulator/**"
+      - "plugins/qdash-qm/**"
       - "plugins/qdash-slack/**"
       - "examples/minimal-backend-plugin/**"
       - "tests/**"
@@ -58,6 +59,7 @@ on:
       - "plugins/qdash-qubex-emulator/**"
       - "plugins/qdash-qibocal-emulator/**"
       - "plugins/qdash-tergite-emulator/**"
+      - "plugins/qdash-qm/**"
       - "plugins/qdash-slack/**"
       - "examples/minimal-backend-plugin/**"
       - "tests/**"
@@ -230,11 +232,11 @@ jobs:
             --cov=plugins/qdash-slack/src/qdash_slack \
             --cov-report=xml --cov-report=term
 
-      # The Qibocal and Tergite emulator plugins and the starter example have their own pytest
-      # config and are not workspace members, so each runs on its own against the plugin SDK and
-      # QDash installed above. Qibocal and tergite-tuner are not installed, so these are the
-      # mocked suites; the real_backend tests skip themselves and run in
-      # plugin-emulators-real.yml.
+      # The Qibocal and Tergite emulator plugins, the Quantum Machines plugin, and the starter
+      # example have their own pytest config and are not workspace members, so each runs on its
+      # own against the plugin SDK and QDash installed above. Qibocal, tergite-tuner, qm-qua,
+      # and QuAM are not installed, so these are the mocked suites; the Qibocal and Tergite
+      # real_backend tests skip themselves and run in plugin-emulators-real.yml.
       - name: Run qdash-qibocal-emulator plugin tests
         if: matrix.shard == 1
         env:
@@ -246,6 +248,12 @@ jobs:
         env:
           PYTHONPATH: plugins/qdash-tergite-emulator/src
         run: uv run --no-sync pytest plugins/qdash-tergite-emulator/tests -q
+
+      - name: Run qdash-qm plugin tests
+        if: matrix.shard == 1
+        env:
+          PYTHONPATH: plugins/qdash-qm/src
+        run: uv run --no-sync pytest plugins/qdash-qm/tests -q
 
       - name: Run minimal backend plugin example tests
         if: matrix.shard == 1
@@ -307,3 +315,8 @@ jobs:
         env:
           PYTHONPATH: plugins/qdash-tergite-emulator/src
         run: uv run --no-sync pytest plugins/qdash-tergite-emulator/tests -q
+
+      - name: Run qdash-qm plugin tests without Qubex
+        env:
+          PYTHONPATH: plugins/qdash-qm/src
+        run: uv run --no-sync pytest plugins/qdash-qm/tests -q

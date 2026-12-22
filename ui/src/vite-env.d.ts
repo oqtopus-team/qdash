@@ -6,6 +6,8 @@ interface ImportMetaEnv {
   readonly VITE_TIMEZONE?: string;
   readonly VITE_ENV?: string;
   readonly VITE_DEFAULT_THEME?: string;
+  /** Set by Vitest while tests run. */
+  readonly VITEST?: boolean | string;
 }
 
 interface ImportMeta {

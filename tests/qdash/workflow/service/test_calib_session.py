@@ -725,6 +725,28 @@ class TestExecutionRuntimeInitialization:
         execution_record.reload.assert_not_called()
         assert session._initialized is False
 
+    def test_borrowed_session_collects_garbage_after_release(
+        self, mock_flow_session_deps, monkeypatch
+    ):
+        """A long-lived Dask worker collects each MUX round's garbage once its backend is gone."""
+        from qdash.workflow.service._internal.runtime import worker as worker_module
+
+        settings = _settings()
+        spec = WorkerSpec(
+            settings=settings.for_worker(),
+            lease=WorkerLease(execution_id="parent-execution"),
+            mux_mapping=LEGACY_MAPPING,
+        )
+        events: list[str] = []
+        monkeypatch.setattr(worker_module.gc, "collect", lambda: events.append("gc") or 0)
+
+        with borrowed_session(spec, ["0"]) as session:
+            backend = session.backend
+            assert isinstance(backend, MockBackend)
+            backend.disconnect.side_effect = lambda: events.append("release")
+
+        assert events == ["release", "gc"]
+
     def test_initialize_takes_a_free_lock_itself(self, mock_flow_session_deps, monkeypatch):
         """Runs that never went through the API, such as cron schedules, lock here."""
         _stub_prefect_flow_run_context(monkeypatch, flow_run_id="flow-run-9")
@@ -1014,9 +1036,9 @@ def test_pipeline_owns_one_execution_per_calibration_step(
         return {qid: {"status": "success", "task_id": f"{name}-{qid}"} for qid in qids}
 
     monkeypatch.setattr(ExecutionRuntime, "execute_task_batch", run_batch)
-    # The batch path runs only tasks that implement batch_run.
+    # The batch path runs only qubit-level tasks that implement batch_run.
     check_task, fine_task = (
-        ("CheckQubitSpectroscopy", "CheckResonatorSpectroscopy")
+        ("CheckQubitSpectroscopy", "CheckControlAmplitude")
         if mode == "simultaneous_spectroscopy"
         else ("CheckRabi", "CheckRamsey")
     )
@@ -1071,6 +1093,100 @@ def test_pipeline_owns_one_execution_per_calibration_step(
     assert env.lock.unlock_calls == ["exec-reserved"]
     assert env.lock.locked is False
     assert session.flow_name == "one"
+
+
+def test_pipeline_preflight_rejects_bringupv2_under_simultaneous_spectroscopy(
+    pipeline_execution_env, monkeypatch
+):
+    """The batch-mode check runs at pipeline preflight, before ConfigureAll or the backend.
+
+    Regression: the check ran only inside the strategy, after ConfigureAll had
+    configured the boxes and the step's Execution had connected the backend.
+    """
+    import importlib
+
+    from qdash.datamodel.task_call import normalize_calls
+    from qdash.workflow.service.steps import BringUp, ConfigureAll
+
+    bringupv2 = importlib.import_module("qdash_qubex.templates.bringupv2")
+    env = pipeline_execution_env
+    configure = MagicMock(side_effect=AssertionError("ConfigureAll must not run"))
+    monkeypatch.setattr(ConfigureAll, "execute", configure)
+    session = _session(lock_repo=env.lock, counter_repo=IncrementingExecutionCounterRepository(2))
+
+    with pytest.raises(ValueError, match="simultaneous_spectroscopy cannot run this step") as error:
+        session.run_pipeline(
+            QubitTargets(["0", "1", "2", "3"]),
+            steps=[
+                ConfigureAll(mux_ids=[0]),
+                BringUp(
+                    execution_mode="simultaneous_spectroscopy",
+                    tasks=list(normalize_calls(bringupv2.BRINGUPV2_TASKS)),
+                ),
+            ],
+        )
+
+    assert "(CheckResonatorQubitMapping): task is MUX-level" in str(error.value)
+    configure.assert_not_called()
+    # No step Execution was opened, so no backend was connected.
+    assert env.records == []
+
+
+def test_pipeline_preflight_rejects_parallel_batch_bringup_on_qubit_targets(
+    pipeline_execution_env, monkeypatch
+):
+    """BringUp's parallel_batch runs MUX targets only; the pipeline rejects others up front."""
+    from qdash.workflow.service.steps import BringUp, ConfigureAll
+
+    env = pipeline_execution_env
+    configure = MagicMock(side_effect=AssertionError("ConfigureAll must not run"))
+    monkeypatch.setattr(ConfigureAll, "execute", configure)
+    session = _session(lock_repo=env.lock, counter_repo=IncrementingExecutionCounterRepository(2))
+
+    with pytest.raises(ValueError, match="parallel_batch needs MUX targets, got QubitTargets"):
+        session.run_pipeline(
+            QubitTargets(["0", "1", "2", "3"]),
+            steps=[
+                ConfigureAll(mux_ids=[0]),
+                BringUp(
+                    execution_mode="parallel_batch",
+                    tasks=[TaskCall(name="CheckResonatorSpectroscopy")],
+                ),
+            ],
+        )
+
+    configure.assert_not_called()
+    assert env.records == []
+
+
+def test_pipeline_preflight_rejects_parallel_batch_targets_without_a_representative(
+    pipeline_execution_env, monkeypatch
+):
+    """A MUX-level batch call needs the representative of every MUX it keeps members of."""
+    from qdash.workflow.service.steps import ConfigureAll, OneQubit
+
+    env = pipeline_execution_env
+    configure = MagicMock(side_effect=AssertionError("ConfigureAll must not run"))
+    monkeypatch.setattr(ConfigureAll, "execute", configure)
+    session = _session(lock_repo=env.lock, counter_repo=IncrementingExecutionCounterRepository(2))
+
+    with pytest.raises(ValueError, match="parallel_batch cannot run these targets") as error:
+        session.run_pipeline(
+            QubitTargets(["1", "2", "3"]),
+            steps=[
+                ConfigureAll(mux_ids=[0]),
+                OneQubit(
+                    execution_mode="parallel_batch",
+                    tasks=[TaskCall(name="CheckResonatorSpectroscopy")],
+                ),
+            ],
+        )
+
+    assert "MUX 0 keeps qubits ['1', '2', '3'] but excludes its representative 0" in str(
+        error.value
+    )
+    configure.assert_not_called()
+    assert env.records == []
 
 
 @pytest.mark.parametrize("cancel", [False, True])

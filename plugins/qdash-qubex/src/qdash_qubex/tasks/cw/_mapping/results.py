@@ -5,7 +5,8 @@ from __future__ import annotations
 import functools
 import logging
 import math
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from qdash.plugin_sdk import run_logger, set_figure_role
 from qdash_qubex.analysis.spectroscopy import (
@@ -15,13 +16,14 @@ from qdash_qubex.analysis.spectroscopy import (
     create_mapping_grid_figure,
     withheld_mapped_qids,
 )
+from qdash_qubex.tasks._runtime.raw_data import scan_raw_data
 from qdash_qubex.tasks.cw._mapping.candidates import (
     DUPLICATE_CANDIDATE_TOLERANCE,
     StoredReadout,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Sequence
 
     import numpy as np
     import plotly.graph_objs as go
@@ -172,3 +174,25 @@ def log_outcomes(
             run_logger(logger).info(
                 f"[{task_name}] qid={member} {outcome.status}: {outcome.reason}"
             )
+
+
+def spectroscopy_artifacts(raw: Mapping[str, Any]) -> list[Any]:
+    """One raw-data artifact per measured (qubit, candidate) spectroscopy of one MUX result."""
+    spectroscopy = raw.get("spectroscopy", {})
+    artifacts = []
+    for key, result in spectroscopy.items():
+        data = getattr(result, "data", result)
+        if not isinstance(data, Mapping):
+            continue
+        artifact = scan_raw_data(
+            key,
+            data.get("data", data.get("phases")),
+            {
+                "power_range": data.get("power_range"),
+                "frequency_range": data.get("frequency_range"),
+            },
+            source_type="qubex.qubit_spectroscopy",
+        )
+        if artifact is not None:
+            artifacts.append(artifact)
+    return artifacts

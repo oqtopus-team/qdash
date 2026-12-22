@@ -66,6 +66,27 @@ def test_task_result_document_preserves_quality_metrics(init_db) -> None:
     assert document.quality_metrics == {"r2": 0.95}
 
 
+def test_task_result_document_records_the_execution_backend(init_db) -> None:
+    """A task result stores the backend its execution ran on; an unknown one never erases it."""
+    task = _sample_task()
+    execution = _sample_execution_model().model_copy(update={"backend": "qubex_emulator"})
+
+    inserted = TaskResultHistoryDocument.upsert_document(task, execution)
+    assert inserted.backend == "qubex_emulator"
+
+    TaskResultHistoryDocument.upsert_document(task, _sample_execution_model())
+    stored = TaskResultHistoryDocument.find_one({"task_id": task.task_id}).run()
+    assert stored is not None
+    assert stored.backend == "qubex_emulator"
+
+
+def test_task_result_document_without_a_backend_reads_as_none(init_db) -> None:
+    """A result recorded before backends were stored names none."""
+    document = TaskResultHistoryDocument.from_datamodel(_sample_task(), _sample_execution_model())
+
+    assert document.backend is None
+
+
 def test_task_result_document_keeps_quality_warnings_on_insert_and_update(init_db) -> None:
     """Task warnings are stored with the result, and an update replaces them."""
     task = _sample_task()
@@ -587,3 +608,62 @@ def test_list_by_task_ids_stays_in_the_project(init_db) -> None:
     )
 
     assert [doc.task_id for doc in docs] == ["task-1"]
+
+
+def test_update_raw_data_path_sets_paths_without_touching_the_result(init_db) -> None:
+    """Raw data paths are stored before postprocess while the task is still running."""
+    task = _sample_task()
+    task.status = TaskStatusModel.RUNNING
+    execution = _sample_execution_model()
+    repository = MongoTaskResultHistoryRepository()
+    repository.save(task, execution)
+
+    repository.update_raw_data_path(
+        project_id=execution.project_id,
+        task_id=task.task_id,
+        raw_data_path=["/calib/raw_data/CheckQubitSpectroscopy_0_raw_0.nc"],
+    )
+
+    stored = TaskResultHistoryDocument.find_one({"task_id": task.task_id}).run()
+    assert stored is not None
+    assert stored.raw_data_path == ["/calib/raw_data/CheckQubitSpectroscopy_0_raw_0.nc"]
+    assert stored.status == TaskStatusModel.RUNNING
+
+
+def test_update_progress_sets_every_listed_task_in_one_write(init_db) -> None:
+    """A batch's shared progress lands on each of its tasks, scoped to the project."""
+    collection = init_db[TaskResultHistoryDocument.Settings.name]
+    collection.insert_many(
+        [
+            {"project_id": "p1", "task_id": "t0", "note": {"keep": 1}},
+            {"project_id": "p1", "task_id": "t1", "note": {}},
+            {"project_id": "p1", "task_id": "t2", "note": {}},
+            {"project_id": "p2", "task_id": "t0", "note": {}},
+        ]
+    )
+    progress: dict[str, object] = {"current": 2, "total": 5}
+
+    with patch.object(collection, "update_one") as update_one:
+        MongoTaskResultHistoryRepository().update_progress(
+            project_id="p1", task_ids=["t0", "t1"], progress=progress
+        )
+
+    update_one.assert_not_called()
+    notes = {(row["project_id"], row["task_id"]): row["note"] for row in collection.find()}
+    assert notes == {
+        ("p1", "t0"): {"keep": 1, "progress": progress},
+        ("p1", "t1"): {"progress": progress},
+        ("p1", "t2"): {},
+        ("p2", "t0"): {},
+    }
+
+
+def test_update_progress_with_no_tasks_writes_nothing(init_db) -> None:
+    collection = init_db[TaskResultHistoryDocument.Settings.name]
+
+    with patch.object(collection, "update_many") as update_many:
+        MongoTaskResultHistoryRepository().update_progress(
+            project_id="p1", task_ids=[], progress={"current": 1}
+        )
+
+    update_many.assert_not_called()

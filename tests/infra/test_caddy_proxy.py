@@ -1053,6 +1053,11 @@ RUNTIME_CONFIG = b'window.__QDASH_CONFIG__ = {"env":"staging"};\n'
 # Longer than Caddy's minimum for compression.
 ASSET = b"export const chunk = 1;\n" * 64
 FAVICON = b"\x89PNG\r\n"
+# Sidecars ui/Dockerfile writes. Caddy sends them unchanged, so marker bytes stand in for the
+# compressed data and show which file answered.
+PRECOMPRESSED_ASSET = b"export const vendor = 2;\n" * 64
+PRECOMPRESSED_ZSTD = b"zstd sidecar"
+PRECOMPRESSED_GZIP = b"gzip sidecar"
 IMMUTABLE = "public, max-age=31536000, immutable"
 
 
@@ -1065,6 +1070,9 @@ def spa_proxy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, An
     (root / "index.html").write_bytes(INDEX_HTML)
     (root / "runtime-config.js").write_bytes(RUNTIME_CONFIG)
     (root / "assets/index-abc123.js").write_bytes(ASSET)
+    (root / "assets/vendor-def456.js").write_bytes(PRECOMPRESSED_ASSET)
+    (root / "assets/vendor-def456.js.zst").write_bytes(PRECOMPRESSED_ZSTD)
+    (root / "assets/vendor-def456.js.gz").write_bytes(PRECOMPRESSED_GZIP)
     (root / "favicon.png").write_bytes(FAVICON)
     api = MockServer(("127.0.0.1", 0), MockHandler)
     api.daemon_threads = True
@@ -1130,6 +1138,29 @@ def test_spa_compresses_assets(spa_proxy: dict[str, Any]) -> None:
     assert status == 200
     assert headers["Content-Encoding"] == "gzip"
     assert headers["Cache-Control"] == IMMUTABLE
+
+
+@pytest.mark.parametrize(
+    ("accept_encoding", "encoding", "body"),
+    [
+        ("zstd, gzip", "zstd", PRECOMPRESSED_ZSTD),
+        ("gzip", "gzip", PRECOMPRESSED_GZIP),
+        (None, None, PRECOMPRESSED_ASSET),
+    ],
+)
+def test_spa_serves_precompressed_sidecars(
+    spa_proxy: dict[str, Any], accept_encoding: str | None, encoding: str | None, body: bytes
+) -> None:
+    """An asset with sidecars from ui/Dockerfile is served from the sidecar the browser accepts."""
+    headers = {"Accept-Encoding": accept_encoding} if accept_encoding is not None else {}
+    status, received_headers, received = request(
+        spa_proxy, "/assets/vendor-def456.js", headers=headers
+    )
+
+    assert status == 200
+    assert received_headers.get("Content-Encoding") == encoding
+    assert received == body
+    assert received_headers["Cache-Control"] == IMMUTABLE
 
 
 def test_spa_keeps_the_shared_routes(spa_proxy: dict[str, Any]) -> None:

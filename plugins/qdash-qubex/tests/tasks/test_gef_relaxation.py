@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import DEFAULT, MagicMock
 
 import numpy as np
 import plotly.graph_objects as go
@@ -142,6 +142,10 @@ def test_run_passes_calibrations_and_measurement_options(
     task = _task()
     exp = _experiment()
     measure = MagicMock(return_value=_result())
+    seen: list[dict[str, float]] = []
+    measure.side_effect = lambda *_args, **_kwargs: (
+        seen.append(dict(exp.params.readout_amplitude)) or DEFAULT
+    )
     monkeypatch.setattr(qubex.contrib, "characterize_gef_relaxation", measure, raising=False)
     backend = cast("Any", SimpleNamespace(get_instance=lambda: exp))
 
@@ -149,7 +153,8 @@ def test_run_passes_calibrations_and_measurement_options(
 
     assert isinstance(run_result.raw_result, _GEFRelaxationRunPayload)
     assert run_result.raw_result.target == "Q00"
-    assert exp.params.readout_amplitude["Q00"] == 0.2
+    assert seen == [{"Q00": 0.2}]
+    assert exp.params.readout_amplitude == {"Q00": 0.01}
     assert exp.applied_frequencies == [{"Q00_ge": 5.0, "Q00_ef": 4.7, "Q00_read": 6.1}]
     measure.assert_called_once_with(
         exp,

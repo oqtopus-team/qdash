@@ -18,6 +18,15 @@
     "function_name": "bringupv2"
   },
   {
+    "id": "bringupv3",
+    "name": "Bring-up v3 (Experimental)",
+    "description": "Experimental: do not use in production. One-step bring-up for high-parallelism QuEL-3 setups: a single bringup_batch step runs CheckResonatorSpectroscopy, CheckResonatorQubitMapping, CheckQubitSpectroscopy, CheckControlAmplitude and CheckAdaptiveChevron in parallel_batch mode, keeping the MUXes of one box in one worker process and measuring each chunk's MUXes together (the mapping drives one MUX slot of every MUX at a time, and the qubit-level tasks measure the same readout-band pair of every MUX at once), with at most max_parallel_workers processes (unset uses QDASH_MAX_PARALLEL_WORKERS). A broken MUX or chunk fails alone. Requires explicit mux_ids.",
+    "category": "experimental",
+    "backend": "qubex",
+    "filename": "bringupv3.py",
+    "function_name": "bringupv3"
+  },
+  {
     "id": "box_setup",
     "name": "Box Setup",
     "description": "Box setup with capture delay correction for QuEL-1 and QuEL-3: ConfigureAll -> CorrectCaptureDelay once per MUX. Sweeps the capture delay with a fixed readout tone, then writes capture_delay.yaml (and capture_delay_word.yaml on QuEL-1). Requires explicit mux_ids; run first, before resonator spectroscopy.",
@@ -70,6 +79,15 @@
     "backend": "qubex",
     "filename": "one_qubit.py",
     "function_name": "one_qubit"
+  },
+  {
+    "id": "one_qubit_batch",
+    "name": "1Q Calibration (batch, Experimental)",
+    "description": "Experimental: do not use in production. The 1Q Calibration stages and task lists in parallel_batch mode instead of parallel_by_round: MUXes of one box stay in one worker process, each process runs every call once over its chunk's active qubits, measuring one MUX slot of every MUX at a time, with at most max_parallel_workers processes (unset uses QDASH_MAX_PARALLEL_WORKERS; fewer workers use less memory). Requires explicit mux_ids or qids; check_only runs the coarse stage alone.",
+    "category": "experimental",
+    "backend": "qubex",
+    "filename": "one_qubit_batch.py",
+    "function_name": "one_qubit_batch"
   },
   {
     "id": "coarse_one",

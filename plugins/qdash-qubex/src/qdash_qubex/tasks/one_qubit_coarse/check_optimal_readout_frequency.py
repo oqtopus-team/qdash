@@ -1,4 +1,5 @@
-from typing import ClassVar
+from functools import cached_property
+from typing import ClassVar, Final
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
@@ -8,18 +9,30 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    PreProcessResult,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
+    inputs,
     outputs,
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params
-from qdash_qubex.tasks.base import (
-    QubexTask,
-    readout_duration_run_parameter,
+from qdash_qubex.tasks._multiplexed.one_qubit import (
+    OneQubitBatchRunner,
+    per_qubit_postprocess,
 )
+from qdash_qubex.tasks._runtime.input_loading import (
+    qubit_role_data_sources,
+    resolve_available_inputs,
+)
+from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
+
+# Looked up, not declared: the task requires no inputs, but uses the readout
+# amplitude CheckOptimalReadoutAmplitude stored for the qubit when there is one.
+_STORED_READOUT_AMPLITUDE: Final = inputs(params.readout_amplitude)
+_READOUT_AMPLITUDE: Final = "readout_amplitude"
 
 
 class CheckOptimalReadoutFrequency(QubexTask):
@@ -65,6 +78,7 @@ class CheckOptimalReadoutFrequency(QubexTask):
     )
 
     @override
+    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -82,14 +96,53 @@ class CheckOptimalReadoutFrequency(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
 
-        # Apply frequency override if qubit_frequency was explicitly provided
-        with self._apply_frequency_override(backend, qid):
-            result = exp.find_optimal_readout_frequency(
-                target=label,
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                objective="fidelity",
-            )
+        result = exp.find_optimal_readout_frequency(
+            target=label,
+            readout_amplitude=self._readout_amplitude(),
+            n_shots=self.run_parameters["shots"].get_value(),
+            shot_interval=self.run_parameters["interval"].get_value(),
+            objective="fidelity",
+        )
 
         self.save_calibration(backend)
         return RunResult(raw_result=result)
+
+    @override
+    def preprocess(self, backend: QubexBackend, qid: str) -> PreProcessResult:
+        """Resolve the qubit's stored readout amplitude into the recorded inputs.
+
+        CheckOptimalReadoutAmplitude stores a new amplitude without changing the
+        Qubex session, which keeps the one it loaded until Configure runs again;
+        resolving the stored value lets a later run in the same session use it.
+        It is recorded with the inputs, so a re-execution replays the amplitude of
+        the original run (its snapshot), never the current one; a snapshot without
+        it uses the Qubex session's.
+        """
+        result = super().preprocess(backend, qid)
+        if self.input_parameters_from_snapshot or _READOUT_AMPLITUDE in self.input_parameters:
+            return result
+        if backend.config.get("project_id") and backend.config.get("chip_id"):
+            stored = resolve_available_inputs(
+                _STORED_READOUT_AMPLITUDE,
+                qubit_role_data_sources(backend.get_qubit_calibration_data(qid)),
+            )
+            self.input_parameters.update(
+                (name, model) for name, model in stored.items() if model.value is not None
+            )
+        return PreProcessResult(
+            input_parameters=self.input_parameters, run_parameters=self.run_parameters
+        )
+
+    def _readout_amplitude(self) -> float | None:
+        """The resolved readout amplitude, or ``None`` to use the Qubex session's."""
+        parameter = self.input_parameters.get(_READOUT_AMPLITUDE)
+        return None if parameter is None or parameter.value is None else float(parameter.value)
+
+    @cached_property
+    @override
+    def batch_runner(self) -> OneQubitBatchRunner:
+        """Runs every batch, each qubit of a group in turn; ``run`` reports no R².
+
+        Qubex's find_optimal_readout_frequency takes one target.
+        """
+        return OneQubitBatchRunner(self, reports_r2=False)

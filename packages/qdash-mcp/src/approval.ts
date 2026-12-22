@@ -1,0 +1,131 @@
+/**
+ * Approval of one reviewed QDash write (`REVIEWED_WRITE_TOOL_NAMES`) by the MCP client's user,
+ * asked through MCP elicitation. The steps and texts are pi-qdash's own, as the pi CLI write
+ * gate and the QDash web Agent use them:
+ *
+ * 1. the validated arguments are snapshot as canonical JSON (`canonicalArgs`); arguments that
+ *    are not plain JSON data are refused;
+ * 2. `preApprovalProblems` refuses a call QDash would refuse, before anyone is asked;
+ * 3. a call that names a stored pipeline plan (`needsApprovalPreview`) fetches that plan as the
+ *    caller (`resolvePipelinePlanPreview`); a plan that cannot be shown is refused;
+ * 4. the user sees `gateDialogMessage` for exactly that snapshot and plan, and approves with an
+ *    explicit `approve: true`. A client without form elicitation cannot ask, so the write is
+ *    refused: no tool argument or model output ever approves one.
+ *
+ * Only then does the tool run, once, with the frozen snapshot and `HOST_WRITE_APPROVAL_KEY`
+ * naming that call (and the plan shown), so pi-qdash's own `requireWriteApproval` checks the
+ * same binding again inside the tool.
+ */
+import {
+  cancelledApprovalMessage,
+  canonicalArgs,
+  unserializableArgsMessage,
+  type HostWriteApproval,
+} from "@oqtopus-team/pi-qdash/extensions/lib/approval/write-approval.ts";
+import { gateDialogMessage } from "@oqtopus-team/pi-qdash/extensions/lib/approval/write-gate.ts";
+import {
+  needsApprovalPreview,
+  resolvePipelinePlanPreview,
+  type ApprovalPreview,
+} from "@oqtopus-team/pi-qdash/extensions/lib/approval/pipeline-plan-preview.ts";
+import { errorText } from "@oqtopus-team/pi-qdash/extensions/lib/connection/errors.ts";
+import type { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connection/qdash-connection.ts";
+import { preApprovalProblems } from "@oqtopus-team/pi-qdash/extensions/lib/policy/agent-session-policy.ts";
+
+/** What the user is asked to approve: one call, described by pi-qdash's review text. */
+export interface WriteApprovalRequest {
+  readonly toolName: string;
+  /** The complete review: what the write does, the plan it runs, and every argument. */
+  readonly message: string;
+  readonly signal?: AbortSignal;
+}
+
+export type WriteApprovalDecision = { approved: true } | { approved: false; reason: string };
+
+/** Asks the user; resolves with their decision and never treats a failure as approval. */
+export type WriteApprover = (request: WriteApprovalRequest) => Promise<WriteApprovalDecision>;
+
+export type ReviewedWrite =
+  | {
+      ok: true;
+      /** The approved snapshot, frozen: the tool runs with exactly these arguments. */
+      params: Record<string, unknown>;
+      approval: HostWriteApproval;
+    }
+  | { ok: false; message: string };
+
+/** Why a reviewed write was refused on a client that cannot ask its user. */
+export function elicitationRequiredMessage(toolName: string): string {
+  return (
+    `${toolName} was not run: it is a QDash write the user must approve, and this MCP client ` +
+    "does not support form elicitation, so the server cannot ask. No argument approves a " +
+    "write. Use an MCP client with elicitation, or the QDash web Agent or pi CLI."
+  );
+}
+
+function deepFrozen<T>(value: T): T {
+  if (value !== null && typeof value === "object") {
+    for (const item of Object.values(value)) deepFrozen(item);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function refused(message: string): ReviewedWrite {
+  return { ok: false, message };
+}
+
+/**
+ * Ask for approval of `toolName` call `toolCallId` with the validated `params`, as the caller of
+ * `connect`. Resolves with the snapshot and host approval to run it with, or why it was refused;
+ * nothing is written to QDash here.
+ */
+export async function approveReviewedWrite(
+  toolName: string,
+  toolCallId: string,
+  params: Record<string, unknown>,
+  options: {
+    connect(): Promise<QDashConnection>;
+    approve?: WriteApprover;
+    signal?: AbortSignal;
+  },
+): Promise<ReviewedWrite> {
+  const { signal } = options;
+  const canonical = canonicalArgs(params);
+  if (canonical === undefined) return refused(unserializableArgsMessage(toolName));
+  const problems = preApprovalProblems(toolName, JSON.parse(canonical));
+  if (problems) return refused(problems);
+  // Checked before any plan is fetched: a client that cannot ask costs QDash nothing.
+  if (!options.approve) return refused(elicitationRequiredMessage(toolName));
+  if (signal?.aborted) return refused(cancelledApprovalMessage(toolName));
+
+  let preview: ApprovalPreview | undefined;
+  if (needsApprovalPreview(toolName, JSON.parse(canonical))) {
+    try {
+      const connection = await options.connect();
+      const fetched = await resolvePipelinePlanPreview(
+        connection.qdash.pipelines,
+        JSON.parse(canonical) as Record<string, unknown>,
+      );
+      preview = deepFrozen(structuredClone(fetched));
+    } catch (error) {
+      return refused(`${toolName} was not run: ${errorText(error)}`);
+    }
+  }
+  if (signal?.aborted) return refused(cancelledApprovalMessage(toolName));
+
+  const decision = await options.approve({
+    toolName,
+    message: gateDialogMessage(toolName, canonical, preview),
+    ...(signal ? { signal } : {}),
+  });
+  if (signal?.aborted) return refused(cancelledApprovalMessage(toolName));
+  if (!decision.approved) {
+    return refused(`${toolName} was not run: the user did not approve it (${decision.reason}).`);
+  }
+  return {
+    ok: true,
+    params: deepFrozen(JSON.parse(canonical) as Record<string, unknown>),
+    approval: { toolCallId, toolName, ...(preview ? { preview } : {}) },
+  };
+}
