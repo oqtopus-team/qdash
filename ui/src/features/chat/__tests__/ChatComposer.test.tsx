@@ -1,7 +1,8 @@
 import { act, cleanup, createEvent, fireEvent, screen, within } from "@testing-library/react";
-import { useState, type ComponentProps } from "react";
+import { createRef, useState, type ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { ChatComposer } from "../ChatComposer";
+import { ChatComposer, type ChatComposerHandle } from "../ChatComposer";
+import { expectNoA11yViolations } from "@/test/a11y";
 import { renderWithRouter } from "@/test/router";
 
 afterEach(cleanup);
@@ -362,6 +363,12 @@ describe("ChatComposer skill menu", () => {
     return { box, onSubmit };
   };
   const type = (box: HTMLElement, value: string) => fireEvent.change(box, { target: { value } });
+  /** Type text with the caret left at `caret`, as after moving it back with the arrow keys. */
+  const typeAt = (box: HTMLElement, value: string, caret: number) => {
+    fireEvent.change(box, { target: { value } });
+    (box as HTMLTextAreaElement).setSelectionRange(caret, caret);
+    fireEvent.keyUp(box, { key: "ArrowLeft" });
+  };
 
   it("offers the skills with their descriptions after a leading slash", () => {
     const { box } = setup();
@@ -478,5 +485,66 @@ describe("ChatComposer skill menu", () => {
     act(() => box.focus());
     type(box, "/");
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("has no accessibility violations with the menu open", async () => {
+    // Without attachments: happy-dom does not hide the hidden file input from axe.
+    const { box } = setup({ onAttach: undefined });
+    type(box, "/");
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    await expectNoA11yViolations(box.closest("form")!);
+  });
+
+  it("offers skills for a command typed after a space and moves it to the start", () => {
+    const { box, onSubmit } = setup();
+    type(box, "T1 of Q0 /char");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(box).toHaveValue("/skill:qdash-characterization\nT1 of Q0");
+    expect((box as HTMLTextAreaElement).selectionStart).toBe(
+      "/skill:qdash-characterization\nT1 of Q0".length,
+    );
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("reads the command at the caret, not at the end of the text", () => {
+    const { box } = setup();
+    typeAt(box, "/qc then more", 3);
+    expect(screen.getAllByRole("option")[0]).toHaveTextContent("/skill:qcaleval");
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(box).toHaveValue("/skill:qcaleval then more");
+    expect((box as HTMLTextAreaElement).selectionStart).toBe("/skill:qcaleval ".length);
+    // Moving the caret out of a command closes the menu.
+    typeAt(box, "/qc then more", 9);
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("treats a later slash as text once the message starts with a skill", () => {
+    const { box } = setup();
+    type(box, "/skill:qcaleval see /qd");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    type(box, "see a/qd");
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+});
+
+describe("ChatComposer quotes", () => {
+  function Controlled({ initial = "" }: { initial?: string }) {
+    const [value, setValue] = useState(initial);
+    return <ChatComposer {...props()} ref={handle} value={value} onChange={setValue} />;
+  }
+  const handle = createRef<ChatComposerHandle>();
+
+  it("adds the quote below the draft and focuses the field after it", () => {
+    renderWithRouter(<Controlled initial="Why is this?" />);
+    const box = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+    act(() => handle.current!.appendQuote("> T1 is 45 us."));
+    expect(box).toHaveValue("Why is this?\n\n> T1 is 45 us.\n\n");
+    expect(box).toHaveFocus();
+    expect(box.selectionStart).toBe(box.value.length);
+
+    act(() => handle.current!.appendQuote("> T2 is 30 us."));
+    expect(box).toHaveValue("Why is this?\n\n> T1 is 45 us.\n\n> T2 is 30 us.\n\n");
   });
 });
