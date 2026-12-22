@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { lazyComponent } from "@/lib/lazyComponent";
 import { useLocation } from "@tanstack/react-router";
 import { Bot } from "lucide-react";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
+import { LazyDockedChatPanel } from "@/features/chat/LazyDockedChatPanel";
 import {
   clampSidebarWidth,
   clearStoredSidebarWidth,
@@ -13,22 +13,6 @@ import {
   MIN_SIDEBAR_WIDTH,
   setStoredSidebarWidth,
 } from "@/lib/chatSidebarWidth";
-
-// The chat UI (markdown, charts, the composer) loads the first time the sidebar opens.
-const DockedChatPanel = lazyComponent(
-  async () => ({
-    default: (await import("@/features/chat/DockedChatPanel")).DockedChatPanel,
-  }),
-  <ChatPanelLoading />,
-);
-
-function ChatPanelLoading() {
-  return (
-    <div className="flex h-full items-center justify-center">
-      <span className="loading loading-spinner loading-md" aria-label="Loading chat" />
-    </div>
-  );
-}
 
 /** How far one arrow key moves the edge; with Shift, four times as far. */
 const KEY_STEP = 16;
@@ -237,7 +221,7 @@ export function AgentDockSidebar() {
               }`}
             />
             <div className="h-full w-screen max-w-full lg:w-[var(--chat-sidebar-width)]">
-              <DockedChatPanel onClose={closeSidebar} />
+              <LazyDockedChatPanel onClose={closeSidebar} />
             </div>
           </>
         )}
