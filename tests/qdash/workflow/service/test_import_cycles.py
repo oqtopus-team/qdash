@@ -1,9 +1,9 @@
 """The runtime steps and the execution runtime are in no import cycle, checked with ``ast``.
 
 Steps and their ``_internal`` helpers depend on the ``StepRuntime`` protocol in
-``_internal.runtime_protocol``, the runtime's lifecycle module on the protocol in
-``_internal.runtime.protocols``, and pipelines run from ``_internal.pipeline_runner``,
-above both. The import graph covers every module under ``src/qdash/workflow``, so a cycle
+``_internal.runtime_protocol``, the runtime's lifecycle module on a private structural
+protocol of ``ExecutionRuntime`` defined in ``execution_lifecycle`` itself, and pipelines
+run from ``_internal.pipeline_runner``, above both. The import graph covers every module under ``src/qdash/workflow``, so a cycle
 through an intermediate helper counts, and no strongly connected component of it may
 contain a module of the steps package, the runtime package or the plan approval module.
 Every import counts: imports under ``TYPE_CHECKING``, imports inside functions, relative
@@ -22,7 +22,6 @@ from qdash.workflow.service._internal.runtime_protocol import StepRuntime
 if TYPE_CHECKING:
     from collections.abc import Container, Iterator
 
-    from qdash.workflow.service._internal.runtime.protocols import LifecycleRuntime
 
 SRC_ROOT = Path(__file__).resolve().parents[4] / "src"
 WORKFLOW_ROOT = SRC_ROOT / "qdash" / "workflow"
@@ -278,12 +277,8 @@ def _as_step_runtime(runtime: ExecutionRuntime) -> StepRuntime:
     return runtime
 
 
-def _as_lifecycle_runtime(runtime: ExecutionRuntime) -> LifecycleRuntime:
-    return runtime
-
-
 def test_execution_runtime_provides_the_step_runtime_methods() -> None:
-    """``ty`` checks the conversions above; this catches a renamed runtime method early."""
+    """``ty`` checks the conversion above; this catches a renamed runtime method early."""
     members = {
         name
         for name, value in vars(StepRuntime).items()
