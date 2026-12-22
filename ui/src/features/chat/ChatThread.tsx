@@ -1,5 +1,6 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import {
+  Fragment,
   forwardRef,
   useCallback,
   useEffect,
@@ -17,6 +18,7 @@ import { useChatScrollIntent } from "@/hooks/useChatScrollIntent";
 import { useChatSuggestions, type ChatSuggestion } from "@/hooks/useChatSuggestions";
 import { replyAfter, useAgentChat } from "@/hooks/useAgentChat";
 import { useChatAttachments } from "@/hooks/useChatAttachments";
+import { useChatDraft } from "@/hooks/useChatDraft";
 import { useChatGreeting } from "@/hooks/useChatGreeting";
 import { useAuth } from "@/contexts/AuthContext";
 import { useChatPageSummary } from "@/contexts/ChatDockContext";
@@ -24,6 +26,10 @@ import { ChatFollowProvider } from "@/contexts/ChatFollowContext";
 import { withViewTransition } from "@/lib/viewTransition";
 import { ChatComposer, type ChatComposerHandle } from "@/features/chat/ChatComposer";
 import { ChatContextBar } from "@/features/chat/ChatContextBar";
+import { ChatContextMeter } from "@/features/chat/ChatContextMeter";
+import { ChatCompactionBoundary, compactionIndex } from "@/features/chat/ChatCompactionBoundary";
+import { ChatHandoffDialog } from "@/features/chat/ChatHandoffDialog";
+import { compactCommand, useChatContext } from "@/features/chat/useChatContext";
 import { ChatLinkPreviewProvider } from "@/features/chat/ChatLinkPreview";
 import { ChatNotice, ChatPendingSteers } from "@/features/chat/ChatPendingSteers";
 import { DetachedTurnRow } from "@/features/chat/ChatTurnStatus";
@@ -223,13 +229,21 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
     branchFrom,
     canBranchAt,
     branchingIndex,
+    startChat,
   } = useAgentChat(sessionId);
   const { data: preferences } = useGetAgentPreferences({ query: { staleTime: 60_000 } });
   // Offered after `/` in the composer; without the runtime the menu simply stays closed.
   const { data: skillList } = useListAgentSkills({
     query: { staleTime: 5 * 60_000, retry: false },
   });
-  const [input, setInput] = useState("");
+  const { username } = useAuth();
+  // Unsent text stays with its chat across switches and reloads; a send forgets it.
+  const {
+    text: input,
+    setText: setInput,
+    stored: draftStored,
+    setTextOf: setDraftOf,
+  } = useChatDraft(session?.id, username ?? "");
   const { attachments, attach, remove, clear, isStaging, notice, isPending } = useChatAttachments(
     session?.id,
   );
@@ -280,10 +294,31 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
     selected: pinned,
     toggle: togglePinned,
     close: unpin,
+    opener: pinnedOpener,
   } = useChatArtifact(sessionKey, messages);
   const wide = useMediaQuery(ARTIFACT_SIDE_QUERY);
   // Only the page has room beside the conversation; the dock and the floating window go full screen.
   const artifactBeside = variant === "page" && wide;
+
+  const chatContext = useChatContext({
+    sessionId: session?.id,
+    hasMessages: messageCount > 0,
+    isStreaming,
+    messageCount,
+  });
+  const { compact, handoff, isCompacting } = chatContext;
+  const latestCompaction = chatContext.usage?.latest_compaction ?? null;
+  const boundaryIndex = latestCompaction ? compactionIndex(messages, latestCompaction) : null;
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const startHandoff = useCallback(
+    async (goal: string | undefined) => {
+      const brief = await handoff(goal);
+      // The new chat opens with the brief as its draft, for the user to review and send.
+      setDraftOf(startChat(brief.title), brief.prompt);
+      setHandoffOpen(false);
+    },
+    [handoff, setDraftOf, startChat],
+  );
 
   // Focus the composer on session switch
   useEffect(() => {
@@ -301,7 +336,15 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
   const submit = useCallback(
     (text: string) => {
       const trimmed = text.trim();
-      if (!trimmed || isLoadingMessages || isPending()) return;
+      // A compaction holds the chat's store: a turn would be refused until it ends.
+      if (!trimmed || isLoadingMessages || isCompacting || isPending()) return;
+      const focus = compactCommand(trimmed);
+      if (focus !== null) {
+        // `/compact [focus]` compacts this chat's context; it is never sent as a message.
+        if (!isStreaming) setInput("");
+        void compact(focus || undefined);
+        return;
+      }
       if (isStreaming) {
         // The answer in progress reads it after its current step; figures wait for a new message.
         if (attachments.length === 0 && steer(trimmed)) setInput("");
@@ -316,15 +359,47 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
         clear();
       });
     },
-    [attachments, clear, isLoadingMessages, isPending, isStreaming, send, steer],
+    [
+      attachments,
+      clear,
+      compact,
+      isCompacting,
+      isLoadingMessages,
+      isPending,
+      isStreaming,
+      send,
+      setInput,
+      steer,
+    ],
   );
 
   // Both views return focus to the control that opened them; the composer takes it when that is gone.
   const focusComposer = useCallback(() => composerRef.current?.focus(), []);
+  const quote = useCallback((text: string) => composerRef.current?.appendQuote(text), []);
 
   const composer = (
     <>
-      <ChatContextBar context={context} investigation={session?.investigation} page={page} />
+      <div className="flex items-start gap-1">
+        <div className="min-w-0 flex-1">
+          <ChatContextBar context={context} investigation={session?.investigation} page={page} />
+        </div>
+        {chatContext.usage && (
+          <div className="pb-2">
+            <ChatContextMeter
+              usage={chatContext.usage}
+              isStreaming={isStreaming}
+              isCompacting={isCompacting}
+              onCompact={() => void compact()}
+              onHandoff={() => setHandoffOpen(true)}
+            />
+          </div>
+        )}
+      </div>
+      <ChatHandoffDialog
+        open={handoffOpen}
+        onOpenChange={setHandoffOpen}
+        onHandoff={startHandoff}
+      />
       <ChatComposer
         ref={composerRef}
         value={input}
@@ -333,6 +408,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
         onStop={stop}
         isStreaming={isStreaming}
         disabled={isLoadingMessages || model.status === "none"}
+        sendBlocked={isCompacting}
         placeholder={
           model.status === "none"
             ? "No chat model is available"
@@ -345,6 +421,11 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
         onRemoveAttachment={remove}
         isStaging={isStaging}
         attachmentNotice={notice}
+        draftNotice={
+          draftStored
+            ? undefined
+            : "Not kept as a draft: too long, or no browser storage left. Reloading loses it."
+        }
         modelOptions={model.options}
         selectedModelKey={model.selected.key}
         onModelChange={model.select}
@@ -415,37 +496,51 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                 <div className="h-24 w-5/6 rounded-[var(--radius-box)] bg-base-content/5 animate-pulse" />
               </div>
             )}
-            {messages.map((msg, idx) =>
-              msg.role === "user" ? (
-                <UserMessage
-                  key={idx}
-                  message={msg}
-                  canEdit={!isLoadingMessages && canEditMessage(idx)}
-                  onEdit={(text) => editMessage(idx, text)}
-                />
-              ) : (
-                <AssistantMessage
-                  key={idx}
-                  message={msg}
-                  isLast={idx === lastIndex && !liveTurn}
-                  canRetry={canRetryLast}
-                  onRetry={retryLast}
-                  answer={replyAfter(messages, idx)}
-                  onAnswer={submit}
-                  onDecide={decide}
-                  onOther={focusComposer}
-                  onRate={(feedback) => rateAnswer(idx, feedback)}
-                  canContinue={canContinue}
-                  onContinue={continueLast}
-                  canBranch={canBranchAt(idx)}
-                  branching={idx === branchingIndex}
-                  onBranch={() => branchFrom(idx)}
-                  finishedHere={streamedFrom !== null && idx >= streamedFrom}
-                  onOpenUi={(blockIndex) => togglePinned(idx, blockIndex)}
-                  openUiIndex={pinned?.messageIndex === idx ? pinned.blockIndex : null}
-                />
-              ),
+            {latestCompaction && boundaryIndex === -1 && (
+              <ChatCompactionBoundary
+                compaction={latestCompaction}
+                count={chatContext.usage?.compaction_count ?? 1}
+              />
             )}
+            {messages.map((msg, idx) => (
+              <Fragment key={idx}>
+                {msg.role === "user" ? (
+                  <UserMessage
+                    message={msg}
+                    canEdit={!isLoadingMessages && !isCompacting && canEditMessage(idx)}
+                    onEdit={(text) => editMessage(idx, text)}
+                  />
+                ) : (
+                  <AssistantMessage
+                    message={msg}
+                    isLast={idx === lastIndex && !liveTurn}
+                    // Also offers the answer's questions and approvals, which start a turn.
+                    canRetry={canRetryLast && !isCompacting}
+                    onRetry={retryLast}
+                    answer={replyAfter(messages, idx)}
+                    onAnswer={submit}
+                    onDecide={decide}
+                    onOther={focusComposer}
+                    onRate={(feedback) => rateAnswer(idx, feedback)}
+                    canContinue={canContinue && !isCompacting}
+                    onContinue={continueLast}
+                    canBranch={canBranchAt(idx)}
+                    branching={idx === branchingIndex}
+                    onBranch={() => branchFrom(idx)}
+                    finishedHere={streamedFrom !== null && idx >= streamedFrom}
+                    onQuote={quote}
+                    onOpenUi={(blockIndex) => togglePinned(idx, blockIndex)}
+                    openUiIndex={pinned?.messageIndex === idx ? pinned.blockIndex : null}
+                  />
+                )}
+                {latestCompaction && idx === boundaryIndex && (
+                  <ChatCompactionBoundary
+                    compaction={latestCompaction}
+                    count={chatContext.usage?.compaction_count ?? 1}
+                  />
+                )}
+              </Fragment>
+            ))}
             {liveTurn && (
               <LiveAssistantMessage
                 turn={liveTurn}
@@ -462,6 +557,15 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
               onDismiss={dismissSteer}
             />
             {chatNotice && <ChatNotice text={chatNotice} onDismiss={dismissNotice} />}
+            {isCompacting && (
+              <p role="status" className="text-xs text-base-content/60">
+                <span className="loading loading-spinner loading-xs mr-2 align-middle" />
+                Compacting context…
+              </p>
+            )}
+            {chatContext.notice && (
+              <ChatNotice text={chatContext.notice.text} onDismiss={chatContext.dismissNotice} />
+            )}
           </StickToBottom.Content>
         </ChatFollowProvider>
         <ScrollToBottomButton followKey={sentCount} />
@@ -481,7 +585,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                 chatTurn={chatTurn}
                 // An explicit, ordinary message: the user's model and approvals apply.
                 onContinue={
-                  isLoadingMessages
+                  isLoadingMessages || isCompacting
                     ? undefined
                     : () => submit(`Continue agent session ${agentSessionId}.`)
                 }
@@ -529,6 +633,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
               >
                 <ChatArtifactSidePanel
                   artifact={pinned}
+                  opener={pinnedOpener}
                   onClose={unpin}
                   onRestoreFocusFallback={focusComposer}
                 />
@@ -542,6 +647,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
       {!artifactBeside && pinned && (
         <ChatArtifactDialog
           artifact={pinned}
+          opener={pinnedOpener}
           onClose={unpin}
           onRestoreFocusFallback={focusComposer}
         />

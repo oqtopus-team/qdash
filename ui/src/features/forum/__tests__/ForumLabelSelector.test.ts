@@ -1,5 +1,6 @@
-import { AxiosError } from "axios";
 import { describe, expect, it } from "vite-plus/test";
+
+import { createApiError } from "@/test/apiError";
 
 import { getForumLabelErrorMessage, type ForumLabelDefinition } from "../categories";
 import {
@@ -100,18 +101,14 @@ describe("getForumLabelEnterAction", () => {
 
 describe("getForumLabelErrorMessage", () => {
   it("returns a duplicate-name message for a 409 response", () => {
-    const error = new AxiosError("Conflict", "ERR_BAD_REQUEST", undefined, undefined, {
-      status: 409,
-    } as AxiosError["response"]);
+    const error = createApiError(409, {}, "Conflict");
     expect(getForumLabelErrorMessage(error, "Failed to create label")).toBe(
       "A label with this name already exists",
     );
   });
 
   it("returns the fallback message for a non-409 axios error", () => {
-    const error = new AxiosError("Server error", "ERR_BAD_RESPONSE", undefined, undefined, {
-      status: 500,
-    } as AxiosError["response"]);
+    const error = createApiError(500, {}, "Server error");
     expect(getForumLabelErrorMessage(error, "Failed to create label")).toBe(
       "Failed to create label",
     );

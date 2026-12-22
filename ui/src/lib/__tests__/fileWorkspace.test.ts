@@ -1,5 +1,6 @@
-import { AxiosError, AxiosHeaders } from "axios";
 import { describe, expect, it } from "vite-plus/test";
+
+import { createApiError } from "@/test/apiError";
 
 import {
   isPermanentWorkspaceError,
@@ -8,20 +9,7 @@ import {
 } from "../fileWorkspace";
 
 function httpError(status: number) {
-  const config = { headers: new AxiosHeaders() };
-  return new AxiosError(
-    `Request failed with status code ${status}`,
-    "ERR_BAD_REQUEST",
-    config,
-    null,
-    {
-      status,
-      statusText: "",
-      headers: {},
-      config,
-      data: { detail: "Not Found" },
-    },
-  );
+  return createApiError(status, { detail: "Not Found" });
 }
 
 describe("retryWorkspaceQuery", () => {
@@ -39,7 +27,7 @@ describe("retryWorkspaceQuery", () => {
       expect(retryWorkspaceQuery(2, error)).toBe(true);
       expect(retryWorkspaceQuery(3, error)).toBe(false);
     }
-    const networkError = new AxiosError("Network Error", "ERR_NETWORK");
+    const networkError = Object.assign(new Error("Network Error"), { code: "ERR_NETWORK" });
     expect(retryWorkspaceQuery(0, networkError)).toBe(true);
     expect(retryWorkspaceQuery(0, new Error("boom"))).toBe(true);
   });

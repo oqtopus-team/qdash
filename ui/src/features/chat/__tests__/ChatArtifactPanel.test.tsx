@@ -12,7 +12,8 @@ const chat: {
 } = { sessionId: "s1", messages: [], streaming: false };
 const stop = vi.fn();
 
-vi.mock("@/client/agent/agent", () => ({
+vi.mock("@/client/agent/agent", async () => ({
+  ...(await import("@/test/chatContextMocks")).chatContextClientMocks,
   useGetAgentPreferences: () => ({ data: undefined }),
   useListAgentSkills: () => ({ data: undefined }),
 }));
@@ -240,6 +241,40 @@ describe("artifact panel on a wide page", () => {
     expect(opener).toHaveFocus();
   });
 
+  it("restores focus without scrolling the conversation", () => {
+    chat.messages = [user("q"), uiAnswer("Q01 summary")];
+    renderThread();
+
+    const opener = openButtons()[0];
+    opener.focus();
+    fireEvent.click(opener);
+    const focus = vi.spyOn(opener, "focus");
+    fireEvent.click(within(panel()!).getByRole("button", { name: "Close pinned view" }));
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(opener).toHaveFocus();
+  });
+
+  it("keeps the opener when the layout switches to the full-screen view", async () => {
+    chat.messages = [user("q"), uiAnswer("Q01 summary")];
+    const { rerenderThread } = renderThread();
+
+    const opener = openButtons()[0];
+    opener.focus();
+    fireEvent.click(opener);
+    expect(within(panel()!).getByRole("heading", { name: "Pinned view" })).toHaveFocus();
+
+    setWide(false);
+    rerenderThread();
+    const dialog = screen.getByRole("dialog", { name: "Pinned view" });
+    expect(panel()).toBeNull();
+
+    act(() => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Back to chat" }));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
   it("keeps focus on the inline action that closes the panel", () => {
     chat.messages = [user("q"), uiAnswer("Q01 summary")];
     renderThread();
@@ -337,6 +372,24 @@ describe("artifact panel on a narrow screen", () => {
     act(() => dismiss(dialog));
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it("restores focus to the opener without scrolling the conversation", async () => {
+    chat.messages = [user("q"), uiAnswer("Q01 summary")];
+    renderThread();
+
+    const opener = openButtons()[0];
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole("dialog", { name: "Pinned view" });
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+    const focus = vi.spyOn(opener, "focus");
+
+    act(() => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Back to chat" }));
+    });
+    await waitFor(() => expect(focus).toHaveBeenCalledWith({ preventScroll: true }));
+    expect(opener).toHaveFocus();
   });
 
   it("falls back to the composer when nothing focusable opened it", async () => {

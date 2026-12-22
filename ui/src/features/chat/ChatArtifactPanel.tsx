@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type RefObject,
 } from "react";
 import { ArrowLeft, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
@@ -33,12 +34,30 @@ export interface ChatArtifact {
   ui: unknown;
 }
 
+/** The element that has focus outside the artifact views, or null when there is none. */
+function focusedOpener(): HTMLElement | null {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || active === document.body) return null;
+  // `data-chat-artifact` marks the side panel and the dialog.
+  return active.closest("[data-chat-artifact]") ? null : active;
+}
+
+/** Returns focus to the opener without scrolling the conversation, or calls the fallback. */
+function restoreFocus(opener: RefObject<HTMLElement | null>, fallback?: () => void) {
+  const element = opener.current;
+  if (element?.isConnected) element.focus({ preventScroll: true });
+  else fallback?.();
+}
+
 /**
  * Conversation-local selection of one `render_ui` block for the artifact panel.
  * The selection clears when the chat switches or the block it points at is gone.
+ * `opener` is the control that opened it, kept here rather than in a view so the
+ * side panel and the dialog share it when the layout switches between them.
  */
 export function useChatArtifact(sessionId: string | undefined, messages: ChatMessage[]) {
   const [selection, setSelection] = useState<ArtifactSelection | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const content = selection ? messages[selection.messageIndex]?.content : undefined;
   const blockIndex = selection?.blockIndex;
   const ui = useMemo(
@@ -61,6 +80,8 @@ export function useChatArtifact(sessionId: string | undefined, messages: ChatMes
       const opened = message ? uiBlockAt(message.content, index) : null;
       if (opened === null) return;
       const openedJson = JSON.stringify(opened);
+      // A switch made without moving focus (a mouse click in Safari) keeps the first opener.
+      opener.current = focusedOpener() ?? (selection ? opener.current : null);
       setSelection((current) =>
         current &&
         current.session === sessionId &&
@@ -70,7 +91,7 @@ export function useChatArtifact(sessionId: string | undefined, messages: ChatMes
           : { session: sessionId, messageIndex, blockIndex: index, uiJson: openedJson },
       );
     },
-    [messages, sessionId],
+    [messages, selection, sessionId],
   );
   const close = useCallback(() => setSelection(null), []);
 
@@ -78,7 +99,7 @@ export function useChatArtifact(sessionId: string | undefined, messages: ChatMes
     valid && selection
       ? { messageIndex: selection.messageIndex, blockIndex: selection.blockIndex, ui }
       : null;
-  return { selected, toggle, close };
+  return { selected, toggle, close, opener };
 }
 
 const TITLE = "Pinned view";
@@ -93,38 +114,28 @@ function ArtifactBody({ artifact }: { artifact: ChatArtifact }) {
   );
 }
 
-/** The element that has focus, or null when nothing does. */
-function focusedElement(): HTMLElement | null {
-  const active = document.activeElement;
-  return active instanceof HTMLElement && active !== document.body ? active : null;
-}
-
 /** The artifact beside the conversation on a wide screen; resizable by its parent group. */
 export function ChatArtifactSidePanel({
   artifact,
+  opener,
   onClose,
   onRestoreFocusFallback,
 }: {
   artifact: ChatArtifact;
+  /** The control that opened the artifact; it gets focus back when the panel closes. */
+  opener: RefObject<HTMLElement | null>;
   onClose: () => void;
   /** Takes focus on close when the element that opened the panel is gone. */
   onRestoreFocusFallback?: () => void;
 }) {
   const id = useId();
-  const sectionRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const openerRef = useRef<HTMLElement | null>(null);
-  // Opening a block, or switching to another, takes the reader to it. The control that
-  // opened it, read before focus moves, gets focus back when the panel closes.
+  // Opening a block, or switching to another, takes the reader to it.
   useEffect(() => {
-    const active = focusedElement();
-    if (active && !sectionRef.current?.contains(active)) openerRef.current = active;
     headingRef.current?.focus();
   }, [artifact.messageIndex, artifact.blockIndex]);
   const close = () => {
-    const opener = openerRef.current;
-    if (opener?.isConnected) opener.focus();
-    else onRestoreFocusFallback?.();
+    restoreFocus(opener, onRestoreFocusFallback);
     onClose();
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -135,7 +146,7 @@ export function ChatArtifactSidePanel({
   };
   return (
     <section
-      ref={sectionRef}
+      data-chat-artifact=""
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-description`}
       className="flex h-full min-h-0 flex-col border-l border-base-content/10 bg-base-100"
@@ -172,20 +183,21 @@ export function ChatArtifactSidePanel({
 /** The artifact on a narrow screen: full screen over the chat, with a way back. */
 export function ChatArtifactDialog({
   artifact,
+  opener,
   onClose,
   onRestoreFocusFallback,
 }: {
   artifact: ChatArtifact;
+  /** The control that opened the artifact; the dialog has no Radix trigger to return to. */
+  opener: RefObject<HTMLElement | null>;
   onClose: () => void;
   /** Takes focus on close when the element that opened the dialog is gone. */
   onRestoreFocusFallback?: () => void;
 }) {
-  // The dialog has no Radix trigger, so it remembers its opener, read before Radix moves
-  // focus, to hand focus back to.
-  const [opener] = useState(focusedElement);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
+        data-chat-artifact=""
         className="inset-0 top-0 left-0 flex h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col rounded-none border-0 p-0"
         onEscapeKeyDown={(event) => {
           // Closed here, and marked handled so the chat's Escape does not also stop the answer.
@@ -194,8 +206,7 @@ export function ChatArtifactDialog({
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          if (opener?.isConnected) opener.focus();
-          else onRestoreFocusFallback?.();
+          restoreFocus(opener, onRestoreFocusFallback);
         }}
       >
         <header className="flex shrink-0 items-center gap-2 border-b border-base-content/10 px-2 py-2">

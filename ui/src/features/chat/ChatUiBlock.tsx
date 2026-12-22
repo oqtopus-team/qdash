@@ -271,6 +271,8 @@ export const ChatUiBlock = memo(function ChatUiBlock({
   const fail = useCallback(() => setFailed(true), []);
   if (parsed.status !== "ok" || failed) return <Fallback text={parsed.fallback} />;
   const PanelIcon = openInPanel ? PanelRightClose : PanelRightOpen;
+  // The catalog-validated spec is a json-render Spec; this fails to compile if they diverge.
+  const spec: Spec = parsed.spec;
   return (
     <div className="my-3 min-w-0" data-testid="chat-ui-block">
       {onOpenInPanel && (
@@ -284,7 +286,7 @@ export const ChatUiBlock = memo(function ChatUiBlock({
       <UiFailureContext.Provider value={fail}>
         {/* No state, actions or functions: the catalog is display-only. */}
         <JSONUIProvider registry={registry}>
-          <Renderer spec={parsed.spec as unknown as Spec} registry={registry} />
+          <Renderer spec={spec} registry={registry} />
         </JSONUIProvider>
       </UiFailureContext.Provider>
     </div>

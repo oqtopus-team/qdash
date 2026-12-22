@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { isAxiosError } from "axios";
 
 import {
   getGetDashboardQueryKey,
@@ -28,7 +27,7 @@ import { useToast } from "@/components/ui/Toast";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useDashboardUrlState } from "@/hooks/url-state/useDashboardUrlState";
-import { getApiErrorMessage } from "@/lib/utils/apiError";
+import { getApiErrorMessage, getApiErrorStatus } from "@/lib/utils/apiError";
 import { useChipTopologyId, useDefaultChipId } from "@/features/metric-scripts/useChipTopology";
 
 import {
@@ -414,11 +413,7 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
     return <CannotCreateState />;
   }
   if (!isNew && dashboardQuery.isLoading) return <DashboardSkeleton />;
-  if (
-    !isNew &&
-    isAxiosError(dashboardQuery.error) &&
-    dashboardQuery.error.response?.status === 404
-  ) {
+  if (!isNew && getApiErrorStatus(dashboardQuery.error) === 404) {
     return <NotFoundState />;
   }
   if (!isNew && (dashboardQuery.isError || !dashboard)) {

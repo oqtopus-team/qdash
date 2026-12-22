@@ -72,6 +72,8 @@ export function stepTitle(step: ToolStep): string {
         return `Not edited${path ? ` ${path}` : ""}`;
       case "read":
         return `Not read${path ? ` ${path}` : ""}`;
+      case CODEMODE_TOOL:
+        return "Script not run";
       default:
         return `${step.label} (not called)`;
     }
@@ -94,7 +96,9 @@ export function stepTitle(step: ToolStep): string {
         ? "Writing a script"
         : step.status === "running"
           ? "Running a script"
-          : "Ran a script";
+          : step.status === "error"
+            ? "Script failed"
+            : "Ran a script";
     case "qdash_save_flow":
       return drafting ? `Writing flow${name ? ` ${name}` : ""}` : step.label;
     case CLASSIFY_TOOL: {

@@ -2,8 +2,9 @@
 
 ``config`` holds where the runtime is and the credentials sent to it, ``payload``
 the bodies a chat turn sends, ``catalog`` what the runtime offers a chat,
-``runtime`` session state and turn control, ``streaming`` the SSE relay of a turn,
-and ``planner`` one-off turns in throwaway conversations.
+``runtime`` session state and turn control, ``context`` a chat's model context
+(its size, a manual compaction, and a handoff), ``streaming`` the SSE relay of a
+turn, and ``planner`` one-off turns in throwaway conversations.
 """
 
 from qdash.api.services.pi_chat.catalog import (
@@ -17,6 +18,12 @@ from qdash.api.services.pi_chat.config import (
     QDashAuth,
     runtime_headers,
     thinking_level,
+)
+from qdash.api.services.pi_chat.context import (
+    compact_runtime_context,
+    default_chat_model,
+    runtime_context,
+    runtime_handoff,
 )
 from qdash.api.services.pi_chat.payload import (
     approval_payload,
@@ -60,13 +67,17 @@ __all__ = [
     "approval_payload",
     "available_chat_models",
     "available_evaluation_models",
+    "compact_runtime_context",
     "complete_once",
+    "default_chat_model",
     "delete_runtime_session_state",
     "ensure_agent_session",
     "fork_runtime_branch",
     "parse_sse",
     "remove_runtime_store",
     "request_payload",
+    "runtime_context",
+    "runtime_handoff",
     "runtime_headers",
     "runtime_target",
     "skills",
