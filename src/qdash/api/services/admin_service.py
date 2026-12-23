@@ -13,10 +13,9 @@ from fastapi import HTTPException, status
 from qdash.api.lib.auth import get_password_hash
 from qdash.api.lib.auth_cache import (
     invalidate_membership_cache,
-    invalidate_project_cache,
     invalidate_user_auth_cache,
 )
-from qdash.api.lib.errors import ConflictError
+from qdash.api.lib.errors import ConflictError, NotFoundError, PermissionDeniedError
 from qdash.api.schemas.admin import (
     BulkUserImportResponse,
     BulkUserImportResult,
@@ -32,6 +31,7 @@ from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.auth_service import generate_temporary_password
 from qdash.api.services.project_service import ProjectService
 from qdash.common.utils.datetime import now
+from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import (
     USERNAME_PATTERN_DESCRIPTION,
@@ -51,7 +51,6 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from qdash.datamodel.project import ProjectRole
     from qdash.repository.user import UserProfileRow
 
 
@@ -370,16 +369,34 @@ class AdminService:
             }
         )
         for project in owned_projects:
-            self._membership_repo.delete_by_project(project.project_id)
-            self._user_repo.clear_default_project(project.project_id)
-            self._project_repo.delete(project)
-            invalidate_project_cache(project.project_id)
+            # Deleted as an owner's deletion is: under the execution lock, and only while the
+            # owner read above still owns it. A project transferred or deleted meanwhile is
+            # no longer the user's and is left alone; a running execution or a transfer in
+            # progress of a project the user still owns refuses the user's deletion (409).
+            try:
+                self._project_service.delete_project(
+                    project.project_id, expected_owner_user_id=project.owner_user_id
+                )
+            except (PermissionDeniedError, NotFoundError):
+                self._log_project_left(project.project_id, username)
+            except ConflictError:
+                # The lock is taken before ownership is checked, so a deleted project's kept
+                # lock or a new owner's run also answers 409; only the user's own project
+                # refuses the deletion.
+                current = self._project_repo.find_by_id(project.project_id)
+                if current is not None and current.owner_user_id == project.owner_user_id:
+                    raise
+                self._log_project_left(project.project_id, username)
 
         self._membership_repo.delete_for_user(user_id=user.user_id, username=username)
         self._user_repo.delete(user)
         invalidate_user_auth_cache()
         invalidate_membership_cache(user_id=user.user_id)
         return SuccessResponse(message=f"User '{username}' deleted successfully")
+
+    @staticmethod
+    def _log_project_left(project_id: str, username: str) -> None:
+        logger.info("Project %s left in place: it no longer belongs to %s", project_id, username)
 
     # --- Project Management ---
 
@@ -488,6 +505,13 @@ class AdminService:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"User '{username}' not found",
+            )
+
+        # The project names its owner; only a transfer changes it, never a membership.
+        if role == ProjectRole.OWNER:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Use ownership transfer to assign the owner role",
             )
 
         existing = self._membership_repo.find_for_user(

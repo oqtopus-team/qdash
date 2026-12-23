@@ -1654,3 +1654,69 @@ def test_admin_cannot_revoke_a_member_a_transfer_made_owner(
         "owner": (ProjectRole.EDITOR, "active"),
         "first": (ProjectRole.OWNER, "active"),
     }
+
+
+def test_user_deletion_keeps_a_project_transferred_meanwhile(
+    init_db: PyMongoDatabase[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deleting a user deletes the projects they still own, not one handed over meanwhile."""
+    from qdash.api.services.admin_service import AdminService
+
+    _add_user("admin", system_role=SystemRole.ADMIN)
+    owner = _add_user("owner")
+    _add_user("first")
+    _add_project("team", owner, {"first": ProjectRole.EDITOR})
+    _add_project("solo", owner, {})
+    service = AdminService()
+    real_find = service._project_repo.find
+
+    def transferred_meanwhile(query: dict[str, Any]) -> Any:
+        owned = real_find(query)
+        ProjectService().transfer_ownership("team", "first", admin_username="admin")
+        return owned
+
+    monkeypatch.setattr(service._project_repo, "find", transferred_meanwhile)
+
+    service.delete_user("owner", admin_username="admin")
+
+    assert UserDocument.find_one({"username": "owner"}).run() is None
+    assert ProjectDocument.find_one({"project_id": "solo"}).run() is None
+    team = ProjectDocument.find_one({"project_id": "team"}).run()
+    assert team is not None
+    assert team.owner_username == "first"
+    memberships = list(ProjectMembershipDocument.find({"project_id": "team"}).run())
+    assert {m.username: m.role for m in memberships} == {"first": ProjectRole.OWNER}
+
+
+@pytest.mark.parametrize("existing", [None, "revoked"])
+def test_admin_cannot_add_a_member_as_owner(
+    init_db: PyMongoDatabase[Any], existing: str | None
+) -> None:
+    """An administrator assigns the owner role only by a transfer, for a new or past member."""
+    from fastapi import HTTPException
+
+    from qdash.api.services.admin_service import AdminService
+
+    owner = _add_user("owner")
+    member = _add_user("member")
+    _add_project("team", owner, {})
+    if existing is not None:
+        ProjectMembershipDocument(
+            project_id="team",
+            user_id=member.user_id,
+            username="member",
+            role=ProjectRole.VIEWER,
+            status=existing,
+        ).insert()
+
+    with pytest.raises(HTTPException) as refused:
+        AdminService().add_project_member("team", "member", ProjectRole.OWNER, "admin")
+
+    assert refused.value.status_code == 400
+    assert "ownership transfer" in str(refused.value.detail)
+    stored = ProjectMembershipDocument.find_one({"project_id": "team", "username": "member"}).run()
+    if existing is None:
+        assert stored is None
+    else:
+        assert stored is not None
+        assert (stored.role, stored.status) == (ProjectRole.VIEWER, existing)
