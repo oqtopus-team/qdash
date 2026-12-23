@@ -302,6 +302,36 @@ class MongoProjectMembershipRepository:
         )
         return result.deleted_count > 0
 
+    # A member's role and removal are written only while the membership is an active
+    # non-owner one, checked in the same update: a transfer that promoted the member after
+    # the caller read the membership is never undone by it.
+    @staticmethod
+    def _active_non_owner(project_id: str, user_id: str) -> dict[str, Any]:
+        return {
+            "project_id": project_id,
+            "user_id": user_id,
+            "status": "active",
+            "role": {"$ne": ProjectRole.OWNER.value},
+        }
+
+    def update_non_owner_role(
+        self, project_id: str, user_id: str, *, role: ProjectRole, updated_at: datetime
+    ) -> bool:
+        """Set an active non-owner member's role; False when no such membership matched."""
+        result = ProjectMembershipDocument.get_collection().update_one(
+            self._active_non_owner(project_id, user_id),
+            {"$set": {"role": role.value, "system_info.updated_at": updated_at}},
+        )
+        return result.matched_count > 0
+
+    def revoke_non_owner(self, project_id: str, user_id: str, *, updated_at: datetime) -> bool:
+        """Revoke an active non-owner membership; False when no such membership matched."""
+        result = ProjectMembershipDocument.get_collection().update_one(
+            self._active_non_owner(project_id, user_id),
+            {"$set": {"status": "revoked", "system_info.updated_at": updated_at}},
+        )
+        return result.matched_count > 0
+
     def delete_for_user(self, *, user_id: str, username: str) -> None:
         """Delete every membership held by the user, matched by user ID or username."""
         ProjectMembershipDocument.find(

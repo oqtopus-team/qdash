@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
+from uuid import uuid4
 
 from fastapi import HTTPException, status
 
@@ -21,6 +22,7 @@ from qdash.api.lib.errors import (
 from qdash.api.lib.project import effective_membership_role
 from qdash.api.schemas.project import MemberResponse, ProjectResponse
 from qdash.api.services.project_ownership import ProjectOwnershipMixin
+from qdash.common.utils.datetime import now
 from qdash.datamodel.execution import ExecutionStatusModel
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.user import SystemRole
@@ -41,6 +43,15 @@ if TYPE_CHECKING:
     from qdash.repository.user import UserRecord
 
 logger = logging.getLogger(__name__)
+
+_RUNNING_MESSAGE = (
+    "A workflow or calibration is running in this project. "
+    "Wait for it to finish or cancel it before deleting the project."
+)
+_MEMBER_CHANGED_MESSAGE = (
+    "The membership of '{username}' changed meanwhile, for example by an ownership transfer. "
+    "Reload and try again."
+)
 
 
 class ProjectService(ProjectOwnershipMixin):
@@ -224,8 +235,11 @@ class ProjectService(ProjectOwnershipMixin):
             tags=tags,
         )
         # The auth snapshot may be stale, so the write itself carries the no-default condition.
-        if self._user_repo.set_default_project(
-            requester.user_id, project.project_id, only_if_unset=True
+        if (
+            self._user_repo.set_default_project(
+                requester.user_id, project.project_id, only_if_unset=True
+            )
+            is not None
         ):
             invalidate_user_auth_cache(requester.user_id)
         logger.info("User %s created project %s", requester.username, project.project_id)
@@ -250,13 +264,17 @@ class ProjectService(ProjectOwnershipMixin):
             raise NotFoundError(f"Project '{project_id}' not found")
         if not self._has_access(project_id, requester, project):
             raise PermissionDeniedError(f"You do not have access to project '{project_id}'")
-        if not self._user_repo.set_default_project(requester.user_id, project_id):
+        written = self._user_repo.set_default_project(requester.user_id, project_id)
+        if written is None:
             raise NotFoundError(f"User '{requester.username}' not found")
         invalidate_user_auth_cache(requester.user_id)
         # A removal that ran between the check and the write cleared no default yet: check
-        # again and take the default back, so it never names a project the user left.
+        # again and take the default back, so it never names a project the user left. Only
+        # this write is taken back; a later one, after the user was invited again, is kept.
         if not self._has_access(project_id, requester):
-            self._user_repo.clear_default_project_for_user(requester.user_id, project_id)
+            self._user_repo.clear_default_project_for_user(
+                requester.user_id, project_id, expected_token=written
+            )
             invalidate_user_auth_cache(requester.user_id)
             raise PermissionDeniedError(f"You do not have access to project '{project_id}'")
         user = self._user_repo.find_one({"user_id": requester.user_id})
@@ -343,70 +361,89 @@ class ProjectService(ProjectOwnershipMixin):
             If the owner already has another project with the new name.
 
         """
+        fields: dict[str, Any] = {}
         if data.get("name") is not None:
-            project.name = data["name"].strip()
+            fields["name"] = data["name"].strip()
         if data.get("description") is not None:
-            project.description = data["description"]
+            fields["description"] = data["description"]
         if data.get("tags") is not None:
-            project.tags = data["tags"]
+            fields["tags"] = data["tags"]
         if data.get("default_role") is not None:
-            project.default_role = data["default_role"]
+            fields["default_role"] = ProjectRole(data["default_role"]).value
 
-        project.system_info.update_time()
+        # Only the edited fields are written: saving the whole project read before would put
+        # back the owner of a transfer that completed meanwhile.
         try:
-            self._project_repo.save(project)
+            updated = self._project_repo.update_fields(project.project_id, fields)
         except DuplicateProjectNameError as err:
             raise ConflictError(
-                f"User '{project.owner_username}' already owns a project named '{project.name}'"
+                f"User '{project.owner_username}' already owns a project named "
+                f"'{fields.get('name', project.name)}'"
             ) from err
         finally:
-            # The project may be the cached copy, already changed in memory, so the cache is
-            # dropped even when the write fails.
             invalidate_project_cache(project.project_id)
-        return project
+        if updated is None:
+            raise NotFoundError(f"Project '{project.project_id}' not found")
+        return updated
 
-    def delete_project(self, project_id: str, project: ProjectRecord) -> None:
+    def delete_project(self, project_id: str, *, expected_owner_user_id: str | None = None) -> None:
         """Delete a project and its memberships.
 
-        Users whose default project it was are left without a default, so their requests
-        no longer resolve to a project that does not exist.
-
-        Parameters
-        ----------
-        project_id : str
-            The project ID.
-        project : ProjectRecord
-            The project document to delete.
+        The project's execution lock is held for the deletion, so no workflow or calibration
+        is dispatched meanwhile, and kept once the project is gone, so a request authorized
+        before the deletion cannot dispatch one after it. The project document is deleted
+        first, in one write that
+        also checks no ownership transfer holds its lock and, for an owner's request, that
+        ``expected_owner_user_id`` still owns it; only then are its memberships and the
+        defaults naming it removed. Users whose default it was are left without one.
 
         Raises
         ------
         ConflictError
-            If a workflow or calibration of the project is running.
+            If a workflow or calibration of the project is running, or an ownership transfer
+            of it is in progress.
+        PermissionDeniedError
+            If ``expected_owner_user_id`` no longer owns the project.
+        NotFoundError
+            If the project no longer exists.
 
         """
-        self.ensure_no_running_execution(project_id)
-        self._membership_repo.delete_by_project(project_id)
-        self._user_repo.clear_default_project(project_id)
-        self._project_repo.delete(project)
-        invalidate_project_cache(project_id)
-        invalidate_membership_cache(project_id)
-        invalidate_user_auth_cache()
-
-    def ensure_no_running_execution(self, project_id: str) -> None:
-        """Refuse to go on while the project holds its execution lock or an execution runs.
-
-        Deleting the project under a running calibration would leave its run writing results
-        and releasing a lock for a project that no longer exists. Every deletion path, the
-        owner's and an administrator's, checks this first, and gets a ``ConflictError``.
-        """
-        running = self._execution_history_repo.list_with_status(
-            project_id=project_id, statuses=[ExecutionStatusModel.RUNNING]
-        )
-        if self._execution_lock_repo.is_locked(project_id) or len(running) > 0:
-            raise ConflictError(
-                "A workflow or calibration is running in this project. "
-                "Wait for it to finish or cancel it before deleting the project."
+        holder = f"project-deletion:{uuid4().hex}"
+        if not self._execution_lock_repo.try_lock(project_id, execution_id=holder):
+            raise ConflictError(_RUNNING_MESSAGE)
+        deleted = False
+        try:
+            running = self._execution_history_repo.list_with_status(
+                project_id=project_id, statuses=[ExecutionStatusModel.RUNNING]
             )
+            if running:
+                raise ConflictError(_RUNNING_MESSAGE)
+            deleted = self._project_repo.delete_project_atomically(
+                project_id, expected_owner_user_id=expected_owner_user_id
+            )
+            if not deleted:
+                self._refuse_undeleted_project(project_id, expected_owner_user_id)
+            self._membership_repo.delete_by_project(project_id)
+            self._user_repo.clear_default_project(project_id)
+        finally:
+            if not deleted:
+                self._execution_lock_repo.unlock(project_id, execution_id=holder)
+            invalidate_project_cache(project_id)
+            invalidate_membership_cache(project_id)
+            invalidate_user_auth_cache()
+
+    def _refuse_undeleted_project(
+        self, project_id: str, expected_owner_user_id: str | None
+    ) -> NoReturn:
+        """Raise the reason ``delete_project_atomically`` left the project in place."""
+        project = self._project_repo.find_by_id(project_id)
+        if project is None:
+            raise NotFoundError(f"Project '{project_id}' not found")
+        if expected_owner_user_id is not None and project.owner_user_id != expected_owner_user_id:
+            raise PermissionDeniedError("Only the project owner can delete the project")
+        raise ConflictError(
+            "An ownership transfer of this project is in progress. Try again shortly."
+        )
 
     def delete_owned_project(self, project: ProjectRecord, requester: User) -> None:
         """Delete a project at its owner's request.
@@ -430,7 +467,7 @@ class ProjectService(ProjectOwnershipMixin):
                 "This is your default project. Set another default project before deleting it."
             )
         logger.warning("Deleting project %s by user %s", project.project_id, requester.username)
-        self.delete_project(project.project_id, project)
+        self.delete_project(project.project_id, expected_owner_user_id=requester.user_id)
 
     def list_members(self, project_id: str) -> list[ProjectMembershipRecord]:
         """List active members of a project.
@@ -597,6 +634,7 @@ class ProjectService(ProjectOwnershipMixin):
             project_id=project_id,
             username=username,
             user_id=target_user_id,
+            status="active",
         )
         if membership is None:
             raise HTTPException(
@@ -606,8 +644,19 @@ class ProjectService(ProjectOwnershipMixin):
 
         membership.role = role
         membership.system_info.update_time()
-        self._membership_repo.save(membership)
-        invalidate_membership_cache(project_id)
+        try:
+            # The membership is written only while it is still an active non-owner one, so a
+            # transfer that made the member owner after the check above is never undone.
+            updated = self._membership_repo.update_non_owner_role(
+                project_id,
+                target_user_id,
+                role=role,
+                updated_at=membership.system_info.updated_at,
+            )
+        finally:
+            invalidate_membership_cache(project_id)
+        if not updated:
+            raise ConflictError(_MEMBER_CHANGED_MESSAGE.format(username=username))
         return membership
 
     def remove_member(
@@ -667,10 +716,14 @@ class ProjectService(ProjectOwnershipMixin):
                 detail=f"Member '{username}' not found in project",
             )
 
-        membership.status = "revoked"
-        membership.system_info.update_time()
-        self._membership_repo.save(membership)
-        invalidate_membership_cache(project_id)
+        try:
+            revoked = self._membership_repo.revoke_non_owner(
+                project_id, target_user_id, updated_at=now()
+            )
+        finally:
+            invalidate_membership_cache(project_id)
+        if not revoked:
+            raise ConflictError(_MEMBER_CHANGED_MESSAGE.format(username=username))
         # A removed member's default must not keep pointing at a project they cannot read.
         self._user_repo.clear_default_project_for_user(target_user_id, project_id)
         invalidate_user_auth_cache(target_user_id)

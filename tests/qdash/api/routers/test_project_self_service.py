@@ -751,14 +751,16 @@ def test_failed_transfer_restores_its_owner_left_by_a_stalled_one(
     }
 
 
-def test_transfer_overtaken_before_creating_the_owner_membership_is_refused(
-    init_db: PyMongoDatabase[Any], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("meanwhile", ["overtaken", "expired"])
+def test_transfer_stalled_before_creating_the_owner_membership_is_refused(
+    init_db: PyMongoDatabase[Any], monkeypatch: pytest.MonkeyPatch, meanwhile: str
 ) -> None:
-    """A membership created after a later transfer completed is removed again.
+    """A transfer whose lock expired before it created the new owner's membership is undone.
 
-    Transfer A (owner to outsider, who has no membership) stalls before creating one. 31
-    seconds later transfer B (outsider to owner) completes. A's insert finds no membership to
-    carry B's epoch, so the lock check after it refuses A and deletes what A inserted.
+    Transfer A (owner to outsider, who has no membership) stalls 31 seconds before creating
+    one. Either transfer B (outsider to owner) completes meanwhile, keeping outsider as an
+    editor, so A's insert clashes with that row; or nothing else runs, A's insert lands, and
+    the lock check after it refuses A, deletes the row and gives the project back to owner.
     """
     import qdash.repository.project as project_repository
 
@@ -768,11 +770,12 @@ def test_transfer_overtaken_before_creating_the_owner_membership_is_refused(
     service = ProjectService()
     real_create = service._membership_repo.create_membership_with_epoch
     real_now = project_repository.now
-    seen: dict[str, Any] = {}
 
     def stall_before_create(project_id: str, **kwargs: Any) -> Any:
         monkeypatch.setattr(project_repository, "now", lambda: real_now() + timedelta(seconds=31))
-        seen["b"] = ProjectService().transfer_ownership("team", "owner", admin_username="outsider")
+        if meanwhile == "overtaken":
+            later = ProjectService().transfer_ownership("team", "owner", admin_username="outsider")
+            assert later.owner_username == "owner"
         return real_create(project_id, **kwargs)
 
     monkeypatch.setattr(
@@ -782,14 +785,14 @@ def test_transfer_overtaken_before_creating_the_owner_membership_is_refused(
     with pytest.raises(ConflictError, match="Another ownership transfer"):
         service.transfer_ownership("team", "outsider", admin_username="owner")
 
-    assert seen["b"].owner_username == "owner"
     project = ProjectDocument.find_one({"project_id": "team"}).run()
     assert project is not None
     assert project.owner_username == "owner"
     memberships = list(ProjectMembershipDocument.find({"project_id": "team"}).run())
-    assert {m.username: (m.role, m.status) for m in memberships} == {
-        "owner": (ProjectRole.OWNER, "active"),
-    }
+    expected = {"owner": (ProjectRole.OWNER, "active")}
+    if meanwhile == "overtaken":
+        expected["outsider"] = (ProjectRole.EDITOR, "active")
+    assert {m.username: (m.role, m.status) for m in memberships} == expected
 
 
 def test_membership_writes_respect_the_transfer_epoch(init_db: PyMongoDatabase[Any]) -> None:
@@ -1320,7 +1323,7 @@ def test_default_project_set_during_member_removal_is_taken_back(
     service = ProjectService()
     real_set_default = service._user_repo.set_default_project
 
-    def removed_meanwhile(user_id: str, project_id: str) -> bool:
+    def removed_meanwhile(user_id: str, project_id: str) -> str | None:
         # The removal clears the default before this write lands, as it ran in between.
         ProjectMembershipDocument.find({"project_id": "team", "username": "member"}).delete().run()
         return real_set_default(user_id, project_id)
@@ -1333,3 +1336,321 @@ def test_default_project_set_during_member_removal_is_taken_back(
     stored = UserDocument.find_one({"username": "member"}).run()
     assert stored is not None
     assert stored.default_project_id is None
+
+
+def test_project_edit_keeps_an_owner_a_transfer_set_meanwhile(
+    init_db: PyMongoDatabase[Any],
+) -> None:
+    """An edit of a project read before a transfer writes only its fields, not the old owner."""
+    owner = _add_user("owner")
+    _add_user("first")
+    _add_project("team", owner, {"first": ProjectRole.EDITOR})
+    stale = ProjectDocument.find_one({"project_id": "team"}).run()
+    assert stale is not None
+    ProjectService().transfer_ownership("team", "first", admin_username="owner")
+
+    updated = ProjectService().update_project(stale, {"name": "Renamed", "tags": ["a"]})
+
+    assert (updated.name, updated.owner_username) == ("Renamed", "first")
+    stored = ProjectDocument.find_one({"project_id": "team"}).run()
+    assert stored is not None
+    assert (stored.name, stored.tags, stored.owner_username) == ("Renamed", ["a"], "first")
+    raw = ProjectDocument.get_collection().find_one({"project_id": "team"})
+    assert raw is not None
+    assert raw["transfer_epoch"] == 1
+
+
+@pytest.mark.parametrize("change", ["role", "removal"])
+def test_member_change_refused_once_a_transfer_made_the_member_owner(
+    init_db: PyMongoDatabase[Any], monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    """A role edit or removal checked before a transfer completed never demotes the new owner."""
+    owner = _add_user("owner")
+    _add_user("first")
+    _add_project("team", owner, {"first": ProjectRole.EDITOR})
+    service = ProjectService()
+    real_find = service._membership_repo.find_for_user
+
+    def transferred_meanwhile(**kwargs: Any) -> Any:
+        membership = real_find(**kwargs)
+        ProjectService().transfer_ownership("team", "first", admin_username="owner")
+        return membership
+
+    monkeypatch.setattr(service._membership_repo, "find_for_user", transferred_meanwhile)
+
+    def change_member() -> None:
+        if change == "role":
+            service.update_member("team", "first", ProjectRole.VIEWER)
+        else:
+            service.remove_member("team", "first", admin_username="owner")
+
+    with pytest.raises(ConflictError, match="changed meanwhile"):
+        change_member()
+
+    memberships = list(ProjectMembershipDocument.find({"project_id": "team"}).run())
+    assert {m.username: (m.role, m.status) for m in memberships} == {
+        "owner": (ProjectRole.EDITOR, "active"),
+        "first": (ProjectRole.OWNER, "active"),
+    }
+
+
+def test_project_deletion_is_refused_while_an_execution_holds_the_lock(
+    init_db: PyMongoDatabase[Any],
+) -> None:
+    """A dispatched execution blocks deletion, and the refused deletion leaves its lock alone."""
+    owner = _add_user("owner")
+    _add_project("team", owner, {})
+    project = ProjectDocument.find_one({"project_id": "team"}).run()
+    assert project is not None
+    locks = MongoExecutionLockRepository()
+    assert locks.try_lock("team", execution_id="exec-1")
+
+    with pytest.raises(ConflictError, match="running"):
+        ProjectService().delete_owned_project(project, _as_user(owner))
+
+    assert ProjectDocument.find_one({"project_id": "team"}).run() is not None
+    assert locks.list_owner_execution_ids("team") == ["exec-1"]
+
+
+def test_project_deletion_holds_the_execution_lock_until_it_is_done(
+    init_db: PyMongoDatabase[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No execution is dispatched while the project is being deleted, nor after it."""
+    owner = _add_user("owner")
+    _add_user("member")
+    _add_project("team", owner, {"member": ProjectRole.EDITOR})
+    project = ProjectDocument.find_one({"project_id": "team"}).run()
+    assert project is not None
+    service = ProjectService()
+    real_delete = service._project_repo.delete_project_atomically
+    locks = MongoExecutionLockRepository()
+    dispatched: list[bool] = []
+
+    def dispatch_meanwhile(project_id: str, **kwargs: Any) -> bool:
+        dispatched.append(locks.try_lock(project_id, execution_id="exec-1"))
+        return real_delete(project_id, **kwargs)
+
+    monkeypatch.setattr(service._project_repo, "delete_project_atomically", dispatch_meanwhile)
+
+    service.delete_owned_project(project, _as_user(owner))
+
+    assert dispatched == [False]
+    assert ProjectDocument.find_one({"project_id": "team"}).run() is None
+    assert list(ProjectMembershipDocument.find({"project_id": "team"}).run()) == []
+    # The deleted project keeps the lock, so a request authorized before cannot claim it.
+    assert locks.is_locked("team")
+    assert not locks.try_lock("team", execution_id="exec-2")
+
+
+def test_project_deletion_found_running_releases_the_lock(init_db: PyMongoDatabase[Any]) -> None:
+    """A running execution seen under the lock refuses deletion and frees the lock again."""
+    owner = _add_user("owner")
+    _add_project("team", owner, {})
+    project = ProjectDocument.find_one({"project_id": "team"}).run()
+    assert project is not None
+    ExecutionHistoryDocument(
+        project_id="team",
+        username="owner",
+        name="flow",
+        execution_id="exec-1",
+        calib_data_path="/tmp/calib",
+        note={},
+        status="running",
+        tags=[],
+        chip_id="chip-1",
+        message="",
+        system_info=SystemInfoModel(),
+    ).insert()
+
+    with pytest.raises(ConflictError, match="running"):
+        ProjectService().delete_owned_project(project, _as_user(owner))
+
+    assert ProjectDocument.find_one({"project_id": "team"}).run() is not None
+    assert not MongoExecutionLockRepository().is_locked("team")
+
+
+def test_owner_deletion_is_refused_once_a_transfer_completed(
+    init_db: PyMongoDatabase[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deletion authorized before a transfer leaves the new owner's project and members."""
+    owner = _add_user("owner")
+    _add_user("first")
+    _add_project("team", owner, {"first": ProjectRole.EDITOR})
+    project = ProjectDocument.find_one({"project_id": "team"}).run()
+    assert project is not None
+    service = ProjectService()
+    real_try_lock = service._execution_lock_repo.try_lock
+
+    def transferred_meanwhile(project_id: str, **kwargs: Any) -> bool:
+        ProjectService().transfer_ownership("team", "first", admin_username="owner")
+        return real_try_lock(project_id, **kwargs)
+
+    monkeypatch.setattr(service._execution_lock_repo, "try_lock", transferred_meanwhile)
+
+    with pytest.raises(PermissionDeniedError):
+        service.delete_owned_project(project, _as_user(owner))
+
+    stored = ProjectDocument.find_one({"project_id": "team"}).run()
+    assert stored is not None
+    assert stored.owner_username == "first"
+    memberships = list(ProjectMembershipDocument.find({"project_id": "team"}).run())
+    assert {m.username: m.role for m in memberships} == {
+        "owner": ProjectRole.EDITOR,
+        "first": ProjectRole.OWNER,
+    }
+    assert not MongoExecutionLockRepository().is_locked("team")
+
+
+def test_project_deletion_waits_for_a_transfer_in_progress(
+    init_db: PyMongoDatabase[Any],
+) -> None:
+    """While a transfer holds the project's lock, deletion is refused and changes nothing."""
+    owner = _add_user("owner")
+    _add_project("team", owner, {})
+    project = ProjectDocument.find_one({"project_id": "team"}).run()
+    assert project is not None
+    assert MongoProjectRepository().acquire_transfer_lock("team", "transfer-token")
+
+    with pytest.raises(ConflictError, match="ownership transfer"):
+        ProjectService().delete_owned_project(project, _as_user(owner))
+
+    assert ProjectDocument.find_one({"project_id": "team"}).run() is not None
+    assert len(list(ProjectMembershipDocument.find({"project_id": "team"}).run())) == 1
+
+
+def test_transfer_keeps_a_membershipless_owner_as_an_editor(
+    init_db: PyMongoDatabase[Any],
+) -> None:
+    """A previous owner without a membership row gets an Editor one, like any other."""
+    owner = _add_user("owner")
+    _add_user("member")
+    _add_project("team", owner, {"member": ProjectRole.VIEWER})
+    ProjectMembershipDocument.find({"project_id": "team", "username": "owner"}).delete().run()
+
+    ProjectService().transfer_ownership("team", "member", admin_username="owner")
+
+    memberships = list(ProjectMembershipDocument.find({"project_id": "team"}).run())
+    assert {m.username: (m.role, m.status) for m in memberships} == {
+        "owner": (ProjectRole.EDITOR, "active"),
+        "member": (ProjectRole.OWNER, "active"),
+    }
+    kept = next(m for m in memberships if m.username == "owner")
+    assert kept.user_id == owner.user_id
+
+
+def test_stale_default_rollback_keeps_a_later_default(
+    init_db: PyMongoDatabase[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Taking back a refused default undoes only that write, not a later request's one.
+
+    The first request writes the default, then finds the member removed. Before it takes the
+    default back, the member is invited again and a second request sets the same default.
+    """
+    import qdash.repository.user as user_repository
+
+    owner = _add_user("owner")
+    member = _add_user("member")
+    _add_project("team", owner, {"member": ProjectRole.VIEWER})
+    service = ProjectService()
+    real_has_access = service._has_access
+    # Both requests write in the same instant, so only the write token tells them apart.
+    frozen = user_repository.now()
+    monkeypatch.setattr(user_repository, "now", lambda: frozen)
+    checks: list[str] = []
+
+    def removed_then_invited_again(project_id: str, user: User, *args: Any) -> bool:
+        checks.append(project_id)
+        if len(checks) == 1:
+            return real_has_access(project_id, user, *args)
+        ProjectService().set_default_project(_as_user(member), "team")
+        return False
+
+    monkeypatch.setattr(service, "_has_access", removed_then_invited_again)
+
+    with pytest.raises(PermissionDeniedError):
+        service.set_default_project(_as_user(member), "team")
+
+    stored = UserDocument.find_one({"username": "member"}).run()
+    assert stored is not None
+    assert stored.default_project_id == "team"
+
+
+@pytest.mark.parametrize("lock", ["kept", "swept"])
+def test_run_authorized_before_deletion_is_never_dispatched(
+    init_db: PyMongoDatabase[Any], lock: str
+) -> None:
+    """A run checked before its project was deleted reaches Prefect neither way.
+
+    The deletion keeps the project's execution lock, so the claim fails. If a stale-claim
+    sweep released that lock, the claim succeeds but finds the project gone, and is released.
+    """
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from qdash.api.lib.errors import NotFoundError
+    from qdash.api.services.flow.execution import ExecutionCoordinator
+
+    owner = _add_user("owner")
+    _add_project("team", owner, {})
+    project = ProjectDocument.find_one({"project_id": "team"}).run()
+    assert project is not None
+    locks = MongoExecutionLockRepository()
+    prefect = AsyncMock()
+    coordinator = ExecutionCoordinator(
+        lock_repository=locks,
+        execution_repository=None,
+        prefect=prefect,
+        id_factory=lambda *_args, **_kwargs: "exec-1",
+        project_repository=MongoProjectRepository(),
+    )
+    run: dict[str, Any] = {
+        "project_id": "team",
+        "chip_id": "chip-1",
+        "parameters": {},
+        "workflow": True,
+    }
+    coordinator.ensure_available(**run)
+
+    ProjectService().delete_owned_project(project, _as_user(owner))
+    if lock == "swept":
+        locks.unlock("team")
+
+    expected: type[Exception] = ConflictError if lock == "kept" else NotFoundError
+    with pytest.raises(expected):
+        asyncio.run(
+            coordinator.dispatch_run(username="owner", name="flow", deployment_id="dep-1", **run)
+        )
+
+    prefect.create_flow_run.assert_not_awaited()
+    assert "exec-1" not in locks.list_owner_execution_ids("team")
+    if lock == "swept":
+        assert not locks.is_locked("team")
+
+
+def test_admin_cannot_revoke_a_member_a_transfer_made_owner(
+    init_db: PyMongoDatabase[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An administrator's removal checked before a transfer completed keeps the new owner."""
+    from qdash.api.services.admin_service import AdminService
+
+    owner = _add_user("owner")
+    _add_user("first")
+    _add_project("team", owner, {"first": ProjectRole.EDITOR})
+    service = AdminService()
+    real_find = service._membership_repo.find_for_user
+
+    def transferred_meanwhile(**kwargs: Any) -> Any:
+        membership = real_find(**kwargs)
+        ProjectService().transfer_ownership("team", "first", admin_username="owner")
+        return membership
+
+    monkeypatch.setattr(service._membership_repo, "find_for_user", transferred_meanwhile)
+
+    with pytest.raises(ConflictError, match="changed meanwhile"):
+        service.remove_project_member("team", "first")
+
+    memberships = list(ProjectMembershipDocument.find({"project_id": "team"}).run())
+    assert {m.username: (m.role, m.status) for m in memberships} == {
+        "owner": (ProjectRole.EDITOR, "active"),
+        "first": (ProjectRole.OWNER, "active"),
+    }

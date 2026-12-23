@@ -16,6 +16,7 @@ from qdash.api.lib.auth_cache import (
     invalidate_project_cache,
     invalidate_user_auth_cache,
 )
+from qdash.api.lib.errors import ConflictError
 from qdash.api.schemas.admin import (
     BulkUserImportResponse,
     BulkUserImportResult,
@@ -413,7 +414,8 @@ class AdminService:
         Raises
         ------
         ConflictError
-            If a workflow or calibration of the project is running.
+            If a workflow or calibration of the project is running, or an ownership
+            transfer of it is in progress.
 
         """
         project = self._project_repo.find_by_id(project_id)
@@ -434,12 +436,7 @@ class AdminService:
                 detail="Cannot delete your own project",
             )
 
-        self._project_service.ensure_no_running_execution(project_id)
-        self._membership_repo.delete_by_project(project_id)
-        self._user_repo.clear_default_project(project_id)
-        self._project_repo.delete(project)
-        invalidate_project_cache(project_id)
-        invalidate_user_auth_cache()
+        self._project_service.delete_project(project_id)
 
         logger.info("Deleted project %s (%s)", project_id, project.name)
         return SuccessResponse(message=f"Project '{project.name}' deleted successfully")
@@ -582,10 +579,19 @@ class AdminService:
                 detail=f"Member '{username}' not found in project",
             )
 
-        membership.status = "revoked"
-        membership.system_info.update_time()
-        self._membership_repo.save(membership)
-        invalidate_membership_cache(project_id)
+        try:
+            # Only an active non-owner membership is revoked, checked in the same write: a
+            # transfer that made the member owner after the checks above keeps its owner.
+            revoked = self._membership_repo.revoke_non_owner(
+                project_id, user.user_id, updated_at=now()
+            )
+        finally:
+            invalidate_membership_cache(project_id)
+        if not revoked:
+            raise ConflictError(
+                f"The membership of '{username}' changed meanwhile, for example by an "
+                "ownership transfer. Reload and try again."
+            )
         # A removed member's default must not keep pointing at a project they cannot read.
         self._user_repo.clear_default_project_for_user(user.user_id, project_id)
         invalidate_user_auth_cache(user.user_id)

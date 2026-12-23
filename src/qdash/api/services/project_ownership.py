@@ -48,7 +48,7 @@ class _TransferUndo:
     old_owner_user_id: str
     old_owner_username: str
     written: list[ProjectMembershipRecord] = field(default_factory=list)
-    created: ProjectMembershipRecord | None = None
+    created: list[ProjectMembershipRecord] = field(default_factory=list)
 
 
 class ProjectOwnershipMixin:
@@ -282,6 +282,22 @@ class ProjectOwnershipMixin:
         if not self._project_repo.has_transfer_lock(project_id, token):
             return False
 
+        invited_by_user_id = self._user_id_for_username(admin_username)
+        if old_owner_membership is None:
+            # An owner without a membership row still stays in the project, as an editor.
+            kept = self._membership_repo.create_membership_with_epoch(
+                project_id,
+                user_id=undo.old_owner_user_id,
+                username=undo.old_owner_username,
+                role=ProjectRole.EDITOR,
+                invited_by_user_id=invited_by_user_id,
+                invited_by=admin_username,
+                epoch=epoch,
+            )
+            if kept is None:
+                return False
+            undo.created.append(kept)
+
         # The previous owner stays as an editor after handing over administration.
         changes = [(membership, ProjectRole.EDITOR, membership.status) for membership in demoted]
         if new_owner_membership is not None:
@@ -306,13 +322,13 @@ class ProjectOwnershipMixin:
                 user_id=new_owner_user_id,
                 username=new_owner_username,
                 role=ProjectRole.OWNER,
-                invited_by_user_id=self._user_id_for_username(admin_username),
+                invited_by_user_id=invited_by_user_id,
                 invited_by=admin_username,
                 epoch=epoch,
             )
             if created is None:
                 return False
-            undo.created = created
+            undo.created.append(created)
             # The membership did not exist to carry a later transfer's epoch, so the lock
             # tells whether one overtook this transfer before the insert.
             if not self._project_repo.has_transfer_lock(project_id, token):
@@ -343,8 +359,9 @@ class ProjectOwnershipMixin:
         """
         repo, epoch = self._membership_repo, undo.epoch
         try:
-            if undo.created is not None and undo.created.id is not None:
-                repo.delete_if_epoch(undo.created.id, epoch)
+            for created in undo.created:
+                if created.id is not None:
+                    repo.delete_if_epoch(created.id, epoch)
             restored = self._project_repo.restore_owner_if_epoch(
                 undo.project_id,
                 epoch=epoch,

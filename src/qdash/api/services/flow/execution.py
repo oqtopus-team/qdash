@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from qdash.api.lib.backend_manifest import get_backend_manifest
-from qdash.api.lib.errors import ConflictError, ExternalDependencyError
+from qdash.api.lib.errors import ConflictError, ExternalDependencyError, NotFoundError
 from qdash.common.config.path_resolver import execution_calib_data_dir
 from qdash.common.execution_resources import (
     ExecutionResourceScope,
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
     from qdash.api.services.flow.types import CalibrationRunNote, FlowRunContext
     from qdash.api.services.orchestration import FlowDispatcher, SystemDeployment
-    from qdash.repository import MongoExecutionLockRepository
+    from qdash.repository import MongoExecutionLockRepository, MongoProjectRepository
 
 logger = logging.getLogger("uvicorn.app")
 
@@ -72,12 +72,15 @@ class ExecutionCoordinator:
         prefect: FlowDispatcher | None = None,
         id_factory: Callable[..., str] = generate_execution_id,
         reconcile_locks: Callable[[str], None] | None = None,
+        project_repository: MongoProjectRepository | None = None,
     ) -> None:
         """Wire the lock and execution stores.
 
         ``reconcile_locks`` releases a project's stale claims; it runs only after a conflict,
         so a claim left by a run that already ended does not refuse a launch until a later
         lock-status read or sweep would have released it.
+
+        With ``project_repository``, a claim is kept only while its project still exists.
         """
         self._locks = lock_repository
         self._executions = execution_repository
@@ -86,6 +89,7 @@ class ExecutionCoordinator:
         self._prefect = prefect or default_flow_dispatcher()
         self._new_execution_id = id_factory
         self._reconcile_locks = reconcile_locks
+        self._projects = project_repository
 
     def availability(
         self,
@@ -253,6 +257,12 @@ class ExecutionCoordinator:
 
         if not claim() and (not self._reconciled(project_id) or not claim()):
             raise ConflictError(EXECUTION_IN_PROGRESS_DETAIL)
+        # A deletion keeps the project's lock, but a stale-claim sweep may release it; a
+        # request authorized before the deletion must still not start a run of a project
+        # that no longer exists.
+        if self._projects is not None and self._projects.find_by_id(project_id) is None:
+            self._release(project_id, execution_id)
+            raise NotFoundError(f"Project '{project_id}' not found")
         return execution_id
 
     def _reconciled(self, project_id: str) -> bool:

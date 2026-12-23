@@ -738,6 +738,7 @@ def get_flow_service() -> "FlowService":
         execution_lock_repository=get_execution_lock_repository(),
         chip_repository=get_chip_repository(),
         reconcile_locks=get_execution_service().reconcile_project_locks,
+        project_repository=get_project_repository(),
     )
 
 

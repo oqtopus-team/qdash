@@ -220,6 +220,48 @@ class MongoProjectRepository:
             {"$unset": {"transfer_lock": ""}},
         )
 
+    def update_fields(self, project_id: str, fields: dict[str, Any]) -> ProjectDocument | None:
+        """Set only ``fields`` and the update time, and return the stored project, or None.
+
+        The owner and the transfer lock and epoch are never written, so an edit that runs
+        alongside an ownership transfer cannot hand the project back to the owner it read.
+
+        Raises:
+            DuplicateProjectNameError: If the owner already has a project with the new name.
+        """
+        try:
+            result = ProjectDocument.get_collection().update_one(
+                {"project_id": project_id},
+                {"$set": {**fields, "system_info.updated_at": now()}},
+            )
+        except DuplicateKeyError as exc:
+            if not _is_name_clash(exc):
+                raise
+            raise DuplicateProjectNameError(str(fields.get("name", project_id))) from exc
+        if result.matched_count == 0:
+            return None
+        return ProjectDocument.find_by_id(project_id)
+
+    def delete_project_atomically(
+        self, project_id: str, *, expected_owner_user_id: str | None = None
+    ) -> bool:
+        """Delete the project unless a transfer holds its lock or it changed owner; whether so.
+
+        The check and the delete are one write: a transfer that completed or began after the
+        caller's authorization leaves the project in place, for the caller to refuse.
+        """
+        query: dict[str, Any] = {
+            "project_id": project_id,
+            "$or": [
+                {"transfer_lock": {"$exists": False}},
+                {"transfer_lock": None},
+                {"transfer_lock.expires_at": {"$lte": now()}},
+            ],
+        }
+        if expected_owner_user_id is not None:
+            query["owner_user_id"] = expected_owner_user_id
+        return ProjectDocument.get_collection().delete_one(query).deleted_count > 0
+
     def delete(self, project: ProjectDocument) -> None:
         """Delete a project document.
 
