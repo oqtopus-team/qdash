@@ -38,6 +38,7 @@ from qdash.workflow.engine.task.plugin_overrides import apply_task_overrides
 from qdash.workflow.engine.task.postprocess_policy import (
     PostprocessApplier,
     fans_out,
+    postprocess_r2,
     record_r2_metric,
 )
 from qdash.workflow.engine.task.result_processor import (
@@ -766,7 +767,13 @@ class TaskExecutor:
         rejected is recorded failed, and the rejection is returned so the caller
         raises it only after the fan-out: it must not withhold the members' results.
         Any other error is raised unrecorded.
+
+        An R² the postprocess result reports in ``quality_metrics`` replaces the
+        run's on ``result``, also when the result is rejected.
         """
+        reported_r2 = postprocess_r2(postprocess_result)
+        if reported_r2 is not None:
+            result.r2 = {result.qid: reported_r2}
         if postprocess_result:
             try:
                 result.output_parameters = self._postprocess.apply(

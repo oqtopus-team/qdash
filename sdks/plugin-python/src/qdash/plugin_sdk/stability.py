@@ -216,6 +216,9 @@ _EXPERIMENTAL: Final = frozenset(
         "NDArray",
         "RawDataArtifact",
         "RawDataFile",
+        # Exclusive claims on shared lab resources.
+        "ResourceLease",
+        "ResourceBusyError",
         # Runtime services.
         "QDashServices",
         "CalibrationNoteStore",

@@ -157,6 +157,7 @@ class QbloxTask(BaseTask):
         """
         raise NotImplementedError
 
+    @override
     def run_int(self, key: str) -> int:
         """Return run parameter ``key`` as an integer.
 
@@ -169,6 +170,7 @@ class QbloxTask(BaseTask):
             raise ValueError(f"{self.name} run parameter {key!r} must be an integer: {value!r}")
         return int(value)
 
+    @override
     def run_float(self, key: str) -> float:
         """Return run parameter ``key`` as a finite float.
 
@@ -212,6 +214,7 @@ class QbloxTask(BaseTask):
             raise ValueError(f"{self.name} run parameter {key!r} must hold finite numbers")
         return tuple(float(p) for p in points)
 
+    @override
     def run_int_sweep(self, key: str) -> tuple[int, ...]:
         """Return the integer points of sweep run parameter ``key``.
 
@@ -393,6 +396,7 @@ class QbloxTask(BaseTask):
             )
         return warnings
 
+    @override
     def accept(
         self, execution_id: str, result: MeasurementResult, figures: list[FigureArtifact]
     ) -> PostProcessResult:
@@ -403,6 +407,7 @@ class QbloxTask(BaseTask):
             warnings=self.origin_warnings(result),
         )
 
+    @override
     def reject(
         self,
         qid: str,

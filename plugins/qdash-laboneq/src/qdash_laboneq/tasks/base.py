@@ -84,6 +84,7 @@ class LabOneQTask(BaseTask):
         """
         raise NotImplementedError
 
+    @override
     def run_int(self, key: str) -> int:
         """Return run parameter ``key`` as a positive integer.
 
@@ -103,6 +104,7 @@ class LabOneQTask(BaseTask):
             )
         return int(value)
 
+    @override
     def run_float(self, key: str) -> float:
         """Return run parameter ``key`` as a finite float.
 
@@ -121,6 +123,7 @@ class LabOneQTask(BaseTask):
             )
         return float(value)
 
+    @override
     def run_sweep(self, key: str) -> np.ndarray:
         """Return the points of sweep run parameter ``key``, strictly increasing.
 
@@ -297,6 +300,7 @@ class LabOneQTask(BaseTask):
             )
         ]
 
+    @override
     def accept(
         self, execution_id: str, result: AcquisitionResult, figure: FigureArtifact
     ) -> PostProcessResult:
@@ -307,6 +311,7 @@ class LabOneQTask(BaseTask):
             warnings=self.provenance_warnings(result),
         )
 
+    @override
     def reject(
         self,
         qid: str,
