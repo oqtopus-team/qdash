@@ -28,7 +28,7 @@ TWO_QUBIT_SETTINGS = {
             "interval": 384 * 1024,
         }
     ),
-    "CreateZX90": settings(run={"interval": 384 * 1024}, input={"cr_adiabatic_safe_factor": 0.85}),
+    "CreateZX90": settings(run={"adiabatic_safe_factor": 0.85, "interval": 384 * 1024}),
     "CheckZX90": settings(run={"interval": 384 * 1024}),
     "CheckBellState": settings(run={"interval": 384 * 1024}),
     "CheckBellStateTomography": settings(run={"interval": 512 * 1024}),

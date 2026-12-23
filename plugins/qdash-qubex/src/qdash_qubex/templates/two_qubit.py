@@ -55,8 +55,7 @@ TWO_QUBIT_TASKS: list[TaskCall] = [
     ),
     TaskCall(
         name="CreateZX90",
-        input={"cr_adiabatic_safe_factor": 0.85},
-        run={"interval": STANDARD_INTERVAL},
+        run={"adiabatic_safe_factor": 0.85, "interval": STANDARD_INTERVAL},
     ),
     TaskCall(name="CheckZX90", run={"interval": STANDARD_INTERVAL}),
     TaskCall(name="CheckBellState", run={"interval": STANDARD_INTERVAL}),

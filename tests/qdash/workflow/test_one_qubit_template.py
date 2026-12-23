@@ -68,12 +68,7 @@ def test_one_qubit_template_passes_template_task_lists(monkeypatch) -> None:
 
     steps = result["steps"]
     assert len(steps) == 3
-    combined_coarse_settings = effective_settings(steps[0].tasks)
-    standalone_coarse_settings = effective_settings(coarse_step.tasks)
-    # Coarse 1Q Calibration has its own shot interval settings.
-    for _, params in combined_coarse_settings + standalone_coarse_settings:
-        params["run"].pop("interval", None)
-    assert combined_coarse_settings == standalone_coarse_settings
+    assert effective_settings(steps[0].tasks) == effective_settings(coarse_step.tasks)
     assert isinstance(steps[1], FilterByStatus)
     assert effective_settings(steps[2].tasks) == effective_settings(fine_step.tasks)
     assert "task_parameters" not in result["kwargs"]

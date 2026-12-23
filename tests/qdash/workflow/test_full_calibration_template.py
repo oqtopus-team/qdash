@@ -119,7 +119,7 @@ def test_full_calibration_sets_durations_on_every_pulse_call(monkeypatch) -> Non
         }
     )
     expected_settings["CreateZX90"] = settings(
-        run={"interval": 384 * 1024}, input={"cr_adiabatic_safe_factor": 0.85}
+        run={"adiabatic_safe_factor": 0.85, "interval": 384 * 1024}
     )
     pulse_calls = []
     for step in result["steps"]:
