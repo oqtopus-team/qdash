@@ -188,6 +188,56 @@
         ]
       }
     },
+    "/auth/me/default-project": {
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Set the current user's default project",
+        "description": "Make a project the current user belongs to their default project.\n\nThe default project is used when a request names no project with the ``X-Project-Id``\nheader. Returns 403 when the user is not an active member of the project.",
+        "operationId": "setCurrentUserDefaultProject",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefaultProjectUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/auth/logout": {
       "post": {
         "tags": [
@@ -1097,7 +1147,7 @@
           "projects"
         ],
         "summary": "List user's projects",
-        "description": "List all projects the user has access to.",
+        "description": "List the projects the user is an active member of, with the user's role in each.",
         "operationId": "listProjects",
         "responses": {
           "200": {
@@ -1126,7 +1176,7 @@
           "projects"
         ],
         "summary": "Create a new project",
-        "description": "Create a new project with the current user as owner.",
+        "description": "Create a new project with the current user as owner.\n\nSystem administrators and users an administrator allowed to create projects\n(``can_create_projects``) may call this; others receive 403. A user without a default\nproject gets the new project as their default.",
         "operationId": "createProject",
         "requestBody": {
           "content": {
@@ -1291,7 +1341,7 @@
           "projects"
         ],
         "summary": "Delete project",
-        "description": "Delete a project. Owner only.",
+        "description": "Delete a project and its memberships. Owner only.\n\nThe owner's default project cannot be deleted; set another default first. A project\nwith a running workflow or calibration cannot be deleted either (409). Users whose\ndefault it was are left without a default project.",
         "operationId": "deleteProject",
         "security": [
           {
@@ -1581,7 +1631,7 @@
           "projects"
         ],
         "summary": "Transfer project ownership",
-        "description": "Transfer project ownership to another user. Admin only.",
+        "description": "Transfer project ownership to another user.\n\nThe project owner may transfer to an active member; a system administrator may transfer\nto any enabled user. The previous owner stays in the project as an editor, and the\nresponse's ``role`` is the caller's role after the transfer.",
         "operationId": "transferProjectOwnership",
         "security": [
           {
@@ -33873,6 +33923,22 @@
         "title": "DashboardUpdateRequest",
         "description": "Body for updating a dashboard. ``panels`` replaces the whole list."
       },
+      "DefaultProjectUpdate": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Project Id",
+            "description": "Project the user is an active member of"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id"
+        ],
+        "title": "DefaultProjectUpdate",
+        "description": "Request to change the current user's default project."
+      },
       "DegradationTrendResponse": {
         "properties": {
           "parameter_name": {
@@ -46511,6 +46577,7 @@
             "type": "string",
             "maxLength": 100,
             "minLength": 1,
+            "pattern": "\\S",
             "title": "Name",
             "description": "Project display name"
           },
@@ -46639,6 +46706,17 @@
           "default_role": {
             "$ref": "#/components/schemas/ProjectRole"
           },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectRole"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The requesting user's role in the project, when the response is for them"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -46682,7 +46760,8 @@
               {
                 "type": "string",
                 "maxLength": 100,
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               },
               {
                 "type": "null"
@@ -53551,6 +53630,18 @@
                 "type": "null"
               }
             ]
+          },
+          "can_create_projects": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Can Create Projects",
+            "description": "Allow or deny the user creating projects they own"
           }
         },
         "type": "object",
@@ -53630,6 +53721,12 @@
           "system_role": {
             "$ref": "#/components/schemas/SystemRole",
             "default": "user"
+          },
+          "can_create_projects": {
+            "type": "boolean",
+            "title": "Can Create Projects",
+            "description": "Whether an administrator allowed the user to create projects they own",
+            "default": false
           }
         },
         "type": "object",
@@ -53852,6 +53949,11 @@
             "$ref": "#/components/schemas/SystemRole",
             "default": "user"
           },
+          "can_create_projects": {
+            "type": "boolean",
+            "title": "Can Create Projects",
+            "default": false
+          },
           "default_project_id": {
             "anyOf": [
               {
@@ -53952,6 +54054,11 @@
           "system_role": {
             "$ref": "#/components/schemas/SystemRole",
             "default": "user"
+          },
+          "can_create_projects": {
+            "type": "boolean",
+            "title": "Can Create Projects",
+            "default": false
           },
           "default_project_id": {
             "anyOf": [
@@ -54105,6 +54212,12 @@
           "system_role": {
             "$ref": "#/components/schemas/SystemRole",
             "default": "user"
+          },
+          "can_create_projects": {
+            "type": "boolean",
+            "title": "Can Create Projects",
+            "description": "Whether an administrator allowed the user to create projects they own",
+            "default": false
           },
           "access_token": {
             "type": "string",

@@ -26,6 +26,8 @@ export interface UserWithToken {
   default_project_id?: UserWithTokenDefaultProjectId;
   must_change_password?: boolean;
   system_role?: SystemRole;
+  /** Whether an administrator allowed the user to create projects they own */
+  can_create_projects?: boolean;
   access_token: string;
   initial_password?: UserWithTokenInitialPassword;
 }

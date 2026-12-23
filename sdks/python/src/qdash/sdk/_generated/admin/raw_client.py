@@ -238,6 +238,7 @@ class RawAdminClient:
         avatar_key: typing.Optional[str] = OMIT,
         disabled: typing.Optional[bool] = OMIT,
         system_role: typing.Optional[SystemRole] = OMIT,
+        can_create_projects: typing.Optional[bool] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[UserDetailResponse]:
         """
@@ -257,6 +258,9 @@ class RawAdminClient:
 
         system_role : typing.Optional[SystemRole]
 
+        can_create_projects : typing.Optional[bool]
+            Allow or deny the user creating projects they own
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -274,6 +278,7 @@ class RawAdminClient:
                 "avatar_key": avatar_key,
                 "disabled": disabled,
                 "system_role": system_role,
+                "can_create_projects": can_create_projects,
             },
             headers={
                 "content-type": "application/json",
@@ -1273,6 +1278,7 @@ class AsyncRawAdminClient:
         avatar_key: typing.Optional[str] = OMIT,
         disabled: typing.Optional[bool] = OMIT,
         system_role: typing.Optional[SystemRole] = OMIT,
+        can_create_projects: typing.Optional[bool] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[UserDetailResponse]:
         """
@@ -1292,6 +1298,9 @@ class AsyncRawAdminClient:
 
         system_role : typing.Optional[SystemRole]
 
+        can_create_projects : typing.Optional[bool]
+            Allow or deny the user creating projects they own
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -1309,6 +1318,7 @@ class AsyncRawAdminClient:
                 "avatar_key": avatar_key,
                 "disabled": disabled,
                 "system_role": system_role,
+                "can_create_projects": can_create_projects,
             },
             headers={
                 "content-type": "application/json",

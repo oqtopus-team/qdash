@@ -20,6 +20,11 @@ class ProjectResponse(UniversalBaseModel):
     description: typing.Optional[str] = None
     tags: typing.List[str]
     default_role: ProjectRole
+    role: typing.Optional[ProjectRole] = pydantic.Field(default=None)
+    """
+    The requesting user's role in the project, when the response is for them
+    """
+
     created_at: dt.datetime
     updated_at: dt.datetime
 

@@ -242,6 +242,46 @@ class AuthClient:
         )
         return _response.data
 
+    def set_current_user_default_project(
+        self, *, project_id: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> User:
+        """
+        Make a project the current user belongs to their default project.
+
+        The default project is used when a request names no project with the ``X-Project-Id``
+        header. Returns 403 when the user is not an active member of the project.
+
+        Parameters
+        ----------
+        project_id : str
+            Project the user is an active member of
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        User
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.auth.set_current_user_default_project(
+            project_id="project_id",
+        )
+        """
+        _response = self._raw_client.set_current_user_default_project(
+            project_id=project_id, request_options=request_options
+        )
+        return _response.data
+
     def logout(self, *, request_options: typing.Optional[RequestOptions] = None) -> SuccessResponse:
         """
         Logout the current user.
@@ -633,6 +673,54 @@ class AsyncAuthClient:
         """
         _response = await self._raw_client.update_current_user_profile(
             display_name=display_name, avatar_key=avatar_key, request_options=request_options
+        )
+        return _response.data
+
+    async def set_current_user_default_project(
+        self, *, project_id: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> User:
+        """
+        Make a project the current user belongs to their default project.
+
+        The default project is used when a request names no project with the ``X-Project-Id``
+        header. Returns 403 when the user is not an active member of the project.
+
+        Parameters
+        ----------
+        project_id : str
+            Project the user is an active member of
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        User
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.auth.set_current_user_default_project(
+                project_id="project_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.set_current_user_default_project(
+            project_id=project_id, request_options=request_options
         )
         return _response.data
 

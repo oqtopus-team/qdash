@@ -2371,6 +2371,17 @@ class ExpectedVersion(RootModel[int]):
     """
 
 
+class DefaultProjectUpdate(BaseModel):
+    """
+    Request to change the current user's default project.
+    """
+
+    project_id: Annotated[str, Field(min_length=1, title="Project Id")]
+    """
+    Project the user is an active member of
+    """
+
+
 class DegradationTrendResponse(BaseModel):
     """
     Response model for a single degradation trend (consecutive worsening).
@@ -5624,7 +5635,7 @@ class ProjectCreate(BaseModel):
     Request schema for creating a new project.
     """
 
-    name: Annotated[str, Field(max_length=100, min_length=1, title="Name")]
+    name: Annotated[str, Field(max_length=100, min_length=1, pattern="\\S", title="Name")]
     """
     Project display name
     """
@@ -5668,7 +5679,7 @@ class ProjectRole(StrEnum):
 
 
 class Name4(RootModel[str]):
-    root: Annotated[str, Field(max_length=100, min_length=1, title="Name")]
+    root: Annotated[str, Field(max_length=100, min_length=1, pattern="\\S", title="Name")]
     """
     Project display name
     """
@@ -7796,6 +7807,10 @@ class UpdateUserRequest(BaseModel):
     avatar_key: Annotated[str | None, Field(title="Avatar Key")] = None
     disabled: Annotated[bool | None, Field(title="Disabled")] = None
     system_role: SystemRole | None = None
+    can_create_projects: Annotated[bool | None, Field(title="Can Create Projects")] = None
+    """
+    Allow or deny the user creating projects they own
+    """
 
 
 class User(BaseModel):
@@ -7812,6 +7827,10 @@ class User(BaseModel):
     default_project_id: Annotated[str | None, Field(title="Default Project Id")] = None
     must_change_password: Annotated[bool, Field(title="Must Change Password")] = False
     system_role: SystemRole = SystemRole.user
+    can_create_projects: Annotated[bool, Field(title="Can Create Projects")] = False
+    """
+    Whether an administrator allowed the user to create projects they own
+    """
 
 
 class Source14(StrEnum):
@@ -7917,6 +7936,7 @@ class UserDetailResponse(BaseModel):
     avatar_key: Annotated[str | None, Field(title="Avatar Key")] = None
     disabled: Annotated[bool, Field(title="Disabled")] = False
     system_role: SystemRole = SystemRole.user
+    can_create_projects: Annotated[bool, Field(title="Can Create Projects")] = False
     default_project_id: Annotated[str | None, Field(title="Default Project Id")] = None
     must_change_password: Annotated[bool, Field(title="Must Change Password")] = False
     created_at: Annotated[AwareDatetime | None, Field(title="Created At")] = None
@@ -7935,6 +7955,7 @@ class UserListItem(BaseModel):
     avatar_key: Annotated[str | None, Field(title="Avatar Key")] = None
     disabled: Annotated[bool, Field(title="Disabled")] = False
     system_role: SystemRole = SystemRole.user
+    can_create_projects: Annotated[bool, Field(title="Can Create Projects")] = False
     default_project_id: Annotated[str | None, Field(title="Default Project Id")] = None
     must_change_password: Annotated[bool, Field(title="Must Change Password")] = False
 
@@ -7979,6 +8000,10 @@ class UserWithToken(BaseModel):
     default_project_id: Annotated[str | None, Field(title="Default Project Id")] = None
     must_change_password: Annotated[bool, Field(title="Must Change Password")] = False
     system_role: SystemRole = SystemRole.user
+    can_create_projects: Annotated[bool, Field(title="Can Create Projects")] = False
+    """
+    Whether an administrator allowed the user to create projects they own
+    """
     access_token: Annotated[str, Field(title="Access Token")]
     initial_password: Annotated[str | None, Field(title="Initial Password")] = None
 
@@ -11354,6 +11379,10 @@ class ProjectResponse(BaseModel):
     description: Annotated[str | None, Field(title="Description")]
     tags: Annotated[list[str], Field(title="Tags")]
     default_role: ProjectRole
+    role: ProjectRole | None = None
+    """
+    The requesting user's role in the project, when the response is for them
+    """
     created_at: Annotated[AwareDatetime, Field(title="Created At")]
     updated_at: Annotated[AwareDatetime, Field(title="Updated At")]
 

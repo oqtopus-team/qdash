@@ -27,6 +27,7 @@ class UserDocument(Document):
         avatar_key (Optional[str]): The selected avatar preset key.
         disabled (bool): Whether the user is disabled.
         system_role (SystemRole): The system-level role (admin/user).
+        can_create_projects (bool): Whether the user may create projects they own.
         default_project_id (str): The user's default project ID.
         system_info (SystemInfo): The system information.
 
@@ -62,6 +63,16 @@ class UserDocument(Document):
     disabled: Annotated[bool, Field(default=False, description="Whether the user is disabled")]
     system_role: Annotated[
         SystemRole, Field(default=SystemRole.USER, description="System-level role (admin/user)")
+    ]
+    can_create_projects: Annotated[
+        bool,
+        Field(
+            default=False,
+            description=(
+                "Whether an administrator allowed this user to create projects they own; "
+                "system administrators can always create projects"
+            ),
+        ),
     ]
     system_info: Annotated[SystemInfoModel, Field(description="The system information")]
 

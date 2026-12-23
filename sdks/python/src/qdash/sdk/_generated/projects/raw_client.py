@@ -31,7 +31,7 @@ class RawProjectsClient:
         self, *, request_options: typing.Optional[RequestOptions] = None
     ) -> HttpResponse[QdashApiSchemasProjectProjectListResponse]:
         """
-        List all projects the user has access to.
+        List the projects the user is an active member of, with the user's role in each.
 
         Parameters
         ----------
@@ -88,6 +88,10 @@ class RawProjectsClient:
     ) -> HttpResponse[ProjectResponse]:
         """
         Create a new project with the current user as owner.
+
+        System administrators and users an administrator allowed to create projects
+        (``can_create_projects``) may call this; others receive 403. A user without a default
+        project gets the new project as their default.
 
         Parameters
         ----------
@@ -232,7 +236,11 @@ class RawProjectsClient:
         self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None
     ) -> HttpResponse[None]:
         """
-        Delete a project. Owner only.
+        Delete a project and its memberships. Owner only.
+
+        The owner's default project cannot be deleted; set another default first. A project
+        with a running workflow or calibration cannot be deleted either (409). Users whose
+        default it was are left without a default project.
 
         Parameters
         ----------
@@ -678,7 +686,11 @@ class RawProjectsClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[ProjectResponse]:
         """
-        Transfer project ownership to another user. Admin only.
+        Transfer project ownership to another user.
+
+        The project owner may transfer to an active member; a system administrator may transfer
+        to any enabled user. The previous owner stays in the project as an editor, and the
+        response's ``role`` is the caller's role after the transfer.
 
         Parameters
         ----------
@@ -761,7 +773,7 @@ class AsyncRawProjectsClient:
         self, *, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[QdashApiSchemasProjectProjectListResponse]:
         """
-        List all projects the user has access to.
+        List the projects the user is an active member of, with the user's role in each.
 
         Parameters
         ----------
@@ -818,6 +830,10 @@ class AsyncRawProjectsClient:
     ) -> AsyncHttpResponse[ProjectResponse]:
         """
         Create a new project with the current user as owner.
+
+        System administrators and users an administrator allowed to create projects
+        (``can_create_projects``) may call this; others receive 403. A user without a default
+        project gets the new project as their default.
 
         Parameters
         ----------
@@ -962,7 +978,11 @@ class AsyncRawProjectsClient:
         self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[None]:
         """
-        Delete a project. Owner only.
+        Delete a project and its memberships. Owner only.
+
+        The owner's default project cannot be deleted; set another default first. A project
+        with a running workflow or calibration cannot be deleted either (409). Users whose
+        default it was are left without a default project.
 
         Parameters
         ----------
@@ -1408,7 +1428,11 @@ class AsyncRawProjectsClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[ProjectResponse]:
         """
-        Transfer project ownership to another user. Admin only.
+        Transfer project ownership to another user.
+
+        The project owner may transfer to an active member; a system administrator may transfer
+        to any enabled user. The previous owner stays in the project as an editor, and the
+        response's ``role`` is the caller's role after the transfer.
 
         Parameters
         ----------
