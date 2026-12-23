@@ -35,3 +35,8 @@ export {
   inboxSearchSchema,
   useInboxUrlState,
 } from "./useInboxUrlState";
+export {
+  SETTINGS_SEARCH_DEFAULTS,
+  settingsSearchSchema,
+  useSettingsUrlState,
+} from "./useSettingsUrlState";

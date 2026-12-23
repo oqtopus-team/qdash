@@ -12,7 +12,7 @@ from qdash.api.routers.task_result import re_execute_task_result
 from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.schemas.task import QuickRunTaskRequest
 from qdash.api.schemas.task_file import ListTaskInfoResponse, TaskInfo
-from qdash.api.services.calibration_session_service import PipelineDispatch
+from qdash.api.services.calibration_session.service import PipelineDispatch
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.run import RunIdentity
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
@@ -47,7 +47,7 @@ class _Sessions:
 
 @pytest.fixture(autouse=True)
 def _ledger_is_the_fake(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.api.services.run_ledger import RunLedger
+    from qdash.api.services.run_ledger.ledger import RunLedger
 
     monkeypatch.setattr(
         "qdash.api.services.calibration_run_launch.RunLedger",

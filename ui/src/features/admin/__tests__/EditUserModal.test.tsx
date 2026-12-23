@@ -90,6 +90,7 @@ describe("EditUserModal", () => {
       organization: "New Lab",
       disabled: true,
       system_role: "admin",
+      can_create_projects: false,
     });
   });
 
@@ -107,7 +108,28 @@ describe("EditUserModal", () => {
       organization: "Lab",
       disabled: false,
       system_role: "admin",
+      can_create_projects: false,
     });
+  });
+
+  it("grants project creation with a described toggle", async () => {
+    const { onSave } = renderModal();
+    const toggle = screen.getByLabelText("Can create projects") as HTMLInputElement;
+
+    expect(toggle.checked).toBe(false);
+    expect(screen.getByText(/trusted with device access/)).toBeTruthy();
+    await expectNoA11yViolations();
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ can_create_projects: true }));
+  });
+
+  it("starts the toggle from the user's current grant", () => {
+    renderModal({}, { can_create_projects: true });
+
+    expect((screen.getByLabelText("Can create projects") as HTMLInputElement).checked).toBe(true);
   });
 
   it("shows a field error for an invalid system role and does not submit", async () => {
@@ -159,6 +181,7 @@ describe("EditUserModal", () => {
       organization: "",
       disabled: false,
       system_role: "user",
+      can_create_projects: false,
     });
   });
 

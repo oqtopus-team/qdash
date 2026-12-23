@@ -94,6 +94,7 @@ import type {
   DashboardResponse,
   DashboardTemplatePreviewResponse,
   DashboardUpdateRequest,
+  DefaultProjectUpdate,
   DegradationTrendsResponse,
   DeleteAgentChatSessionResponse,
   DeleteChipNoteParams,
@@ -257,6 +258,7 @@ import type {
   ListNotificationsResponse,
   ListPluginAgentToolsResponse,
   ListPluginsResponse,
+  ListProjectImportsParams,
   ListQubitsResponse,
   ListSourceRootsResponse,
   ListTagResponse,
@@ -307,6 +309,11 @@ import type {
   PipelinePlanResponse,
   PreviewArtifactByPathParams,
   ProjectCreate,
+  ProjectImportApplyRequest,
+  ProjectImportListResponse,
+  ProjectImportPreviewResponse,
+  ProjectImportRecordResponse,
+  ProjectImportRequest,
   ProjectResponse,
   ProjectUpdate,
   ProvenanceStatsResponse,
@@ -501,6 +508,24 @@ const updateCurrentUserProfile = (
       {url: `/auth/me`, method: 'PATCH',
       headers: {'Content-Type': 'application/json', },
       data: userProfileUpdate
+    },
+      options);
+    }
+
+/**
+ * Make a project the current user belongs to their default project.
+ *
+ * The default project is used when a request names no project with the ``X-Project-Id``
+ * header. Returns 403 when the user is not an active member of the project.
+ * @summary Set the current user's default project
+ */
+const setCurrentUserDefaultProject = (
+    defaultProjectUpdate: DefaultProjectUpdate,
+ options?: SecondParameter<typeof qdashRequest<User>>,) => {
+      return qdashRequest<User>(
+      {url: `/auth/me/default-project`, method: 'PUT',
+      headers: {'Content-Type': 'application/json', },
+      data: defaultProjectUpdate
     },
       options);
     }
@@ -800,7 +825,7 @@ const forceReleaseAdminExecutionLock = (
     }
 
 /**
- * List all projects the user has access to.
+ * List the projects the user is an active member of, with the user's role in each.
  * @summary List user's projects
  */
 const listProjects = (
@@ -814,6 +839,10 @@ const listProjects = (
 
 /**
  * Create a new project with the current user as owner.
+ *
+ * System administrators and users an administrator allowed to create projects
+ * (``can_create_projects``) may call this; others receive 403. A user without a default
+ * project gets the new project as their default.
  * @summary Create a new project
  */
 const createProject = (
@@ -857,7 +886,11 @@ const updateProject = (
     }
 
 /**
- * Delete a project. Owner only.
+ * Delete a project and its memberships. Owner only.
+ *
+ * The owner's default project cannot be deleted; set another default first. A project
+ * with a running workflow or calibration cannot be deleted either (409). Users whose
+ * default it was are left without a default project.
  * @summary Delete project
  */
 const deleteProject = (
@@ -930,7 +963,11 @@ const removeProjectMember = (
     }
 
 /**
- * Transfer project ownership to another user. Admin only.
+ * Transfer project ownership to another user.
+ *
+ * The project owner may transfer to an active member; a system administrator may transfer
+ * to any enabled user. The previous owner stays in the project as an editor, and the
+ * response's ``role`` is the caller's role after the transfer.
  * @summary Transfer project ownership
  */
 const transferProjectOwnership = (
@@ -2542,6 +2579,74 @@ const getSettings = (
  options?: SecondParameter<typeof qdashRequest<SettingsResponse>>,) => {
       return qdashRequest<SettingsResponse>(
       {url: `/settings`, method: 'GET'
+    },
+      options);
+    }
+
+/**
+ * Classify each selected item as import, unchanged, conflict, or missing; writes nothing.
+ *
+ * Requires editor access to the destination project and viewer access to the source.
+ * @summary Preview an import from another project
+ */
+const previewProjectImport = (
+    projectId: string,
+    projectImportRequest: ProjectImportRequest,
+ options?: SecondParameter<typeof qdashRequest<ProjectImportPreviewResponse>>,) => {
+      return qdashRequest<ProjectImportPreviewResponse>(
+      {url: `/projects/${projectId}/imports/preview`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: projectImportRequest
+    },
+      options);
+    }
+
+/**
+ * Import the selected items and return the recorded audit entry.
+ *
+ * Conflicting destination values are replaced only with the ``overwrite`` policy. With a
+ * ``preview_token``, an import whose source or destination changed since that preview is
+ * refused with 409, as is an import into a chip another import is writing. Writes go to the
+ * destination calibration database only, never to backend files or hardware.
+ * @summary Import from another project
+ */
+const applyProjectImport = (
+    projectId: string,
+    projectImportApplyRequest: ProjectImportApplyRequest,
+ options?: SecondParameter<typeof qdashRequest<ProjectImportRecordResponse>>,) => {
+      return qdashRequest<ProjectImportRecordResponse>(
+      {url: `/projects/${projectId}/imports/apply`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: projectImportApplyRequest
+    },
+      options);
+    }
+
+/**
+ * List the project's import audit records, newest first.
+ * @summary List recent imports into a project
+ */
+const listProjectImports = (
+    projectId: string,
+    params?: ListProjectImportsParams,
+ options?: SecondParameter<typeof qdashRequest<ProjectImportListResponse>>,) => {
+      return qdashRequest<ProjectImportListResponse>(
+      {url: `/projects/${projectId}/imports`, method: 'GET',
+        params
+    },
+      options);
+    }
+
+/**
+ * Get one import audit record with its applied and skipped items.
+ * @summary Get an import record
+ */
+const getProjectImport = (
+    projectId: string,
+    importId: string,
+ options?: SecondParameter<typeof qdashRequest<ProjectImportRecordResponse>>,) => {
+      return qdashRequest<ProjectImportRecordResponse>(
+      {url: `/projects/${projectId}/imports/${importId}`, method: 'GET'
     },
       options);
     }
@@ -6327,11 +6432,12 @@ const gitPushConfig = (
       options);
     }
 
-return {login,registerUser,getCurrentUser,updateCurrentUserProfile,logout,changePassword,resetPassword,reloadConfigCaches,listAllUsers,getUserDetails,updateUserSettings,deleteUser,bulkImportUsers,listAllProjects,adminDeleteProject,listProjectMembersAdmin,addProjectMemberAdmin,removeProjectMemberAdmin,createProjectForUser,listAdminExecutionLocks,reconcileAdminExecutionLock,forceReleaseAdminExecutionLock,listProjects,createProject,getProject,updateProject,deleteProject,listProjectMembers,inviteProjectMember,updateProjectMember,removeProjectMember,transferProjectOwnership,getFigureByPath,downloadArtifactByPath,downloadArtifactsAsArchive,getArtifactMetadata,previewArtifactByPath,getExecutionLockStatus,checkExecutionAvailability,listExecutions,listExecutionGroups,getAgentSessionGraph,getExecutionActivity,getExecution,triageExecution,getExecutionTriage,cancelExecution,createAgentSession,listAgentSessions,getAgentSession,evaluateAgentCandidateGate,submitAgentAction,listAgentActions,stopAgentSession,listAgentActionCandidates,commitAgentActionCandidate,commitAgentCandidateSet,getAgentCandidateSetCommit,getAgentCandidateCommit,applyAgentCandidateCommit,getAgentAction,executeAgentAction,createAgentIntervention,listAgentInterventions,getAgentIntervention,respondAgentIntervention,claimAgentInterventionResume,recordAgentResumeOutcome,recordAgentDecision,listAgentDecisions,getAgentSessionAudit,exportAgentSessionAudit,retryCalibrationGitHubSync,getCalibrationNote,importSeedParameters,getAvailableSeedParameters,compareSeedValues,updateCalibrationParameters,deleteCalibrationParameter,getManualEdits,getCalibrationPipelineCatalog,validateCalibrationPipeline,executeCalibrationPipeline,createCalibrationPipelinePlan,getCalibrationPipelinePlan,executeCalibrationPipelinePlan,createCalibrationSession,listCalibrationSessions,getCalibrationSession,getCalibrationSessionRun,triageCalibrationSessionRun,closeCalibrationSession,recordCalibrationDecision,listCalibrationDecisions,getCalibrationSessionAudit,exportCalibrationSessionAudit,getAgentConfig,listAgentChatSessions,createAgentChatSession,getAgentChatSession,updateAgentChatSession,deleteAgentChatSession,branchAgentChatSession,getAgentChatContext,compactAgentChatContext,handoffAgentChatSession,getAgentChatShareStatus,publishAgentChatShare,getAgentChatShare,revokeAgentChatShare,listAgentSourceRoots,searchAgentSource,getAgentSourceFile,getAgentPreferences,updateAgentPreferences,getAgentSystemPrompt,listAgentSkills,getSettings,listChips,createChip,listChipConfigSources,updateChip,deleteChip,getChip,getChipDeletionImpact,getChipDates,getChipMux,listChipMuxes,getChipNote,upsertChipNote,deleteChipNote,listChipQubits,getChipQubit,reanalyzeResonatorSpectroscopy,reanalyzeQubitSpectroscopy,listChipCouplings,getChipCoupling,getChipMetricsSummary,getChipMetricHeatmap,listTasks,quickRunTask,getTaskResult,listTaskKnowledge,getTaskKnowledgeMarkdown,downloadTaskKnowledgeArchive,getTaskEvaluationPrompts,getTaskKnowledge,getTaskFileSettings,listTaskFileBackends,getBackendConfig,listTaskInfo,listTaskResults,getLatestQubitTaskResults,getHistoricalQubitTaskResults,getQubitTaskHistory,getLatestCouplingTaskResults,getHistoricalCouplingTaskResults,getCouplingTaskHistory,getTimeseriesTaskResults,reExecuteTaskResult,setTaskResultExcluded,downloadFiguresAsZip,createEvaluationRun,listEvaluationRuns,getEvaluationRun,retryEvaluationRun,cancelEvaluationRun,listExecutionTriages,getExecutionDiagnosis,getExecutionDiagnosisBundle,listEvaluations,setEvaluationVerdict,getEvaluationFigure,createKnowledgeDraft,getKnowledgeDraft,getKnowledgeDraftKnowledge,downloadKnowledgeDraftArchive,listForumCategories,createForumCategory,updateForumCategory,deleteForumCategory,listForumLabels,createForumLabel,updateForumLabel,deleteForumLabel,listForumPosts,createForumPost,getForumPost,updateForumPost,deleteForumPost,getForumPostReplies,uploadForumImage,closeForumPost,reopenForumPost,listTags,getDeviceTopology,getDeviceTopologyPlot,listBackends,listPlugins,listPluginAgentTools,invokePluginAgentTool,saveFlow,listFlows,formatFlowSource,listFlowTemplates,getFlowTemplate,listFlowHelperFiles,getFlowHelperFile,listAllFlowSchedules,deleteFlowSchedule,updateFlowSchedule,getFlow,deleteFlow,getFlowExecutionPlan,executeFlow,moveFlow,archiveFlow,scheduleFlow,listFlowSchedules,getMetricsConfig,getChipMetrics,getQubitMetricHistory,getCouplingMetricHistory,downloadMetricsPdf,upsertQubitNote,deleteQubitNote,createQubitNoteComment,updateQubitNoteComment,deleteQubitNoteComment,upsertQubitMetricNote,deleteQubitMetricNote,upsertCouplingNote,deleteCouplingNote,createCouplingNoteComment,updateCouplingNoteComment,deleteCouplingNoteComment,upsertCouplingMetricNote,deleteCouplingMetricNote,getTaskNote,upsertTaskNote,deleteTaskNote,getChipNotesSummary,listChipNoteEvents,listTargetNoteEvents,searchNoteEvents,listNotifications,getUnreadNotificationCount,markNotificationRead,markAllNotificationsRead,listCryostats,createCryostat,getCryostat,updateCryostat,deleteCryostat,listCooldowns,createCooldown,getCooldown,updateCooldown,deleteCooldown,assignChipToCooldown,unassignChipFromCooldown,createCooldownWiringCheckpoint,listCooldownWiringEvents,listDashboards,createDashboard,listDashboardTemplates,previewDashboardTemplate,validateDashboardBundle,applyDashboardBundle,exportDashboardBundle,getDashboard,updateDashboard,deleteDashboard,duplicateDashboard,listMetricScripts,createMetricScript,listMetricScriptTemplates,getMetricScriptCatalog,validateMetricScript,formatMetricScriptSource,evaluateMetricScriptDraft,getMetricScript,updateMetricScript,deleteMetricScript,copyMetricScript,evaluateMetricScript,listTopologies,getTopologyById,getConfigAll,getProvenanceEntity,getProvenanceLineage,getProvenanceActivityLineage,getProvenanceImpact,compareExecutions,getParameterHistory,getProvenanceStats,getRecentExecutions,getRecentChanges,getDegradationTrends,getRecalibrationRecommendations,getCurrentUserAvatar,updateCurrentUserAvatar,listUserAvatars,downloadFile,downloadZipFile,getFileTree,getFileContent,saveFileContent,getFileImage,validateFileContent,getGitStatus,gitPullConfig,gitPushConfig}};
+return {login,registerUser,getCurrentUser,updateCurrentUserProfile,setCurrentUserDefaultProject,logout,changePassword,resetPassword,reloadConfigCaches,listAllUsers,getUserDetails,updateUserSettings,deleteUser,bulkImportUsers,listAllProjects,adminDeleteProject,listProjectMembersAdmin,addProjectMemberAdmin,removeProjectMemberAdmin,createProjectForUser,listAdminExecutionLocks,reconcileAdminExecutionLock,forceReleaseAdminExecutionLock,listProjects,createProject,getProject,updateProject,deleteProject,listProjectMembers,inviteProjectMember,updateProjectMember,removeProjectMember,transferProjectOwnership,getFigureByPath,downloadArtifactByPath,downloadArtifactsAsArchive,getArtifactMetadata,previewArtifactByPath,getExecutionLockStatus,checkExecutionAvailability,listExecutions,listExecutionGroups,getAgentSessionGraph,getExecutionActivity,getExecution,triageExecution,getExecutionTriage,cancelExecution,createAgentSession,listAgentSessions,getAgentSession,evaluateAgentCandidateGate,submitAgentAction,listAgentActions,stopAgentSession,listAgentActionCandidates,commitAgentActionCandidate,commitAgentCandidateSet,getAgentCandidateSetCommit,getAgentCandidateCommit,applyAgentCandidateCommit,getAgentAction,executeAgentAction,createAgentIntervention,listAgentInterventions,getAgentIntervention,respondAgentIntervention,claimAgentInterventionResume,recordAgentResumeOutcome,recordAgentDecision,listAgentDecisions,getAgentSessionAudit,exportAgentSessionAudit,retryCalibrationGitHubSync,getCalibrationNote,importSeedParameters,getAvailableSeedParameters,compareSeedValues,updateCalibrationParameters,deleteCalibrationParameter,getManualEdits,getCalibrationPipelineCatalog,validateCalibrationPipeline,executeCalibrationPipeline,createCalibrationPipelinePlan,getCalibrationPipelinePlan,executeCalibrationPipelinePlan,createCalibrationSession,listCalibrationSessions,getCalibrationSession,getCalibrationSessionRun,triageCalibrationSessionRun,closeCalibrationSession,recordCalibrationDecision,listCalibrationDecisions,getCalibrationSessionAudit,exportCalibrationSessionAudit,getAgentConfig,listAgentChatSessions,createAgentChatSession,getAgentChatSession,updateAgentChatSession,deleteAgentChatSession,branchAgentChatSession,getAgentChatContext,compactAgentChatContext,handoffAgentChatSession,getAgentChatShareStatus,publishAgentChatShare,getAgentChatShare,revokeAgentChatShare,listAgentSourceRoots,searchAgentSource,getAgentSourceFile,getAgentPreferences,updateAgentPreferences,getAgentSystemPrompt,listAgentSkills,getSettings,previewProjectImport,applyProjectImport,listProjectImports,getProjectImport,listChips,createChip,listChipConfigSources,updateChip,deleteChip,getChip,getChipDeletionImpact,getChipDates,getChipMux,listChipMuxes,getChipNote,upsertChipNote,deleteChipNote,listChipQubits,getChipQubit,reanalyzeResonatorSpectroscopy,reanalyzeQubitSpectroscopy,listChipCouplings,getChipCoupling,getChipMetricsSummary,getChipMetricHeatmap,listTasks,quickRunTask,getTaskResult,listTaskKnowledge,getTaskKnowledgeMarkdown,downloadTaskKnowledgeArchive,getTaskEvaluationPrompts,getTaskKnowledge,getTaskFileSettings,listTaskFileBackends,getBackendConfig,listTaskInfo,listTaskResults,getLatestQubitTaskResults,getHistoricalQubitTaskResults,getQubitTaskHistory,getLatestCouplingTaskResults,getHistoricalCouplingTaskResults,getCouplingTaskHistory,getTimeseriesTaskResults,reExecuteTaskResult,setTaskResultExcluded,downloadFiguresAsZip,createEvaluationRun,listEvaluationRuns,getEvaluationRun,retryEvaluationRun,cancelEvaluationRun,listExecutionTriages,getExecutionDiagnosis,getExecutionDiagnosisBundle,listEvaluations,setEvaluationVerdict,getEvaluationFigure,createKnowledgeDraft,getKnowledgeDraft,getKnowledgeDraftKnowledge,downloadKnowledgeDraftArchive,listForumCategories,createForumCategory,updateForumCategory,deleteForumCategory,listForumLabels,createForumLabel,updateForumLabel,deleteForumLabel,listForumPosts,createForumPost,getForumPost,updateForumPost,deleteForumPost,getForumPostReplies,uploadForumImage,closeForumPost,reopenForumPost,listTags,getDeviceTopology,getDeviceTopologyPlot,listBackends,listPlugins,listPluginAgentTools,invokePluginAgentTool,saveFlow,listFlows,formatFlowSource,listFlowTemplates,getFlowTemplate,listFlowHelperFiles,getFlowHelperFile,listAllFlowSchedules,deleteFlowSchedule,updateFlowSchedule,getFlow,deleteFlow,getFlowExecutionPlan,executeFlow,moveFlow,archiveFlow,scheduleFlow,listFlowSchedules,getMetricsConfig,getChipMetrics,getQubitMetricHistory,getCouplingMetricHistory,downloadMetricsPdf,upsertQubitNote,deleteQubitNote,createQubitNoteComment,updateQubitNoteComment,deleteQubitNoteComment,upsertQubitMetricNote,deleteQubitMetricNote,upsertCouplingNote,deleteCouplingNote,createCouplingNoteComment,updateCouplingNoteComment,deleteCouplingNoteComment,upsertCouplingMetricNote,deleteCouplingMetricNote,getTaskNote,upsertTaskNote,deleteTaskNote,getChipNotesSummary,listChipNoteEvents,listTargetNoteEvents,searchNoteEvents,listNotifications,getUnreadNotificationCount,markNotificationRead,markAllNotificationsRead,listCryostats,createCryostat,getCryostat,updateCryostat,deleteCryostat,listCooldowns,createCooldown,getCooldown,updateCooldown,deleteCooldown,assignChipToCooldown,unassignChipFromCooldown,createCooldownWiringCheckpoint,listCooldownWiringEvents,listDashboards,createDashboard,listDashboardTemplates,previewDashboardTemplate,validateDashboardBundle,applyDashboardBundle,exportDashboardBundle,getDashboard,updateDashboard,deleteDashboard,duplicateDashboard,listMetricScripts,createMetricScript,listMetricScriptTemplates,getMetricScriptCatalog,validateMetricScript,formatMetricScriptSource,evaluateMetricScriptDraft,getMetricScript,updateMetricScript,deleteMetricScript,copyMetricScript,evaluateMetricScript,listTopologies,getTopologyById,getConfigAll,getProvenanceEntity,getProvenanceLineage,getProvenanceActivityLineage,getProvenanceImpact,compareExecutions,getParameterHistory,getProvenanceStats,getRecentExecutions,getRecentChanges,getDegradationTrends,getRecalibrationRecommendations,getCurrentUserAvatar,updateCurrentUserAvatar,listUserAvatars,downloadFile,downloadZipFile,getFileTree,getFileContent,saveFileContent,getFileImage,validateFileContent,getGitStatus,gitPullConfig,gitPushConfig}};
 export type LoginResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['login']>>>
 export type RegisterUserResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['registerUser']>>>
 export type GetCurrentUserResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getCurrentUser']>>>
 export type UpdateCurrentUserProfileResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['updateCurrentUserProfile']>>>
+export type SetCurrentUserDefaultProjectResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['setCurrentUserDefaultProject']>>>
 export type LogoutResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['logout']>>>
 export type ChangePasswordResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['changePassword']>>>
 export type ResetPasswordResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['resetPassword']>>>
@@ -6446,6 +6552,10 @@ export type UpdateAgentPreferencesResult = NonNullable<Awaited<ReturnType<Return
 export type GetAgentSystemPromptResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getAgentSystemPrompt']>>>
 export type ListAgentSkillsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listAgentSkills']>>>
 export type GetSettingsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getSettings']>>>
+export type PreviewProjectImportResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['previewProjectImport']>>>
+export type ApplyProjectImportResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['applyProjectImport']>>>
+export type ListProjectImportsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listProjectImports']>>>
+export type GetProjectImportResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getProjectImport']>>>
 export type ListChipsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listChips']>>>
 export type CreateChipResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['createChip']>>>
 export type ListChipConfigSourcesResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listChipConfigSources']>>>

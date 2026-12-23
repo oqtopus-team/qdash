@@ -215,12 +215,12 @@ def test_characterization_sets_the_configure_all_mode_on_its_call(
     # Every setting lives on a call; the template no longer passes per-task defaults.
     assert "task_parameters" not in result["kwargs"]
     # The pipeline runs later steps and their workers in the ConfigureAll layout.
-    from qdash.workflow.service._internal.runtime import configured_layout
+    from qdash.workflow.service._internal.pipeline_runner import configured_layout
 
     assert configured_layout(configure_all) == configuration_mode
     assert result["kwargs"]["default_run_parameters"] == {
         "readout_duration": 1024,
-        "interval": characterization_module.STANDARD_INTERVAL,
+        "interval": 256 * 1024,
     }
 
 
@@ -263,16 +263,23 @@ def test_characterization_calls_carry_their_acquisition_settings() -> None:
         }
     )
     assert runs["ReadoutClassification"] == settings(
-        run={"shots": 2048, "interval": characterization_module.LONG_INTERVAL}
+        run={"shots": 16384, "interval": characterization_module.LONG_INTERVAL}
     )
-    assert runs["CheckT1Average"] == settings(
-        run={
-            "time_range": sweep.logspace(math.log10(100), math.log10(500_000), 51),
-            "shots": 1024,
-            "interval": characterization_module.STANDARD_INTERVAL,
-            "n_runs": 8,
-        }
+    assert runs["CreateEFHPIPulse"] == settings(
+        run={"ef_hpi_duration": 32, "shots": 2048, "interval": 384 * 1024}
     )
+    assert runs["CreateEFPIPulse"] == settings(
+        run={"ef_pi_duration": 32, "shots": 2048, "interval": 384 * 1024}
+    )
+    for task in ("CheckT1Average", "CheckT2EchoAverage"):
+        assert runs[task] == settings(
+            run={
+                "time_range": sweep.logspace(2, 6, 41),
+                "shots": 1024,
+                "interval": characterization_module.STANDARD_INTERVAL,
+                "n_runs": 8,
+            }
+        )
     assert runs["CheckThermalExcitation"] == settings(
         run={"shots": 256 * 1024, "interval": characterization_module.LONG_INTERVAL}
     )

@@ -1,7 +1,7 @@
 /**
  * Live state of a running turn across windows and reloads.
  *
- * The fake API below behaves like `chat_turn_runs.py`: one run per turn, whose
+ * The fake API below behaves like `chat/turn_runs.py`: one run per turn, whose
  * events every stream of the turn (the request itself, a reattach, another window's
  * follow) gets from the start and then live, while the server records the turn in
  * the session (`turn_request_id` on each message, the session's `turn`). Only the

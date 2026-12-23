@@ -22,6 +22,7 @@ from qdash.workflow.service._internal.flows.pipeline_flow import (
     parse_dispatched_spec,
     pipeline_note,
 )
+from qdash.workflow.service._internal.pipeline_runner import calibration_plan
 from qdash.workflow.service._internal.spec_builder import build_step, build_steps, build_targets
 from qdash.workflow.service.steps import (
     BringUp,
@@ -246,7 +247,6 @@ def test_version_3_spec_is_parsed_as_given() -> None:
 
 def test_configure_all_call_reaches_the_plan_and_the_task(monkeypatch: Any) -> None:
     """A spec ConfigureAll call runs with its settings; the targets' MUXes replace run.mux_ids."""
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service.steps import StepContext
 
     call = {"name": "ConfigureAll", "run": {"configuration_mode": "ge-ef-cr", "mux_ids": [9]}}
@@ -265,7 +265,7 @@ def test_configure_all_call_reaches_the_plan_and_the_task(monkeypatch: Any) -> N
     session._initialized = True
     session.task_parameters = {}
     session.default_run_parameters = {}
-    plan = ExecutionRuntime.calibration_plan(session, [built])
+    plan = calibration_plan(session, [built])
     assert plan["steps"][0]["calls"] == [
         {
             "name": "ConfigureAll",

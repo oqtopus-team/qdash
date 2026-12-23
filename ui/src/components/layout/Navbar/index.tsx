@@ -1,22 +1,29 @@
-import { ChevronDown, Folder, FolderLock } from "lucide-react";
+import { ChevronDown, Folder, FolderCog, FolderLock } from "lucide-react";
 import { Suspense } from "react";
+
+import { AppLink } from "@/components/ui/AppLink";
 
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/DropdownMenu";
 import { EnvironmentBadge } from "@/components/ui/EnvironmentBadge";
+import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useRuntimeConfig } from "@/contexts/RuntimeConfigContext";
 import { GlobalCommandPalette } from "@/components/layout/GlobalCommandPalette";
 import { GlobalExecutionIndicator } from "@/components/layout/GlobalExecutionIndicator";
 import { NotificationsMenu } from "@/components/layout/NotificationsMenu";
+import { canCreateProjects } from "@/lib/utils/projectAccess";
 
 function ProjectSelector() {
+  const { user } = useAuth();
   const { currentProject, projects, loading, switchProject } = useProject();
+  const allowCreate = canCreateProjects(user);
 
   if (loading) {
     return (
@@ -44,7 +51,9 @@ function ProjectSelector() {
           <DropdownMenuLabel className="flex flex-col items-start gap-0.5 py-2">
             <span className="font-medium text-base-content">No projects available</span>
             <span className="font-normal text-base-content/60">
-              Ask an owner or admin for an invitation.
+              {allowCreate
+                ? "Create a project, or ask an owner for an invitation."
+                : "Ask an owner or admin for an invitation."}
             </span>
           </DropdownMenuLabel>
         )}
@@ -56,7 +65,12 @@ function ProjectSelector() {
             }`}
             onSelect={() => switchProject(project.project_id)}
           >
-            <span className="font-medium truncate w-full text-left">{project.name}</span>
+            <span className="flex w-full items-center gap-2">
+              <span className="font-medium truncate text-left">{project.name}</span>
+              {project.project_id === user?.default_project_id && (
+                <span className="badge badge-xs badge-outline shrink-0">Default</span>
+              )}
+            </span>
             {project.description && (
               <span className="text-xs opacity-60 truncate w-full text-left">
                 {project.description}
@@ -64,6 +78,13 @@ function ProjectSelector() {
             )}
           </DropdownMenuItem>
         ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <AppLink href="/settings?tab=project">
+            <FolderCog className="h-4 w-4" aria-hidden="true" />
+            {allowCreate ? "New or manage projects" : "Manage projects"}
+          </AppLink>
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -198,6 +198,44 @@ def _check_shared_use(
         )
 
 
+def _coalesce_updates(planned: dict[str, ScriptPlan], issues: _Issues) -> None:
+    """Merge the updates of refs bound to one script into one save, or refuse them.
+
+    An exported dashboard that pins several revisions of a script binds one ref to each.
+    When any of them changes the script, every ref bound to it must agree on its name,
+    description and visibility, and at most one source may be new; those refs share one
+    save and each keeps its own revision. Anything else would let the last save win, or
+    leave a ref describing the script differently from what was stored, so it is an error.
+    """
+    groups: dict[str, list[ScriptPlan]] = {}
+    for plan in planned.values():
+        if plan.script is not None:
+            groups.setdefault(plan.script.script_id, []).append(plan)
+    for script_id, group in groups.items():
+        if len(group) < 2 or all(p.action != "update" for p in group):
+            continue
+        metadata = {(p.spec.name, p.spec.description, p.spec.visibility) for p in group}
+        sources = {p.source for p in group if p.revision is None}
+        if len(metadata) > 1 or len(sources) > 1:
+            refs = ", ".join(p.spec.ref for p in group)
+            issues.error(
+                "script_bindings",
+                f"refs {refs} would change metric script '{script_id}' in different ways; give "
+                "them the same name, description and visibility and at most one new source, "
+                "or bind them to different scripts",
+            )
+            continue
+        # With equal metadata, the update of a ref with the new source also carries every
+        # metadata change; the other updates only carry those changes.
+        updaters = [p for p in group if p.action == "update"]
+        merged = next(
+            (p.update for p in updaters if p.update is not None and p.update.source is not None),
+            updaters[0].update,
+        )
+        for plan in updaters:
+            plan.update = merged
+
+
 def _check_layout(panels: list[DashboardBundlePanel], issues: _Issues) -> None:
     for i, a in enumerate(panels):
         for j in range(i + 1, len(panels)):
@@ -322,17 +360,7 @@ def plan_bundle(
             )
         planned[spec.ref] = plan
 
-    updaters: dict[str, list[str]] = {}
-    for plan in planned.values():
-        if plan.action == "update" and plan.script is not None:
-            updaters.setdefault(plan.script.script_id, []).append(plan.spec.ref)
-    for script_id, bound in updaters.items():
-        if len(bound) > 1:
-            issues.error(
-                "script_bindings",
-                f"refs {', '.join(bound)} would all change metric script '{script_id}'; bind "
-                "them to different scripts or give them the same source and metadata",
-            )
+    _coalesce_updates(planned, issues)
 
     panels: list[DashboardPanelModel] = []
     ref_panels: list[RefPanel] = []

@@ -10,7 +10,7 @@ from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
 )
-from tests.qdash.workflow.task_call_helpers import names, settings
+from tests.qdash.workflow.task_call_helpers import effective_settings, names, settings
 
 two_qubit_module = importlib.import_module("qdash_qubex.templates.two_qubit")
 two_qubit_pairs_module = importlib.import_module("qdash_qubex.templates.two_qubit_pairs")
@@ -18,6 +18,24 @@ two_qubit_manual_module = importlib.import_module("qdash_qubex.templates.two_qub
 
 
 FakeCalibService = fake_session_class()
+DEFAULT_TASK_SETTINGS = settings()
+TWO_QUBIT_SETTINGS = {
+    "CheckCrossResonance": settings(
+        run={
+            "adiabatic_safe_factor": 0.80,
+            "max_amplitude": 1.0,
+            "max_time_range": 8192,
+            "interval": 384 * 1024,
+        }
+    ),
+    "CreateZX90": settings(run={"adiabatic_safe_factor": 0.85, "interval": 384 * 1024}),
+    "CheckZX90": settings(run={"interval": 384 * 1024}),
+    "CheckBellState": settings(run={"interval": 384 * 1024}),
+    "CheckBellStateTomography": settings(run={"interval": 512 * 1024}),
+    "ZX90InterleavedRandomizedBenchmarking": settings(
+        run={"n_trials": 30, "shots": 1024, "interval": 512 * 1024}
+    ),
+}
 
 
 def test_two_qubit_template_passes_template_task_list(monkeypatch) -> None:
@@ -31,8 +49,11 @@ def test_two_qubit_template_passes_template_task_list(monkeypatch) -> None:
 
     assert names(result["steps"][1].tasks) == names(two_qubit_module.TWO_QUBIT_TASKS)
     assert result["steps"][1].step_id == "two_qubit_calibration"
-    # The CR search example is commented out, so every call uses the task defaults.
-    assert all(call.effective_settings({}) == settings() for call in result["steps"][1].tasks)
+    assert {
+        name: params
+        for name, params in effective_settings(result["steps"][1].tasks)
+        if params != DEFAULT_TASK_SETTINGS
+    } == TWO_QUBIT_SETTINGS
     assert "task_parameters" not in result["kwargs"]
 
 
@@ -63,8 +84,11 @@ def test_two_qubit_pairs_template_passes_template_task_list(monkeypatch) -> None
     assert isinstance(step, TwoQubit) and step.step_id == "two_qubit_calibration"
     assert step.execution_mode == "automatic" and step.max_parallel_ops == 10
     assert names(step.tasks) == names(two_qubit_pairs_module.TWO_QUBIT_PAIRS_TASKS)
-    assert step.tasks is not None
-    assert all(call.effective_settings({}) == settings() for call in step.tasks)
+    assert {
+        name: params
+        for name, params in effective_settings(step.tasks)
+        if params != DEFAULT_TASK_SETTINGS
+    } == TWO_QUBIT_SETTINGS
     assert "task_parameters" not in result["kwargs"]
 
 
@@ -145,6 +169,11 @@ def test_two_qubit_manual_rounds_template_runs_its_rounds(monkeypatch) -> None:
     assert step.execution_mode == "manual"
     assert step.rounds == two_qubit_manual_module.ROUNDS
     assert names(step.tasks) == names(two_qubit_manual_module.TWO_QUBIT_MANUAL_ROUNDS_TASKS)
+    assert {
+        name: params
+        for name, params in effective_settings(step.tasks)
+        if params != DEFAULT_TASK_SETTINGS
+    } == TWO_QUBIT_SETTINGS
     assert step.rounds is not None
     pairs = [pair for round_ in step.rounds for pair in round_]
     assert result["targets"].pairs == pairs == two_qubit_manual_module.TARGET_PAIRS

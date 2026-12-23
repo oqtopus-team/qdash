@@ -272,10 +272,11 @@ def test_internal_runs_keep_an_explicit_operational_policy(monkeypatch) -> None:
             self.settings = settings
             sessions.append(self)
 
-        def run_pipeline(self, targets: Any, steps: Any) -> dict[str, Any]:
-            return {}
-
     monkeypatch.setattr(runs, "ExecutionRuntime", RecordingSession)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.pipeline_runner.run_pipeline",
+        lambda runtime, targets, steps: {},
+    )
     settings = runs.workflow_settings(
         _context_on("qubex"),
         flow_name="maintenance",

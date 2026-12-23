@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { UpdateUserRequestAvatarKey } from './updateUserRequestAvatarKey';
+import type { UpdateUserRequestCanCreateProjects } from './updateUserRequestCanCreateProjects';
 import type { UpdateUserRequestDisabled } from './updateUserRequestDisabled';
 import type { UpdateUserRequestDisplayName } from './updateUserRequestDisplayName';
 import type { UpdateUserRequestOrganization } from './updateUserRequestOrganization';
@@ -20,4 +21,6 @@ export interface UpdateUserRequest {
   avatar_key?: UpdateUserRequestAvatarKey;
   disabled?: UpdateUserRequestDisabled;
   system_role?: UpdateUserRequestSystemRole;
+  /** Allow or deny the user creating projects they own */
+  can_create_projects?: UpdateUserRequestCanCreateProjects;
 }

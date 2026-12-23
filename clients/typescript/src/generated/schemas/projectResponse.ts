@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { ProjectResponseDescription } from './projectResponseDescription';
+import type { ProjectResponseRole } from './projectResponseRole';
 import type { ProjectRole } from './projectRole';
 
 /**
@@ -19,6 +20,8 @@ export interface ProjectResponse {
   description: ProjectResponseDescription;
   tags: string[];
   default_role: ProjectRole;
+  /** The requesting user's role in the project, when the response is for them */
+  role?: ProjectResponseRole;
   created_at: string;
   updated_at: string;
 }

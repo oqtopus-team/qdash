@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.api.dependencies import get_agent_intervention_service, get_agent_session_service
-from qdash.api.services.agent_intervention import AgentInterventionService
-from qdash.api.services.agent_session import AgentSessionService
+from qdash.api.services.agent.intervention import AgentInterventionService
+from qdash.api.services.agent.session.service import AgentSessionService
 from qdash.common.plugins import clear_event_bus, get_event_bus
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel

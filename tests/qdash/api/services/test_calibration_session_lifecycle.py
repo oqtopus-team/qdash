@@ -8,11 +8,11 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from qdash.api.services.calibration_session_lifecycle import (
+from qdash.api.services.calibration_session.lifecycle import (
     SYSTEM_CLOSE_ACTOR,
     CalibrationSessionLifecycle,
 )
-from qdash.api.services.calibration_session_service import CalibrationSessionService
+from qdash.api.services.calibration_session.service import CalibrationSessionService
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentSessionStatus
 from qdash.datamodel.calibration_session import (
@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures("lab")
 
-READER = "qdash.api.services.calibration_session_lifecycle.read_prefect_flow_states"
+READER = "qdash.api.services.calibration_session.lifecycle.read_prefect_flow_states"
 
 
 class FakePrefect:
@@ -316,7 +316,7 @@ class TestAutomaticAgentSessionParent:
         ],
     )
     def test_an_unsettled_commit_or_apply_blocks(self, test_client, flows, kind, status):
-        from qdash.api.services import calibration_session_lifecycle as lifecycle
+        from qdash.api.services.calibration_session import lifecycle
 
         agent_id, _ = _agent_session(test_client)
         _set_agent(agent_id, status=AgentSessionStatus.CANCELLED.value)
@@ -383,7 +383,7 @@ class TestConcurrency:
     def test_a_child_started_during_the_check_prevents_the_close(
         self, test_client, flows, finalized
     ):
-        from qdash.api.services import calibration_session_lifecycle as lifecycle
+        from qdash.api.services.calibration_session import lifecycle
 
         session_id = _launch(test_client, "race", "fr-race")
         flows.states["fr-race"] = "COMPLETED"
@@ -521,7 +521,7 @@ class TestRecoveryAndIdempotence:
         assert check.waiting_on == ["nothing has been recorded in it yet"]
 
     def test_runs_past_the_detail_page_keep_the_session_open(self, test_client, flows):
-        from qdash.api.services.calibration_session_service import MAX_DETAIL_CHILDREN
+        from qdash.api.services.calibration_session.service import MAX_DETAIL_CHILDREN
 
         session_id = _launch(test_client, "many", "fr-many-0")
         base = now() - timedelta(hours=2)
@@ -729,7 +729,7 @@ class TestBoundedFairReads:
     def test_a_blocked_prefix_over_the_budget_does_not_starve_later_sessions(
         self, test_client, flows
     ):
-        from qdash.api.services.calibration_session_lifecycle import (
+        from qdash.api.services.calibration_session.lifecycle import (
             FLOW_RUNS_PER_READ,
             MAX_FLOW_RUN_READS,
         )
@@ -768,7 +768,7 @@ class TestBoundedFairReads:
     def test_a_session_with_more_flow_runs_than_a_check_reads_stays_open(
         self, test_client, flows, monkeypatch
     ):
-        from qdash.api.services import calibration_session_lifecycle as lifecycle
+        from qdash.api.services.calibration_session import lifecycle
 
         monkeypatch.setattr(lifecycle, "FLOW_RUNS_PER_READ", 2)
         monkeypatch.setattr(lifecycle, "MAX_FLOW_RUN_READS", 1)
@@ -787,7 +787,7 @@ class TestSweeper:
         import asyncio
         import threading
 
-        from qdash.api.services.calibration_session_lifecycle import (
+        from qdash.api.services.calibration_session.lifecycle import (
             SWEEP_INTERVAL_SECONDS,
             run_lifecycle_sweeper,
         )
@@ -824,7 +824,7 @@ class TestSweeper:
     async def test_each_sweep_then_starts_pending_triages_even_after_a_failure(self):
         import asyncio
 
-        from qdash.api.services.calibration_session_lifecycle import run_lifecycle_sweeper
+        from qdash.api.services.calibration_session.lifecycle import run_lifecycle_sweeper
 
         class Failing:
             def sweep(self, *, stop: Any) -> list[Any]:
@@ -856,7 +856,7 @@ class TestSweeper:
 async def test_the_sweeper_keeps_one_triage_service_so_its_sweeps_rotate():
     import asyncio
 
-    from qdash.api.services.calibration_session_lifecycle import run_lifecycle_sweeper
+    from qdash.api.services.calibration_session.lifecycle import run_lifecycle_sweeper
 
     swept = asyncio.Event()
 
@@ -888,7 +888,7 @@ async def test_the_sweeper_keeps_one_triage_service_so_its_sweeps_rotate():
 
 
 def test_no_environment_setting_controls_the_sweep():
-    from qdash.api.services import calibration_session_lifecycle as lifecycle
+    from qdash.api.services.calibration_session import lifecycle
 
     assert not hasattr(lifecycle, "SWEEP_INTERVAL_ENV")
     assert not hasattr(lifecycle, "sweep_interval_seconds")
@@ -921,7 +921,7 @@ def test_failed_checks_yield_to_later_sessions(test_client, flows, monkeypatch, 
 
 
 def test_shared_flow_ids_are_read_once_within_budget(test_client, flows, monkeypatch):
-    from qdash.api.services import calibration_session_lifecycle as lifecycle
+    from qdash.api.services.calibration_session import lifecycle
 
     monkeypatch.setattr(lifecycle, "FLOW_RUNS_PER_READ", 2)
     monkeypatch.setattr(lifecycle, "MAX_FLOW_RUN_READS", 1)

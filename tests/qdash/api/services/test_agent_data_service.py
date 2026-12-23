@@ -41,6 +41,7 @@ class TestBuildTaskContext:
             patch("qdash.datamodel.task_knowledge.get_task_knowledge", return_value=knowledge),
         ):
             result = service.build_task_context(
+                project_id="proj-1",
                 task_name="CheckZX90",
                 chip_id="chip-1",
                 qid="0-1",
@@ -91,6 +92,7 @@ class TestBuildTaskContext:
             patch("qdash.datamodel.task_knowledge.get_task_knowledge", return_value=knowledge),
         ):
             result = service.build_task_context(
+                project_id="proj-1",
                 task_name="CheckT1",
                 chip_id="chip-1",
                 qid="0",
@@ -121,12 +123,18 @@ class TestLoaderWiring:
                 service._topology_context_loader, "load_coupling_params", return_value={}
             ) as couplings,
         ):
-            service.load_task_history("CheckT1", "chip-1", "0", 3)
-            service.load_neighbor_qubit_params("chip-1", "0", ["t1"])
-            service.load_coupling_params("chip-1", "0", None)
-        hist.assert_called_once_with(task_name="CheckT1", chip_id="chip-1", qid="0", last_n=3)
-        neighbors.assert_called_once_with(chip_id="chip-1", qid="0", param_names=["t1"])
-        couplings.assert_called_once_with(chip_id="chip-1", qid="0", param_names=[])
+            service.load_task_history("proj-1", "CheckT1", "chip-1", "0", 3)
+            service.load_neighbor_qubit_params("proj-1", "chip-1", "0", ["t1"])
+            service.load_coupling_params("proj-1", "chip-1", "0", None)
+        hist.assert_called_once_with(
+            project_id="proj-1", task_name="CheckT1", chip_id="chip-1", qid="0", last_n=3
+        )
+        neighbors.assert_called_once_with(
+            project_id="proj-1", chip_id="chip-1", qid="0", param_names=["t1"]
+        )
+        couplings.assert_called_once_with(
+            project_id="proj-1", chip_id="chip-1", qid="0", param_names=[]
+        )
 
     def test_the_real_loaders_declare_those_keywords(self):
         import inspect
@@ -134,10 +142,102 @@ class TestLoaderWiring:
         from qdash.agent.services.history_service import AgentHistoryLoader
         from qdash.agent.services.topology_context_service import TopologyContextLoader
 
-        assert {"task_name", "chip_id", "qid", "last_n"} <= set(
+        assert {"project_id", "task_name", "chip_id", "qid", "last_n"} <= set(
             inspect.signature(AgentHistoryLoader.load_task_history).parameters
         )
         for name in ("load_neighbor_qubit_params", "load_coupling_params"):
-            assert {"chip_id", "qid", "param_names"} <= set(
+            assert {"project_id", "chip_id", "qid", "param_names"} <= set(
                 inspect.signature(getattr(TopologyContextLoader, name)).parameters
             )
+
+
+class TestProjectIsolation:
+    """A task chat reads only the project it was authorized for."""
+
+    @staticmethod
+    def _seed(project_id: str, marker: float) -> None:
+        from datetime import UTC, datetime
+
+        from qdash.datamodel.system_info import SystemInfoModel
+        from qdash.dbmodel.coupling import CouplingDocument
+        from qdash.dbmodel.qubit import QubitDocument
+        from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+
+        common = {"project_id": project_id, "username": "tester", "chip_id": "chip-1"}
+        QubitDocument(
+            **common, qid="0", data={"f01": marker}, system_info=SystemInfoModel()
+        ).insert()
+        CouplingDocument(
+            **common, qid="0-1", data={"zx_rate": marker}, system_info=SystemInfoModel()
+        ).insert()
+        for qid in ("0", "0-1"):
+            TaskResultHistoryDocument(
+                **common,
+                task_id=f"task-{qid}",
+                name="CheckZX90",
+                upstream_id="",
+                status="completed",
+                message="",
+                input_parameters={"marker": marker},
+                output_parameters={"value": marker},
+                output_parameter_names=["value"],
+                note={},
+                figure_path=[],
+                start_at=datetime(2026, 1, 1, tzinfo=UTC),
+                end_at=datetime(2026, 1, 1, tzinfo=UTC),
+                elapsed_time=None,
+                task_type="coupling" if "-" in qid else "qubit",
+                system_info=SystemInfoModel(),
+                execution_id=f"exec-{project_id}",
+                tags=[],
+                qid=qid,
+            ).insert()
+
+    def test_same_chip_and_qubit_in_two_projects_do_not_mix(self, init_db):
+        self._seed("proj-a", 1.0)
+        self._seed("proj-b", 2.0)
+        service = AgentRuntime()
+        config = AgentConfig(
+            enabled=True,
+            model=ModelConfig(provider="openai", name="gpt-4.1"),
+            task_chat=TaskChatConfig(multimodal=False),
+        )
+
+        for project_id, marker in (("proj-a", 1.0), ("proj-b", 2.0)):
+            qubit = service.build_task_context(
+                project_id=project_id,
+                task_name="CheckZX90",
+                chip_id="chip-1",
+                qid="0",
+                task_id="task-0",
+                image_base64=None,
+                config=config,
+            ).context
+            coupling = service.build_task_context(
+                project_id=project_id,
+                task_name="CheckZX90",
+                chip_id="chip-1",
+                qid="0-1",
+                task_id="task-0-1",
+                image_base64=None,
+                config=config,
+            ).context
+
+            assert qubit.qubit_params == {"f01": marker}
+            assert qubit.input_parameters == {"marker": marker}
+            assert [h["execution_id"] for h in qubit.history_results] == [f"exec-{project_id}"]
+            assert coupling.coupling_params == {"0-1": {"zx_rate": marker}}
+            assert [h["execution_id"] for h in coupling.history_results] == [f"exec-{project_id}"]
+
+        unknown = service.build_task_context(
+            project_id="proj-c",
+            task_name="CheckZX90",
+            chip_id="chip-1",
+            qid="0",
+            task_id="task-0",
+            image_base64=None,
+            config=config,
+        ).context
+        assert unknown.qubit_params == {}
+        assert unknown.input_parameters == {}
+        assert unknown.history_results == []

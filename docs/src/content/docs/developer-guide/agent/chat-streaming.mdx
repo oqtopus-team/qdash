@@ -13,7 +13,7 @@ Server-Sent Events (SSE) while saving each turn independently of the browser con
 | Agent Runtime | Durable model and tool execution, presentation events, and answer blocks |
 | `pi_chat/` | Authenticated HTTP bridge, turn control, and contract negotiation |
 | `runtime_presentation.py` | Envelope validation, SSE relay, and evaluation recording |
-| `chat_turn_runs.py` | Background stream and server-side chat recording |
+| `chat/turn_runs.py` | Background stream and server-side chat recording |
 | Chat UI | Live rendering, reconnecting, and explicit stop requests |
 
 ## Event Translation
@@ -37,15 +37,15 @@ display mapping belongs in the runtime. Shared cases in
 `agent-runtime/testdata/presentation-v1.json` check runtime output, API relay, and UI folding.
 
 Each subscriber rebuilds presentation state from the turn's replay, preserving segment order
-on reattach. Older runtimes returning plain NDJSON use `pi_runtime_legacy.py`; retain this adapter
-until deployed runtimes all support the presentation contract. Existing saved message formats
-and the API/UI transcript reducers are unchanged.
+on reattach. The API relays only the presentation contract: a runtime response with any other
+`Content-Type`, including plain `application/x-ndjson` or none, ends the turn with an explicit
+`error` event. Existing saved message formats and the API/UI transcript reducers are unchanged.
 
 Text before or between tool calls becomes work history; text after the last tool call becomes
 the final answer. `agent-runtime/src/context/prompt.ts` requests concise progress updates at meaningful
 milestones, separately from thinking. These updates use the existing text events, so their
 frequency depends on the model. Keep the answer boundary consistent between
-`ui/src/lib/agentChat/agentChatStream.ts` and `src/qdash/api/services/chat_transcript.py`.
+`ui/src/lib/agentChat/agentChatStream.ts` and `src/qdash/api/services/agent/chat/transcript.py`.
 
 On failure, both layers retain streamed content as an assistant message marked `interrupted`
 before the separate `Error: …` message. The last message remains the error for retry and status
@@ -75,7 +75,7 @@ uses it.
 
 ## Project Sharing
 
-`agent_chat_share_service.py` copies persisted chat messages into `agent_chat_share` for
+`chat/share_service.py` copies persisted chat messages into `agent_chat_share` for
 read-only project access. It projects text, chart, and composed UI blocks, excluding tool
 traces, runtime identifiers, attachments, and interactive cards. Publishing again replaces
 the snapshot while preserving its link; it never subscribes to the original chat's stream.
@@ -101,7 +101,7 @@ its current status. Notifications describe chat events; they do not authorize ca
 
 Runtime streaming routes and presentation mapping live in `agent-runtime/src/server.ts` and
 `agent-runtime/src/presentation/presentation.ts`; API relay and server-side turn recording live
-in `src/qdash/api/services/runtime_presentation.py` and `src/qdash/api/services/chat_turn_runs.py`;
+in `src/qdash/api/services/agent/runtime_presentation.py` and `src/qdash/api/services/agent/chat/turn_runs.py`;
 browser reload recovery lives in `ui/src/lib/agentChat/agentTurnStore.ts`.
 
 Run `task ci-agent-runtime` and the affected API and UI chat tests. Cover disconnect, reattach,

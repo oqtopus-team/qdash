@@ -26,6 +26,7 @@ import type {
 
 import type {
   BodyLogin,
+  DefaultProjectUpdate,
   HTTPValidationError,
   PasswordChange,
   PasswordReset,
@@ -397,6 +398,74 @@ export const useUpdateCurrentUserProfile = <TError = void | HTTPValidationError,
         TContext
       > => {
       return useMutation(getUpdateCurrentUserProfileMutationOptions(options), queryClient);
+    }
+    /**
+ * Make a project the current user belongs to their default project.
+ *
+ * The default project is used when a request names no project with the ``X-Project-Id``
+ * header. Returns 403 when the user is not an active member of the project.
+ * @summary Set the current user's default project
+ */
+export const setCurrentUserDefaultProject = (
+    defaultProjectUpdate: DefaultProjectUpdate,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<User>(
+      {url: `/auth/me/default-project`, method: 'PUT',
+      headers: {'Content-Type': 'application/json', },
+      data: defaultProjectUpdate, signal
+    },
+      options);
+    }
+
+
+
+
+export const getSetCurrentUserDefaultProjectMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setCurrentUserDefaultProject>>, TError,{data: DefaultProjectUpdate}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof setCurrentUserDefaultProject>>, TError,{data: DefaultProjectUpdate}, TContext> => {
+
+const mutationKey = ['setCurrentUserDefaultProject'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setCurrentUserDefaultProject>>, {data: DefaultProjectUpdate}> = (props) => {
+          const {data} = props ?? {};
+
+          return  setCurrentUserDefaultProject(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetCurrentUserDefaultProjectMutationResult = NonNullable<Awaited<ReturnType<typeof setCurrentUserDefaultProject>>>
+    export type SetCurrentUserDefaultProjectMutationBody = DefaultProjectUpdate
+    export type SetCurrentUserDefaultProjectMutationError = void | HTTPValidationError
+
+    /**
+ * @summary Set the current user's default project
+ */
+export const useSetCurrentUserDefaultProject = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setCurrentUserDefaultProject>>, TError,{data: DefaultProjectUpdate}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setCurrentUserDefaultProject>>,
+        TError,
+        {data: DefaultProjectUpdate},
+        TContext
+      > => {
+      return useMutation(getSetCurrentUserDefaultProjectMutationOptions(options), queryClient);
     }
     /**
  * Logout the current user.

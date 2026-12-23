@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from qdash.api.services.calibration_audit_records import (
+from qdash.api.services.calibration_audit.records import (
     AuditTaskProjection,
     CalibrationAuditRecords,
     number,

@@ -163,11 +163,11 @@ process does not make it safe.
 ## Implementation and testing
 
 Session creation, lifecycle closing, and dispatch live in
-`src/qdash/api/services/calibration_session_service.py`,
-`src/qdash/api/services/calibration_session_lifecycle.py`, and `src/qdash/api/services/run_ledger/`.
+`src/qdash/api/services/calibration_session/service.py`,
+`src/qdash/api/services/calibration_session/lifecycle.py`, and `src/qdash/api/services/run_ledger/`.
 Shared audit timeline rules and calibration audit projections live in
 `src/qdash/api/services/audit_timeline.py` and
-`src/qdash/api/services/calibration_session_audit.py` (shared UI in
+`src/qdash/api/services/calibration_session/audit.py` (shared UI in
 `ui/src/features/audit/AuditTimeline.tsx`).
 
 Run `uv run pytest tests/qdash/workflow/test_calibration_run_grouping_emulator_e2e.py`,

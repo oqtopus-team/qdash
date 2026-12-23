@@ -2,6 +2,8 @@
 
 from typing import Any
 
+import pytest
+
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole
@@ -114,3 +116,48 @@ def test_delete_for_user_matches_user_id_or_username(init_db: Any) -> None:
 
     remaining = ProjectMembershipDocument.find_all().to_list()
     assert [m.username for m in remaining] == ["bob"]
+
+
+def test_clear_default_project_for_user_only_clears_a_matching_default(init_db: Any) -> None:
+    alice = _user("alice", default_project_id="p-1")
+    _user("bob", default_project_id="p-1")
+    repo = MongoUserRepository()
+
+    assert repo.clear_default_project_for_user(alice.user_id, "p-2") is False
+    assert repo.clear_default_project_for_user(alice.user_id, "p-1") is True
+
+    stored_alice = repo.find_by_username("alice")
+    stored_bob = repo.find_by_username("bob")
+    assert stored_alice is not None
+    assert stored_alice.default_project_id is None
+    assert stored_bob is not None
+    assert stored_bob.default_project_id == "p-1"
+
+
+def test_clear_default_project_for_user_undoes_only_the_named_write(
+    init_db: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the token ``set_default_project`` returned, a later write of the default is kept.
+
+    The clock is frozen, so both writes carry the same time and only the token differs.
+    """
+    import qdash.repository.user as user_repository
+
+    frozen = user_repository.now()
+    monkeypatch.setattr(user_repository, "now", lambda: frozen)
+    alice = _user("alice")
+    repo = MongoUserRepository()
+
+    first = repo.set_default_project(alice.user_id, "p-1")
+    later = repo.set_default_project(alice.user_id, "p-1")
+    assert first is not None and later is not None and first != later
+
+    assert not repo.clear_default_project_for_user(alice.user_id, "p-1", expected_token=first)
+    assert repo.clear_default_project_for_user(alice.user_id, "p-1", expected_token=later)
+    stored = UserDocument.get_collection().find_one({"user_id": alice.user_id})
+    assert stored is not None
+    assert stored["default_project_id"] is None
+    assert "default_project_token" not in stored
+    # The token is stored outside the model, which reads without it.
+    assert MongoUserRepository().find_by_username("alice") is not None
+    assert repo.set_default_project("usr-nobody", "p-1") is None

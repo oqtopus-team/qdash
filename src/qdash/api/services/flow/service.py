@@ -55,7 +55,11 @@ if TYPE_CHECKING:
     from qdash.api.services.orchestration import DeploymentRegistrar
     from qdash.datamodel.flow_targets import FlowTargetOverride
     from qdash.datamodel.run import RunIdentity
-    from qdash.repository import MongoExecutionLockRepository, MongoFlowRepository
+    from qdash.repository import (
+        MongoExecutionLockRepository,
+        MongoFlowRepository,
+        MongoProjectRepository,
+    )
     from qdash.repository.protocols import ChipRepository
 
 logger = logging.getLogger("uvicorn.app")
@@ -78,6 +82,7 @@ class FlowService:
         templates: TemplateCatalog | None = None,
         chip_repository: ChipRepository | None = None,
         reconcile_locks: Callable[[str], None] | None = None,
+        project_repository: MongoProjectRepository | None = None,
     ) -> None:
         """Wire the flow repository and the collaborators it coordinates."""
         self._flow_repo = flow_repository
@@ -85,6 +90,7 @@ class FlowService:
         self._coordinator = coordinator or ExecutionCoordinator(
             lock_repository=execution_lock_repository,
             reconcile_locks=reconcile_locks,
+            project_repository=project_repository,
         )
         from qdash.api.adapters.prefect.defaults import default_deployment_registrar
 

@@ -350,6 +350,83 @@ export class AuthClient {
     }
 
     /**
+     * Make a project the current user belongs to their default project.
+     *
+     * The default project is used when a request names no project with the ``X-Project-Id``
+     * header. Returns 403 when the user is not an active member of the project.
+     *
+     * @param {QDashApi.DefaultProjectUpdate} request
+     * @param {AuthClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.auth.setCurrentUserDefaultProject({
+     *         project_id: "project_id"
+     *     })
+     */
+    public setCurrentUserDefaultProject(
+        request: QDashApi.DefaultProjectUpdate,
+        requestOptions?: AuthClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.User> {
+        return core.HttpResponsePromise.fromPromise(this.__setCurrentUserDefaultProject(request, requestOptions));
+    }
+
+    private async __setCurrentUserDefaultProject(
+        request: QDashApi.DefaultProjectUpdate,
+        requestOptions?: AuthClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.User>> {
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                "auth/me/default-project",
+            ),
+            method: "PUT",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(request, requestOptions?.additionalBodyParameters),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.User, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(_response.error, _response.rawResponse, "PUT", "/auth/me/default-project");
+    }
+
+    /**
      * Logout the current user.
      *
      * Returns

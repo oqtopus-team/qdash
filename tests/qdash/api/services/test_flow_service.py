@@ -2055,3 +2055,37 @@ async def test_archive_flow_stays_archived_when_the_rollback_fails(tmp_path: Pat
     assert "stays archived" in str(exc_info.value.detail)
     assert calls == [True, False]
     assert flow.is_archived is True
+
+
+@pytest.mark.asyncio
+async def test_execute_flow_without_a_chip_refuses_a_deleted_project(tmp_path: Path) -> None:
+    """A flow that claims no lock still checks its project exists before reaching Prefect."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from qdash.api.services.flow.execution import ExecutionCoordinator
+
+    prefect = AsyncMock()
+    locks = MagicMock()
+    coordinator = ExecutionCoordinator(
+        lock_repository=locks,
+        execution_repository=MagicMock(),
+        prefect=prefect,
+        project_repository=MagicMock(find_by_id=MagicMock(return_value=None)),
+    )
+    service = _service(
+        tmp_path,
+        repo=_FakeFlowRepository(flow=_make_flow(chip_id="")),
+        coordinator=cast("_StubCoordinator", coordinator),
+    )
+
+    with pytest.raises(AppError) as exc_info:
+        await service.execute_flow(
+            name="my_flow",
+            request=ExecuteFlowRequest(parameters={}),
+            username="operator",
+            project_id="project-1",
+        )
+
+    assert exc_info.value.status_code == 404
+    prefect.create_flow_run.assert_not_awaited()
+    locks.try_lock.assert_not_called()

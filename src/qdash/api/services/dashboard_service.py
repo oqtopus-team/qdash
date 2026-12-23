@@ -493,8 +493,19 @@ class DashboardService:
         return self._to_response(doc, ctx)
 
     def update(
-        self, ctx: ProjectContext, dashboard_id: str, body: DashboardUpdateRequest
+        self,
+        ctx: ProjectContext,
+        dashboard_id: str,
+        body: DashboardUpdateRequest,
+        *,
+        writer: str | None = None,
     ) -> DashboardResponse:
+        """Save a dashboard with the three-step pin protocol of this module.
+
+        ``writer`` is the token this save claims pins with (a new one when None). A caller
+        that cleans up after a refused save passes its own token, so it can tell its own pin
+        from one another write of the dashboard claimed.
+        """
         doc = self.editable_record(ctx, dashboard_id)
         # The stored state this update replaces; the save below is a compare-and-set on it.
         # A caller's expected_version names the state it edited; reject before any pin write
@@ -524,7 +535,7 @@ class DashboardService:
         new_shared = doc.visibility == "project"
         # Metadata saves also update the shared flag and narrow surplus pins.
         repin = bool(old_pins or new_pins)
-        writer = uuid4().hex
+        writer = writer or uuid4().hex
         if repin:
             self._add_pins(
                 ctx,

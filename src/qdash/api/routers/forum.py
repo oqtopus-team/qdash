@@ -33,7 +33,7 @@ from qdash.api.schemas.forum import (
     ListForumPostsResponse,
 )
 from qdash.api.schemas.success import SuccessResponse
-from qdash.api.services import pi_chat
+from qdash.api.services.agent import pi_chat
 from qdash.api.services.forum import ForumService
 from qdash.api.services.forum.media import MAX_IMAGE_SIZE
 

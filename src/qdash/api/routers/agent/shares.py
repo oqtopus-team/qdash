@@ -15,7 +15,7 @@ from qdash.api.schemas.agent_chat_session import (
     AgentChatShareSummary,
 )
 from qdash.api.schemas.success import SuccessResponse
-from qdash.api.services.agent_chat_share_service import AgentChatShareService
+from qdash.api.services.agent.chat.share_service import AgentChatShareService
 
 router = APIRouter()
 

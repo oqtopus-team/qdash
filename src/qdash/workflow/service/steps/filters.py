@@ -41,9 +41,9 @@ from qdash.workflow.service.steps.base import CandidateSnapshot, TransformStep
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
     from qdash.workflow.service.steps.base import CalibrationStep
-    from qdash.workflow.service.steps.pipeline import StepContext
+    from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import Target
 
 _ONE_QUBIT_STEP_TYPES = frozenset({"BringUp", "OneQubit"})
@@ -198,7 +198,7 @@ class StepReferenceFilter(TransformStep):
     @override
     def execute(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:

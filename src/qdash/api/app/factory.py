@@ -16,13 +16,13 @@ from pydantic.json_schema import GenerateJsonSchema
 from qdash.api.app.error_handlers import register_error_handlers
 from qdash.api.app.metadata import API_METADATA
 from qdash.api.app.router_registry import register_routers
-from qdash.api.db.session import lifespan
 from qdash.api.lib.request_limits import (
     DEFAULT_MAX_BODY_BYTES,
     FORM_MAX_FIELDS,
     FORM_MAX_FILES,
     FORM_MAX_PART_BYTES,
 )
+from qdash.api.lifespan import lifespan
 from qdash.api.middleware.request_id import RequestIdMiddleware
 from qdash.api.middleware.timing import ServerTimingMiddleware
 from qdash.common.plugins import shutdown_event_bus

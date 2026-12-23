@@ -6,12 +6,18 @@ import copy
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
+from pymongo.errors import NetworkTimeout
 
+from qdash.api.schemas.metric_script import MAX_REVISIONS
 from qdash.api.services.dashboard_bundle.refs import derive_script_refs
 from qdash.api.services.dashboard_service import DashboardService
+from qdash.api.services.metric_script_service import MetricScriptService
 from qdash.datamodel.project import ProjectRole
 from qdash.dbmodel.dashboard import DashboardDocument
 from qdash.dbmodel.metric_script import MetricScriptDocument
+from qdash.repository.dashboard import MongoDashboardRepository
+from qdash.repository.metric_script import MongoMetricScriptRepository
 from tests.qdash.api.routers.test_dashboard import (
     _create_project_member,
     _create_project_owner,
@@ -62,6 +68,24 @@ def _script_panel(ref: str = "ratio", **config: Any) -> dict[str, Any]:
             "view": "map",
             **config,
         },
+    }
+
+
+def _pinned_panel(panel_id: str, script_id: str, revision: int = 1) -> dict[str, Any]:
+    """A stored-form metric_script panel, pinned to ``script_id`` as a dashboard save sends it."""
+    config: dict[str, Any] = {
+        "script_id": script_id,
+        "script_revision": revision,
+        "metric_id": "scaled_frequency",
+        "params": {"factor": 2.0},
+        "view": "map",
+    }
+    return {
+        "panel_id": panel_id,
+        "type": "metric_script",
+        "title": "Scaled",
+        "layout": {"x": 0, "y": 8, "w": 6, "h": 4},
+        "config": config,
     }
 
 
@@ -405,18 +429,393 @@ def test_stale_expected_version_is_a_conflict(test_client, init_db, runtime):
     assert "expected_version" in "\n".join(_messages(orphan))
 
 
-def test_failed_dashboard_save_removes_created_scripts(
+def test_refused_dashboard_save_removes_created_scripts(
     test_client, init_db, runtime, monkeypatch: pytest.MonkeyPatch
 ):
     owner = _create_project_owner()
 
-    def fail(*_args: Any, **_kwargs: Any) -> Any:
-        raise RuntimeError("dashboard store down")
+    def refuse(*_args: Any, **_kwargs: Any) -> Any:
+        raise HTTPException(status_code=422, detail="dashboard refused")
 
-    monkeypatch.setattr(DashboardService, "create", fail)
-    with pytest.raises(RuntimeError):
-        _post(test_client, "apply", owner, _bundle())
+    monkeypatch.setattr(DashboardService, "create", refuse)
+    assert _post(test_client, "apply", owner, _bundle()).status_code == 422
     assert _counts() == (0, 0)
+
+
+def _two_ref_bundle(first: str, second: str, script_id: str) -> tuple[dict[str, Any], Any]:
+    """A bundle with two refs bound to one script, each used by a panel."""
+    bundle = _bundle()
+    bundle["scripts"] = [
+        {"ref": "first", "name": "Ratio", "visibility": "project", "source": first},
+        {"ref": "second", "name": "Ratio", "visibility": "project", "source": second},
+    ]
+    panel = _script_panel("second") | {"panel_id": "s2", "layout": {"x": 6, "y": 0, "w": 6, "h": 4}}
+    bundle["dashboard"]["panels"] = [_script_panel("first"), panel]
+    return bundle, {"first": script_id, "second": script_id}
+
+
+def test_apply_keeps_a_reused_revision_when_a_new_one_reaches_the_cap(
+    test_client, init_db, runtime
+):
+    owner = _create_project_owner()
+    created = test_client.post(
+        "/metric-scripts",
+        json={"name": "Ratio", "visibility": "project", "source": RATIO},
+        headers=owner,
+    ).json()
+    script_id = created["script_id"]
+    for i in range(2, MAX_REVISIONS + 1):
+        saved = test_client.patch(
+            f"/metric-scripts/{script_id}", json={"source": RATIO + f"\n# v{i}\n"}, headers=owner
+        )
+        assert saved.status_code == 200, saved.text
+    assert len(_stored_script(script_id).revisions) == MAX_REVISIONS
+
+    # 'first' reuses revision 1; 'second' saves revision 51, which must not evict it.
+    bundle, bindings = _two_ref_bundle(RATIO, RATIO + "\n# new\n", script_id)
+    checked = _post(test_client, "validate", owner, bundle, script_bindings=bindings).json()
+    assert checked["ok"] is True, checked
+    applied = _apply(test_client, owner, bundle, script_bindings=bindings)
+    revisions = {s["ref"]: s["revision"] for s in applied["scripts"]}
+    assert revisions == {"first": 1, "second": MAX_REVISIONS + 1}
+    stored = _stored_script(script_id)
+    assert stored.find_revision(1) is not None
+    assert len(stored.revisions) == MAX_REVISIONS
+    assert stored.pins[applied["dashboard"]["dashboard_id"]].revisions == [1, MAX_REVISIONS + 1]
+
+
+def test_failed_dashboard_update_leaves_no_undeletable_script(
+    test_client, init_db, runtime, monkeypatch: pytest.MonkeyPatch
+):
+    owner = _create_project_owner()
+    first = _apply(test_client, owner, _bundle())
+    dashboard_id = first["dashboard"]["dashboard_id"]
+    bundle = _bundle()
+    bundle["scripts"].append(
+        {"ref": "fresh", "name": "Fresh", "visibility": "project", "source": RATIO + "\n# f\n"}
+    )
+    bundle["dashboard"]["panels"].append(
+        _script_panel("fresh") | {"panel_id": "s2", "layout": {"x": 0, "y": 4, "w": 6, "h": 4}}
+    )
+
+    # A concurrent save of the dashboard wins the compare-and-set after the pins are added.
+    with monkeypatch.context() as patch:
+        patch.setattr(MongoDashboardRepository, "save_if_unchanged", lambda *_a, **_k: False)
+        lost = _post(test_client, "apply", owner, bundle, dashboard_id=dashboard_id)
+    assert lost.status_code == 409, lost.text
+    assert _counts() == (1, 1)
+    kept = _stored_script(first["scripts"][0]["script_id"])
+    assert dashboard_id in kept.pins
+
+    retried = _apply(test_client, owner, bundle, dashboard_id=dashboard_id)
+    assert _counts() == (2, 1)
+    fresh = next(s for s in retried["scripts"] if s["ref"] == "fresh")
+    assert _stored_script(fresh["script_id"]).pins[dashboard_id].revisions == [1]
+
+    # Once the panel is gone, nothing stale keeps the script from being deleted.
+    bundle["scripts"].pop()
+    bundle["dashboard"]["panels"].pop()
+    _apply(test_client, owner, bundle, dashboard_id=dashboard_id)
+    deleted = test_client.delete(f"/metric-scripts/{fresh['script_id']}", headers=owner)
+    assert deleted.status_code == 200, deleted.text
+
+
+def test_failed_dashboard_update_keeps_a_new_script_another_dashboard_pins(
+    test_client, init_db, runtime, monkeypatch: pytest.MonkeyPatch
+):
+    owner = _create_project_owner()
+    target = _apply(test_client, owner, _bundle())["dashboard"]["dashboard_id"]
+    fresh_source = RATIO + "\n# f\n"
+    bundle = _bundle()
+    bundle["scripts"].append(
+        {"ref": "fresh", "name": "Fresh", "visibility": "project", "source": fresh_source}
+    )
+    bundle["dashboard"]["panels"].append(
+        _script_panel("fresh") | {"panel_id": "s2", "layout": {"x": 0, "y": 4, "w": 6, "h": 4}}
+    )
+    original = DashboardService.update
+    pinned_by: list[str] = []
+
+    def update_then_lose(
+        self: DashboardService, ctx: Any, dashboard_id: str, body: Any, **kwargs: Any
+    ) -> Any:
+        # Another dashboard starts using the new script before this save loses its race.
+        script_id = body.panels[2].config["script_id"]
+        other_bundle = _bundle()
+        other_bundle["scripts"][0] |= {"name": "Fresh", "source": fresh_source}
+        other = _apply(test_client, owner, other_bundle, script_bindings={"ratio": script_id})
+        assert other["scripts"][0]["action"] == "reuse"
+        pinned_by.append(other["dashboard"]["dashboard_id"])
+        with monkeypatch.context() as patch:
+            patch.setattr(MongoDashboardRepository, "save_if_unchanged", lambda *_a, **_k: False)
+            return original(self, ctx, dashboard_id, body, **kwargs)
+
+    monkeypatch.setattr(DashboardService, "update", update_then_lose)
+    lost = _post(test_client, "apply", owner, bundle, dashboard_id=target)
+    assert lost.status_code == 409, lost.text
+    assert _counts() == (2, 2)
+    survivor = MetricScriptDocument.find_one({"name": "Fresh"}).run()
+    assert survivor is not None
+    # Cleanup never narrows pins: the other dashboard's pin stays, and so does the lost
+    # update's own surplus pin.
+    assert set(survivor.pins) == {pinned_by[0], target}
+
+
+def _fresh_bundle() -> dict[str, Any]:
+    """``_bundle()`` plus a second panel that uses a new script, 'fresh'."""
+    bundle = _bundle()
+    bundle["scripts"].append(
+        {"ref": "fresh", "name": "Fresh", "visibility": "project", "source": RATIO + "\n# f\n"}
+    )
+    bundle["dashboard"]["panels"].append(
+        _script_panel("fresh") | {"panel_id": "s2", "layout": {"x": 0, "y": 4, "w": 6, "h": 4}}
+    )
+    return bundle
+
+
+def _lose_next_dashboard_save(monkeypatch: pytest.MonkeyPatch, before: Any = None) -> None:
+    """Make the next dashboard compare-and-set fail, as if another save landed first."""
+    original = MongoDashboardRepository.save_if_unchanged
+    calls: list[int] = []
+
+    def save(self: MongoDashboardRepository, doc: Any, *, version: int) -> bool:
+        calls.append(version)
+        if len(calls) > 1:
+            return original(self, doc, version=version)
+        if before is not None:
+            before(doc)
+        return False
+
+    monkeypatch.setattr(MongoDashboardRepository, "save_if_unchanged", save)
+
+
+def test_cleanup_keeps_a_new_script_a_concurrent_save_commits(
+    test_client, init_db, runtime, monkeypatch: pytest.MonkeyPatch
+):
+    owner = _create_project_owner()
+    first = _apply(test_client, owner, _bundle())
+    dashboard_id = first["dashboard"]["dashboard_id"]
+    _lose_next_dashboard_save(monkeypatch)
+    original = MongoMetricScriptRepository.delete_if_unchanged
+    committed: list[dict[str, Any]] = []
+
+    def commit_then_delete(self: MongoMetricScriptRepository, doc: Any, *, version: int) -> bool:
+        # The worst moment: the cleanup has read the script with only its own pin, and a
+        # concurrent save of the same dashboard now commits a reference to it.
+        fresh = doc
+        panel = _pinned_panel("w1", fresh.script_id)
+        saved = test_client.patch(
+            f"/dashboards/{dashboard_id}",
+            json={"panels": [*first["dashboard"]["panels"], panel]},
+            headers=owner,
+        )
+        assert saved.status_code == 200, saved.text
+        committed.append(saved.json())
+        return original(self, doc, version=version)
+
+    monkeypatch.setattr(MongoMetricScriptRepository, "delete_if_unchanged", commit_then_delete)
+    lost = _post(test_client, "apply", owner, _fresh_bundle(), dashboard_id=dashboard_id)
+    assert lost.status_code == 409, lost.text
+    [winner] = committed
+    fresh_id = winner["panels"][-1]["config"]["script_id"]
+    assert _stored_script(fresh_id).pins[dashboard_id].revisions == [1]
+    stored = DashboardDocument.find_one({"dashboard_id": dashboard_id}).run()
+    assert stored is not None
+    assert fresh_id in {p.config.get("script_id") for p in stored.panels}
+
+
+def test_cleanup_keeps_a_new_script_an_earlier_pending_save_pinned(
+    test_client, init_db, runtime, monkeypatch: pytest.MonkeyPatch
+):
+    owner = _create_project_owner()
+    first = _apply(test_client, owner, _bundle())
+    dashboard_id = first["dashboard"]["dashboard_id"]
+    bundle = _fresh_bundle()
+    bundle["scripts"].append(
+        {"ref": "fresh2", "name": "Fresh 2", "visibility": "project", "source": RATIO + "\n# 2\n"}
+    )
+    bundle["dashboard"]["panels"].append(
+        _script_panel("fresh2") | {"panel_id": "s3", "layout": {"x": 6, "y": 4, "w": 6, "h": 4}}
+    )
+    original = DashboardService.update
+    original_add_pin = MongoMetricScriptRepository.add_pin
+    scripts = MongoMetricScriptRepository()
+    pending: list[str] = []
+
+    def race(self: DashboardService, ctx: Any, target: str, body: Any, **kwargs: Any) -> Any:
+        # This apply pins its scripts in ID order: it pins `kept`, then fails on `gone`.
+        kept, gone = sorted(body.panels[i].config["script_id"] for i in (2, 3))
+        # An earlier save of the dashboard pins `kept` and is still in flight.
+        assert scripts.add_pin(
+            project_id=ctx.project_id,
+            script_id=kept,
+            dashboard_id=target,
+            revisions=[1],
+            shared=True,
+            writer="earlier-writer",
+        )
+        pending.append(kept)
+
+        def add_pin(repo: MongoMetricScriptRepository, **pin: Any) -> bool:
+            added = original_add_pin(repo, **pin)
+            if pin["script_id"] == kept:
+                # This apply's pin took over the writer token; now another request deletes
+                # `gone` after the panels were checked and before it is pinned.
+                assert _stored_script(kept).pins[target].writer == pin["writer"]
+                MetricScriptDocument.get_collection().delete_one({"script_id": gone})
+            return added
+
+        with monkeypatch.context() as patch:
+            patch.setattr(MongoMetricScriptRepository, "add_pin", add_pin)
+            return original(self, ctx, target, body, **kwargs)
+
+    monkeypatch.setattr(DashboardService, "update", race)
+    refused = _post(test_client, "apply", owner, bundle, dashboard_id=dashboard_id)
+    assert refused.status_code == 422, refused.text
+    [kept] = pending
+    assert _stored_script(kept).pins[dashboard_id].revisions == [1]
+
+    # The earlier save commits; the script it references is still there.
+    monkeypatch.undo()
+    panel = _pinned_panel("e1", kept)
+    committed = test_client.patch(
+        f"/dashboards/{dashboard_id}",
+        json={"panels": [*first["dashboard"]["panels"], panel]},
+        headers=owner,
+    )
+    assert committed.status_code == 200, committed.text
+    assert _stored_script(kept).pins[dashboard_id].revisions == [1]
+
+
+def test_lost_update_of_a_deleted_dashboard_still_conflicts_and_cleans_up(
+    test_client, init_db, runtime, monkeypatch: pytest.MonkeyPatch
+):
+    owner = _create_project_owner()
+    first = _apply(test_client, owner, _bundle())
+    dashboard_id = first["dashboard"]["dashboard_id"]
+
+    def delete_dashboard(_doc: Any) -> None:
+        DashboardDocument.get_collection().delete_one({"dashboard_id": dashboard_id})
+
+    _lose_next_dashboard_save(monkeypatch, before=delete_dashboard)
+    lost = _post(test_client, "apply", owner, _fresh_bundle(), dashboard_id=dashboard_id)
+    assert lost.status_code == 409, lost.text
+    assert _counts() == (1, 0)
+    assert MetricScriptDocument.find_one({"name": "Fresh"}).run() is None
+
+
+def test_failed_unshare_after_the_dashboard_save_keeps_new_scripts(
+    test_client, init_db, runtime, monkeypatch: pytest.MonkeyPatch
+):
+    owner = _create_project_owner()
+    editor = _create_project_member(username="bundle_editor")
+    dashboard_id = _apply(test_client, editor, _bundle())["dashboard"]["dashboard_id"]
+    bundle = _fresh_bundle()
+    bundle["dashboard"]["visibility"] = "private"
+    for script in bundle["scripts"]:
+        script["visibility"] = "private"
+    original = MetricScriptService.update
+
+    def refuse_unshare(self: MetricScriptService, ctx: Any, script_id: str, body: Any) -> Any:
+        if body.visibility == "private":
+            raise HTTPException(status_code=409, detail="unshare lost a race")
+        return original(self, ctx, script_id, body)
+
+    monkeypatch.setattr(MetricScriptService, "update", refuse_unshare)
+    failed = _post(test_client, "apply", owner, bundle, dashboard_id=dashboard_id)
+    assert failed.status_code == 409, failed.text
+    # The editor's dashboard is now private, so the project owner cannot see it, but it was
+    # saved and still uses the new script.
+    stored = DashboardDocument.find_one({"dashboard_id": dashboard_id}).run()
+    assert stored is not None
+    assert stored.visibility == "private"
+    fresh = MetricScriptDocument.find_one({"name": "Fresh"}).run()
+    assert fresh is not None
+    assert fresh.script_id in {p.config.get("script_id") for p in stored.panels}
+    assert fresh.pins[dashboard_id].revisions == [1]
+
+
+def test_timed_out_dashboard_save_keeps_new_scripts_for_a_late_commit(
+    test_client, init_db, runtime, monkeypatch: pytest.MonkeyPatch
+):
+    owner = _create_project_owner()
+    dashboard_id = _apply(test_client, owner, _bundle())["dashboard"]["dashboard_id"]
+    original = MongoDashboardRepository.save_if_unchanged
+    in_flight: list[tuple[MongoDashboardRepository, Any, int]] = []
+
+    def time_out(self: MongoDashboardRepository, doc: Any, *, version: int) -> bool:
+        # The write reached the server, but the acknowledgement did not come back.
+        in_flight.append((self, doc.model_copy(deep=True), version))
+        raise NetworkTimeout("timed out")
+
+    monkeypatch.setattr(MongoDashboardRepository, "save_if_unchanged", time_out)
+    with pytest.raises(NetworkTimeout):
+        _post(test_client, "apply", owner, _fresh_bundle(), dashboard_id=dashboard_id)
+    fresh = MetricScriptDocument.find_one({"name": "Fresh"}).run()
+    assert fresh is not None
+    assert fresh.pins[dashboard_id].revisions == [1]
+
+    [(repo, doc, version)] = in_flight
+    assert original(repo, doc, version=version)
+    stored = DashboardDocument.find_one({"dashboard_id": dashboard_id}).run()
+    assert stored is not None
+    referenced = {p.config["script_id"] for p in stored.panels if p.type == "metric_script"}
+    assert fresh.script_id in referenced
+    assert all(_stored_script(script_id) for script_id in referenced)
+
+
+def test_refs_pinning_two_revisions_share_one_metadata_update(test_client, init_db, runtime):
+    owner = _create_project_owner()
+    created = test_client.post(
+        "/metric-scripts",
+        json={"name": "Ratio", "visibility": "project", "source": RATIO},
+        headers=owner,
+    ).json()
+    script_id = created["script_id"]
+    bundle, bindings = _two_ref_bundle(RATIO, RATIO + "\n# r2\n", script_id)
+    dashboard_id = _apply(test_client, owner, bundle, script_bindings=bindings)["dashboard"][
+        "dashboard_id"
+    ]
+    exported = _export(test_client, owner, dashboard_id)
+    assert len(exported["bundle"]["scripts"]) == 2
+    assert set(exported["script_bindings"].values()) == {script_id}
+
+    described = copy.deepcopy(exported["bundle"])
+    for script in described["scripts"]:
+        script["description"] = "Shared description"
+    checked = _post(test_client, "validate", owner, described, dashboard_id=dashboard_id).json()
+    assert checked["ok"] is True, checked
+    applied = _apply(test_client, owner, described, dashboard_id=dashboard_id)
+    assert [s["action"] for s in applied["scripts"]] == ["update", "update"]
+    assert sorted(s["revision"] for s in applied["scripts"]) == [1, 2]
+    stored = _stored_script(script_id)
+    assert stored.description == "Shared description"
+    assert stored.revision == 2
+
+    # The same metadata with one new source saves one revision; the other ref keeps its own.
+    renamed = copy.deepcopy(described)
+    for script in renamed["scripts"]:
+        script["name"] = "Ratio v2"
+    renamed["scripts"][1]["source"] = RATIO + "\n# r3\n"
+    applied = _apply(test_client, owner, renamed, dashboard_id=dashboard_id)
+    assert [s["revision"] for s in applied["scripts"]] == [1, 3]
+    stored = _stored_script(script_id)
+    assert (stored.name, stored.revision) == ("Ratio v2", 3)
+
+    conflicting = copy.deepcopy(renamed)
+    conflicting["scripts"][0]["description"] = "Something else"
+    two_sources = copy.deepcopy(renamed)
+    two_sources["scripts"][0]["source"] = RATIO + "\n# x\n"
+    two_sources["scripts"][1]["source"] = RATIO + "\n# y\n"
+    for refused in (conflicting, two_sources):
+        body = _post(test_client, "validate", owner, refused, dashboard_id=dashboard_id).json()
+        assert body["ok"] is False
+        assert "in different ways" in "\n".join(_messages(body))
+        assert (
+            _post(test_client, "apply", owner, refused, dashboard_id=dashboard_id).status_code
+            == 422
+        )
+    assert _stored_script(script_id).revision == 3
 
 
 def test_derived_refs_are_unique_and_stable():

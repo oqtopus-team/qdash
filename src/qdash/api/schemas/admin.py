@@ -18,6 +18,7 @@ class UserListItem(BaseModel):
     avatar_key: str | None = None
     disabled: bool = False
     system_role: SystemRole = SystemRole.USER
+    can_create_projects: bool = False
     default_project_id: str | None = None
     must_change_password: bool = False
 
@@ -56,6 +57,9 @@ class UpdateUserRequest(BaseModel):
     avatar_key: str | None = None
     disabled: bool | None = None
     system_role: SystemRole | None = None
+    can_create_projects: bool | None = Field(
+        default=None, description="Allow or deny the user creating projects they own"
+    )
 
 
 class UserDetailResponse(BaseModel):
@@ -68,6 +72,7 @@ class UserDetailResponse(BaseModel):
     avatar_key: str | None = None
     disabled: bool = False
     system_role: SystemRole = SystemRole.USER
+    can_create_projects: bool = False
     default_project_id: str | None = None
     must_change_password: bool = False
     created_at: datetime | None = None

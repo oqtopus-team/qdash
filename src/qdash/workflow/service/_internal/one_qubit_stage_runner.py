@@ -28,7 +28,7 @@ if TYPE_CHECKING:
         OneQubitScheduleResult,
         ParallelBatchScheduleResult,
     )
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
     from qdash.workflow.service._internal.settings import WorkerSpec
     from qdash.workflow.service._internal.types import StageResultsMap
 
@@ -47,7 +47,7 @@ def filter_qids(qids: list[str], allowed_qids: list[str] | None) -> list[str]:
 class OneQubitStageRunner:
     """Run one-qubit schedules without owning the execution lifecycle."""
 
-    def __init__(self, session: ExecutionRuntime) -> None:
+    def __init__(self, session: StepRuntime) -> None:
         self.session = session
 
     def collect_mux_group_qids(

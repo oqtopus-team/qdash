@@ -152,6 +152,7 @@ class AdminClient:
         avatar_key: typing.Optional[str] = OMIT,
         disabled: typing.Optional[bool] = OMIT,
         system_role: typing.Optional[SystemRole] = OMIT,
+        can_create_projects: typing.Optional[bool] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> UserDetailResponse:
         """
@@ -170,6 +171,9 @@ class AdminClient:
         disabled : typing.Optional[bool]
 
         system_role : typing.Optional[SystemRole]
+
+        can_create_projects : typing.Optional[bool]
+            Allow or deny the user creating projects they own
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -199,6 +203,7 @@ class AdminClient:
             avatar_key=avatar_key,
             disabled=disabled,
             system_role=system_role,
+            can_create_projects=can_create_projects,
             request_options=request_options,
         )
         return _response.data
@@ -756,6 +761,7 @@ class AsyncAdminClient:
         avatar_key: typing.Optional[str] = OMIT,
         disabled: typing.Optional[bool] = OMIT,
         system_role: typing.Optional[SystemRole] = OMIT,
+        can_create_projects: typing.Optional[bool] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> UserDetailResponse:
         """
@@ -774,6 +780,9 @@ class AsyncAdminClient:
         disabled : typing.Optional[bool]
 
         system_role : typing.Optional[SystemRole]
+
+        can_create_projects : typing.Optional[bool]
+            Allow or deny the user creating projects they own
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -811,6 +820,7 @@ class AsyncAdminClient:
             avatar_key=avatar_key,
             disabled=disabled,
             system_role=system_role,
+            can_create_projects=can_create_projects,
             request_options=request_options,
         )
         return _response.data

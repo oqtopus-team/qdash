@@ -18,6 +18,10 @@ from typing import Any, Literal
 from qdash.calibration import CalibrationTargets, MuxTargets, OneQubit, QubitTargets, TaskCall
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
+SHORT_INTERVAL = 256 * 1024
+STANDARD_INTERVAL = 384 * 1024
+LONG_INTERVAL = 512 * 1024
+
 ConfigurationMode = Literal["ge-ef-cr", "ge-ef-fh"]
 
 
@@ -29,13 +33,19 @@ def ef_calibration_tasks(configuration_mode: ConfigurationMode) -> list[TaskCall
     """
     return [
         TaskCall(name="ConfigureEF", run={"configuration_mode": configuration_mode}),
-        TaskCall(name="CheckRabi"),
-        TaskCall(name="CreateHPIPulse", run={"hpi_duration": 32}),
-        TaskCall(name="CheckAdaptiveEFChevron", run={"shots": 256}),
-        TaskCall(name="CheckEFRabi"),
-        TaskCall(name="CreateEFHPIPulse", run={"ef_hpi_duration": 32}),
-        TaskCall(name="CreateEFPIPulse", run={"ef_pi_duration": 32}),
-        TaskCall(name="EFReadoutClassification"),
+        TaskCall(name="CheckRabi", run={"interval": SHORT_INTERVAL}),
+        TaskCall(name="CreateHPIPulse", run={"hpi_duration": 32, "interval": SHORT_INTERVAL}),
+        TaskCall(name="CheckAdaptiveEFChevron", run={"shots": 256, "interval": SHORT_INTERVAL}),
+        TaskCall(name="CheckEFRabi", run={"interval": SHORT_INTERVAL}),
+        TaskCall(
+            name="CreateEFHPIPulse",
+            run={"ef_hpi_duration": 32, "interval": STANDARD_INTERVAL},
+        ),
+        TaskCall(
+            name="CreateEFPIPulse",
+            run={"ef_pi_duration": 32, "interval": STANDARD_INTERVAL},
+        ),
+        TaskCall(name="EFReadoutClassification", run={"interval": LONG_INTERVAL}),
     ]
 
 
@@ -91,7 +101,7 @@ def ef_calibration(
         steps=steps,
         default_run_parameters={
             "readout_duration": 1024,
-            "interval": 150 * 1024,
+            "interval": 256 * 1024,
         },
         tags=tags,
     )

@@ -13,6 +13,7 @@ from qdash.common.mux_mapping import MuxMappingError
 from qdash.datamodel.task_call import TaskCall
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.workflow.service._internal.pipeline_runner import run_pipeline
 from tests.qdash.workflow.test_qubex_emulator_chip_preset import CHIP_ID as PRESET_CHIP_ID
 from tests.qdash.workflow.test_qubex_emulator_chip_preset import (  # noqa: F401 - pytest fixtures
     HEADERS,
@@ -239,7 +240,7 @@ def test_unknown_mux_targets_are_rejected_before_any_execution(
     connected = _record_fake_connects(monkeypatch)
 
     with pytest.raises(MuxMappingError, match="MUX 0"):
-        _session().run_pipeline(MuxTargets(mux_ids=[0, 1]), [_step(QUBIT_TASKS)])
+        run_pipeline(_session(), MuxTargets(mux_ids=[0, 1]), [_step(QUBIT_TASKS)])
 
     assert connected == []
     assert lock_claims == []
@@ -275,7 +276,7 @@ def test_manual_rounds_against_the_topology_fail_before_any_hardware(
     step = OneQubit(step_id="check", tasks=QUBIT_TASKS, execution_mode="manual", rounds=written)
 
     with pytest.raises(ManualRoundsError, match=reason):
-        _session().run_pipeline(QubitTargets(qids=targets), [step])
+        run_pipeline(_session(), QubitTargets(qids=targets), [step])
 
     assert connected == []
     assert lock_claims == []
@@ -305,7 +306,7 @@ def test_manual_pair_rounds_keep_standalone_pairs_alone(
     )
 
     with pytest.raises(ManualRoundsError, match="0-1 uses standalone qubit 0, 1"):
-        _session().run_pipeline(QubitTargets(qids=["10", "8", "0", "1"]), [step])
+        run_pipeline(_session(), QubitTargets(qids=["10", "8", "0", "1"]), [step])
 
     assert connected == []
     assert lock_claims == []

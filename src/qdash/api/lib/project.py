@@ -55,7 +55,10 @@ def _resolve_project_id(
     1. Path parameter (explicit)
     2. Header (X-Project-Id)
     3. User's default project
-    4. User's owned project (fallback)
+    4. The only project the user owns (fallback)
+
+    A user without a default who owns several projects must name one: picking any of them
+    would send requests to a project the user did not choose.
     """
     if project_id_path is not None and project_id_path != "":
         return project_id_path
@@ -64,15 +67,18 @@ def _resolve_project_id(
     if user.default_project_id is not None and user.default_project_id != "":
         return str(user.default_project_id)
 
-    # Fallback: check if user owns a project.
-    if user.user_id:
-        owned_project = MongoProjectRepository().find_one({"owner_user_id": user.user_id})
-        if owned_project:
-            return str(owned_project.project_id)
+    owned_projects = (
+        MongoProjectRepository().find({"owner_user_id": user.user_id}) if user.user_id else []
+    )
+    if len(owned_projects) == 1:
+        return str(owned_projects[0].project_id)
 
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
-        detail="Project ID is required. Provide via X-Project-Id header or path parameter.",
+        detail=(
+            "Project ID is required. Provide it with the X-Project-Id header or a path "
+            "parameter, or set a default project."
+        ),
     )
 
 
@@ -88,6 +94,31 @@ def _get_membership_role(project_id: str, username: str, user_id: str | None) ->
         return membership.role if membership is not None else None
 
     return cached_membership_role(project_id, user_id, load)
+
+
+def effective_project_role(
+    project: "ProjectDocument", user_id: str | None, membership_role: ProjectRole | None
+) -> ProjectRole | None:
+    """The user's role in the project, with the project's owner field as the single owner.
+
+    An active membership gives its role, except that an owner membership of anyone but the
+    owner named by ``project.owner_user_id``, such as one an interrupted transfer left
+    behind, counts as Editor. Without a membership, only that owner has access, as Owner.
+    """
+    if membership_role is None:
+        is_owner = bool(user_id) and project.owner_user_id == user_id
+        return ProjectRole.OWNER if is_owner else None
+    return effective_membership_role(project, user_id, membership_role)
+
+
+def effective_membership_role(
+    project: "ProjectDocument", user_id: str | None, membership_role: ProjectRole
+) -> ProjectRole:
+    """An active membership's role, an owner one of anyone but the project's owner as Editor."""
+    is_owner = bool(user_id) and project.owner_user_id == user_id
+    if membership_role == ProjectRole.OWNER and not is_owner:
+        return ProjectRole.EDITOR
+    return membership_role
 
 
 def _check_permission(
@@ -116,17 +147,10 @@ def _check_permission(
             detail=f"Project '{project_id}' not found",
         )
 
-    # Check membership
-    role = _get_membership_role(project_id, user.username, user.user_id)
+    role = effective_project_role(
+        project, user.user_id, _get_membership_role(project_id, user.username, user.user_id)
+    )
     if role is None:
-        if user.user_id and project.owner_user_id == user.user_id:
-            logger.debug("User %s is owner of project %s", user.username, project_id)
-            if not role_has_permission(ProjectRole.OWNER, required_permission):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"Insufficient permissions. Required: {required_permission.value}",
-                )
-            return project, ProjectRole.OWNER
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"You do not have access to project '{project_id}'",
@@ -207,6 +231,28 @@ def authorize_plugin_agent_tool(
             status_code=status.HTTP_403_FORBIDDEN, detail=MUTATING_PLUGIN_TOOL_FORBIDDEN
         )
     return None
+
+
+SOURCE_PROJECT_NOT_FOUND = "Source project not found"
+
+
+def require_viewable_source_project(project_id: str, user: User) -> None:
+    """Check that ``user`` can view a project named in a request body, not in the path.
+
+    An unknown project and one the user cannot view both raise the same 404, so a caller
+    cannot probe which project IDs exist.
+
+    Raises:
+        HTTPException: 404 when the project is unknown or not viewable.
+    """
+    try:
+        _check_permission(project_id, user, ProjectPermission.READ)
+    except HTTPException as exc:
+        if exc.status_code in (status.HTTP_403_FORBIDDEN, status.HTTP_404_NOT_FOUND):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=SOURCE_PROJECT_NOT_FOUND
+            ) from None
+        raise
 
 
 # --- Path-based dependencies for /projects/{project_id} endpoints ---
