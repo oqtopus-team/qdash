@@ -1,13 +1,16 @@
-"""The agent, calibration-session and run-ledger services are in no import cycle, checked with ``ast``.
+"""The agent, calibration-session, calibration-audit and run-ledger services are in no import cycle.
 
-The session gate and the session records sit at the bottom, the calibration-session
-reservations below both the agent session lifecycle and the calibration session service,
-and the run ledger and the candidate commits each depend on a private structural protocol
-of the service that drives them instead of importing it. The import graph covers every
-module under ``src/qdash/api``, so a cycle through an intermediate helper counts, and no
-strongly connected component of it may contain a guarded service module. Every import
-counts: imports under ``TYPE_CHECKING``, imports inside functions, relative imports, and the
-package ``__init__`` modules Python initializes before an imported module.
+Checked with ``ast``. The agent services live under ``services/agent/`` and the calibration
+core never imports them (``test_api_import_boundaries.py``). The agent-session reads the
+calibration session shares (``calibration_session.agent_gate``) and the session records sit
+at the bottom, the calibration-session reservations below both the agent session lifecycle
+and the calibration session service, and the run ledger and the candidate commits each
+depend on a private structural protocol of the service that drives them instead of
+importing it. The import graph covers every module under ``src/qdash/api``, so a cycle
+through an intermediate helper counts, and no strongly connected component of it may contain
+a guarded service module. Every import counts: imports under ``TYPE_CHECKING``, imports
+inside functions, relative imports, and the package ``__init__`` modules Python initializes
+before an imported module.
 """
 
 from __future__ import annotations
@@ -25,8 +28,13 @@ API_ROOT = SRC_ROOT / "qdash" / "api"
 SERVICES = "qdash.api.services"
 # Service modules and packages, by the first name component below ``qdash.api.services``,
 # that may share no import cycle with any module, each with its children.
-GUARDED_PREFIXES = ("agent_", "calibration_audit_", "calibration_session_")
-GUARDED_NAMES = ("calibration_run_state", "run_ledger")
+GUARDED_NAMES = (
+    "agent",
+    "calibration_audit",
+    "calibration_run_state",
+    "calibration_session",
+    "run_ledger",
+)
 
 
 def _module_name(path: Path) -> str:
@@ -51,13 +59,7 @@ def _guarded_modules(sources: Iterable[str]) -> tuple[str, ...]:
         for module in sources
         if module.startswith(f"{SERVICES}.")
     }
-    return tuple(
-        sorted(
-            f"{SERVICES}.{name}"
-            for name in names
-            if name.startswith(GUARDED_PREFIXES) or name in GUARDED_NAMES
-        )
-    )
+    return tuple(sorted(f"{SERVICES}.{name}" for name in names if name in GUARDED_NAMES))
 
 
 def _is_guarded(module: str, guarded: tuple[str, ...]) -> bool:
@@ -194,44 +196,63 @@ def test_agent_calibration_session_and_run_ledger_services_are_in_no_api_import_
     guarded = _guarded_modules(sources)
 
     assert {
-        "qdash.api.services.agent_session",
-        "qdash.api.services.agent_session.service",
-        "qdash.api.services.agent_session_gate",
-        "qdash.api.services.agent_session_records",
-        "qdash.api.services.agent_candidate_commit",
-        "qdash.api.services.calibration_audit_records",
+        "qdash.api.services.agent",
+        "qdash.api.services.agent.agent_session",
+        "qdash.api.services.agent.agent_session.service",
+        "qdash.api.services.agent.agent_session_gate",
+        "qdash.api.services.agent.agent_session_records",
+        "qdash.api.services.agent.agent_candidate_commit",
+        "qdash.api.services.calibration_audit",
+        "qdash.api.services.calibration_audit.events",
+        "qdash.api.services.calibration_audit.records",
         "qdash.api.services.calibration_run_state",
-        "qdash.api.services.calibration_session_reservations",
-        "qdash.api.services.calibration_session_service",
+        "qdash.api.services.calibration_session",
+        "qdash.api.services.calibration_session.agent_gate",
+        "qdash.api.services.calibration_session.reservations",
+        "qdash.api.services.calibration_session.service",
         "qdash.api.services.run_ledger",
         "qdash.api.services.run_ledger.ledger",
     } <= set(sources), "the guarded modules moved; update the guard"
-    assert {
-        "qdash.api.services.agent_session",
-        "qdash.api.services.agent_session_gate",
-        "qdash.api.services.calibration_audit_records",
+    assert guarded == (
+        "qdash.api.services.agent",
+        "qdash.api.services.calibration_audit",
         "qdash.api.services.calibration_run_state",
-        "qdash.api.services.calibration_session_service",
+        "qdash.api.services.calibration_session",
         "qdash.api.services.run_ledger",
-    } <= set(guarded)
+    )
     assert guarded_cycles(sources, guarded) == []
 
 
-def test_guarded_modules_follow_the_service_name_prefixes() -> None:
+def test_the_flat_agent_and_session_modules_are_gone() -> None:
+    """The agent services moved under ``agent/``; the session and audit modules into packages."""
+    services = API_ROOT / "services"
+    flat = sorted(
+        path.name
+        for path in services.iterdir()
+        if path.name.startswith(("agent_", "calibration_audit_", "calibration_session_"))
+        or path.name in {"pi_chat", "evaluation", "chat_types.py", "run_triage_service.py"}
+    )
+
+    assert flat == []
+
+
+def test_guarded_modules_are_the_named_service_packages() -> None:
     sources = {
         "qdash.api.services": ("", True),
-        "qdash.api.services.agent_x": ("", True),
-        "qdash.api.services.agent_x.core": ("", False),
-        "qdash.api.services.calibration_audit_y": ("", False),
+        "qdash.api.services.agent": ("", True),
+        "qdash.api.services.agent.core": ("", False),
+        "qdash.api.services.calibration_audit": ("", True),
+        "qdash.api.services.calibration_audit.events": ("", False),
         "qdash.api.services.calibration_service": ("", False),
         "qdash.api.services.calibration_run_state": ("", False),
+        "qdash.api.services.agent_like": ("", False),
         "qdash.api.services.run_ledger.ledger": ("", False),
         "qdash.api.routers.agent_z": ("", False),
     }
 
     assert _guarded_modules(sources) == (
-        "qdash.api.services.agent_x",
-        "qdash.api.services.calibration_audit_y",
+        "qdash.api.services.agent",
+        "qdash.api.services.calibration_audit",
         "qdash.api.services.calibration_run_state",
         "qdash.api.services.run_ledger",
     )

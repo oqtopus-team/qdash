@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from qdash.api.services.agent_resume_policy import (
+from qdash.api.services.agent.agent_resume_policy import (
     PlanResumeFacts,
     node_budget_blocker,
     resume_blockers,

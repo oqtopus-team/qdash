@@ -542,7 +542,7 @@ class TestPipelineRuns:
 
 
 def _hash(spec: dict[str, Any]) -> str:
-    from qdash.api.services.calibration_session_service import pipeline_request_hash
+    from qdash.api.services.calibration_session.service import pipeline_request_hash
 
     return pipeline_request_hash(CHIP, spec, None)
 
@@ -672,7 +672,7 @@ class TestClose:
     def test_a_child_reserved_after_the_close_read_the_session_fails_the_close(
         self, test_client, lab
     ):
-        from qdash.api.services.calibration_session_service import CalibrationSessionService
+        from qdash.api.services.calibration_session.service import CalibrationSessionService
 
         session_id = _create_session(test_client)
         original = CalibrationSessionService._blockers
@@ -722,7 +722,7 @@ def _age_reservations(session_id: str, minutes: int = 10) -> None:
 def _close_directly(session_id: str, *, acknowledge: bool = False):
     """Close through the service, as a concurrent request would."""
     from qdash.api.schemas.calibration_session import CloseCalibrationSessionRequest
-    from qdash.api.services.calibration_session_service import CalibrationSessionService
+    from qdash.api.services.calibration_session.service import CalibrationSessionService
 
     return CalibrationSessionService().close(
         project_id="lab-a",
@@ -734,7 +734,7 @@ def _close_directly(session_id: str, *, acknowledge: bool = False):
 
 def _create_agent_directly(session_id: str):
     from qdash.api.schemas.agent_session import CreateAgentSessionRequest
-    from qdash.api.services.agent_session import AgentSessionService
+    from qdash.api.services.agent.agent_session import AgentSessionService
 
     return AgentSessionService().create_session(
         project_id="lab-a",
@@ -902,7 +902,7 @@ class TestPipelineStartReservation:
         assert _session_doc(session_id).status == "closed"
 
     def test_failure_before_launch_releases_and_rejects(self, test_client, lab):
-        from qdash.api.services.calibration_session_service import CalibrationSessionService
+        from qdash.api.services.calibration_session.service import CalibrationSessionService
 
         session_id = _create_session(test_client)
         original = CalibrationSessionService.finalize_child
@@ -974,7 +974,7 @@ class TestPipelineStartReservation:
 
 class TestExhaustiveClose:
     def test_a_running_run_past_the_listed_page_blocks_the_close(self, test_client, lab):
-        from qdash.api.services.calibration_session_service import MAX_DETAIL_CHILDREN
+        from qdash.api.services.calibration_session.service import MAX_DETAIL_CHILDREN
 
         session_id = _create_session(test_client)
         base = now() - timedelta(hours=2)
@@ -1008,7 +1008,7 @@ class TestExhaustiveClose:
         assert close.status_code == 409
 
     def test_an_active_agent_session_past_the_listed_page_blocks_the_close(self, test_client, lab):
-        from qdash.api.services.calibration_session_service import MAX_DETAIL_CHILDREN
+        from qdash.api.services.calibration_session.service import MAX_DETAIL_CHILDREN
         from qdash.datamodel.agent_session import AgentSessionPolicy
 
         session_id = _create_session(test_client)
@@ -1195,7 +1195,7 @@ class TestAgentAdmission:
         return [response.status_code for response in responses]
 
     def test_an_attached_session_and_one_created_alone_are_both_admitted(self, test_client, lab):
-        from qdash.api.services.agent_session_gate import pass_execution_gate
+        from qdash.api.services.agent.agent_session_gate import pass_execution_gate
 
         session_id = _create_session(test_client)
         attached = test_client.post(
@@ -1224,7 +1224,8 @@ class TestAgentAdmission:
         assert pass_execution_gate("lab-a", plain.json()["session_id"])
 
     def test_a_session_whose_record_lacks_admission_keeps_its_behavior(self, test_client, lab):
-        from qdash.api.services.agent_session_gate import load_agent_session, pass_execution_gate
+        from qdash.api.services.agent.agent_session_gate import pass_execution_gate
+        from qdash.api.services.calibration_session.agent_gate import load_agent_session
         from qdash.datamodel.agent_session import AgentSessionPolicy
 
         session_id = _create_session(test_client)
@@ -1247,7 +1248,7 @@ class TestAgentAdmission:
     def test_a_written_session_is_refused_everywhere_until_its_start_is_finalized(
         self, test_client, lab
     ):
-        from qdash.api.services.agent_session_gate import pass_execution_gate
+        from qdash.api.services.agent.agent_session_gate import pass_execution_gate
 
         session_id = _create_session(test_client)
         with _insert_then_crash(), pytest.raises(RuntimeError):
@@ -1278,7 +1279,7 @@ class TestAgentAdmission:
 
     def test_late_record_after_acknowledged_close_then_crash_never_operates(self, test_client, lab):
         """The exact window: stall past the close, write the session, crash before finalizing."""
-        from qdash.api.services.agent_session_gate import pass_execution_gate
+        from qdash.api.services.agent.agent_session_gate import pass_execution_gate
 
         session_id = _create_session(test_client)
         original = AgentSessionDocument.insert
@@ -1310,12 +1311,12 @@ class TestAgentAdmission:
         assert _session_doc(session_id).admitted_reservation_ids == []
 
     def test_crash_after_the_winning_finalize_is_admitted_on_the_next_load(self, test_client, lab):
-        from qdash.api.services.agent_session_gate import pass_execution_gate
+        from qdash.api.services.agent.agent_session_gate import pass_execution_gate
 
         session_id = _create_session(test_client)
         with (
             patch(
-                "qdash.api.services.agent_session.lifecycle.admit_calibration_child",
+                "qdash.api.services.agent.agent_session.lifecycle.admit_calibration_child",
                 side_effect=RuntimeError("crash after finalize"),
             ),
             pytest.raises(RuntimeError),
@@ -1343,7 +1344,7 @@ class TestAgentAdmission:
     def test_close_rejects_a_written_session_whose_old_reservation_is_pending(
         self, test_client, lab
     ):
-        from qdash.api.services.agent_session_gate import pass_execution_gate
+        from qdash.api.services.agent.agent_session_gate import pass_execution_gate
 
         session_id = _create_session(test_client)
         with _insert_then_crash(), pytest.raises(RuntimeError):
@@ -1369,7 +1370,7 @@ class TestAgentAdmission:
         assert not pass_execution_gate("lab-a", agent.session_id)
 
     def test_a_finalize_racing_the_close_admits_or_rejects_never_both(self, test_client, lab):
-        from qdash.api.services.calibration_session_service import CalibrationSessionService
+        from qdash.api.services.calibration_session.service import CalibrationSessionService
 
         session_id = _create_session(test_client)
         with _insert_then_crash(), pytest.raises(RuntimeError):
@@ -1425,9 +1426,9 @@ class TestAgentAdmission:
 class TestRunTriageTrigger:
     """``POST .../runs/{run_id}/triage`` starts a triage of an ended run in the background."""
 
-    AGENT = "qdash.api.services.run_triage_service.load_agent_config"
-    READER = "qdash.api.services.calibration_session_lifecycle.read_prefect_flow_states"
-    EXECUTE = "qdash.api.services.run_triage_service.RunTriageService.execute"
+    AGENT = "qdash.api.services.agent.run_triage_service.load_agent_config"
+    READER = "qdash.api.services.calibration_session.lifecycle.read_prefect_flow_states"
+    EXECUTE = "qdash.api.services.agent.run_triage_service.RunTriageService.execute"
 
     def _launched(self, test_client) -> tuple[str, str]:
         session_id = _create_session(test_client)

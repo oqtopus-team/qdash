@@ -13,7 +13,7 @@ from qdash.api.schemas.agent_chat_session import (
     CreateAgentChatSessionRequest,
     UpdateAgentChatSessionRequest,
 )
-from qdash.api.services.agent_chat import (
+from qdash.api.services.agent.agent_chat import (
     AgentChatSessionService,
     BranchRefusedError,
     ChatUnavailableError,
@@ -27,7 +27,7 @@ from qdash.api.services.agent_chat import (
     store,
     store_generation,
 )
-from qdash.api.services.agent_chat.serialization import to_doc_message, to_schema_message
+from qdash.api.services.agent.agent_chat.serialization import to_doc_message, to_schema_message
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
 from qdash.repository.agent_chat_store import store_key

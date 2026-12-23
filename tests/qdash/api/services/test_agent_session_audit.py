@@ -23,8 +23,8 @@ from qdash.api.schemas.agent_session import (
     RespondAgentInterventionRequest,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_intervention import AgentInterventionService
-from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService
+from qdash.api.services.agent.agent_intervention import AgentInterventionService
+from qdash.api.services.agent.agent_session import AgentSessionAuditService, AgentSessionService
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import (
     AgentActionDecision,
@@ -1117,7 +1117,7 @@ def small_quota() -> Iterator[int]:
 
     A separate MonkeyPatch keeps the limit in place when the test undoes its own patches.
     """
-    from qdash.api.services.agent_session import audit
+    from qdash.api.services.agent.agent_session import audit
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(audit.DECISION_LEDGER, "limit", SMALL_QUOTA)
@@ -1125,7 +1125,7 @@ def small_quota() -> Iterator[int]:
 
 
 def test_agent_session_decisions_are_capped_at_2000_per_session() -> None:
-    from qdash.api.services.agent_session import audit
+    from qdash.api.services.agent.agent_session import audit
 
     assert audit.MAX_DECISIONS_PER_SESSION == 2000
     assert audit.DECISION_LEDGER.limit == audit.MAX_DECISIONS_PER_SESSION

@@ -21,20 +21,20 @@ from qdash.api.schemas.execution_group import (
     CalibrationSessionGroupSummary,
     ExecutionGroupItem,
 )
-from qdash.api.services.agent_execution_links import (
+from qdash.api.services.calibration_session.agent_execution_links import (
     OPEN_EXECUTION_STATUSES,
     ChipLinks,
     summary_link,
     utc,
 )
-from qdash.api.services.agent_session_group_summary import (
+from qdash.api.services.calibration_session.agent_session_group_summary import (
     EPOCH,
     UNANSWERED_INTERVENTION_STATUSES,
     measurement_numbers,
     session_summary,
     with_pending,
 )
-from qdash.api.services.calibration_session_links import (
+from qdash.api.services.calibration_session.links import (
     NO_RELATIONS,
     agent_session_parents,
     resolve_execution_relations,
@@ -59,7 +59,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
     from qdash.api.schemas.execution import ExecutionResponseSummary
-    from qdash.api.services.calibration_session_groups import (
+    from qdash.api.services.calibration_session.groups import (
         CalibrationRunProjection,
         ChipCalibrationGroups,
         RunExecution,
@@ -111,7 +111,7 @@ def run_target_qids(run: CalibrationRunProjection) -> list[str]:
 
 def _run_dispatch(run: CalibrationRunProjection) -> str:
     """A run projection's dispatch status, stale dispatching read as unknown everywhere."""
-    from qdash.api.services.calibration_session_service import DISPATCH_STALE_AFTER
+    from qdash.api.services.calibration_session.service import DISPATCH_STALE_AFTER
 
     value = str(run.get("status") or "")
     updated = utc(run.get("updated_at"))

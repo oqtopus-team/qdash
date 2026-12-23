@@ -11,9 +11,9 @@ import pytest
 from qdash.agent.config import AgentConfig, ModelConfig
 from qdash.agent.contracts import ChatRequest, TaskChatTarget, TaskContext, TaskContextBundle
 from qdash.agent.prompts.task_chat import build_language_instruction
-from qdash.api.services import pi_chat
-from qdash.api.services.runtime_presentation import relay
-from qdash.api.services.task_chat_opening import collect_task_figures, task_opening_message
+from qdash.api.services.agent import pi_chat
+from qdash.api.services.agent.runtime_presentation import relay
+from qdash.api.services.agent.task_chat_opening import collect_task_figures, task_opening_message
 
 _IMAGES_SENT = {
     "experiment_figure": True,

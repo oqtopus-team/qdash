@@ -18,8 +18,8 @@ from qdash.api.lib import auth
 from qdash.api.routers import agent
 from qdash.api.routers.agent import chat as agent_chat_routes
 from qdash.api.schemas.auth import UserInDB
-from qdash.api.services import pi_chat
-from qdash.api.services.agent_investigation_service import (
+from qdash.api.services.agent import pi_chat
+from qdash.api.services.agent.agent_investigation_service import (
     InvestigationContext,
     InvestigationNotFoundError,
 )

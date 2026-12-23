@@ -19,9 +19,9 @@ from tests.qdash.api.services.test_execution_triage_service import _execution, _
 
 pytestmark = pytest.mark.usefixtures("lab")
 
-AGENT = "qdash.api.services.execution_triage_service.load_agent_config"
-EVALUATION_AGENT = "qdash.api.services.evaluation.models.load_agent_config"
-EXECUTE = "qdash.api.services.execution_triage_service.ExecutionTriageService.execute"
+AGENT = "qdash.api.services.agent.execution_triage_service.load_agent_config"
+EVALUATION_AGENT = "qdash.api.services.agent.evaluation.models.load_agent_config"
+EXECUTE = "qdash.api.services.agent.execution_triage_service.ExecutionTriageService.execute"
 
 
 def _warned(task_id: str = "spec-12", qid: str = "12") -> None:
@@ -196,7 +196,7 @@ class TestTriageExecution:
         )
 
         with patch(
-            "qdash.api.services.pi_chat.available_chat_models",
+            "qdash.api.services.agent.pi_chat.available_chat_models",
             new=AsyncMock(return_value=set()),
         ):
             response, execute = _post(test_client, config=config)
@@ -256,12 +256,12 @@ class TestTriageExecution:
         chat = {"provider": "anthropic", "name": "claude-opus-5-5"}
 
         with patch(
-            "qdash.api.services.pi_chat.available_evaluation_models",
+            "qdash.api.services.agent.pi_chat.available_evaluation_models",
             new=AsyncMock(return_value={("openai", "gpt-6")}),
         ):
             picked, picked_execute = _post(test_client, body={"chat_model": chat}, config=config)
         with patch(
-            "qdash.api.services.pi_chat.available_evaluation_models",
+            "qdash.api.services.agent.pi_chat.available_evaluation_models",
             new=AsyncMock(return_value=set()),
         ):
             none, none_execute = _post(

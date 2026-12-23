@@ -13,6 +13,7 @@ from qdash.api.dependencies import (
     get_admin_service,
     get_agent_chat_session_service,
     get_agent_session_service,
+    get_calibration_session_audit_service,
     get_calibration_session_service,
     get_chip_service,
     get_cooldown_service,
@@ -33,15 +34,17 @@ from qdash.api.dependencies import (
     get_task_service,
 )
 from qdash.api.services.admin_service import AdminService
-from qdash.api.services.agent_chat import AgentChatSessionService
-from qdash.api.services.agent_session import AgentSessionService
-from qdash.api.services.calibration_session_service import CalibrationSessionService
+from qdash.api.services.agent.agent_chat import AgentChatSessionService
+from qdash.api.services.agent.agent_session import AgentSessionService
+from qdash.api.services.agent.evaluation import EvaluationService
+from qdash.api.services.agent.execution_triage_service import ExecutionTriageService
+from qdash.api.services.agent.run_triage_service import RunTriageService
+from qdash.api.services.calibration_session.audit import CalibrationSessionAuditService
+from qdash.api.services.calibration_session.service import CalibrationSessionService
 from qdash.api.services.chip import ChipService
 from qdash.api.services.cooldown_service import CooldownService
 from qdash.api.services.cryostat_service import CryostatService
-from qdash.api.services.evaluation import EvaluationService
 from qdash.api.services.execution import ExecutionService
-from qdash.api.services.execution_triage_service import ExecutionTriageService
 from qdash.api.services.flow import FlowService
 from qdash.api.services.flow_schedule_service import FlowScheduleService
 from qdash.api.services.forum import ForumService
@@ -49,7 +52,6 @@ from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
 from qdash.api.services.note import NoteService
 from qdash.api.services.project_service import ProjectService
 from qdash.api.services.provenance import ProvenanceService
-from qdash.api.services.run_triage_service import RunTriageService
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.api.services.task_service import TaskService
@@ -59,6 +61,9 @@ AgentChatSessionServiceDep = Annotated[
     AgentChatSessionService, Depends(get_agent_chat_session_service)
 ]
 AgentSessionServiceDep = Annotated[AgentSessionService, Depends(get_agent_session_service)]
+CalibrationSessionAuditServiceDep = Annotated[
+    CalibrationSessionAuditService, Depends(get_calibration_session_audit_service)
+]
 CalibrationSessionServiceDep = Annotated[
     CalibrationSessionService, Depends(get_calibration_session_service)
 ]

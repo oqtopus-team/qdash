@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
 
 from qdash.api.lifespan import create_initial_admin
-from qdash.api.services.agent_intervention import run_intervention_sweeper
-from qdash.api.services.agent_intervention import sweeper as sweeper_module
+from qdash.api.services.agent.agent_intervention import run_intervention_sweeper
+from qdash.api.services.agent.agent_intervention import sweeper as sweeper_module
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.user import UserDocument
 

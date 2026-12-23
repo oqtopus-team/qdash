@@ -15,9 +15,9 @@ from qdash.api.db.session import close_db, init_db
 from qdash.api.dependencies import get_run_triage_service
 from qdash.api.lib.auth import get_password_hash
 from qdash.api.logging_config import setup_logging
-from qdash.api.services.agent_intervention import run_intervention_sweeper
-from qdash.api.services.agent_intervention.sweeper import SHUTDOWN_WAIT_SECONDS
-from qdash.api.services.calibration_session_lifecycle import run_lifecycle_sweeper
+from qdash.api.services.agent.agent_intervention import run_intervention_sweeper
+from qdash.api.services.agent.agent_intervention.sweeper import SHUTDOWN_WAIT_SECONDS
+from qdash.api.services.calibration_session.lifecycle import run_lifecycle_sweeper
 from qdash.api.services.project_service import ProjectService
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole, generate_user_id

@@ -22,18 +22,19 @@ if TYPE_CHECKING:
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
 API_ROOT = SRC_ROOT / "qdash" / "api"
 SERVICES = "qdash.api.services"
+AGENT = f"{SERVICES}.agent"
 # Modules that may share no import cycle with any module, each with its children.
 GUARDED_MODULES = (
-    f"{SERVICES}.task_chat_opening",
-    f"{SERVICES}.run_triage_chat",
-    f"{SERVICES}.runtime_presentation",
+    f"{AGENT}.task_chat_opening",
+    f"{AGENT}.run_triage_chat",
+    f"{AGENT}.runtime_presentation",
 )
 # Name prefixes guarded the same way: ``pi_chat*`` and ``agent_chat*`` cover the packages,
 # their children, and sibling modules such as ``agent_chat_share_service``.
 GUARDED_PREFIXES = (
-    f"{SERVICES}.pi_chat",
-    f"{SERVICES}.agent_chat",
-    f"{SERVICES}.chat_",
+    f"{AGENT}.pi_chat",
+    f"{AGENT}.agent_chat",
+    f"{AGENT}.chat_",
 )
 
 
@@ -189,25 +190,27 @@ def test_pi_chat_and_chat_services_are_in_no_api_import_cycle() -> None:
     sources = _api_sources()
 
     assert {
-        f"{SERVICES}.pi_chat",
-        f"{SERVICES}.pi_chat.streaming",
-        f"{SERVICES}.pi_chat.planner",
-        f"{SERVICES}.agent_chat",
-        f"{SERVICES}.agent_chat.runtime_target",
-        f"{SERVICES}.agent_chat_share_service",
-        f"{SERVICES}.chat_types",
-        f"{SERVICES}.chat_transcript",
-        f"{SERVICES}.chat_turn_runs",
-        f"{SERVICES}.task_chat_opening",
-        f"{SERVICES}.run_triage_chat",
-        f"{SERVICES}.runtime_presentation",
+        f"{AGENT}.pi_chat",
+        f"{AGENT}.pi_chat.streaming",
+        f"{AGENT}.pi_chat.planner",
+        f"{AGENT}.agent_chat",
+        f"{AGENT}.agent_chat.runtime_target",
+        f"{AGENT}.agent_chat_share_service",
+        f"{AGENT}.chat_types",
+        f"{AGENT}.chat_transcript",
+        f"{AGENT}.chat_turn_runs",
+        f"{AGENT}.task_chat_opening",
+        f"{AGENT}.run_triage_chat",
+        f"{AGENT}.runtime_presentation",
     } <= set(sources), "the guarded modules moved; update GUARDED_MODULES"
-    assert _is_guarded(f"{SERVICES}.agent_chat_share_service", GUARDED_MODULES, GUARDED_PREFIXES)
+    assert _is_guarded(f"{AGENT}.agent_chat_share_service", GUARDED_MODULES, GUARDED_PREFIXES)
     assert guarded_cycles(sources, GUARDED_MODULES, GUARDED_PREFIXES) == []
 
 
 def test_the_legacy_ndjson_adapter_is_gone() -> None:
-    assert (SRC_ROOT / "qdash" / "api" / "services" / "pi_runtime_legacy.py").exists() is False
+    services = SRC_ROOT / "qdash" / "api" / "services"
+    assert (services / "pi_runtime_legacy.py").exists() is False
+    assert (services / "agent" / "pi_runtime_legacy.py").exists() is False
 
 
 def test_detector_finds_a_type_checking_cycle() -> None:

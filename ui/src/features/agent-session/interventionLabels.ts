@@ -2,7 +2,7 @@ import type { AgentInterventionResponse } from "@/schemas";
 
 /**
  * Reason labels; keep in sync with REASON_LABELS in
- * src/qdash/api/services/agent_intervention/labels.py and plugins/qdash-slack.
+ * src/qdash/api/services/agent/agent_intervention/labels.py and plugins/qdash-slack.
  */
 const REASON_LABELS: Record<string, string> = {
   unknown_outcome: "Unknown outcome",

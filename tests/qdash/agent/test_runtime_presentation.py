@@ -19,8 +19,8 @@ from qdash.agent.contracts.presentation import (
     PresentationError,
     parse_envelope,
 )
-from qdash.api.services.chat_transcript import TurnTranscript
-from qdash.api.services.runtime_presentation import (
+from qdash.api.services.agent.chat_transcript import TurnTranscript
+from qdash.api.services.agent.runtime_presentation import (
     EnvelopeTooLargeError,
     bounded_lines,
     presentation_version,
@@ -29,7 +29,7 @@ from qdash.api.services.runtime_presentation import (
 from qdash.dbmodel.agent_chat_session import AgentChatMessage
 
 if TYPE_CHECKING:
-    from qdash.api.services.chat_types import RuntimeChatPayload
+    from qdash.api.services.agent.chat_types import RuntimeChatPayload
 
 _SHARED = json.loads(
     (Path(__file__).parents[3] / "agent-runtime" / "testdata" / "presentation-v1.json").read_text()
@@ -411,7 +411,7 @@ _PAYLOAD: RuntimeChatPayload = {
 
 
 async def _stream_payload() -> list[Any]:
-    from qdash.api.services.pi_chat import QDashAuth, stream_payload
+    from qdash.api.services.agent.pi_chat import QDashAuth, stream_payload
 
     auth = QDashAuth(access_token="user-token", project_id="p1")
     return [_parse(sse) async for sse in stream_payload(_PAYLOAD, step="run_chat", auth=auth)]

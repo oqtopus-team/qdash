@@ -41,23 +41,23 @@ from qdash.api.lib.project import (
 )
 from qdash.api.lib.sse import ClosingStreamingResponse, sse_event
 from qdash.api.schemas.agent_config import AgentConfigResponse
-from qdash.api.services import chat_turn_runs, pi_chat
-from qdash.api.services.agent_chat import (
+from qdash.api.services.agent import chat_turn_runs, pi_chat
+from qdash.api.services.agent.agent_chat import (
     ChatUnavailableError,
     RuntimeTarget,
     request_turn_stop,
 )
-from qdash.api.services.agent_investigation_service import (
+from qdash.api.services.agent.agent_investigation_service import (
     AgentInvestigationService,
     InvestigationNotFoundError,
 )
-from qdash.api.services.evaluation import ChatTurnRefusedError
+from qdash.api.services.agent.evaluation import ChatTurnRefusedError
 from qdash.datamodel.task_knowledge import get_task_knowledge
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
-    from qdash.api.services.chat_types import JsonObject
+    from qdash.api.services.agent.chat_types import JsonObject
 
 router = APIRouter()
 public_router = APIRouter()

@@ -45,7 +45,7 @@ Text before or between tool calls becomes work history; text after the last tool
 the final answer. `agent-runtime/src/context/prompt.ts` requests concise progress updates at meaningful
 milestones, separately from thinking. These updates use the existing text events, so their
 frequency depends on the model. Keep the answer boundary consistent between
-`ui/src/lib/agentChat/agentChatStream.ts` and `src/qdash/api/services/chat_transcript.py`.
+`ui/src/lib/agentChat/agentChatStream.ts` and `src/qdash/api/services/agent/chat_transcript.py`.
 
 On failure, both layers retain streamed content as an assistant message marked `interrupted`
 before the separate `Error: …` message. The last message remains the error for retry and status
@@ -101,7 +101,7 @@ its current status. Notifications describe chat events; they do not authorize ca
 
 Runtime streaming routes and presentation mapping live in `agent-runtime/src/server.ts` and
 `agent-runtime/src/presentation/presentation.ts`; API relay and server-side turn recording live
-in `src/qdash/api/services/runtime_presentation.py` and `src/qdash/api/services/chat_turn_runs.py`;
+in `src/qdash/api/services/agent/runtime_presentation.py` and `src/qdash/api/services/agent/chat_turn_runs.py`;
 browser reload recovery lives in `ui/src/lib/agentChat/agentTurnStore.ts`.
 
 Run `task ci-agent-runtime` and the affected API and UI chat tests. Cover disconnect, reattach,
