@@ -102,7 +102,7 @@ class CheckRabi(LabOneQTask):
                 invalid.
 
         """
-        amplitudes = self.run_sweep("amplitude_range")
+        amplitudes = self.run_increasing_sweep("amplitude_range")
         if amplitudes[0] < 0 or amplitudes[-1] > 1:
             raise ValueError("amplitude_range must lie within [0, 1] of the drive output range")
         return ExperimentRequest(
@@ -110,7 +110,7 @@ class CheckRabi(LabOneQTask):
             qubit=uid,
             sweep=amplitudes,
             temporary_parameters=self.temporary_parameters(),
-            options={"count": self.run_int("count")},
+            options={"count": self.run_count("count")},
         )
 
     @override
@@ -142,14 +142,22 @@ class CheckRabi(LabOneQTask):
             marker_label="pi",
         )
         if problem is not None or fit is None or pi is None:
-            return self.reject(qid, problem or "no fit", figure, result)
+            return self.reject_fit(qid, problem or "no fit", figure, result, fit)
         if not 0 < pi <= min(float(amplitudes[-1]), 1.0):
-            return self.reject(
-                qid, f"the pi amplitude {pi:.4f} lies beyond the swept amplitudes", figure, result
+            return self.reject_fit(
+                qid,
+                f"the pi amplitude {pi:.4f} lies beyond the swept amplitudes",
+                figure,
+                result,
+                fit,
             )
-        self.output_parameters["pi_amplitude"].value = pi
-        self.output_parameters["pi_amplitude"].error = fit.errors["pi_scale"]
-        self.output_parameters["hpi_amplitude"].value = half_pi_amplitude(fit)
-        self.output_parameters["rabi_amplitude"].value = fit.params["amplitude"]
-        self.output_parameters["rabi_amplitude"].error = fit.errors["amplitude"]
-        return self.accept(execution_id, result, figure)
+        return self.accept_fit(
+            result,
+            figure,
+            fit,
+            {
+                "pi_amplitude": (pi, fit.errors["pi_scale"]),
+                "hpi_amplitude": half_pi_amplitude(fit),
+                "rabi_amplitude": (fit.params["amplitude"], fit.errors["amplitude"]),
+            },
+        )

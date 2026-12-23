@@ -87,7 +87,7 @@ class CheckT1(LabOneQTask):
             ValueError: If a delay is negative, or the count or an input is invalid.
 
         """
-        delays_ns = self.run_sweep("delay_range")
+        delays_ns = self.run_increasing_sweep("delay_range")
         if delays_ns[0] < 0:
             raise ValueError("delay_range must not be negative")
         return ExperimentRequest(
@@ -95,7 +95,7 @@ class CheckT1(LabOneQTask):
             qubit=uid,
             sweep=delays_ns * _S_PER_NS,
             temporary_parameters=self.temporary_parameters(),
-            options={"count": self.run_int("count")},
+            options={"count": self.run_count("count")},
         )
 
     @override
@@ -128,10 +128,12 @@ class CheckT1(LabOneQTask):
             marker_label="T1",
         )
         if problem is not None or fit is None or t1_us is None:
-            return self.reject(qid, problem or "no fit", figure, result)
+            return self.reject_fit(qid, problem or "no fit", figure, result, fit)
         if t1_us <= 0:
-            return self.reject(qid, f"the fitted T1 {t1_us} μs is not positive", figure, result)
+            return self.reject_fit(
+                qid, f"the fitted T1 {t1_us} μs is not positive", figure, result, fit
+            )
         error = fit.errors["tau"]
-        self.output_parameters["t1"].value = t1_us
-        self.output_parameters["t1"].error = None if error is None else error * _US_PER_S
-        return self.accept(execution_id, result, figure)
+        return self.accept_fit(
+            result, figure, fit, {"t1": (t1_us, None if error is None else error * _US_PER_S)}
+        )

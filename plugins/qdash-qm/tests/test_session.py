@@ -13,6 +13,7 @@ import uuid
 import pytest
 from fake_runner import FakeCluster, FakeQMRunner, t1_request
 
+from qdash.plugin_sdk import ResourceBusyError
 from qdash_qm.backend.config import QMBackendOptions, QuamState
 from qdash_qm.backend.session import (
     ClusterBusyError,
@@ -123,7 +124,10 @@ def test_a_lock_file_that_is_not_a_regular_file_is_refused(tmp_path):
 def test_lock_file_names_are_filesystem_safe(tmp_path):
     path = lock_file_path(tmp_path, "qm.lab:9510/c 1")
     assert path.parent == tmp_path
-    assert path.name == "qdash-qm-qm.lab_9510_c_1.lock"
+    assert path.name.startswith("qdash-qm-qm.lab_9510_c_1-")
+    assert path.suffix == ".lock"
+    # Keys that sanitize alike still get their own lock file.
+    assert lock_file_path(tmp_path, "qm.lab:9510/c_1") != path
 
 
 def _hold_lock_in_subprocess(lock_dir, key: str, ready, seconds: float) -> subprocess.Popen[bytes]:
@@ -160,6 +164,8 @@ def test_another_process_holding_the_lock_file_times_out_with_its_holder(tmp_pat
         assert caught.value.holder is not None
         assert f"pid {holder.pid}" in caught.value.holder
         assert caught.value.waited_s >= 0.2
+        assert isinstance(caught.value, ResourceBusyError)
+        assert "the lock file" in str(caught.value)
     finally:
         holder.kill()
         holder.wait()
@@ -329,3 +335,26 @@ def test_close_waits_for_a_running_program():
     worker.join()
     assert len(results) == 1
     assert cluster.closed == 1
+
+
+def test_a_busy_error_keeps_a_lock_path_and_key_that_look_like_its_message(tmp_path):
+    import fcntl
+    import json
+
+    lock_dir = tmp_path / "locks; held by laboratory"
+    key = f"{unique_key()} while waiting for lab"
+    claim = lease(key, timeout_s=0.05, lock_dir=lock_dir)
+    [path] = claim.lock_paths
+    path.parent.mkdir()
+    # Another process's flock, with the holder record it wrote.
+    with path.open("w") as other:
+        other.write(json.dumps({"pid": 4242, "host": "elsewhere", "since": "noon"}))
+        other.flush()
+        fcntl.flock(other, fcntl.LOCK_EX)
+        with pytest.raises(ClusterBusyError) as busy:
+            claim.acquire()
+    assert busy.value.cluster_key == key
+    assert busy.value.holder == "pid 4242 on elsewhere since noon"
+    assert str(busy.value).endswith(
+        f"while waiting for the lock file {path}; held by pid 4242 on elsewhere since noon"
+    )

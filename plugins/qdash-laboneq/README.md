@@ -358,12 +358,16 @@ rejection, not a zero. The figure, a Plotly JSON `FigureArtifact`, is still save
   took, so two leases never deadlock.
 - For each key the lease always takes an in-process lock, so tasks in one worker never
   overlap, and with `lock_dir` it also takes an exclusive `flock` on
-  `qdash-laboneq-<key>.lock` in that directory, so QDash workers in other processes and on
-  other hosts that share the directory wait too. The lock file records the holder's host, PID,
-  and start time, and a claim that times out raises `SetupBusyError` naming that holder. Other
-  tools can honor the same lock by taking an exclusive `flock` on the files. Because the
-  directory is shared, a lock file that is a symbolic link or not a regular file is refused,
-  never followed or truncated.
+  `qdash-laboneq-<key>-<sha256>.lock` in that directory, so QDash workers in other processes
+  and on other hosts that share the directory wait too. The name is the plugin SDK's
+  `ResourceLease` file name: the namespace and the key with unsafe characters replaced by `_`,
+  each cut to 64 characters, then the SHA-256 digest of the exact namespace and key together.
+  The lock file records the holder's host, PID, and start time, and a claim that times out
+  raises `SetupBusyError` naming that holder. Other tools can honor the same lock by taking an
+  exclusive `flock` on the files; compute a file's path with
+  `qdash_laboneq.backend.session.lock_file_path(lock_dir, key)` rather than rebuilding the name.
+  Because the directory is shared, a lock file that is a symbolic link, not a regular file, or
+  hard-linked is refused, never followed or truncated.
 - Connecting, every experiment, and disconnecting run under the lease. With the default
   `execution` scope each of them claims the setup for itself, so a `disconnect()` waits for
   another owner instead of disconnecting under it, and raises `SetupBusyError` (leaving the

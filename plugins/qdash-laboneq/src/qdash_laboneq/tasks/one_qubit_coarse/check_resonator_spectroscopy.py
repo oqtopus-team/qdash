@@ -85,8 +85,8 @@ class CheckResonatorSpectroscopy(LabOneQTask):
         return ExperimentRequest(
             experiment="resonator_spectroscopy",
             qubit=uid,
-            sweep=center + self.run_sweep("detuning_range"),
-            options={"count": self.run_int("count")},
+            sweep=center + self.run_increasing_sweep("detuning_range"),
+            options={"count": self.run_count("count")},
         )
 
     @override
@@ -121,10 +121,11 @@ class CheckResonatorSpectroscopy(LabOneQTask):
             marker_label="readout",
         )
         if problem is not None or fit is None or center_ghz is None:
-            return self.reject(qid, problem or "no fit", figure, result)
+            return self.reject_fit(qid, problem or "no fit", figure, result, fit)
         error = fit.errors["center"]
-        self.output_parameters["readout_frequency"].value = center_ghz
-        self.output_parameters["readout_frequency"].error = (
-            None if error is None else error / _HZ_PER_GHZ
+        return self.accept_fit(
+            result,
+            figure,
+            fit,
+            {"readout_frequency": (center_ghz, None if error is None else error / _HZ_PER_GHZ)},
         )
-        return self.accept(execution_id, result, figure)

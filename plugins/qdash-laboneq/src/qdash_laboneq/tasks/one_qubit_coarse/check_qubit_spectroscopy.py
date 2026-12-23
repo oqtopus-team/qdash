@@ -90,9 +90,9 @@ class CheckQubitSpectroscopy(LabOneQTask):
         return ExperimentRequest(
             experiment="qubit_spectroscopy",
             qubit=uid,
-            sweep=center + self.run_sweep("detuning_range"),
+            sweep=center + self.run_increasing_sweep("detuning_range"),
             temporary_parameters=temporary,
-            options={"count": self.run_int("count")},
+            options={"count": self.run_count("count")},
         )
 
     @override
@@ -125,10 +125,11 @@ class CheckQubitSpectroscopy(LabOneQTask):
             marker_label="qubit",
         )
         if problem is not None or fit is None or center_ghz is None:
-            return self.reject(qid, problem or "no fit", figure, result)
+            return self.reject_fit(qid, problem or "no fit", figure, result, fit)
         error = fit.errors["center"]
-        self.output_parameters["qubit_frequency"].value = center_ghz
-        self.output_parameters["qubit_frequency"].error = (
-            None if error is None else error / _HZ_PER_GHZ
+        return self.accept_fit(
+            result,
+            figure,
+            fit,
+            {"qubit_frequency": (center_ghz, None if error is None else error / _HZ_PER_GHZ)},
         )
-        return self.accept(execution_id, result, figure)

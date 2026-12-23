@@ -4,12 +4,10 @@ Zurich Instruments instruments behind one LabOne Data Server are usually shared,
 LabOne Q session may drive them at a time. Two pieces cover that:
 
 - :class:`SetupLease` is one exclusive claim on a setup: its Data Server and each of its
-  instruments, every one a lock key of its own. For each key it always takes an in-process
-  lock, so backends in one worker never overlap, and with a ``lock_dir`` on a filesystem every
-  user shares, it also takes an exclusive ``flock`` on a lock file there, so processes on other
-  hosts wait too. A claim not granted within the timeout raises
-  :class:`SetupBusyError` naming the holder the lock file records. The operating system drops a
-  ``flock`` when its process dies, so a crashed worker never leaves the setup locked.
+  instruments, every one a key of a :class:`~qdash.plugin_sdk.ResourceLease`. The SDK lease
+  takes an in-process lock per key and, with a ``lock_dir`` on a filesystem every user shares,
+  an exclusive ``flock`` on a lock file there; a claim not granted within the timeout raises
+  :class:`SetupBusyError` naming the holder the lock file records.
 - :class:`LabOneQSession` owns the runner that talks to LabOne Q: ``open()`` connects it within
   ``connect_timeout_s``, ``close()`` disconnects it, and :meth:`LabOneQSession.run` runs one
   experiment within ``run_timeout_s``, each under the setup lease. With the ``execution`` lock
@@ -27,24 +25,21 @@ its calibration traces, and where the data came from (:data:`DataOrigin`). Nothi
 
 from __future__ import annotations
 
-import json
 import logging
-import os
-import re
-import socket
-import stat
 import threading
 import time
-from contextlib import suppress
 from dataclasses import dataclass, field
-from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, Self, TypeVar
 
 import numpy as np
+from typing_extensions import override
+
+from qdash.plugin_sdk import ResourceBusyError, ResourceLease
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
+    from pathlib import Path
     from types import TracebackType
 
     from qdash_laboneq.backend.config import LockScope
@@ -73,24 +68,23 @@ LabOne Q emulator, whose acquisitions are placeholders, and analyze ``emulation_
 """
 
 _T = TypeVar("_T")
-_UNSAFE_FILE_CHARS: Final = re.compile(r"[^A-Za-z0-9._-]+")
 _LOGGER: Final = logging.getLogger(__name__)
-_REGISTRY_LOCK: Final = threading.Lock()
-_PROCESS_LOCKS: dict[str, threading.Lock] = {}
+LOCK_NAMESPACE: Final = "qdash-laboneq"
+"""Prefix of the setup's lock files and scope of its in-process locks."""
+_SDK_PROCESS_HOLDER: Final = "another lease in this process"
 
 
-class SetupBusyError(TimeoutError):
+class SetupBusyError(ResourceBusyError):
     """The setup stayed claimed by someone else for longer than the configured timeout."""
 
     def __init__(self, setup_key: str, waited_s: float, *, holder: str | None, what: str) -> None:
         """Describe who held ``setup_key`` and how long QDash waited for ``what``."""
+        super().__init__(setup_key, waited_s, holder=holder, what=what)
         held_by = "" if holder is None else f"; held by {holder}"
-        super().__init__(
-            f"Setup {setup_key} stayed busy for {waited_s:.1f} s while waiting for {what}{held_by}"
+        self.args = (
+            f"Setup {setup_key} stayed busy for {waited_s:.1f} s while waiting for {what}{held_by}",
         )
         self.setup_key = setup_key
-        self.waited_s = waited_s
-        self.holder = holder
 
 
 class SessionClosedError(RuntimeError):
@@ -234,25 +228,20 @@ class ExperimentRunner(Protocol):
         ...
 
 
-def _process_lock(setup_key: str) -> threading.Lock:
-    with _REGISTRY_LOCK:
-        return _PROCESS_LOCKS.setdefault(setup_key, threading.Lock())
-
-
 def lock_file_path(lock_dir: str | Path, setup_key: str) -> Path:
     """Return the lock file of ``setup_key`` under ``lock_dir``."""
-    return Path(lock_dir) / f"qdash-laboneq-{_UNSAFE_FILE_CHARS.sub('_', setup_key)}.lock"
+    return ResourceLease(setup_key, lock_dir=lock_dir, namespace=LOCK_NAMESPACE).lock_file_path(
+        setup_key
+    )
 
 
-class SetupLease:
+class SetupLease(ResourceLease):
     """One exclusive claim on every resource of a setup, released by :meth:`release`.
 
     A setup has several lock keys (see ``LabOneQBackendOptions.lock_keys``): its Data Server
-    and each of its instruments. The lease takes them in sorted order and releases them in
-    reverse, so two leases that share any key wait for each other and never deadlock. A claim
-    that fails part way releases the keys it already took. A lease is not reentrant: acquire it
-    once, release it once. Any thread may release it, which lets a helper thread that outlives
-    a timed-out call release the lease once its cleanup is done.
+    and each of its instruments. The SDK :class:`~qdash.plugin_sdk.ResourceLease` takes them in
+    sorted order, releases them in reverse, and refuses lock files that are not regular,
+    singly linked files; this subclass only reports a busy setup as :class:`SetupBusyError`.
     """
 
     def __init__(
@@ -268,194 +257,47 @@ class SetupLease:
         """Prepare a claim on ``keys``; nothing is locked until :meth:`acquire`.
 
         Raises:
-            ValueError: If there is no key to lock.
+            ValueError: If there is no key to lock or a timing is not a valid number.
 
         """
-        names = (keys,) if isinstance(keys, str) else tuple(keys)
-        self.keys: tuple[str, ...] = tuple(sorted(set(names)))
-        if not self.keys:
-            raise ValueError("A setup lease needs at least one lock key")
+        super().__init__(
+            keys,
+            timeout_s=timeout_s,
+            poll_interval_s=poll_interval_s,
+            lock_dir=lock_dir,
+            namespace=LOCK_NAMESPACE,
+            clock=clock,
+            sleep=sleep,
+        )
         self.setup_key = ", ".join(self.keys)
-        self.timeout_s = timeout_s
-        self.poll_interval_s = poll_interval_s
-        self.lock_dir = None if lock_dir is None else Path(lock_dir)
-        self._clock = clock
-        self._sleep = sleep
-        self._state = threading.Lock()
-        # The keys taken so far, in acquisition order: the process lock and the lock file.
-        self._taken: list[tuple[threading.Lock, int | None]] = []
-        self._held = False
 
-    @property
-    def lock_paths(self) -> tuple[Path, ...]:
-        """The lock files of the keys, or nothing without a ``lock_dir``."""
-        if self.lock_dir is None:
-            return ()
-        return tuple(lock_file_path(self.lock_dir, key) for key in self.keys)
-
-    @property
-    def held(self) -> bool:
-        """Whether this lease currently holds the setup."""
-        return self._held
-
+    @override
     def acquire(self) -> None:
         """Claim every key, waiting at most ``timeout_s`` in total.
 
         Raises:
             SetupBusyError: If a key stays claimed for the whole timeout.
             RuntimeError: If this lease already holds the setup.
-            OSError: If a lock file cannot be created or locked for another reason.
+            OSError: If a lock file cannot be created, is not a regular singly linked file,
+                or cannot be locked for another reason.
 
         """
-        with self._state:
-            if self._held:
-                raise RuntimeError(f"The lease on {self.setup_key} is already held")
-            start = self._clock()
-            try:
-                for key in self.keys:
-                    self._take(key, start)
-            except BaseException:
-                self._release_taken()
+        try:
+            super().acquire()
+        except ResourceBusyError as e:
+            if isinstance(e, SetupBusyError):
                 raise
-            self._held = True
-
-    def _take(self, key: str, start: float) -> None:
-        thread_lock = _process_lock(key)
-        remaining = max(0.0, self.timeout_s - (self._clock() - start))
-        if not thread_lock.acquire(timeout=remaining):
+            in_process = e.holder == _SDK_PROCESS_HOLDER
             raise SetupBusyError(
-                key,
-                self._clock() - start,
-                holder="another QDash task in this process",
-                what="the setup lock",
-            )
-        try:
-            fd = None
-            if self.lock_dir is not None:
-                fd = self._lock_file(key, lock_file_path(self.lock_dir, key), start)
-        except BaseException:
-            thread_lock.release()
-            raise
-        self._taken.append((thread_lock, fd))
-
-    def _lock_file(self, key: str, path: Path, start: float) -> int:
-        try:
-            import fcntl
-        except ImportError as e:
-            raise OSError(
-                "backend_options.lock_dir needs POSIX file locks (fcntl), which this platform "
-                "does not provide"
+                e.key,
+                e.waited_s,
+                holder="another QDash task in this process" if in_process else e.holder,
+                what=(
+                    "the setup lock"
+                    if in_process or self.lock_dir is None
+                    else f"the lock file {self.lock_file_path(e.key)}"
+                ),
             ) from e
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = _open_lock_file(path)
-        try:
-            while True:
-                try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    waited = self._clock() - start
-                    if waited >= self.timeout_s:
-                        raise SetupBusyError(
-                            key,
-                            waited,
-                            holder=_read_holder(path),
-                            what=f"the lock file {path}",
-                        ) from None
-                    self._sleep(min(self.poll_interval_s, self.timeout_s - waited))
-            _write_holder(fd, key)
-        except BaseException:
-            os.close(fd)
-            raise
-        return fd
-
-    def _release_taken(self) -> None:
-        """Release the keys taken so far, last first; the caller holds ``_state``."""
-        while self._taken:
-            thread_lock, fd = self._taken.pop()
-            try:
-                if fd is not None:
-                    # Closing the descriptor drops the flock; clear the holder first so a
-                    # waiting user does not report a stale one.
-                    with suppress(OSError):
-                        os.ftruncate(fd, 0)
-                    os.close(fd)
-            finally:
-                thread_lock.release()
-
-    def release(self) -> None:
-        """Release the setup; releasing a lease that is not held does nothing."""
-        with self._state:
-            if not self._held:
-                return
-            self._held = False
-            self._release_taken()
-
-    def __enter__(self) -> Self:
-        """Acquire the lease."""
-        self.acquire()
-        return self
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        """Release the lease."""
-        self.release()
-
-
-def _open_lock_file(path: Path) -> int:
-    """Open or create the lock file at ``path``, refusing anything but a regular file.
-
-    The lock directory is shared with other users, so the file at a predictable name may have
-    been replaced. Writing the holder truncates the file, so a symbolic link must never be
-    followed (``O_NOFOLLOW``) and the opened object must be a regular file.
-
-    Raises:
-        OSError: If ``path`` is a symbolic link or not a regular file, or cannot be opened.
-
-    """
-    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-    try:
-        fd = os.open(path, flags, 0o666)
-    except OSError as e:
-        if path.is_symlink():
-            raise OSError(e.errno, f"Refusing the lock file {path}: it is a symbolic link") from e
-        raise
-    try:
-        regular = stat.S_ISREG(os.fstat(fd).st_mode)
-    except BaseException:
-        os.close(fd)
-        raise
-    if not regular:
-        os.close(fd)
-        raise OSError(f"Refusing the lock file {path}: it is not a regular file")
-    return fd
-
-
-def _write_holder(fd: int, setup_key: str) -> None:
-    holder: dict[str, Any] = {
-        "setup": setup_key,
-        "host": socket.gethostname(),
-        "pid": os.getpid(),
-        "thread": threading.current_thread().name,
-        "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-    }
-    os.ftruncate(fd, 0)
-    os.lseek(fd, 0, os.SEEK_SET)
-    os.write(fd, json.dumps(holder).encode())
-
-
-def _read_holder(path: Path) -> str | None:
-    try:
-        holder = json.loads(path.read_text(encoding="utf-8") or "null")
-    except (OSError, ValueError):
-        return None
-    if not isinstance(holder, dict):
-        return None
-    return f"pid {holder.get('pid')} on {holder.get('host')} since {holder.get('since')}"
 
 
 def call_with_timeout(

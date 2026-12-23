@@ -186,17 +186,20 @@ class CheckRamsey(QbloxTask):
             x_scale=1 / _NS_PER_US,
         )
         if problem is not None or fit is None or t2_us is None:
-            return self.reject(qid, problem or "no fit", result, figure)
+            return self.reject_fit(qid, problem or "no fit", result, figure, fit)
         # The fit's frequency is in cycles per ns.
         fringe_mhz = fit.params["frequency"] * _NS_PER_S / _HZ_PER_MHZ
         frequency_error = fit.errors["frequency"]
         tau_error = fit.errors["tau"]
-        self.output_parameters["t2_star"].value = t2_us
-        self.output_parameters["t2_star"].error = (
-            None if tau_error is None else tau_error / _NS_PER_US
+        return self.accept_fit(
+            result,
+            figure,
+            fit,
+            {
+                "t2_star": (t2_us, None if tau_error is None else tau_error / _NS_PER_US),
+                "ramsey_frequency": (
+                    fringe_mhz,
+                    None if frequency_error is None else frequency_error * _NS_PER_S / _HZ_PER_MHZ,
+                ),
+            },
         )
-        self.output_parameters["ramsey_frequency"].value = fringe_mhz
-        self.output_parameters["ramsey_frequency"].error = (
-            None if frequency_error is None else frequency_error * _NS_PER_S / _HZ_PER_MHZ
-        )
-        return self.accept(execution_id, result, [figure])

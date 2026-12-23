@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar, Final
+from typing import Any, ClassVar, Final
 
 import numpy as np
 from typing_extensions import override
@@ -29,12 +29,10 @@ from qdash_qm.tasks.base import (
     check_count,
     check_delay_sweep,
     check_wait_ns,
+    fit_quality,
     retuned_intermediate_frequency,
 )
 from qdash_qm.tasks.qua_compat import declare_output_stream, settle_after_readout
-
-if TYPE_CHECKING:
-    from qdash_qm.backend import QMBackend
 
 PROGRAM_NAME: Final = "qm.qua.t1"
 _NS_PER_US: Final = 1_000.0
@@ -165,10 +163,10 @@ class CheckT1(QMTask):
                 or the stored readout frequency is not a finite number.
 
         """
-        delays_ns = check_delay_sweep("delay_range", self.run_sweep("delay_range"))
+        delays_ns = check_delay_sweep("delay_range", self.run_int_sweep("delay_range"))
         n_avg = check_count("n_avg", self.run_int("n_avg"))
         relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
-        readout_hz = self.input_hz("readout_frequency")
+        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,
@@ -185,13 +183,6 @@ class CheckT1(QMTask):
                 "readout_frequency_hz": readout_hz,
             },
         )
-
-    @override
-    def run(self, backend: QMBackend, qid: str) -> RunResult:
-        """Run the T1 program on the QuAM qubit of ``qid``."""
-        qm_backend = self.qm_backend(backend)
-        request = self.program_request(qm_backend.resolve_qubit(qid))
-        return RunResult(raw_result=qm_backend.run_qua_program(request))
 
     @override
     def postprocess(
@@ -223,13 +214,20 @@ class CheckT1(QMTask):
             marker=t1_us,
             marker_label="T1",
         )
+        quality = fit_quality(fit)
         if problem is not None or fit is None or t1_us is None:
-            return self.reject(qid, problem or "no fit", figure)
+            return self.reject(
+                self.rejection(qid, problem or "no fit"), figures=[figure], quality_metrics=quality
+            )
         if t1_us <= 0:
-            return self.reject(qid, f"the fitted T1 {t1_us} μs is not positive", figure)
+            return self.reject(
+                self.rejection(qid, f"the fitted T1 {t1_us} μs is not positive"),
+                figures=[figure],
+                quality_metrics=quality,
+            )
         error = fit.errors["tau"]
-        self.output_parameters["t1"].value = t1_us
-        self.output_parameters["t1"].error = None if error is None else error / _NS_PER_US
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id), figures=[figure]
+        return self.accept(
+            outputs={"t1": (t1_us, None if error is None else error / _NS_PER_US)},
+            figures=[figure],
+            quality_metrics=quality,
         )

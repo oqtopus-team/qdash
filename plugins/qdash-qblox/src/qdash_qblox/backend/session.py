@@ -10,11 +10,10 @@ is cancelled. Three pieces cover that:
   :class:`MeasurementResult` is what comes back: the averaged complex signal per sweep point
   and its provenance, which always says whether the data are a live acquisition or replayed.
 - :class:`InstrumentLease` is one exclusive claim on the Clusters a configuration drives,
-  one lock per physical Cluster taken in sorted order. Each is an in-process lock, and with a
-  ``lock_dir`` also an exclusive ``flock`` there, so other processes and hosts wait too. A claim not granted within the
-  timeout raises :class:`InstrumentBusyError`, naming the holder the lock file records. The
-  operating system drops a ``flock`` when its process dies, so a crashed worker never leaves
-  the instruments locked.
+  one key of a :class:`~qdash.plugin_sdk.ResourceLease` per physical Cluster. The SDK lease
+  takes an in-process lock per key and, with a ``lock_dir``, an exclusive ``flock`` there, so
+  other processes and hosts wait too. A claim not granted within the timeout raises
+  :class:`InstrumentBusyError`, naming the holder the lock file records.
 - :class:`InstrumentSession` owns the runner: ``open()`` builds it (connecting the Clusters),
   ``close()`` releases it. With the ``execution`` lock scope, connecting, each
   :meth:`InstrumentSession.run`, and closing each claim the instruments for their duration;
@@ -25,23 +24,20 @@ Nothing here imports ``qblox_scheduler``; the runner is any :class:`ScheduleRunn
 
 from __future__ import annotations
 
-import json
-import os
-import re
-import socket
-import stat
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
-from contextlib import suppress
 from dataclasses import dataclass, field
-from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, Self
 
 import numpy as np
+from typing_extensions import override
+
+from qdash.plugin_sdk import ResourceBusyError, ResourceLease
 
 if TYPE_CHECKING:
+    from pathlib import Path
     from types import TracebackType
 
     from qdash_qblox.backend.config import LockScope
@@ -52,25 +48,23 @@ DataOrigin = Literal["live", "replay"]
 ACQ_LABEL: Final = "S_21"
 """The acquisition label every schedule of this plugin measures under."""
 
-_UNSAFE_FILE_CHARS: Final = re.compile(r"[^A-Za-z0-9._-]+")
+LOCK_NAMESPACE: Final = "qdash-qblox"
+"""Prefix of the Clusters' lock files and scope of their in-process locks."""
 
-_REGISTRY_LOCK: Final = threading.Lock()
-_PROCESS_LOCKS: dict[str, threading.Lock] = {}
+_SDK_PROCESS_HOLDER: Final = "another lease in this process"
 
 
-class InstrumentBusyError(TimeoutError):
+class InstrumentBusyError(ResourceBusyError):
     """The instruments stayed claimed by someone else for longer than the lock timeout."""
 
     def __init__(self, key: str, waited_s: float, *, holder: str | None, what: str) -> None:
         """Describe who held ``key`` and how long QDash waited for ``what``."""
+        super().__init__(key, waited_s, holder=holder, what=what)
         held_by = "" if holder is None else f"; held by {holder}"
-        super().__init__(
+        self.args = (
             f"Qblox instruments {key} stayed busy for {waited_s:.1f} s while waiting for "
-            f"{what}{held_by}"
+            f"{what}{held_by}",
         )
-        self.key = key
-        self.waited_s = waited_s
-        self.holder = holder
 
 
 class InstrumentSessionClosedError(RuntimeError):
@@ -253,24 +247,20 @@ class ScheduleRunner(Protocol):
         ...
 
 
-def _process_lock(key: str) -> threading.Lock:
-    with _REGISTRY_LOCK:
-        return _PROCESS_LOCKS.setdefault(key, threading.Lock())
-
-
 def lock_file_path(lock_dir: str | Path, key: str) -> Path:
     """Return the lock file of instruments ``key`` under ``lock_dir``."""
-    return Path(lock_dir) / f"qdash-qblox-{_UNSAFE_FILE_CHARS.sub('_', key)}.lock"
+    return ResourceLease(key, lock_dir=lock_dir, namespace=LOCK_NAMESPACE).lock_file_path(key)
 
 
-class InstrumentLease:
+class InstrumentLease(ResourceLease):
     """One exclusive claim on a set of Clusters, released by :meth:`release` or the context exit.
 
     Each Cluster has its own lock, named by its key (see ``ClusterDescription.lock_key``).
-    The lease claims them one by one in sorted order and gives back every lock it took if a
-    later one stays busy, so leases on overlapping sets of Clusters exclude each other
-    without deadlocking. A lease is not reentrant: acquire it once, release it once. Any
-    thread may release it.
+    The SDK :class:`~qdash.plugin_sdk.ResourceLease` claims them in sorted order and gives
+    back every lock it took if a later one stays busy, so leases on overlapping sets of
+    Clusters exclude each other without deadlocking; this subclass only reports busy
+    instruments as :class:`InstrumentBusyError`. A lease is not reentrant: acquire it once,
+    release it once. Any thread may release it.
     """
 
     def __init__(
@@ -286,31 +276,21 @@ class InstrumentLease:
         """Prepare a claim on ``keys``; nothing is locked until :meth:`acquire`.
 
         Raises:
-            ValueError: If no key is given.
+            ValueError: If no key is given or a timing is not a valid number.
 
         """
-        self.keys: tuple[str, ...] = tuple(sorted({keys} if isinstance(keys, str) else set(keys)))
-        if not self.keys:
-            raise ValueError("An instrument lease needs at least one Cluster key")
-        self.key = ",".join(self.keys)
-        self.timeout_s = timeout_s
-        self.poll_interval_s = poll_interval_s
-        self.lock_paths: tuple[Path, ...] = (
-            () if lock_dir is None else tuple(lock_file_path(lock_dir, key) for key in self.keys)
+        super().__init__(
+            keys,
+            timeout_s=timeout_s,
+            poll_interval_s=poll_interval_s,
+            lock_dir=lock_dir,
+            namespace=LOCK_NAMESPACE,
+            clock=clock,
+            sleep=sleep,
         )
-        self._clock = clock
-        self._sleep = sleep
-        self._thread_locks = tuple(_process_lock(key) for key in self.keys)
-        self._state = threading.Lock()
-        self._taken_locks: list[threading.Lock] = []
-        self._fds: list[int] = []
-        self._held = False
+        self.key = ",".join(self.keys)
 
-    @property
-    def held(self) -> bool:
-        """Whether this lease currently holds the instruments."""
-        return self._held
-
+    @override
     def acquire(self) -> None:
         """Claim every Cluster, waiting at most ``timeout_s`` in total.
 
@@ -318,153 +298,26 @@ class InstrumentLease:
             InstrumentBusyError: If a Cluster stays claimed for the whole timeout; the
                 Clusters claimed before it are released again.
             RuntimeError: If this lease already holds them.
-            OSError: If a lock file cannot be created or locked for another reason.
+            OSError: If a lock file cannot be created, is not a regular singly linked file,
+                or cannot be locked for another reason.
 
         """
-        with self._state:
-            if self._held:
-                raise RuntimeError(f"The lease on {self.key} is already held")
-            start = self._clock()
-            try:
-                for index, key in enumerate(self.keys):
-                    self._claim(index, key, start)
-            except BaseException:
-                self._give_back()
+        try:
+            super().acquire()
+        except ResourceBusyError as e:
+            if isinstance(e, InstrumentBusyError):
                 raise
-            self._held = True
-
-    def _claim(self, index: int, key: str, start: float) -> None:
-        remaining = max(0.0, self.timeout_s - (self._clock() - start))
-        thread_lock = self._thread_locks[index]
-        if not thread_lock.acquire(timeout=remaining):
+            in_process = e.holder == _SDK_PROCESS_HOLDER
             raise InstrumentBusyError(
-                key,
-                self._clock() - start,
-                holder="another QDash task in this process",
-                what="the instrument lock",
-            )
-        self._taken_locks.append(thread_lock)
-        if self.lock_paths:
-            self._fds.append(self._lock_file(self.lock_paths[index], key, start))
-
-    def _give_back(self) -> None:
-        """Release what this lease took, last claimed first."""
-        fds, self._fds = self._fds, []
-        locks, self._taken_locks = self._taken_locks, []
-        for fd in reversed(fds):
-            # Closing the descriptor drops the flock; clear the holder first so a waiting
-            # user does not report a stale one.
-            with suppress(OSError):
-                os.ftruncate(fd, 0)
-            with suppress(OSError):
-                os.close(fd)
-        for lock in reversed(locks):
-            lock.release()
-
-    def _lock_file(self, path: Path, key: str, start: float) -> int:
-        try:
-            import fcntl
-        except ImportError as e:
-            raise OSError(
-                "backend_options.lock_dir needs POSIX file locks (fcntl), which this platform "
-                "does not provide"
+                e.key,
+                e.waited_s,
+                holder="another QDash task in this process" if in_process else e.holder,
+                what=(
+                    "the instrument lock"
+                    if in_process or self.lock_dir is None
+                    else f"the lock file {self.lock_file_path(e.key)}"
+                ),
             ) from e
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = _open_lock_file(path)
-        try:
-            while True:
-                try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    waited = self._clock() - start
-                    if waited >= self.timeout_s:
-                        raise InstrumentBusyError(
-                            key,
-                            waited,
-                            holder=_read_holder(path),
-                            what=f"the lock file {path}",
-                        ) from None
-                    self._sleep(min(self.poll_interval_s, self.timeout_s - waited))
-            _write_holder(fd, key)
-        except BaseException:
-            os.close(fd)
-            raise
-        return fd
-
-    def release(self) -> None:
-        """Release the instruments; releasing a lease that is not held does nothing."""
-        with self._state:
-            if not self._held:
-                return
-            self._held = False
-            self._give_back()
-
-    def __enter__(self) -> Self:
-        """Acquire the lease."""
-        self.acquire()
-        return self
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        """Release the lease."""
-        self.release()
-
-
-def _open_lock_file(path: Path) -> int:
-    """Open or create the lock file at ``path``, refusing anything but a regular file.
-
-    The lock directory is shared with other users, so the file at a predictable name may have
-    been replaced. Writing the holder truncates the file, so a symbolic link must never be
-    followed (``O_NOFOLLOW``) and the opened object must be a regular file.
-
-    Raises:
-        OSError: If ``path`` is a symbolic link or not a regular file, or cannot be opened.
-
-    """
-    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-    try:
-        fd = os.open(path, flags, 0o666)
-    except OSError as e:
-        if path.is_symlink():
-            raise OSError(e.errno, f"Refusing the lock file {path}: it is a symbolic link") from e
-        raise
-    try:
-        regular = stat.S_ISREG(os.fstat(fd).st_mode)
-    except BaseException:
-        os.close(fd)
-        raise
-    if not regular:
-        os.close(fd)
-        raise OSError(f"Refusing the lock file {path}: it is not a regular file")
-    return fd
-
-
-def _write_holder(fd: int, key: str) -> None:
-    holder: dict[str, Any] = {
-        "instruments": key,
-        "host": socket.gethostname(),
-        "pid": os.getpid(),
-        "thread": threading.current_thread().name,
-        "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-    }
-    os.ftruncate(fd, 0)
-    os.lseek(fd, 0, os.SEEK_SET)
-    os.write(fd, json.dumps(holder).encode())
-
-
-def _read_holder(path: Path) -> str | None:
-    try:
-        holder = json.loads(path.read_text(encoding="utf-8") or "null")
-    except (OSError, ValueError):
-        return None
-    if not isinstance(holder, dict):
-        return None
-    return f"pid {holder.get('pid')} on {holder.get('host')} since {holder.get('since')}"
 
 
 class InstrumentSession:

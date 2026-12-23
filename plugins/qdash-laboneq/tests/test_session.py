@@ -11,6 +11,7 @@ import pytest
 from fake_laboneq import request
 from typing_extensions import override
 
+from qdash.plugin_sdk import ResourceBusyError, ResourceLease
 from qdash_laboneq.backend import (
     AcquisitionResult,
     ExperimentRequest,
@@ -267,15 +268,16 @@ def test_a_lease_can_be_released_from_another_thread(tmp_path) -> None:
 
 def test_the_lock_file_serializes_processes_and_names_the_holder(tmp_path) -> None:
     multi = SetupLease(["a/1", "b/2"], timeout_s=1, poll_interval_s=0.01, lock_dir=tmp_path)
-    assert [path.name for path in multi.lock_paths] == [
-        "qdash-laboneq-a_1.lock",
-        "qdash-laboneq-b_2.lock",
+    assert multi.lock_paths == (lock_file_path(tmp_path, "a/1"), lock_file_path(tmp_path, "b/2"))
+    assert [path.name.rsplit("-", 1)[0] for path in multi.lock_paths] == [
+        "qdash-laboneq-a_1",
+        "qdash-laboneq-b_2",
     ]
     holder = SetupLease("ds:8004/lab", timeout_s=1, poll_interval_s=0.01, lock_dir=tmp_path)
     holder.acquire()
     path = lock_file_path(tmp_path, "ds:8004/lab")
-    assert path.name == "qdash-laboneq-ds_8004_lab.lock"
-    assert '"setup": "ds:8004/lab"' in path.read_text()
+    assert path.name.startswith("qdash-laboneq-ds_8004_lab-")
+    assert '"key": "ds:8004/lab"' in path.read_text()
     holder.release()
     assert path.read_text() == ""
     lease = SetupLease("again", timeout_s=1, poll_interval_s=0.01)
@@ -493,3 +495,59 @@ def test_a_lock_file_that_is_not_a_regular_file_is_refused(tmp_path) -> None:
     with pytest.raises(OSError, match="not a regular file"):
         lease.acquire()
     assert not lease.held
+
+
+def test_a_hard_linked_lock_file_is_refused(tmp_path) -> None:
+    victim = tmp_path / "victim.txt"
+    victim.write_text("precious")
+    lease = SetupLease("hard", timeout_s=0.05, poll_interval_s=0.01, lock_dir=tmp_path)
+    [path] = lease.lock_paths
+    os.link(victim, path)
+    with pytest.raises(OSError, match="hard links"):
+        lease.acquire()
+    assert not lease.held
+    assert victim.read_text() == "precious"
+    assert claimable("hard")
+
+
+def test_a_lock_file_held_elsewhere_is_a_setup_busy_error(tmp_path) -> None:
+    import fcntl
+
+    lease = SetupLease("ds/lab", timeout_s=0.05, poll_interval_s=0.01, lock_dir=tmp_path)
+    assert isinstance(lease, ResourceLease)
+    [path] = lease.lock_paths
+    assert path == ResourceLease(
+        "ds/lab", lock_dir=tmp_path, namespace="qdash-laboneq"
+    ).lock_file_path("ds/lab")
+    # Another process's flock: the file is locked but this process holds no in-process lock.
+    with path.open("w") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        with pytest.raises(SetupBusyError, match=r"Setup ds/lab .* the lock file") as busy:
+            lease.acquire()
+    assert isinstance(busy.value, ResourceBusyError)
+    assert busy.value.setup_key == "ds/lab"
+    assert not lease.held
+    assert claimable("ds/lab")
+
+
+def test_a_busy_error_keeps_a_lock_path_and_key_that_look_like_its_message(tmp_path) -> None:
+    import fcntl
+    import json
+
+    lock_dir = tmp_path / "locks; held by laboratory"
+    key = "ds while waiting for lab"
+    claim = SetupLease(key, timeout_s=0.05, poll_interval_s=0.01, lock_dir=lock_dir)
+    [path] = claim.lock_paths
+    path.parent.mkdir()
+    # Another process's flock, with the holder record it wrote.
+    with path.open("w") as other:
+        other.write(json.dumps({"pid": 4242, "host": "elsewhere", "since": "noon"}))
+        other.flush()
+        fcntl.flock(other, fcntl.LOCK_EX)
+        with pytest.raises(SetupBusyError) as busy:
+            claim.acquire()
+    assert busy.value.setup_key == key
+    assert busy.value.holder == "pid 4242 on elsewhere since noon"
+    assert str(busy.value).endswith(
+        f"while waiting for the lock file {path}; held by pid 4242 on elsewhere since noon"
+    )

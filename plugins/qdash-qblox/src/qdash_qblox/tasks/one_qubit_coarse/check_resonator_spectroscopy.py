@@ -109,7 +109,7 @@ class CheckResonatorSpectroscopy(QbloxTask):
             ValueError: If the sweep is not evenly spaced or the count is invalid.
 
         """
-        detunings = check_uniform_sweep("detuning_range", self.run_float_sweep("detuning_range"))
+        detunings = check_uniform_sweep("detuning_range", self.run_sweep("detuning_range"))
         repetitions = check_count("repetitions", self.run_int("repetitions"))
         center = self.element_hz(config, element, "readout")
         frequencies = tuple(center + d for d in detunings)
@@ -160,10 +160,11 @@ class CheckResonatorSpectroscopy(QbloxTask):
             marker_label="readout_frequency",
         )
         if problem is not None or fit is None or center_ghz is None:
-            return self.reject(qid, problem or "no fit", result, figure)
+            return self.reject_fit(qid, problem or "no fit", result, figure, fit)
         error = fit.errors["center"]
-        self.output_parameters["readout_frequency"].value = center_ghz
-        self.output_parameters["readout_frequency"].error = (
-            None if error is None else error / _HZ_PER_GHZ
+        return self.accept_fit(
+            result,
+            figure,
+            fit,
+            {"readout_frequency": (center_ghz, None if error is None else error / _HZ_PER_GHZ)},
         )
-        return self.accept(execution_id, result, [figure])
