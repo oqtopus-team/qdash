@@ -1,0 +1,32 @@
+"""Helpers the task tests share: the executor's call sequence and stored calibration."""
+
+from __future__ import annotations
+
+
+def execute(task, backend, qid="0"):
+    """Drive the steps the QDash executor calls for one qid."""
+    task.preprocess(backend, qid)
+    task.prepare_run(backend, qid)
+    run = task.run(backend, qid)
+    raw = task.extract_raw_data(run)
+    post = task.postprocess(backend, "exec-1", run, qid)
+    return run, raw, post
+
+
+class StoredCalibration:
+    """Stored calibration of each qid, shaped like QubitDocument.data."""
+
+    def __init__(self, data: dict[str, dict[str, dict[str, object]]] | None = None) -> None:
+        self.data = data or {}
+
+    def get_qubit_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
+        return self.data.get(qid, {})
+
+    def get_coupling_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
+        return {}
+
+    def store(self, qid: str, outputs) -> None:
+        """Store accepted outputs the way QDash's database would."""
+        entry = self.data.setdefault(qid, {})
+        for name, parameter in outputs.items():
+            entry[name] = {"value": parameter.value, "unit": parameter.unit}

@@ -1,0 +1,20 @@
+[
+  {
+    "id": "qblox_calibration",
+    "name": "Qblox Calibration (Experimental)",
+    "description": "Experimental: verified only with offline tests, not yet on a real Qblox Cluster. Fixed-frequency transmon bring-up with native Qblox Scheduler schedules run through the HardwareAgent: resonator spectroscopy, qubit spectroscopy, amplitude Rabi, T1, and Ramsey; later tasks read the frequencies earlier ones stored. In dummy mode every result is replayed data, labeled as such: with dummy_cluster set to true each schedule first runs on a dummy Cluster, and with dummy_cluster false (the bundled Compose demo's default) no schedule runs and the bundled replay data are served directly. Targets qubits 0 and 1 by default, one at a time (sequential).",
+    "category": "experimental",
+    "backend": "qblox",
+    "filename": "qblox_calibration.py",
+    "function_name": "qblox_calibration"
+  },
+  {
+    "id": "qblox_hardware_smoke_test",
+    "name": "Qblox Hardware Smoke Test (Experimental)",
+    "description": "Experimental: the first run on a newly configured Qblox Cluster. Resonator and qubit spectroscopy on one qubit, then amplitude Rabi, to confirm the wiring, the clocks, and acquisition before a full calibration. Runs on any backend mode; on hardware it is the documented smoke test, and in dummy mode its results are replayed data, whose schedules run on a dummy Cluster only with dummy_cluster set to true.",
+    "category": "experimental",
+    "backend": "qblox",
+    "filename": "qblox_hardware_smoke_test.py",
+    "function_name": "qblox_hardware_smoke_test"
+  }
+]
