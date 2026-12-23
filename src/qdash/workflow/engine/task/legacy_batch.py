@@ -14,7 +14,12 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from qdash.plugin_sdk import BatchRunner
 
 if TYPE_CHECKING:
-    from qdash.plugin_sdk import InputParameterModel, RunParameterModel, RunResult
+    from qdash.plugin_sdk import (
+        InputParameterModel,
+        PostProcessResult,
+        RunParameterModel,
+        RunResult,
+    )
     from qdash.workflow.engine.task.types import TaskProtocol
 
 
@@ -55,6 +60,12 @@ class TaskBatchRunner(Protocol):
         """Raw artifacts grouped by qid, or ``None`` to leave them to the task."""
         ...
 
+    def postprocess(
+        self, backend: Any, execution_id: str, run_result: "RunResult", qid: str
+    ) -> "PostProcessResult | None":
+        """``qid``'s postprocess result, or ``None`` to leave it to the task's ``postprocess``."""
+        ...
+
 
 @runtime_checkable
 class PostBatchRunParametersTask(Protocol):
@@ -75,8 +86,9 @@ class LegacyBatchRunner:
 
     ``post_batch_run_parameters`` and ``prepare_batch_mux_participants`` are optional
     task hooks of that contract; ``prepare_batch_mux_participants`` was never part of
-    the plugin SDK. Per-qid inputs are not resolved and raw data is left to the task's
-    ``extract_batch_raw_data``, as before ``BatchRunner`` existed.
+    the plugin SDK. Per-qid inputs are not resolved, raw data is left to the task's
+    ``extract_batch_raw_data``, and each qid goes to the task's ``postprocess``, as before
+    ``BatchRunner`` existed.
     """
 
     def __init__(self, task: "TaskProtocol") -> None:
@@ -112,6 +124,12 @@ class LegacyBatchRunner:
         self, backend: Any, run_result: "RunResult", qids: list[str]
     ) -> dict[str, list[Any]] | None:
         """``None``, so the task's ``extract_batch_raw_data`` extracts the raw data."""
+        return None
+
+    def postprocess(
+        self, backend: Any, execution_id: str, run_result: "RunResult", qid: str
+    ) -> "PostProcessResult | None":
+        """``None``, so the task's ``postprocess`` postprocesses each qid, as before."""
         return None
 
 

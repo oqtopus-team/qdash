@@ -9,7 +9,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from qdash.plugin_sdk.parameters import InputParameterModel, RunParameterModel
-    from qdash.plugin_sdk.results import RunResult
+    from qdash.plugin_sdk.results import PostProcessResult, RunResult
 
 __all__ = ["BatchRunner"]
 
@@ -28,7 +28,7 @@ class BatchRunner(ABC):
     run parameters, and then calls :meth:`record_run_parameters`. It then calls
     :meth:`prepare_mux_participants` and :meth:`run` once for every qid, re-records each
     :meth:`post_run_parameters`, saves :meth:`extract_raw_data`, and postprocesses each qid
-    with the task's ``postprocess``.
+    with :meth:`postprocess`, or with the task's ``postprocess`` when that returns ``None``.
 
     Only :meth:`run` is required; every other hook defaults to doing nothing.
     """
@@ -68,8 +68,8 @@ class BatchRunner(ABC):
     def run(self, backend: Any, qids: list[str]) -> RunResult:
         """Measure every qid of the batch and return one result for all of them.
 
-        ``RunResult.r2`` maps each qid to its own R², and the task's ``postprocess``
-        receives the returned result once per qid.
+        ``RunResult.r2`` maps each qid to its own R², and :meth:`postprocess` (or the
+        task's ``postprocess``) receives the returned result once per qid.
         """
 
     def post_run_parameters(self, qid: str) -> Mapping[str, RunParameterModel] | None:
@@ -90,5 +90,24 @@ class BatchRunner(ABC):
         Each list follows the rules of :meth:`BaseTask.extract_raw_data
         <qdash.plugin_sdk.BaseTask.extract_raw_data>`; a qid left out saves nothing.
         ``None``, the default, leaves extraction to the task's ``extract_batch_raw_data``.
+        """
+        return None
+
+    def postprocess(
+        self,
+        backend: Any,
+        execution_id: str,
+        run_result: RunResult,
+        qid: str,
+    ) -> PostProcessResult | None:
+        """Postprocess ``qid`` from a batch ``run_result``, or return ``None`` to use ``task.postprocess``.
+
+        The executor calls this once for each qid of the batch, after
+        :meth:`extract_raw_data`. A runner overrides it when the batch result needs
+        unwrapping before the task's single-qid ``postprocess`` can read it, such as
+        a result that holds each qid's part separately or a qid the batch skipped.
+        MUX members that a MUX-level result fans out to are always postprocessed by
+        the task's ``postprocess``. ``None``, the default, passes ``run_result``
+        unchanged to the task's ``postprocess``.
         """
         return None

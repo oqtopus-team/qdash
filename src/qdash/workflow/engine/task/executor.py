@@ -35,7 +35,7 @@ from qdash.workflow.engine.task.errors import (
 from qdash.workflow.engine.task.events import TaskEventEmitter
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
-from qdash.workflow.engine.task.legacy_batch import resolve_batch_runner
+from qdash.workflow.engine.task.legacy_batch import TaskBatchRunner, resolve_batch_runner
 from qdash.workflow.engine.task.mux_distributor import MuxDistributor
 from qdash.workflow.engine.task.plugin_overrides import apply_task_overrides
 from qdash.workflow.engine.task.postprocess_policy import (
@@ -63,7 +63,7 @@ from qdash.workflow.engine.task.types import (
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.plugin_sdk import BaseBackend
@@ -223,8 +223,7 @@ class TaskExecutor:
             )
 
             if run_result is None:
-                self._mark_completed(result, "No run result", "Completed without run result")
-                terminal_qids.add(qid)
+                self._complete_without_run_result([result], terminal_qids)
                 return execution_record, result
 
             # Save raw results before task-specific postprocessing can fail.
@@ -236,15 +235,15 @@ class TaskExecutor:
                 execution_record,
             )
 
-            postprocess_result = self._run_postprocess(task, backend, run_result, qid)
-            self._postprocess_single(
+            self._complete_target(
                 task,
                 backend,
                 run_result,
-                postprocess_result,
                 result,
                 execution_record,
                 terminal_qids,
+                fan_out=fans_out(task, execution_record),
+                raise_rejection=True,
             )
             if execution_record is not None:
                 execution_record = self._update_execution(execution_record)
@@ -357,9 +356,7 @@ class TaskExecutor:
             self._record_batch_r2(results, run_result)
 
             if run_result is None:
-                for qid, result in results.items():
-                    self._mark_completed(result, "No run result", "Completed without run result")
-                    terminal_qids.add(qid)
+                self._complete_without_run_result(results.values(), terminal_qids)
                 return execution_record, results
 
             self._save_run_raw_data(
@@ -371,7 +368,14 @@ class TaskExecutor:
             )
 
             self._postprocess_batch(
-                task, backend, run_result, results, execution_record, terminal_qids, mux_fanout
+                task,
+                runner,
+                backend,
+                run_result,
+                results,
+                execution_record,
+                terminal_qids,
+                mux_fanout,
             )
             if execution_record is not None:
                 execution_record = self._update_execution(execution_record)
@@ -631,6 +635,7 @@ class TaskExecutor:
     def _postprocess_batch(
         self,
         task: TaskProtocol,
+        runner: TaskBatchRunner,
         backend: "BaseBackend",
         run_result: RunResult,
         results: dict[str, TaskExecutionResult],
@@ -640,8 +645,10 @@ class TaskExecutor:
     ) -> None:
         """Postprocess and persist each qid, recording validation failures per qid.
 
-        Each qid whose completion or failure is recorded, and its event emitted, is added to
-        ``terminal_qids``, so a later qid's error does not record and emit it again.
+        Each qid goes through :meth:`_complete_target` as a single run's qid does, with
+        ``runner``'s ``postprocess`` tried before the task's. Each qid whose completion
+        or failure is recorded, and its event emitted, is added to ``terminal_qids``, so
+        a later qid's error does not record and emit it again.
 
         Without ``mux_fanout`` only the batch's qids are postprocessed, so a MUX member
         a batch did not select (or that stopped after an earlier failure) is never
@@ -661,29 +668,20 @@ class TaskExecutor:
         persistence_failure: Exception | None = None
         for qid, result in results.items():
             try:
-                postprocess_result = self._run_postprocess(task, backend, run_result, qid)
-                # A task that returns no postprocess result completes without outputs,
-                # as in a single run.
-                representative_error = self._apply_and_record(
+                # A rejected representative is recorded failed and, unlike in a
+                # single run, not raised: the batch goes on with its other qids.
+                self._complete_target(
                     task,
                     backend,
                     run_result,
-                    postprocess_result,
                     result,
                     execution_record,
+                    terminal_qids,
+                    runner=runner,
                     fan_out=qid in fanout,
+                    members=fanout.get(qid),
+                    raise_rejection=False,
                 )
-                terminal_qids.add(qid)
-                if postprocess_result and qid in fanout:
-                    self._postprocess.distribute(
-                        task,
-                        backend,
-                        run_result,
-                        qid,
-                        execution_record,
-                        members=fanout[qid],
-                        representative_error=representative_error,
-                    )
             except Exception as e:
                 if ends_batch(e):
                     raise
@@ -699,20 +697,32 @@ class TaskExecutor:
         if persistence_failure is not None:
             raise persistence_failure
 
-    def _postprocess_single(
+    def _complete_target(
         self,
         task: TaskProtocol,
         backend: "BaseBackend",
         run_result: RunResult,
-        postprocess_result: PostProcessResult | None,
         result: TaskExecutionResult,
         execution_record: "ExecutionRecord | None",
         terminal_qids: set[str],
+        *,
+        fan_out: bool,
+        raise_rejection: bool,
+        runner: TaskBatchRunner | None = None,
+        members: "Sequence[str] | None" = None,
     ) -> None:
-        """Apply a single run's result, record its outcome, then fan it out.
+        """Postprocess one measured qid, record its outcome, then fan its result out.
 
-        The qid joins ``terminal_qids`` once its outcome is recorded.
+        The one completion path of a single run's qid and of each batch qid. The qid
+        joins ``terminal_qids`` once its outcome is recorded. When ``fan_out`` is set
+        and postprocess returned a result, it goes to the MUX ``members`` (every
+        member when ``None``). A representative that fans out and is rejected is
+        recorded failed, and its rejection is raised after the fan-out only with
+        ``raise_rejection``, so it never withholds the members' results. Any other
+        error is raised with the qid unrecorded.
         """
+        postprocess_result = self._run_postprocess(task, backend, run_result, result.qid, runner)
+        # A task that returns no postprocess result completes without outputs.
         representative_error = self._apply_and_record(
             task,
             backend,
@@ -720,20 +730,29 @@ class TaskExecutor:
             postprocess_result,
             result,
             execution_record,
-            fan_out=fans_out(task, execution_record),
+            fan_out=fan_out,
         )
         terminal_qids.add(result.qid)
-        if postprocess_result:
+        if postprocess_result and fan_out:
             self._postprocess.distribute(
                 task,
                 backend,
                 run_result,
                 result.qid,
                 execution_record,
+                members=members,
                 representative_error=representative_error,
             )
-        if representative_error is not None:
+        if raise_rejection and representative_error is not None:
             raise representative_error
+
+    def _complete_without_run_result(
+        self, results: "Iterable[TaskExecutionResult]", terminal_qids: set[str]
+    ) -> None:
+        """Complete each qid whose run returned no result, without postprocessing it."""
+        for result in results:
+            self._mark_completed(result, "No run result", "Completed without run result")
+            terminal_qids.add(result.qid)
 
     def _apply_and_record(
         self,
@@ -848,8 +867,17 @@ class TaskExecutor:
         backend: BackendProtocol,
         run_result: RunResult,
         qid: str,
+        runner: TaskBatchRunner | None = None,
     ) -> PostProcessResult:
-        """Run task postprocessing."""
+        """Run ``qid``'s postprocessing.
+
+        A batch's ``runner`` postprocesses the qid first; when it returns ``None``,
+        or outside a batch, the task's ``postprocess`` does.
+        """
+        if runner is not None:
+            postprocess_result = runner.postprocess(backend, self.execution_id, run_result, qid)
+            if postprocess_result is not None:
+                return postprocess_result
         return task.postprocess(backend, self.execution_id, run_result, qid)
 
     def _progress_context(

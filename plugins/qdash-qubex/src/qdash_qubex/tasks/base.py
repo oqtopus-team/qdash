@@ -98,13 +98,16 @@ class QubexTask(BaseTask):
 
     @override
     def preprocess(self, backend: "QubexBackend", qid: str) -> PreProcessResult:
-        """Preprocess the task by loading calibration parameters from DB.
+        """Resolve the declared inputs from the stored calibration, as ``BaseTask`` does.
 
-        This method populates input_parameters with calibration values from QDash DB.
-
-        Behavior:
-        - If input_parameters is empty: No input dependencies (nothing to load)
-        - If input_parameters has declarations: Load values from QDash DB
+        This keeps its own resolver instead of ``BaseTask.preprocess`` because Qubex
+        tasks rely on behavior the SDK default does not have: a coupling task's
+        ``control`` and ``target`` inputs fall back to the coupling record, a missing
+        ``database_required`` input raises here (which the executor defers until input
+        overrides are applied), a malformed optional record is ignored, legacy
+        ``ParameterModel`` declarations still resolve, and nothing is read without a
+        project and chip. A system task, a call without a qid, a task without inputs,
+        and a re-execution with a complete snapshot read nothing.
 
         Args:
         ----
@@ -116,16 +119,8 @@ class QubexTask(BaseTask):
             PreProcessResult with populated input_parameters
 
         """
-        # System tasks don't need parameter preprocessing
-        if self.task_type == "system" or qid == "":
-            return PreProcessResult(
-                input_parameters=self.input_parameters,
-                run_parameters=self.run_parameters,
-            )
-
-        # Fresh executions resolve declarations from current calibration state.
-        # Re-executions arrive with a complete snapshot and must not read current DB values.
-        if self.input_parameters and not self.input_parameters_from_snapshot:
+        reads_calibration = self.task_type != "system" and qid != ""
+        if reads_calibration and self.input_parameters and not self.input_parameters_from_snapshot:
             self._load_parameters_from_db(backend, qid)
 
         return PreProcessResult(

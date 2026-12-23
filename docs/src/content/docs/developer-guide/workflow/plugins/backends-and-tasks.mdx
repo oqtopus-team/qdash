@@ -378,8 +378,13 @@ calls the other hooks, which default to doing nothing, in this order:
 | `run(backend, qids)` | Once for the whole batch |
 | `post_run_parameters(qid)` | After `run`, also when it raised; return the run parameters a qid actually ran with when `run` changed them |
 | `extract_raw_data(backend, run_result, qids)` | Before postprocessing; `None` leaves extraction to the task's `extract_batch_raw_data` |
+| `postprocess(backend, execution_id, run_result, qid)` | For each qid of the batch (contract `1.3.0`); return the qid's `PostProcessResult`, or `None` to pass the shared `RunResult` to the task's `postprocess` |
 
-The task's `postprocess` then runs once for each qid on the shared `RunResult`.
+Each qid for which the runner's `postprocess` returns `None` goes to the task's `postprocess` on
+the shared `RunResult`. A runner overrides `postprocess` when the batch result needs unwrapping
+first, for example to hand the task's single-qid `postprocess` only that qid's part, so the task's
+`postprocess` reads the same shape in a batch as in a single run. MUX members a MUX-level result
+fans out to always go to the task's `postprocess`.
 `BaseTask.supports_batch_run()` is true for a task that provides a `batch_runner`. A task
 without one may still override `batch_run(backend, qids)`, as plugins built for contract `1.0.0`
 do; QDash keeps running those, and the default `batch_run` raises `NotImplementedError`.

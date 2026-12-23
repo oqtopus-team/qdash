@@ -396,9 +396,74 @@ def test_the_legacy_adapter_forwards_to_the_contract_1_0_hooks() -> None:
     assert runner.input_parameters("0") is None
     assert runner.post_run_parameters("0") is None
     assert runner.extract_raw_data(MagicMock(), RunResult(raw_result={}), ["0"]) is None
+    assert runner.postprocess(MagicMock(), "exec", RunResult(raw_result={}), "0") is None
     assert result is not None
     assert task.events == [
         "legacy:prepare_batch_mux_participants",
         "legacy:batch_run",
         "legacy:post_batch_run_parameters",
     ]
+
+
+class PostprocessingRunner(RecordingRunner):
+    """Postprocesses qid ``0`` itself and leaves every other qid to the task."""
+
+    @override
+    def postprocess(
+        self, backend: Any, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult | None:
+        self.events.append(f"runner.postprocess:{qid}")
+        if qid != "0":
+            return None
+        return PostProcessResult(output_parameters={}, validation_error="unwrapped by runner")
+
+
+def test_a_runner_postprocess_replaces_the_tasks_and_none_falls_back_to_it(
+    state_manager: MagicMock, data_saver: MagicMock
+) -> None:
+    task = RunnerTask()
+    task.batch_runner = PostprocessingRunner(task)
+
+    _, results = _executor(state_manager, data_saver).execute_batch(
+        task,
+        _Session(),  # ty: ignore[invalid-argument-type]
+        ["0", "4"],
+    )
+
+    assert [event for event in task.events if "postprocess" in event] == [
+        "runner.postprocess:0",
+        "runner.postprocess:4",
+        "postprocess:4",
+    ]
+    assert not results["0"].success
+    assert "unwrapped by runner" in results["0"].message
+    assert results["4"].success
+
+
+def test_a_single_run_never_calls_the_runner_postprocess(
+    state_manager: MagicMock, data_saver: MagicMock
+) -> None:
+    class SingleRunTask(RunnerTask):
+        @override
+        def preprocess(self, backend: Any, qid: str) -> PreProcessResult:
+            return PreProcessResult()
+
+        @override
+        def prepare_run(self, backend: Any, qid: str) -> None:
+            pass
+
+        @override
+        def run(self, backend: Any, qid: str) -> RunResult:
+            return RunResult(raw_result={qid: {}}, r2={qid: 0.99})
+
+    task = SingleRunTask()
+    task.batch_runner = PostprocessingRunner(task)
+
+    _, result = _executor(state_manager, data_saver).execute(
+        task,
+        _Session(),  # ty: ignore[invalid-argument-type]
+        "0",
+    )
+
+    assert result.success
+    assert [event for event in task.events if "postprocess" in event] == ["postprocess:0"]
