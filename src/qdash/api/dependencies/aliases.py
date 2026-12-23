@@ -34,11 +34,11 @@ from qdash.api.dependencies import (
     get_task_service,
 )
 from qdash.api.services.admin_service import AdminService
-from qdash.api.services.agent.agent_chat import AgentChatSessionService
-from qdash.api.services.agent.agent_session import AgentSessionService
+from qdash.api.services.agent.chat.service import AgentChatSessionService
 from qdash.api.services.agent.evaluation import EvaluationService
-from qdash.api.services.agent.execution_triage_service import ExecutionTriageService
-from qdash.api.services.agent.run_triage_service import RunTriageService
+from qdash.api.services.agent.session.service import AgentSessionService
+from qdash.api.services.agent.triage.execution_service import ExecutionTriageService
+from qdash.api.services.agent.triage.run_service import RunTriageService
 from qdash.api.services.calibration_session.audit import CalibrationSessionAuditService
 from qdash.api.services.calibration_session.service import CalibrationSessionService
 from qdash.api.services.chip import ChipService

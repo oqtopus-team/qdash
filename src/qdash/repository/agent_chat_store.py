@@ -3,7 +3,7 @@
 Each owner and store has at most one teardown (``copilot_store_teardown``) and one current
 generation (``copilot_store_generation``), both keyed by the owner and store in ``_id``. The
 API service decides what a teardown or a generation means (see
-``qdash.api.services.agent.agent_chat.store``); this module only reads and writes them atomically.
+``qdash.api.services.agent.chat.store``); this module only reads and writes them atomically.
 """
 
 from __future__ import annotations

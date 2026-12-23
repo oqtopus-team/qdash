@@ -31,8 +31,9 @@ from qdash.api.lib.sse import sse_event
 from qdash.api.routers import agent
 from qdash.api.routers.agent import chat as agent_chat_routes
 from qdash.api.schemas.auth import UserInDB
-from qdash.api.services.agent import chat_turn_runs, pi_chat
-from qdash.api.services.agent.chat_transcript import transcript_digest
+from qdash.api.services.agent import pi_chat
+from qdash.api.services.agent.chat import turn_runs as chat_turn_runs
+from qdash.api.services.agent.chat.transcript import transcript_digest
 from qdash.datamodel.project import ProjectRole
 from qdash.dbmodel.agent_chat_session import AgentChatMessage
 from qdash.dbmodel.project import ProjectDocument

@@ -13,21 +13,21 @@ from qdash.api.schemas.agent_chat_session import (
     CreateAgentChatSessionRequest,
     UpdateAgentChatSessionRequest,
 )
-from qdash.api.services.agent.agent_chat import (
-    AgentChatSessionService,
+from qdash.api.services.agent.chat import branching, removal, store
+from qdash.api.services.agent.chat.branching import (
     BranchRefusedError,
-    ChatUnavailableError,
     ForkedBranch,
     ForkSettledError,
-    RuntimeTarget,
-    StopOutcome,
-    branching,
-    removal,
-    resolve_runtime_target,
-    store,
-    store_generation,
 )
-from qdash.api.services.agent.agent_chat.serialization import to_doc_message, to_schema_message
+from qdash.api.services.agent.chat.removal import StopOutcome
+from qdash.api.services.agent.chat.runtime_target import (
+    ChatUnavailableError,
+    RuntimeTarget,
+    resolve_runtime_target,
+)
+from qdash.api.services.agent.chat.serialization import to_doc_message, to_schema_message
+from qdash.api.services.agent.chat.service import AgentChatSessionService
+from qdash.api.services.agent.chat.store import store_generation
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
 from qdash.repository.agent_chat_store import store_key

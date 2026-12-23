@@ -18,11 +18,11 @@ from qdash.api.schemas.agent_session import (
     StopAgentSessionRequest,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent.agent_intervention import (
+from qdash.api.services.agent.intervention import (
     AgentInterventionService,
     records,
 )
-from qdash.api.services.agent.agent_session import AgentSessionService
+from qdash.api.services.agent.session.service import AgentSessionService
 from qdash.api.services.calibration_session import agent_gate, agent_plugin_events
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import (

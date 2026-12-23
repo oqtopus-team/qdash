@@ -19,7 +19,7 @@ from qdash.agent.contracts.presentation import (
     PresentationError,
     parse_envelope,
 )
-from qdash.api.services.agent.chat_transcript import TurnTranscript
+from qdash.api.services.agent.chat.transcript import TurnTranscript
 from qdash.api.services.agent.runtime_presentation import (
     EnvelopeTooLargeError,
     bounded_lines,
@@ -29,7 +29,7 @@ from qdash.api.services.agent.runtime_presentation import (
 from qdash.dbmodel.agent_chat_session import AgentChatMessage
 
 if TYPE_CHECKING:
-    from qdash.api.services.agent.chat_types import RuntimeChatPayload
+    from qdash.api.services.agent.chat.types import RuntimeChatPayload
 
 _SHARED = json.loads(
     (Path(__file__).parents[3] / "agent-runtime" / "testdata" / "presentation-v1.json").read_text()

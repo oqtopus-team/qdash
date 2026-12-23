@@ -11,7 +11,7 @@ from qdash.api.services.agent.pi_chat import approval_payload
 from qdash.api.services.agent.runtime_presentation import relay
 
 if TYPE_CHECKING:
-    from qdash.api.services.agent.chat_types import RuntimeChatPayload
+    from qdash.api.services.agent.chat.types import RuntimeChatPayload
 
 
 async def _lines(*events: dict[str, Any]):
@@ -821,10 +821,7 @@ async def test_a_fork_failure_says_whether_the_request_may_still_run(
     import httpx
 
     from qdash.api.services.agent import pi_chat
-    from qdash.api.services.agent.agent_chat import (
-        BranchRefusedError,
-        ForkSettledError,
-    )
+    from qdash.api.services.agent.chat.branching import BranchRefusedError, ForkSettledError
 
     # The store generation is read from MongoDB; this test is about the runtime call only.
     monkeypatch.setattr(pi_chat.runtime, "store_generation", lambda _user, _store: "g1")
@@ -857,7 +854,7 @@ async def test_a_store_held_by_a_deleted_chats_turn_is_removed_after_stopping_it
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from qdash.api.services.agent import pi_chat
-    from qdash.api.services.agent.agent_chat import RuntimeTarget
+    from qdash.api.services.agent.chat.runtime_target import RuntimeTarget
 
     answers = [False, True]
     deletes: list[tuple[str, str | None]] = []
@@ -894,7 +891,7 @@ async def test_stopping_a_turn_reports_what_the_runtime_confirmed(
     monkeypatch: pytest.MonkeyPatch, status_code: int, expected: str
 ) -> None:
     from qdash.api.services.agent import pi_chat
-    from qdash.api.services.agent.agent_chat import RuntimeTarget
+    from qdash.api.services.agent.chat.runtime_target import RuntimeTarget
 
     sent: list[dict[str, Any]] = []
     _fake_runtime(monkeypatch, _RuntimeResponse(status_code, {}), sent)

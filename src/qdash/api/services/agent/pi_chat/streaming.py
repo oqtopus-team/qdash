@@ -19,6 +19,7 @@ import httpx
 from qdash.agent.contracts.presentation import PRESENTATION_ACCEPT
 from qdash.agent.prompts.task_chat import build_language_instruction
 from qdash.api.lib.sse import sse_event
+from qdash.api.services.agent.chat.task_opening import collect_task_figures, task_opening_context
 from qdash.api.services.agent.pi_chat.config import REQUEST_TIMEOUT, RUNTIME_URL, runtime_headers
 from qdash.api.services.agent.pi_chat.payload import request_payload
 from qdash.api.services.agent.pi_chat.runtime import ensure_agent_session
@@ -29,15 +30,14 @@ from qdash.api.services.agent.runtime_presentation import (
     presentation_version,
     relay,
 )
-from qdash.api.services.agent.task_chat_opening import collect_task_figures, task_opening_context
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
     from qdash.agent.config import AgentConfig
     from qdash.agent.contracts import ChatRequest, TaskContextBundle
-    from qdash.api.services.agent.agent_chat.runtime_target import RuntimeTarget
-    from qdash.api.services.agent.chat_types import JsonObject, RuntimeChatPayload
+    from qdash.api.services.agent.chat.runtime_target import RuntimeTarget
+    from qdash.api.services.agent.chat.types import JsonObject, RuntimeChatPayload
     from qdash.api.services.agent.pi_chat.config import QDashAuth
 
 logger = logging.getLogger(__name__)

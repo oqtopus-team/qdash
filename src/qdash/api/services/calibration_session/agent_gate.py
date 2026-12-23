@@ -4,7 +4,7 @@
 a ``pending`` calibration admission, and applies the session's expiry.
 ``reject_calibration_child`` refuses a session whose reservation was cleared, and
 ``in_flight_operations`` lists what passed the gate and has not settled. The execution barrier
-these rest on is described in ``qdash.api.services.agent.agent_session_gate``, which owns the
+these rest on is described in ``qdash.api.services.agent.session.gate``, which owns the
 gate update itself; this module lives in ``calibration_session`` so the calibration core never
 imports ``qdash.api.services.agent``.
 """

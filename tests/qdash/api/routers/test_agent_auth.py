@@ -17,10 +17,11 @@ from qdash.api.routers import agent
 from qdash.api.routers.agent import chat as agent_chat_routes
 from qdash.api.schemas.auth import UserInDB
 from qdash.api.services.agent import pi_chat
-from qdash.api.services.agent.agent_chat import RuntimeTarget, store_generation
+from qdash.api.services.agent.chat.runtime_target import RuntimeTarget
+from qdash.api.services.agent.chat.store import store_generation
 
 if TYPE_CHECKING:
-    from qdash.api.services.agent.chat_types import RuntimeChatPayload
+    from qdash.api.services.agent.chat.types import RuntimeChatPayload
 
 
 @pytest.fixture(autouse=True)
@@ -346,7 +347,7 @@ def test_the_running_turn_is_looked_up_for_the_current_user_and_project(monkeypa
 
 @pytest.mark.parametrize(("status_code", "may_run"), [(404, False), (409, True), (503, True)])
 def test_a_chat_that_cannot_run_reports_no_running_turn(monkeypatch, status_code, may_run):
-    from qdash.api.services.agent.agent_chat import ChatUnavailableError
+    from qdash.api.services.agent.chat.runtime_target import ChatUnavailableError
 
     user = UserInDB(
         user_id="alice-id",
@@ -556,12 +557,9 @@ def test_a_branch_is_made_for_the_users_own_chat_in_a_project_they_can_use(init_
 
     from qdash.api.lib.project import get_project_context
     from qdash.api.schemas.agent_chat_session import CreateAgentChatSessionRequest
-    from qdash.api.services.agent.agent_chat import (
-        AgentChatSessionService,
-        ForkedBranch,
-        ForkSettledError,
-        RuntimeTarget,
-    )
+    from qdash.api.services.agent.chat.branching import ForkedBranch, ForkSettledError
+    from qdash.api.services.agent.chat.runtime_target import RuntimeTarget
+    from qdash.api.services.agent.chat.service import AgentChatSessionService
     from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
 
     user = UserInDB(

@@ -3,7 +3,7 @@
 import json
 from typing import Any
 
-from qdash.api.services.agent.chat_transcript import (
+from qdash.api.services.agent.chat.transcript import (
     TurnTranscript,
     _tool_classification,
     transcript_digest,

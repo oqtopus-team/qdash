@@ -27,7 +27,7 @@ from qdash.api.lib.sse import sse_event
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterable
 
-    from qdash.api.services.agent.chat_types import JsonObject
+    from qdash.api.services.agent.chat.types import JsonObject
 
 logger = logging.getLogger(__name__)
 

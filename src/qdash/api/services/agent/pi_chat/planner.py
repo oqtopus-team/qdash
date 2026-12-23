@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
     from qdash.agent.config import AgentConfig
-    from qdash.api.services.agent.chat_types import JsonObject, RuntimeChatPayload
+    from qdash.api.services.agent.chat.types import JsonObject, RuntimeChatPayload
     from qdash.api.services.agent.pi_chat.config import QDashAuth
 
 

@@ -17,7 +17,7 @@ from qdash.api.schemas.agent_chat_context import (
 )
 from qdash.api.schemas.auth import User
 from qdash.api.services.agent import pi_chat
-from qdash.api.services.agent.agent_chat import ChatUnavailableError, RuntimeTarget
+from qdash.api.services.agent.chat.runtime_target import ChatUnavailableError, RuntimeTarget
 
 router = APIRouter()
 

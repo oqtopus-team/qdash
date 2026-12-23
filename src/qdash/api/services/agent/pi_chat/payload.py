@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from qdash.api.services.agent.agent_chat.runtime_target import RuntimeTarget
+from qdash.api.services.agent.chat.runtime_target import RuntimeTarget
 from qdash.api.services.agent.pi_chat.config import thinking_level
 
 if TYPE_CHECKING:
     from qdash.agent.config import AgentConfig
     from qdash.agent.contracts import ChatRequest
     from qdash.agent.contracts.models import ApprovalDecision, ChatTurnStart
-    from qdash.api.services.agent.chat_types import (
+    from qdash.api.services.agent.chat.types import (
         ApprovalPayload,
         ChatTurnStartDict,
         RuntimeChatPayload,

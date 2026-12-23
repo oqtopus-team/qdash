@@ -159,8 +159,8 @@ mean the whole session succeeded.
 ## Implementation and tests
 
 The API session facade, atomic gate, and intervention services live in
-`src/qdash/api/services/agent/agent_session/service.py`, `src/qdash/api/services/agent/agent_session_gate.py`,
-and `src/qdash/api/services/agent/agent_intervention/`. Session loading, admission, and in-flight
+`src/qdash/api/services/agent/session/service.py`, `src/qdash/api/services/agent/session/gate.py`,
+and `src/qdash/api/services/agent/intervention/`. Session loading, admission, and in-flight
 reads the calibration session shares live in
 `src/qdash/api/services/calibration_session/agent_gate.py`; backend candidate applies live in
 `src/qdash/workflow/service/_internal/flows/agent_candidate_apply_flow.py`. Shared model-loop tools live in

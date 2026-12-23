@@ -25,17 +25,14 @@ SERVICES = "qdash.api.services"
 AGENT = f"{SERVICES}.agent"
 # Modules that may share no import cycle with any module, each with its children.
 GUARDED_MODULES = (
-    f"{AGENT}.task_chat_opening",
-    f"{AGENT}.run_triage_chat",
+    f"{AGENT}.chat",
+    f"{AGENT}.pi_chat",
+    f"{AGENT}.triage",
     f"{AGENT}.runtime_presentation",
 )
-# Name prefixes guarded the same way: ``pi_chat*`` and ``agent_chat*`` cover the packages,
-# their children, and sibling modules such as ``agent_chat_share_service``.
-GUARDED_PREFIXES = (
-    f"{AGENT}.pi_chat",
-    f"{AGENT}.agent_chat",
-    f"{AGENT}.chat_",
-)
+# Name prefixes guarded the same way, for modules that sit beside a guarded package. The
+# chat modules now all live in ``chat/``, so none is needed.
+GUARDED_PREFIXES: tuple[str, ...] = ()
 
 
 def _module_name(path: Path) -> str:
@@ -193,17 +190,22 @@ def test_pi_chat_and_chat_services_are_in_no_api_import_cycle() -> None:
         f"{AGENT}.pi_chat",
         f"{AGENT}.pi_chat.streaming",
         f"{AGENT}.pi_chat.planner",
-        f"{AGENT}.agent_chat",
-        f"{AGENT}.agent_chat.runtime_target",
-        f"{AGENT}.agent_chat_share_service",
-        f"{AGENT}.chat_types",
-        f"{AGENT}.chat_transcript",
-        f"{AGENT}.chat_turn_runs",
-        f"{AGENT}.task_chat_opening",
-        f"{AGENT}.run_triage_chat",
+        f"{AGENT}.chat",
+        f"{AGENT}.chat.runtime_target",
+        f"{AGENT}.chat.share_service",
+        f"{AGENT}.chat.types",
+        f"{AGENT}.chat.transcript",
+        f"{AGENT}.chat.turn_runs",
+        f"{AGENT}.chat.task_opening",
+        f"{AGENT}.triage",
+        f"{AGENT}.triage.chat",
+        f"{AGENT}.triage.run_service",
+        f"{AGENT}.triage.execution_service",
         f"{AGENT}.runtime_presentation",
     } <= set(sources), "the guarded modules moved; update GUARDED_MODULES"
-    assert _is_guarded(f"{AGENT}.agent_chat_share_service", GUARDED_MODULES, GUARDED_PREFIXES)
+    assert _is_guarded(f"{AGENT}.chat.share_service", GUARDED_MODULES, GUARDED_PREFIXES)
+    assert _is_guarded(f"{AGENT}.triage.chat", GUARDED_MODULES, GUARDED_PREFIXES)
+    assert not _is_guarded(f"{AGENT}.chatter", GUARDED_MODULES, GUARDED_PREFIXES)
     assert guarded_cycles(sources, GUARDED_MODULES, GUARDED_PREFIXES) == []
 
 

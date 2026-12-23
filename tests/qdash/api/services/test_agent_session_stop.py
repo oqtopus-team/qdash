@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastapi import HTTPException
 
-import qdash.api.services.agent.agent_session.dispatch as dispatch_module
-import qdash.api.services.agent.agent_session.lifecycle as lifecycle_module
-import qdash.api.services.agent.agent_session_gate as gate
+import qdash.api.services.agent.session.dispatch as dispatch_module
+import qdash.api.services.agent.session.gate as gate
+import qdash.api.services.agent.session.lifecycle as lifecycle_module
 from qdash.api.schemas.agent_session import (
     ClaimAgentResumeRequest,
     ExecuteAgentActionRequest,
@@ -51,8 +51,8 @@ sessions = barrier.sessions
 catalog = barrier.catalog
 
 if TYPE_CHECKING:
-    from qdash.api.services.agent.agent_intervention import AgentInterventionService
-    from qdash.api.services.agent.agent_session import AgentSessionService
+    from qdash.api.services.agent.intervention import AgentInterventionService
+    from qdash.api.services.agent.session.service import AgentSessionService
     from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService
 
@@ -339,7 +339,7 @@ async def test_a_dispatch_that_passed_the_gate_first_is_reported_not_cancelled(
 def test_the_sweep_expires_an_overdue_session_and_announces_it_once(
     sessions: AgentSessionService, emitted: list[PluginEvent]
 ) -> None:
-    from qdash.api.services.agent.agent_intervention.sweeper import expire_overdue_sessions
+    from qdash.api.services.agent.intervention.sweeper import expire_overdue_sessions
 
     session_id = _session(sessions)
     AgentSessionDocument.get_collection().update_one(
