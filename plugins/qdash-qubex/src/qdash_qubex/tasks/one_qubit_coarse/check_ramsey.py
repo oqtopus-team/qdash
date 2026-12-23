@@ -29,7 +29,6 @@ from qdash_qubex.tasks._multiplexed.one_qubit import (
     LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
     OneQubitBatchRunner,
     has_label,
-    per_qubit_postprocess,
 )
 from qdash_qubex.tasks._runtime.figures import build_figures, figure_generation_warning
 from qdash_qubex.tasks._runtime.output_units import from_ns
@@ -172,7 +171,6 @@ class CheckRamsey(QubexTask):
         return fig
 
     @override
-    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

@@ -1076,6 +1076,32 @@
             }
           ]
         },
+        "postprocess": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "backend",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "execution_id",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "run_result",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": true
+            }
+          ]
+        },
         "prepare_inputs": {
           "abstract": false,
           "kind": "method",

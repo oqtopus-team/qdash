@@ -19,7 +19,6 @@ from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     OneQubitBatchRunner,
-    per_qubit_postprocess,
 )
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -91,7 +90,6 @@ class CheckDRAGHPIPulse(QubexTask):
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     @override
-    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

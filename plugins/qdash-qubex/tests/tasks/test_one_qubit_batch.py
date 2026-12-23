@@ -13,7 +13,7 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.plugin_sdk import BaseTask, InputParameterSpec, RunResult
+from qdash.plugin_sdk import BaseTask, InputParameterSpec, PostProcessResult, RunResult
 from qdash.workflow.service._internal.call_runner import (
     _run_cross_mux_qubit_batch_call,
     aborts_batch_retry,
@@ -65,6 +65,15 @@ def _runner(task: BaseTask) -> OneQubitBatchRunner:
     runner = task.batch_runner
     assert isinstance(runner, OneQubitBatchRunner)
     return runner
+
+
+def _postprocess(
+    task: BaseTask, backend: Any, run_result: RunResult, qid: str
+) -> PostProcessResult:
+    """Postprocess batch qid ``qid`` as the executor does, through ``task``'s runner."""
+    result = _runner(task).postprocess(backend, "exec", run_result, qid)
+    assert result is not None
+    return result
 
 
 class Quel3ExecutionOutcomeUnknown(RuntimeError):
@@ -552,7 +561,7 @@ class TestFailureIsolation:
         assert len(batch.results) == 11
         assert run_result.r2 is not None
         assert "4" not in run_result.r2
-        failed = task.postprocess(backend, "exec", run_result, "4")
+        failed = _postprocess(task, backend, run_result, "4")
         assert failed.validation_error == batch.errors["4"]
 
     def test_rabi_without_a_qubits_rabi_params_fails_that_qubit(self) -> None:
@@ -651,6 +660,49 @@ class TestFailureIsolation:
         assert len(backend.exp.calls) == 1
 
 
+class TestCheckT1SharedMeasurement:
+    """``CheckT1.run`` and its batch group measure through one ``_measure_t1``."""
+
+    def test_single_and_batch_runs_share_one_measurement(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        measured: list[dict[str, float]] = []
+        original = CheckT1._measure_t1
+
+        def recording(task: CheckT1, backend: Any, amplitudes: dict[str, float]) -> Any:
+            measured.append(dict(amplitudes))
+            return original(task, backend, amplitudes)
+
+        monkeypatch.setattr(CheckT1, "_measure_t1", recording)
+        backend = _backend(CheckT1, ["0", "4"])
+        single_task = CheckT1()
+        single_task.preprocess(backend, "4")
+
+        single = single_task.run(backend, "4")
+        batch_task = CheckT1()
+        batched = batch_task.batch_runner.run(backend, ["0", "4"])
+
+        assert measured == [
+            {"Q04": pytest.approx(0.05)},
+            {"Q00": pytest.approx(0.01), "Q04": pytest.approx(0.05)},
+        ]
+        assert [(name, labels) for name, labels, _ in backend.exp.calls] == [
+            ("t1_experiment", ["Q04"]),
+            ("t1_experiment", ["Q00", "Q04"]),
+        ]
+        single_kwargs, batch_kwargs = (kwargs for _, _, kwargs in backend.exp.calls)
+        assert repr(single_kwargs) == repr(batch_kwargs)
+        assert backend.exp.params.readout_amplitude == {}
+        assert single.r2 == {"4": 0.99}
+        assert batched.r2 == {"0": 0.99, "4": 0.99}
+        single_post = single_task.postprocess(backend, "exec", single, "4")
+        batch_post = _postprocess(batch_task, backend, batched, "4")
+        assert batch_post.validation_error is single_post.validation_error is None
+        assert {name: (p.value, p.error) for name, p in batch_post.output_parameters.items()} == {
+            name: (p.value, p.error) for name, p in single_post.output_parameters.items()
+        }
+
+
 class TestPostprocessParity:
     @pytest.mark.parametrize("task_class", [CheckT1, CheckHPIPulse, CreateHPIPulse])
     def test_a_batch_qubit_postprocesses_as_its_single_run(
@@ -662,8 +714,8 @@ class TestPostprocessParity:
         single = single_task.postprocess(backend, "exec", single_task.run(backend, "4"), "4")
         batch_task = task_class()
 
-        batched = batch_task.postprocess(
-            backend, "exec", _runner(batch_task).run(backend, ["0", "4"]), "4"
+        batched = _postprocess(
+            batch_task, backend, _runner(batch_task).run(backend, ["0", "4"]), "4"
         )
 
         assert batched.validation_error == single.validation_error
@@ -677,7 +729,7 @@ class TestPostprocessParity:
         run_result = task.batch_runner.run(backend, ["0", "4"])
         del run_result.raw_result.results["4"].data["Q04"]
 
-        failed = task.postprocess(backend, "exec", run_result, "4")
+        failed = _postprocess(task, backend, run_result, "4")
 
         assert failed.validation_error is not None
         assert "Q04" in failed.validation_error
@@ -687,8 +739,11 @@ class TestPostprocessParity:
         task = CheckT1()
         task.preprocess(backend, "0")
 
-        result = task.postprocess(backend, "exec", RunResult(raw_result=FakeResult(["Q00"])), "0")
+        run_result = RunResult(raw_result=FakeResult(["Q00"]))
 
+        result = task.postprocess(backend, "exec", run_result, "0")
+
+        assert task.batch_runner.postprocess(backend, "exec", run_result, "0") is None
         assert result.output_parameters["t1"].value == pytest.approx(20.0)
 
 
@@ -807,7 +862,7 @@ class TestCoarseReadoutBatch:
         task, backend, run_result = self._run()
 
         for qid, frequency in (("0", 5.01), ("4", 7.01)):
-            result = task.postprocess(backend, "exec", run_result, qid)
+            result = _postprocess(task, backend, run_result, qid)
             assert result.validation_error is None
             outputs = result.output_parameters
             assert outputs["readout_frequency"].value == pytest.approx(frequency)
@@ -817,8 +872,8 @@ class TestCoarseReadoutBatch:
     def test_a_qubit_left_out_of_every_rabi_run_fails_alone(self) -> None:
         task, backend, run_result = self._run(drop={"Q04"})
 
-        assert task.postprocess(backend, "exec", run_result, "0").validation_error is None
-        assert task.postprocess(backend, "exec", run_result, "4").validation_error is not None
+        assert _postprocess(task, backend, run_result, "0").validation_error is None
+        assert _postprocess(task, backend, run_result, "4").validation_error is not None
 
 
 class CancelledRun(Exception):
@@ -916,7 +971,9 @@ class TestErrorsThatEndTheBatch:
         assert backend.exp.calls == []
 
     @pytest.mark.parametrize("make_error", WRAPPED_ENDING_ERRORS)
-    def test_a_wrapped_ending_error_in_postprocess_propagates(self, make_error: Any) -> None:
+    def test_a_wrapped_ending_error_in_postprocess_propagates(
+        self, make_error: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         backend = _backend(CheckT1, ["0"])
         task = CheckT1()
         run_result = task.batch_runner.run(backend, ["0"])
@@ -925,8 +982,9 @@ class TestErrorsThatEndTheBatch:
         def failing(*_args: Any) -> Any:
             raise error
 
+        monkeypatch.setattr(task, "postprocess", failing)
         with pytest.raises(type(error)):
-            one_qubit.per_qubit_postprocess(failing)(task, backend, "exec", run_result, "0")
+            task.batch_runner.postprocess(backend, "exec", run_result, "0")
 
 
 class AliasController:
@@ -1241,7 +1299,7 @@ class TestCalibrationNoteSaveFailures:
             run_result = task.batch_runner.run(backend, qids)
             try:
                 for qid in qids:
-                    task.postprocess(backend, "exec", run_result, qid)
+                    _postprocess(task, backend, run_result, qid)
             except BaseException as error:
                 raised.append(error)
                 raise

@@ -28,7 +28,6 @@ from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     OneQubitBatchRunner,
     has_label,
-    per_qubit_postprocess,
 )
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.validation import DEFAULT_RABI_R2_THRESHOLD
@@ -225,7 +224,6 @@ class CheckRabi(QubexTask):
     )
 
     @override
-    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

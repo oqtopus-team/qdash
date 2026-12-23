@@ -21,7 +21,6 @@ from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     OneQubitBatchRunner,
-    per_qubit_postprocess,
 )
 from qdash_qubex.tasks._runtime.input_loading import (
     qubit_role_data_sources,
@@ -78,7 +77,6 @@ class CheckOptimalReadoutFrequency(QubexTask):
     )
 
     @override
-    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

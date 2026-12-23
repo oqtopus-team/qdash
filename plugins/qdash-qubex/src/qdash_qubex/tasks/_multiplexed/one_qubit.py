@@ -15,8 +15,10 @@ multi-target Qubex call, or, when the task gives none because Qubex cannot
 measure its targets independently in one call, runs each qubit of the group in
 turn with the task's ``run``.
 
-The task keeps its own base class. It returns the runner as its ``batch_runner``
-and decorates its ``postprocess`` with :func:`per_qubit_postprocess`.
+The task keeps its own base class and returns the runner as its ``batch_runner``.
+The runner's ``postprocess`` hands the task's ``postprocess`` each qid's own part
+of the batch result with that qid's own inputs, so the task's ``postprocess`` is
+the same for a single run and a batch.
 
 Batch execution skips ``preprocess`` and ``prepare_run``, so each qubit's inputs
 are resolved from its own stored calibration (or its re-execution snapshot),
@@ -32,13 +34,12 @@ always ends the batch, however it is wrapped.
 
 from __future__ import annotations
 
-import functools
 import logging
 import math
 from collections.abc import Callable, Generator, Mapping
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Final, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Final
 
 from typing_extensions import override
 
@@ -215,11 +216,11 @@ BatchRawData = Callable[[QubitGroupResults, list[str]], dict[str, list[Any]]]
 class OneQubitBatchRunner(BatchRunner):
     """The ``batch_runner`` of a one-qubit Qubex task: measures its qids group by group.
 
-    The task keeps its own base class, returns one runner per task instance as its
+    The task keeps its own base class and returns one runner per task instance as its
     ``batch_runner`` (a ``functools.cached_property``, since the runner holds the
-    batch's per-qid inputs and run parameters), and decorates its ``postprocess``
-    with :func:`per_qubit_postprocess`. The executor drives every batch hook of the
-    runner, so the task overrides none of them.
+    batch's per-qid inputs and run parameters). The executor drives every batch hook
+    of the runner, including :meth:`postprocess`, so the task overrides none of them
+    and its ``postprocess`` serves single runs and batches alike.
 
     The task's steps are passed in. ``measure_group`` measures one group of qubits
     with one multi-target Qubex call and returns each qid's result; without it,
@@ -707,6 +708,47 @@ class OneQubitBatchRunner(BatchRunner):
             for qid in qids
         }
 
+    @override
+    def postprocess(
+        self,
+        backend: QubexBackend,
+        execution_id: str,
+        run_result: RunResult,
+        qid: str,
+    ) -> PostProcessResult | None:
+        """Postprocess one qid of a batch with the task's ``postprocess``, as if it ran alone.
+
+        The task's ``postprocess`` sees only ``qid``'s own part of the batch result and
+        ``qid``'s own resolved inputs and run parameters, so it reads the same result
+        shape as after a single run. A qid the batch skipped fails with the reason it
+        was skipped, and a part of the qid's result Qubex left out fails only that qid.
+        ``None`` for a result that is not a batch result, which the task's
+        ``postprocess`` then reads unchanged.
+        """
+        batch = run_result.raw_result
+        if not isinstance(batch, QubitGroupResults):
+            return None
+        task = self.task
+        error = batch.errors.get(qid)
+        if error is None and qid not in batch.results:
+            error = f"{task.name} produced no result for qid {qid}"
+        if error is not None:
+            return PostProcessResult(output_parameters={}, validation_error=error)
+        single = RunResult(raw_result=batch.results[qid], r2=run_result.r2)
+        # A note save here follows the batch's measurement, as in the batch run.
+        with measured_batch_scope(task), self.qubit_inputs(qid):
+            try:
+                return task.postprocess(backend, execution_id, single, qid)
+            except (KeyError, IndexError) as missing:
+                if ends_batch(missing):
+                    raise
+                return PostProcessResult(
+                    output_parameters={},
+                    validation_error=(
+                        f"{task.name} result for {batch.labels[qid]} lacks {missing!r}"
+                    ),
+                )
+
     def frequency_overrides(self, backend: QubexBackend, qids: list[str]) -> dict[str, float]:
         """The control frequencies that differ from Qubex's, by qubit label.
 
@@ -769,61 +811,3 @@ class OneQubitBatchRunner(BatchRunner):
                 )
             stack.enter_context(self.group_frequency_overrides(backend, qids))
             yield
-
-
-class OneQubitBatchTask(Protocol):
-    """A task whose ``batch_runner`` is a :class:`OneQubitBatchRunner`."""
-
-    @property
-    def name(self) -> str: ...
-
-    @property
-    def batch_runner(self) -> OneQubitBatchRunner: ...
-
-
-# Bound to the whole method type so the decorated method keeps its parameter names,
-# which ``TaskProtocol.postprocess`` takes by keyword.
-_Postprocess = TypeVar("_Postprocess", bound=Callable[..., PostProcessResult])
-
-
-def per_qubit_postprocess(method: _Postprocess) -> _Postprocess:
-    """Postprocess one qid of a batch as if it had run alone.
-
-    A batch qid sees its own result and its own resolved inputs, which the task's
-    ``batch_runner`` holds; a qid the batch skipped fails with the reason it was
-    skipped. A result of a single run passes through unchanged.
-    """
-
-    @functools.wraps(method)
-    def postprocess(
-        self: OneQubitBatchTask,
-        backend: QubexBackend,
-        execution_id: str,
-        run_result: RunResult,
-        qid: str,
-    ) -> PostProcessResult:
-        batch = run_result.raw_result
-        if not isinstance(batch, QubitGroupResults):
-            return method(self, backend, execution_id, run_result, qid)
-        error = batch.errors.get(qid)
-        if error is None and qid not in batch.results:
-            error = f"{self.name} produced no result for qid {qid}"
-        if error is not None:
-            return PostProcessResult(output_parameters={}, validation_error=error)
-        single = RunResult(raw_result=batch.results[qid], r2=run_result.r2)
-        # A note save here follows the batch's measurement, as in the batch run.
-        with measured_batch_scope(self), self.batch_runner.qubit_inputs(qid):
-            try:
-                return method(self, backend, execution_id, single, qid)
-            except (KeyError, IndexError) as missing:
-                if ends_batch(missing):
-                    raise
-                # A part of the qid's result Qubex left out fails only this qid.
-                return PostProcessResult(
-                    output_parameters={},
-                    validation_error=(
-                        f"{self.name} result for {batch.labels[qid]} lacks {missing!r}"
-                    ),
-                )
-
-    return cast("_Postprocess", postprocess)

@@ -24,7 +24,6 @@ from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
     OneQubitBatchRunner,
-    per_qubit_postprocess,
 )
 from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks.base import (
@@ -96,7 +95,6 @@ class CheckT1(QubexTask):
     )
 
     @override
-    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -110,21 +108,11 @@ class CheckT1(QubexTask):
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
-        exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        with self.session_overrides(
-            backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
-        ):
-            result = exp.t1_experiment(
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                targets=[label],
-            )
-
-        r2 = result.data[label].r2
-        return RunResult(raw_result=result, r2={qid: r2})
+        result = self._measure_t1(
+            backend, {label: self._get_calibration_value("readout_amplitude")}
+        )
+        return RunResult(raw_result=result, r2={qid: result.data[label].r2})
 
     @cached_property
     @override
@@ -140,12 +128,28 @@ class CheckT1(QubexTask):
         )
 
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
-        """Measure every group qubit's T1 in one Qubex call, as ``run`` does for one."""
-        with self.batch_runner.readout_amplitudes(backend, qids) as labels:
-            result = self.get_experiment(backend).t1_experiment(
+        """Measure every group qubit's T1 in one Qubex call, each with its own inputs."""
+        runner = self.batch_runner
+        labels = [self.get_qubit_label(backend, qid) for qid in qids]
+        result = self._measure_t1(
+            backend,
+            {
+                label: runner.input_value(qid, "readout_amplitude")
+                for qid, label in zip(qids, labels, strict=True)
+            },
+        )
+        return dict.fromkeys(qids, result)
+
+    def _measure_t1(self, backend: QubexBackend, readout_amplitudes: dict[str, float]) -> Any:
+        """Measure T1 of every labelled qubit in one Qubex call: the single and batch path.
+
+        ``readout_amplitudes`` maps each target label to its readout amplitude, applied
+        for the call only, so a single run and a batch group measure the same way.
+        """
+        with self.session_overrides(backend, readout_amplitude=readout_amplitudes):
+            return self.get_experiment(backend).t1_experiment(
                 time_range=self.run_parameters["time_range"].get_value(),
                 n_shots=self.run_parameters["shots"].get_value(),
                 shot_interval=self.run_parameters["interval"].get_value(),
-                targets=labels,
+                targets=list(readout_amplitudes),
             )
-        return dict.fromkeys(qids, result)

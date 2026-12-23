@@ -159,6 +159,7 @@ def test_every_hook_but_run_defaults_to_doing_nothing() -> None:
     assert runner.input_parameters("0") is None
     assert runner.post_run_parameters("0") is None
     assert runner.extract_raw_data(object(), run_result, ["0"]) is None
+    assert runner.postprocess(object(), "exec", run_result, "0") is None
 
 
 def test_a_task_without_a_runner_or_batch_run_runs_one_qid_at_a_time() -> None:

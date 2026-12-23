@@ -39,7 +39,7 @@ from qdash_qubex.tasks.one_qubit_coarse.check_optimal_readout_frequency import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from qdash.plugin_sdk import InputParameterSpec
+    from qdash.plugin_sdk import InputParameterSpec, PostProcessResult, RunResult
 
 QIDS = [str(qid) for qid in range(12)]
 GROUPS = [["0", "4", "8"], ["1", "5", "9"], ["2", "6", "10"], ["3", "7", "11"]]
@@ -50,6 +50,15 @@ def _runner(task: BaseTask) -> OneQubitBatchRunner:
     runner = task.batch_runner
     assert isinstance(runner, OneQubitBatchRunner)
     return runner
+
+
+def _postprocess(
+    task: BaseTask, backend: Any, run_result: RunResult, qid: str
+) -> PostProcessResult:
+    """Postprocess batch qid ``qid`` as the executor does, through ``task``'s runner."""
+    result = _runner(task).postprocess(backend, "exec", run_result, qid)
+    assert result is not None
+    return result
 
 
 class Quel3ExecutionOutcomeUnknown(RuntimeError):
@@ -374,8 +383,8 @@ class TestReadoutOptimization:
         single = single_task.postprocess(backend, "exec", single_task.run(backend, "4"), "4")
         batch_task = task_class()
 
-        batched = batch_task.postprocess(
-            backend, "exec", _runner(batch_task).run(backend, ["0", "4"]), "4"
+        batched = _postprocess(
+            batch_task, backend, _runner(batch_task).run(backend, ["0", "4"]), "4"
         )
 
         assert batched.validation_error is None
@@ -423,7 +432,7 @@ class TestReadoutClassification:
         backend = _backend(ReadoutClassification, ["0", "4"])
         task = ReadoutClassification()
 
-        batched = task.postprocess(backend, "exec", task.batch_runner.run(backend, ["0", "4"]), "4")
+        batched = _postprocess(task, backend, _runner(task).run(backend, ["0", "4"]), "4")
 
         assert batched.validation_error is None
         assert single.validation_error is None
@@ -573,7 +582,7 @@ class TestRandomizedBenchmarking:
         assert sorted(run_result.raw_result.results) == ["0", "8"]
         assert run_result.r2 is not None
         assert "4" not in run_result.r2
-        failed = task.postprocess(backend, "exec", run_result, "4")
+        failed = _postprocess(task, backend, run_result, "4")
         assert failed.validation_error == run_result.raw_result.errors["4"]
 
     def test_a_qubit_without_a_fit_r2_fails_alone(self) -> None:
@@ -611,7 +620,7 @@ class TestRandomizedBenchmarking:
         single = single_task.postprocess(backend, "exec", single_task.run(backend, "4"), "4")
         task = task_class()
 
-        batched = task.postprocess(backend, "exec", _runner(task).run(backend, ["0", "4"]), "4")
+        batched = _postprocess(task, backend, _runner(task).run(backend, ["0", "4"]), "4")
 
         assert batched.validation_error is None
         assert single.validation_error is None
