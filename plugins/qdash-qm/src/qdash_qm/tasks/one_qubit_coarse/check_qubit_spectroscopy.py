@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar, Final
+from typing import Any, ClassVar, Final
 
 import numpy as np
 from typing_extensions import override
@@ -28,16 +28,15 @@ from qdash_qm.tasks.base import (
     check_amplitude_scales,
     check_count,
     check_intermediate_frequency,
+    check_name,
     check_scaled_peak,
     check_sweep,
     check_wait_ns,
+    fit_quality,
     retune,
     rf_frequency_hz,
 )
 from qdash_qm.tasks.qua_compat import declare_output_stream, settle_after_readout
-
-if TYPE_CHECKING:
-    from qdash_qm.backend import QMBackend
 
 PROGRAM_NAME: Final = "qm.qua.qubit_spectroscopy"
 _HZ_PER_GHZ: Final = 1e9
@@ -204,14 +203,14 @@ class CheckQubitSpectroscopy(QMTask):
                 or the amplitude scale is outside the QUA range.
 
         """
-        detunings_hz = check_sweep("detuning_range", self.run_sweep("detuning_range"))
+        detunings_hz = check_sweep("detuning_range", self.run_int_sweep("detuning_range"))
         n_avg = check_count("n_avg", self.run_int("n_avg"))
         relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
-        drive_operation = self.run_str("drive_operation")
+        drive_operation = check_name("drive_operation", self.run_str("drive_operation"))
         (amplitude_scale,) = check_amplitude_scales(
             "amplitude_scale", (self.run_float("amplitude_scale"),)
         )
-        readout_hz = self.input_hz("readout_frequency")
+        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,
@@ -232,13 +231,6 @@ class CheckQubitSpectroscopy(QMTask):
                 "readout_frequency_hz": readout_hz,
             },
         )
-
-    @override
-    def run(self, backend: QMBackend, qid: str) -> RunResult:
-        """Run the qubit spectroscopy program on the QuAM qubit of ``qid``."""
-        qm_backend = self.qm_backend(backend)
-        request = self.program_request(qm_backend.resolve_qubit(qid))
-        return RunResult(raw_result=qm_backend.run_qua_program(request))
 
     @override
     def raw_axes(self, result: QuaProgramResult) -> dict[str, np.ndarray]:
@@ -275,17 +267,22 @@ class CheckQubitSpectroscopy(QMTask):
             marker=center_ghz,
             marker_label="qubit_frequency",
         )
+        quality = fit_quality(fit)
         if problem is not None or fit is None or center_ghz is None:
-            return self.reject(qid, problem or "no fit", figure)
+            return self.reject(
+                self.rejection(qid, problem or "no fit"), figures=[figure], quality_metrics=quality
+            )
         if center_ghz <= 0:
             return self.reject(
-                qid, f"the fitted qubit frequency {center_ghz} GHz is not positive", figure
+                self.rejection(qid, f"the fitted qubit frequency {center_ghz} GHz is not positive"),
+                figures=[figure],
+                quality_metrics=quality,
             )
         error = fit.errors["center"]
-        self.output_parameters["qubit_frequency"].value = center_ghz
-        self.output_parameters["qubit_frequency"].error = (
-            None if error is None else error / _HZ_PER_GHZ
-        )
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id), figures=[figure]
+        return self.accept(
+            outputs={
+                "qubit_frequency": (center_ghz, None if error is None else error / _HZ_PER_GHZ)
+            },
+            figures=[figure],
+            quality_metrics=quality,
         )

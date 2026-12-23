@@ -129,7 +129,7 @@ class CheckRabi(QbloxTask):
         """
         amplitudes = check_amplitudes(
             "amplitude_range",
-            check_uniform_sweep("amplitude_range", self.run_float_sweep("amplitude_range")),
+            check_uniform_sweep("amplitude_range", self.run_sweep("amplitude_range")),
         )
         repetitions = check_count("repetitions", self.run_int("repetitions"))
         qubit = self.input_hz("qubit_frequency")
@@ -182,17 +182,22 @@ class CheckRabi(QbloxTask):
             marker_label="pi_amplitude",
         )
         if problem is not None or fit is None or pi_amplitude is None:
-            return self.reject(qid, problem or "no fit", result, figure)
+            return self.reject_fit(qid, problem or "no fit", result, figure, fit)
         if not amplitudes[0] < pi_amplitude <= amplitudes[-1]:
-            return self.reject(
+            return self.reject_fit(
                 qid,
                 f"the pi rotation at amp180={pi_amplitude:.4f} lies outside the swept "
                 f"{amplitudes[0]:.4f}..{amplitudes[-1]:.4f}",
                 result,
                 figure,
+                fit,
             )
-        self.output_parameters["pi_amplitude"].value = pi_amplitude
-        self.output_parameters["pi_amplitude"].error = fit.errors["pi_scale"]
-        self.output_parameters["rabi_amplitude"].value = fit.params["amplitude"]
-        self.output_parameters["rabi_amplitude"].error = fit.errors["amplitude"]
-        return self.accept(execution_id, result, [figure])
+        return self.accept_fit(
+            result,
+            figure,
+            fit,
+            {
+                "pi_amplitude": (pi_amplitude, fit.errors["pi_scale"]),
+                "rabi_amplitude": (fit.params["amplitude"], fit.errors["amplitude"]),
+            },
+        )

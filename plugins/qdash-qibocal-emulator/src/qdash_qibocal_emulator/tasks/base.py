@@ -63,15 +63,16 @@ def fitted_entry(results: Any, target: QubitTarget) -> Any:
         return None
 
 
-def frequency_sweep(frequency_range: Any, width_mhz: float, step_mhz: float) -> tuple[Any, ...]:
+def frequency_sweep(
+    frequency_range: tuple[float, float, float] | None, width_mhz: float, step_mhz: float
+) -> tuple[Any, ...]:
     """Return a Qibocal ``frequency`` range in Hz from QDash run parameters.
 
     An explicit ``(start, stop, step)`` range in GHz sweeps those absolute frequencies;
     without one, the sweep is centered on the platform's current frequency.
     """
     if frequency_range is not None:
-        start, stop, step = (float(v) for v in frequency_range)
-        return ghz_range_to_hz((start, stop, step))
+        return ghz_range_to_hz(frequency_range)
     return ("center", mhz_to_hz(width_mhz), mhz_to_hz(step_mhz))
 
 
@@ -173,25 +174,37 @@ class QibocalEmulatorTask(BaseTask):
         """Apply the final effective inputs to the platform before the protocol runs."""
         self.qibocal_backend(backend).apply_qubit_parameters(qid, self.platform_inputs())
 
-    def input_value(self, key: str) -> float:
-        """Return a resolved numeric input.
+    def run_bounds(self, key: str) -> tuple[float, float, float]:
+        """Return the ``(start, stop, step)`` bounds of sweep run parameter ``key``.
+
+        Qibocal takes the bounds and builds the sweep itself, so the points are not expanded.
 
         Raises:
-            ValueError: If the input has no finite numeric value.
+            ValueError: If the parameter has no bounds or a bound is not a finite number.
 
         """
-        value = self.input_parameters[key].value
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-        ):
-            raise ValueError(f"{self.name} input {key!r} has no numeric value: {value!r}")
-        return float(value)
+        bounds = self.optional_run_bounds(key)
+        if bounds is None:
+            raise ValueError(f"{self.name} run parameter {key!r} needs [start, stop, step]")
+        return bounds
 
-    def run_value(self, key: str) -> Any:
-        """Return the raw value of run parameter ``key``."""
-        return self.run_parameters[key].value
+    def optional_run_bounds(self, key: str) -> tuple[float, float, float] | None:
+        """Return the bounds of sweep run parameter ``key``, or ``None`` when it is blank.
+
+        Raises:
+            ValueError: If a bound is a bool or not a finite number, or there are not three.
+
+        """
+        value = self.run_parameters[key].value
+        if value is None:
+            return None
+        if isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or len(value) != 3:
+            raise ValueError(f"{self.name} run parameter {key!r} needs [start, stop, step]")
+        bounds = tuple(finite_or_none(bound) for bound in value)
+        start, stop, step = bounds
+        if start is None or stop is None or step is None:
+            raise ValueError(f"{self.name} run parameter {key!r} has a non-finite bound: {value!r}")
+        return start, stop, step
 
     def run_protocol(
         self, backend: BaseBackend, qid: str, parameters: Mapping[str, Any]

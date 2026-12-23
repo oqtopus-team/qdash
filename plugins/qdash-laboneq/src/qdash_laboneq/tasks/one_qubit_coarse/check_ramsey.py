@@ -107,7 +107,7 @@ class CheckRamsey(LabOneQTask):
                 fringe fit resolves on the delay grid, or the count or an input is invalid.
 
         """
-        delays = self.run_sweep("delay_range") * _S_PER_NS
+        delays = self.run_increasing_sweep("delay_range") * _S_PER_NS
         detuning = self.run_float("detuning")
         if delays[0] < 0:
             raise ValueError("delay_range must not be negative")
@@ -128,7 +128,7 @@ class CheckRamsey(LabOneQTask):
             sweep=delays,
             temporary_parameters=temporary,
             options={
-                "count": self.run_int("count"),
+                "count": self.run_count("count"),
                 "detuning": detuning,
                 "drive_frequency": drive,
             },
@@ -162,22 +162,25 @@ class CheckRamsey(LabOneQTask):
             x_scale=_US_PER_S,
         )
         if problem is not None or fit is None or t2_star_us is None:
-            return self.reject(qid, problem or "no fit", figure, result)
+            return self.reject_fit(qid, problem or "no fit", figure, result, fit)
         fringe = fit.params["frequency"]
         detuning = float(result.request.options["detuning"])
         drive = float(result.request.options["drive_frequency"])
-        self.output_parameters["t2_star"].value = t2_star_us
         tau_error = fit.errors["tau"]
-        self.output_parameters["t2_star"].error = (
-            None if tau_error is None else tau_error * _US_PER_S
-        )
         frequency_error = fit.errors["frequency"]
-        self.output_parameters["ramsey_frequency"].value = fringe / _HZ_PER_MHZ
-        self.output_parameters["ramsey_frequency"].error = (
-            None if frequency_error is None else frequency_error / _HZ_PER_MHZ
+        return self.accept_fit(
+            result,
+            figure,
+            fit,
+            {
+                "t2_star": (t2_star_us, None if tau_error is None else tau_error * _US_PER_S),
+                "ramsey_frequency": (
+                    fringe / _HZ_PER_MHZ,
+                    None if frequency_error is None else frequency_error / _HZ_PER_MHZ,
+                ),
+                "qubit_frequency": (
+                    (drive + detuning - fringe) / _HZ_PER_GHZ,
+                    None if frequency_error is None else frequency_error / _HZ_PER_GHZ,
+                ),
+            },
         )
-        self.output_parameters["qubit_frequency"].value = (drive + detuning - fringe) / _HZ_PER_GHZ
-        self.output_parameters["qubit_frequency"].error = (
-            None if frequency_error is None else frequency_error / _HZ_PER_GHZ
-        )
-        return self.accept(execution_id, result, figure)

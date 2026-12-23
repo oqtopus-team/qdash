@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar, Final
+from typing import Any, ClassVar, Final
 
 import numpy as np
 from typing_extensions import override
@@ -28,14 +28,13 @@ from qdash_qm.tasks.base import (
     QMTask,
     check_amplitude_scales,
     check_count,
+    check_name,
     check_scaled_peak,
     check_wait_ns,
+    fit_quality,
     retune,
 )
 from qdash_qm.tasks.qua_compat import declare_output_stream, settle_after_readout
-
-if TYPE_CHECKING:
-    from qdash_qm.backend import QMBackend
 
 PROGRAM_NAME: Final = "qm.qua.power_rabi"
 
@@ -183,7 +182,7 @@ class CheckRabi(QMTask):
                 ``amplitude_scale`` range, steps below its resolution, or a count is invalid.
 
         """
-        scales = check_amplitude_scales("amplitude_range", self.run_float_sweep("amplitude_range"))
+        scales = check_amplitude_scales("amplitude_range", self.run_sweep("amplitude_range"))
         if len(scales) < 2:
             raise ValueError("amplitude_range needs at least two points")
         steps = np.diff(scales)
@@ -193,9 +192,9 @@ class CheckRabi(QMTask):
             raise ValueError("amplitude_range steps below the QUA amplitude resolution 2^-16")
         n_avg = check_count("n_avg", self.run_int("n_avg"))
         relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
-        pi_operation = self.run_str("pi_operation")
-        drive_hz = self.input_hz("qubit_frequency")
-        readout_hz = self.input_hz("readout_frequency")
+        pi_operation = check_name("pi_operation", self.run_str("pi_operation"))
+        drive_hz = self.input_float("qubit_frequency", unit=Unit.Hz)
+        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,
@@ -216,13 +215,6 @@ class CheckRabi(QMTask):
                 "readout_frequency_hz": readout_hz,
             },
         )
-
-    @override
-    def run(self, backend: QMBackend, qid: str) -> RunResult:
-        """Run the power Rabi program on the QuAM qubit of ``qid``."""
-        qm_backend = self.qm_backend(backend)
-        request = self.program_request(qm_backend.resolve_qubit(qid))
-        return RunResult(raw_result=qm_backend.run_qua_program(request))
 
     @override
     def postprocess(
@@ -253,26 +245,35 @@ class CheckRabi(QMTask):
             marker=pi_scale,
             marker_label="pi_scale",
         )
+        quality = fit_quality(fit)
         if problem is not None or fit is None or pi_scale is None:
-            return self.reject(qid, problem or "no fit", figure)
+            return self.reject(
+                self.rejection(qid, problem or "no fit"),
+                figures=[figure],
+                quality_metrics=quality,
+            )
         if pi_scale <= 0 or not float(scales.min()) <= pi_scale <= float(scales.max()):
             return self.reject(
-                qid,
-                f"the fitted pi_scale {pi_scale:.4f} lies outside the swept amplitude scales",
-                figure,
+                self.rejection(
+                    qid,
+                    f"the fitted pi_scale {pi_scale:.4f} lies outside the swept amplitude scales",
+                ),
+                figures=[figure],
+                quality_metrics=quality,
             )
         pulse_amplitude = result.metadata.get("pulse_amplitude")
         if isinstance(pulse_amplitude, bool) or not isinstance(pulse_amplitude, (int, float)):
             raise TypeError(f"{result.request.name} recorded no pulse amplitude")
         pi_error = fit.errors["pi_scale"]
-        self.output_parameters["pi_scale"].value = pi_scale
-        self.output_parameters["pi_scale"].error = pi_error
-        self.output_parameters["pi_amplitude"].value = float(pulse_amplitude) * pi_scale
-        self.output_parameters["pi_amplitude"].error = (
-            None if pi_error is None else abs(float(pulse_amplitude)) * pi_error
-        )
-        self.output_parameters["rabi_amplitude"].value = fit.params["amplitude"]
-        self.output_parameters["rabi_amplitude"].error = fit.errors["amplitude"]
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id), figures=[figure]
+        return self.accept(
+            outputs={
+                "pi_scale": (pi_scale, pi_error),
+                "pi_amplitude": (
+                    float(pulse_amplitude) * pi_scale,
+                    None if pi_error is None else abs(float(pulse_amplitude)) * pi_error,
+                ),
+                "rabi_amplitude": (fit.params["amplitude"], fit.errors["amplitude"]),
+            },
+            figures=[figure],
+            quality_metrics=quality,
         )

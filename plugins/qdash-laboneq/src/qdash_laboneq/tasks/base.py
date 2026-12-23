@@ -30,16 +30,14 @@ from qdash.plugin_sdk import (
     FigureArtifact,
     PostProcessResult,
     PreFitRawData,
-    PreProcessResult,
     RunResult,
     TaskWarning,
 )
-from qdash.plugin_sdk.input_resolution import resolve_database_inputs
 from qdash_laboneq.backend import AcquisitionResult, ExperimentRequest, LabOneQBackend
 from qdash_laboneq.backend.mapping import PARAMETER_MAP
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping
 
     from qdash_laboneq.analysis.fitting import FitResult
     from qdash_laboneq.backend.qpu import QuantumElementView
@@ -84,71 +82,31 @@ class LabOneQTask(BaseTask):
         """
         raise NotImplementedError
 
-    @override
-    def run_int(self, key: str) -> int:
-        """Return run parameter ``key`` as a positive integer.
+    def run_count(self, key: str) -> int:
+        """Return run parameter ``key`` as a positive integer, such as an average count.
 
         Raises:
+            TypeError: If the value is not a number.
             ValueError: If the value is not a positive integral number.
 
         """
-        value = self.run_parameters[key].value
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or value != int(value)
-            or value < 1
-        ):
+        value = self.run_int(key)
+        if value < 1:
             raise ValueError(
-                f"{self.name} run parameter {key!r} must be a positive integer: {value!r}"
+                f"{self.name} run parameter {key!r} must be a positive integer: {value}"
             )
-        return int(value)
+        return value
 
-    @override
-    def run_float(self, key: str) -> float:
-        """Return run parameter ``key`` as a finite float.
+    def run_increasing_sweep(self, key: str) -> np.ndarray:
+        """Return the points of sweep run parameter ``key`` as an array, strictly increasing.
 
         Raises:
-            ValueError: If the value is not a finite number.
-
-        """
-        value = self.run_parameters[key].value
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-        ):
-            raise ValueError(
-                f"{self.name} run parameter {key!r} must be a finite number: {value!r}"
-            )
-        return float(value)
-
-    @override
-    def run_sweep(self, key: str) -> np.ndarray:
-        """Return the points of sweep run parameter ``key``, strictly increasing.
-
-        A sweep constructor (``np.linspace``, ``np.arange``) is expanded by the SDK; a ``list``
-        value is taken as explicit points.
-
-        Raises:
-            TypeError: If the value is not a sweep.
+            TypeError: If the value is not a sweep of numbers.
             ValueError: If a point is not finite, there are fewer than two, or they do not
                 increase.
 
         """
-        model = self.run_parameters[key]
-        if not isinstance(model.value, (list, tuple)):
-            raise TypeError(f"{self.name} run parameter {key!r} must be a sweep: {model.value!r}")
-        try:
-            points = list(model.get_value())
-        except (TypeError, ValueError) as e:
-            raise ValueError(f"{self.name} run parameter {key!r} is not a sweep: {e}") from e
-        if any(
-            isinstance(p, bool) or not isinstance(p, (int, float)) or not math.isfinite(p)
-            for p in points
-        ):
-            raise ValueError(f"{self.name} run parameter {key!r} must hold finite numbers")
-        values = np.asarray(points, dtype=np.float64)
+        values = np.asarray(self.run_sweep(key), dtype=np.float64)
         if values.size < 2 or np.any(np.diff(values) <= 0):
             raise ValueError(
                 f"{self.name} run parameter {key!r} needs at least two increasing points"
@@ -166,11 +124,10 @@ class LabOneQTask(BaseTask):
         temporary: dict[str, float] = {}
         for key, model in self.input_parameters.items():
             mapping = PARAMETER_MAP.get(key)
-            if mapping is None or model.value is None:
+            value = None if mapping is None else self.input_float(key)
+            if mapping is None or value is None:
                 continue
-            if isinstance(model.value, bool) or not isinstance(model.value, (int, float)):
-                raise TypeError(f"{self.name} input {key!r} is not a number: {model.value!r}")
-            temporary[mapping.native_name] = mapping.to_native(model.value, model.unit)
+            temporary[mapping.native_name] = mapping.to_native(value, model.unit)
         return temporary
 
     @staticmethod
@@ -189,25 +146,6 @@ class LabOneQTask(BaseTask):
         if value is None:
             raise ValueError(f"Quantum element {baseline.uid} has no {name} to center the sweep on")
         return value
-
-    @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        """Resolve the declared inputs from the qubit's stored calibration.
-
-        The serialized QPU supplies every parameter; an input only overrides what it names, for
-        this experiment.
-        """
-        declarations = type(self).input_spec
-        if declarations and qid and not self.input_parameters_from_snapshot:
-            stored = self.laboneq_backend(backend).calibration_data(qid)
-            resolved = resolve_database_inputs(declarations, stored, self.input_parameters)
-            # Keep what was stored before failing: QDash applies input overrides after a failed
-            # preprocess, and they may supply only the missing inputs.
-            self.input_parameters = resolved.inputs
-            resolved.raise_for_missing()
-        return PreProcessResult(
-            input_parameters=self.input_parameters, run_parameters=self.run_parameters
-        )
 
     def _request(self, backend: BaseBackend, qid: str) -> tuple[LabOneQBackend, ExperimentRequest]:
         laboneq = self.laboneq_backend(backend)
@@ -300,31 +238,35 @@ class LabOneQTask(BaseTask):
             )
         ]
 
-    @override
-    def accept(
-        self, execution_id: str, result: AcquisitionResult, figure: FigureArtifact
+    def accept_fit(
+        self,
+        result: AcquisitionResult,
+        figure: FigureArtifact,
+        fit: FitResult,
+        outputs: Mapping[str, float | tuple[float, float | None]],
     ) -> PostProcessResult:
-        """Return the outputs written so far, with the figure and provenance warnings."""
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
+        """Return ``outputs`` with the figure, the fit's R², and the provenance warnings."""
+        return self.accept(
+            outputs=outputs,
             figures=[figure],
             warnings=self.provenance_warnings(result),
+            quality_metrics=fit_metrics(fit),
         )
 
-    @override
-    def reject(
+    def reject_fit(
         self,
         qid: str,
         reason: str,
-        figure: FigureArtifact | Sequence[FigureArtifact],
+        figure: FigureArtifact,
         result: AcquisitionResult,
+        fit: FitResult | None,
     ) -> PostProcessResult:
-        """Return a result QDash saves the figures of but stores no output from."""
-        return PostProcessResult(
-            output_parameters={},
-            figures=[figure] if isinstance(figure, FigureArtifact) else list(figure),
-            validation_error=f"{self.name} rejected qid={qid}: {reason}",
+        """Return a result QDash saves the figure, raw data, and fit R² of but no output from."""
+        return self.reject(
+            f"{self.name} rejected qid={qid}: {reason}",
+            figures=[figure],
             warnings=self.provenance_warnings(result),
+            quality_metrics=fit_metrics(fit),
         )
 
     def check_fit(self, fit: FitResult, shape_parameter: str) -> str | None:
@@ -341,3 +283,10 @@ class LabOneQTask(BaseTask):
         if fit.at_bound:
             return f"the fitted {shape_parameter} lies at the edge of the sweep's search range"
         return None
+
+
+def fit_metrics(fit: FitResult | None) -> dict[str, float]:
+    """Return the fit's R² as a quality metric, or nothing when there is no finite R²."""
+    if fit is None or not math.isfinite(fit.r2):
+        return {}
+    return {"r2": fit.r2}

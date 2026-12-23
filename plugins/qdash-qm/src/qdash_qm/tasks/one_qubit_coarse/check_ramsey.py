@@ -22,7 +22,7 @@ and between 1 and 1.05 times it the slower fringe is too slow.
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any, ClassVar, Final
+from typing import Any, ClassVar, Final
 
 import numpy as np
 from typing_extensions import override
@@ -50,13 +50,11 @@ from qdash_qm.tasks.base import (
     check_delay_sweep,
     check_scaled_peak,
     check_wait_ns,
+    fit_quality,
     retune,
     rf_frequency_hz,
 )
 from qdash_qm.tasks.qua_compat import declare_output_stream, settle_after_readout
-
-if TYPE_CHECKING:
-    from qdash_qm.backend import QMBackend
 
 PROGRAM_NAME: Final = "qm.qua.ramsey"
 DETUNING_SIGNS: Final = (1, -1)
@@ -231,7 +229,7 @@ class CheckRamsey(QMTask):
                 invalid.
 
         """
-        delays_ns = check_delay_sweep("delay_range", self.run_sweep("delay_range"))
+        delays_ns = check_delay_sweep("delay_range", self.run_int_sweep("delay_range"))
         detuning_hz = self.run_int("detuning")
         if detuning_hz <= 0:
             raise ValueError(f"detuning must be a positive number of Hz, got {detuning_hz}")
@@ -243,8 +241,8 @@ class CheckRamsey(QMTask):
             )
         n_avg = check_count("n_avg", self.run_int("n_avg"))
         relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
-        drive_hz = self.input_hz("qubit_frequency")
-        readout_hz = self.input_hz("readout_frequency")
+        drive_hz = self.input_float("qubit_frequency", unit=Unit.Hz)
+        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
         signs = np.repeat(np.asarray(DETUNING_SIGNS, dtype=np.float64), len(delays_ns))
         return QuaProgramRequest(
             name=PROGRAM_NAME,
@@ -269,13 +267,6 @@ class CheckRamsey(QMTask):
                 "readout_frequency_hz": readout_hz,
             },
         )
-
-    @override
-    def run(self, backend: QMBackend, qid: str) -> RunResult:
-        """Run the Ramsey program on the QuAM qubit of ``qid``."""
-        qm_backend = self.qm_backend(backend)
-        request = self.program_request(qm_backend.resolve_qubit(qid))
-        return RunResult(raw_result=qm_backend.run_qua_program(request))
 
     @staticmethod
     def drive_frequency_hz(result: QuaProgramResult) -> float:
@@ -330,51 +321,58 @@ class CheckRamsey(QMTask):
             y_title="Projected IQ signal (a.u.)",
             x_scale=1 / _NS_PER_US,
         )
+        # Both fringes must hold, so the worse fit's R² is the result's quality.
+        quality = fit_quality(*fits.values())
+
+        def refuse(reason: str) -> PostProcessResult:
+            return self.reject(
+                self.rejection(qid, reason), figures=[figure], quality_metrics=quality
+            )
+
         if problem is not None or len(fits) != len(DETUNING_SIGNS):
-            return self.reject(qid, problem or "no fit", figure)
+            return refuse(problem or "no fit")
         # Fit frequencies are in cycles per ns.
         f_plus = fits[1].params["frequency"] / _S_PER_NS
         f_minus = fits[-1].params["frequency"] / _S_PER_NS
         if abs((f_plus + f_minus) / 2 - detuning_hz) > _DETUNING_CONSISTENCY * detuning_hz:
-            return self.reject(
-                qid,
+            return refuse(
                 f"the fringes at {f_plus / 1e3:.1f} and {f_minus / 1e3:.1f} kHz do not average "
                 f"to the {detuning_hz / 1e3:.1f} kHz detuning; the qubit may be further from "
-                "the drive than the detuning",
-                figure,
+                "the drive than the detuning"
             )
         if min(f_plus, f_minus) <= _DETUNING_CONSISTENCY * detuning_hz:
-            return self.reject(
-                qid,
+            return refuse(
                 f"the slower fringe at {min(f_plus, f_minus) / 1e3:.1f} kHz is too close to zero: "
                 f"the qubit may be about {detuning_hz / 1e3:.1f} kHz or more from the drive, "
-                "where the offset is ambiguous; run again with a larger detuning",
-                figure,
+                "where the offset is ambiguous; run again with a larger detuning"
             )
         qubit_hz = drive_hz + (f_minus - f_plus) / 2
         t2_us = (fits[1].params["tau"] + fits[-1].params["tau"]) / 2 / _NS_PER_US
         if qubit_hz <= 0 or t2_us <= 0:
-            return self.reject(qid, "the fitted qubit frequency or T2* is not positive", figure)
+            return refuse("the fitted qubit frequency or T2* is not positive")
         plus_f_error = fits[1].errors["frequency"]
         minus_f_error = fits[-1].errors["frequency"]
         plus_tau_error = fits[1].errors["tau"]
         minus_tau_error = fits[-1].errors["tau"]
-        self.output_parameters["ramsey_frequency"].value = f_plus / _HZ_PER_MHZ
-        self.output_parameters["ramsey_frequency"].error = (
-            None if plus_f_error is None else plus_f_error / _S_PER_NS / _HZ_PER_MHZ
-        )
-        self.output_parameters["qubit_frequency"].value = qubit_hz / _HZ_PER_GHZ
-        self.output_parameters["qubit_frequency"].error = (
-            None
-            if plus_f_error is None or minus_f_error is None
-            else math.hypot(plus_f_error, minus_f_error) / 2 / _S_PER_NS / _HZ_PER_GHZ
-        )
-        self.output_parameters["t2_star"].value = t2_us
-        self.output_parameters["t2_star"].error = (
-            None
-            if plus_tau_error is None or minus_tau_error is None
-            else math.hypot(plus_tau_error, minus_tau_error) / 2 / _NS_PER_US
-        )
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id), figures=[figure]
+        return self.accept(
+            outputs={
+                "ramsey_frequency": (
+                    f_plus / _HZ_PER_MHZ,
+                    None if plus_f_error is None else plus_f_error / _S_PER_NS / _HZ_PER_MHZ,
+                ),
+                "qubit_frequency": (
+                    qubit_hz / _HZ_PER_GHZ,
+                    None
+                    if plus_f_error is None or minus_f_error is None
+                    else math.hypot(plus_f_error, minus_f_error) / 2 / _S_PER_NS / _HZ_PER_GHZ,
+                ),
+                "t2_star": (
+                    t2_us,
+                    None
+                    if plus_tau_error is None or minus_tau_error is None
+                    else math.hypot(plus_tau_error, minus_tau_error) / 2 / _NS_PER_US,
+                ),
+            },
+            figures=[figure],
+            quality_metrics=quality,
         )

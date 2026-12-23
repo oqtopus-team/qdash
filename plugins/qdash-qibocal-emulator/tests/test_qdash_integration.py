@@ -182,7 +182,7 @@ def test_the_plugin_spec_contributes_the_backend_and_its_tasks():
     [backend] = PLUGIN.backends
     assert PLUGIN.id == "qibocal_emulator"
     # The spec pins the literal contract version once; the backend inherits it.
-    assert PLUGIN.sdk_api_version == "1.0.0"
+    assert PLUGIN.sdk_api_version == "1.3.0"
     assert QibocalEmulatorBackend.sdk_api_version is None
     assert backend.name == "qibocal_emulator"
     assert backend.adapter == "qdash_qibocal_emulator.backend:QibocalEmulatorBackend"

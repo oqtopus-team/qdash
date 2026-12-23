@@ -355,10 +355,14 @@ sorted order and gives back the ones it took if a later one stays busy, so confi
 that share any Cluster (`{A}` and `{A, B}`) wait for each other and never deadlock.
 
 Each lock is an in-process lock, so tasks in one worker never overlap, and with `lock_dir`
-also an exclusive `flock` on `qdash-qblox-<key>.lock` in that directory, so QDash workers in
-other processes and on other hosts that share the directory wait too. The lock file records
-the holder's host, PID, and start time, and a claim that times out raises
-`InstrumentBusyError` naming the Cluster and the holder. With the default `execution` scope,
+also an exclusive `flock` on `qdash-qblox-<key>-<sha256>.lock` in that directory, so QDash
+workers in other processes and on other hosts that share the directory wait too. The name is
+the plugin SDK's `ResourceLease` file name: the namespace and the key with unsafe characters
+replaced by `_`, each cut to 64 characters, then the SHA-256 digest of the exact namespace and
+key together. A tool that honors the same lock computes the path with
+`qdash_qblox.backend.session.lock_file_path(lock_dir, key)` rather than rebuilding the name.
+The lock file records the holder's host, PID, and start time, and a claim that times out
+raises `InstrumentBusyError` naming the Cluster and the holder. With the default `execution` scope,
 the backend holds the claim while it connects, while each schedule runs, and while it
 disconnects; with `session`, from connect to disconnect. Disconnecting stops the instrument
 coordinator and closes the Cluster instruments, so it waits for another execution's schedule

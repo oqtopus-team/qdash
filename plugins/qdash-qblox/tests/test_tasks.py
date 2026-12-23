@@ -61,6 +61,7 @@ def test_dummy_results_are_labeled_replay_everywhere(dummy, fake_qblox, task_cls
 
     assert post.validation_error is None, post.validation_error
     assert post.output_parameters
+    assert post.quality_metrics["r2"] > task_cls.r2_threshold
     [artifact, record] = raw
     assert isinstance(artifact, PreFitRawData)
     assert artifact.source_type.endswith(":replay")

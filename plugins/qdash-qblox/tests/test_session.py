@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from typing_extensions import override
 
+from qdash.plugin_sdk import ResourceBusyError, ResourceLease
 from qdash_qblox.backend import (
     InstrumentBusyError,
     InstrumentLease,
@@ -100,6 +101,42 @@ def test_a_lock_file_that_is_not_a_regular_file_is_refused(tmp_path):
     with pytest.raises(OSError, match="not a regular file"):
         claim.acquire()
     assert not claim.held
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="lock_dir needs POSIX file locks")
+def test_a_hard_linked_lock_file_is_refused(tmp_path):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("precious")
+    claim = lease("cluster-hard", lock_dir=tmp_path)
+    [path] = claim.lock_paths
+    os.link(victim, path)
+    with pytest.raises(OSError, match="hard links"):
+        claim.acquire()
+    assert not claim.held
+    assert victim.read_text() == "precious"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="lock_dir needs POSIX file locks")
+def test_the_lease_is_an_sdk_resource_lease_in_its_own_namespace(tmp_path):
+    claim = lease(["cluster-b", "cluster-a"], lock_dir=tmp_path)
+    assert isinstance(claim, ResourceLease)
+    assert claim.key == "cluster-a,cluster-b"
+    assert claim.lock_paths == tuple(
+        ResourceLease(key, lock_dir=tmp_path, namespace="qdash-qblox").lock_file_path(key)
+        for key in ("cluster-a", "cluster-b")
+    )
+    import fcntl
+
+    # Another process's flock: the file is locked but this process holds no in-process lock.
+    with claim.lock_paths[1].open("w") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        with pytest.raises(InstrumentBusyError, match=r"cluster-b .* the lock file") as busy:
+            claim.acquire()
+    assert isinstance(busy.value, ResourceBusyError)
+    assert busy.value.key == "cluster-b"
+    assert not claim.held
+    with lease("cluster-a"):
+        pass
 
 
 def test_execution_scope_claims_per_schedule_and_session_scope_for_the_connection():
@@ -316,3 +353,27 @@ def test_open_connects_only_while_holding_the_instruments():
     session.open()
     assert session.is_open
     session.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="lock_dir needs POSIX file locks")
+def test_a_busy_error_keeps_a_lock_path_and_key_that_look_like_its_message(tmp_path):
+    import fcntl
+    import json
+
+    lock_dir = tmp_path / "locks; held by laboratory"
+    key = "cluster while waiting for lab"
+    claim = lease(key, lock_dir=lock_dir, timeout_s=0.05)
+    [path] = claim.lock_paths
+    path.parent.mkdir()
+    # Another process's flock, with the holder record it wrote.
+    with path.open("w") as other:
+        other.write(json.dumps({"pid": 4242, "host": "elsewhere", "since": "noon"}))
+        other.flush()
+        fcntl.flock(other, fcntl.LOCK_EX)
+        with pytest.raises(InstrumentBusyError) as busy:
+            claim.acquire()
+    assert busy.value.key == key
+    assert busy.value.holder == "pid 4242 on elsewhere since noon"
+    assert str(busy.value).endswith(
+        f"while waiting for the lock file {path}; held by pid 4242 on elsewhere since noon"
+    )

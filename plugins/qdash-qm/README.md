@@ -186,12 +186,16 @@ is built to coexist with them:
   options when set, else from QuAM's `network` section, so a backend configured either way
   waits for the other. The lease always takes an in-process lock,
   so tasks in one worker never overlap on a cluster, and with `lock_dir` it also takes an
-  exclusive `flock` on `qdash-qm-<cluster>.lock` in that directory, so QDash workers in other
-  processes and on other hosts that share the directory wait too. The lock file records the
-  holder's host, PID, and start time, and a claim that times out raises `ClusterBusyError`
-  naming that holder. The operating system releases a `flock` when its process exits, so a
-  crashed worker never leaves the cluster locked. Other tools can honor the same lock by taking
-  an exclusive `flock` on the file.
+  exclusive `flock` on `qdash-qm-<cluster>-<sha256>.lock` in that directory, so QDash workers
+  in other processes and on other hosts that share the directory wait too. The name is the
+  plugin SDK's `ResourceLease` file name: the namespace and the cluster key with unsafe
+  characters replaced by `_`, each cut to 64 characters, then the SHA-256 digest of the exact
+  namespace and key together. The lock file records the holder's host, PID, and start time, and
+  a claim that times out raises `ClusterBusyError` naming that holder. The operating system
+  releases a `flock` when its process exits, so a crashed worker never leaves the cluster
+  locked. Other tools can honor the same lock by taking an exclusive `flock` on the file;
+  compute its path with `qdash_qm.backend.session.lock_file_path(lock_dir, cluster_key)` rather
+  than rebuilding the name.
 - With the default `execution` scope, the backend claims the cluster and opens its quantum
   machine only while a program runs, then closes the machine, so other users run between QDash
   tasks. With `session`, it holds the claim and the machine from connect to disconnect, for a

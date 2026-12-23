@@ -34,16 +34,14 @@ from qdash.plugin_sdk import (
     FigureArtifact,
     PostProcessResult,
     PreFitRawData,
-    PreProcessResult,
     RunResult,
     TaskWarning,
 )
-from qdash.plugin_sdk.input_resolution import resolve_database_inputs
 from qdash_qblox.backend import MeasurementResult, QbloxBackend, ScheduleRequest
 from qdash_qblox.tasks.provenance import ProvenanceArtifact
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from qdash_qblox.analysis.fitting import FitResult
     from qdash_qblox.backend import NativeConfig
@@ -157,94 +155,6 @@ class QbloxTask(BaseTask):
         """
         raise NotImplementedError
 
-    @override
-    def run_int(self, key: str) -> int:
-        """Return run parameter ``key`` as an integer.
-
-        Raises:
-            ValueError: If the value is not an integral number.
-
-        """
-        value = self.run_parameters[key].value
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value):
-            raise ValueError(f"{self.name} run parameter {key!r} must be an integer: {value!r}")
-        return int(value)
-
-    @override
-    def run_float(self, key: str) -> float:
-        """Return run parameter ``key`` as a finite float.
-
-        Raises:
-            ValueError: If the value is not a finite number.
-
-        """
-        value = self.run_parameters[key].value
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-        ):
-            raise ValueError(
-                f"{self.name} run parameter {key!r} must be a finite number: {value!r}"
-            )
-        return float(value)
-
-    def run_float_sweep(self, key: str) -> tuple[float, ...]:
-        """Return the points of float sweep run parameter ``key``.
-
-        A sweep constructor (``np.linspace``, ``np.arange``) is expanded by the SDK; a
-        ``list`` value is taken as explicit points.
-
-        Raises:
-            TypeError: If the value is not a sweep.
-            ValueError: If a point is not a finite number.
-
-        """
-        model = self.run_parameters[key]
-        if not isinstance(model.value, (list, tuple)):
-            raise TypeError(f"{self.name} run parameter {key!r} must be a sweep: {model.value!r}")
-        try:
-            points = list(model.get_value())
-        except (TypeError, ValueError) as e:
-            raise ValueError(f"{self.name} run parameter {key!r} is not a sweep: {e}") from e
-        if any(
-            isinstance(p, bool) or not isinstance(p, (int, float)) or not math.isfinite(p)
-            for p in points
-        ):
-            raise ValueError(f"{self.name} run parameter {key!r} must hold finite numbers")
-        return tuple(float(p) for p in points)
-
-    @override
-    def run_int_sweep(self, key: str) -> tuple[int, ...]:
-        """Return the integer points of sweep run parameter ``key``.
-
-        Raises:
-            TypeError: If the value is not a sweep.
-            ValueError: If a point is not an integer.
-
-        """
-        points = self.run_float_sweep(key)
-        if any(p != int(p) for p in points):
-            raise ValueError(f"{self.name} run parameter {key!r} must hold integers")
-        return tuple(int(p) for p in points)
-
-    def input_value(self, key: str) -> float | None:
-        """Return resolved input ``key`` in its declared unit, or ``None`` when it is not set.
-
-        Raises:
-            TypeError: If the value is not a number.
-            ValueError: If the value is not finite.
-
-        """
-        value = self.input_parameters[key].value
-        if value is None:
-            return None
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise TypeError(f"{self.name} input {key!r} is not a number: {value!r}")
-        if not math.isfinite(value):
-            raise ValueError(f"{self.name} input {key!r} is not finite: {value!r}")
-        return float(value)
-
     def input_hz(self, key: str) -> float | None:
         """Return frequency input ``key``, declared in GHz, in Hz, or ``None`` when not set.
 
@@ -252,10 +162,11 @@ class QbloxTask(BaseTask):
         positive frequency, so a ``0`` is refused rather than mistaken for "not set".
 
         Raises:
-            ValueError: If the supplied frequency is not positive.
+            TypeError: If the supplied value is not a number.
+            ValueError: If the supplied frequency is not finite or not positive.
 
         """
-        value = self.input_value(key)
+        value = self.input_float(key)
         if value is None:
             return None
         if value <= 0:
@@ -279,25 +190,6 @@ class QbloxTask(BaseTask):
         if value is None or value <= 0:
             raise ValueError(f"Device element {element!r} has no clock_freqs.{clock} frequency")
         return value
-
-    @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        """Resolve the declared inputs from the qubit's stored calibration.
-
-        The quantum device supplies the pulses and wiring; an input only overrides what it
-        names.
-        """
-        declarations = type(self).input_spec
-        if declarations and qid and not self.input_parameters_from_snapshot:
-            stored = self.qblox_backend(backend).calibration_data(qid)
-            resolved = resolve_database_inputs(declarations, stored, self.input_parameters)
-            # Keep what was stored before failing: QDash applies input overrides after a failed
-            # preprocess, and they may supply only the missing inputs.
-            self.input_parameters = resolved.inputs
-            resolved.raise_for_missing()
-        return PreProcessResult(
-            input_parameters=self.input_parameters, run_parameters=self.run_parameters
-        )
 
     @override
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:
@@ -396,31 +288,35 @@ class QbloxTask(BaseTask):
             )
         return warnings
 
-    @override
-    def accept(
-        self, execution_id: str, result: MeasurementResult, figures: list[FigureArtifact]
+    def accept_fit(
+        self,
+        result: MeasurementResult,
+        figure: FigureArtifact,
+        fit: FitResult,
+        outputs: Mapping[str, float | tuple[float, float | None]],
     ) -> PostProcessResult:
-        """Return the outputs set on this task, with the figures and origin warnings."""
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
-            figures=list(figures),
+        """Return ``outputs`` with the figure, the fit's R², and the origin warnings."""
+        return self.accept(
+            outputs=outputs,
+            figures=[figure],
             warnings=self.origin_warnings(result),
+            quality_metrics=fit_metrics(fit),
         )
 
-    @override
-    def reject(
+    def reject_fit(
         self,
         qid: str,
         reason: str,
         result: MeasurementResult,
-        figure: FigureArtifact | Sequence[FigureArtifact],
+        figure: FigureArtifact,
+        fit: FitResult | None,
     ) -> PostProcessResult:
-        """Return a result QDash saves the figures of but stores no output from."""
-        return PostProcessResult(
-            output_parameters={},
-            figures=[figure] if isinstance(figure, FigureArtifact) else list(figure),
-            validation_error=f"{self.name} rejected qid={qid}: {reason}",
+        """Return a result QDash saves the figure, raw data, and fit R² of but no output from."""
+        return self.reject(
+            f"{self.name} rejected qid={qid}: {reason}",
+            figures=[figure],
             warnings=self.origin_warnings(result),
+            quality_metrics=fit_metrics(fit),
         )
 
     def check_fit(self, fit: FitResult, shape_parameter: str) -> str | None:
@@ -444,6 +340,13 @@ class QbloxTask(BaseTask):
         return np.asarray(delays_ns, dtype=np.float64) / _NS_PER_S
 
 
+def fit_metrics(fit: FitResult | None) -> dict[str, float]:
+    """Return the fit's R² as a quality metric, or nothing when there is no finite R²."""
+    if fit is None or not math.isfinite(fit.r2):
+        return {}
+    return {"r2": fit.r2}
+
+
 __all__ = [
     "MAX_AMPLITUDE",
     "MIN_DELAY_NS",
@@ -453,4 +356,5 @@ __all__ = [
     "check_count",
     "check_delays_ns",
     "check_uniform_sweep",
+    "fit_metrics",
 ]

@@ -151,10 +151,12 @@ class CheckT1(QbloxTask):
             marker_label="T1",
         )
         if problem is not None or fit is None or t1_us is None:
-            return self.reject(qid, problem or "no fit", result, figure)
+            return self.reject_fit(qid, problem or "no fit", result, figure, fit)
         if t1_us <= 0:
-            return self.reject(qid, f"the fitted T1 {t1_us} μs is not positive", result, figure)
+            return self.reject_fit(
+                qid, f"the fitted T1 {t1_us} μs is not positive", result, figure, fit
+            )
         error = fit.errors["tau"]
-        self.output_parameters["t1"].value = t1_us
-        self.output_parameters["t1"].error = None if error is None else error / _NS_PER_US
-        return self.accept(execution_id, result, [figure])
+        return self.accept_fit(
+            result, figure, fit, {"t1": (t1_us, None if error is None else error / _NS_PER_US)}
+        )

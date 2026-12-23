@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any, ClassVar, Final
+from typing import Any, ClassVar, Final
 
 import numpy as np
 from typing_extensions import override
@@ -33,9 +33,6 @@ from qdash_qm.tasks.base import (
     retune,
 )
 from qdash_qm.tasks.qua_compat import declare_output_stream, settle_after_readout
-
-if TYPE_CHECKING:
-    from qdash_qm.backend import QMBackend
 
 PROGRAM_NAME: Final = "qm.qua.readout_classification"
 SHOT_STREAMS: Final = ("I_g", "Q_g", "I_e", "Q_e")
@@ -169,8 +166,8 @@ class ReadoutClassification(QMTask):
                 f"n_shots must be at least {MIN_SHOTS} to estimate each state's spread"
             )
         relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
-        drive_hz = self.input_hz("qubit_frequency")
-        readout_hz = self.input_hz("readout_frequency")
+        drive_hz = self.input_float("qubit_frequency", unit=Unit.Hz)
+        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,
@@ -189,13 +186,6 @@ class ReadoutClassification(QMTask):
             },
             streams=SHOT_STREAMS,
         )
-
-    @override
-    def run(self, backend: QMBackend, qid: str) -> RunResult:
-        """Run the single-shot readout program on the QuAM qubit of ``qid``."""
-        qm_backend = self.qm_backend(backend)
-        request = self.program_request(qm_backend.resolve_qubit(qid))
-        return RunResult(raw_result=qm_backend.run_qua_program(request))
 
     @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
@@ -236,15 +226,13 @@ class ReadoutClassification(QMTask):
         if classification is not None and not math.isfinite(classification.snr):
             problem = "the readout SNR is not finite: both states read out without spread"
         if problem is not None or classification is None:
-            return self.reject(qid, problem or "no result", figures)
-        values = {
-            "average_readout_fidelity": classification.average_fidelity,
-            "readout_fidelity_0": classification.fidelity_0,
-            "readout_fidelity_1": classification.fidelity_1,
-            "readout_snr": classification.snr,
-        }
-        for key, value in values.items():
-            self.output_parameters[key].value = value
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id), figures=figures
+            return self.reject(self.rejection(qid, problem or "no result"), figures=figures)
+        return self.accept(
+            outputs={
+                "average_readout_fidelity": classification.average_fidelity,
+                "readout_fidelity_0": classification.fidelity_0,
+                "readout_fidelity_1": classification.fidelity_1,
+                "readout_snr": classification.snr,
+            },
+            figures=figures,
         )

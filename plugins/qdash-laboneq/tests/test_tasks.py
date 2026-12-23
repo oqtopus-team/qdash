@@ -60,7 +60,7 @@ def test_emulated_results_recover_the_model_and_are_tagged(emulated) -> None:
         assert figure.plotly_json is not None
         assert "[emulation: synthetic data]" in figure.plotly_json["layout"]["title"]["text"]
         values.update({k: v.value for k, v in post.output_parameters.items()})
-        assert all(v.execution_id == "exec-1" for v in post.output_parameters.values())
+        assert post.quality_metrics["r2"] > task_cls.r2_threshold
     assert values["readout_frequency"] == pytest.approx(
         (7.1e9 + RESONATOR_OFFSET_HZ) / 1e9, abs=2e-5
     )
@@ -171,7 +171,7 @@ def test_ramsey_refines_the_frequency_around_the_stored_drive(make_backend) -> N
         (CheckT1, "delay_range", (-100, 1_000, 11), "must not be negative"),
         (CheckRamsey, "detuning", 50e6, "Nyquist"),
         (CheckRamsey, "count", 0, "positive integer"),
-        (CheckResonatorSpectroscopy, "detuning_range", (5, 5, 1), "two increasing points"),
+        (CheckResonatorSpectroscopy, "detuning_range", (5, 6, 1), "two increasing points"),
     ],
 )
 def test_invalid_run_parameters_fail_before_the_setup_is_claimed(
@@ -248,6 +248,8 @@ def test_bad_data_are_rejected_but_raw_data_figures_and_provenance_are_kept(
     assert message in post.validation_error
     assert "qid=0" in post.validation_error
     assert post.output_parameters == {}
+    if behavior == "noise":
+        assert post.quality_metrics["r2"] <= task.r2_threshold
     assert [w.code for w in post.warnings] == ["emulated_data"]
     assert isinstance(post.figures[0], FigureArtifact)
     assert raw and raw[0].source_type.endswith(".emulation_synthetic")

@@ -148,7 +148,7 @@ class CheckQubitSpectroscopy(QbloxTask):
             ValueError: If the sweep, the amplitude, the duration, or a count is invalid.
 
         """
-        detunings = check_uniform_sweep("detuning_range", self.run_float_sweep("detuning_range"))
+        detunings = check_uniform_sweep("detuning_range", self.run_sweep("detuning_range"))
         [amplitude] = check_amplitudes("spec_amplitude", [self.run_float("spec_amplitude")])
         duration_ns = check_count("spec_duration_ns", self.run_int("spec_duration_ns"))
         if duration_ns % TIME_GRID_NS:
@@ -218,10 +218,11 @@ class CheckQubitSpectroscopy(QbloxTask):
             marker_label="qubit_frequency",
         )
         if problem is not None or fit is None or center_ghz is None:
-            return self.reject(qid, problem or "no fit", result, figure)
+            return self.reject_fit(qid, problem or "no fit", result, figure, fit)
         error = fit.errors["center"]
-        self.output_parameters["qubit_frequency"].value = center_ghz
-        self.output_parameters["qubit_frequency"].error = (
-            None if error is None else error / _HZ_PER_GHZ
+        return self.accept_fit(
+            result,
+            figure,
+            fit,
+            {"qubit_frequency": (center_ghz, None if error is None else error / _HZ_PER_GHZ)},
         )
-        return self.accept(execution_id, result, [figure])

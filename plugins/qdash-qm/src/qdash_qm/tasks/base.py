@@ -1,8 +1,9 @@
 """Shared behavior of the calibration tasks that run on the ``qm`` backend.
 
 Each task owns its experiment: its module defines the native QUA program builder, and the
-task's ``run`` hands the backend a :class:`~qdash_qm.backend.QuaProgramRequest` carrying that
-builder, the QuAM qubit of the qid, and the sweep axes. The backend runs every request the
+task's :meth:`~QMTask.program_request` returns a :class:`~qdash_qm.backend.QuaProgramRequest`
+carrying that builder, the QuAM qubit of the qid, and the sweep axes; the shared
+:meth:`QMTask.run` hands it to the backend. The backend runs every request the
 same way (cluster lock, quantum machine, queue, timeouts, stream fetching) and returns a
 :class:`~qdash_qm.backend.QuaProgramResult`. The builders import ``qm.qua`` only when called,
 so importing a task module never needs the ``backend`` extra.
@@ -11,12 +12,14 @@ The averaged IQ data are handed to QDash as ``PreFitRawData`` in
 :meth:`QMTask.extract_raw_data`, before :meth:`postprocess`, so they are saved even when the
 analysis or the figure fails. A result QDash should not store is rejected with
 ``validation_error``: data that are not finite, a fit below ``r2_threshold``, or a fit that
-ended at the edge of its search range. The figure is still saved for inspection.
+ended at the edge of its search range. The figure is still saved for inspection, and the
+fit's R² is reported as the ``r2`` quality metric of either result.
 """
 
 from __future__ import annotations
 
 import math
+from abc import abstractmethod
 from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Final
@@ -24,16 +27,7 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 from typing_extensions import override
 
-from qdash.plugin_sdk import (
-    BaseBackend,
-    BaseTask,
-    FigureArtifact,
-    PostProcessResult,
-    PreFitRawData,
-    PreProcessResult,
-    RunResult,
-)
-from qdash.plugin_sdk.input_resolution import resolve_database_inputs
+from qdash.plugin_sdk import BaseBackend, BaseTask, PreFitRawData, RunResult
 from qdash_qm.backend import QMBackend, QuaProgramRequest, QuaProgramResult
 
 if TYPE_CHECKING:
@@ -52,7 +46,6 @@ QUA_AMPLITUDE_STEP: Final = 2.0**-16
 QUA_AMPLITUDE_SCALE_MIN: Final = -2.0
 QUA_AMPLITUDE_SCALE_MAX: Final = 2.0 - QUA_AMPLITUDE_STEP
 MAX_WAVEFORM_PEAK: Final = 1.0
-_HZ_PER_GHZ: Final = 1e9
 
 
 def check_count(name: str, value: int) -> int:
@@ -65,6 +58,28 @@ def check_count(name: str, value: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(f"{name} must be a positive integer, got {value!r}")
     return value
+
+
+def check_name(name: str, value: str) -> str:
+    """Return ``value`` if it is a non-empty name, such as a QuAM operation.
+
+    Raises:
+        ValueError: Otherwise.
+
+    """
+    if not value.strip():
+        raise ValueError(f"{name} must be a non-empty string")
+    return value
+
+
+def fit_quality(*fits: FitResult | None) -> dict[str, float]:
+    """Return the ``r2`` quality metric of ``fits``: the lowest finite R² among them.
+
+    A task with several fits reports the worst one, the one that decides whether its result
+    is trusted. No metric is reported when no fit has a finite R².
+    """
+    r2 = [fit.r2 for fit in fits if fit is not None and math.isfinite(fit.r2)]
+    return {"r2": min(r2)} if r2 else {}
 
 
 def check_wait_ns(name: str, value: int) -> int:
@@ -274,8 +289,11 @@ class QMTask(BaseTask):
     """Base class of the ``qm`` backend's tasks; registers no task itself.
 
     A subclass implements :meth:`program_request`, which validates its run parameters and
-    inputs and returns the request its own QUA builder serves, and ``run``, which hands that
-    request to :meth:`QMBackend.run_qua_program`.
+    inputs and returns the request its own QUA builder serves. :meth:`prepare_run` checks
+    that request before the cluster is claimed, and :meth:`run` hands it to
+    :meth:`QMBackend.run_qua_program`. The SDK's default ``preprocess`` resolves the declared
+    inputs from the qubit's stored calibration; the QuAM state supplies the pulses and wiring,
+    and an input only overrides what it names.
     """
 
     backend: str = "qm"
@@ -293,6 +311,7 @@ class QMTask(BaseTask):
             raise TypeError(f"QM tasks need a QMBackend, got {type(backend).__name__}")
         return backend
 
+    @abstractmethod
     def program_request(self, qubit: str) -> QuaProgramRequest:
         """Return this task's QUA program request for QuAM qubit ``qubit``.
 
@@ -300,151 +319,20 @@ class QMTask(BaseTask):
             ValueError: If the run parameters or inputs do not make a valid program.
 
         """
-        raise NotImplementedError
 
     @override
-    def run_int(self, key: str) -> int:
-        """Return run parameter ``key`` as an integer.
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        """Run this task's QUA program on the QuAM qubit of ``qid``.
 
         Raises:
-            ValueError: If the value is not an integral number.
+            TypeError: If the task runs on another backend.
+            QuamStateError: If ``qid`` has no QuAM qubit.
+            ClusterBusyError: If the cluster, its queue, or its ports stay busy too long.
 
         """
-        value = self.run_parameters[key].value
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value):
-            raise ValueError(f"{self.name} run parameter {key!r} must be an integer: {value!r}")
-        return int(value)
-
-    @override
-    def run_sweep(self, key: str) -> tuple[int, ...]:
-        """Return the integer points of sweep run parameter ``key``.
-
-        A ``[start, stop, step]`` triple (``np.arange``) is expanded with ``stop`` excluded;
-        a ``list`` value is taken as explicit points.
-
-        Raises:
-            TypeError: If the value is not a list or tuple.
-            ValueError: If the sweep is not integral or a triple has a zero step.
-
-        """
-        model = self.run_parameters[key]
-        value = model.value
-        if not isinstance(value, (list, tuple)):
-            raise TypeError(f"{self.name} run parameter {key!r} must be a sweep: {value!r}")
-        if model.value_type == "list":
-            points = list(value)
-        else:
-            if len(value) != 3 or value[2] == 0:
-                raise ValueError(
-                    f"{self.name} run parameter {key!r} must be [start, stop, step]: {value!r}"
-                )
-            points = np.arange(value[0], value[1], value[2]).tolist()
-        if any(isinstance(p, bool) or p != int(p) for p in points):
-            raise ValueError(f"{self.name} run parameter {key!r} must hold integers")
-        return tuple(int(p) for p in points)
-
-    @override
-    def run_float(self, key: str) -> float:
-        """Return run parameter ``key`` as a finite float.
-
-        Raises:
-            ValueError: If the value is not a finite number.
-
-        """
-        value = self.run_parameters[key].value
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-        ):
-            raise ValueError(
-                f"{self.name} run parameter {key!r} must be a finite number: {value!r}"
-            )
-        return float(value)
-
-    @override
-    def run_str(self, key: str) -> str:
-        """Return run parameter ``key`` as a non-empty string, such as a QuAM operation name.
-
-        Raises:
-            ValueError: If the value is not a non-empty string.
-
-        """
-        value = self.run_parameters[key].value
-        if not isinstance(value, str) or not value.strip():
-            raise ValueError(f"{self.name} run parameter {key!r} must be a non-empty string")
-        return value
-
-    def run_float_sweep(self, key: str) -> tuple[float, ...]:
-        """Return the points of float sweep run parameter ``key``.
-
-        A sweep constructor (``np.linspace``, ``np.arange``...) is expanded by the SDK; a
-        ``list`` value is taken as explicit points.
-
-        Raises:
-            TypeError: If the value is not a sweep.
-            ValueError: If a point is not a finite number.
-
-        """
-        model = self.run_parameters[key]
-        if not isinstance(model.value, (list, tuple)):
-            raise TypeError(f"{self.name} run parameter {key!r} must be a sweep: {model.value!r}")
-        try:
-            points = list(model.get_value())
-        except (TypeError, ValueError) as e:
-            raise ValueError(f"{self.name} run parameter {key!r} is not a sweep: {e}") from e
-        if any(
-            isinstance(p, bool) or not isinstance(p, (int, float)) or not math.isfinite(p)
-            for p in points
-        ):
-            raise ValueError(f"{self.name} run parameter {key!r} must hold finite numbers")
-        return tuple(float(p) for p in points)
-
-    def input_hz(self, key: str) -> float | None:
-        """Return frequency input ``key``, declared in GHz, in Hz, or ``None`` when not set.
-
-        Raises:
-            TypeError: If the value is not a number.
-            ValueError: If the value is not finite.
-
-        """
-        value = self.input_value(key)
-        return None if value is None else value * _HZ_PER_GHZ
-
-    def input_value(self, key: str) -> float | None:
-        """Return resolved input ``key`` in its declared unit, or ``None`` when it is not set.
-
-        Raises:
-            TypeError: If the value is not a number.
-            ValueError: If the value is not finite.
-
-        """
-        value = self.input_parameters[key].value
-        if value is None:
-            return None
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise TypeError(f"{self.name} input {key!r} is not a number: {value!r}")
-        if not math.isfinite(value):
-            raise ValueError(f"{self.name} input {key!r} is not finite: {value!r}")
-        return float(value)
-
-    @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        """Resolve the declared inputs from the qubit's stored calibration.
-
-        The QuAM state supplies the pulses and wiring; an input only overrides what it names.
-        """
-        declarations = type(self).input_spec
-        if declarations and qid and not self.input_parameters_from_snapshot:
-            stored = self.qm_backend(backend).calibration_data(qid)
-            resolved = resolve_database_inputs(declarations, stored, self.input_parameters)
-            # Keep what was stored before failing: QDash applies input overrides after a failed
-            # preprocess, and they may supply only the missing inputs.
-            self.input_parameters = resolved.inputs
-            resolved.raise_for_missing()
-        return PreProcessResult(
-            input_parameters=self.input_parameters, run_parameters=self.run_parameters
-        )
+        qm_backend = self.qm_backend(backend)
+        request = self.program_request(qm_backend.resolve_qubit(qid))
+        return RunResult(raw_result=qm_backend.run_qua_program(request))
 
     @override
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:
@@ -488,16 +376,9 @@ class QMTask(BaseTask):
             )
         ]
 
-    @override
-    def reject(
-        self, qid: str, reason: str, figure: FigureArtifact | Sequence[FigureArtifact]
-    ) -> PostProcessResult:
-        """Return a result QDash saves the figures of but stores no output from."""
-        return PostProcessResult(
-            output_parameters={},
-            figures=[figure] if isinstance(figure, FigureArtifact) else list(figure),
-            validation_error=f"{self.name} rejected qid={qid}: {reason}",
-        )
+    def rejection(self, qid: str, reason: str) -> str:
+        """Return the ``validation_error`` that names this task and ``qid``."""
+        return f"{self.name} rejected qid={qid}: {reason}"
 
     def check_fit(self, fit: FitResult, shape_parameter: str) -> str | None:
         """Return why ``fit`` must not be stored, or ``None`` when it may.
