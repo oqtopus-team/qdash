@@ -20483,6 +20483,200 @@
         }
       }
     },
+    "/dashboards/bundles/validate": {
+      "post": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Validate a dashboard bundle without applying it",
+        "description": "Compile the bundle's scripts and check its panels and target; nothing is saved.\n\nProblems in the bundle are listed in ``errors`` and ``warnings``. A target dashboard\nthat is missing, not editable or past ``expected_version`` fails the request as on apply.",
+        "operationId": "validateDashboardBundle",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardBundleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardBundleValidateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dashboards/bundles/apply": {
+      "post": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Apply a dashboard bundle",
+        "description": "Save the bundle's scripts, pin their revisions, and create or update the dashboard.\n\nA bundle with errors is refused with 422 before anything is saved. Applying the same\nbundle again reuses the scripts' revisions instead of adding new ones.",
+        "operationId": "applyDashboardBundle",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardBundleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardBundleApplyResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dashboards/{dashboard_id}/export": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Export a dashboard as a portable bundle",
+        "description": "Return the dashboard and the pinned source of its metric scripts as a bundle.",
+        "operationId": "exportDashboardBundle",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dashboard_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Dashboard Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardBundleExportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/dashboards/{dashboard_id}": {
       "get": {
         "tags": [
@@ -33735,6 +33929,444 @@
         "type": "object",
         "title": "CryostatUpdateRequest",
         "description": "Body for updating a cryostat. All fields optional."
+      },
+      "DashboardBundle": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version",
+            "description": "Bundle format version",
+            "default": 1
+          },
+          "dashboard": {
+            "$ref": "#/components/schemas/DashboardBundleDashboard"
+          },
+          "scripts": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardBundleScript"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Scripts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "dashboard"
+        ],
+        "title": "DashboardBundle",
+        "description": "A dashboard with its panels and the metric scripts they use."
+      },
+      "DashboardBundleApplyResponse": {
+        "properties": {
+          "dashboard_action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "update"
+            ],
+            "title": "Dashboard Action"
+          },
+          "dashboard": {
+            "$ref": "#/components/schemas/DashboardResponse"
+          },
+          "scripts": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardBundleScriptReport"
+            },
+            "type": "array",
+            "title": "Scripts"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardBundleIssue"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dashboard_action",
+          "dashboard",
+          "scripts",
+          "warnings"
+        ],
+        "title": "DashboardBundleApplyResponse",
+        "description": "The dashboard a bundle created or updated, and what happened to each script."
+      },
+      "DashboardBundleDashboard": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Description",
+            "default": ""
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "private",
+              "project"
+            ],
+            "title": "Visibility",
+            "default": "private"
+          },
+          "chip_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chip Id"
+          },
+          "panels": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardBundlePanel"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Panels"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "DashboardBundleDashboard",
+        "description": "The dashboard part of a bundle."
+      },
+      "DashboardBundleExportResponse": {
+        "properties": {
+          "bundle": {
+            "$ref": "#/components/schemas/DashboardBundle"
+          },
+          "dashboard_id": {
+            "type": "string",
+            "title": "Dashboard Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "script_bindings": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Script Bindings",
+            "description": "Script ID each script ref of the bundle was exported from"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bundle",
+          "dashboard_id",
+          "version",
+          "script_bindings"
+        ],
+        "title": "DashboardBundleExportResponse",
+        "description": "A dashboard as a portable bundle.\n\n``bundle`` carries no project IDs. ``script_bindings``, ``dashboard_id`` and ``version``\nlet the caller apply an edited bundle back onto this dashboard and its scripts."
+      },
+      "DashboardBundleIssue": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "message"
+        ],
+        "title": "DashboardBundleIssue",
+        "description": "A problem found in a bundle, located by a dotted path such as ``panels.2.config``."
+      },
+      "DashboardBundlePanel": {
+        "properties": {
+          "panel_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Panel Id",
+            "description": "Dashboard-unique ID"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "qubit_metric",
+              "coupling_metric",
+              "metric_script",
+              "markdown"
+            ],
+            "title": "Type",
+            "description": "Panel kind"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Title",
+            "description": "Panel heading",
+            "default": ""
+          },
+          "layout": {
+            "$ref": "#/components/schemas/PanelLayoutModel"
+          },
+          "config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config",
+            "description": "Type-specific settings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "panel_id",
+          "type",
+          "layout"
+        ],
+        "title": "DashboardBundlePanel",
+        "description": "A panel of a bundle.\n\nA ``metric_script`` panel sets ``config.script_ref`` to the ``ref`` of a bundle script\nand omits ``script_id`` and ``script_revision``; applying the bundle pins the revision\nit saves or reuses. Every other config field and every other panel type is the same as\non a stored dashboard."
+      },
+      "DashboardBundleRequest": {
+        "properties": {
+          "bundle": {
+            "$ref": "#/components/schemas/DashboardBundle"
+          },
+          "dashboard_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dashboard Id",
+            "description": "Dashboard to update; omit to create a new dashboard owned by the caller"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version",
+            "description": "With dashboard_id: reject with 409 unless the dashboard is still at this version"
+          },
+          "script_bindings": {
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1
+            },
+            "propertyNames": {
+              "maxLength": 64,
+              "minLength": 1
+            },
+            "type": "object",
+            "title": "Script Bindings",
+            "description": "Script ID each script ref stands for. A bound script gets a new revision only when the bundle source matches none of its valid revisions. When updating a dashboard, an unbound ref is matched to a script the dashboard pins: by the ref its export gives the script, then by identical source, then by panel_id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bundle"
+        ],
+        "title": "DashboardBundleRequest",
+        "description": "Body for validating or applying a bundle.\n\nThe target fields say where the bundle goes and which stored scripts its refs stand for."
+      },
+      "DashboardBundleScript": {
+        "properties": {
+          "ref": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Ref",
+            "description": "Bundle-local key that metric_script panels use as config.script_ref"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Description",
+            "default": ""
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "private",
+              "project"
+            ],
+            "title": "Visibility",
+            "description": "Visibility of a script the bundle creates; a shared dashboard needs project",
+            "default": "private"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 262144,
+            "title": "Source",
+            "description": "Python source (≤ 256 KiB)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ref",
+          "name",
+          "source"
+        ],
+        "title": "DashboardBundleScript",
+        "description": "A metric script carried by a bundle, addressed by its ``ref``."
+      },
+      "DashboardBundleScriptReport": {
+        "properties": {
+          "ref": {
+            "type": "string",
+            "title": "Ref"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "update",
+              "reuse"
+            ],
+            "title": "Action",
+            "description": "create: a new script; update: a new revision or metadata of a bound script; reuse: a bound script's existing revision, unchanged"
+          },
+          "script_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script Id",
+            "description": "Bound or created script; None until created"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision",
+            "description": "Revision the panels pin; None until a new revision is saved"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "description": "The source compiled"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/MetricInfo"
+            },
+            "type": "array",
+            "title": "Metrics"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptDiagnostic"
+            },
+            "type": "array",
+            "title": "Diagnostics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ref",
+          "action",
+          "script_id",
+          "revision",
+          "ok",
+          "metrics",
+          "diagnostics"
+        ],
+        "title": "DashboardBundleScriptReport",
+        "description": "What validating or applying a bundle does with one of its scripts."
+      },
+      "DashboardBundleValidateResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "description": "No errors: applying the bundle now would succeed"
+          },
+          "dashboard_action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "update"
+            ],
+            "title": "Dashboard Action"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardBundleIssue"
+            },
+            "type": "array",
+            "title": "Errors"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardBundleIssue"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "Problems that do not block applying, such as overlapping panels"
+          },
+          "scripts": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardBundleScriptReport"
+            },
+            "type": "array",
+            "title": "Scripts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "dashboard_action",
+          "errors",
+          "warnings",
+          "scripts"
+        ],
+        "title": "DashboardBundleValidateResponse",
+        "description": "Dry-run outcome of a bundle. Validating writes nothing."
       },
       "DashboardCreateRequest": {
         "properties": {

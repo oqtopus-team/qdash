@@ -4,6 +4,10 @@ import typing
 
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
+from ..types.dashboard_bundle import DashboardBundle
+from ..types.dashboard_bundle_apply_response import DashboardBundleApplyResponse
+from ..types.dashboard_bundle_export_response import DashboardBundleExportResponse
+from ..types.dashboard_bundle_validate_response import DashboardBundleValidateResponse
 from ..types.dashboard_panel_model import DashboardPanelModel
 from ..types.dashboard_response import DashboardResponse
 from ..types.dashboard_template_preview_response import DashboardTemplatePreviewResponse
@@ -187,6 +191,172 @@ class DashboardClient:
         )
         """
         _response = self._raw_client.preview_dashboard_template(template_id, request_options=request_options)
+        return _response.data
+
+    def validate_dashboard_bundle(
+        self,
+        *,
+        bundle: DashboardBundle,
+        dashboard_id: typing.Optional[str] = OMIT,
+        expected_version: typing.Optional[int] = OMIT,
+        script_bindings: typing.Optional[typing.Dict[str, str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> DashboardBundleValidateResponse:
+        """
+        Compile the bundle's scripts and check its panels and target; nothing is saved.
+
+        Problems in the bundle are listed in ``errors`` and ``warnings``. A target dashboard
+        that is missing, not editable or past ``expected_version`` fails the request as on apply.
+
+        Parameters
+        ----------
+        bundle : DashboardBundle
+
+        dashboard_id : typing.Optional[str]
+            Dashboard to update; omit to create a new dashboard owned by the caller
+
+        expected_version : typing.Optional[int]
+            With dashboard_id: reject with 409 unless the dashboard is still at this version
+
+        script_bindings : typing.Optional[typing.Dict[str, str]]
+            Script ID each script ref stands for. A bound script gets a new revision only when the bundle source matches none of its valid revisions. When updating a dashboard, an unbound ref is matched to a script the dashboard pins: by the ref its export gives the script, then by identical source, then by panel_id
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        DashboardBundleValidateResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import (
+            DashboardBundle,
+            DashboardBundleDashboard,
+            QDashApi,
+        )
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.dashboard.validate_dashboard_bundle(
+            bundle=DashboardBundle(
+                dashboard=DashboardBundleDashboard(
+                    name="name",
+                ),
+            ),
+        )
+        """
+        _response = self._raw_client.validate_dashboard_bundle(
+            bundle=bundle,
+            dashboard_id=dashboard_id,
+            expected_version=expected_version,
+            script_bindings=script_bindings,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def apply_dashboard_bundle(
+        self,
+        *,
+        bundle: DashboardBundle,
+        dashboard_id: typing.Optional[str] = OMIT,
+        expected_version: typing.Optional[int] = OMIT,
+        script_bindings: typing.Optional[typing.Dict[str, str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> DashboardBundleApplyResponse:
+        """
+        Save the bundle's scripts, pin their revisions, and create or update the dashboard.
+
+        A bundle with errors is refused with 422 before anything is saved. Applying the same
+        bundle again reuses the scripts' revisions instead of adding new ones.
+
+        Parameters
+        ----------
+        bundle : DashboardBundle
+
+        dashboard_id : typing.Optional[str]
+            Dashboard to update; omit to create a new dashboard owned by the caller
+
+        expected_version : typing.Optional[int]
+            With dashboard_id: reject with 409 unless the dashboard is still at this version
+
+        script_bindings : typing.Optional[typing.Dict[str, str]]
+            Script ID each script ref stands for. A bound script gets a new revision only when the bundle source matches none of its valid revisions. When updating a dashboard, an unbound ref is matched to a script the dashboard pins: by the ref its export gives the script, then by identical source, then by panel_id
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        DashboardBundleApplyResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import (
+            DashboardBundle,
+            DashboardBundleDashboard,
+            QDashApi,
+        )
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.dashboard.apply_dashboard_bundle(
+            bundle=DashboardBundle(
+                dashboard=DashboardBundleDashboard(
+                    name="name",
+                ),
+            ),
+        )
+        """
+        _response = self._raw_client.apply_dashboard_bundle(
+            bundle=bundle,
+            dashboard_id=dashboard_id,
+            expected_version=expected_version,
+            script_bindings=script_bindings,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def export_dashboard_bundle(
+        self, dashboard_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> DashboardBundleExportResponse:
+        """
+        Return the dashboard and the pinned source of its metric scripts as a bundle.
+
+        Parameters
+        ----------
+        dashboard_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        DashboardBundleExportResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.dashboard.export_dashboard_bundle(
+            dashboard_id="dashboard_id",
+        )
+        """
+        _response = self._raw_client.export_dashboard_bundle(dashboard_id, request_options=request_options)
         return _response.data
 
     def get_dashboard(
@@ -560,6 +730,196 @@ class AsyncDashboardClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.preview_dashboard_template(template_id, request_options=request_options)
+        return _response.data
+
+    async def validate_dashboard_bundle(
+        self,
+        *,
+        bundle: DashboardBundle,
+        dashboard_id: typing.Optional[str] = OMIT,
+        expected_version: typing.Optional[int] = OMIT,
+        script_bindings: typing.Optional[typing.Dict[str, str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> DashboardBundleValidateResponse:
+        """
+        Compile the bundle's scripts and check its panels and target; nothing is saved.
+
+        Problems in the bundle are listed in ``errors`` and ``warnings``. A target dashboard
+        that is missing, not editable or past ``expected_version`` fails the request as on apply.
+
+        Parameters
+        ----------
+        bundle : DashboardBundle
+
+        dashboard_id : typing.Optional[str]
+            Dashboard to update; omit to create a new dashboard owned by the caller
+
+        expected_version : typing.Optional[int]
+            With dashboard_id: reject with 409 unless the dashboard is still at this version
+
+        script_bindings : typing.Optional[typing.Dict[str, str]]
+            Script ID each script ref stands for. A bound script gets a new revision only when the bundle source matches none of its valid revisions. When updating a dashboard, an unbound ref is matched to a script the dashboard pins: by the ref its export gives the script, then by identical source, then by panel_id
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        DashboardBundleValidateResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import (
+            AsyncQDashApi,
+            DashboardBundle,
+            DashboardBundleDashboard,
+        )
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.dashboard.validate_dashboard_bundle(
+                bundle=DashboardBundle(
+                    dashboard=DashboardBundleDashboard(
+                        name="name",
+                    ),
+                ),
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.validate_dashboard_bundle(
+            bundle=bundle,
+            dashboard_id=dashboard_id,
+            expected_version=expected_version,
+            script_bindings=script_bindings,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def apply_dashboard_bundle(
+        self,
+        *,
+        bundle: DashboardBundle,
+        dashboard_id: typing.Optional[str] = OMIT,
+        expected_version: typing.Optional[int] = OMIT,
+        script_bindings: typing.Optional[typing.Dict[str, str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> DashboardBundleApplyResponse:
+        """
+        Save the bundle's scripts, pin their revisions, and create or update the dashboard.
+
+        A bundle with errors is refused with 422 before anything is saved. Applying the same
+        bundle again reuses the scripts' revisions instead of adding new ones.
+
+        Parameters
+        ----------
+        bundle : DashboardBundle
+
+        dashboard_id : typing.Optional[str]
+            Dashboard to update; omit to create a new dashboard owned by the caller
+
+        expected_version : typing.Optional[int]
+            With dashboard_id: reject with 409 unless the dashboard is still at this version
+
+        script_bindings : typing.Optional[typing.Dict[str, str]]
+            Script ID each script ref stands for. A bound script gets a new revision only when the bundle source matches none of its valid revisions. When updating a dashboard, an unbound ref is matched to a script the dashboard pins: by the ref its export gives the script, then by identical source, then by panel_id
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        DashboardBundleApplyResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import (
+            AsyncQDashApi,
+            DashboardBundle,
+            DashboardBundleDashboard,
+        )
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.dashboard.apply_dashboard_bundle(
+                bundle=DashboardBundle(
+                    dashboard=DashboardBundleDashboard(
+                        name="name",
+                    ),
+                ),
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.apply_dashboard_bundle(
+            bundle=bundle,
+            dashboard_id=dashboard_id,
+            expected_version=expected_version,
+            script_bindings=script_bindings,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def export_dashboard_bundle(
+        self, dashboard_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> DashboardBundleExportResponse:
+        """
+        Return the dashboard and the pinned source of its metric scripts as a bundle.
+
+        Parameters
+        ----------
+        dashboard_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        DashboardBundleExportResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.dashboard.export_dashboard_bundle(
+                dashboard_id="dashboard_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.export_dashboard_bundle(dashboard_id, request_options=request_options)
         return _response.data
 
     async def get_dashboard(

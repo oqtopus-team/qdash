@@ -7,7 +7,15 @@ from datetime import timedelta
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    RootModel,
+    StringConstraints,
+)
+from typing_extensions import TypeAliasType
 
 
 class AbsolutePeriod(BaseModel):
@@ -2317,6 +2325,11 @@ class CryostatUpdateRequest(BaseModel):
     decommissioned_at: Annotated[AwareDatetime | None, Field(title="Decommissioned At")] = None
 
 
+class DashboardAction(StrEnum):
+    create = "create"
+    update = "update"
+
+
 class Visibility(StrEnum):
     private = "private"
     project = "project"
@@ -2326,11 +2339,13 @@ class ChipId(RootModel[str]):
     root: Annotated[str, Field(max_length=100, title="Chip Id")]
 
 
-class TemplateId(RootModel[str]):
-    root: Annotated[str, Field(max_length=100, title="Template Id")]
+class DashboardBundleIssue(BaseModel):
     """
-    Template whose panels are copied into the dashboard when panels is empty
+    A problem found in a bundle, located by a dotted path such as ``panels.2.config``.
     """
+
+    path: Annotated[str, Field(title="Path")]
+    message: Annotated[str, Field(title="Message")]
 
 
 class Type(StrEnum):
@@ -2342,6 +2357,81 @@ class Type(StrEnum):
     coupling_metric = "coupling_metric"
     metric_script = "metric_script"
     markdown = "markdown"
+
+
+class DashboardId(RootModel[str]):
+    root: Annotated[str, Field(max_length=64, title="Dashboard Id")]
+    """
+    Dashboard to update; omit to create a new dashboard owned by the caller
+    """
+
+
+class ExpectedVersion(RootModel[int]):
+    root: Annotated[int, Field(ge=0, title="Expected Version")]
+    """
+    With dashboard_id: reject with 409 unless the dashboard is still at this version
+    """
+
+
+ScriptBindingsAdditionalProperty = TypeAliasType(
+    "ScriptBindingsAdditionalProperty",
+    Annotated[str, Field(max_length=64, min_length=1)],
+)
+
+
+class Visibility1(StrEnum):
+    """
+    Visibility of a script the bundle creates; a shared dashboard needs project
+    """
+
+    private = "private"
+    project = "project"
+
+
+class DashboardBundleScript(BaseModel):
+    """
+    A metric script carried by a bundle, addressed by its ``ref``.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    ref: Annotated[str, Field(pattern="^[a-z0-9][a-z0-9_-]{0,63}$", title="Ref")]
+    """
+    Bundle-local key that metric_script panels use as config.script_ref
+    """
+    name: Annotated[str, Field(max_length=120, min_length=1, title="Name")]
+    description: Annotated[str, Field(max_length=2000, title="Description")] = ""
+    visibility: Annotated[Visibility1, Field(title="Visibility")] = Visibility1.private
+    """
+    Visibility of a script the bundle creates; a shared dashboard needs project
+    """
+    source: Annotated[str, Field(max_length=262144, title="Source")]
+    """
+    Python source (≤ 256 KiB)
+    """
+
+
+class Action(StrEnum):
+    """
+    create: a new script; update: a new revision or metadata of a bound script; reuse: a bound script's existing revision, unchanged
+    """
+
+    create = "create"
+    update = "update"
+    reuse = "reuse"
+
+
+class Visibility2(StrEnum):
+    private = "private"
+    project = "project"
+
+
+class TemplateId(RootModel[str]):
+    root: Annotated[str, Field(max_length=100, title="Template Id")]
+    """
+    Template whose panels are copied into the dashboard when panels is empty
+    """
 
 
 class DashboardTemplateResponse(BaseModel):
@@ -2364,7 +2454,7 @@ class Description(RootModel[str]):
     root: Annotated[str, Field(max_length=2000, title="Description")]
 
 
-class ExpectedVersion(RootModel[int]):
+class ExpectedVersion1(RootModel[int]):
     root: Annotated[int, Field(ge=0, title="Expected Version")]
     """
     Reject with 409 unless the dashboard is still at this version; omit to update whatever is stored
@@ -3834,7 +3924,7 @@ class Status7(StrEnum):
     resolved = "resolved"
 
 
-class ChipId2(RootModel[str]):
+class ChipId3(RootModel[str]):
     root: Annotated[str, Field(max_length=128, title="Chip Id")]
     """
     Linked chip ID
@@ -3914,7 +4004,7 @@ class ForumPostCreate(BaseModel):
     """
     Thread workflow status
     """
-    chip_id: Annotated[ChipId2 | None, Field(title="Chip Id")] = None
+    chip_id: Annotated[ChipId3 | None, Field(title="Chip Id")] = None
     """
     Linked chip ID
     """
@@ -3983,7 +4073,7 @@ class Status9(StrEnum):
     resolved = "resolved"
 
 
-class ChipId3(RootModel[str]):
+class ChipId4(RootModel[str]):
     root: Annotated[str, Field(max_length=128, title="Chip Id")]
     """
     Updated linked chip ID
@@ -4044,7 +4134,7 @@ class ForumPostUpdate(BaseModel):
     """
     Updated thread workflow status
     """
-    chip_id: Annotated[ChipId3 | None, Field(title="Chip Id")] = None
+    chip_id: Annotated[ChipId4 | None, Field(title="Chip Id")] = None
     """
     Updated linked chip ID
     """
@@ -4723,7 +4813,7 @@ class MetricScriptCreateRequest(BaseModel):
 
     name: Annotated[str, Field(max_length=120, min_length=1, title="Name")]
     description: Annotated[str, Field(max_length=2000, title="Description")] = ""
-    visibility: Annotated[Visibility, Field(title="Visibility")] = Visibility.private
+    visibility: Annotated[Visibility2, Field(title="Visibility")] = Visibility2.private
     source: Annotated[Source3 | None, Field(title="Source")] = None
     """
     Python source (≤ 256 KiB)
@@ -4805,7 +4895,7 @@ class MetricScriptUpdateRequest(BaseModel):
 
     name: Annotated[Name3 | None, Field(title="Name")] = None
     description: Annotated[Description3 | None, Field(title="Description")] = None
-    visibility: Annotated[Visibility | None, Field(title="Visibility")] = None
+    visibility: Annotated[Visibility2 | None, Field(title="Visibility")] = None
     source: Annotated[Source4 | None, Field(title="Source")] = None
     expected_revision: Annotated[ExpectedRevision | None, Field(title="Expected Revision")] = None
     """
@@ -5756,7 +5846,7 @@ class TargetType2(StrEnum):
     coupling = "coupling"
 
 
-class Action(StrEnum):
+class Action1(StrEnum):
     import_ = "import"
     unchanged = "unchanged"
     conflict = "conflict"
@@ -5777,7 +5867,7 @@ class ProjectImportPreviewItem(BaseModel):
     """
     Parameter name; empty for the chip
     """
-    action: Annotated[Action, Field(title="Action")]
+    action: Annotated[Action1, Field(title="Action")]
     source_value: Annotated[Any | None, Field(title="Source Value")] = None
     destination_value: Annotated[Any | None, Field(title="Destination Value")] = None
     source_unit: Annotated[str, Field(title="Source Unit")] = ""
@@ -5924,7 +6014,7 @@ class ProjectImportResultItem(BaseModel):
     target_type: Annotated[TargetType2, Field(title="Target Type")]
     qid: Annotated[str, Field(title="Qid")] = ""
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
-    action: Annotated[Action, Field(title="Action")]
+    action: Annotated[Action1, Field(title="Action")]
     outcome: Annotated[Outcome, Field(title="Outcome")]
     reason: Annotated[str, Field(title="Reason")] = ""
     source_value: Annotated[Any | None, Field(title="Source Value")] = None
@@ -10084,6 +10174,35 @@ class CryostatResponse(BaseModel):
     note: NoteModel | None = None
 
 
+class DashboardBundlePanel(BaseModel):
+    """
+    A panel of a bundle.
+
+    A ``metric_script`` panel sets ``config.script_ref`` to the ``ref`` of a bundle script
+    and omits ``script_id`` and ``script_revision``; applying the bundle pins the revision
+    it saves or reuses. Every other config field and every other panel type is the same as
+    on a stored dashboard.
+    """
+
+    panel_id: Annotated[str, Field(max_length=64, min_length=1, title="Panel Id")]
+    """
+    Dashboard-unique ID
+    """
+    type: Annotated[Type, Field(title="Type")]
+    """
+    Panel kind
+    """
+    title: Annotated[str, Field(max_length=200, title="Title")] = ""
+    """
+    Panel heading
+    """
+    layout: PanelLayoutModel
+    config: Annotated[dict[str, Any] | None, Field(title="Config")] = None
+    """
+    Type-specific settings
+    """
+
+
 class DashboardPanelModel(BaseModel):
     """
     One panel of a dashboard.
@@ -10150,7 +10269,7 @@ class DashboardResponse(BaseModel):
     project_id: Annotated[str, Field(title="Project Id")]
     name: Annotated[str, Field(title="Name")]
     description: Annotated[str, Field(title="Description")]
-    visibility: Annotated[Visibility, Field(title="Visibility")]
+    visibility: Annotated[Visibility2, Field(title="Visibility")]
     chip_id: Annotated[str | None, Field(title="Chip Id")]
     panels: Annotated[list[DashboardPanelResponse], Field(title="Panels")]
     owner_username: Annotated[str, Field(title="Owner Username")]
@@ -10193,10 +10312,10 @@ class DashboardUpdateRequest(BaseModel):
 
     name: Annotated[Name | None, Field(title="Name")] = None
     description: Annotated[Description | None, Field(title="Description")] = None
-    visibility: Annotated[Visibility | None, Field(title="Visibility")] = None
+    visibility: Annotated[Visibility2 | None, Field(title="Visibility")] = None
     chip_id: Annotated[ChipId | None, Field(title="Chip Id")] = None
     panels: Annotated[Panels | None, Field(title="Panels")] = None
-    expected_version: Annotated[ExpectedVersion | None, Field(title="Expected Version")] = None
+    expected_version: Annotated[ExpectedVersion1 | None, Field(title="Expected Version")] = None
     """
     Reject with 409 unless the dashboard is still at this version; omit to update whatever is stored
     """
@@ -11517,7 +11636,7 @@ class MetricScriptSummary(BaseModel):
     project_id: Annotated[str, Field(title="Project Id")]
     name: Annotated[str, Field(title="Name")]
     description: Annotated[str, Field(title="Description")]
-    visibility: Annotated[Visibility, Field(title="Visibility")]
+    visibility: Annotated[Visibility2, Field(title="Visibility")]
     status: Annotated[Status11, Field(title="Status")]
     revision: Annotated[int, Field(title="Revision")]
     active_revision: Annotated[int | None, Field(title="Active Revision")]
@@ -12849,6 +12968,67 @@ class CreateEvaluationRunResponse(BaseModel):
     """
 
 
+class DashboardBundleDashboard(BaseModel):
+    """
+    The dashboard part of a bundle.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(max_length=200, min_length=1, title="Name")]
+    description: Annotated[str, Field(max_length=2000, title="Description")] = ""
+    visibility: Annotated[Visibility, Field(title="Visibility")] = Visibility.private
+    chip_id: Annotated[ChipId | None, Field(title="Chip Id")] = None
+    panels: Annotated[list[DashboardBundlePanel] | None, Field(max_length=50, title="Panels")] = (
+        None
+    )
+
+
+class DashboardBundleScriptReport(BaseModel):
+    """
+    What validating or applying a bundle does with one of its scripts.
+    """
+
+    ref: Annotated[str, Field(title="Ref")]
+    action: Annotated[Action, Field(title="Action")]
+    """
+    create: a new script; update: a new revision or metadata of a bound script; reuse: a bound script's existing revision, unchanged
+    """
+    script_id: Annotated[str | None, Field(title="Script Id")]
+    """
+    Bound or created script; None until created
+    """
+    revision: Annotated[int | None, Field(title="Revision")]
+    """
+    Revision the panels pin; None until a new revision is saved
+    """
+    ok: Annotated[bool, Field(title="Ok")]
+    """
+    The source compiled
+    """
+    metrics: Annotated[list[MetricInfo], Field(title="Metrics")]
+    diagnostics: Annotated[list[ScriptDiagnostic], Field(title="Diagnostics")]
+
+
+class DashboardBundleValidateResponse(BaseModel):
+    """
+    Dry-run outcome of a bundle. Validating writes nothing.
+    """
+
+    ok: Annotated[bool, Field(title="Ok")]
+    """
+    No errors: applying the bundle now would succeed
+    """
+    dashboard_action: Annotated[DashboardAction, Field(title="Dashboard Action")]
+    errors: Annotated[list[DashboardBundleIssue], Field(title="Errors")]
+    warnings: Annotated[list[DashboardBundleIssue], Field(title="Warnings")]
+    """
+    Problems that do not block applying, such as overlapping panels
+    """
+    scripts: Annotated[list[DashboardBundleScriptReport], Field(title="Scripts")]
+
+
 class DashboardCreateRequest(BaseModel):
     """
     Body for creating a dashboard.
@@ -12856,7 +13036,7 @@ class DashboardCreateRequest(BaseModel):
 
     name: Annotated[str, Field(max_length=200, min_length=1, title="Name")]
     description: Annotated[str, Field(max_length=2000, title="Description")] = ""
-    visibility: Annotated[Visibility, Field(title="Visibility")] = Visibility.private
+    visibility: Annotated[Visibility2, Field(title="Visibility")] = Visibility2.private
     chip_id: Annotated[ChipId | None, Field(title="Chip Id")] = None
     panels: Annotated[list[DashboardPanelModel] | None, Field(max_length=50, title="Panels")] = None
     template_id: Annotated[TemplateId | None, Field(title="Template Id")] = None
@@ -13312,7 +13492,7 @@ class MetricScriptResponse(BaseModel):
     project_id: Annotated[str, Field(title="Project Id")]
     name: Annotated[str, Field(title="Name")]
     description: Annotated[str, Field(title="Description")]
-    visibility: Annotated[Visibility, Field(title="Visibility")]
+    visibility: Annotated[Visibility2, Field(title="Visibility")]
     status: Annotated[Status11, Field(title="Status")]
     revision: Annotated[int, Field(title="Revision")]
     active_revision: Annotated[int | None, Field(title="Active Revision")]
@@ -13834,6 +14014,81 @@ class CalibrationSessionDetailResponse(BaseModel):
     latest_requested_run: CalibrationLatestRequestedRun | None = None
     """
     The most recently requested pipeline run and its recorded execution outcome; null without a run. Not the current or last written hardware state
+    """
+
+
+class DashboardBundle(BaseModel):
+    """
+    A dashboard with its panels and the metric scripts they use.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    schema_version: Annotated[Literal[1], Field(title="Schema Version")] = 1
+    """
+    Bundle format version
+    """
+    dashboard: DashboardBundleDashboard
+    scripts: Annotated[
+        list[DashboardBundleScript] | None, Field(max_length=50, title="Scripts")
+    ] = None
+
+
+class DashboardBundleApplyResponse(BaseModel):
+    """
+    The dashboard a bundle created or updated, and what happened to each script.
+    """
+
+    dashboard_action: Annotated[DashboardAction, Field(title="Dashboard Action")]
+    dashboard: DashboardResponse
+    scripts: Annotated[list[DashboardBundleScriptReport], Field(title="Scripts")]
+    warnings: Annotated[list[DashboardBundleIssue], Field(title="Warnings")]
+
+
+class DashboardBundleExportResponse(BaseModel):
+    """
+    A dashboard as a portable bundle.
+
+    ``bundle`` carries no project IDs. ``script_bindings``, ``dashboard_id`` and ``version``
+    let the caller apply an edited bundle back onto this dashboard and its scripts.
+    """
+
+    bundle: DashboardBundle
+    dashboard_id: Annotated[str, Field(title="Dashboard Id")]
+    version: Annotated[int, Field(title="Version")]
+    script_bindings: Annotated[dict[str, str], Field(title="Script Bindings")]
+    """
+    Script ID each script ref of the bundle was exported from
+    """
+
+
+class DashboardBundleRequest(BaseModel):
+    """
+    Body for validating or applying a bundle.
+
+    The target fields say where the bundle goes and which stored scripts its refs stand for.
+    """
+
+    bundle: DashboardBundle
+    dashboard_id: Annotated[DashboardId | None, Field(title="Dashboard Id")] = None
+    """
+    Dashboard to update; omit to create a new dashboard owned by the caller
+    """
+    expected_version: Annotated[ExpectedVersion | None, Field(title="Expected Version")] = None
+    """
+    With dashboard_id: reject with 409 unless the dashboard is still at this version
+    """
+    script_bindings: Annotated[
+        dict[
+            Annotated[str, StringConstraints(min_length=1, max_length=64)],
+            ScriptBindingsAdditionalProperty,
+        ]
+        | None,
+        Field(title="Script Bindings"),
+    ] = None
+    """
+    Script ID each script ref stands for. A bound script gets a new revision only when the bundle source matches none of its valid revisions. When updating a dashboard, an unbound ref is matched to a script the dashboard pins: by the ref its export gives the script, then by identical source, then by panel_id
     """
 
 

@@ -63,6 +63,8 @@ from qdash.datamodel.project import ProjectRole
 from qdash.repository.metric_script import MetricScriptRecord
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from qdash.api.lib.project import ProjectContext
     from qdash.api.metric_runtime.types import MetricCatalogEntryDict, TopologyPayloadDict
     from qdash.api.services.metrics_service import MetricsService
@@ -102,7 +104,7 @@ def _check_source_size(source: str) -> None:
         )
 
 
-def _source_to_store(source: str) -> str:
+def source_to_store(source: str) -> str:
     """Check the size of ``source`` and return the text a save stores.
 
     The stored text is the source formatted with Ruff; a source Ruff cannot parse, or a
@@ -381,12 +383,18 @@ class MetricScriptService:
         )
 
     @staticmethod
-    def _apply_source(doc: MetricScriptRecord, source: str, result: ValidationResult) -> None:
+    def _apply_source(
+        doc: MetricScriptRecord,
+        source: str,
+        result: ValidationResult,
+        keep_revisions: Collection[int] = (),
+    ) -> None:
         """Record ``source`` as a new revision; advance ``active_*`` only when it validated.
 
-        Old revisions beyond ``MAX_REVISIONS`` are evicted, except the new and active ones
-        and every revision in ``doc.pins``. The caller saves ``doc`` with a compare-and-set
-        on its ``version``, so the pins read here are the pins of the state it replaces.
+        Old revisions beyond ``MAX_REVISIONS`` are evicted, except the new and active ones,
+        every revision in ``doc.pins``, and ``keep_revisions`` (revisions the caller is about
+        to pin). The caller saves ``doc`` with a compare-and-set on its ``version``, so the
+        pins read here are the pins of the state it replaces.
 
         Raises:
             HTTPException: 409 when the pinned revisions leave no room for the new one.
@@ -409,7 +417,7 @@ class MetricScriptService:
             doc.active_revision = revision
             doc.active_source = source
             doc.metrics = result.metrics
-        pinned = doc.pinned_revisions()
+        pinned = doc.pinned_revisions() | set(keep_revisions)
         keep = {revision, *pinned}
         if doc.active_revision is not None:
             keep.add(doc.active_revision)
@@ -443,7 +451,7 @@ class MetricScriptService:
         template_id: str | None = None,
     ) -> MetricScriptRecord:
         """Format, validate and insert a new script owned by the caller."""
-        source = _source_to_store(source)
+        source = source_to_store(source)
         result = validate_source(source)
         doc = MetricScriptRecord(
             project_id=ctx.project_id,
@@ -558,8 +566,18 @@ class MetricScriptService:
         return names
 
     def update(
-        self, ctx: ProjectContext, script_id: str, body: MetricScriptUpdateRequest
+        self,
+        ctx: ProjectContext,
+        script_id: str,
+        body: MetricScriptUpdateRequest,
+        *,
+        keep_revisions: Collection[int] = (),
     ) -> MetricScriptResponse:
+        """Save new metadata or source of a script.
+
+        ``keep_revisions`` are revisions a dashboard save following this one will pin; a new
+        revision never evicts them, as it never evicts pinned ones.
+        """
         doc = self._get_editable(ctx, script_id)
         # The stored state this update builds on; the save below is a compare-and-set on it.
         # ``version`` also covers pins, so the pin checks below hold for the state replaced.
@@ -583,11 +601,11 @@ class MetricScriptService:
                 detail=f"Project dashboards use this script: {names}; it must stay shared",
             )
         if body.source is not None and body.source != doc.source:
-            source = _source_to_store(body.source)
+            source = source_to_store(body.source)
             # Text that formats to the stored source is not a new revision.
             if source != doc.source:
                 result = validate_source(source)
-                self._apply_source(doc, source, result)
+                self._apply_source(doc, source, result, keep_revisions)
         if body.name is not None:
             doc.name = body.name
         if body.description is not None:

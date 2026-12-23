@@ -199,6 +199,22 @@ from .create_chip_response import CreateChipResponse
 from .create_chip_response_activity_status import CreateChipResponseActivityStatus
 from .create_evaluation_run_response import CreateEvaluationRunResponse
 from .cryostat_response import CryostatResponse
+from .dashboard_bundle import DashboardBundle
+from .dashboard_bundle_apply_response import DashboardBundleApplyResponse
+from .dashboard_bundle_apply_response_dashboard_action import DashboardBundleApplyResponseDashboardAction
+from .dashboard_bundle_dashboard import DashboardBundleDashboard
+from .dashboard_bundle_dashboard_visibility import DashboardBundleDashboardVisibility
+from .dashboard_bundle_export_response import DashboardBundleExportResponse
+from .dashboard_bundle_issue import DashboardBundleIssue
+from .dashboard_bundle_panel import DashboardBundlePanel
+from .dashboard_bundle_panel_type import DashboardBundlePanelType
+from .dashboard_bundle_request import DashboardBundleRequest
+from .dashboard_bundle_script import DashboardBundleScript
+from .dashboard_bundle_script_report import DashboardBundleScriptReport
+from .dashboard_bundle_script_report_action import DashboardBundleScriptReportAction
+from .dashboard_bundle_script_visibility import DashboardBundleScriptVisibility
+from .dashboard_bundle_validate_response import DashboardBundleValidateResponse
+from .dashboard_bundle_validate_response_dashboard_action import DashboardBundleValidateResponseDashboardAction
 from .dashboard_panel_model import DashboardPanelModel
 from .dashboard_panel_model_type import DashboardPanelModelType
 from .dashboard_panel_response import DashboardPanelResponse
@@ -862,6 +878,22 @@ __all__ = [
     "CreateChipResponseActivityStatus",
     "CreateEvaluationRunResponse",
     "CryostatResponse",
+    "DashboardBundle",
+    "DashboardBundleApplyResponse",
+    "DashboardBundleApplyResponseDashboardAction",
+    "DashboardBundleDashboard",
+    "DashboardBundleDashboardVisibility",
+    "DashboardBundleExportResponse",
+    "DashboardBundleIssue",
+    "DashboardBundlePanel",
+    "DashboardBundlePanelType",
+    "DashboardBundleRequest",
+    "DashboardBundleScript",
+    "DashboardBundleScriptReport",
+    "DashboardBundleScriptReportAction",
+    "DashboardBundleScriptVisibility",
+    "DashboardBundleValidateResponse",
+    "DashboardBundleValidateResponseDashboardAction",
     "DashboardPanelModel",
     "DashboardPanelModelType",
     "DashboardPanelResponse",
