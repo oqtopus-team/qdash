@@ -13,7 +13,7 @@ import asyncio
 import logging
 import math
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import plotly.graph_objects as go
 import pytest
@@ -23,9 +23,12 @@ from qdash.common.mux_mapping import MuxMapping
 from qdash.common.plugins import clear_event_bus
 from qdash.datamodel.task import BaseTaskResultModel, CalibDataModel, TaskStatusModel
 from qdash.plugin_sdk import (
+    BatchRunner,
     CalibrationNoteCapability,
     ConfigPersistenceCapability,
+    InputParameterSpec,
     OutputParameterModel,
+    OutputParameterSpec,
     ParameterModel,
     PostProcessResult,
     RunResult,
@@ -247,6 +250,9 @@ class _Task:
 
     persist_calibration_note = True
     backend = "fault-injection"
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
+    batch_runner: BatchRunner | None = None
 
     def __init__(
         self,

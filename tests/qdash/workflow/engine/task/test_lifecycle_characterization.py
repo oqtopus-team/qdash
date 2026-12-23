@@ -9,12 +9,14 @@ data) with in-memory fakes.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 from unittest.mock import MagicMock
 
 import plotly.graph_objects as go
 import pytest
+from pydantic import ValidationError
 from typing_extensions import override
 
 from qdash.common.plugins import clear_event_bus, get_event_bus
@@ -22,12 +24,14 @@ from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import (
     BackendCapability,
     BaseBackend,
+    BatchRunner,
     BeforeEvent,
     BeforeTaskEvent,
     BeforeTaskRunHook,
     InputParameterModel,
     InputParameterSpec,
     OutputParameterModel,
+    OutputParameterSpec,
     PluginEvent,
     PostProcessResult,
     PreProcessResult,
@@ -44,7 +48,11 @@ from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
 from qdash.workflow.engine.task.result_processor import TaskResultProcessor
 from qdash.workflow.engine.task.state_manager import TaskStateManager
-from qdash.workflow.engine.task.types import PostprocessValidationError, TaskPersistenceError
+from qdash.workflow.engine.task.types import (
+    PostprocessValidationError,
+    TaskExecutionError,
+    TaskPersistenceError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -141,6 +149,8 @@ class _Task:
     is_mux_level = False
     r2_threshold = 0.7
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
+    batch_runner: BatchRunner | None = None
 
     def __init__(
         self,
@@ -397,8 +407,8 @@ def test_input_overrides_supply_inputs_preprocess_did_not_resolve(
 
     run.execute(task)
 
-    # A failing preprocess is logged, not fatal: the values it kept and the explicit
-    # override together make the effective inputs.
+    # A preprocess that reports a missing input (ValueError) is logged, not fatal: the
+    # values it kept and the explicit override together make the effective inputs.
     assert task.run_inputs == {PARAM: 5.2, "readout_amplitude": 0.05}
     recorded = run.task("0").input_parameters
     assert recorded[PARAM].value == 5.2
@@ -414,6 +424,112 @@ def test_an_unresolved_input_without_an_override_fails_before_any_hardware_work(
     task = _InputTask(run.events, preprocess_raises=preprocess_raises)
 
     with pytest.raises(ValueError, match=f"Input parameter '{PARAM}' was not resolved"):
+        run.execute(task)
+
+    assert run.events == ["preprocess"]
+    assert run.task("0").status == TaskStatusModel.FAILED
+    assert run.saves == []
+
+
+class _UnavailableDatabaseTask(_InputTask):
+    """Its preprocess cannot reach the calibration database at all."""
+
+    @override
+    def preprocess(self, backend: Any, qid: str) -> PreProcessResult | None:
+        self.events.append("preprocess")
+        raise RuntimeError("calibration database unavailable")
+
+
+def test_an_operational_preprocess_error_fails_the_task_even_with_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = _Run(monkeypatch, ["0"])
+    task = _UnavailableDatabaseTask(run.events, preprocess_raises=False)
+    task.input_overrides = {PARAM: 5.2, "readout_amplitude": 0.05}
+
+    # Only a missing-input ValueError is left to the overrides; an outage is not hidden.
+    with pytest.raises(TaskExecutionError, match="calibration database unavailable"):
+        run.execute(task)
+
+    assert run.events == ["preprocess"]
+    assert run.task("0").status == TaskStatusModel.FAILED
+    assert run.saves == []
+
+
+class _RejectingPreprocessTask(_InputTask):
+    """Resolves its inputs (or not), then fails preprocess with ``error``."""
+
+    def __init__(self, events: list[str], error: Exception, *, resolve: bool) -> None:
+        super().__init__(events, preprocess_raises=False)
+        self.error = error
+        self.resolve = resolve
+
+    @override
+    def preprocess(self, backend: Any, qid: str) -> PreProcessResult | None:
+        self.events.append("preprocess")
+        if self.resolve:
+            self.input_parameters[PARAM].value = 5.1
+            self.input_parameters["readout_amplitude"].value = 0.05
+        raise self.error
+
+
+class _NoInputRejectingTask(_Task):
+    """Declares no inputs; its preprocess rejects the device configuration."""
+
+    @override
+    def preprocess(self, backend: Any, qid: str) -> PreProcessResult | None:
+        self.events.append("preprocess")
+        raise ValueError("invalid device configuration")
+
+
+def _validation_error() -> ValidationError:
+    try:
+        InputParameterModel(value=math.nan)
+    except ValidationError as error:
+        return error
+    raise AssertionError("ParameterModel accepted NaN")
+
+
+@pytest.mark.parametrize("resolve", [True, False], ids=["resolved", "unresolved"])
+def test_a_validation_error_in_preprocess_fails_the_task_before_it_runs(
+    monkeypatch: pytest.MonkeyPatch, resolve: bool
+) -> None:
+    run = _Run(monkeypatch, ["0"])
+    task = _RejectingPreprocessTask(run.events, _validation_error(), resolve=resolve)
+    # Even overrides that would supply every input do not hide a ValidationError.
+    task.input_overrides = {PARAM: 5.2, "readout_amplitude": 0.05}
+
+    with pytest.raises(ValidationError):
+        run.execute(task)
+
+    assert run.events == ["preprocess"]
+    assert run.task("0").status == TaskStatusModel.FAILED
+    assert run.saves == []
+
+
+def test_a_value_error_with_every_input_resolved_fails_the_task_before_it_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = _Run(monkeypatch, ["0"])
+    task = _RejectingPreprocessTask(
+        run.events, ValueError("invalid device configuration"), resolve=True
+    )
+
+    with pytest.raises(ValueError, match="invalid device configuration"):
+        run.execute(task)
+
+    assert run.events == ["preprocess"]
+    assert run.task("0").status == TaskStatusModel.FAILED
+    assert run.saves == []
+
+
+def test_a_value_error_from_a_task_without_inputs_fails_it_before_it_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = _Run(monkeypatch, ["0"])
+    task = _NoInputRejectingTask(run.events, r2={"0": 0.99})
+
+    with pytest.raises(ValueError, match="invalid device configuration"):
         run.execute(task)
 
     assert run.events == ["preprocess"]

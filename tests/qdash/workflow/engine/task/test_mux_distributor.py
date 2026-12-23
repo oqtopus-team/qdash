@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -12,6 +12,9 @@ from typing_extensions import override
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.common.plugins import clear_event_bus, get_event_bus
 from qdash.plugin_sdk import (
+    BatchRunner,
+    InputParameterSpec,
+    OutputParameterSpec,
     PluginEvent,
     PostProcessResult,
     RunResult,
@@ -182,6 +185,10 @@ def test_execution_mapping_reaches_the_distributor_without_a_chip_lookup() -> No
 
 class _ProbeTask:
     """Minimal task whose lifecycle calls are recorded."""
+
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
+    batch_runner: BatchRunner | None = None
 
     def __init__(self, name: str, task_type: str = "qubit", *, is_mux_level: bool) -> None:
         self.name = name
@@ -548,7 +555,7 @@ class _PerQidProbeTask(_ProbeTask):
 def _per_qid_executor() -> TaskExecutor:
     executor = _executor(MuxMapping.legacy())
     cast("MagicMock", executor.data_saver).save_figures.return_value = ([], [])
-    cast("MagicMock", executor.result_processor).process_output_parameters.side_effect = (
+    cast("MagicMock", executor.result_processor).attach_metadata.side_effect = (
         lambda params, *_args: params
     )
     return executor

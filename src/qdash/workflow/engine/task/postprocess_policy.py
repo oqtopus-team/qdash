@@ -216,18 +216,16 @@ def validate_output_parameters(
     """
     task_name = task.get_name()
     task_type = task.get_task_type()
-    # Validate before touching task state so a rejected output leaves no trace;
-    # process_output_parameters validates again, which is cheap and keeps it safe alone.
+    # Validate once, before touching task state, so a rejected output leaves no trace.
     try:
-        result_processor.validate_output_values(output_parameters, task_name)
-        result_processor.validate_fidelity(output_parameters, task_name)
+        result_processor.validate_outputs(output_parameters, task_name)
     except TaskResultProcessingError as e:
         raise ValueError(str(e)) from e
 
     task_model = state_manager.get_task(task_name, task_type, qid)
     task.attach_task_id(task_model.task_id)
-    processed_params = result_processor.process_output_parameters(
-        output_parameters, task_name, execution_id, task_model.task_id
+    processed_params = result_processor.attach_metadata(
+        output_parameters, execution_id, task_model.task_id
     )
     publish_targets = resolve_publish_targets(task, processed_params)
     # Detect colliding publish targets now rather than halfway through the commit.
@@ -290,7 +288,7 @@ def store_output_parameters(
 
 def fans_out(task: TaskProtocol, execution_record: ExecutionRecord | None) -> bool:
     """Whether a run of ``task`` fans its result out to its MUX members."""
-    return execution_record is not None and getattr(task, "is_mux_level", False) is True
+    return execution_record is not None and task.is_mux_level is True
 
 
 class SaveToBackend(Protocol):

@@ -9,10 +9,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from qdash.workflow.engine.task import snapshot_parameters
-from qdash.workflow.engine.task.types import (
-    PostBatchRunParametersTask,
-    batch_runner_of,
-)
+from qdash.workflow.engine.task.legacy_batch import resolve_batch_runner
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -112,7 +109,7 @@ class TaskInputResolver:
         snap_run = snapshot_parameters.apply_run_overrides(
             snap_run, task.run_overrides, task.run_parameters
         )
-        declarations = getattr(task.__class__, "input_spec", {})
+        declarations = task.input_spec
         requires_snapshot = self.snapshot_loader.requires_snapshot(task_name)
         if snap_input or requires_snapshot:
             snap_input = snapshot_parameters.normalize_snapshot_inputs(snap_input, declarations)
@@ -164,7 +161,7 @@ class TaskInputResolver:
 
         if not task.input_overrides:
             return
-        declarations = getattr(task.__class__, "input_spec", {})
+        declarations = task.input_spec
         for key, new_value in task.input_overrides.items():
             declaration = declarations.get(key)
             converted_value = (
@@ -206,7 +203,7 @@ class TaskInputResolver:
             snapshot = self.snapshot_loader.get_snapshot(task_name, qid, invocation)
             if snapshot is None:
                 return {}
-            declarations = getattr(task.__class__, "input_spec", {})
+            declarations = task.input_spec
             snap_input = snapshot_parameters.normalize_snapshot_inputs(snapshot[0], declarations)
             reconstructed = snapshot_parameters.reconstruct_params(InputParameterModel, snap_input)
             return {name: model for name, model in reconstructed.items() if model.value is not None}
@@ -218,7 +215,7 @@ class TaskInputResolver:
     @staticmethod
     def validate_effective_inputs(task: "TaskProtocol") -> None:
         """Validate declared effective inputs without mutating task parameters."""
-        declarations = getattr(task.__class__, "input_spec", {})
+        declarations = task.input_spec
         for name, declaration in declarations.items():
             parameter = task.input_parameters.get(name)
             value = parameter.value if parameter is not None else None
@@ -251,41 +248,32 @@ class TaskInputResolver:
     ) -> dict[str, Any]:
         """Resolve and record one batch qid's run parameters after its own inputs.
 
-        The task's ``batch_runner`` resolves the qid's stored calibration inputs
-        first, so run parameters that depend on them (such as a sweep narrowed by the
-        qid's frequency window) are recorded as measured, and then keeps the run
-        parameters recorded for the qid. A task without a runner records no inputs
-        for the qid, only its run parameters.
+        The task's batch runner resolves the qid's stored calibration inputs first, so
+        run parameters that depend on them (such as a sweep narrowed by the qid's
+        frequency window) are recorded as measured, and then keeps the run parameters
+        recorded for the qid. A contract 1.0 batch task records no inputs for the qid,
+        only its run parameters.
         """
-        runner = batch_runner_of(task)
-        if runner is not None:
-            runner.prepare_inputs(backend, qid)
-            inputs = runner.input_parameters(qid)
-            if inputs is not None:
-                self.state_manager.put_input_parameters(
-                    task.get_name(), dict(inputs), task.get_task_type(), qid
-                )
-            run_params = self.resolve_and_record_run_parameters(task, backend, qid)
-            runner.record_run_parameters(qid)
-            return run_params
-        return self.resolve_and_record_run_parameters(task, backend, qid)
+        runner = resolve_batch_runner(task)
+        runner.prepare_inputs(backend, qid)
+        inputs = runner.input_parameters(qid)
+        if inputs is not None:
+            self.state_manager.put_input_parameters(
+                task.get_name(), dict(inputs), task.get_task_type(), qid
+            )
+        run_params = self.resolve_and_record_run_parameters(task, backend, qid)
+        runner.record_run_parameters(qid)
+        return run_params
 
     def record_post_batch_run_parameters(self, task: "TaskProtocol", qids: list[str]) -> None:
         """Re-record the qids whose run parameters the batch run changed.
 
-        Only the task's ``batch_runner`` (its ``post_run_parameters``), or for a task
-        without one its legacy ``post_batch_run_parameters``, changes a record, and only
-        for the qids it returns parameters for, so sibling qids keep their own records.
+        Only the task's batch runner (its ``post_run_parameters``) changes a record, and
+        only for the qids it returns parameters for, so sibling qids keep their own records.
         """
-        runner = batch_runner_of(task)
-        if runner is not None:
-            post_run_parameters = runner.post_run_parameters
-        elif isinstance(task, PostBatchRunParametersTask):
-            post_run_parameters = task.post_batch_run_parameters
-        else:
-            return
+        runner = resolve_batch_runner(task)
         for qid in qids:
-            parameters = post_run_parameters(qid)
+            parameters = runner.post_run_parameters(qid)
             if parameters is None:
                 continue
             self.state_manager.put_run_parameters(
