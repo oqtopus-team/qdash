@@ -222,6 +222,7 @@ def test_layout_and_entry_point(generated: Path) -> None:
         f"{package}/backend/session.py",
         f"{package}/tasks/__init__.py",
         f"{package}/tasks/base.py",
+        f"{package}/tasks/registry.py",
         f"{package}/tasks/one_qubit_coarse/__init__.py",
         f"{package}/tasks/one_qubit_coarse/check_t1.py",
         "tests/test_plugin_conformance.py",

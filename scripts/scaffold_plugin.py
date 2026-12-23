@@ -287,6 +287,7 @@ your own control software.
 | `src/{{pkg}}/backend/session.py` | `{{cls}}Session`, the mock controller, and `{{cls}}Lease`, which claims the controller for each measurement through `ResourceLease`. |
 | `src/{{pkg}}/backend/adapter.py` | `{{cls}}Backend`, the `BaseBackend` QDash drives, and its calibration note capability. |
 | `src/{{pkg}}/tasks/base.py` | `{{cls}}Task`, the base class of the backend's tasks. |
+| `src/{{pkg}}/tasks/registry.py` | `ALL_TASKS`, every task grouped by category; `tasks/__init__.py` publishes it as `TASK_CATALOG`. |
 | `src/{{pkg}}/tasks/one_qubit_coarse/check_t1.py` | `CheckT1`, a complete measurement task. |
 | `tests/test_plugin_conformance.py` | The SDK conformance kit and the plugin's own tests. |
 
@@ -794,7 +795,9 @@ class {{cls}}CalibrationNotes(CalibrationNoteCapability):
 _TASKS_INIT: Final = '''
 """Calibration tasks of the ``{{backend}}`` backend.
 
-The plugin names :data:`TASK_CATALOG` as the backend's declared ``task_catalog``, so the
+This package is the backend's task module in the plugin spec. Importing it imports
+:mod:`~{{pkg}}.tasks.registry`, which registers every task. The plugin names
+:data:`TASK_CATALOG` as the backend's declared ``task_catalog``, so the
 QDash API lists the live task classes instead of parsing source files. The API imports this
 module only when it lists the backend's tasks.
 """
@@ -803,14 +806,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from {{pkg}}.tasks.one_qubit_coarse.check_t1 import CheckT1
+from {{pkg}}.tasks.one_qubit_coarse import CheckT1
+from {{pkg}}.tasks.registry import (
+    ALL_TASKS,
+    ONE_QUBIT_COARSE_TASKS,
+)
 
 if TYPE_CHECKING:
     from qdash.plugin_sdk import BaseTask
 
-__all__ = ["TASK_CATALOG", "CheckT1"]
+__all__ = ["ALL_TASKS", "ONE_QUBIT_COARSE_TASKS", "TASK_CATALOG", "CheckT1"]
 
-TASK_CATALOG: tuple[type[BaseTask], ...] = (CheckT1,)
+TASK_CATALOG: tuple[type[BaseTask], ...] = ALL_TASKS
 """Every task the backend offers, in the order the QDash API lists them."""
 '''
 
@@ -883,6 +890,37 @@ class {{cls}}Task(BaseTask):
 
 _ONE_QUBIT_INIT: Final = '''
 """Single-qubit coarse calibration tasks."""
+
+from {{pkg}}.tasks.one_qubit_coarse.check_t1 import CheckT1
+
+__all__ = ["CheckT1"]
+'''
+
+_TASKS_REGISTRY: Final = '''
+"""Every task of the ``{{backend}}`` backend, grouped by category.
+
+Importing this module imports each category package, and defining a task class registers it
+under its backend in ``BaseTask.registry``. A new category adds its package import and its
+tuple here and joins ``ALL_TASKS``.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Final
+
+from {{pkg}}.tasks.one_qubit_coarse import CheckT1
+
+if TYPE_CHECKING:
+    from {{pkg}}.tasks.base import (
+        {{cls}}Task,
+    )
+
+# In the order a new qubit is brought up: each task may read what the ones before it stored.
+ONE_QUBIT_COARSE_TASKS: Final[tuple[type[{{cls}}Task], ...]] = (CheckT1,)
+
+ALL_TASKS: Final[tuple[type[{{cls}}Task], ...]] = ONE_QUBIT_COARSE_TASKS
+
+__all__ = ["ALL_TASKS", "ONE_QUBIT_COARSE_TASKS"]
 '''
 
 _CHECK_T1: Final = '''
@@ -1256,6 +1294,7 @@ _TEMPLATES: Final[dict[str, str]] = {
     "src/{{pkg}}/backend/adapter.py": _ADAPTER,
     "src/{{pkg}}/tasks/__init__.py": _TASKS_INIT,
     "src/{{pkg}}/tasks/base.py": _TASKS_BASE,
+    "src/{{pkg}}/tasks/registry.py": _TASKS_REGISTRY,
     "src/{{pkg}}/tasks/one_qubit_coarse/__init__.py": _ONE_QUBIT_INIT,
     "src/{{pkg}}/tasks/one_qubit_coarse/check_t1.py": _CHECK_T1,
     "tests/test_plugin_conformance.py": _TEST_CONFORMANCE,

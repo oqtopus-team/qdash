@@ -151,8 +151,9 @@ controller:
 - `backend/` holds a typed configuration read from `backend_options`, a session that claims the
   controller through `ResourceLease` for each measurement and raises a `ResourceBusyError`
   subclass on contention, and the `BaseBackend` adapter with a calibration note capability.
-- `tasks/` holds a base task whose `prepare_run` checks the run without connecting, and
-  `CheckT1`, which uses the typed run and input accessors, saves raw data before its fit, and
+- `tasks/` holds a base task whose `prepare_run` checks the run without connecting, a
+  `registry.py` that groups every task by category into `ALL_TASKS`, which `tasks/__init__.py`
+  publishes as the declared `TASK_CATALOG`, and `CheckT1`, which uses the typed run and input accessors, saves raw data before its fit, and
   returns `accept` or `reject` with a figure and an `r2` quality metric.
 - `tests/test_plugin_conformance.py` runs `run_plugin_conformance` and tests the rejection path,
   `prepare_run`, and lease contention.
