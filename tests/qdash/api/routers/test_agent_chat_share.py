@@ -8,8 +8,9 @@ from typing import Any
 
 import pytest
 
-from qdash.api.services.agent.agent_chat import AgentChatSessionService, removal
-from qdash.api.services.agent.agent_chat_share_service import AgentChatShareService
+from qdash.api.services.agent.chat import removal
+from qdash.api.services.agent.chat.service import AgentChatSessionService
+from qdash.api.services.agent.chat.share_service import AgentChatShareService
 from qdash.common.utils.datetime import now
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -412,7 +413,7 @@ def test_a_chat_deleted_after_its_snapshot_is_written_is_cleaned_by_the_deletion
 
 
 def test_snapshot_message_handles_plain_malformed_and_unfinished_answers():
-    from qdash.api.services.agent.agent_chat_share_service import snapshot_message
+    from qdash.api.services.agent.chat.share_service import snapshot_message
 
     plain = snapshot_message(AgentChatMessage(role="assistant", content="{not json"))
     assert plain is not None

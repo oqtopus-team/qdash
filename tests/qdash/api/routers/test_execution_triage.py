@@ -19,9 +19,9 @@ from tests.qdash.api.services.test_execution_triage_service import _execution, _
 
 pytestmark = pytest.mark.usefixtures("lab")
 
-AGENT = "qdash.api.services.agent.execution_triage_service.load_agent_config"
+AGENT = "qdash.api.services.agent.triage.execution_service.load_agent_config"
 EVALUATION_AGENT = "qdash.api.services.agent.evaluation.models.load_agent_config"
-EXECUTE = "qdash.api.services.agent.execution_triage_service.ExecutionTriageService.execute"
+EXECUTE = "qdash.api.services.agent.triage.execution_service.ExecutionTriageService.execute"
 
 
 def _warned(task_id: str = "spec-12", qid: str = "12") -> None:

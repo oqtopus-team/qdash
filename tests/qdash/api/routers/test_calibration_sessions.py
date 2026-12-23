@@ -734,7 +734,7 @@ def _close_directly(session_id: str, *, acknowledge: bool = False):
 
 def _create_agent_directly(session_id: str):
     from qdash.api.schemas.agent_session import CreateAgentSessionRequest
-    from qdash.api.services.agent.agent_session import AgentSessionService
+    from qdash.api.services.agent.session.service import AgentSessionService
 
     return AgentSessionService().create_session(
         project_id="lab-a",
@@ -1195,7 +1195,7 @@ class TestAgentAdmission:
         return [response.status_code for response in responses]
 
     def test_an_attached_session_and_one_created_alone_are_both_admitted(self, test_client, lab):
-        from qdash.api.services.agent.agent_session_gate import pass_execution_gate
+        from qdash.api.services.agent.session.gate import pass_execution_gate
 
         session_id = _create_session(test_client)
         attached = test_client.post(
@@ -1224,7 +1224,7 @@ class TestAgentAdmission:
         assert pass_execution_gate("lab-a", plain.json()["session_id"])
 
     def test_a_session_whose_record_lacks_admission_keeps_its_behavior(self, test_client, lab):
-        from qdash.api.services.agent.agent_session_gate import pass_execution_gate
+        from qdash.api.services.agent.session.gate import pass_execution_gate
         from qdash.api.services.calibration_session.agent_gate import load_agent_session
         from qdash.datamodel.agent_session import AgentSessionPolicy
 
@@ -1248,7 +1248,7 @@ class TestAgentAdmission:
     def test_a_written_session_is_refused_everywhere_until_its_start_is_finalized(
         self, test_client, lab
     ):
-        from qdash.api.services.agent.agent_session_gate import pass_execution_gate
+        from qdash.api.services.agent.session.gate import pass_execution_gate
 
         session_id = _create_session(test_client)
         with _insert_then_crash(), pytest.raises(RuntimeError):
@@ -1279,7 +1279,7 @@ class TestAgentAdmission:
 
     def test_late_record_after_acknowledged_close_then_crash_never_operates(self, test_client, lab):
         """The exact window: stall past the close, write the session, crash before finalizing."""
-        from qdash.api.services.agent.agent_session_gate import pass_execution_gate
+        from qdash.api.services.agent.session.gate import pass_execution_gate
 
         session_id = _create_session(test_client)
         original = AgentSessionDocument.insert
@@ -1311,12 +1311,12 @@ class TestAgentAdmission:
         assert _session_doc(session_id).admitted_reservation_ids == []
 
     def test_crash_after_the_winning_finalize_is_admitted_on_the_next_load(self, test_client, lab):
-        from qdash.api.services.agent.agent_session_gate import pass_execution_gate
+        from qdash.api.services.agent.session.gate import pass_execution_gate
 
         session_id = _create_session(test_client)
         with (
             patch(
-                "qdash.api.services.agent.agent_session.lifecycle.admit_calibration_child",
+                "qdash.api.services.agent.session.lifecycle.admit_calibration_child",
                 side_effect=RuntimeError("crash after finalize"),
             ),
             pytest.raises(RuntimeError),
@@ -1344,7 +1344,7 @@ class TestAgentAdmission:
     def test_close_rejects_a_written_session_whose_old_reservation_is_pending(
         self, test_client, lab
     ):
-        from qdash.api.services.agent.agent_session_gate import pass_execution_gate
+        from qdash.api.services.agent.session.gate import pass_execution_gate
 
         session_id = _create_session(test_client)
         with _insert_then_crash(), pytest.raises(RuntimeError):
@@ -1426,9 +1426,9 @@ class TestAgentAdmission:
 class TestRunTriageTrigger:
     """``POST .../runs/{run_id}/triage`` starts a triage of an ended run in the background."""
 
-    AGENT = "qdash.api.services.agent.run_triage_service.load_agent_config"
+    AGENT = "qdash.api.services.agent.triage.run_service.load_agent_config"
     READER = "qdash.api.services.calibration_session.lifecycle.read_prefect_flow_states"
-    EXECUTE = "qdash.api.services.agent.run_triage_service.RunTriageService.execute"
+    EXECUTE = "qdash.api.services.agent.triage.run_service.RunTriageService.execute"
 
     def _launched(self, test_client) -> tuple[str, str]:
         session_id = _create_session(test_client)

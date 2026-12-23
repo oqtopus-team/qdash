@@ -270,11 +270,16 @@ def test_the_agent_services_package_holds_the_agent_services() -> None:
 
     assert {
         AGENT_SERVICES,
-        f"{AGENT_SERVICES}.agent_session",
-        f"{AGENT_SERVICES}.agent_chat",
+        f"{AGENT_SERVICES}.session",
+        f"{AGENT_SERVICES}.session.service",
+        f"{AGENT_SERVICES}.chat",
+        f"{AGENT_SERVICES}.chat.service",
+        f"{AGENT_SERVICES}.intervention",
+        f"{AGENT_SERVICES}.parameter_update",
+        f"{AGENT_SERVICES}.triage",
+        f"{AGENT_SERVICES}.triage.run_service",
         f"{AGENT_SERVICES}.pi_chat",
         f"{AGENT_SERVICES}.evaluation",
-        f"{AGENT_SERVICES}.run_triage_service",
     } <= modules
 
 
@@ -283,19 +288,20 @@ def test_the_agent_services_package_holds_the_agent_services() -> None:
     [
         "import qdash.api.services.agent.pi_chat",
         "from qdash.api.services.agent import pi_chat",
+        "from qdash.api.services.agent.triage import run_service",
         "from qdash.api.services import agent",
-        "from qdash.api.services.agent.agent_session.audit import AgentSessionAuditService",
+        "from qdash.api.services.agent.session.audit import AgentSessionAuditService",
         "from ..agent import pi_chat",
         "from .. import agent",
         """
         def lazy():
-            from qdash.api.services.agent.agent_session_gate import pass_execution_gate
+            from qdash.api.services.agent.session.gate import pass_execution_gate
         """,
         """
         from typing import TYPE_CHECKING
 
         if TYPE_CHECKING:
-            from qdash.api.services.agent.chat_types import ChatTurn
+            from qdash.api.services.agent.chat.types import ChatTurn
         """,
     ],
 )

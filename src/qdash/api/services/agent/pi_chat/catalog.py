@@ -10,7 +10,7 @@ from qdash.api.services.agent.pi_chat.config import RUNTIME_URL, runtime_headers
 from qdash.api.services.agent.pi_chat.payload import user_instructions
 
 if TYPE_CHECKING:
-    from qdash.api.services.agent.chat_types import JsonObject
+    from qdash.api.services.agent.chat.types import JsonObject
 
 
 async def system_prompt(username: str) -> JsonObject:

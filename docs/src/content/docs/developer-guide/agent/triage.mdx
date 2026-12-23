@@ -97,8 +97,8 @@ run every case, so the two sides cannot drift.
 ## Entry points and tests
 
 Contract models and validation live in `src/qdash/datamodel/triage_report.py`; API acceptance,
-post-run triage, and execution diagnosis live in `src/qdash/api/services/agent/run_triage_service.py`
-and `src/qdash/api/services/agent/execution_triage_service.py`. The pi-qdash submit tool lives in
+post-run triage, and execution diagnosis live in `src/qdash/api/services/agent/triage/run_service.py`
+and `src/qdash/api/services/agent/triage/execution_service.py`. The pi-qdash submit tool lives in
 `packages/pi-qdash/extensions/tools/submit-triage-report.ts`, and runtime forwarding lives in
 `agent-runtime/src/presentation/events.ts`.
 

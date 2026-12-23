@@ -16,7 +16,7 @@ from qdash.api.lib import auth
 from qdash.api.routers import agent
 from qdash.api.schemas.auth import UserInDB
 from qdash.api.services.agent import pi_chat
-from qdash.api.services.agent.agent_chat import ChatUnavailableError, RuntimeTarget
+from qdash.api.services.agent.chat.runtime_target import ChatUnavailableError, RuntimeTarget
 from qdash.api.services.agent.pi_chat import context as context_service
 
 if TYPE_CHECKING:

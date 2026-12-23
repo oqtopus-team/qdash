@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Generator
 
     from qdash.api.schemas.evaluation import EvaluationItem, EvaluationRunSummary
-    from qdash.api.services.agent.chat_types import JsonObject
+    from qdash.api.services.agent.chat.types import JsonObject
     from qdash.api.services.agent.evaluation.models import (
         ChatCallKey,
         EvaluationRecord,

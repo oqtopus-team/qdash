@@ -60,7 +60,7 @@ The same sweep then reconciles the execution lock of every locked project
 releasing it is freed even when no one reads it or launches on it.
 
 The sweeper loop (``run_lifecycle_sweeper``) also starts post-run Agent triages
-(``run_triage_service``): for every run whose triage is pending, in any session, once Prefect
+(``triage.run_service``): for every run whose triage is pending, in any session, once Prefect
 reports its flow run ended.
 """
 

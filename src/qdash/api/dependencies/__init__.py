@@ -26,17 +26,18 @@ from qdash.api.dependencies.cache import (
 )
 from qdash.api.services.admin_execution_lock_service import AdminExecutionLockService
 from qdash.api.services.admin_service import AdminService
-from qdash.api.services.agent.agent_chat import AgentChatSessionService
-from qdash.api.services.agent.agent_chat_share_service import AgentChatShareService
-from qdash.api.services.agent.agent_intervention import (
+from qdash.api.services.agent.chat.service import AgentChatSessionService
+from qdash.api.services.agent.chat.share_service import AgentChatShareService
+from qdash.api.services.agent.evaluation import EvaluationService
+from qdash.api.services.agent.intervention import (
     AgentInterventionForumService,
     AgentInterventionService,
 )
-from qdash.api.services.agent.agent_investigation_service import AgentInvestigationService
-from qdash.api.services.agent.agent_session import AgentSessionAuditService, AgentSessionService
-from qdash.api.services.agent.evaluation import EvaluationService
-from qdash.api.services.agent.execution_triage_service import ExecutionTriageService
-from qdash.api.services.agent.run_triage_service import RunTriageService
+from qdash.api.services.agent.investigation_service import AgentInvestigationService
+from qdash.api.services.agent.session.audit import AgentSessionAuditService
+from qdash.api.services.agent.session.service import AgentSessionService
+from qdash.api.services.agent.triage.execution_service import ExecutionTriageService
+from qdash.api.services.agent.triage.run_service import RunTriageService
 from qdash.api.services.auth_service import AuthService
 from qdash.api.services.backend_service import BackendService
 from qdash.api.services.calibration_service import CalibrationService

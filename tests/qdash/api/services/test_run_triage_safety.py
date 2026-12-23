@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from qdash.api.services.agent import run_triage_service
-from qdash.api.services.agent.agent_session import AgentSessionService
-from qdash.api.services.agent.run_triage_service import (
+from qdash.api.services.agent.session.service import AgentSessionService
+from qdash.api.services.agent.triage import run_service as run_triage_service
+from qdash.api.services.agent.triage.run_service import (
     STOPPED_WITH_API,
     RunTriageService,
     _claim_manual,

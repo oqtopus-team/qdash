@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastapi import HTTPException
 
-import qdash.api.services.agent.agent_session.backend_apply as backend_apply_module
-import qdash.api.services.agent.agent_session.dispatch as dispatch_module
-import qdash.api.services.agent.agent_session_gate as gate
+import qdash.api.services.agent.session.backend_apply as backend_apply_module
+import qdash.api.services.agent.session.dispatch as dispatch_module
+import qdash.api.services.agent.session.gate as gate
 import qdash.api.services.calibration_session.agent_gate as agent_gate
 from qdash.api.schemas.agent_session import (
     ApplyAgentCandidateRequest,
@@ -29,8 +29,8 @@ from qdash.api.schemas.agent_session import (
     SubmitAgentActionRequest,
 )
 from qdash.api.schemas.task_file import ListTaskInfoResponse, TaskInfo
-from qdash.api.services.agent.agent_intervention import AgentInterventionService
-from qdash.api.services.agent.agent_session import AgentSessionService
+from qdash.api.services.agent.intervention import AgentInterventionService
+from qdash.api.services.agent.session.service import AgentSessionService
 from qdash.api.services.calibration_session import agent_plugin_events
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import (
@@ -750,7 +750,7 @@ def test_a_commit_reserved_before_the_pause_finishes_and_blocks_resume_meanwhile
         return write(**kwargs)
 
     monkeypatch.setattr(
-        "qdash.api.services.agent.agent_candidate_commit.compare_and_set_parameter",
+        "qdash.api.services.agent.candidate_commit.compare_and_set_parameter",
         pause_during_write,
     )
     committed = sessions.commit_action_candidate(

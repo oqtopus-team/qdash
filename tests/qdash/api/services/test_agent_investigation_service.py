@@ -8,7 +8,7 @@ import pytest
 from fastapi import HTTPException
 
 from qdash.agent.contracts import InvestigationTarget
-from qdash.api.services.agent.agent_investigation_service import (
+from qdash.api.services.agent.investigation_service import (
     STACK_TRACE_LIMIT,
     AgentInvestigationService,
     InvestigationNotFoundError,

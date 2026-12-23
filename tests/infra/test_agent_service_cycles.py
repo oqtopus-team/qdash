@@ -197,11 +197,13 @@ def test_agent_calibration_session_and_run_ledger_services_are_in_no_api_import_
 
     assert {
         "qdash.api.services.agent",
-        "qdash.api.services.agent.agent_session",
-        "qdash.api.services.agent.agent_session.service",
-        "qdash.api.services.agent.agent_session_gate",
-        "qdash.api.services.agent.agent_session_records",
-        "qdash.api.services.agent.agent_candidate_commit",
+        "qdash.api.services.agent.session",
+        "qdash.api.services.agent.session.service",
+        "qdash.api.services.agent.session.gate",
+        "qdash.api.services.agent.session.records",
+        "qdash.api.services.agent.intervention",
+        "qdash.api.services.agent.parameter_update",
+        "qdash.api.services.agent.candidate_commit",
         "qdash.api.services.calibration_audit",
         "qdash.api.services.calibration_audit.events",
         "qdash.api.services.calibration_audit.records",
@@ -234,6 +236,21 @@ def test_the_flat_agent_and_session_modules_are_gone() -> None:
     )
 
     assert flat == []
+
+
+def test_the_agent_package_has_no_prefixed_modules() -> None:
+    """``agent/`` names its modules without an ``agent_`` prefix and groups chat, session,
+    and triage modules into subpackages."""
+    agent = API_ROOT / "services" / "agent"
+    prefixed = sorted(
+        path.name
+        for path in agent.iterdir()
+        if path.name.startswith(
+            ("agent_", "chat_", "run_triage_", "execution_triage_", "task_chat_")
+        )
+    )
+
+    assert prefixed == []
 
 
 def test_guarded_modules_are_the_named_service_packages() -> None:

@@ -48,8 +48,12 @@ updates the calibration session relies on. When core code needs agent behavior, 
 constructor argument typed by a protocol, and wire it in `dependencies/`: the calibration
 session audit receives the agent session audit's timeline this way.
 
-The top-level `__init__.py` files of `services/agent/`, `services/calibration_session/`, and
-`services/calibration_audit/` re-export nothing; import their submodules directly.
+`services/agent/` groups its modules by responsibility, without an `agent_` prefix: `chat/`,
+`session/`, `intervention/`, `parameter_update/`, `triage/`, `pi_chat/`, and `evaluation/`.
+The `__init__.py` files of `services/agent/`, `services/agent/chat/`,
+`services/agent/session/`, `services/agent/triage/`, `services/calibration_session/`, and
+`services/calibration_audit/` re-export nothing; import their submodules directly, such as
+`qdash.api.services.agent.session.service`.
 `tests/infra/test_agent_service_cycles.py` and `tests/infra/test_pi_chat_import_cycles.py`
 keep these packages out of every import cycle.
 

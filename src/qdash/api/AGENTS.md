@@ -31,7 +31,7 @@ operation IDs, [API contracts](../../../docs/src/content/docs/developer-guide/ap
   primitives in the core (such as `services/calibration_session/`) or inject agent behavior
   through a protocol wired in `dependencies/`.
 - Split a growing service into a package, such as `services/execution/` or
-  `services/agent/agent_parameter_update/`, with one module per responsibility and the same public
+  `services/agent/parameter_update/`, with one module per responsibility and the same public
   contract. Pass Pydantic models, dataclasses, or `TypedDict` values between layers instead of
   untyped dicts.
 - `lib/task_catalog/` parses calibration task source with `ast` and never imports it. Keep its
