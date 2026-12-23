@@ -1,11 +1,22 @@
 ---
 title: "Compatibility and Stability"
-description: "How QDash keeps plugins working across releases: the SDK contract version, stability levels, optional backend capabilities, event rules, scientific data semantics, and the checks that guard them."
+description: "The experimental status of the plugin contract, and how QDash versions it: the SDK contract version, stability levels, optional backend capabilities, event rules, scientific data semantics, and the checks that guard them."
 ---
 
-A plugin built against `qdash-plugin-sdk` keeps loading on later QDash releases as long as the
-plugin contract keeps its major version. This page explains why the contract is shaped that way,
-how to extend it without breaking existing plugins, and which checks fail when a change would.
+The plugin contract between QDash core and `qdash-plugin-sdk` is versioned so that, once it
+stabilizes, a plugin keeps loading on later QDash releases as long as the contract keeps its major
+version. This page explains why the contract is shaped that way, how to extend it without breaking
+existing plugins, and which checks report a change that would.
+
+<Aside type="caution" title="Experimental">
+The plugin system and `qdash-plugin-sdk` are experimental. Until the contract stabilizes, a
+QDash release may change or remove SDK interfaces drastically, without a deprecation period or
+backward compatibility. CI does not block a pull request that breaks the contract of its base
+commit; it only requires the break to appear in the committed API baseline, as described in
+[Make a breaking change while experimental](#make-a-breaking-change-while-experimental). The
+rules on this page describe the stability policy that applies once the plugin system leaves
+experimental status.
+</Aside>
 
 ## Decision record
 
@@ -25,8 +36,12 @@ a lab cannot rebuild its plugin for every QDash release.
   `qdash.workflow.backends.adapters`, so core internals can change behind them.
 - Frozen copies of plugins built for each contract release run against every new QDash.
 
-**Consequences.** Adding to the contract is cheap and safe; removing from it needs a major
-version and a migration path. Core pays for adapters and a baseline review, and plugin authors
+**Status.** The decision is the target design. While the plugin system is experimental, core
+may break the contract in any release to fix its shape, and CI reports a break through the
+committed baseline instead of refusing it against the base commit.
+
+**Consequences.** Adding to the contract is cheap and safe; once the contract stabilizes,
+removing from it needs a major version and a migration path. Core pays for adapters and a baseline review, and plugin authors
 get a version they can pin and a conformance kit that tells them when they break the contract.
 
 The same principles appear in other extensible systems:
@@ -218,26 +233,48 @@ plugin registry, the event bus, the backend adapters, or a model a plugin return
 | `task test-compatibility` | `tests/compatibility/`: the frozen plugins in `tests/compatibility/plugins/sdk_v1_0/` load, run, and report as they did on contract `1.0.0`, and the payloads in `tests/compatibility/contracts/` still validate |
 | `task test-plugin-sdk` | The SDK's own tests, including the conformance kit |
 
-`task check` runs the API check and both test suites, and so does the backend CI workflow.
+`task check` runs the API check and both test suites, and so does the backend CI workflow. The
+API check compares against the baseline committed in the same change, so a pull request that
+regenerates the baseline passes it; the regenerated baseline diff is what makes the contract
+change visible in review.
 
-A pull request also runs two checks against its base commit, so a change cannot hide a break by
-rewriting the files the checks compare against:
+Two more scripts compare against a base commit, so a change cannot hide a break by rewriting the
+files the checks compare against. While the plugin system is experimental, CI does not run them
+and they do not block a pull request; they define the gate that applies once it leaves
+experimental status, and you can run them locally to list the breaks a change makes:
 
 | Command | Fails when |
 | --- | --- |
 | `scripts/check_plugin_sdk_api.py --check --base-ref <base>` | The SDK breaks the baseline committed at `<base>`, even if the pull request regenerated `api_baseline.json`; or the candidate baseline does not record the current stable API exactly, including a new optional parameter or capability |
 | `scripts/check_frozen_plugin_fixtures.py --base-ref <base>` | A path under `tests/compatibility/plugins/` is modified, deleted, or changes type since `<base>`; adding files, such as a new `sdk_v1_1/` set, passes |
 
-To run them locally before you push, fetch the target branch and pass it as the base, for example
+To run them locally, fetch the target branch and pass it as the base, for example
 `uv run python scripts/check_plugin_sdk_api.py --check --base-ref origin/develop`. When the base
 commit has no baseline yet, the API check validates the candidate baseline and reports that it
 bootstrapped from it.
 
-## Make an intentional breaking change
+## Make a breaking change while experimental
 
 Prefer a core-side adapter: when core changes an object a plugin sees, add or extend an adapter
-in `qdash.workflow.backends.adapters` that still presents the old shape. Break the contract only
-when no adapter can keep it:
+in `qdash.workflow.backends.adapters` that still presents the old shape. While the plugin system
+is experimental, a change that no adapter can hide may remove or change a stable name in any
+release:
+
+<Steps>
+
+1. Make the change and run `task check-plugin-sdk-api` to confirm the checker lists exactly the
+   intended breaks.
+2. Run `task update-plugin-sdk-api-baseline` and review the baseline diff in the pull request.
+3. Update the compatibility fixtures and tests under `tests/compatibility/` that exercise the
+   changed contract, and the workspace plugins that use it.
+4. Describe the change and how a plugin migrates in `CHANGELOG.md`.
+
+</Steps>
+
+## Make an intentional breaking change after stabilization
+
+Once the plugin system leaves experimental status, break the contract only when no adapter can
+keep it:
 
 <Steps>
 
