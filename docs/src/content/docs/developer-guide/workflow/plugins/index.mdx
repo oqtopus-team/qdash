@@ -130,6 +130,39 @@ rename. Copy it out of the repository, then follow its files.
 The backend is available as soon as the package is installed, with every task enabled; no
 `plugins.yaml` entry is needed.
 
+## Scaffold a new plugin
+
+To start from a package with your own names instead of copying the example, generate one from
+the repository root. `--name` is the plugin's slug; it names the distribution (`qdash-my-lab`),
+the import package (`qdash_my_lab`), the plugin id (`my-lab`), the backend (`my_lab`, or
+`--backend-name`), and the class prefix (`MyLab`). `--vendor` sets the backend's label. The
+command refuses a non-empty output directory unless you pass `--force`, which overwrites only
+the generated files:
+
+```bash
+task scaffold-plugin -- --name my-lab --output ../qdash-my-lab
+```
+
+The generated package targets contract 1.3.0 and runs offline against an in-memory mock
+controller:
+
+- `plugin.py` declares `PLUGIN`, `MANIFEST`, and `REQUIRED_SDK_API_VERSION`, and imports only
+  `qdash.plugin_sdk` and the standard library.
+- `backend/` holds a typed configuration read from `backend_options`, a session that claims the
+  controller through `ResourceLease` for each measurement and raises a `ResourceBusyError`
+  subclass on contention, and the `BaseBackend` adapter with a calibration note capability.
+- `tasks/` holds a base task whose `prepare_run` checks the run without connecting, a
+  `registry.py` that groups every task by category into `ALL_TASKS`, which `tasks/__init__.py`
+  publishes as the declared `TASK_CATALOG`, and `CheckT1`, which uses the typed run and input accessors, saves raw data before its fit, and
+  returns `accept` or `reject` with a figure and an `r2` quality metric.
+- `tests/test_plugin_conformance.py` runs `run_plugin_conformance` and tests the rejection path,
+  `prepare_run`, and lease contention.
+
+Replace the mock controller in `backend/session.py` with your control software's client, then
+check the package with `pytest`, `ruff check`, and `ty check src tests` from its directory.
+`tests/infra/test_scaffold_plugin.py` runs the same checks on a freshly generated package in
+QDash's own test suite.
+
 ## How QDash loads a plugin
 
 Two QDash processes read a plugin. Both import the entry point to get the `PluginSpec`; each
