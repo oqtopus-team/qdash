@@ -31,7 +31,7 @@ def test_configure_all_leaves_closing_the_execution_to_the_pipeline(monkeypatch,
 
     assert raised.value is exc
     for name in (
-        "_initialize",
+        "initialize",
         "finish_calibration",
         "fail_calibration",
         "cancel_calibration",

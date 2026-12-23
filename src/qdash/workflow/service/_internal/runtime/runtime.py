@@ -56,7 +56,6 @@ if TYPE_CHECKING:
         TaskRunResult,
     )
     from qdash.workflow.engine.task.context import TaskContext
-    from qdash.workflow.service._internal.runtime.publication import PublicationContext
     from qdash.workflow.service._internal.types import GitHubPushResultsDict
     from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
 
@@ -218,6 +217,10 @@ class ExecutionRuntime(ExecutionDataAccess):
         """The configuration mode in effect, resolved from the backend once initialized."""
         return self._configuration_mode
 
+    @configuration_mode.setter
+    def configuration_mode(self, mode: str | None) -> None:
+        self._configuration_mode = mode
+
     @property
     def github_push_config(self) -> GitHubPushConfig:
         return self.settings.github.push
@@ -244,6 +247,10 @@ class ExecutionRuntime(ExecutionDataAccess):
         """Hardware scope of ``parameters``; the whole chip if the MUX mapping is unusable."""
         return self._topology.resource_scope(parameters)
 
+    def backend_mux_mapping(self, backend: type[BaseBackend]) -> MuxMapping | None:
+        """The MUX mapping ``backend`` drives; raises if it cannot drive the chip's layout."""
+        return self._topology.backend_mux_mapping(backend)
+
     def worker_spec(self) -> WorkerSpec:
         """What isolated workers of the current Execution inherit; the only such builder."""
         if self.execution_id is None:
@@ -266,7 +273,26 @@ class ExecutionRuntime(ExecutionDataAccess):
 
     # -- Reservation and Execution identity (see :mod:`.runtime.reservation`) --
 
-    def _ensure_execution_id(self) -> str:
+    @property
+    def lock_acquired(self) -> bool:
+        """Whether this session holds the execution lock."""
+        return self._reservation.lock_acquired
+
+    @property
+    def reserved_scope(self) -> ExecutionResourceScope | None:
+        """The hardware this session reserved or borrows; ``None`` before any reservation."""
+        return self._reservation.reserved_scope
+
+    @property
+    def pipeline_active(self) -> bool:
+        """Whether a pipeline keeps the reservation held between its steps."""
+        return self._reservation.pipeline_active
+
+    @pipeline_active.setter
+    def pipeline_active(self, active: bool) -> None:
+        self._reservation.pipeline_active = active
+
+    def ensure_execution_id(self) -> str:
         """Adopt the API reservation or mint a history ID, retaining the lock owner."""
         self.execution_id = self._reservation.ensure_execution_id(
             self.execution_id,
@@ -278,45 +304,63 @@ class ExecutionRuntime(ExecutionDataAccess):
         )
         return self.execution_id
 
-    def _acquire_resource_scope(self, scope: ExecutionResourceScope) -> None:
+    def acquire_resource_scope(self, scope: ExecutionResourceScope) -> None:
         """Atomically reserve the whole plan, never dropping already held resources."""
         if self.is_worker:
             return
-        self._ensure_execution_id()
+        self.ensure_execution_id()
         self._reservation.acquire(scope, project_id=self.project_id)
 
-    def _validate_resource_scope(self, parameters: dict[str, Any]) -> None:
+    def validate_resource_scope(self, parameters: dict[str, Any]) -> None:
         """Reject operations beyond the plan, including operations in borrowed workers."""
         self._reservation.validate(parameters, self.resource_scope)
 
-    def _release_lock_if_acquired(self) -> None:
+    def release_lock_if_acquired(self) -> None:
         """Release the execution lock if it was acquired by this session."""
         self._reservation.release_if_acquired(project_id=self.project_id)
 
-    def _initialize(self, qids: list[str], *, connect_backend: bool = True) -> None:
-        """Open this session's Execution and backend for ``qids`` (reserving them if owner)."""
+    def initialize(self, qids: list[str], *, connect_backend: bool = True) -> None:
+        """Open this session's Execution and backend for ``qids`` (reserving them if owner).
+
+        Does nothing once the session is initialized.
+        """
         # Runs in the parent session and in every Dask worker's borrowed session alike.
         disable_interactive_plotly()
+        if self._initialized:
+            return
         execution_lifecycle.open_execution(self, qids, connect_backend=connect_backend)
+        self._initialized = True
 
-    def _execution_note(self, flow_run_id: str | None) -> dict[str, Any]:
-        """The note of an Execution this session opens: flow run, run identity, reservation."""
-        return execution_lifecycle.execution_note(self, flow_run_id)
+    def attach_runner(self, runner: ExecutionRunner) -> None:
+        """Run this session's tasks with ``runner``, before it initializes.
+
+        Attached first so a runner whose initialization fails still exposes the
+        Execution it opened to the failure handling.
+        """
+        self._runner = runner
 
     @property
     def execution_record(self) -> ExecutionRecord | None:
         """The open Execution: a calibration step's, or a transform step's."""
         if self._runner is None:
             return self._transform_record
-        # Access private attribute to avoid RuntimeError from property
-        return self._runner._execution_record
+        return self._runner.current_execution_record
 
     @execution_record.setter
     def execution_record(self, value: ExecutionRecord | None) -> None:
         if self._runner is not None:
-            self._runner._execution_record = value
+            self._runner.adopt_execution_record(value)
         elif self._transform_record is not None:
             self._transform_record = value
+
+    @property
+    def transform_record(self) -> ExecutionRecord | None:
+        """The open Execution of a transform step, which has no runner."""
+        return self._transform_record
+
+    @transform_record.setter
+    def transform_record(self, record: ExecutionRecord | None) -> None:
+        self._transform_record = record
 
     @property
     @override
@@ -330,16 +374,14 @@ class ExecutionRuntime(ExecutionDataAccess):
         """Get the TaskContext from ExecutionRunner."""
         if self._runner is None:
             return None
-        # Access private attribute to avoid RuntimeError from property
-        return self._runner._task_context
+        return self._runner.current_task_context
 
     @property
     def backend(self) -> BaseBackend | None:
         """Get the Backend from ExecutionRunner."""
         if self._runner is None:
             return None
-        # Access private attribute to avoid RuntimeError from property
-        return self._runner._backend
+        return self._runner.current_backend
 
     def _disconnect_backend(self) -> None:
         """Release this session's backend without changing Execution ownership."""
@@ -417,7 +459,7 @@ class ExecutionRuntime(ExecutionDataAccess):
             self._topology.reject_unknown_mux_ids(task_name, mux_ids)
             resource_parameters = {"mux_ids": mux_ids}
         self._topology.reject_unknown_targets(task_name, [qid], self.backend_name)
-        self._validate_resource_scope(resource_parameters)
+        self.validate_resource_scope(resource_parameters)
         self._topology.reject_mux_task_on_standalone(task_name, [qid], self.backend_name)
         if self._runner is None:
             raise RuntimeError("Session not initialized")
@@ -467,7 +509,7 @@ class ExecutionRuntime(ExecutionDataAccess):
         self._forget_distributed_runs(task_name, invocation, qids)
         settings, effective_settings = self._call_settings(task_name, parameters)
         self._topology.reject_unknown_targets(task_name, qids, self.backend_name)
-        self._validate_resource_scope({"qids": qids})
+        self.validate_resource_scope({"qids": qids})
         self._topology.reject_mux_task_on_standalone(task_name, qids, self.backend_name)
         if self._runner is None:
             raise RuntimeError("Session not initialized")
@@ -479,10 +521,6 @@ class ExecutionRuntime(ExecutionDataAccess):
             invocation=_with_settings(invocation, effective_settings),
             mux_fanout=mux_fanout,
         )
-
-    def _publication_context(self) -> PublicationContext:
-        """Snapshot what publishing this runtime's owned Execution reads."""
-        return execution_lifecycle.publication_context(self)
 
     def finish_calibration(
         self,
@@ -504,7 +542,7 @@ class ExecutionRuntime(ExecutionDataAccess):
             push_to_github=push_to_github,
         )
 
-    def _pull_github_config(self) -> str | None:
+    def pull_github_config(self) -> str | None:
         """Pull the GitHub configuration for the runner and return its commit id."""
         return execution_lifecycle.pull_github_config(self)
 
@@ -535,22 +573,18 @@ class ExecutionRuntime(ExecutionDataAccess):
         so the execution is left open for ``on_flow_cancellation`` /
         ``on_flow_crashed``, or the API reconciliation, to close.
         """
-        self._release_resources()
+        self.release_resources()
 
-    def _release_resources(self, *, reset_initialized: bool = True) -> None:
+    def release_resources(self, *, reset_initialized: bool = True) -> None:
         """Disconnect the backend, then release the reservation even if that fails."""
         try:
             self._disconnect_backend()
         finally:
-            self._release_lock_if_acquired()
+            self.release_lock_if_acquired()
             if reset_initialized:
                 self._initialized = False
 
     # -- Lifecycle ownership (see :mod:`.runtime.execution_lifecycle`) --------
-
-    def _close_after(self, exc: BaseException) -> None:
-        """Record how an owned Execution ended and release its resources."""
-        execution_lifecycle.close_after(self, exc)
 
     def owned_execution(
         self, qids: list[str], *, connect_backend: bool = True
@@ -578,16 +612,12 @@ class ExecutionRuntime(ExecutionDataAccess):
         """
         return execution_lifecycle.transform_execution(self)
 
-    def _close_transform_after(self, exc: BaseException) -> None:
-        """Record how a transform step's Execution ended; it holds no resource."""
-        execution_lifecycle.close_transform_after(self, exc)
-
     def release_borrowed(self) -> None:
         """Release a worker's backend; the owner keeps the Execution and reservation."""
         self._disconnect_backend()
         self._initialized = False
 
-    def _calibration_note(self, run_name: str | None) -> dict[str, str]:
+    def calibration_note(self, run_name: str | None) -> dict[str, str]:
         """The calibration session and run of this flow run, resolved once per flow run."""
         from qdash.workflow.service._internal.run_identity import calibration_note
 
@@ -598,7 +628,7 @@ class ExecutionRuntime(ExecutionDataAccess):
             run_name=run_name,
         )
 
-    def _start_next_step(self, settings: RuntimeSettings) -> None:
+    def start_next_step(self, settings: RuntimeSettings) -> None:
         """Forget the previous step's Execution while keeping the pipeline reservation."""
         self._initialized = False
         self._runner = None

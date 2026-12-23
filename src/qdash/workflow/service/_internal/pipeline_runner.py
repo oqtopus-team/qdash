@@ -184,7 +184,7 @@ def run_pipeline(
     if runtime.is_worker:
         raise RuntimeError("A worker session cannot run a pipeline")
 
-    runtime._reservation.pipeline_active = True
+    runtime.pipeline_active = True
     original_settings = base_settings = runtime.settings
     pipeline_flow_name = base_settings.flow_name
 
@@ -218,11 +218,11 @@ def run_pipeline(
         plan = calibration_plan(runtime, list(pipeline))
         runtime.plan_digest = plan["digest"]
         # Resolved before anything is reserved, named after the whole pipeline.
-        identity = runtime._calibration_note(pipeline_flow_name)
+        identity = runtime.calibration_note(pipeline_flow_name)
         runtime.run_identity = dict(identity)
         runtime.run_execution_ids = []
         pipeline_note = {**(base_settings.note or {}), "calibration_plan": plan, **identity}
-        runtime._acquire_resource_scope(
+        runtime.acquire_resource_scope(
             plan_pipeline_resources(
                 runtime.chip_id,
                 targets,
@@ -244,12 +244,12 @@ def run_pipeline(
             transform_step = step if isinstance(step, TransformStep) else None
             transform = transform_step is not None
             if not transform:
-                runtime._validate_resource_scope({"qids": ctx.candidate_qids})
+                runtime.validate_resource_scope({"qids": ctx.candidate_qids})
                 layout = configured_layout(step)
                 if layout is not None:
                     # The step, the steps after it and their workers share the layout.
                     base_settings = base_settings.with_configuration_mode(layout)
-                    runtime._configuration_mode = layout
+                    runtime.configuration_mode = layout
             step_settings = base_settings.with_metadata(
                 flow_name=f"{pipeline_flow_name}_{step.name}" if has_flow_name else step.name,
                 note=_step_note(
@@ -262,7 +262,7 @@ def run_pipeline(
                 ),
             )
             if i:
-                runtime._start_next_step(step_settings)
+                runtime.start_next_step(step_settings)
             else:
                 # The first step keeps an execution_id adopted while reserving.
                 runtime.settings = step_settings
@@ -296,10 +296,10 @@ def run_pipeline(
         raise
     finally:
         runtime.settings = original_settings
-        runtime._configuration_mode = original_settings.configuration_mode
+        runtime.configuration_mode = original_settings.configuration_mode
         runtime.plan_digest = None
-        runtime._reservation.pipeline_active = False
-        runtime._transform_record = None
-        runtime._release_lock_if_acquired()
+        runtime.pipeline_active = False
+        runtime.transform_record = None
+        runtime.release_lock_if_acquired()
 
     return _pipeline_results(ctx, transform_results)

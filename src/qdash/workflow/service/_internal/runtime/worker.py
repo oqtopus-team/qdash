@@ -36,7 +36,7 @@ def borrowed_session(spec: WorkerSpec, qids: list[str]) -> Generator[ExecutionRu
         lease=spec.lease,
         mux_mapping=spec.mux_mapping.to_mapping(),
     )
-    session._initialize(qids)
+    session.initialize(qids)
     logger = optional_run_logger()
     log_memory_usage(logger, "worker_session_initialized", qids=len(qids))
     try:

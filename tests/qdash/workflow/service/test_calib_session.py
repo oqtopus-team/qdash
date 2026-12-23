@@ -108,8 +108,16 @@ class MockBackend:
 class MockExecutionRunner:
     """Mock ExecutionRunner for testing."""
 
-    def __init__(self, config, github_integration=None, snapshot_loader=None, github_pull_fn=None):
+    def __init__(
+        self,
+        config,
+        github_integration=None,
+        snapshot_loader=None,
+        github_pull_fn=None,
+        source_task_id=None,
+    ):
         self.config = config
+        self.source_task_id = source_task_id
         self._initialized = False
         self._execution_record = MockExecutionRecord(tags=config.tags or [])
         self._task_context = MockTaskContext()
@@ -120,11 +128,26 @@ class MockExecutionRunner:
         return self._execution_record
 
     @property
+    def current_execution_record(self):
+        return self._execution_record
+
+    def adopt_execution_record(self, record):
+        self._execution_record = record
+
+    @property
     def task_context(self):
         return self._task_context
 
     @property
+    def current_task_context(self):
+        return self._task_context
+
+    @property
     def backend(self):
+        return self._backend
+
+    @property
+    def current_backend(self):
         return self._backend
 
     @property
@@ -264,7 +287,7 @@ def _session(
     )
     session.execution_id = execution_id
     if qids is not None:
-        session._initialize(qids)
+        session.initialize(qids)
     return session
 
 
@@ -284,7 +307,7 @@ def _worker(
         ),
         mux_mapping=MuxMapping.legacy(),
     )
-    session._initialize(qids)
+    session.initialize(qids)
     return session
 
 
@@ -501,7 +524,7 @@ class TestExecutionRuntimeInitialization:
     def test_initialize_generates_execution_id_when_nothing_claimed(
         self, mock_flow_session_deps, mock_lock_repo, monkeypatch
     ):
-        """With no scheduled execution to claim, _initialize falls back to generate_execution_id."""
+        """With no scheduled execution to claim, initialize falls back to generate_execution_id."""
         _stub_prefect_flow_run_context(monkeypatch, flow_run_id="flow-run-9")
         fake_repo = FakeExecutionRepository(claimed_execution_id=None)
         monkeypatch.setattr("qdash.repository.MongoExecutionRepository", lambda: fake_repo)
@@ -692,7 +715,7 @@ class TestExecutionRuntimeInitialization:
         integration.pull_config.return_value = "abc123"
         session.github_integration = integration
 
-        commit_id = session._pull_github_config()
+        commit_id = session.pull_github_config()
 
         if has_credentials:
             assert commit_id == "abc123"
@@ -1819,7 +1842,7 @@ def test_worker_spec_inherits_every_measurement_setting(mock_flow_session_deps, 
         _rerun_settings(), repositories=RuntimeRepositories(lock_repo=mock_lock_repo)
     )
     owner.execution_id = "exec-step"
-    owner._initialize(["0"])
+    owner.initialize(["0"])
 
     spec = owner.worker_spec()
 
