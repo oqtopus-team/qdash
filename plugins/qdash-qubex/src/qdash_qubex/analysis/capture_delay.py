@@ -134,6 +134,10 @@ class SelectionReport:
     estimated_midpoint_ns: float | None = None
     supporting_targets: tuple[str, ...] = ()
     support_points: int = 0
+    # The observed rise-to-fall width did not fit the window, so the delay
+    # centers the rise plus the nominal readout duration instead; the ring-down
+    # tail past the nominal pulse may then be clipped at the window end.
+    nominal_duration_fallback: bool = False
 
 
 @dataclass(frozen=True)
@@ -147,6 +151,9 @@ class FinalReport:
     predicted_pre_margin_ns: float | None = None
     predicted_post_margin_ns: float | None = None
     unverified_targets: tuple[str, ...] = field(default_factory=tuple)
+    # The post margin is measured to the end of the nominal pulse, not to a
+    # falling edge observed in the verification capture.
+    nominal_duration_fallback: bool = False
 
 
 def _logistic(x: np.ndarray) -> np.ndarray:
@@ -447,7 +454,7 @@ def _grid_bounds(
     return lo, hi
 
 
-def _min_margin(resolution: float) -> float:
+def min_margin_ns(resolution: float) -> float:
     """Return the smallest margin accepted when the grid cannot keep ``MARGIN_NS``.
 
     A pulse that fits with ``MARGIN_NS`` on both sides in continuous time can
@@ -474,7 +481,7 @@ def _centered_delay(
         total = round(min(max(ideal, lo), hi) / resolution) * resolution
         return round(total, 6), "ready"
 
-    lo, hi = _grid_bounds(rises, falls, starts, stops, _min_margin(resolution), resolution)
+    lo, hi = _grid_bounds(rises, falls, starts, stops, min_margin_ns(resolution), resolution)
     if hi < 0:
         return None, "insufficient_pre_margin"
     if lo > hi:
@@ -494,6 +501,11 @@ def _centered_delay(
 def _as_float(value: float | None) -> float:
     """Return a missing edge as NaN so numeric checks can treat both alike."""
     return math.nan if value is None else float(value)
+
+
+def _valid_duration(duration: float) -> bool:
+    """Return whether a nominal pulse duration can bound a pulse."""
+    return math.isfinite(duration) and duration > 0
 
 
 Observation = dict[str, float | str]
@@ -590,6 +602,9 @@ def select_delay(
             departures.append({**base, "edge": offset + fall})
 
     supported: list[Observation] = []
+    # Targets whose rise comes from a cluster of observed arrivals, not from a
+    # departure minus a duration.
+    observed_rise: set[str] = set()
     ambiguous = False
     for target in targets:
         target_arrivals = [row for row in arrivals if row["target"] == target]
@@ -623,9 +638,11 @@ def select_delay(
                 ambiguous = True
             else:
                 supported.append(_support(target, rows, rise, fall))
+                observed_rise.add(target)
         elif arrival_clusters and inferable:
             rise = _median(arrival_clusters[0], "edge")
             supported.append(_support(target, arrival_clusters[0], rise, rise + duration))
+            observed_rise.add(target)
         elif departure_clusters and inferable:
             fall = _median(departure_clusters[0], "edge")
             supported.append(_support(target, departure_clusters[0], fall - duration, fall))
@@ -668,14 +685,23 @@ def select_delay(
 
     rises = np.array([float(row["rise"]) for row in supported])
     falls = np.array([float(row["fall"]) for row in supported])
-    total, reason = _centered_delay(
-        rises,
-        falls,
-        np.array([float(row["start"]) for row in supported]),
-        np.array([float(row["stop"]) for row in supported]),
-        center,
-        resolution_ns,
-    )
+    starts = np.array([float(row["start"]) for row in supported])
+    stops = np.array([float(row["stop"]) for row in supported])
+    total, reason = _centered_delay(rises, falls, starts, stops, center, resolution_ns)
+    fallback = False
+    nominals = np.array([nominal_durations[str(row["target"])] for row in supported])
+    if (
+        reason == "pulse_does_not_fit"
+        and all(str(row["target"]) in observed_rise for row in supported)
+        and all(_valid_duration(float(nominal)) for nominal in nominals)
+    ):
+        # Ring-down only delays the falling edge, so a clean rise plus the
+        # nominal readout duration still bounds the driven pulse. A fall minus
+        # the duration is never used: the ring-down would clip the pulse onset.
+        nominal_falls = rises + nominals
+        total, reason = _centered_delay(rises, nominal_falls, starts, stops, center, resolution_ns)
+        if total is not None:
+            falls, fallback = nominal_falls, True
     estimated_midpoint = (float(rises.min()) + float(falls.max())) / 2
     if total is None:
         return SelectionReport(
@@ -694,6 +720,7 @@ def select_delay(
         estimated_midpoint_ns=estimated_midpoint,
         supporting_targets=supporting_targets,
         support_points=support_points,
+        nominal_duration_fallback=fallback,
     )
 
 
@@ -707,7 +734,9 @@ def finalize_delay(
     """Choose a delay containing every verified pulse with 32 ns margins.
 
     When the delay grid cannot keep 32 ns on both sides, margins down to half a
-    grid step less are accepted; see ``_min_margin``.
+    grid step less are accepted; see ``min_margin_ns``. When ``selection`` fell
+    back to the nominal duration, a verified rise plus the nominal duration
+    stands in for a falling edge that ring-down pushes past the window end.
     """
     mux = selection.mux
     selected = _as_float(selection.selected_total_ns)
@@ -726,8 +755,21 @@ def finalize_delay(
         return FinalReport(mux=mux, reason="verification_failed", unverified_targets=unverified)
     rise = np.array([_as_float(result.rise_ns) for result in good])
     fall = np.array([_as_float(result.fall_ns) for result in good])
-    if not np.all(np.isfinite(fall)):
-        return FinalReport(mux=mux, reason="missing_falling_edge", unverified_targets=unverified)
+    nominals = np.array([result.waveform.pulse_duration_ns for result in good])
+    # Only a selection that already fell back to the nominal duration may
+    # verify a pulse whose ring-down runs past the window end.
+    use_nominal = selection.nominal_duration_fallback and all(
+        _valid_duration(float(nominal)) for nominal in nominals
+    )
+    missing_fall = ~np.isfinite(fall)
+    if np.any(missing_fall):
+        if not use_nominal:
+            return FinalReport(
+                mux=mux, reason="missing_falling_edge", unverified_targets=unverified
+            )
+        fall = np.where(missing_fall, rise + nominals, fall)
+    fallback = bool(np.any(missing_fall))
+    all_nominal = bool(np.all(missing_fall))
 
     starts = np.array([result.time_start_ns for result in good])
     stops = np.array([result.time_stop_ns for result in good])
@@ -737,6 +779,12 @@ def finalize_delay(
     offsets = np.array([result.waveform.total_delay_ns for result in good])
     arrivals, departures = offsets + rise, offsets + fall
     total, reason = _centered_delay(arrivals, departures, starts, stops, center, resolution_ns)
+    if total is None and reason == "pulse_does_not_fit" and use_nominal and not all_nominal:
+        # The verification still saw a broadened fall inside the window for at
+        # least one target, so bound every target by its nominal duration.
+        departures = arrivals + nominals
+        total, reason = _centered_delay(arrivals, departures, starts, stops, center, resolution_ns)
+        fallback = True
     if total is None:
         return FinalReport(mux=mux, reason=reason, unverified_targets=unverified)
 
@@ -744,7 +792,7 @@ def finalize_delay(
     pre_margin = float((predicted_rises - starts).min())
     post_margin = float((stops - predicted_falls).min())
     # The grid bounds already keep the margin; allow only floating-point error.
-    min_margin = _min_margin(resolution_ns) - 1e-6
+    min_margin = min_margin_ns(resolution_ns) - 1e-6
     if total < 0 or pre_margin < min_margin:
         reason = "insufficient_pre_margin"
     elif post_margin < min_margin:
@@ -757,4 +805,5 @@ def finalize_delay(
         predicted_pre_margin_ns=pre_margin,
         predicted_post_margin_ns=post_margin,
         unverified_targets=unverified,
+        nominal_duration_fallback=fallback,
     )

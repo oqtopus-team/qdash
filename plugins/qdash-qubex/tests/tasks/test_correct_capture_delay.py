@@ -1,5 +1,6 @@
 from collections import Counter
 from contextlib import contextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
@@ -398,3 +399,99 @@ def test_final_check_missing_edges_everywhere_fails_with_diagnostics():
         "CorrectCaptureDelay MUX0: final check: pulse edges not captured for Q00"
     )
     assert len(result.figures) == 3
+
+
+QUEL1_SAMPLES = 144
+QUEL1_WINDOW_STOP_NS = (QUEL1_SAMPLES - 1) * SAMPLING_NS
+RINGDOWN_ARRIVAL_NS = 1200.0
+# Ring-down broadens the 1024 ns readout to ~1165 ns, beyond the 1144 ns window.
+RINGDOWN_EXTRA_NS = 141.0
+
+
+def _ringdown_quel1() -> _FakeQuel1:
+    experiment = _FakeQuel1(RINGDOWN_ARRIVAL_NS)
+    experiment.samples = QUEL1_SAMPLES
+    experiment.ringdown_ns = lambda _delay, _n: RINGDOWN_EXTRA_NS
+    return experiment
+
+
+def test_ringdown_wider_than_window_centers_rise_and_nominal_duration(caplog):
+    experiment = _ringdown_quel1()
+    backend = _backend(experiment)
+    task = CorrectCaptureDelay()
+
+    with caplog.at_level("WARNING", logger="qdash_qubex.tasks.box_setup.correct_capture_delay"):
+        run_result = _run(task, backend)
+    result = task.postprocess(backend, "exec-1", run_result, "0")
+
+    raw = run_result.raw_result
+    assert raw.error is None
+    assert raw.coarse_selection.nominal_duration_fallback
+    assert raw.fine_selection.nominal_duration_fallback
+    assert raw.final.nominal_duration_fallback
+    (check,) = raw.final_check
+    # The rise keeps its margin and the nominal pulse fits; only the tail is clipped.
+    assert check.rise_ns is not None
+    assert check.fall_ns is None
+    assert check.rise_ns - check.time_start_ns >= 32.0
+    assert QUEL1_WINDOW_STOP_NS - (check.rise_ns + DURATION_NS) >= 32.0
+    assert check.rise_ns + DURATION_NS + RINGDOWN_EXTRA_NS > QUEL1_WINDOW_STOP_NS
+    assert result.validation_error is None
+    delay = result.output_parameters["capture_delay"].value
+    word = result.output_parameters["capture_delay_word"].value
+    assert (delay, word) == (9, 0)
+    assert any(
+        record.levelname == "WARNING" and "nominal readout duration" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_nominal_duration_wider_than_window_still_fails():
+    experiment = _ringdown_quel1()
+    # A 1120 ns readout needs more than the 1144 ns window minus margins.
+    experiment.readout_duration = 1120.0
+    experiment.ringdown_ns = lambda _delay, _n: 130.0
+    backend = _backend(experiment)
+    task = CorrectCaptureDelay()
+    task.run_parameters["readout_duration"].value = 1120.0
+
+    run_result = _run(task, backend)
+    result = task.postprocess(backend, "exec-1", run_result, "0")
+
+    raw = run_result.raw_result
+    assert raw.coarse_selection.reason == "pulse_does_not_fit"
+    assert not raw.coarse_selection.nominal_duration_fallback
+    assert result.output_parameters == {}
+    assert result.validation_error == "CorrectCaptureDelay MUX0: coarse sweep: pulse_does_not_fit"
+
+
+def test_nominal_fallback_final_check_rejects_margin_below_relaxed_minimum(monkeypatch):
+    experiment = _ringdown_quel1()
+    backend = _backend(experiment)
+    task = CorrectCaptureDelay()
+    calibrate = task._calibrate
+
+    def calibrate_with_bad_checks(result, coarse_settings, measure_and_analyze, setting, res):
+        def measure(stage, settings):
+            edges = measure_and_analyze(stage, settings)
+            if stage not in {"final_check", "fallback_check"}:
+                return edges
+            # Both edges are found, but the rise sits 8 ns into the window,
+            # below the 16 ns relaxed margin of the 32 ns grid.
+            return [
+                replace(edge, success=True, rise_ns=8.0, fall_ns=1130.0, edge_kind="both")
+                for edge in edges
+            ]
+
+        calibrate(result, coarse_settings, measure, setting, res)
+
+    monkeypatch.setattr(task, "_calibrate", calibrate_with_bad_checks)
+
+    run_result = _run(task, backend)
+    result = task.postprocess(backend, "exec-1", run_result, "0")
+
+    raw = run_result.raw_result
+    assert raw.final.nominal_duration_fallback
+    assert raw.error == "final check: rise and nominal pulse not captured with margin for Q00"
+    assert result.output_parameters == {}
+    assert result.validation_error is not None
