@@ -148,7 +148,7 @@ class _Harness:
             ),
             data_saver=FilesystemCalibDataSaver(str(tmp_path / "calib")),
         )
-        self.executor._backend_saver = cast("Any", MagicMock())
+        self.executor._result_saver = cast("Any", MagicMock())
         self.record = ExecutionRecord.create(
             username="alice",
             execution_id="exec-1",

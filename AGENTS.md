@@ -130,7 +130,7 @@ procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compat
 - Preserve scientific semantics and units: a measured `0` stays a value, `None` means missing,
   and NaN or infinity is never coerced to `0`. `ParameterModel` rejects bools, NaN, infinity, and
   strings that parse to them (`"NaN"`, `"inf"`, `"1e9999"`); `PostProcessResult`,
-  `TaskResultProcessor`, and `BackendSaver` validate outputs again, so a value changed after
+  `TaskResultProcessor`, and `ResultSaver` validate outputs again, so a value changed after
   construction is still refused. Only a rejected `PostProcessResult` (non-empty
   `validation_error`) and legacy historical reads normalize such a value to `None`. Never mix
   values recorded in incompatible units.

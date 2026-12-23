@@ -256,8 +256,8 @@ def _executor(mux_mapping: MuxMapping | None) -> TaskExecutor:
         data_saver=MagicMock(),
         mux_mapping=mux_mapping,
     )
-    backend_saver = MagicMock()
-    executor._backend_saver = backend_saver
+    result_saver = MagicMock()
+    executor._result_saver = result_saver
     return executor
 
 
@@ -285,7 +285,7 @@ def test_unpinned_mux_task_fails_before_running_without_a_chip_lookup() -> None:
     resolve.assert_not_called()
     # Rejected before any hardware work, postprocess or save; recorded once as failed.
     assert task.calls == []
-    cast("MagicMock", executor._backend_saver).save.assert_not_called()
+    cast("MagicMock", executor._result_saver).save.assert_not_called()
     state_manager.update_task_status_to_failed.assert_called_once()
     assert state_manager.update_task_status_to_failed.call_args.args[2:4] == ("qubit", "0")
 
@@ -318,6 +318,25 @@ def test_legacy_pinned_mux_task_fans_out_through_the_executor() -> None:
         "postprocess:7",
     ]
     resolve.assert_not_called()
+
+
+def test_a_replaced_history_recorder_records_the_mux_members_too() -> None:
+    executor = _executor(MuxMapping.legacy())
+    original = cast("MagicMock", executor.history_recorder)
+    replacement = MagicMock()
+    executor.history_recorder = replacement
+    state_manager = cast("MagicMock", executor.state_manager)
+    task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
+
+    with patch("qdash.repository.chip_mux_mapping.resolve_chip_mux_mapping"):
+        _, result = _execute(executor, task, "4")
+
+    assert result.success
+    ended = {call.args[2] for call in state_manager.end_task.call_args_list}
+    assert ended == {"4", "5", "6", "7"}
+    original.record_task_result.assert_not_called()
+    # Start, refresh and end of the representative, then one record per member.
+    assert replacement.record_task_result.call_count == 3 + 3
 
 
 def _execute_batch(
@@ -354,7 +373,7 @@ def test_unpinned_mux_batch_fails_before_batch_run_without_a_chip_lookup() -> No
     resolve.assert_not_called()
     # Rejected before parameter resolution, batch_run, postprocess or any save.
     assert task.calls == []
-    cast("MagicMock", executor._backend_saver).save.assert_not_called()
+    cast("MagicMock", executor._result_saver).save.assert_not_called()
     cast("MagicMock", executor.data_saver).save_raw_data.assert_not_called()
     state_manager.put_output_parameters.assert_not_called()
     # Every qid of the batch is recorded as failed exactly once and its run ended.
@@ -572,6 +591,14 @@ def _published_qids(executor: TaskExecutor) -> list[str]:
     return [call.args[3] for call in calls]
 
 
+def _saved_or_noted(executor: TaskExecutor) -> dict[str, bool]:
+    """Each qid that reached the result saver: saved (``True``) or only noted as rejected."""
+    saver = cast("MagicMock", executor._result_saver)
+    reached: dict[str, bool] = {call.args[2]: True for call in saver.save.call_args_list}
+    reached |= {call.args[2]: False for call in saver.record_rejected_note.call_args_list}
+    return reached
+
+
 def test_rejected_sibling_is_failed_while_other_siblings_publish() -> None:
     executor = _per_qid_executor()
     task = _PerQidProbeTask(rejected={"6"})
@@ -584,9 +611,8 @@ def test_rejected_sibling_is_failed_while_other_siblings_publish() -> None:
     assert failed == {"6": "mapping is ambiguous for qid=6"}
     assert set(completed) == {"4", "5", "7"}
     assert _published_qids(executor) == ["4", "5", "7"]
-    # Every member reaches the backend saver; only accepted ones report success.
-    saver = cast("MagicMock", executor._backend_saver)
-    assert {call.args[2]: call.args[4] for call in saver.save.call_args_list} == {
+    # Every member reaches the result saver; only accepted ones are saved.
+    assert _saved_or_noted(executor) == {
         "4": True,
         "5": True,
         "6": False,
@@ -671,8 +697,7 @@ def test_rejected_representative_still_fans_out_and_then_fails() -> None:
     assert set(failed) == {"4"}
     assert set(completed) == {"5", "6", "7"}
     assert _published_qids(executor) == ["5", "6", "7"]
-    saver = cast("MagicMock", executor._backend_saver)
-    assert {call.args[2]: call.args[4] for call in saver.save.call_args_list} == {
+    assert _saved_or_noted(executor) == {
         "4": False,
         "5": True,
         "6": True,

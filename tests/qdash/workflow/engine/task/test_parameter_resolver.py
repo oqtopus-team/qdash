@@ -1,10 +1,11 @@
-"""Tests for TaskInputResolver."""
+"""Tests for TaskParameterResolver."""
 
 from typing import Any
 from unittest.mock import MagicMock
 
 from qdash.plugin_sdk import InputParameterModel, RunParameterModel
-from qdash.workflow.engine.task.input_resolver import TaskInputResolver
+from qdash.workflow.engine.task.legacy_batch import resolve_batch_runner
+from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
 from tests.qdash.workflow.engine.task.test_executor import MockTask
 
 
@@ -13,7 +14,7 @@ def test_snapshot_is_skipped_without_loader() -> None:
     task = MockTask()
     task.input_parameters = {"freq": InputParameterModel(value=1.0)}
 
-    TaskInputResolver(state_manager).apply_snapshot_if_configured(task, "0")
+    TaskParameterResolver(state_manager).apply_snapshot_if_configured(task, "0")
 
     assert task.input_parameters["freq"].value == 1.0
     state_manager.get_task.assert_not_called()
@@ -29,7 +30,7 @@ def test_snapshot_values_replace_inputs_and_run_parameters() -> None:
     )
     task = MockTask()
 
-    TaskInputResolver(state_manager, loader).apply_snapshot_if_configured(task, "0")
+    TaskParameterResolver(state_manager, loader).apply_snapshot_if_configured(task, "0")
 
     assert task.input_parameters["freq"].value == 5.0
     assert task.run_parameters["shots"].value == 1024
@@ -39,7 +40,7 @@ def test_snapshot_values_replace_inputs_and_run_parameters() -> None:
 
 def test_run_parameters_are_recorded_only_when_present() -> None:
     state_manager = MagicMock()
-    resolver = TaskInputResolver(state_manager)
+    resolver = TaskParameterResolver(state_manager)
     task = MockTask()
 
     assert resolver.resolve_and_record_run_parameters(task, MagicMock(), "0") == {}
@@ -54,7 +55,7 @@ def test_run_parameters_are_recorded_only_when_present() -> None:
 
 def test_changed_run_parameters_are_re_recorded_after_run() -> None:
     state_manager = MagicMock()
-    resolver = TaskInputResolver(state_manager)
+    resolver = TaskParameterResolver(state_manager)
     task = MockTask()
     task.run_parameters = {"shots": RunParameterModel(value=10, value_type="int")}
     initial = resolver.resolve_and_record_run_parameters(task, MagicMock(), "0")
@@ -80,8 +81,9 @@ class _WidenedSweepTask(MockTask):
 def test_post_batch_run_parameters_re_record_only_the_returned_qids() -> None:
     state_manager = MagicMock()
 
-    TaskInputResolver(state_manager).record_post_batch_run_parameters(
-        _WidenedSweepTask(), ["0", "4"]
+    task = _WidenedSweepTask()
+    TaskParameterResolver(state_manager).record_post_batch_run_parameters(
+        task, resolve_batch_runner(task), ["0", "4"]
     )
 
     state_manager.put_run_parameters.assert_called_once()
@@ -93,7 +95,10 @@ def test_post_batch_run_parameters_re_record_only_the_returned_qids() -> None:
 def test_post_batch_run_parameters_skip_tasks_without_the_hook() -> None:
     state_manager = MagicMock()
 
-    TaskInputResolver(state_manager).record_post_batch_run_parameters(MockTask(), ["0", "4"])
+    task = MockTask()
+    TaskParameterResolver(state_manager).record_post_batch_run_parameters(
+        task, resolve_batch_runner(task), ["0", "4"]
+    )
 
     state_manager.put_run_parameters.assert_not_called()
 
@@ -109,7 +114,7 @@ def test_an_empty_required_snapshot_replaces_the_previous_qids_inputs() -> None:
     ]
     task = MockTask()
     task.input_parameters = {}
-    resolver = TaskInputResolver(state_manager, loader)
+    resolver = TaskParameterResolver(state_manager, loader)
 
     resolver.apply_snapshot_if_configured(task, "0")
     assert task.input_parameters["readout_amplitude"].value == 0.42
@@ -139,7 +144,7 @@ def _shots_snapshot_loader(shots: dict[str, int | None]) -> MagicMock:
 
 def _replayed_shots(order: list[str], shots: dict[str, int | None]) -> dict[str, Any]:
     """Each qid's shots after its snapshot is applied, as a batch applies them in turn."""
-    resolver = TaskInputResolver(MagicMock(), _shots_snapshot_loader(shots))
+    resolver = TaskParameterResolver(MagicMock(), _shots_snapshot_loader(shots))
     task = MockTask()
     task.run_parameters = {"shots": RunParameterModel(value=1024, value_type="int")}
     baseline = resolver.snapshot_baseline_run_parameters(task)
@@ -164,4 +169,4 @@ def test_without_a_snapshot_loader_there_is_no_baseline() -> None:
     task = MockTask()
     task.run_parameters = {"shots": RunParameterModel(value=1024, value_type="int")}
 
-    assert TaskInputResolver(MagicMock()).snapshot_baseline_run_parameters(task) is None
+    assert TaskParameterResolver(MagicMock()).snapshot_baseline_run_parameters(task) is None

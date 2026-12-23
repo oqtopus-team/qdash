@@ -1,7 +1,7 @@
 """Type definitions for the task execution layer.
 
 This module defines the protocols, models, and exceptions used across
-the task execution components (executor, backend_saver, mux_distributor,
+the task execution components (executor, result_saver, mux_distributor,
 result_pipeline).
 
 Centralising these definitions avoids circular imports between modules

@@ -282,10 +282,10 @@ def test_each_qid_records_the_run_parameters_its_own_snapshot_replays(
 def test_mux_participants_go_to_the_runner_with_each_representative_first() -> None:
     task = RunnerTask()
 
-    TaskExecutor._prepare_batch_mux_participants(task, {"0": ["1", "2"], "4": []})
+    TaskExecutor._prepare_batch_mux_participants(task.batch_runner, {"0": ["1", "2"], "4": []})
     assert task.batch_runner.participants == {"0": ["0", "1", "2"], "4": ["4"]}
 
-    TaskExecutor._prepare_batch_mux_participants(task, None)
+    TaskExecutor._prepare_batch_mux_participants(task.batch_runner, None)
     assert task.batch_runner.participants == {}
     assert "legacy:prepare_batch_mux_participants" not in task.events
 
@@ -330,7 +330,7 @@ def test_a_runner_without_raw_data_falls_back_to_the_tasks_extraction() -> None:
     task = RunnerTask()
     run_result = RunResult(raw_result={})
 
-    extracted = extract_batch_raw_data(task, MagicMock(), run_result, ["0", "4"])
+    extracted = extract_batch_raw_data(task, task.batch_runner, MagicMock(), run_result, ["0", "4"])
 
     assert extracted == {"0": [{"fallback": "0"}], "4": [{"fallback": "4"}]}
     assert task.events == ["extract_raw_data:0,4", "extract_batch_raw_data:0,4"]
@@ -340,7 +340,9 @@ def test_runner_raw_data_is_limited_to_the_requested_qids() -> None:
     task = RunnerTask()
     task.batch_runner.raw_data = {"0": [{"raw": 0}], "9": [{"raw": 9}]}
 
-    extracted = extract_batch_raw_data(task, MagicMock(), RunResult(raw_result={}), ["0", "4"])
+    extracted = extract_batch_raw_data(
+        task, task.batch_runner, MagicMock(), RunResult(raw_result={}), ["0", "4"]
+    )
 
     assert extracted == {"0": [{"raw": 0}], "4": []}
     assert "extract_batch_raw_data:0,4" not in task.events

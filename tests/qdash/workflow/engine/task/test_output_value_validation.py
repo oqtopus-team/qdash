@@ -7,13 +7,13 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.plugin_sdk import OutputParameterModel, OutputParameterSpec, ParameterModel
-from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.postprocess_policy import validate_output_parameters
 from qdash.workflow.engine.task.result_processor import (
     OutputValueValidationError,
     TaskResultProcessor,
     invalid_measured_field,
 )
+from qdash.workflow.engine.task.result_saver import ResultSaver
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.task.state_manager import TaskStateManager
@@ -59,7 +59,7 @@ def test_both_boundaries_refuse_the_same_values(field: str, item: object) -> Non
         TaskResultProcessor().validate_output_values({"f": parameter}, "CheckProbe")
     for stored in (parameter, {"value": parameter.value, "error": parameter.error}):
         with pytest.raises(ValueError, match=f"Refusing to publish CheckProbe.f: its {field}"):
-            BackendSaver._build_persistence_plan(cast("TaskProtocol", _Task()), {"f": stored})
+            ResultSaver._build_persistence_plan(cast("TaskProtocol", _Task()), {"f": stored})
 
 
 @pytest.mark.parametrize("item", VALID, ids=repr)
@@ -68,7 +68,7 @@ def test_both_boundaries_accept_finite_and_missing_values(item: float | None) ->
 
     assert invalid_measured_field(parameter.value, parameter.error) is None
     assert TaskResultProcessor().validate_output_values({"f": parameter}, "CheckProbe") is True
-    plan = BackendSaver._build_persistence_plan(cast("TaskProtocol", _Task()), {"f": parameter})
+    plan = ResultSaver._build_persistence_plan(cast("TaskProtocol", _Task()), {"f": parameter})
     assert plan.persisted_parameters == {"f": parameter}
 
 

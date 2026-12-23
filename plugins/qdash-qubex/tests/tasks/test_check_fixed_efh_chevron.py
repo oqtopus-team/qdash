@@ -21,8 +21,8 @@ from qubex.experiment.models.result import Result
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import RunResult
 from qdash.workflow.calibtasks.instances import generate_task_instances
-from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.executor import TaskExecutor
+from qdash.workflow.engine.task.result_saver import ResultSaver
 from qdash_qubex.tasks.one_qubit_fine import check_ef_chevron, check_fh_chevron
 
 if TYPE_CHECKING:
@@ -273,7 +273,7 @@ def test_accepted_results_support_optional_calibration_writeback(
         output_parameters=result.output_parameters, status=TaskStatusModel.RUNNING
     )
     execution: Any = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="p1")
-    saver = BackendSaver(
+    saver = ResultSaver(
         state_manager, "alice", "/tmp/calib", "tm-1", update_calibration_parameters=writeback
     )
     with (
@@ -281,7 +281,7 @@ def test_accepted_results_support_optional_calibration_writeback(
         patch.object(backend, "create_params_updater") as updater,
     ):
         repository.return_value.get_calibration_data_for_update.return_value = {}
-        saver.save(task, execution, "0", backend, success=True)
+        saver.save(task, execution, "0", backend)
 
     backend.update_note.assert_not_called()
     if writeback:

@@ -1,13 +1,13 @@
 """Postprocess acceptance rules applied by TaskExecutor.
 
-These rules decide whether one qid's postprocess outputs are stored and whether
-its R² lets the backend save report success. They take collaborators as
-arguments so the executor keeps ownership of state and persistence.
+These rules decide whether one qid's postprocess outputs are stored and saved, or
+only its calibration note is recorded. They take collaborators as arguments so the
+executor keeps ownership of state and persistence.
 
 Outputs are validated before they touch task state: diagnostics are saved first,
 then the postprocess ``validation_error``, the output values, and R² are judged,
-and only an accepted result is committed to the task and ``calib_data``. A
-commit whose backend save fails is rolled back, restoring the values it replaced.
+and only an accepted result is committed to the task and ``calib_data`` and saved.
+A commit whose save fails is rolled back, restoring the values it replaced.
 """
 
 from __future__ import annotations
@@ -17,13 +17,16 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from qdash.datamodel.quality_metrics import QUALITY_METRIC_R2
-from qdash.workflow.engine.task.backend_saver import PublishTargets, resolve_publish_targets
+from qdash.workflow.engine.task.measurement_values import is_invalid_measurement
+from qdash.workflow.engine.task.publication import (
+    PublishTargets,
+    expand_publish_targets,
+    resolve_publish_targets,
+)
 from qdash.workflow.engine.task.result_processor import (
     R2ValidationError,
     TaskResultProcessingError,
-    is_invalid_measurement,
 )
-from qdash.workflow.engine.task.state_manager.data import expand_published_parameters
 from qdash.workflow.engine.task.types import PostprocessValidationError
 
 if TYPE_CHECKING:
@@ -44,9 +47,9 @@ logger = logging.getLogger(__name__)
 class R2Evaluation:
     """Outcome of judging one qid's R² against the task threshold.
 
-    ``passed`` decides whether stored outputs are kept and the backend save
-    reports success. ``error_message`` is raised only after the backend save so
-    the calibration note is still updated; a missing R² fails without raising.
+    ``passed`` decides whether outputs are committed and saved, or only the
+    calibration note is recorded. ``error_message`` is raised only after the note
+    is recorded; a missing R² fails without raising.
     """
 
     passed: bool
@@ -229,7 +232,7 @@ def validate_output_parameters(
     )
     publish_targets = resolve_publish_targets(task, processed_params)
     # Detect colliding publish targets now rather than halfway through the commit.
-    expand_published_parameters(processed_params, publish_targets)
+    expand_publish_targets(processed_params, publish_targets, _keep_parameter)
     return ValidatedOutputs(
         task_name=task_name,
         task_type=task_type,
@@ -237,6 +240,13 @@ def validate_output_parameters(
         parameters=processed_params,
         publish_targets=publish_targets,
     )
+
+
+def _keep_parameter(
+    _output_name: str, parameter: OutputParameterModel, _target: str
+) -> OutputParameterModel:
+    """Leave ``parameter`` as is; collision detection needs no published copies."""
+    return parameter
 
 
 def commit_output_parameters(
@@ -291,8 +301,8 @@ def fans_out(task: TaskProtocol, execution_record: ExecutionRecord | None) -> bo
     return execution_record is not None and task.is_mux_level is True
 
 
-class SaveToBackend(Protocol):
-    """Persist one qid's result through the backend saver, reporting ``success``."""
+class SaveHook(Protocol):
+    """Save one qid's accepted result, or record a rejected one's calibration note."""
 
     def __call__(
         self,
@@ -300,7 +310,6 @@ class SaveToBackend(Protocol):
         backend: BaseBackend,
         qid: str,
         execution_record: ExecutionRecord | None,
-        success: bool,
     ) -> None: ...
 
 
@@ -314,7 +323,8 @@ class PostprocessApplier:
         result_processor: TaskResultProcessor,
         execution_id: str,
         artifacts: TaskArtifactSaver,
-        save_to_backend: SaveToBackend,
+        save_result: SaveHook,
+        record_rejected_note: SaveHook,
         mux_distributor: MuxDistributor,
         publish_outputs: bool = True,
     ) -> None:
@@ -322,7 +332,8 @@ class PostprocessApplier:
         self._result_processor = result_processor
         self._execution_id = execution_id
         self._artifacts = artifacts
-        self._save_to_backend = save_to_backend
+        self._save_result = save_result
+        self._record_rejected_note = record_rejected_note
         self._mux_distributor = mux_distributor
         self._publish_outputs = publish_outputs
 
@@ -342,10 +353,10 @@ class PostprocessApplier:
         Figures and raw data are saved first so a rejected result keeps its
         diagnostics. A postprocess validation error, an invalid output, or a
         failed R² check is decided before anything is committed, so no
-        unvalidated output reaches the task or ``calib_data``. In production
-        the backend save runs with ``success=False`` on a validation error or
-        failed R² before the error is raised, so the calibration note is
-        updated. If the backend save fails, committed outputs are rolled back.
+        unvalidated output reaches the task or ``calib_data``. Only an accepted
+        result is saved; a rejected one, or one without an R² for ``qid``, only
+        records its calibration note, before any error is raised. If the save
+        fails, committed outputs are rolled back.
 
         The R² judged is the postprocess ``quality_metrics["r2"]`` when it reports
         one, else ``run_result.r2``; reported quality metrics are recorded before the
@@ -389,25 +400,28 @@ class PostprocessApplier:
             if postprocess_result.output_parameters
             else None
         )
-        # A failed or missing R² commits nothing; the backend save still records the note.
+        # A failed or missing R² commits nothing and records only the calibration note.
         r2_evaluation = evaluate_r2(
             self._result_processor, task, run_result, qid, postprocess_result
         )
+        if not r2_evaluation.passed:
+            self._record_rejected_note(task, backend, qid, execution_record)
+            r2_evaluation.raise_if_failed()
+            if require_r2:
+                raise ValueError(f"{task_name} R² value is missing for qid {qid}")
+            return dict(self._state_manager.get_task(task_name, task_type, qid).output_parameters)
         committed = False
         try:
-            if outputs is not None and r2_evaluation.passed:
+            if outputs is not None:
                 commit_output_parameters(
                     self._state_manager, outputs, publish=self._publish_outputs
                 )
                 committed = True
-            self._save_to_backend(task, backend, qid, execution_record, r2_evaluation.passed)
+            self._save_result(task, backend, qid, execution_record)
         except BaseException:
             if committed:
                 self._state_manager.clear_output_parameters(task_name, task_type, qid)
             raise
-        r2_evaluation.raise_if_failed()
-        if require_r2 and not r2_evaluation.passed:
-            raise ValueError(f"{task_name} R² value is missing for qid {qid}")
 
         return dict(self._state_manager.get_task(task_name, task_type, qid).output_parameters)
 
@@ -427,7 +441,7 @@ class PostprocessApplier:
         The caller records the representative's own outcome first, so a member's
         failure never rolls back a representative result that was already saved.
         Each member goes through :meth:`apply` like the representative, so it is
-        judged on its own R², saves its artifacts, and reaches the backend saver.
+        judged on its own R², saves its artifacts, and reaches the result saver.
         ``members`` limits the fan-out to those MUX members; ``None`` fans out to
         every member. A run that does not fan out (see :func:`fans_out`) does nothing.
 
@@ -467,7 +481,7 @@ class PostprocessApplier:
         """Raise when postprocess rejected the result.
 
         Runs after artifacts are saved and before any output is committed; the
-        failed backend save still updates the calibration note.
+        rejected result still records its calibration note.
 
         Raises
         ------
@@ -477,5 +491,5 @@ class PostprocessApplier:
         validation_error = postprocess_result.validation_error
         if validation_error is None or validation_error == "":
             return
-        self._save_to_backend(task, backend, qid, execution_record, False)
+        self._record_rejected_note(task, backend, qid, execution_record)
         raise PostprocessValidationError(validation_error)

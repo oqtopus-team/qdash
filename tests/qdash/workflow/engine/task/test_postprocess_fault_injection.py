@@ -37,11 +37,11 @@ from qdash.plugin_sdk import (
 from qdash.repository.filesystem import FIGURE_SAVE_FAILED
 from qdash.repository.inmemory import InMemoryExecutionRepository
 from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.task.backend_saver import BACKEND_PARAMS_EXPORT_FAILED, BackendSaver
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
 from qdash.workflow.engine.task.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.result_saver import BACKEND_PARAMS_EXPORT_FAILED, ResultSaver
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 from qdash.workflow.engine.task.types import TaskExecutionError, TaskExecutionResult
 from qdash.workflow.service._internal.runtime.publication import (
@@ -798,16 +798,16 @@ def test_mux_member_cancelled_during_save_rolls_back_its_outputs(
     harness = _Harness(
         monkeypatch, ["0", "1", "2"], mux_mapping=MuxMapping.from_groups({0: ["0", "1", "2"]})
     )
-    original_save = BackendSaver.save
+    original_save = ResultSaver.save
 
-    def cancel_for_member(self: BackendSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
+    def cancel_for_member(self: ResultSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
         if qid == "1":
             # The member's outputs are already committed to calib_data at this point.
             assert harness.state.calib_data.qubit["1"][PARAM].value == 6.5
             raise asyncio.CancelledError
         original_save(self, task, record, qid, *args)
 
-    monkeypatch.setattr(BackendSaver, "save", cancel_for_member)
+    monkeypatch.setattr(ResultSaver, "save", cancel_for_member)
     task = _Task(
         {"0": _result(value=5.3), "1": _result(value=6.5), "2": _result(value=5.7)},
         r2={"0": 0.99, "1": 0.99, "2": 0.99},
@@ -833,10 +833,10 @@ def test_mux_member_history_error_does_not_mask_cancellation(
     harness = _Harness(
         monkeypatch, ["0", "1", "2"], mux_mapping=MuxMapping.from_groups({0: ["0", "1", "2"]})
     )
-    original_save = BackendSaver.save
+    original_save = ResultSaver.save
     original_record = TaskHistoryRecorder.record_task_result
 
-    def cancel_for_member(self: BackendSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
+    def cancel_for_member(self: ResultSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
         if qid == "1":
             raise asyncio.CancelledError
         original_save(self, task, record, qid, *args)
@@ -846,7 +846,7 @@ def test_mux_member_history_error_does_not_mask_cancellation(
             raise TaskExecutionError("history store unavailable")
         original_record(self, task, *args)
 
-    monkeypatch.setattr(BackendSaver, "save", cancel_for_member)
+    monkeypatch.setattr(ResultSaver, "save", cancel_for_member)
     monkeypatch.setattr(TaskHistoryRecorder, "record_task_result", fail_for_member)
     task = _Task(
         {"0": _result(value=5.3), "1": _result(value=6.5), "2": _result(value=5.7)},

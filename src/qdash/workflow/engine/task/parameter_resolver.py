@@ -8,17 +8,24 @@ validation of the resulting inputs, and finally run-parameter resolution.
 import logging
 from typing import TYPE_CHECKING, Any
 
+from pydantic import ValidationError
+
 from qdash.workflow.engine.task import snapshot_parameters
-from qdash.workflow.engine.task.legacy_batch import resolve_batch_runner
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from qdash.datamodel.task_invocation import TaskInvocation
-    from qdash.plugin_sdk import BaseBackend, InputParameterModel, RunParameterModel
+    from qdash.plugin_sdk import (
+        BaseBackend,
+        InputParameterModel,
+        PreProcessResult,
+        RunParameterModel,
+    )
+    from qdash.workflow.engine.task.legacy_batch import TaskBatchRunner
     from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
     from qdash.workflow.engine.task.state_manager import TaskStateManager
-    from qdash.workflow.engine.task.types import TaskProtocol
+    from qdash.workflow.engine.task.types import BackendProtocol, TaskProtocol
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +37,18 @@ def copy_run_parameters(
     return {name: model.model_copy(deep=True) for name, model in parameters.items()}
 
 
-class TaskInputResolver:
+def _has_unresolved_required_input(task: "TaskProtocol") -> bool:
+    """Whether a declared input that must resolve has no value, as validation judges."""
+    for name, declaration in task.input_spec.items():
+        if declaration.resolution == "database_optional":
+            continue
+        parameter = task.input_parameters.get(name)
+        if parameter is None or parameter.value is None:
+            return True
+    return False
+
+
+class TaskParameterResolver:
     """Apply snapshot and explicit overrides and record the effective task inputs."""
 
     def __init__(
@@ -143,6 +161,36 @@ class TaskInputResolver:
             run_params_dict = {k: v.model_dump() for k, v in reconstructed_run.items()}
             self.state_manager.put_run_parameters(task_name, run_params_dict, task_type, qid)
 
+    @staticmethod
+    def run_preprocess(
+        task: "TaskProtocol", backend: "BackendProtocol", qid: str
+    ) -> "PreProcessResult | None":
+        """Run task preprocessing; ``None`` when it reported unresolved inputs.
+
+        A task's preprocess raises ``ValueError`` when the calibration database lacks
+        a required input (``ResolvedInputs.raise_for_missing`` in the plugin SDK) and
+        keeps whatever it did resolve. Only then, while a required declared input is
+        still unresolved, is the error deferred: the executor applies the explicit input
+        overrides, which may supply exactly the missing inputs, and effective-input
+        validation fails the task before any hardware work if one is still missing.
+
+        Every other error propagates and fails the task before ``prepare_run`` and
+        ``run``: a Pydantic ``ValidationError``, a ``ValueError`` while every required
+        input is resolved (or the task declares none), and any other exception, such
+        as a database outage or a bug in the task.
+        """
+        try:
+            return task.preprocess(backend, qid)
+        except ValidationError:
+            raise
+        except ValueError as e:
+            if not _has_unresolved_required_input(task):
+                raise
+            logger.warning(
+                "Preprocess of %s left inputs unresolved for qid=%s: %s", task.get_name(), qid, e
+            )
+            return None
+
     def apply_input_overrides(
         self,
         task: "TaskProtocol",
@@ -243,18 +291,18 @@ class TaskInputResolver:
     def resolve_and_record_batch_run_parameters(
         self,
         task: "TaskProtocol",
+        runner: "TaskBatchRunner",
         backend: "BaseBackend",
         qid: str,
     ) -> dict[str, Any]:
         """Resolve and record one batch qid's run parameters after its own inputs.
 
-        The task's batch runner resolves the qid's stored calibration inputs first, so
+        The task's batch ``runner`` resolves the qid's stored calibration inputs first, so
         run parameters that depend on them (such as a sweep narrowed by the qid's
         frequency window) are recorded as measured, and then keeps the run parameters
         recorded for the qid. A contract 1.0 batch task records no inputs for the qid,
         only its run parameters.
         """
-        runner = resolve_batch_runner(task)
         runner.prepare_inputs(backend, qid)
         inputs = runner.input_parameters(qid)
         if inputs is not None:
@@ -265,13 +313,15 @@ class TaskInputResolver:
         runner.record_run_parameters(qid)
         return run_params
 
-    def record_post_batch_run_parameters(self, task: "TaskProtocol", qids: list[str]) -> None:
+    def record_post_batch_run_parameters(
+        self, task: "TaskProtocol", runner: "TaskBatchRunner", qids: list[str]
+    ) -> None:
         """Re-record the qids whose run parameters the batch run changed.
 
-        Only the task's batch runner (its ``post_run_parameters``) changes a record, and
-        only for the qids it returns parameters for, so sibling qids keep their own records.
+        Only the task's batch ``runner`` (its ``post_run_parameters``) changes a record,
+        and only for the qids it returns parameters for, so sibling qids keep their own
+        records.
         """
-        runner = resolve_batch_runner(task)
         for qid in qids:
             parameters = runner.post_run_parameters(qid)
             if parameters is None:
