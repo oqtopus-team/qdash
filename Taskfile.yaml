@@ -771,6 +771,11 @@ tasks:
     cmds:
       - uv run python scripts/check_plugin_sdk_api.py --update-baseline
 
+  scaffold-plugin:
+    desc: "Generate a new backend plugin package (task scaffold-plugin -- --name my-lab --output ../qdash-my-lab)"
+    cmds:
+      - uv run python scripts/scaffold_plugin.py {{.CLI_ARGS}}
+
   ci-typecheck:
     desc: Run ty type checking
     cmds:
