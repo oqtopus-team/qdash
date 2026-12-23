@@ -406,6 +406,7 @@ describe("DashboardListPageContent scripts tab", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Shared with project/ }));
     fireEvent.click(screen.getByRole("button", { name: "Create script" }));
 
+    await waitFor(() => expect(mocks.createScript).toHaveBeenCalledTimes(1));
     expect(mocks.createScript.mock.calls[0][0]).toEqual({
       data: { name: "ZX90", description: "", visibility: "project", template_id: "zx90_median" },
     });
@@ -418,6 +419,7 @@ describe("DashboardListPageContent scripts tab", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mine" } });
     fireEvent.click(screen.getByRole("button", { name: "Create script" }));
 
+    await waitFor(() => expect(mocks.createScript).toHaveBeenCalledTimes(1));
     const data = mocks.createScript.mock.calls[0][0].data;
     expect(data).toMatchObject({ name: "Mine", visibility: "private" });
     expect(data.source).toContain("from qdash_metrics import metric");
