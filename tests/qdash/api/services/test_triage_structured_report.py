@@ -10,12 +10,12 @@ from typing import Any
 import pytest
 
 from qdash.agent.config import AgentConfig
-from qdash.api.services import execution_triage_service, run_triage_chat, run_triage_service
-from qdash.api.services.agent_session import AgentSessionService
+from qdash.api.services.agent import execution_triage_service, run_triage_chat, run_triage_service
+from qdash.api.services.agent.agent_session import AgentSessionService
+from qdash.api.services.agent.execution_triage_service import ExecutionTriageService
+from qdash.api.services.agent.run_triage_chat import TriageChat, TriageChatResult
+from qdash.api.services.agent.run_triage_service import RunTriageService
 from qdash.api.services.execution_triage_report import evidence_tasks
-from qdash.api.services.execution_triage_service import ExecutionTriageService
-from qdash.api.services.run_triage_chat import TriageChat, TriageChatResult
-from qdash.api.services.run_triage_service import RunTriageService
 from qdash.api.services.triage_structured_report import (
     accepted_triage_report,
     finding_task_ids,
@@ -560,8 +560,8 @@ async def _stream_turn(
     monkeypatch, session_id: str, read_only: bool, *reports: dict[str, Any]
 ) -> TriageChatResult:
     from qdash.api.lib.sse import sse_event
-    from qdash.api.services import pi_chat
-    from qdash.api.services.run_triage_chat import create_chat_session, run_triage_chat
+    from qdash.api.services.agent import pi_chat
+    from qdash.api.services.agent.run_triage_chat import create_chat_session, run_triage_chat
 
     tool = "qdash_submit_triage_report"
 
@@ -642,7 +642,7 @@ async def test_a_report_at_the_byte_bound_survives_the_trace_the_turn_and_the_di
     monkeypatch,
 ):
     from qdash.api.lib.sse import sse_event
-    from qdash.api.services import pi_chat
+    from qdash.api.services.agent import pi_chat
 
     report = _at_the_byte_bound()
     tool = "qdash_submit_triage_report"

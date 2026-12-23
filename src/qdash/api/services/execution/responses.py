@@ -10,7 +10,7 @@ from qdash.api.schemas.execution import (
     ExecutionResponseSummary,
     Task,
 )
-from qdash.api.services.calibration_session_links import NO_RELATIONS, ExecutionRelations
+from qdash.api.services.calibration_session.links import NO_RELATIONS, ExecutionRelations
 from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup
 from qdash.common.utils.datetime import parse_elapsed_time
 from qdash.repository.execution_history import LIST_NOTE_KEYS

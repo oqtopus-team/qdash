@@ -18,13 +18,12 @@ from qdash.api.schemas.agent_session import (
     StopAgentSessionRequest,
     SubmitAgentActionRequest,
 )
-from qdash.api.services import agent_plugin_events
-from qdash.api.services import agent_session_gate as gate
-from qdash.api.services.agent_intervention import (
+from qdash.api.services.agent.agent_intervention import (
     AgentInterventionService,
     records,
 )
-from qdash.api.services.agent_session import AgentSessionService
+from qdash.api.services.agent.agent_session import AgentSessionService
+from qdash.api.services.calibration_session import agent_gate, agent_plugin_events
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import (
     AgentActionType,
@@ -1418,7 +1417,7 @@ def test_an_injected_intervention_repository_writes_a_pending_pause(
         {"$set": {"pending_intervention": {"intervention": raw, "action": None}}},
     )
     shared_calls: list[str] = []
-    _record_calls(gate.intervention_repo, shared_calls, monkeypatch)
+    _record_calls(agent_gate.intervention_repo, shared_calls, monkeypatch)
     injected_calls: list[str] = []
     injected = MongoAgentInterventionRepository()
     _record_calls(injected, injected_calls, monkeypatch)

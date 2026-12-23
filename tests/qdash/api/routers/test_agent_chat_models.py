@@ -25,7 +25,7 @@ from qdash.agent.config import (
 from qdash.agent.contracts import ChatRequest
 from qdash.api.routers import agent
 from qdash.api.routers.agent import chat as agent_chat_routes
-from qdash.api.services import pi_chat
+from qdash.api.services.agent import pi_chat
 
 OPENAI = ModelConfig(provider="openai", name="gpt-6-sol", reasoning_effort="medium")
 QWEN = ModelConfig(

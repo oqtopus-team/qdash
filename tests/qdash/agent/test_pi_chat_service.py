@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from qdash.api.services.pi_chat import approval_payload
-from qdash.api.services.runtime_presentation import relay
+from qdash.api.services.agent.pi_chat import approval_payload
+from qdash.api.services.agent.runtime_presentation import relay
 
 if TYPE_CHECKING:
-    from qdash.api.services.chat_types import RuntimeChatPayload
+    from qdash.api.services.agent.chat_types import RuntimeChatPayload
 
 
 async def _lines(*events: dict[str, Any]):
@@ -87,7 +87,7 @@ async def test_a_relayed_ui_result_keeps_its_fallback_for_forum_markdown() -> No
 def test_user_attachments_are_forwarded_as_turn_images(monkeypatch: pytest.MonkeyPatch) -> None:
     from qdash.agent.config import AgentConfig, ModelConfig
     from qdash.agent.contracts.models import ChatRequest
-    from qdash.api.services import pi_chat
+    from qdash.api.services.agent import pi_chat
 
     monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: None)
     config = AgentConfig(model=ModelConfig(provider="vllm", name="m"))
@@ -231,7 +231,7 @@ def _sse(name: str, data: dict[str, Any]) -> str:
 
 
 def test_parse_sse_reads_this_modules_events() -> None:
-    from qdash.api.services.pi_chat import parse_sse
+    from qdash.api.services.agent.pi_chat import parse_sse
 
     assert parse_sse(_sse("result", {"blocks": []})) == ("result", {"blocks": []})
     assert parse_sse(":\n\n") is None
@@ -244,7 +244,7 @@ class TestThreadReply:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from qdash.agent.config import AgentConfig, ModelConfig
-        from qdash.api.services import pi_chat
+        from qdash.api.services.agent import pi_chat
 
         captured: dict[str, Any] = {}
         deleted: list[tuple[str, str]] = []
@@ -302,7 +302,7 @@ class TestThreadReply:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from qdash.agent.config import AgentConfig
-        from qdash.api.services import pi_chat
+        from qdash.api.services.agent import pi_chat
 
         async def fake_stream_payload(payload, *, step, auth, extra_result=None, recorder=None):
             yield _sse("error", {"step": step, "detail": "runtime down"})
@@ -332,7 +332,7 @@ class TestCompleteOnce:
     @pytest.mark.asyncio
     async def test_returns_the_answer_text(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from qdash.agent.config import AgentConfig
-        from qdash.api.services import pi_chat
+        from qdash.api.services.agent import pi_chat
 
         async def fake_stream_payload(payload, *, step, auth, extra_result=None, recorder=None):
             assert payload["message"] == "Extract"
@@ -359,7 +359,7 @@ class TestCompleteOnce:
     @pytest.mark.asyncio
     async def test_raises_with_the_runtime_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from qdash.agent.config import AgentConfig
-        from qdash.api.services import pi_chat
+        from qdash.api.services.agent import pi_chat
 
         async def fake_stream_payload(payload, *, step, auth, extra_result=None, recorder=None):
             yield _sse("error", {"step": step, "detail": "model error"})
@@ -387,7 +387,7 @@ def test_a_turns_thinking_level_overrides_the_models_configured_effort(
 
     from qdash.agent.config import AgentConfig, ModelConfig
     from qdash.agent.contracts.models import ChatRequest
-    from qdash.api.services import pi_chat
+    from qdash.api.services.agent import pi_chat
 
     monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: None)
     config = AgentConfig(model=ModelConfig(provider="vllm", name="m", reasoning_effort="high"))
@@ -406,7 +406,7 @@ def test_a_turns_thinking_level_overrides_the_models_configured_effort(
 def test_the_open_page_travels_with_the_turn(monkeypatch: pytest.MonkeyPatch) -> None:
     from qdash.agent.config import AgentConfig, ModelConfig
     from qdash.agent.contracts.models import ChatRequest
-    from qdash.api.services import pi_chat
+    from qdash.api.services.agent import pi_chat
 
     # The user's stored preferences come from Mongo, which this test does not run.
     monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: None)
@@ -484,7 +484,7 @@ def test_the_open_page_travels_with_the_turn(monkeypatch: pytest.MonkeyPatch) ->
 
 @pytest.mark.parametrize("contents", ["runtime-secret\n", ""])
 def test_runtime_headers_from_file(monkeypatch, tmp_path, contents):
-    from qdash.api.services.pi_chat import runtime_headers
+    from qdash.api.services.agent.pi_chat import runtime_headers
 
     token_file = tmp_path / "token"
     token_file.write_text(contents)
@@ -498,7 +498,7 @@ def test_runtime_headers_from_file(monkeypatch, tmp_path, contents):
 
 
 def test_runtime_headers_explicit_token_takes_precedence(monkeypatch):
-    from qdash.api.services.pi_chat import runtime_headers
+    from qdash.api.services.agent.pi_chat import runtime_headers
 
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "explicit-secret")
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN_FILE", "/missing/credential")
@@ -506,7 +506,7 @@ def test_runtime_headers_explicit_token_takes_precedence(monkeypatch):
 
 
 def test_runtime_headers_missing_credentials_fail_closed(monkeypatch, tmp_path):
-    from qdash.api.services.pi_chat import runtime_headers
+    from qdash.api.services.agent.pi_chat import runtime_headers
 
     monkeypatch.delenv("AGENT_RUNTIME_TOKEN", raising=False)
     monkeypatch.delenv("AGENT_RUNTIME_TOKEN_FILE", raising=False)
@@ -520,7 +520,7 @@ def test_runtime_headers_missing_credentials_fail_closed(monkeypatch, tmp_path):
 def test_a_continue_is_forwarded_without_its_message(monkeypatch: pytest.MonkeyPatch) -> None:
     from qdash.agent.config import AgentConfig, ModelConfig
     from qdash.agent.contracts.models import ChatRequest
-    from qdash.api.services import pi_chat
+    from qdash.api.services.agent import pi_chat
 
     monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: None)
     config = AgentConfig(model=ModelConfig(provider="vllm", name="m"))
@@ -590,7 +590,7 @@ def _fake_runtime(
 async def test_a_steer_reaches_the_runtime_with_the_users_credentials(
     monkeypatch: pytest.MonkeyPatch, status_code: int, body: Any, expected: dict[str, Any]
 ) -> None:
-    from qdash.api.services import pi_chat
+    from qdash.api.services.agent import pi_chat
 
     sent: list[dict[str, Any]] = []
     _fake_runtime(monkeypatch, _RuntimeResponse(status_code, body), sent)
@@ -627,7 +627,7 @@ async def test_a_steer_reaches_the_runtime_with_the_users_credentials(
 async def test_a_refused_steer_raises(
     monkeypatch: pytest.MonkeyPatch, status_code: int, body: Any, expected_status: int
 ) -> None:
-    from qdash.api.services import pi_chat
+    from qdash.api.services.agent import pi_chat
 
     _fake_runtime(monkeypatch, _RuntimeResponse(status_code, body), [])
     with pytest.raises(pi_chat.SteerRefusedError) as raised:
@@ -658,7 +658,7 @@ async def test_a_refused_steer_raises(
 async def test_a_steer_status_only_reads_and_never_sends_the_message(
     monkeypatch: pytest.MonkeyPatch, status_code: int, body: Any, expected: dict[str, Any]
 ) -> None:
-    from qdash.api.services import pi_chat
+    from qdash.api.services.agent import pi_chat
 
     sent: list[dict[str, Any]] = []
     _fake_runtime(monkeypatch, _RuntimeResponse(status_code, body), sent)
@@ -686,7 +686,7 @@ async def test_a_steer_status_only_reads_and_never_sends_the_message(
 async def test_a_refused_steer_status_raises(
     monkeypatch: pytest.MonkeyPatch, status_code: int, body: Any, expected_status: int
 ) -> None:
-    from qdash.api.services import pi_chat
+    from qdash.api.services.agent import pi_chat
 
     _fake_runtime(monkeypatch, _RuntimeResponse(status_code, body), [])
     with pytest.raises(pi_chat.SteerRefusedError) as raised:
@@ -747,7 +747,7 @@ async def test_a_refused_steer_status_raises(
 async def test_the_running_turn_is_read_for_the_user_and_project(
     monkeypatch: pytest.MonkeyPatch, status_code: int, body: Any, expected: dict[str, Any]
 ) -> None:
-    from qdash.api.services import pi_chat
+    from qdash.api.services.agent import pi_chat
 
     sent: list[dict[str, Any]] = []
     _fake_runtime(monkeypatch, _RuntimeResponse(status_code, body), sent)
@@ -778,7 +778,7 @@ async def test_an_unreachable_runtime_reports_the_turn_unavailable(
 ) -> None:
     import httpx
 
-    from qdash.api.services import pi_chat
+    from qdash.api.services.agent import pi_chat
 
     errors: dict[str, Exception] = {
         "connect": httpx.ConnectError("down"),
@@ -820,8 +820,8 @@ async def test_a_fork_failure_says_whether_the_request_may_still_run(
 ) -> None:
     import httpx
 
-    from qdash.api.services import pi_chat
-    from qdash.api.services.agent_chat import (
+    from qdash.api.services.agent import pi_chat
+    from qdash.api.services.agent.agent_chat import (
         BranchRefusedError,
         ForkSettledError,
     )
@@ -856,8 +856,8 @@ async def test_a_fork_failure_says_whether_the_request_may_still_run(
 async def test_a_store_held_by_a_deleted_chats_turn_is_removed_after_stopping_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.api.services import pi_chat
-    from qdash.api.services.agent_chat import RuntimeTarget
+    from qdash.api.services.agent import pi_chat
+    from qdash.api.services.agent.agent_chat import RuntimeTarget
 
     answers = [False, True]
     deletes: list[tuple[str, str | None]] = []
@@ -893,8 +893,8 @@ async def test_a_store_held_by_a_deleted_chats_turn_is_removed_after_stopping_it
 async def test_stopping_a_turn_reports_what_the_runtime_confirmed(
     monkeypatch: pytest.MonkeyPatch, status_code: int, expected: str
 ) -> None:
-    from qdash.api.services import pi_chat
-    from qdash.api.services.agent_chat import RuntimeTarget
+    from qdash.api.services.agent import pi_chat
+    from qdash.api.services.agent.agent_chat import RuntimeTarget
 
     sent: list[dict[str, Any]] = []
     _fake_runtime(monkeypatch, _RuntimeResponse(status_code, {}), sent)
@@ -933,7 +933,7 @@ async def test_a_stop_the_runtime_never_answered_is_unknown(
 ) -> None:
     import httpx
 
-    from qdash.api.services import pi_chat
+    from qdash.api.services.agent import pi_chat
 
     _failing_runtime(monkeypatch, httpx.ConnectError("down"))
     assert await pi_chat.abort_runtime_turn("alice", "s1") == "unknown"
@@ -942,7 +942,7 @@ async def test_a_stop_the_runtime_never_answered_is_unknown(
 def test_a_reattach_is_forwarded_and_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     from qdash.agent.config import AgentConfig, ModelConfig
     from qdash.agent.contracts.models import ChatRequest
-    from qdash.api.services import pi_chat
+    from qdash.api.services.agent import pi_chat
 
     monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: None)
     config = AgentConfig(model=ModelConfig(provider="vllm", name="m"))
@@ -1017,7 +1017,7 @@ _REATTACH: RuntimeChatPayload = {
 
 
 async def _stream_payload(payload: RuntimeChatPayload) -> list[tuple[str, dict[str, Any]]]:
-    from qdash.api.services.pi_chat import QDashAuth, stream_payload
+    from qdash.api.services.agent.pi_chat import QDashAuth, stream_payload
 
     auth = QDashAuth(access_token="user-token", project_id="p1")
     return [
@@ -1156,7 +1156,7 @@ def test_a_turns_start_is_forwarded_only_with_the_turn(monkeypatch: pytest.Monke
 
     from qdash.agent.config import AgentConfig, ModelConfig
     from qdash.agent.contracts.models import ChatRequest
-    from qdash.api.services import pi_chat
+    from qdash.api.services.agent import pi_chat
 
     monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: None)
     config = AgentConfig(model=ModelConfig(provider="vllm", name="m"))

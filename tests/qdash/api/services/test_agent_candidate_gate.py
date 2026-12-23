@@ -1,6 +1,6 @@
 import math
 
-from qdash.api.services.agent_session.candidate_gate import evaluate_numeric_candidate
+from qdash.api.services.agent.agent_session.candidate_gate import evaluate_numeric_candidate
 
 
 def test_numeric_gate() -> None:

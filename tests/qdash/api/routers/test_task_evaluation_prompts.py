@@ -11,7 +11,7 @@ import pytest
 from fastapi import HTTPException
 
 from qdash.api.routers.task import get_task_evaluation_prompts
-from qdash.api.services.pi_evaluation_service import EvaluationRuntimeError
+from qdash.api.services.agent.pi_evaluation_service import EvaluationRuntimeError
 
 PREVIEW: dict[str, Any] = {
     "task_name": "CheckRabi",

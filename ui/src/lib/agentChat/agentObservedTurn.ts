@@ -61,7 +61,7 @@ function hash64(text: string): string {
  * turn (`turnRequestId`) counts by its turn, not its text: the server and each
  * window fold the same answer with their own timings, and a rating changes it.
  * The server computes the same digest (`transcript_digest` in
- * `src/qdash/api/services/chat_transcript.py`).
+ * `src/qdash/api/services/agent/chat_transcript.py`).
  */
 export function transcriptDigest(messages: ChatMessage[]): string {
   return hash64(

@@ -7,7 +7,9 @@ the adapter that implements them. Services never import ``qdash.api.dependencies
 dependency layer builds services and hands them their collaborators. The database layer in
 ``qdash.api.db`` sits below both: it never imports ``qdash.api.services`` or
 ``qdash.api.dependencies``, and the process lifespan that wires them to it lives in
-``qdash.api.lifespan``. Imports under
+``qdash.api.lifespan``. The calibration core services never import the agent services in
+``qdash.api.services.agent``: every module under ``qdash.api.services`` outside that package
+stays importable without it, with no allowlist. Imports under
 ``TYPE_CHECKING`` and inside functions count as imports, relative imports are resolved against
 the importing file's package, and ``from package import name`` counts as importing
 ``package.name`` as well as ``package``.
@@ -27,6 +29,8 @@ DB_ROOT = API_ROOT / "db"
 PREFECT_ADAPTER = API_ROOT / "adapters" / "prefect"
 SERVICES_ROOT = API_ROOT / "services"
 ORCHESTRATION_PORTS = SERVICES_ROOT / "orchestration.py"
+AGENT_SERVICES_ROOT = SERVICES_ROOT / "agent"
+AGENT_SERVICES = "qdash.api.services.agent"
 
 
 def _module_name(path: Path) -> str:
@@ -242,6 +246,85 @@ def test_the_prefect_adapter_is_where_prefect_is_imported() -> None:
 
 def test_services_do_not_import_the_dependency_layer() -> None:
     assert _violations(sorted(SERVICES_ROOT.rglob("*.py")), "qdash.api.dependencies") == []
+
+
+def _core_service_paths() -> list[Path]:
+    """Every service module outside the agent services package."""
+    return [
+        path
+        for path in sorted(SERVICES_ROOT.rglob("*.py"))
+        if not path.is_relative_to(AGENT_SERVICES_ROOT)
+    ]
+
+
+def test_core_services_do_not_import_the_agent_services() -> None:
+    paths = _core_service_paths()
+
+    assert len(paths) > 100, "the core services moved; update _core_service_paths"
+    assert _violations(paths, AGENT_SERVICES) == []
+
+
+def test_the_agent_services_package_holds_the_agent_services() -> None:
+    """Guards the check above against passing only because the agent package moved or emptied."""
+    modules = {_module_name(path) for path in AGENT_SERVICES_ROOT.rglob("*.py")}
+
+    assert {
+        AGENT_SERVICES,
+        f"{AGENT_SERVICES}.agent_session",
+        f"{AGENT_SERVICES}.agent_chat",
+        f"{AGENT_SERVICES}.pi_chat",
+        f"{AGENT_SERVICES}.evaluation",
+        f"{AGENT_SERVICES}.run_triage_service",
+    } <= modules
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import qdash.api.services.agent.pi_chat",
+        "from qdash.api.services.agent import pi_chat",
+        "from qdash.api.services import agent",
+        "from qdash.api.services.agent.agent_session.audit import AgentSessionAuditService",
+        "from ..agent import pi_chat",
+        "from .. import agent",
+        """
+        def lazy():
+            from qdash.api.services.agent.agent_session_gate import pass_execution_gate
+        """,
+        """
+        from typing import TYPE_CHECKING
+
+        if TYPE_CHECKING:
+            from qdash.api.services.agent.chat_types import ChatTurn
+        """,
+    ],
+)
+def test_scanner_catches_every_form_of_a_core_to_agent_import(source: str) -> None:
+    assert (
+        _source_violations(
+            textwrap.dedent(source),
+            "qdash.api.services.calibration_session.service",
+            AGENT_SERVICES,
+        )
+        != []
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from qdash.api.services.calibration_session.agent_gate import load_agent_session",
+        "from qdash.api.services import agent_like",
+        "import qdash.api.services.agentic",
+        "from qdash.api.routers import agent",
+        "from . import agent_gate",
+    ],
+)
+def test_scanner_allows_core_imports_that_only_look_like_the_agent_package(source: str) -> None:
+    assert (
+        _source_violations(source, "qdash.api.services.calibration_session.service", AGENT_SERVICES)
+        == []
+    )
 
 
 @pytest.mark.parametrize("package", ["qdash.api.services", "qdash.api.dependencies"])

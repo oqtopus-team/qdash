@@ -22,7 +22,7 @@ from qdash.datamodel.run_triage import RunTriageConfig, RunTriageState
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from qdash.api.services.calibration_session_service import CalibrationSessionService
+    from qdash.api.services.calibration_session.service import CalibrationSessionService
     from qdash.datamodel.run import RunIdentity, RunKind
 
 # The validated request of one launch, as its ``validate`` callback returns it.

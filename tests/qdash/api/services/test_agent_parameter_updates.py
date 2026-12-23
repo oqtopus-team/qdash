@@ -25,8 +25,12 @@ from qdash.api.schemas.agent_session import (
     RecordAgentDecisionRequest,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_candidate_commit import AgentCandidateCommitService
-from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService, records
+from qdash.api.services.agent.agent_candidate_commit import AgentCandidateCommitService
+from qdash.api.services.agent.agent_session import (
+    AgentSessionAuditService,
+    AgentSessionService,
+    records,
+)
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import (
     AgentActionType,
@@ -1515,7 +1519,7 @@ def test_a_reviewed_commit_also_writes_with_compare_and_set(
         return stored
 
     monkeypatch.setattr(
-        "qdash.api.services.agent_candidate_commit.read_parameter", read_then_external_write
+        "qdash.api.services.agent.agent_candidate_commit.read_parameter", read_then_external_write
     )
     _refused(
         lambda: _commit(service, session_id, chevron, None, autonomous=False),

@@ -12,7 +12,8 @@ if TYPE_CHECKING:
     from qdash.api.schemas.task_file import TaskInfo
     from qdash.api.services.calibration_pipeline_plan_service import PipelinePlanService
     from qdash.api.services.calibration_pipeline_service import CalibrationPipelineService
-    from qdash.api.services.calibration_session_service import CalibrationSessionService
+    from qdash.api.services.calibration_session.audit import CalibrationSessionAuditService
+    from qdash.api.services.calibration_session.service import CalibrationSessionService
     from qdash.api.services.flow import FlowService
     from qdash.api.services.flow_schedule_service import FlowScheduleService
 
@@ -25,14 +26,17 @@ from qdash.api.dependencies.cache import (
 )
 from qdash.api.services.admin_execution_lock_service import AdminExecutionLockService
 from qdash.api.services.admin_service import AdminService
-from qdash.api.services.agent_chat import AgentChatSessionService
-from qdash.api.services.agent_chat_share_service import AgentChatShareService
-from qdash.api.services.agent_intervention import (
+from qdash.api.services.agent.agent_chat import AgentChatSessionService
+from qdash.api.services.agent.agent_chat_share_service import AgentChatShareService
+from qdash.api.services.agent.agent_intervention import (
     AgentInterventionForumService,
     AgentInterventionService,
 )
-from qdash.api.services.agent_investigation_service import AgentInvestigationService
-from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService
+from qdash.api.services.agent.agent_investigation_service import AgentInvestigationService
+from qdash.api.services.agent.agent_session import AgentSessionAuditService, AgentSessionService
+from qdash.api.services.agent.evaluation import EvaluationService
+from qdash.api.services.agent.execution_triage_service import ExecutionTriageService
+from qdash.api.services.agent.run_triage_service import RunTriageService
 from qdash.api.services.auth_service import AuthService
 from qdash.api.services.backend_service import BackendService
 from qdash.api.services.calibration_service import CalibrationService
@@ -43,10 +47,8 @@ from qdash.api.services.cooldown_wiring_event_service import CooldownWiringEvent
 from qdash.api.services.cryostat_service import CryostatService
 from qdash.api.services.dashboard_service import DashboardService
 from qdash.api.services.device_topology_service import DeviceTopologyService
-from qdash.api.services.evaluation import EvaluationService
 from qdash.api.services.execution import ExecutionService
 from qdash.api.services.execution_group_service import ExecutionGroupService
-from qdash.api.services.execution_triage_service import ExecutionTriageService
 from qdash.api.services.file_service import FileService
 from qdash.api.services.forum import ForumService
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
@@ -58,7 +60,6 @@ from qdash.api.services.notification_service import NotificationService
 from qdash.api.services.project_service import ProjectService
 from qdash.api.services.provenance import ProvenanceService
 from qdash.api.services.reanalysis import ReanalysisService
-from qdash.api.services.run_triage_service import RunTriageService
 from qdash.api.services.seed_import_service import SeedImportService
 from qdash.api.services.source_access_service import SourceAccessService
 from qdash.api.services.task_file_service import TaskFileService
@@ -723,9 +724,17 @@ def get_pipeline_plan_service() -> "PipelinePlanService":
 @cached_dependency_provider
 def get_calibration_session_service() -> "CalibrationSessionService":
     """Get the calibration session service instance."""
-    from qdash.api.services.calibration_session_service import CalibrationSessionService
+    from qdash.api.services.calibration_session.service import CalibrationSessionService
 
     return CalibrationSessionService(execution_service=get_execution_service())
+
+
+@cached_dependency_provider
+def get_calibration_session_audit_service() -> "CalibrationSessionAuditService":
+    """Get the calibration session audit service, with the agent session audit's timeline."""
+    from qdash.api.services.calibration_session.audit import CalibrationSessionAuditService
+
+    return CalibrationSessionAuditService(agent_timeline=get_agent_session_audit_service().timeline)
 
 
 @cached_dependency_provider

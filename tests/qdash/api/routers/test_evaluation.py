@@ -14,11 +14,11 @@ import pytest
 
 from qdash.api.dependencies import get_evaluation_service, get_knowledge_draft_store
 from qdash.api.main import app
-from qdash.api.services import pi_chat
-from qdash.api.services.evaluation import EvaluationService
+from qdash.api.services.agent import pi_chat
+from qdash.api.services.agent.evaluation import EvaluationService
+from qdash.api.services.agent.pi_chat import QDashAuth
+from qdash.api.services.agent.pi_evaluation_service import EvaluationRuntimeError
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
-from qdash.api.services.pi_chat import QDashAuth
-from qdash.api.services.pi_evaluation_service import EvaluationRuntimeError
 from qdash.datamodel.note import NoteModel
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -294,7 +294,7 @@ def test_execution_records_the_judging_models_context_window(test_client, servic
         ]
     )
     monkeypatch.setattr(
-        "qdash.api.services.evaluation.serialization.load_agent_config", lambda: config
+        "qdash.api.services.agent.evaluation.serialization.load_agent_config", lambda: config
     )
     _task_result(task_id="task-q0-new", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
     run_id = test_client.post(
@@ -317,7 +317,9 @@ def test_a_configured_evaluation_model_is_selected_and_an_unknown_one_is_rejecte
             ModelConfig(provider="openai-compatible-chat", name="qwen3.8-flash-next")
         ]
     )
-    monkeypatch.setattr("qdash.api.services.evaluation.models.load_agent_config", lambda: config)
+    monkeypatch.setattr(
+        "qdash.api.services.agent.evaluation.models.load_agent_config", lambda: config
+    )
     _task_result(task_id="task-q0-new", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
     selected = {
         "provider": "openai-compatible-chat",
@@ -361,7 +363,9 @@ def _availability_config(monkeypatch: pytest.MonkeyPatch) -> None:
             ModelConfig(provider="openai", name="gpt-6-astra"),
         ]
     )
-    monkeypatch.setattr("qdash.api.services.evaluation.models.load_agent_config", lambda: config)
+    monkeypatch.setattr(
+        "qdash.api.services.agent.evaluation.models.load_agent_config", lambda: config
+    )
     _task_result(task_id="task-q0-new", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
 
 
@@ -1158,7 +1162,7 @@ def _stream_turn(
 def _relay(envelopes: list[dict[str, Any]], recorder: Any) -> list[tuple[str, dict[str, Any]]]:
     import json
 
-    from qdash.api.services.runtime_presentation import relay
+    from qdash.api.services.agent.runtime_presentation import relay
 
     async def lines():
         for envelope in envelopes:
@@ -1306,7 +1310,7 @@ def test_a_failed_write_is_not_reported_and_a_replay_completes_it(service, monke
 
 
 def test_chat_evaluations_of_other_turns_and_projects_stay_apart(service):
-    from qdash.api.services.evaluation import ChatCallKey
+    from qdash.api.services.agent.evaluation import ChatCallKey
 
     _task_result(task_id="task-q0-new", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
     # A local model may reuse a tool call ID in every turn; the turns stay separate.
@@ -1415,7 +1419,7 @@ def test_a_partial_write_is_completed_from_the_turns_record_not_the_reattach(ser
 
 
 def test_a_turn_is_never_filed_from_another_project_or_without_its_record(service):
-    from qdash.api.services.evaluation import ChatTurnRefusedError
+    from qdash.api.services.agent.evaluation import ChatTurnRefusedError
 
     _task_result(task_id="task-q0-new", qid="0", end_at=datetime(2026, 1, 2, tzinfo=UTC))
     turn = [_qcal_end("call-1"), _done("ok")]

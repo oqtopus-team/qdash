@@ -20,9 +20,9 @@ from qdash.api.schemas.agent_session import (
     RespondAgentInterventionRequest,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_execution_links import link_for_execution
-from qdash.api.services.agent_intervention import AgentInterventionService
-from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService
+from qdash.api.services.agent.agent_intervention import AgentInterventionService
+from qdash.api.services.agent.agent_session import AgentSessionAuditService, AgentSessionService
+from qdash.api.services.calibration_session.agent_execution_links import link_for_execution
 from qdash.api.services.execution import ExecutionService
 from qdash.api.services.execution_group_service import (
     MAX_LIST_CHILDREN,
@@ -807,7 +807,7 @@ def test_two_sessions_naming_one_execution_agree_on_the_earliest_action(
     assert lost.session.counts.measurements == 0
 
     # The audit must attribute scientific results to the same winning action.
-    from qdash.api.services.agent_session.audit_records import (
+    from qdash.api.services.agent.agent_session.audit_records import (
         SessionAuditRecords,
         measurement_facts,
     )

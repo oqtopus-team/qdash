@@ -19,13 +19,13 @@ from qdash.api.schemas.agent_chat_session import (
     CreateAgentChatSessionRequest,
     UpdateAgentChatSessionRequest,
 )
-from qdash.api.services import chat_turn_runs
-from qdash.api.services.agent_chat import (
+from qdash.api.services.agent import chat_turn_runs
+from qdash.api.services.agent.agent_chat import (
     AgentChatSessionService,
     request_turn_stop,
     turns,
 )
-from qdash.api.services.chat_transcript import TurnTranscript, transcript_digest
+from qdash.api.services.agent.chat_transcript import TurnTranscript, transcript_digest
 from qdash.dbmodel.agent_chat_session import AgentChatMessage, AgentChatSessionDocument
 
 USER = "alice"
