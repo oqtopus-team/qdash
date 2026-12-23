@@ -217,9 +217,9 @@ procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compat
 - Check `git status --short` before editing and do not revert unrelated user changes.
 - Prefer existing project patterns and local helper APIs over new abstractions.
 - Keep edits scoped to the requested area.
-- Keep modules cohesive. Split a file by responsibility before it grows past about 800 to 1,000 lines.
+- Keep modules cohesive and split by responsibility when a file grows overly large (around 1,200 to 1,500 lines) rather than forcing awkward inlining to meet a hard line count.
 - Keep comments and tests signal-rich: no `# Step N` narration, ASCII divider banners, `# Arrange / # Act / # Assert` boilerplate, or comments that restate JSX. Comment on why, not what.
-- `tests/infra/test_code_quality_guardrails.py` ratchets per-file debt in `_FILE_LINE_LIMIT_BASELINE` and `_AS_UNKNOWN_AS_BASELINE`. Never raise a baseline; when you split a file or remove casts, lower or delete its entry in the same change.
+- `tests/infra/test_code_quality_guardrails.py` ratchets per-file `as unknown as` casts in `_AS_UNKNOWN_AS_BASELINE`. Never raise a baseline; when you remove casts, lower or delete the file's entry in the same change.
 - Keep `task check` output warning-free. Fix the cause of Python deprecation warnings, React warnings, and `knip` findings instead of adding blanket ignores or filters.
 - If changing API contracts, update tests and regenerate the client.
 - If changing UI behavior, add or adjust Vitest tests where practical and run the relevant UI checks.

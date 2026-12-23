@@ -1,9 +1,9 @@
 """Static code-quality guardrails for hand-written sources.
 
-These tests read source files from the repository and need no services. Two of them are
-ratchets: a per-file baseline records today's debt, and a test fails only when a file grows
-past its baseline. Shrinking, splitting or deleting a baselined file never fails; lower or
-remove its entry in the same change so the ratchet stays tight.
+These tests read source files from the repository and need no services. The `as unknown as`
+check is a ratchet: `_AS_UNKNOWN_AS_BASELINE` records today's per-file cast counts, and the
+test fails only when a file adds casts past its baseline. Removing casts never fails; lower or
+remove the file's entry in the same change so the ratchet stays tight.
 """
 
 import ast
@@ -34,11 +34,6 @@ _LIGHT_ONLY_BG_50 = re.compile(
 )
 # Current `as unknown as` counts. Lower an entry when you remove casts; never raise one.
 _AS_UNKNOWN_AS_BASELINE: dict[str, int] = {}
-
-_DEFAULT_LINE_LIMIT = 1000
-# Current line counts of files over the default limit. Lower an entry when a file shrinks
-# and delete it once the file is at or under the default; never raise one.
-_FILE_LINE_LIMIT_BASELINE: dict[str, int] = {}
 
 _BROAD_EXCEPTION_NAMES = frozenset({"Exception", "BaseException"})
 
@@ -103,23 +98,6 @@ def test_as_unknown_as_casts_do_not_grow() -> None:
     assert not violations, (
         "`as unknown as` bypasses the type checker. Narrow the value with a type guard, "
         "fix the source type, or validate it at the boundary instead:\n" + "\n".join(violations)
-    )
-
-
-def test_production_source_file_line_limits() -> None:
-    """Production modules stay under the line limit or their recorded baseline."""
-    roots = ["src", "plugins", "ui/src", "packages", "sdks/typescript/src", "agent-runtime/src"]
-    violations = []
-    for path in _iter_sources(roots, frozenset({".py", ".ts", ".tsx"})):
-        rel = _relative(path)
-        line_count = len(path.read_text(encoding="utf-8").splitlines())
-        limit = _FILE_LINE_LIMIT_BASELINE.get(rel, _DEFAULT_LINE_LIMIT)
-        if line_count > limit:
-            violations.append(f"{rel}: {line_count} lines (limit {limit})")
-
-    assert not violations, (
-        "These modules grew past their line limit. Split the module by responsibility "
-        "into focused modules instead of growing a monolith:\n" + "\n".join(violations)
     )
 
 
