@@ -81,7 +81,7 @@ def _executor(state_manager: MagicMock) -> TaskExecutor:
     data_saver.save_figures.return_value = ([], [])
     data_saver.save_raw_data.return_value = []
     result_processor = MagicMock()
-    result_processor.process_output_parameters.return_value = {}
+    result_processor.attach_metadata.return_value = {}
     return TaskExecutor(
         state_manager=state_manager,
         calib_dir="/tmp/calib",

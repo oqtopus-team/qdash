@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 from unittest.mock import MagicMock
 
 import pytest
@@ -12,7 +12,9 @@ from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
 from qdash.plugin_sdk import (
     BatchRunner,
     InputParameterModel,
+    InputParameterSpec,
     OutputParameterModel,
+    OutputParameterSpec,
     PostProcessResult,
     PreProcessResult,
     RunParameterModel,
@@ -20,7 +22,8 @@ from qdash.plugin_sdk import (
 )
 from qdash.workflow.engine.task.artifacts import extract_batch_raw_data
 from qdash.workflow.engine.task.executor import TaskExecutor
-from qdash.workflow.engine.task.types import TaskExecutionError, batch_runner_of
+from qdash.workflow.engine.task.legacy_batch import LegacyBatchRunner, resolve_batch_runner
+from qdash.workflow.engine.task.types import TaskExecutionError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -85,6 +88,9 @@ class RunnerTask:
     """A task with a runner; its legacy batch hooks only record that they were called."""
 
     persist_calibration_note = True
+    is_mux_level = False
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
     name = "CheckRunner"
     r2_threshold = 0.7
     backend = "fake"
@@ -187,7 +193,7 @@ def _executor(
     state_manager: MagicMock, data_saver: MagicMock, snapshot_loader: Any = None
 ) -> TaskExecutor:
     result_processor = MagicMock()
-    result_processor.process_output_parameters.return_value = {}
+    result_processor.attach_metadata.return_value = {}
     return TaskExecutor(
         state_manager=state_manager,
         calib_dir="/tmp/calib",
@@ -367,13 +373,32 @@ def test_a_task_without_a_runner_runs_its_legacy_batch_hooks(
     ids=["none", "mock", "not-a-runner"],
 )
 def test_only_a_batch_runner_instance_counts_as_a_runner(value: object) -> None:
-    task = MagicMock()
+    task: Any = LegacyTask()
     task.batch_runner = value
 
-    assert batch_runner_of(task) is None
+    assert isinstance(resolve_batch_runner(task), LegacyBatchRunner)
 
 
-def test_a_task_without_the_attribute_has_no_runner() -> None:
-    assert batch_runner_of(object()) is None
+def test_a_task_with_a_runner_resolves_to_it() -> None:
     task = RunnerTask()
-    assert batch_runner_of(task) is task.batch_runner
+    assert resolve_batch_runner(task) is task.batch_runner
+
+
+def test_the_legacy_adapter_forwards_to_the_contract_1_0_hooks() -> None:
+    task = LegacyTask()
+    runner = resolve_batch_runner(task)
+
+    runner.prepare_inputs(MagicMock(), "0")
+    runner.record_run_parameters("0")
+    runner.prepare_mux_participants({"0": ["0", "1"]})
+    result = runner.run(MagicMock(), ["0", "4"])
+
+    assert runner.input_parameters("0") is None
+    assert runner.post_run_parameters("0") is None
+    assert runner.extract_raw_data(MagicMock(), RunResult(raw_result={}), ["0"]) is None
+    assert result is not None
+    assert task.events == [
+        "legacy:prepare_batch_mux_participants",
+        "legacy:batch_run",
+        "legacy:post_batch_run_parameters",
+    ]

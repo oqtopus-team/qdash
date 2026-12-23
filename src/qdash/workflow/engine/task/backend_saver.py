@@ -14,10 +14,19 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
-from qdash.datamodel.task import TaskResultOutputParameter, TaskStatusModel
-from qdash.plugin_sdk import CalibrationNoteCapability, OutputParameterSpec, TaskWarning
+from qdash.datamodel.task import (
+    TaskResultOutputParameter,
+    TaskResultParameterModel,
+    TaskStatusModel,
+)
+from qdash.plugin_sdk import (
+    CalibrationNoteCapability,
+    OutputParameterSpec,
+    ParameterModel,
+    TaskWarning,
+)
 from qdash.workflow.backends.adapters import backend_params_updater, resolve_backend_capability
-from qdash.workflow.engine.task.result_processor import is_invalid_measurement
+from qdash.workflow.engine.task.result_processor import invalid_measured_field
 
 if TYPE_CHECKING:
     from qdash.datamodel.task import BaseTaskResultModel
@@ -86,10 +95,10 @@ def resolve_publish_targets(
     ``calib_data``, and the backend params YAML update, so every consumer sees
     the published names rather than the raw output names.
     """
-    output_spec = getattr(task.__class__, "output_spec", {})
+    output_spec = task.output_spec
     publish_targets: PublishTargets = {}
     for output_name in output_parameters:
-        declaration = output_spec.get(output_name) if isinstance(output_spec, Mapping) else None
+        declaration = output_spec.get(output_name)
         declared_targets = (
             declaration.publish_targets if isinstance(declaration, OutputParameterSpec) else ()
         )
@@ -101,8 +110,8 @@ def _measured_fields(parameter: TaskResultOutputParameter) -> tuple[object, obje
     """The ``value`` and ``error`` of a parameter model, dict, or bare value."""
     if isinstance(parameter, Mapping):
         return parameter.get("value"), parameter.get("error")
-    if hasattr(parameter, "model_dump"):
-        return getattr(parameter, "value", None), getattr(parameter, "error", None)
+    if isinstance(parameter, (ParameterModel, TaskResultParameterModel)):
+        return parameter.value, parameter.error
     return parameter, None
 
 
@@ -116,14 +125,14 @@ def _require_publishable(task_name: str, output_name: str, parameter: object) ->
     Raises:
         ValueError: The output holds a bool, a non-finite number, or a non-numeric value.
     """
-    value, error = _measured_fields(parameter)
-    for field_name, item in (("value", value), ("error", error)):
-        if is_invalid_measurement(item):
-            msg = (
-                f"Refusing to publish {task_name}.{output_name}: its {field_name} {item!r} is "
-                "not a finite number"
-            )
-            raise ValueError(msg)
+    invalid = invalid_measured_field(*_measured_fields(parameter))
+    if invalid is not None:
+        field_name, item = invalid
+        msg = (
+            f"Refusing to publish {task_name}.{output_name}: its {field_name} {item!r} is "
+            "not a finite number"
+        )
+        raise ValueError(msg)
 
 
 def _is_publishable_task(task_model: BaseTaskResultModel) -> bool:

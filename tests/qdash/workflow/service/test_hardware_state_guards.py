@@ -366,6 +366,7 @@ def test_a_terminal_history_failure_after_the_batch_measured_is_not_retried() ->
     task = SimpleNamespace(
         get_name=lambda: "CheckResonatorSpectroscopy",
         get_task_type=lambda: "qubit",
+        batch_runner=None,
         batch_run=lambda _backend, qids: measured.append(list(qids)) or SimpleNamespace(r2=None),
     )
 

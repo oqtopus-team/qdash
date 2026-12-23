@@ -3,7 +3,7 @@
 import asyncio
 import concurrent.futures
 from collections.abc import Iterator, Mapping
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 from unittest.mock import ANY, MagicMock
 
 import plotly.graph_objects as go
@@ -13,9 +13,11 @@ from typing_extensions import override
 from qdash.common.plugins import clear_event_bus, get_event_bus
 from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
 from qdash.plugin_sdk import (
+    BatchRunner,
     InputParameterModel,
     InputParameterSpec,
     OutputParameterModel,
+    OutputParameterSpec,
     ParameterModel,
     PluginEvent,
     PostProcessResult,
@@ -28,6 +30,7 @@ from qdash.plugin_sdk import (
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.result_processor import (
     FidelityValidationError,
+    OutputValueValidationError,
     R2ValidationError,
 )
 from qdash.workflow.engine.task.types import TaskExecutionError, TaskProtocol
@@ -55,6 +58,10 @@ class MockTask:
     """Mock task for testing."""
 
     persist_calibration_note = True
+    is_mux_level = False
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
+    batch_runner: BatchRunner | None = None
 
     def __init__(
         self,
@@ -225,7 +232,7 @@ class TestTaskExecutorExecuteTask:
         """Create a mock result processor."""
         processor = MagicMock()
         processor.validate_r2.return_value = True
-        processor.process_output_parameters.return_value = {
+        processor.attach_metadata.return_value = {
             "qubit_frequency": ParameterModel(
                 value=5.0, execution_id="exec-001", task_id="task-001"
             )
@@ -732,40 +739,31 @@ class TestTaskExecutorExecuteTask:
 
         mock_state_manager.update_task_status_to_failed.assert_called_once()
 
-    def test_execute_task_raises_on_fidelity_validation_failure(
+    @pytest.mark.parametrize(
+        "error",
+        [
+            FidelityValidationError("Fidelity exceeds 100%"),
+            OutputValueValidationError("Output value is not a finite number"),
+        ],
+        ids=["fidelity", "output-value"],
+    )
+    def test_execute_task_raises_value_error_when_outputs_are_rejected(
         self,
         executor: TaskExecutor,
         mock_result_processor: MagicMock,
         mock_state_manager: MagicMock,
+        error: Exception,
     ) -> None:
-        """Test execute_task raises on fidelity validation failure."""
-        mock_result_processor.process_output_parameters.side_effect = FidelityValidationError(
-            "Fidelity exceeds 100%"
-        )
+        """A rejected output fails the task as a ValueError and attaches no metadata."""
+        mock_result_processor.validate_outputs.side_effect = error
         task = MockTask()
         session: Any = MockSession()
 
-        with pytest.raises(FidelityValidationError, match="Fidelity exceeds 100%"):
+        with pytest.raises(ValueError, match=str(error)):
             executor.execute_task(task, session, "0")
 
-        mock_state_manager.update_task_status_to_failed.assert_called_once()
-
-    def test_execute_task_raises_value_error_on_validate_fidelity_failure(
-        self,
-        executor: TaskExecutor,
-        mock_result_processor: MagicMock,
-        mock_state_manager: MagicMock,
-    ) -> None:
-        """Test execute_task converts FidelityValidationError from validate_fidelity to ValueError."""
-        mock_result_processor.validate_fidelity.side_effect = FidelityValidationError(
-            "Fidelity exceeds 100%"
-        )
-        task = MockTask()
-        session: Any = MockSession()
-
-        with pytest.raises(ValueError, match="Fidelity exceeds 100%"):
-            executor.execute_task(task, session, "0")
-
+        mock_result_processor.attach_metadata.assert_not_called()
+        mock_state_manager.put_output_parameters.assert_not_called()
         mock_state_manager.update_task_status_to_failed.assert_called_once()
 
     def test_execute_task_raises_task_execution_error_on_exception(
@@ -910,7 +908,8 @@ class TestTaskExecutorExecuteTask:
 
         result = executor.execute_task(task, session, "0")
 
-        mock_result_processor.process_output_parameters.assert_called_once()
+        mock_result_processor.validate_outputs.assert_called_once()
+        mock_result_processor.attach_metadata.assert_called_once()
         mock_state_manager.put_output_parameters.assert_called_once()
         # calib_data is keyed by publish targets; an undeclared output publishes as itself.
         put_kwargs = mock_state_manager.put_output_parameters.call_args.kwargs
@@ -1092,7 +1091,7 @@ class TestExecuteLifecycleOrder:
     @pytest.fixture
     def executor(self, state_manager: MagicMock, history_recorder: MagicMock) -> TaskExecutor:
         result_processor = MagicMock()
-        result_processor.process_output_parameters.return_value = {}
+        result_processor.attach_metadata.return_value = {}
         executor = TaskExecutor(
             state_manager=state_manager,
             calib_dir="/tmp/calib",
@@ -1242,15 +1241,56 @@ class TestTaskExecutorHelperMethods:
         assert param1 is not None
         assert param1.value == 1.0
 
-    def test_run_preprocess_handles_exception(self, executor: TaskExecutor) -> None:
-        """Test _run_preprocess handles exception gracefully."""
-        task: Any = MockTask()
-        task.preprocess = MagicMock(side_effect=RuntimeError("Preprocess failed"))
+    def test_run_preprocess_tolerates_unresolved_inputs(self, executor: TaskExecutor) -> None:
+        """A missing-input ValueError leaves the inputs to overrides and validation."""
+
+        class RequiredInputTask(MockTask):
+            input_spec: ClassVar = {"qubit_frequency": InputParameterSpec.required_database()}
+
+        task: Any = RequiredInputTask()
+        task.preprocess = MagicMock(side_effect=ValueError("Required input parameter missing"))
         session: Any = MockSession()
 
-        result = executor._run_preprocess(task, session, "0")
+        assert executor._run_preprocess(task, session, "0") is None
 
-        assert result is None
+    def test_run_preprocess_raises_a_value_error_without_unresolved_inputs(
+        self, executor: TaskExecutor
+    ) -> None:
+        task: Any = MockTask()
+        task.preprocess = MagicMock(side_effect=ValueError("invalid device configuration"))
+        session: Any = MockSession()
+
+        with pytest.raises(ValueError, match="invalid device configuration"):
+            executor._run_preprocess(task, session, "0")
+
+    @pytest.mark.parametrize(
+        "error",
+        [RuntimeError("DB unavailable"), OSError("disk gone"), TypeError("plugin bug")],
+        ids=["runtime", "os", "type"],
+    )
+    def test_run_preprocess_propagates_operational_errors(
+        self, executor: TaskExecutor, error: Exception
+    ) -> None:
+        task: Any = MockTask()
+        task.preprocess = MagicMock(side_effect=error)
+        session: Any = MockSession()
+
+        with pytest.raises(type(error), match=str(error)):
+            executor._run_preprocess(task, session, "0")
+
+    def test_operational_preprocess_error_fails_the_task_before_it_runs(
+        self, executor: TaskExecutor
+    ) -> None:
+        task: Any = MockTask()
+        task.preprocess = MagicMock(side_effect=RuntimeError("DB unavailable"))
+        task.run = MagicMock()
+        session: Any = MockSession()
+
+        with pytest.raises(TaskExecutionError, match="DB unavailable"):
+            executor.execute_task(task, session, "0")
+
+        task.run.assert_not_called()
+        cast("MagicMock", executor.state_manager).update_task_status_to_failed.assert_called_once()
 
     def test_run_task_returns_result(self, executor: TaskExecutor) -> None:
         """Test _run_task returns run result."""
@@ -1299,7 +1339,7 @@ class TestCouplingTask:
         state_manager.get_task.return_value = MagicMock(task_id="task-001")
         result_processor = MagicMock()
         result_processor.validate_r2.return_value = True
-        result_processor.process_output_parameters.return_value = {}
+        result_processor.attach_metadata.return_value = {}
         data_saver = MagicMock()
         data_saver.save_figures.return_value = ([], [])
         data_saver.save_raw_data.return_value = []
@@ -1827,7 +1867,7 @@ class TestSnapshotOverrides:
 
         result_processor = MagicMock()
         result_processor.validate_r2.return_value = True
-        result_processor.process_output_parameters.return_value = {}
+        result_processor.attach_metadata.return_value = {}
 
         data_saver = MagicMock()
         data_saver.save_figures.return_value = ([], [])
@@ -1857,7 +1897,7 @@ class TestSnapshotOverrides:
         """Test that execute() works normally without a snapshot loader."""
         result_processor = MagicMock()
         result_processor.validate_r2.return_value = True
-        result_processor.process_output_parameters.return_value = {}
+        result_processor.attach_metadata.return_value = {}
 
         data_saver = MagicMock()
         data_saver.save_figures.return_value = ([], [])
@@ -1914,9 +1954,7 @@ class TestPostprocessResultParity:
     @pytest.fixture
     def result_processor(self) -> MagicMock:
         processor = MagicMock()
-        processor.process_output_parameters.return_value = {
-            "qubit_frequency": ParameterModel(value=5.0)
-        }
+        processor.attach_metadata.return_value = {"qubit_frequency": ParameterModel(value=5.0)}
         return processor
 
     @pytest.fixture

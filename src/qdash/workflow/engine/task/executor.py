@@ -11,6 +11,8 @@ import traceback
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any
 
+from pydantic import ValidationError
+
 from qdash.datamodel.task import BaseTaskResultModel, TaskStatusModel
 from qdash.plugin_sdk import PostProcessResult, PreProcessResult, RunResult
 from qdash.repository import FilesystemCalibDataSaver
@@ -33,6 +35,7 @@ from qdash.workflow.engine.task.errors import (
 from qdash.workflow.engine.task.events import TaskEventEmitter
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
+from qdash.workflow.engine.task.legacy_batch import resolve_batch_runner
 from qdash.workflow.engine.task.mux_distributor import MuxDistributor
 from qdash.workflow.engine.task.plugin_overrides import apply_task_overrides
 from qdash.workflow.engine.task.postprocess_policy import (
@@ -54,7 +57,6 @@ from qdash.workflow.engine.task.types import (
     TaskExecutionResult,
     TaskPersistenceError,
     TaskProtocol,
-    batch_runner_of,
     truncate_stack_trace,
 )
 
@@ -313,7 +315,7 @@ class TaskExecutor:
         # The error propagating out of the try block, which cleanup must never replace.
         active_error: BaseException | None = None
         self._reject_batch_input_overrides(task)
-        runner = batch_runner_of(task)
+        runner = resolve_batch_runner(task)
 
         try:
             for qid in qids:
@@ -337,11 +339,7 @@ class TaskExecutor:
                 for qid in qids:
                     run_before_task_hook(backend, task_name, qid)
                 try:
-                    run_result = (
-                        task.batch_run(backend, qids)
-                        if runner is None
-                        else runner.run(backend, qids)
-                    )
+                    run_result = runner.run(backend, qids)
                 except BaseException:
                     # Qids measured before the failure still record the sweep they ran;
                     # a recording error must not replace the batch run's error.
@@ -558,21 +556,13 @@ class TaskExecutor:
     ) -> None:
         """Tell the task's batch which qubits of each representative's MUX still run.
 
-        The task's ``batch_runner`` receives each representative with the members it
+        The task's batch runner receives each representative with the members it
         fans out to (``prepare_mux_participants``), so it can leave stopped members
         undriven; every batch call replaces the previous value, and a batch without
-        ``mux_fanout`` passes ``{}``. A task without a runner may implement the
-        legacy ``prepare_batch_mux_participants`` hook, which is not part of the plugin
-        SDK contract.
+        ``mux_fanout`` passes ``{}``.
         """
         participants = {rep: [rep, *members] for rep, members in (mux_fanout or {}).items()}
-        runner = batch_runner_of(task)
-        if runner is not None:
-            runner.prepare_mux_participants(participants)
-            return
-        prepare = getattr(task, "prepare_batch_mux_participants", None)
-        if callable(prepare):
-            prepare(participants)
+        resolve_batch_runner(task).prepare_mux_participants(participants)
 
     def _prepare_batch_inputs(
         self,
@@ -660,11 +650,7 @@ class TaskExecutor:
         batch's sole qid of its MUX (see ``MuxDistributor.batch_representatives``).
         """
         fanout: dict[str, Sequence[str]] = {}
-        if (
-            mux_fanout is not None
-            and execution_record is not None
-            and getattr(task, "is_mux_level", False)
-        ):
+        if mux_fanout is not None and execution_record is not None and task.is_mux_level:
             eligible = self._mux_distributor.batch_representatives(list(results))
             fanout = {qid: members for qid, members in mux_fanout.items() if qid in eligible}
         # The batch already measured every qid, so one qid's error fails only that
@@ -800,7 +786,7 @@ class TaskExecutor:
         A MUX-level task fans its result out after it runs, which needs the
         execution's pinned mapping.
         """
-        if execution_record is not None and getattr(task, "is_mux_level", False):
+        if execution_record is not None and task.is_mux_level:
             self._mux_distributor.require_mapping(task.get_name())
 
     def _run_preprocess(
@@ -809,12 +795,42 @@ class TaskExecutor:
         backend: BackendProtocol,
         qid: str,
     ) -> PreProcessResult | None:
-        """Run task preprocessing, returning None on failure."""
+        """Run task preprocessing; ``None`` when it reported unresolved inputs.
+
+        A task's preprocess raises ``ValueError`` when the calibration database lacks
+        a required input (``ResolvedInputs.raise_for_missing`` in the plugin SDK) and
+        keeps whatever it did resolve. Only then, while a required declared input is
+        still unresolved, is the error deferred: the executor applies the explicit input
+        overrides, which may supply exactly the missing inputs, and effective-input
+        validation fails the task before any hardware work if one is still missing.
+
+        Every other error propagates and fails the task before ``prepare_run`` and
+        ``run``: a Pydantic ``ValidationError``, a ``ValueError`` while every required
+        input is resolved (or the task declares none), and any other exception, such
+        as a database outage or a bug in the task.
+        """
         try:
             return task.preprocess(backend, qid)
-        except Exception as e:
-            logger.warning("Preprocess failed for %s: %s", task.get_name(), e)
+        except ValidationError:
+            raise
+        except ValueError as e:
+            if not self._has_unresolved_required_input(task):
+                raise
+            logger.warning(
+                "Preprocess of %s left inputs unresolved for qid=%s: %s", task.get_name(), qid, e
+            )
             return None
+
+    @staticmethod
+    def _has_unresolved_required_input(task: TaskProtocol) -> bool:
+        """Whether a declared input that must resolve has no value, as validation judges."""
+        for name, declaration in task.input_spec.items():
+            if declaration.resolution == "database_optional":
+                continue
+            parameter = task.input_parameters.get(name)
+            if parameter is None or parameter.value is None:
+                return True
+        return False
 
     def _run_task(
         self,

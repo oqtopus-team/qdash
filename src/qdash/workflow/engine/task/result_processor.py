@@ -51,6 +51,19 @@ def is_invalid_measurement(value: object) -> bool:
     return not math.isfinite(value)
 
 
+def invalid_measured_field(value: object, error: object) -> tuple[str, object] | None:
+    """The first of an output's ``value`` and ``error`` that cannot be stored, or ``None``.
+
+    The single output-value rule shared by ``TaskResultProcessor`` and the backend saver's
+    persistence check: each field must pass :func:`is_invalid_measurement`. Returns the
+    field name (``"value"`` or ``"error"``) and the offending item.
+    """
+    for field_name, item in (("value", value), ("error", error)):
+        if is_invalid_measurement(item):
+            return field_name, item
+    return None
+
+
 class TaskResultProcessor:
     """Processor for validating and processing task results.
 
@@ -190,13 +203,44 @@ class TaskResultProcessor:
 
         """
         for param_name, param in output_parameters.items():
-            for field_name, value in (("value", param.value), ("error", param.error)):
-                if is_invalid_measurement(value):
-                    raise OutputValueValidationError(
-                        f"Output {field_name} is not a finite number for "
-                        f"{task_name}.{param_name}: {value!r}"
-                    )
+            invalid = invalid_measured_field(param.value, param.error)
+            if invalid is not None:
+                field_name, value = invalid
+                raise OutputValueValidationError(
+                    f"Output {field_name} is not a finite number for "
+                    f"{task_name}.{param_name}: {value!r}"
+                )
         return True
+
+    def validate_outputs(
+        self,
+        output_parameters: Mapping[str, ParameterModel],
+        task_name: str,
+    ) -> None:
+        """Run every output check once: finite values and uncertainties, then fidelities.
+
+        Raises
+        ------
+        OutputValueValidationError
+            If an output value or uncertainty is not finite
+        FidelityValidationError
+            If fidelity validation fails
+
+        """
+        self.validate_output_values(output_parameters, task_name)
+        self.validate_fidelity(output_parameters, task_name)
+
+    @staticmethod
+    def attach_metadata(
+        output_parameters: dict[str, ParameterT],
+        execution_id: str,
+        task_id: str,
+    ) -> dict[str, ParameterT]:
+        """Attach the execution and task IDs to outputs ``validate_outputs`` accepted."""
+        for param in output_parameters.values():
+            param.execution_id = execution_id
+            param.task_id = task_id
+        return output_parameters
 
     def process_output_parameters(
         self,
@@ -205,7 +249,7 @@ class TaskResultProcessor:
         execution_id: str,
         task_id: str,
     ) -> dict[str, ParameterT]:
-        """Process output parameters, validating and attaching metadata.
+        """Validate output parameters once, then attach the execution and task IDs.
 
         Parameters
         ----------
@@ -231,13 +275,5 @@ class TaskResultProcessor:
             If fidelity validation fails
 
         """
-        self.validate_output_values(output_parameters, task_name)
-        # Validate fidelity for RB tasks
-        self.validate_fidelity(output_parameters, task_name)
-
-        # Attach execution_id and task_id to output parameters
-        for param in output_parameters.values():
-            param.execution_id = execution_id
-            param.task_id = task_id
-
-        return output_parameters
+        self.validate_outputs(output_parameters, task_name)
+        return self.attach_metadata(output_parameters, execution_id, task_id)

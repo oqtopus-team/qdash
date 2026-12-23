@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from qdash.plugin_sdk import TaskWarning
 from qdash.repository.filesystem import FIGURE_SAVE_FAILED, RAW_DATA_SAVE_FAILED
 from qdash.workflow.calibtasks.raw_data import to_raw_data_artifacts
-from qdash.workflow.engine.task.types import batch_runner_of
+from qdash.workflow.engine.task.legacy_batch import resolve_batch_runner
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -65,10 +65,7 @@ def _save_figures_isolated(
 
 def extract_raw_data(task: TaskProtocol, run_result: RunResult) -> list[Any]:
     """Extract raw artifacts before task-specific postprocessing."""
-    extractor = getattr(task, "extract_raw_data", None)
-    if extractor is None:
-        return []
-    return list(extractor(run_result))
+    return list(task.extract_raw_data(run_result))
 
 
 def extract_batch_raw_data(
@@ -79,18 +76,14 @@ def extract_batch_raw_data(
 ) -> dict[str, list[Any]]:
     """Extract raw artifacts grouped by qid before batch postprocessing.
 
-    The task's ``batch_runner`` extracts them first; when it has none, or its
-    extraction returns ``None``, the task's ``extract_batch_raw_data`` does.
+    The task's batch runner extracts them first; when its extraction returns
+    ``None``, as a contract 1.0 batch task's always does, the task's
+    ``extract_batch_raw_data`` does.
     """
-    runner = batch_runner_of(task)
-    if runner is not None:
-        extracted = runner.extract_raw_data(backend, run_result, qids)
-        if extracted is not None:
-            return {qid: list(extracted.get(qid, [])) for qid in qids}
-    extractor = getattr(task, "extract_batch_raw_data", None)
-    if extractor is None:
-        return {qid: [] for qid in qids}
-    extracted = extractor(backend, run_result, qids)
+    extracted = resolve_batch_runner(task).extract_raw_data(backend, run_result, qids)
+    if extracted is not None:
+        return {qid: list(extracted.get(qid, [])) for qid in qids}
+    extracted = task.extract_batch_raw_data(backend, run_result, qids)
     return {qid: list(extracted.get(qid, [])) for qid in qids}
 
 

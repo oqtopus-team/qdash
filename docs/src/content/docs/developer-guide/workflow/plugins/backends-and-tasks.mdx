@@ -323,7 +323,10 @@ data, then marks the task failed. `warnings` record borderline quality and leave
 completed. `resolve_database_inputs` reads each declared input under its name, aliases, and
 fallback names, converts a stored frequency or time into the declared unit, and lists the
 `database_required` inputs it did not find; `raise_for_missing()` then fails preprocess after
-keeping the inputs it did find, so an input override can still supply the rest. A task that
+keeping the inputs it did find, so an input override can still supply the rest. QDash
+defers a `ValueError` from `preprocess` only while a required declared input is still
+unresolved; a Pydantic `ValidationError`, a `ValueError` raised when every required input is
+resolved or none is declared, and any other exception fail the task before it runs. A task that
 measures several qubits in one experiment returns a `BatchRunner` from its `batch_runner`
 property; see [Run a batch of qubits](#run-a-batch-of-qubits). The `documentation` fields
 are described in

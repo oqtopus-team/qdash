@@ -16,17 +16,24 @@ from pydantic import BaseModel, Field
 from qdash.datamodel.task import CalibDataModel
 from qdash.plugin_sdk import (
     BatchRunner,
+    InputParameterSpec,
     OutputParameterModel,
+    OutputParameterSpec,
     PostProcessResult,
     PreProcessResult,
-    RunParameterModel,
     RunResult,
 )
 
 
 @runtime_checkable
 class TaskProtocol(Protocol):
-    """Protocol for task objects."""
+    """Protocol for task objects.
+
+    ``BaseTask`` satisfies it, including tasks built for plugin contract 1.0, which
+    inherit its class-level declarations and ``batch_runner = None``. The engine only
+    reads the class-level declarations, so they are read-only members here: a task
+    may narrow them (``ClassVar[dict[...]]``) or set ``is_mux_level`` per instance.
+    """
 
     name: str
     r2_threshold: float
@@ -36,6 +43,21 @@ class TaskProtocol(Protocol):
     input_overrides: dict[str, Any]
     run_overrides: dict[str, Any]
     run_parameters: dict[str, Any]
+
+    @property
+    def input_spec(self) -> Mapping[str, InputParameterSpec]:
+        """Declared calibration inputs, a ``ClassVar`` on ``BaseTask``."""
+        ...
+
+    @property
+    def output_spec(self) -> Mapping[str, OutputParameterSpec]:
+        """Declared outputs and their publish targets, a ``ClassVar`` on ``BaseTask``."""
+        ...
+
+    @property
+    def is_mux_level(self) -> bool:
+        """Whether one qid's result is fanned out to the members of its MUX."""
+        ...
 
     @property
     def persist_calibration_note(self) -> bool:
@@ -84,6 +106,11 @@ class TaskProtocol(Protocol):
         """Run the task."""
         ...
 
+    @property
+    def batch_runner(self) -> BatchRunner | None:
+        """How the task measures a batch, or ``None`` for a contract 1.0 ``batch_run``."""
+        ...
+
     def batch_run(self, backend: Any, qids: list[str]) -> RunResult | None:
         """Run the task for a batch of qubits when it has no ``batch_runner``."""
         ...
@@ -106,30 +133,6 @@ class TaskProtocol(Protocol):
 
     def attach_task_id(self, task_id: str) -> dict[str, OutputParameterModel]:
         """Attach task ID to output parameters."""
-        ...
-
-
-def batch_runner_of(task: object) -> BatchRunner | None:
-    """The ``BatchRunner`` that runs ``task``'s batches, or ``None`` for a legacy task.
-
-    A task without a runner runs its batches with ``batch_run`` and the optional
-    legacy hooks below, as plugins built for contract 1.0 do.
-    """
-    runner = getattr(task, "batch_runner", None)
-    return runner if isinstance(runner, BatchRunner) else None
-
-
-@runtime_checkable
-class PostBatchRunParametersTask(Protocol):
-    """A batch task that can report a qid's run parameters as ``batch_run`` measured them.
-
-    The executor records each qid's run parameters before ``batch_run``. A task whose
-    batch run changes a qid's measurement (for example a retry that widens one qubit's
-    sweep) implements this optional hook so that qid's record names what ran.
-    """
-
-    def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
-        """``qid``'s own run parameters when ``batch_run`` changed them, else ``None``."""
         ...
 
 
