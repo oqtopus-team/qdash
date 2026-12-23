@@ -153,7 +153,7 @@ def simple_calibration(
         steps=steps,
         default_run_parameters={
             "readout_duration": 1024,
-            "interval": 150 * 1024,
+            "interval": 256 * 1024,
         },
         tags=tags,
     )

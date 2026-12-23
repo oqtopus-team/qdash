@@ -25,6 +25,10 @@ from qdash.calibration import (
 )
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
+SHORT_INTERVAL = 256 * 1024
+STANDARD_INTERVAL = 384 * 1024
+LONG_INTERVAL = 512 * 1024
+
 
 @calibration_flow(session_name="Fine 1Q Calibration")
 def fine_one(
@@ -72,52 +76,85 @@ def fine_one(
     for round_name, next_round in (("round1", "round2"), ("round2", "final"), ("final", None)):
         # Calibrate and check HPI -> PI -> DRAG HPI -> DRAG PI at the current settings.
         fine_tasks += [
-            TaskCall(name="CheckRabi", call_id=f"rabi_{round_name}"),
+            TaskCall(
+                name="CheckRabi", call_id=f"rabi_{round_name}", run={"interval": SHORT_INTERVAL}
+            ),
             TaskCall(
                 name="CreateHPIPulse",
                 call_id=f"hpi_create_{round_name}",
-                run={"hpi_duration": hpi_duration},
+                run={"hpi_duration": hpi_duration, "interval": SHORT_INTERVAL},
             ),
-            TaskCall(name="CheckHPIPulse", call_id=f"hpi_check_{round_name}"),
+            TaskCall(
+                name="CheckHPIPulse",
+                call_id=f"hpi_check_{round_name}",
+                run={"interval": STANDARD_INTERVAL},
+            ),
             TaskCall(
                 name="CreatePIPulse",
                 call_id=f"pi_create_{round_name}",
-                run={"pi_duration": pi_duration},
+                run={"pi_duration": pi_duration, "interval": SHORT_INTERVAL},
             ),
-            TaskCall(name="CheckPIPulse", call_id=f"pi_check_{round_name}"),
+            TaskCall(
+                name="CheckPIPulse",
+                call_id=f"pi_check_{round_name}",
+                run={"interval": STANDARD_INTERVAL},
+            ),
             TaskCall(
                 name="CreateDRAGHPIPulse",
                 call_id=f"drag_hpi_create_{round_name}",
-                run={"drag_hpi_duration": drag_hpi_duration},
+                run={"drag_hpi_duration": drag_hpi_duration, "interval": STANDARD_INTERVAL},
             ),
-            TaskCall(name="CheckDRAGHPIPulse", call_id=f"drag_hpi_check_{round_name}"),
+            TaskCall(
+                name="CheckDRAGHPIPulse",
+                call_id=f"drag_hpi_check_{round_name}",
+                run={"interval": STANDARD_INTERVAL},
+            ),
             TaskCall(
                 name="CreateDRAGPIPulse",
                 call_id=f"drag_pi_create_{round_name}",
-                run={"drag_pi_duration": drag_pi_duration},
+                run={"drag_pi_duration": drag_pi_duration, "interval": STANDARD_INTERVAL},
             ),
-            TaskCall(name="CheckDRAGPIPulse", call_id=f"drag_pi_check_{round_name}"),
+            TaskCall(
+                name="CheckDRAGPIPulse",
+                call_id=f"drag_pi_check_{round_name}",
+                run={"interval": STANDARD_INTERVAL},
+            ),
         ]
         if next_round is not None:
             # Tune readout amplitude, then frequency, and apply them before the next round.
             fine_tasks += [
                 TaskCall(
-                    name="CheckOptimalReadoutAmplitude", call_id=f"readout_amplitude_{round_name}"
+                    name="CheckOptimalReadoutAmplitude",
+                    call_id=f"readout_amplitude_{round_name}",
+                    run={"interval": LONG_INTERVAL},
                 ),
                 TaskCall(
-                    name="CheckOptimalReadoutFrequency", call_id=f"readout_frequency_{round_name}"
+                    name="CheckOptimalReadoutFrequency",
+                    call_id=f"readout_frequency_{round_name}",
+                    run={"interval": LONG_INTERVAL},
                 ),
                 TaskCall(name="Configure", call_id=f"configure_{next_round}"),
             ]
     # Classify readout and benchmark only after the final pulse calibration.
     fine_tasks += [
-        TaskCall(name="ReadoutClassification"),
-        TaskCall(name="RandomizedBenchmarking"),
-        TaskCall(name="X90InterleavedRandomizedBenchmarking"),
+        TaskCall(name="ReadoutClassification", run={"shots": 16384, "interval": LONG_INTERVAL}),
+        TaskCall(
+            name="RandomizedBenchmarking",
+            run={"n_trials": 30, "shots": 1024, "interval": LONG_INTERVAL},
+        ),
+        TaskCall(
+            name="X90InterleavedRandomizedBenchmarking",
+            run={"n_trials": 30, "shots": 1024, "interval": LONG_INTERVAL},
+        ),
         # Beta paired-IRB task; planned to be merged into v1 after evaluation:
         # TaskCall(
         #     name="X90InterleavedRandomizedBenchmarkingV2",
-        #     run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)},
+        #     run={
+        #         "n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096),
+        #         "n_trials": 30,
+        #         "shots": 1024,
+        #         "interval": LONG_INTERVAL,
+        #     },
         # ),
     ]
 
@@ -136,7 +173,7 @@ def fine_one(
         steps=steps,
         default_run_parameters={
             "readout_duration": 1024,
-            "interval": 150 * 1024,
+            "interval": 256 * 1024,
         },
         tags=tags,
     )

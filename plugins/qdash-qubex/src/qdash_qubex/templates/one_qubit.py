@@ -11,7 +11,7 @@ Example:
     )
 """
 
-import math  # noqa: F401  # used by commented range overrides below
+import math
 from typing import Any
 
 from qdash.calibration import (
@@ -22,9 +22,13 @@ from qdash.calibration import (
     OneQubit,
     QubitTargets,
     TaskCall,
-    sweep,  # noqa: F401  # used by commented range overrides below
+    sweep,
 )
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
+
+SHORT_INTERVAL = 256 * 1024
+STANDARD_INTERVAL = 384 * 1024
+LONG_INTERVAL = 512 * 1024
 
 
 @calibration_flow(session_name="1Q Calibration")
@@ -88,32 +92,56 @@ def one_qubit(
             tasks=[
                 # Apply the starting configuration before the readout search.
                 TaskCall(name="Configure", call_id="configure_initial"),
-                TaskCall(name="CheckCoarseReadoutParams"),
+                TaskCall(name="CheckCoarseReadoutParams", run={"interval": STANDARD_INTERVAL}),
                 # Apply the updated readout settings before pulse calibration.
                 TaskCall(name="Configure", call_id="configure_readout"),
                 # Update control amplitude from the measured Rabi frequency.
-                TaskCall(name="CheckRabi", call_id="rabi_amplitude_update"),
+                TaskCall(
+                    name="CheckRabi",
+                    call_id="rabi_amplitude_update",
+                    run={"interval": SHORT_INTERVAL},
+                ),
                 # Measure again at the updated amplitude for HPI creation.
-                TaskCall(name="CheckRabi", call_id="rabi_at_updated_amplitude"),
-                TaskCall(name="CreateHPIPulse", run={"hpi_duration": hpi_duration}),
-                TaskCall(name="CheckHPIPulse"),
-                TaskCall(name="CreatePIPulse", run={"pi_duration": pi_duration}),
-                TaskCall(name="CheckPIPulse"),
-                TaskCall(name="CreateDRAGHPIPulse", run={"drag_hpi_duration": drag_hpi_duration}),
-                TaskCall(name="CheckDRAGHPIPulse"),
-                TaskCall(name="CreateDRAGPIPulse", run={"drag_pi_duration": drag_pi_duration}),
-                TaskCall(name="CheckDRAGPIPulse"),
+                TaskCall(
+                    name="CheckRabi",
+                    call_id="rabi_at_updated_amplitude",
+                    run={"interval": SHORT_INTERVAL},
+                ),
+                TaskCall(
+                    name="CreateHPIPulse",
+                    run={"hpi_duration": hpi_duration, "interval": SHORT_INTERVAL},
+                ),
+                TaskCall(name="CheckHPIPulse", run={"interval": STANDARD_INTERVAL}),
+                TaskCall(
+                    name="CreatePIPulse",
+                    run={"pi_duration": pi_duration, "interval": SHORT_INTERVAL},
+                ),
+                TaskCall(name="CheckPIPulse", run={"interval": STANDARD_INTERVAL}),
+                TaskCall(
+                    name="CreateDRAGHPIPulse",
+                    run={"drag_hpi_duration": drag_hpi_duration, "interval": STANDARD_INTERVAL},
+                ),
+                TaskCall(name="CheckDRAGHPIPulse", run={"interval": STANDARD_INTERVAL}),
+                TaskCall(
+                    name="CreateDRAGPIPulse",
+                    run={"drag_pi_duration": drag_pi_duration, "interval": STANDARD_INTERVAL},
+                ),
+                TaskCall(name="CheckDRAGPIPulse", run={"interval": STANDARD_INTERVAL}),
                 TaskCall(
                     name="CheckT1",
-                    # Uncomment to make the sweep range explicit (100 ns to 500 us).
-                    # run={"time_range": sweep.logspace(math.log10(100), math.log10(500_000), 51)},
+                    run={
+                        "interval": STANDARD_INTERVAL,
+                        "time_range": sweep.logspace(math.log10(100), math.log10(1_000_000), 41),
+                    },
                 ),
                 TaskCall(
                     name="CheckT2Echo",
-                    # Uncomment to make the sweep range explicit (300 ns to 100 us).
-                    # run={"time_range": sweep.logspace(math.log10(300), math.log10(100_000), 51)},
+                    run={
+                        "interval": STANDARD_INTERVAL,
+                        "time_range": sweep.logspace(math.log10(100), math.log10(1_000_000), 41),
+                    },
                 ),
-                TaskCall(name="CheckRamsey"),
+                TaskCall(name="CheckRamsey", run={"interval": STANDARD_INTERVAL}),
             ],
         ),
     ]
@@ -124,31 +152,49 @@ def one_qubit(
         for round_name, next_round in (("round1", "round2"), ("round2", "final"), ("final", None)):
             # Calibrate and check HPI -> PI -> DRAG HPI -> DRAG PI at the current settings.
             fine_tasks += [
-                TaskCall(name="CheckRabi", call_id=f"rabi_{round_name}"),
+                TaskCall(
+                    name="CheckRabi", call_id=f"rabi_{round_name}", run={"interval": SHORT_INTERVAL}
+                ),
                 TaskCall(
                     name="CreateHPIPulse",
                     call_id=f"hpi_create_{round_name}",
-                    run={"hpi_duration": hpi_duration},
+                    run={"hpi_duration": hpi_duration, "interval": SHORT_INTERVAL},
                 ),
-                TaskCall(name="CheckHPIPulse", call_id=f"hpi_check_{round_name}"),
+                TaskCall(
+                    name="CheckHPIPulse",
+                    call_id=f"hpi_check_{round_name}",
+                    run={"interval": STANDARD_INTERVAL},
+                ),
                 TaskCall(
                     name="CreatePIPulse",
                     call_id=f"pi_create_{round_name}",
-                    run={"pi_duration": pi_duration},
+                    run={"pi_duration": pi_duration, "interval": SHORT_INTERVAL},
                 ),
-                TaskCall(name="CheckPIPulse", call_id=f"pi_check_{round_name}"),
+                TaskCall(
+                    name="CheckPIPulse",
+                    call_id=f"pi_check_{round_name}",
+                    run={"interval": STANDARD_INTERVAL},
+                ),
                 TaskCall(
                     name="CreateDRAGHPIPulse",
                     call_id=f"drag_hpi_create_{round_name}",
-                    run={"drag_hpi_duration": drag_hpi_duration},
+                    run={"drag_hpi_duration": drag_hpi_duration, "interval": STANDARD_INTERVAL},
                 ),
-                TaskCall(name="CheckDRAGHPIPulse", call_id=f"drag_hpi_check_{round_name}"),
+                TaskCall(
+                    name="CheckDRAGHPIPulse",
+                    call_id=f"drag_hpi_check_{round_name}",
+                    run={"interval": STANDARD_INTERVAL},
+                ),
                 TaskCall(
                     name="CreateDRAGPIPulse",
                     call_id=f"drag_pi_create_{round_name}",
-                    run={"drag_pi_duration": drag_pi_duration},
+                    run={"drag_pi_duration": drag_pi_duration, "interval": STANDARD_INTERVAL},
                 ),
-                TaskCall(name="CheckDRAGPIPulse", call_id=f"drag_pi_check_{round_name}"),
+                TaskCall(
+                    name="CheckDRAGPIPulse",
+                    call_id=f"drag_pi_check_{round_name}",
+                    run={"interval": STANDARD_INTERVAL},
+                ),
             ]
             if next_round is not None:
                 # Tune readout amplitude, then frequency, and apply them before the next round.
@@ -156,22 +202,35 @@ def one_qubit(
                     TaskCall(
                         name="CheckOptimalReadoutAmplitude",
                         call_id=f"readout_amplitude_{round_name}",
+                        run={"interval": LONG_INTERVAL},
                     ),
                     TaskCall(
                         name="CheckOptimalReadoutFrequency",
                         call_id=f"readout_frequency_{round_name}",
+                        run={"interval": LONG_INTERVAL},
                     ),
                     TaskCall(name="Configure", call_id=f"configure_{next_round}"),
                 ]
         # Classify readout and benchmark only after the final pulse calibration.
         fine_tasks += [
-            TaskCall(name="ReadoutClassification"),
-            TaskCall(name="RandomizedBenchmarking"),
-            TaskCall(name="X90InterleavedRandomizedBenchmarking"),
+            TaskCall(name="ReadoutClassification", run={"shots": 16384, "interval": LONG_INTERVAL}),
+            TaskCall(
+                name="RandomizedBenchmarking",
+                run={"n_trials": 30, "shots": 1024, "interval": LONG_INTERVAL},
+            ),
+            TaskCall(
+                name="X90InterleavedRandomizedBenchmarking",
+                run={"n_trials": 30, "shots": 1024, "interval": LONG_INTERVAL},
+            ),
             # Beta paired-IRB task; planned to be merged into v1 after evaluation:
             # TaskCall(
             #     name="X90InterleavedRandomizedBenchmarkingV2",
-            #     run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)},
+            #     run={
+            #         "n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096),
+            #         "n_trials": 30,
+            #         "shots": 1024,
+            #         "interval": LONG_INTERVAL,
+            #     },
             # ),
         ]
 
@@ -192,7 +251,7 @@ def one_qubit(
         steps=steps,
         default_run_parameters={
             "readout_duration": 1024,
-            "interval": 150 * 1024,
+            "interval": 256 * 1024,
         },
         tags=tags,
     )
