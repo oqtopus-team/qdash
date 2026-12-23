@@ -26,6 +26,6 @@ export interface ProjectImportSummary {
   counts: ProjectImportCounts;
   chip_created: boolean;
   provenance_activity_id: string;
-  /** failed when the import stopped after writing some items */
+  /** running while the import writes, failed when it stopped after writing some items */
   status?: ProjectImportSummaryStatus;
 }

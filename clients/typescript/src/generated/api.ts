@@ -305,6 +305,7 @@ import type {
   PipelinePlanResponse,
   PreviewArtifactByPathParams,
   ProjectCreate,
+  ProjectImportApplyRequest,
   ProjectImportListResponse,
   ProjectImportPreviewResponse,
   ProjectImportRecordResponse,
@@ -2599,18 +2600,20 @@ const previewProjectImport = (
 /**
  * Import the selected items and return the recorded audit entry.
  *
- * Conflicting destination values are replaced only with the ``overwrite`` policy. Writes
- * go to the destination calibration database only, never to backend files or hardware.
+ * Conflicting destination values are replaced only with the ``overwrite`` policy. With a
+ * ``preview_token``, an import whose source or destination changed since that preview is
+ * refused with 409, as is an import into a chip another import is writing. Writes go to the
+ * destination calibration database only, never to backend files or hardware.
  * @summary Import from another project
  */
 const applyProjectImport = (
     projectId: string,
-    projectImportRequest: ProjectImportRequest,
+    projectImportApplyRequest: ProjectImportApplyRequest,
  options?: SecondParameter<typeof qdashRequest<ProjectImportRecordResponse>>,) => {
       return qdashRequest<ProjectImportRecordResponse>(
       {url: `/projects/${projectId}/imports/apply`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
-      data: projectImportRequest
+      data: projectImportApplyRequest
     },
       options);
     }

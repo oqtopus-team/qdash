@@ -2,4 +2,4 @@
 
 import typing
 
-ProjectImportSummaryStatus = typing.Union[typing.Literal["completed", "failed"], typing.Any]
+ProjectImportSummaryStatus = typing.Union[typing.Literal["running", "completed", "failed"], typing.Any]

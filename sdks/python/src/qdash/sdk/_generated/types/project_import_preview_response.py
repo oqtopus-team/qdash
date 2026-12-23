@@ -22,5 +22,14 @@ class ProjectImportPreviewResponse(UniversalBaseModel):
     conflict_policy: ProjectImportPreviewResponseConflictPolicy
     counts: ProjectImportCounts
     items: typing.List[ProjectImportPreviewItem]
+    repair_count: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    Unchanged values whose records an earlier interrupted import left unfinished; an import completes them
+    """
+
+    preview_token: str = pydantic.Field()
+    """
+    Digest of the previewed state; pass it to apply to detect changes
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

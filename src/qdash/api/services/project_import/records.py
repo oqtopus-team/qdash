@@ -48,8 +48,38 @@ class ApplyProgress:
 
 def should_apply(item: PlannedItem, request: ProjectImportRequest) -> bool:
     """Whether an import writes this item under the request's conflict policy."""
-    action = item.preview.action
+    preview = item.preview
+    if preview.blocked:
+        return False
+    action = preview.action
     return action == "import" or (action == "conflict" and request.conflict_policy == "overwrite")
+
+
+def _final_counts(
+    plan: ImportPlan, items: list[ProjectImportItemModel]
+) -> ProjectImportCountsModel:
+    """Counts by the actions the import ended with, and by outcome.
+
+    A planned write the destination changed under is recorded as a skipped conflict, so the
+    counts follow the recorded items rather than the plan.
+    """
+    actions = {
+        (item.preview.target_type, item.preview.qid, item.preview.parameter_name): (
+            item.preview.action
+        )
+        for item in plan.items
+    }
+    for item in items:
+        actions[(item.target_type, item.qid, item.parameter_name)] = item.action
+    final = list(actions.values())
+    return ProjectImportCountsModel(
+        import_count=final.count("import"),
+        unchanged_count=final.count("unchanged"),
+        conflict_count=final.count("conflict"),
+        missing_count=final.count("missing"),
+        applied_count=sum(1 for item in items if item.outcome == "applied"),
+        skipped_count=sum(1 for item in items if item.outcome == "skipped"),
+    )
 
 
 def build_record(
@@ -63,19 +93,23 @@ def build_record(
     actor_user_id: str | None,
     status: ImportStatus,
 ) -> ProjectImportRecordModel:
-    """The audit record of an import, listing what it wrote and what it skipped."""
+    """The audit record of an import, listing what it wrote and what it skipped.
+
+    Skipped items carry no source data; see ``ProjectImportItemModel.redacted``.
+    """
     items: list[ProjectImportItemModel] = []
     for item in plan.items:
         preview = item.preview
-        if preview.target_type == "chip" and preview.action in ("import", "conflict"):
+        if preview.target_type == "chip" and preview.action == "import":
             items.append(
                 ProjectImportItemModel(
                     target_type="chip",
                     action=preview.action,
                     outcome="applied" if progress.chip_applied else "skipped",
+                    reason=preview.reason,
                     source_value=preview.source_value,
                     destination_value=preview.destination_value,
-                )
+                ).redacted()
             )
         elif preview.action == "conflict" and not should_apply(item, request):
             items.append(
@@ -85,16 +119,12 @@ def build_record(
                     parameter_name=preview.parameter_name,
                     action="conflict",
                     outcome="skipped",
-                    source_value=preview.source_value,
+                    reason=preview.reason,
                     destination_value=preview.destination_value,
-                    source_calibrated_at=preview.source_calibrated_at,
                 )
             )
     items.extend(progress.applied)
-    items.extend(progress.skipped)
-    counts = plan.counts()
-    applied_count = sum(1 for item in items if item.outcome == "applied")
-    skipped_count = sum(1 for item in items if item.outcome == "skipped")
+    items.extend(item.redacted() for item in progress.skipped)
     return ProjectImportRecordModel(
         import_id=import_id,
         project_id=destination_project_id,
@@ -111,11 +141,7 @@ def build_record(
             coupling_ids=request.coupling_ids,
             parameter_names=request.parameter_names,
         ),
-        counts=ProjectImportCountsModel(
-            **counts.model_dump(exclude={"applied_count", "skipped_count"}),
-            applied_count=applied_count,
-            skipped_count=skipped_count,
-        ),
+        counts=_final_counts(plan, items),
         items=items,
         chip_created=progress.chip_created,
         provenance_activity_id=(
@@ -145,8 +171,17 @@ def to_summary(record: ProjectImportRecordModel) -> ProjectImportSummary:
 
 
 def to_record_response(record: ProjectImportRecordModel) -> ProjectImportRecordResponse:
-    """The API form of an import record with its items."""
+    """The API form of an import record with its items.
+
+    Skipped items are redacted again here, so a record stored before redaction existed never
+    returns source data either.
+    """
     return ProjectImportRecordResponse(
         **to_summary(record).model_dump(),
-        items=[ProjectImportResultItem.model_validate(item.model_dump()) for item in record.items],
+        items=[
+            ProjectImportResultItem.model_validate(
+                item.redacted().model_dump(exclude={"written_fingerprint"})
+            )
+            for item in record.items
+        ],
     )

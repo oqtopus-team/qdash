@@ -1,4 +1,3 @@
-export type { ApplyProjectImportRequest } from "./ApplyProjectImportRequest.js";
 export type { DeleteProjectRequest } from "./DeleteProjectRequest.js";
 export type { GetProjectImportRequest } from "./GetProjectImportRequest.js";
 export type { GetProjectRequest } from "./GetProjectRequest.js";
@@ -6,8 +5,9 @@ export type { InviteProjectMemberRequest } from "./InviteProjectMemberRequest.js
 export type { ListProjectImportsRequest } from "./ListProjectImportsRequest.js";
 export type { ListProjectMembersRequest } from "./ListProjectMembersRequest.js";
 export type { MemberUpdate } from "./MemberUpdate.js";
-export type { PreviewProjectImportRequest } from "./PreviewProjectImportRequest.js";
 export type { ProjectCreate } from "./ProjectCreate.js";
+export type { ProjectImportApplyRequest } from "./ProjectImportApplyRequest.js";
+export type { ProjectImportRequest } from "./ProjectImportRequest.js";
 export type { ProjectUpdate } from "./ProjectUpdate.js";
 export type { RemoveProjectMemberRequest } from "./RemoveProjectMemberRequest.js";
 export type { TransferProjectOwnershipRequest } from "./TransferProjectOwnershipRequest.js";

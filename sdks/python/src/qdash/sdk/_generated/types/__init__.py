@@ -487,8 +487,6 @@ from .project_import_preview_response_conflict_policy import ProjectImportPrevie
 from .project_import_record_response import ProjectImportRecordResponse
 from .project_import_record_response_conflict_policy import ProjectImportRecordResponseConflictPolicy
 from .project_import_record_response_status import ProjectImportRecordResponseStatus
-from .project_import_request import ProjectImportRequest
-from .project_import_request_conflict_policy import ProjectImportRequestConflictPolicy
 from .project_import_result_item import ProjectImportResultItem
 from .project_import_result_item_action import ProjectImportResultItemAction
 from .project_import_result_item_outcome import ProjectImportResultItemOutcome
@@ -1140,8 +1138,6 @@ __all__ = [
     "ProjectImportRecordResponse",
     "ProjectImportRecordResponseConflictPolicy",
     "ProjectImportRecordResponseStatus",
-    "ProjectImportRequest",
-    "ProjectImportRequestConflictPolicy",
     "ProjectImportResultItem",
     "ProjectImportResultItemAction",
     "ProjectImportResultItemOutcome",

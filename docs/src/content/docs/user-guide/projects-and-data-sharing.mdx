@@ -89,36 +89,54 @@ starts from values measured elsewhere. You need Viewer access to the source proj
 access to the destination. The import is one way: it never changes the source project, and it
 writes only the destination's calibration records, never hardware or backend configuration.
 
+The import copies only the calibration parameters QDash stores in its database. Shared backend
+configuration, such as `qubex-config`, and the execution lock of a physical QPU are not
+separated by project, so projects that run on the same hardware still share them.
+
 1. Open **Settings → Project** in the destination project.
 2. Under **Import from another project**, choose the source project and chip. Leave
-   **Destination chip** empty to use the source chip ID; a missing destination chip is created.
+   **Destination chip** empty to use the source chip ID. A missing destination chip is created
+   with a row for every qubit and coupling of its topology. An existing destination chip must
+   have the same size and topology as the source chip; otherwise the import is refused, and the
+   destination chip is never changed.
 3. Optionally limit the import to some qubit IDs, coupling IDs, or parameter names. Leave both
    ID fields empty to select every qubit and coupling; entering IDs in either field selects only
    the listed qubits and couplings, so the other kind is left out. An empty parameter field
-   selects every parameter of the selected targets.
+   selects every parameter of the selected targets. One import holds at most 10,000 items.
 4. Choose what happens **When the destination differs**: keep the destination value, or
    overwrite it with the source.
 5. Select **Preview**. Each item is marked Import, Unchanged, Conflict, or Missing.
-6. Select **Import**. The import classifies the items again from the current source and
-   destination values, so a change made after the preview can change what it writes; under
-   **Skip conflicting values**, a destination value edited after the preview is kept.
-   **Recent imports** records who imported what.
+6. Select **Import**. If the source or destination changed after the preview, the import is
+   refused and nothing is written; preview again. A destination value edited while the import
+   runs is kept under either policy. **Recent imports** records who imported what.
+
+Only one import into a destination chip runs at a time; a second one is refused until the first
+finishes.
 
 Import again to pull newer source values. A parameter that nobody changed in the destination
 since its last import is updated without a conflict; one that was recalibrated or edited
-locally is reported as a conflict.
+locally is reported as a conflict. An imported parameter that was later deleted in the
+destination is also a conflict, so **Skip conflicting values** does not bring it back.
 
-If an import fails partway, **Recent imports** marks it Failed. Preview and import again with the
-same selection; values it already wrote show as Unchanged, and **Run import again** finishes
-their records.
+A value whose unit cannot replace the destination's, such as a time in place of a frequency, is
+always kept, whatever the policy. Units of one dimension, such as GHz and MHz, can replace each
+other.
+
+The record of a value the import kept lists the destination value only. It never shows the
+source value, so members who cannot view the source project do not see it.
+
+If an import fails or stops partway, **Recent imports** marks it Failed or leaves it Running.
+Preview and import again with the same selection; values it already wrote show as Unchanged, and
+**Run import again** finishes their records.
 
 An import that would write an invalid value, such as NaN or infinity, is refused before
-anything is written; fix the value in the source project and preview again. Only values the
-import would write are checked, so a conflicting value that **Skip conflicting values** keeps
-does not block it.
+anything is written; the preview marks such values. Fix the value in the source project and
+preview again. Only values the import would write are checked, so a conflicting value that
+**Skip conflicting values** keeps does not block it.
 
 ## Programmatic Access
 
 Select the project in a [client profile](/reference/clients/python/#connect-to-a-deployment).
-Imports between projects use the same preview and apply operations as the page above; see
-the [API reference](/api/).
+Imports between projects use the same preview and apply operations as the page above. Pass the
+preview's `preview_token` to the apply operation to have a changed source or destination refused;
+see the [API reference](/api/).

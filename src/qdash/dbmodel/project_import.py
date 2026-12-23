@@ -36,13 +36,23 @@ class ProjectImportDocument(Document):
         list[ProjectImportItemModel],
         Field(default_factory=list, description="Applied and skipped items"),
     ]
+    pending_writes: Annotated[
+        list[ProjectImportItemModel],
+        Field(
+            default_factory=list,
+            description="Writes a running import planned; internal, cleared when it finishes",
+        ),
+    ]
     chip_created: Annotated[bool, Field(default=False, description="Destination chip created")]
     provenance_activity_id: Annotated[
         str, Field(default="", description="Provenance activity recorded in the destination")
     ]
     status: Annotated[
         ImportStatus,
-        Field(default="completed", description="Whether the import finished or failed"),
+        Field(
+            default="completed",
+            description="running until the import finishes, then completed or failed",
+        ),
     ]
 
     model_config = ConfigDict(from_attributes=True)
@@ -75,6 +85,10 @@ class ProjectImportLineageDocument(Document):
     fingerprint: Annotated[str, Field(description="Hash of the imported parameter")]
     import_id: Annotated[str, Field(description="Import that wrote the parameter")]
     imported_at: Annotated[datetime, Field(default_factory=now, description="Import time")]
+    lock_epoch: Annotated[
+        int | None,
+        Field(default=None, description="Epoch of the import lock the lineage was written under"),
+    ]
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -93,4 +107,30 @@ class ProjectImportLineageDocument(Document):
                 ],
                 unique=True,
             ),
+        ]
+
+
+class ProjectImportLockDocument(Document):
+    """Holds a destination chip for one running import at a time.
+
+    Imports into the same destination chip would otherwise interleave their values, lineage,
+    and provenance. ``expires_at`` lets an interrupted import's lock be taken over. The
+    document of a chip is kept after release, so ``epoch`` grows with every acquisition and
+    fences the writes of an import whose lock was taken over.
+    """
+
+    project_id: Annotated[str, Field(description="Destination project identifier")]
+    chip_id: Annotated[str, Field(description="Destination chip identifier")]
+    import_id: Annotated[str, Field(description="Import holding the lock")]
+    expires_at: Annotated[datetime, Field(description="When the lock lapses")]
+    epoch: Annotated[int, Field(default=0, description="Acquisitions so far; fences old holders")]
+
+    model_config = ConfigDict(from_attributes=True)
+
+    class Settings:
+        """Mongo metadata."""
+
+        name = "project_import_lock"
+        indexes: ClassVar = [
+            IndexModel([("project_id", ASCENDING), ("chip_id", ASCENDING)], unique=True),
         ]

@@ -460,8 +460,6 @@ export * from "./ProjectImportPreviewResponseConflictPolicy.js";
 export * from "./ProjectImportRecordResponse.js";
 export * from "./ProjectImportRecordResponseConflictPolicy.js";
 export * from "./ProjectImportRecordResponseStatus.js";
-export * from "./ProjectImportRequest.js";
-export * from "./ProjectImportRequestConflictPolicy.js";
 export * from "./ProjectImportResultItem.js";
 export * from "./ProjectImportResultItemAction.js";
 export * from "./ProjectImportResultItemOutcome.js";

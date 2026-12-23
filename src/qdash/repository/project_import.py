@@ -7,24 +7,31 @@ Writes are always scoped to the destination project passed by the caller.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from pymongo import ASCENDING, DESCENDING
+from pymongo import ASCENDING, DESCENDING, ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.project_import import (
     ImportParameterTargetType,
+    ProjectImportItemModel,
     ProjectImportLineageModel,
     ProjectImportRecordModel,
 )
 from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.coupling import CouplingDocument
 from qdash.dbmodel.coupling_history import CouplingHistoryDocument
 from qdash.dbmodel.odm import encode_bson
-from qdash.dbmodel.project_import import ProjectImportDocument, ProjectImportLineageDocument
+from qdash.dbmodel.project_import import (
+    ProjectImportDocument,
+    ProjectImportLineageDocument,
+    ProjectImportLockDocument,
+)
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
 
@@ -33,6 +40,18 @@ if TYPE_CHECKING:
     from datetime import datetime
 
 LineageKey = tuple[ImportParameterTargetType, str, str]
+
+IMPORT_LOCK_TTL = timedelta(minutes=30)
+_LINEAGE_KEY = ("project_id", "chip_id", "target_type", "qid", "parameter_name")
+
+
+@dataclass(frozen=True)
+class FailedWrite:
+    """A parameter an unfinished import wrote, and the hash of what it wrote."""
+
+    import_id: str
+    imported_at: datetime
+    fingerprint: str | None
 
 
 class MongoProjectImportRepository:
@@ -56,16 +75,16 @@ class MongoProjectImportRepository:
         username: str,
         user_id: str | None,
         parameters: dict[str, dict[str, Any]],
-        expected: Mapping[str, dict[str, Any] | None] | None,
+        expected: Mapping[str, dict[str, Any] | None],
         on_written: Callable[[str], None],
     ) -> set[str]:
         """Set each named parameter of a target atomically, creating the target when missing.
 
         Each parameter is replaced as a whole with its own ``$set``, so no field of the
         previous destination value survives next to the imported one and concurrent changes
-        to other parameters are kept. With ``expected``, a parameter is written only while
-        the destination still holds the value the caller observed (``None`` for absent);
-        without it every parameter is written. ``on_written`` runs after each stored
+        to other parameters are kept. A parameter is written only while the destination
+        still holds the value in ``expected`` the caller observed (``None`` for absent), so a
+        concurrent local edit is never overwritten. ``on_written`` runs after each stored
         parameter, so a caller can account for it even if a later step fails.
 
         Returns the names of the parameters that were written.
@@ -87,10 +106,8 @@ class MongoProjectImportRepository:
 
         written: set[str] = set()
         for name, value in parameters.items():
-            condition = dict(key)
-            if expected is not None:
-                # None matches a missing or null parameter; a dict matches it exactly.
-                condition[f"data.{name}"] = encode_bson(expected.get(name))
+            # None matches a missing or null parameter; a dict matches it exactly.
+            condition = {**key, f"data.{name}": encode_bson(expected.get(name))}
             result = collection.update_one(
                 condition,
                 {
@@ -117,7 +134,11 @@ class MongoProjectImportRepository:
         username: str,
         user_id: str | None,
     ) -> None:
-        """Record the target's daily history snapshot from its current stored state."""
+        """Record the target's daily history snapshot from its current stored state.
+
+        The snapshot carries the destination target's own status; the history models
+        default to ``pending``, which would misreport an active target.
+        """
         document = QubitDocument if target_type == "qubit" else CouplingDocument
         doc = document.find_one({"project_id": project_id, "chip_id": chip_id, "qid": qid}).run()
         if doc is None:
@@ -147,16 +168,6 @@ class MongoProjectImportRepository:
                 )
             )
 
-    def update_chip_metadata(
-        self, *, project_id: str, chip_id: str, size: int, topology_id: str | None
-    ) -> bool:
-        """Set a destination chip's size and topology; False when the chip does not exist."""
-        result = ChipDocument.get_collection().update_one(
-            {"project_id": project_id, "chip_id": chip_id},
-            {"$set": {"size": size, "topology_id": topology_id, "system_info.updated_at": now()}},
-        )
-        return result.matched_count > 0
-
     def get_lineage(
         self, *, project_id: str, chip_id: str
     ) -> dict[LineageKey, ProjectImportLineageModel]:
@@ -173,21 +184,59 @@ class MongoProjectImportRepository:
             for doc in docs
         }
 
-    def save_lineage(self, lineage: ProjectImportLineageModel) -> None:
-        """Insert or replace the lineage of one destination parameter."""
-        doc = ProjectImportLineageDocument.model_validate(lineage.model_dump())
-        existing = ProjectImportLineageDocument.find_one(
+    def save_lineage(self, lineage: ProjectImportLineageModel) -> bool:
+        """Insert or replace the lineage of one destination parameter in one atomic upsert.
+
+        Two imports that write the same parameter cannot both insert it: the unique key
+        turns the losing upsert into an update instead of a duplicate-key error. A lineage
+        with a ``lock_epoch`` is fenced: it never replaces one written under a later epoch,
+        so an import that lost its lock cannot overwrite the lineage of the import that took
+        the lock over, even if it checked the lock just before the lock lapsed.
+
+        Returns False when the stored lineage belongs to a later epoch and was kept.
+        """
+        row = ProjectImportLineageDocument.model_validate(lineage.model_dump()).to_bson(
+            include_id=False
+        )
+        query: dict[str, Any] = {field: row.pop(field) for field in _LINEAGE_KEY}
+        if lineage.lock_epoch is not None:
+            query["$or"] = [
+                {"lock_epoch": None},
+                {"lock_epoch": {"$lte": lineage.lock_epoch}},
+            ]
+        try:
+            ProjectImportLineageDocument.get_collection().find_one_and_update(
+                query, {"$set": row}, upsert=True, return_document=ReturnDocument.AFTER
+            )
+        except DuplicateKeyError:
+            # The key exists with a later epoch, so the fenced filter missed it and the
+            # upsert collided with it.
+            return False
+        return True
+
+    def lineage_epoch(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        target_type: ImportParameterTargetType,
+        qid: str,
+        name: str,
+    ) -> int | None:
+        """The lock epoch a destination parameter's lineage was written under, if any."""
+        stored = ProjectImportLineageDocument.get_collection().find_one(
             {
-                "project_id": lineage.project_id,
-                "chip_id": lineage.chip_id,
-                "target_type": lineage.target_type,
-                "qid": lineage.qid,
-                "parameter_name": lineage.parameter_name,
-            }
-        ).run()
-        if existing is not None:
-            doc.id = existing.id
-        doc.save()
+                "project_id": project_id,
+                "chip_id": chip_id,
+                "target_type": target_type,
+                "qid": qid,
+                "parameter_name": name,
+            },
+            {"lock_epoch": 1},
+        )
+        if stored is None or stored.get("lock_epoch") is None:
+            return None
+        return int(stored["lock_epoch"])
 
     def latest_failed_writes(
         self,
@@ -196,11 +245,16 @@ class MongoProjectImportRepository:
         source_project_id: str,
         source_chip_id: str,
         target_chip_id: str,
-    ) -> dict[LineageKey, tuple[str, datetime]]:
-        """Parameters failed imports from one source wrote, with the latest such import.
+        running_before: datetime,
+    ) -> dict[LineageKey, FailedWrite]:
+        """Parameters unfinished imports from one source wrote, with the latest such import.
 
-        Maps each parameter to the ID and time of the most recent failed import from
-        ``source_project_id``/``source_chip_id`` into the chip that recorded it as applied.
+        An unfinished import is one that ``failed``, or one still ``running`` that started
+        before ``running_before``: a caller that holds the destination's import lock knows
+        no other import is running, so any ``running`` record it sees was interrupted. A
+        ``running`` record's planned writes count too, since its process may have stopped
+        right after storing one; the caller compares the fingerprint with the current value
+        to tell a value that landed from one that did not.
         """
         docs = ProjectImportDocument.find(
             {
@@ -208,23 +262,149 @@ class MongoProjectImportRepository:
                 "source_project_id": source_project_id,
                 "source_chip_id": source_chip_id,
                 "target_chip_id": target_chip_id,
-                "status": "failed",
+                "$or": [
+                    {"status": "failed"},
+                    {"status": "running", "imported_at": {"$lt": running_before}},
+                ],
             },
             sort=[("imported_at", ASCENDING)],
         ).run()
-        writes: dict[LineageKey, tuple[str, datetime]] = {}
+        writes: dict[LineageKey, FailedWrite] = {}
         for doc in docs:
-            for item in doc.items:
+            # Planned writes come first: an applied item of the same parameter supersedes them.
+            for item in [*doc.pending_writes, *doc.items]:
                 if item.outcome == "applied" and item.target_type != "chip":
-                    writes[(item.target_type, item.qid, item.parameter_name)] = (
-                        doc.import_id,
-                        doc.imported_at,
+                    writes[(item.target_type, item.qid, item.parameter_name)] = FailedWrite(
+                        import_id=doc.import_id,
+                        imported_at=doc.imported_at,
+                        fingerprint=item.written_fingerprint,
                     )
         return writes
+
+    def acquire_import_lock(self, *, project_id: str, chip_id: str, import_id: str) -> int | None:
+        """Take the destination chip's import lock and return its epoch.
+
+        Returns None when another import holds an unexpired lock. An expired lock, left by an
+        import that never released it, is taken over. The lock document of a chip is never
+        deleted, so its epoch grows with every acquisition and fences writes of earlier holders.
+        """
+        current = now()
+        try:
+            stored = ProjectImportLockDocument.get_collection().find_one_and_update(
+                {"project_id": project_id, "chip_id": chip_id, "expires_at": {"$lte": current}},
+                {
+                    "$set": {"import_id": import_id, "expires_at": current + IMPORT_LOCK_TTL},
+                    "$inc": {"epoch": 1},
+                },
+                upsert=True,
+                return_document=ReturnDocument.AFTER,
+            )
+        except DuplicateKeyError:
+            return None
+        if stored is None:
+            # An upsert always returns the document it wrote.
+            return None
+        return int(stored["epoch"])
+
+    def has_import_lock(self, *, project_id: str, chip_id: str, import_id: str, epoch: int) -> bool:
+        """Whether this import still holds an unexpired lock of the destination chip."""
+        return (
+            ProjectImportLockDocument.find_one(
+                {
+                    "project_id": project_id,
+                    "chip_id": chip_id,
+                    "import_id": import_id,
+                    "epoch": epoch,
+                    "expires_at": {"$gt": now()},
+                }
+            ).run()
+            is not None
+        )
+
+    def lock_held(self, *, project_id: str, chip_id: str) -> bool:
+        """Whether an unexpired import lock holds the destination chip."""
+        return (
+            ProjectImportLockDocument.find_one(
+                {"project_id": project_id, "chip_id": chip_id, "expires_at": {"$gt": now()}}
+            ).run()
+            is not None
+        )
+
+    def release_import_lock(
+        self, *, project_id: str, chip_id: str, import_id: str, epoch: int
+    ) -> None:
+        """Release the lock this import holds; a lock another import took over is kept."""
+        ProjectImportLockDocument.get_collection().update_one(
+            {"project_id": project_id, "chip_id": chip_id, "import_id": import_id, "epoch": epoch},
+            {"$set": {"expires_at": now()}},
+        )
+
+    def get_parameter(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        target_type: ImportParameterTargetType,
+        qid: str,
+        name: str,
+    ) -> Any:
+        """The stored value of one destination parameter, or None when it is absent."""
+        document = QubitDocument if target_type == "qubit" else CouplingDocument
+        stored = document.get_collection().find_one(
+            {"project_id": project_id, "chip_id": chip_id, "qid": qid},
+            {f"data.{name}": 1},
+        )
+        if stored is None:
+            return None
+        return (stored.get("data") or {}).get(name)
 
     def insert_record(self, record: ProjectImportRecordModel) -> ProjectImportRecordModel:
         """Store an import audit record and return it as stored."""
         doc = ProjectImportDocument.model_validate(record.model_dump()).insert()
+        return self._to_record(doc)
+
+    def append_items(self, *, import_id: str, items: list[ProjectImportItemModel]) -> None:
+        """Add written items to a running import's record as soon as they land.
+
+        An import interrupted before its final update still records what it wrote, so a
+        later import can complete that work.
+        """
+        if not items:
+            return
+        ProjectImportDocument.get_collection().update_one(
+            {"import_id": import_id},
+            {"$push": {"items": {"$each": [encode_bson(item) for item in items]}}},
+        )
+
+    def add_pending_writes(self, *, import_id: str, items: list[ProjectImportItemModel]) -> None:
+        """Record the writes a running import is about to make, before it makes them.
+
+        A process that stops right after storing a value, before it records it as applied,
+        still leaves the value's fingerprint here for a later import to complete.
+        """
+        if not items:
+            return
+        ProjectImportDocument.get_collection().update_one(
+            {"import_id": import_id},
+            {"$push": {"pending_writes": {"$each": [encode_bson(item) for item in items]}}},
+        )
+
+    def finish_record(self, record: ProjectImportRecordModel) -> ProjectImportRecordModel:
+        """Replace a running import's items, counts, and status with its final record."""
+        doc = ProjectImportDocument.find_one({"import_id": record.import_id}).run()
+        if doc is None:
+            return self.insert_record(record)
+        doc.set(
+            {
+                "items": record.items,
+                "counts": record.counts,
+                "chip_created": record.chip_created,
+                "provenance_activity_id": record.provenance_activity_id,
+                "status": record.status,
+                # The final items say what landed; planned writes no longer matter.
+                "pending_writes": [],
+            }
+        )
         return self._to_record(doc)
 
     def list_records(self, *, project_id: str, limit: int) -> list[ProjectImportRecordModel]:

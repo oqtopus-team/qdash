@@ -8,12 +8,13 @@ from ..types.member_response import MemberResponse
 from ..types.project_import_list_response import ProjectImportListResponse
 from ..types.project_import_preview_response import ProjectImportPreviewResponse
 from ..types.project_import_record_response import ProjectImportRecordResponse
-from ..types.project_import_request_conflict_policy import ProjectImportRequestConflictPolicy
 from ..types.project_response import ProjectResponse
 from ..types.project_role import ProjectRole
 from ..types.qdash_api_schemas_project_member_list_response import QdashApiSchemasProjectMemberListResponse
 from ..types.qdash_api_schemas_project_project_list_response import QdashApiSchemasProjectProjectListResponse
 from .raw_client import AsyncRawProjectsClient, RawProjectsClient
+from .types.project_import_apply_request_conflict_policy import ProjectImportApplyRequestConflictPolicy
+from .types.project_import_request_conflict_policy import ProjectImportRequestConflictPolicy
 
 # this is used as the default value for optional parameters
 OMIT = typing.cast(typing.Any, ...)
@@ -572,14 +573,17 @@ class ProjectsClient:
         qids: typing.Optional[typing.Sequence[str]] = OMIT,
         coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
         parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
-        conflict_policy: typing.Optional[ProjectImportRequestConflictPolicy] = OMIT,
+        conflict_policy: typing.Optional[ProjectImportApplyRequestConflictPolicy] = OMIT,
+        preview_token: typing.Optional[str] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ProjectImportRecordResponse:
         """
         Import the selected items and return the recorded audit entry.
 
-        Conflicting destination values are replaced only with the ``overwrite`` policy. Writes
-        go to the destination calibration database only, never to backend files or hardware.
+        Conflicting destination values are replaced only with the ``overwrite`` policy. With a
+        ``preview_token``, an import whose source or destination changed since that preview is
+        refused with 409, as is an import into a chip another import is writing. Writes go to the
+        destination calibration database only, never to backend files or hardware.
 
         Parameters
         ----------
@@ -610,8 +614,11 @@ class ProjectsClient:
         parameter_names : typing.Optional[typing.Sequence[str]]
             Parameter names to import
 
-        conflict_policy : typing.Optional[ProjectImportRequestConflictPolicy]
+        conflict_policy : typing.Optional[ProjectImportApplyRequestConflictPolicy]
             Whether to overwrite destination values that differ
+
+        preview_token : typing.Optional[str]
+            The preview_token of the reviewed preview; the import is refused with 409 when the source or destination has changed since
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -647,6 +654,7 @@ class ProjectsClient:
             coupling_ids=coupling_ids,
             parameter_names=parameter_names,
             conflict_policy=conflict_policy,
+            preview_token=preview_token,
             request_options=request_options,
         )
         return _response.data
@@ -1373,14 +1381,17 @@ class AsyncProjectsClient:
         qids: typing.Optional[typing.Sequence[str]] = OMIT,
         coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
         parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
-        conflict_policy: typing.Optional[ProjectImportRequestConflictPolicy] = OMIT,
+        conflict_policy: typing.Optional[ProjectImportApplyRequestConflictPolicy] = OMIT,
+        preview_token: typing.Optional[str] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ProjectImportRecordResponse:
         """
         Import the selected items and return the recorded audit entry.
 
-        Conflicting destination values are replaced only with the ``overwrite`` policy. Writes
-        go to the destination calibration database only, never to backend files or hardware.
+        Conflicting destination values are replaced only with the ``overwrite`` policy. With a
+        ``preview_token``, an import whose source or destination changed since that preview is
+        refused with 409, as is an import into a chip another import is writing. Writes go to the
+        destination calibration database only, never to backend files or hardware.
 
         Parameters
         ----------
@@ -1411,8 +1422,11 @@ class AsyncProjectsClient:
         parameter_names : typing.Optional[typing.Sequence[str]]
             Parameter names to import
 
-        conflict_policy : typing.Optional[ProjectImportRequestConflictPolicy]
+        conflict_policy : typing.Optional[ProjectImportApplyRequestConflictPolicy]
             Whether to overwrite destination values that differ
+
+        preview_token : typing.Optional[str]
+            The preview_token of the reviewed preview; the import is refused with 409 when the source or destination has changed since
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1456,6 +1470,7 @@ class AsyncProjectsClient:
             coupling_ids=coupling_ids,
             parameter_names=parameter_names,
             conflict_policy=conflict_policy,
+            preview_token=preview_token,
             request_options=request_options,
         )
         return _response.data

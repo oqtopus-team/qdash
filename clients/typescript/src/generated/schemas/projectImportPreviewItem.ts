@@ -7,6 +7,7 @@
  */
 import type { ProjectImportPreviewItemAction } from './projectImportPreviewItemAction';
 import type { ProjectImportPreviewItemDestinationCalibratedAt } from './projectImportPreviewItemDestinationCalibratedAt';
+import type { ProjectImportPreviewItemProblem } from './projectImportPreviewItemProblem';
 import type { ProjectImportPreviewItemSourceCalibratedAt } from './projectImportPreviewItemSourceCalibratedAt';
 import type { ProjectImportPreviewItemTargetType } from './projectImportPreviewItemTargetType';
 
@@ -28,4 +29,8 @@ export interface ProjectImportPreviewItem {
   destination_calibrated_at?: ProjectImportPreviewItemDestinationCalibratedAt;
   /** Why the item has this action */
   reason?: string;
+  /** Never written under any conflict policy, for example for an incompatible unit */
+  blocked?: boolean;
+  /** Why the source value cannot be imported, such as NaN; an import that would write it is refused */
+  problem?: ProjectImportPreviewItemProblem;
 }

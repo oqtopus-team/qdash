@@ -55,6 +55,9 @@ export function ProjectImportHistory({ projectId, projects }: ProjectImportHisto
                     {record.status === "failed" && (
                       <span className="badge badge-error badge-sm ml-2">Failed</span>
                     )}
+                    {record.status === "running" && (
+                      <span className="badge badge-warning badge-sm ml-2">Running</span>
+                    )}
                   </td>
                   <td>{record.counts.skipped_count ?? 0}</td>
                 </tr>

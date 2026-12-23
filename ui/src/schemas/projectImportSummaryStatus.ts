@@ -7,12 +7,13 @@
  */
 
 /**
- * failed when the import stopped after writing some items
+ * running while the import writes, failed when it stopped after writing some items
  */
 export type ProjectImportSummaryStatus = typeof ProjectImportSummaryStatus[keyof typeof ProjectImportSummaryStatus];
 
 
 export const ProjectImportSummaryStatus = {
+  running: 'running',
   completed: 'completed',
   failed: 'failed',
 } as const;

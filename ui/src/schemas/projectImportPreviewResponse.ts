@@ -21,4 +21,8 @@ export interface ProjectImportPreviewResponse {
   conflict_policy: ProjectImportPreviewResponseConflictPolicy;
   counts: ProjectImportCounts;
   items: ProjectImportPreviewItem[];
+  /** Unchanged values whose records an earlier interrupted import left unfinished; an import completes them */
+  repair_count?: number;
+  /** Digest of the previewed state; pass it to apply to detect changes */
+  preview_token: string;
 }

@@ -87,15 +87,20 @@ function ProjectImportCard({ projectId, projects, canEdit }: ProjectImportCardPr
   };
 
   const runImport = async () => {
-    if (!previewValid || stale || !previewed) return;
+    if (!previewValid || stale || !previewed || !preview) return;
     try {
-      const response = await applyMutation.mutateAsync({ projectId, data: previewed.data });
-      previewMutation.reset();
+      // The token makes the server refuse the import if anything changed since this preview.
+      const response = await applyMutation.mutateAsync({
+        projectId,
+        data: { ...previewed.data, preview_token: preview.preview_token },
+      });
       toast.success(`Imported ${response.data.counts.applied_count ?? 0} item(s)`);
     } catch {
       // The alert renders the mutation error.
     } finally {
-      // A failed import can still have written values and recorded a failed audit entry.
+      // Success or failure, the preview no longer describes the destination: a failed import
+      // can still have written values and recorded a failed audit entry.
+      previewMutation.reset();
       void queryClient.invalidateQueries({ queryKey: getListProjectImportsQueryKey(projectId) });
       void queryClient.invalidateQueries({ queryKey: getListChipsQueryKey() });
     }
@@ -110,6 +115,11 @@ function ProjectImportCard({ projectId, projects, canEdit }: ProjectImportCardPr
             Copy chip metadata and calibration parameters from a project you can view into this one.
             The source project is never changed, and nothing is written to hardware or backend
             configuration. Importing again pulls newer source values.
+          </p>
+          <p className="mt-2 text-sm text-base-content/70">
+            Only the calibration parameters stored in QDash are imported. Shared backend
+            configuration, such as qubex-config, and the execution lock of a physical QPU are not
+            separated by project.
           </p>
         </div>
 

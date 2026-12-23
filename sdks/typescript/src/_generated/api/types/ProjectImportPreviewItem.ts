@@ -20,4 +20,8 @@ export interface ProjectImportPreviewItem {
     destination_calibrated_at?: (string | null) | undefined;
     /** Why the item has this action */
     reason?: string | undefined;
+    /** Never written under any conflict policy, for example for an incompatible unit */
+    blocked?: boolean | undefined;
+    /** Why the source value cannot be imported, such as NaN; an import that would write it is refused */
+    problem?: (string | null) | undefined;
 }

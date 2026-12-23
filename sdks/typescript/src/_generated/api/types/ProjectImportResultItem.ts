@@ -4,6 +4,9 @@ import type * as QDashApi from "../index.js";
 
 /**
  * One applied or skipped item of an import.
+ *
+ * A skipped item carries no source value or identifiers, since it never reached the
+ * destination and destination members may not be able to view the source project.
  */
 export interface ProjectImportResultItem {
     target_type: QDashApi.ProjectImportResultItemTargetType;
@@ -11,10 +14,11 @@ export interface ProjectImportResultItem {
     parameter_name?: string | undefined;
     action: QDashApi.ProjectImportResultItemAction;
     outcome: QDashApi.ProjectImportResultItemOutcome;
+    reason?: string | undefined;
     source_value?: unknown | undefined;
     destination_value?: unknown | undefined;
     source_calibrated_at?: (string | null) | undefined;
-    source_execution_id?: string | undefined;
-    source_task_id?: string | undefined;
-    source_entity_id?: string | undefined;
+    source_execution_id?: (string | null) | undefined;
+    source_task_id?: (string | null) | undefined;
+    source_entity_id?: (string | null) | undefined;
 }

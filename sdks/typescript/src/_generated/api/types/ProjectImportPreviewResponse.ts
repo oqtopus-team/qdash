@@ -14,4 +14,8 @@ export interface ProjectImportPreviewResponse {
     conflict_policy: QDashApi.ProjectImportPreviewResponseConflictPolicy;
     counts: QDashApi.ProjectImportCounts;
     items: QDashApi.ProjectImportPreviewItem[];
+    /** Unchanged values whose records an earlier interrupted import left unfinished; an import completes them */
+    repair_count?: number | undefined;
+    /** Digest of the previewed state; pass it to apply to detect changes */
+    preview_token: string;
 }

@@ -31,6 +31,7 @@ import type {
   MemberResponse,
   MemberUpdate,
   ProjectCreate,
+  ProjectImportApplyRequest,
   ProjectImportListResponse,
   ProjectImportPreviewResponse,
   ProjectImportRecordResponse,
@@ -882,13 +883,15 @@ export const usePreviewProjectImport = <TError = void | HTTPValidationError,
     /**
  * Import the selected items and return the recorded audit entry.
  *
- * Conflicting destination values are replaced only with the ``overwrite`` policy. Writes
- * go to the destination calibration database only, never to backend files or hardware.
+ * Conflicting destination values are replaced only with the ``overwrite`` policy. With a
+ * ``preview_token``, an import whose source or destination changed since that preview is
+ * refused with 409, as is an import into a chip another import is writing. Writes go to the
+ * destination calibration database only, never to backend files or hardware.
  * @summary Import from another project
  */
 export const applyProjectImport = (
     projectId: string,
-    projectImportRequest: ProjectImportRequest,
+    projectImportApplyRequest: ProjectImportApplyRequest,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
@@ -896,7 +899,7 @@ export const applyProjectImport = (
       return customInstance<ProjectImportRecordResponse>(
       {url: `/projects/${projectId}/imports/apply`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
-      data: projectImportRequest, signal
+      data: projectImportApplyRequest, signal
     },
       options);
     }
@@ -905,8 +908,8 @@ export const applyProjectImport = (
 
 
 export const getApplyProjectImportMutationOptions = <TError = void | HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyProjectImport>>, TError,{projectId: string;data: ProjectImportRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
-): UseMutationOptions<Awaited<ReturnType<typeof applyProjectImport>>, TError,{projectId: string;data: ProjectImportRequest}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyProjectImport>>, TError,{projectId: string;data: ProjectImportApplyRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof applyProjectImport>>, TError,{projectId: string;data: ProjectImportApplyRequest}, TContext> => {
 
 const mutationKey = ['applyProjectImport'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -918,7 +921,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof applyProjectImport>>, {projectId: string;data: ProjectImportRequest}> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof applyProjectImport>>, {projectId: string;data: ProjectImportApplyRequest}> = (props) => {
           const {projectId,data} = props ?? {};
 
           return  applyProjectImport(projectId,data,requestOptions)
@@ -932,18 +935,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type ApplyProjectImportMutationResult = NonNullable<Awaited<ReturnType<typeof applyProjectImport>>>
-    export type ApplyProjectImportMutationBody = ProjectImportRequest
+    export type ApplyProjectImportMutationBody = ProjectImportApplyRequest
     export type ApplyProjectImportMutationError = void | HTTPValidationError
 
     /**
  * @summary Import from another project
  */
 export const useApplyProjectImport = <TError = void | HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyProjectImport>>, TError,{projectId: string;data: ProjectImportRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyProjectImport>>, TError,{projectId: string;data: ProjectImportApplyRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof applyProjectImport>>,
         TError,
-        {projectId: string;data: ProjectImportRequest},
+        {projectId: string;data: ProjectImportApplyRequest},
         TContext
       > => {
       return useMutation(getApplyProjectImportMutationOptions(options), queryClient);

@@ -5649,6 +5649,94 @@ class ProjectCreate(BaseModel):
     """
 
 
+class TargetChipId(RootModel[str]):
+    root: Annotated[
+        str,
+        Field(
+            max_length=128,
+            min_length=1,
+            pattern="^[A-Za-z0-9_.-]+$",
+            title="Target Chip Id",
+        ),
+    ]
+    """
+    Destination chip; defaults to the source chip ID
+    """
+
+
+class ConflictPolicy(StrEnum):
+    """
+    Whether to overwrite destination values that differ
+    """
+
+    skip = "skip"
+    overwrite = "overwrite"
+
+
+class PreviewToken(RootModel[str]):
+    root: Annotated[str, Field(max_length=128, title="Preview Token")]
+    """
+    The preview_token of the reviewed preview; the import is refused with 409 when the source or destination has changed since
+    """
+
+
+class ProjectImportApplyRequest(BaseModel):
+    """
+    An import request, optionally bound to the preview it was reviewed from.
+    """
+
+    source_project_id: Annotated[str, Field(min_length=1, title="Source Project Id")]
+    """
+    Project to import from
+    """
+    source_chip_id: Annotated[
+        str,
+        Field(
+            max_length=128,
+            min_length=1,
+            pattern="^[A-Za-z0-9_.-]+$",
+            title="Source Chip Id",
+        ),
+    ]
+    """
+    Source chip
+    """
+    target_chip_id: Annotated[TargetChipId | None, Field(title="Target Chip Id")] = None
+    """
+    Destination chip; defaults to the source chip ID
+    """
+    include_chip_metadata: Annotated[bool, Field(title="Include Chip Metadata")] = True
+    """
+    Compare and import chip size and topology
+    """
+    include_parameters: Annotated[bool, Field(title="Include Parameters")] = True
+    """
+    Import calibration parameters
+    """
+    qids: Annotated[list[str] | None, Field(max_length=2048, title="Qids")] = None
+    """
+    Qubit IDs to import
+    """
+    coupling_ids: Annotated[list[str] | None, Field(max_length=2048, title="Coupling Ids")] = None
+    """
+    Coupling IDs to import
+    """
+    parameter_names: Annotated[
+        list[str] | None, Field(max_length=2048, title="Parameter Names")
+    ] = None
+    """
+    Parameter names to import
+    """
+    conflict_policy: Annotated[ConflictPolicy, Field(title="Conflict Policy")] = ConflictPolicy.skip
+    """
+    Whether to overwrite destination values that differ
+    """
+    preview_token: Annotated[PreviewToken | None, Field(title="Preview Token")] = None
+    """
+    The preview_token of the reviewed preview; the import is refused with 409 when the source or destination has changed since
+    """
+
+
 class ProjectImportCounts(BaseModel):
     """
     How many items fall into each action, and after an import, each outcome.
@@ -5704,9 +5792,17 @@ class ProjectImportPreviewItem(BaseModel):
     """
     Why the item has this action
     """
+    blocked: Annotated[bool, Field(title="Blocked")] = False
+    """
+    Never written under any conflict policy, for example for an incompatible unit
+    """
+    problem: Annotated[str | None, Field(title="Problem")] = None
+    """
+    Why the source value cannot be imported, such as NaN; an import that would write it is refused
+    """
 
 
-class ConflictPolicy(StrEnum):
+class ConflictPolicy1(StrEnum):
     skip = "skip"
     overwrite = "overwrite"
 
@@ -5721,36 +5817,30 @@ class ProjectImportPreviewResponse(BaseModel):
     source_chip_id: Annotated[str, Field(title="Source Chip Id")]
     target_chip_id: Annotated[str, Field(title="Target Chip Id")]
     target_chip_exists: Annotated[bool, Field(title="Target Chip Exists")]
-    conflict_policy: Annotated[ConflictPolicy, Field(title="Conflict Policy")]
+    conflict_policy: Annotated[ConflictPolicy1, Field(title="Conflict Policy")]
     counts: ProjectImportCounts
     items: Annotated[list[ProjectImportPreviewItem], Field(title="Items")]
+    repair_count: Annotated[int, Field(title="Repair Count")] = 0
+    """
+    Unchanged values whose records an earlier interrupted import left unfinished; an import completes them
+    """
+    preview_token: Annotated[str, Field(title="Preview Token")]
+    """
+    Digest of the previewed state; pass it to apply to detect changes
+    """
 
 
 class Status16(StrEnum):
     """
-    failed when the import stopped after writing some items
+    running while the import writes, failed when it stopped after writing some items
     """
 
+    running = "running"
     completed = "completed"
     failed = "failed"
 
 
-class TargetChipId(RootModel[str]):
-    root: Annotated[
-        str,
-        Field(
-            max_length=128,
-            min_length=1,
-            pattern="^[A-Za-z0-9_.-]+$",
-            title="Target Chip Id",
-        ),
-    ]
-    """
-    Destination chip; defaults to the source chip ID
-    """
-
-
-class ConflictPolicy2(StrEnum):
+class ConflictPolicy3(StrEnum):
     """
     Whether to overwrite destination values that differ
     """
@@ -5809,8 +5899,8 @@ class ProjectImportRequest(BaseModel):
     """
     Parameter names to import
     """
-    conflict_policy: Annotated[ConflictPolicy2, Field(title="Conflict Policy")] = (
-        ConflictPolicy2.skip
+    conflict_policy: Annotated[ConflictPolicy3, Field(title="Conflict Policy")] = (
+        ConflictPolicy3.skip
     )
     """
     Whether to overwrite destination values that differ
@@ -5826,6 +5916,9 @@ class Outcome(StrEnum):
 class ProjectImportResultItem(BaseModel):
     """
     One applied or skipped item of an import.
+
+    A skipped item carries no source value or identifiers, since it never reached the
+    destination and destination members may not be able to view the source project.
     """
 
     target_type: Annotated[TargetType2, Field(title="Target Type")]
@@ -5833,14 +5926,15 @@ class ProjectImportResultItem(BaseModel):
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     action: Annotated[Action, Field(title="Action")]
     outcome: Annotated[Outcome, Field(title="Outcome")]
+    reason: Annotated[str, Field(title="Reason")] = ""
     source_value: Annotated[Any | None, Field(title="Source Value")] = None
     destination_value: Annotated[Any | None, Field(title="Destination Value")] = None
     source_calibrated_at: Annotated[AwareDatetime | None, Field(title="Source Calibrated At")] = (
         None
     )
-    source_execution_id: Annotated[str, Field(title="Source Execution Id")] = ""
-    source_task_id: Annotated[str, Field(title="Source Task Id")] = ""
-    source_entity_id: Annotated[str, Field(title="Source Entity Id")] = ""
+    source_execution_id: Annotated[str | None, Field(title="Source Execution Id")] = None
+    source_task_id: Annotated[str | None, Field(title="Source Task Id")] = None
+    source_entity_id: Annotated[str | None, Field(title="Source Entity Id")] = None
 
 
 class ProjectImportSelection(BaseModel):
@@ -5855,7 +5949,7 @@ class ProjectImportSelection(BaseModel):
     parameter_names: Annotated[list[str], Field(title="Parameter Names")]
 
 
-class ConflictPolicy3(StrEnum):
+class ConflictPolicy4(StrEnum):
     skip = "skip"
     overwrite = "overwrite"
 
@@ -5872,14 +5966,14 @@ class ProjectImportSummary(BaseModel):
     target_chip_id: Annotated[str, Field(title="Target Chip Id")]
     actor: Annotated[str, Field(title="Actor")]
     imported_at: Annotated[AwareDatetime, Field(title="Imported At")]
-    conflict_policy: Annotated[ConflictPolicy3, Field(title="Conflict Policy")]
+    conflict_policy: Annotated[ConflictPolicy4, Field(title="Conflict Policy")]
     selection: ProjectImportSelection
     counts: ProjectImportCounts
     chip_created: Annotated[bool, Field(title="Chip Created")]
     provenance_activity_id: Annotated[str, Field(title="Provenance Activity Id")]
     status: Annotated[Status16, Field(title="Status")] = Status16.completed
     """
-    failed when the import stopped after writing some items
+    running while the import writes, failed when it stopped after writing some items
     """
 
 
@@ -11622,14 +11716,14 @@ class ProjectImportRecordResponse(BaseModel):
     target_chip_id: Annotated[str, Field(title="Target Chip Id")]
     actor: Annotated[str, Field(title="Actor")]
     imported_at: Annotated[AwareDatetime, Field(title="Imported At")]
-    conflict_policy: Annotated[ConflictPolicy, Field(title="Conflict Policy")]
+    conflict_policy: Annotated[ConflictPolicy1, Field(title="Conflict Policy")]
     selection: ProjectImportSelection
     counts: ProjectImportCounts
     chip_created: Annotated[bool, Field(title="Chip Created")]
     provenance_activity_id: Annotated[str, Field(title="Provenance Activity Id")]
     status: Annotated[Status16, Field(title="Status")] = Status16.completed
     """
-    failed when the import stopped after writing some items
+    running while the import writes, failed when it stopped after writing some items
     """
     items: Annotated[list[ProjectImportResultItem], Field(title="Items")]
 

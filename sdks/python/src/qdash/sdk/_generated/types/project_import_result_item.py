@@ -13,6 +13,9 @@ from .project_import_result_item_target_type import ProjectImportResultItemTarge
 class ProjectImportResultItem(UniversalBaseModel):
     """
     One applied or skipped item of an import.
+
+    A skipped item carries no source value or identifiers, since it never reached the
+    destination and destination members may not be able to view the source project.
     """
 
     target_type: ProjectImportResultItemTargetType
@@ -20,6 +23,7 @@ class ProjectImportResultItem(UniversalBaseModel):
     parameter_name: typing.Optional[str] = None
     action: ProjectImportResultItemAction
     outcome: ProjectImportResultItemOutcome
+    reason: typing.Optional[str] = None
     source_value: typing.Optional[typing.Any] = None
     destination_value: typing.Optional[typing.Any] = None
     source_calibrated_at: typing.Optional[dt.datetime] = None

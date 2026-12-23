@@ -14,11 +14,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from qdash.api.schemas.project_import import (
+    MAX_IMPORT_ITEMS,
+    ProjectImportApplyRequest,
     ProjectImportListResponse,
     ProjectImportPreviewResponse,
     ProjectImportRecordResponse,
     ProjectImportRequest,
 )
+from qdash.api.services.chip.initializer import ChipInitializer
 from qdash.api.services.project_import.plan import (
     ImportPlan,
     ImportSnapshot,
@@ -27,7 +30,10 @@ from qdash.api.services.project_import.plan import (
     as_datetime,
     build_plan,
     parameter_fingerprint,
+    require_compatible_chips,
 )
+from qdash.api.services.project_import.preview_token import preview_token
+from qdash.api.services.project_import.provenance import ImportProvenance, SourceEntities
 from qdash.api.services.project_import.records import (
     ApplyProgress,
     ImportActivity,
@@ -36,10 +42,9 @@ from qdash.api.services.project_import.records import (
     to_record_response,
     to_summary,
 )
-from qdash.api.services.project_import.values import (
-    validate_values,
-    version_fields,
-)
+from qdash.api.services.project_import.repairs import Repair, find_repairs
+from qdash.api.services.project_import.values import validate_values
+from qdash.common.config.topology import load_topology
 from qdash.common.errors import (
     AppError,
     ConflictError,
@@ -58,31 +63,40 @@ from qdash.datamodel.project_import import (
 )
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.repository.chip import MongoChipRepository
-from qdash.repository.project_import import MongoProjectImportRepository
-from qdash.repository.provenance import (
-    MongoActivityRepository,
-    MongoParameterVersionRepository,
-    MongoProvenanceRelationRepository,
-    ParameterVersionEntity,
-    ProvenanceRelationType,
-)
+from qdash.repository.project_import import IMPORT_LOCK_TTL, MongoProjectImportRepository
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
-_TASK_NAME = "ProjectImport"
 _TARGET_TYPES: tuple[ImportParameterTargetType, ...] = ("qubit", "coupling")
 
 
 @dataclass(frozen=True)
-class _Repair:
-    """An unchanged item whose lineage or current provenance must still be written."""
+class _Prepared:
+    """One consistent read of the source and destination, and the plan built from it."""
 
-    item: PlannedItem
-    lineage: bool
-    version: bool
+    snapshot: ImportSnapshot
+    plan: ImportPlan
+    source_entities: SourceEntities
+    token: str
+
+
+@dataclass(frozen=True)
+class _ImportRun:
+    """Who runs one import, and under which identifiers it records its writes."""
+
+    import_id: str
+    destination_project_id: str
+    request: ProjectImportRequest
+    actor: str
+    actor_user_id: str | None
+    lock_epoch: int
+
+    @property
+    def chip_id(self) -> str:
+        return self.request.resolved_target_chip_id
 
 
 class ProjectImportService:
@@ -92,123 +106,91 @@ class ProjectImportService:
         self,
         repository: MongoProjectImportRepository | None = None,
         chip_repository: MongoChipRepository | None = None,
-        activity_repository: MongoActivityRepository | None = None,
-        param_version_repository: MongoParameterVersionRepository | None = None,
-        relation_repository: MongoProvenanceRelationRepository | None = None,
+        provenance: ImportProvenance | None = None,
     ) -> None:
         self._repo = repository or MongoProjectImportRepository()
         self._chips = chip_repository or MongoChipRepository()
-        self._activities = activity_repository or MongoActivityRepository()
-        self._versions = param_version_repository or MongoParameterVersionRepository()
-        self._relations = relation_repository or MongoProvenanceRelationRepository()
+        self._provenance = provenance or ImportProvenance()
 
     def preview(
         self, *, destination_project_id: str, request: ProjectImportRequest
     ) -> ProjectImportPreviewResponse:
         """Classify every selected item without writing anything."""
-        snapshot = self._snapshot(destination_project_id, request)
-        plan = build_plan(request, snapshot)
+        prepared = self._prepare(destination_project_id, request)
+        repairs = find_repairs(
+            repository=self._repo,
+            provenance=self._provenance,
+            destination_project_id=destination_project_id,
+            request=request,
+            plan=prepared.plan,
+            snapshot=prepared.snapshot,
+            # While another import holds the lock, its running record is not abandoned.
+            running_before=(
+                now() - IMPORT_LOCK_TTL
+                if self._repo.lock_held(
+                    project_id=destination_project_id, chip_id=request.resolved_target_chip_id
+                )
+                else now()
+            ),
+        )
         return ProjectImportPreviewResponse(
             destination_project_id=destination_project_id,
             source_project_id=request.source_project_id,
             source_chip_id=request.source_chip_id,
             target_chip_id=request.resolved_target_chip_id,
-            target_chip_exists=snapshot.destination_chip is not None,
+            target_chip_exists=prepared.snapshot.destination_chip is not None,
             conflict_policy=request.conflict_policy,
-            counts=plan.counts(),
-            items=plan.preview_items,
+            counts=prepared.plan.counts(),
+            items=prepared.plan.preview_items,
+            repair_count=len(repairs),
+            preview_token=prepared.token,
         )
 
     def apply(
         self,
         *,
         destination_project_id: str,
-        request: ProjectImportRequest,
+        request: ProjectImportApplyRequest,
         actor: str,
         actor_user_id: str | None,
     ) -> ProjectImportRecordResponse:
         """Import the selected items and record the import.
 
-        The plan is rebuilt from current data rather than taken from the client, so an
-        import never writes a value the caller's preview has gone stale on.
+        The plan is rebuilt from current data rather than taken from the client. With a
+        ``preview_token``, an import whose source or destination changed since that preview
+        is refused, so it never writes something other than what the caller reviewed.
+
+        Raises:
+            ConflictError: Another import into the destination chip is running, or the
+                state no longer matches ``preview_token``.
         """
-        snapshot = self._snapshot(destination_project_id, request)
-        plan = build_plan(request, snapshot)
-        to_apply = [item for item in plan.items if should_apply(item, request)]
-        repairs = self._find_repairs(destination_project_id, request, plan, snapshot)
-        validate_values([*to_apply, *(repair.item for repair in repairs)])
+        selection = request.selection()
         import_id = uuid.uuid4().hex
-        progress = ApplyProgress()
-
-        def audit(status: ImportStatus) -> ProjectImportRecordModel:
-            return self._repo.insert_record(
-                build_record(
-                    import_id=import_id,
-                    destination_project_id=destination_project_id,
-                    request=request,
-                    plan=plan,
-                    progress=progress,
-                    actor=actor,
-                    actor_user_id=actor_user_id,
-                    status=status,
-                )
-            )
-
-        try:
-            if to_apply or repairs:
-                progress.activity = self._start_activity(
-                    destination_project_id, request, import_id=import_id
-                )
-            self._apply_chip(destination_project_id, request, snapshot, plan, progress, actor=actor)
-            if progress.activity is not None:
-                self._apply_parameters(
-                    destination_project_id,
-                    request,
-                    to_apply,
-                    progress,
-                    snapshot,
-                    import_id=import_id,
-                    actor=actor,
-                    actor_user_id=actor_user_id,
-                    activity=progress.activity,
-                )
-                self._apply_repairs(
-                    destination_project_id,
-                    request,
-                    repairs,
-                    progress,
-                    import_id=import_id,
-                    activity=progress.activity,
-                    actor=actor,
-                    actor_user_id=actor_user_id,
-                )
-            record = audit("completed")
-        except AppError:
-            self._record_failure(audit, progress, import_id)
-            raise
-        except Exception as exc:
-            self._record_failure(audit, progress, import_id)
-            logger.exception(
-                "Import %s from project %s chip %s into project %s failed",
-                import_id,
-                request.source_project_id,
-                request.source_chip_id,
-                destination_project_id,
-            )
-            raise OperationFailedError(
-                code="project_import_failed", message="The project import failed"
-            ) from exc
-        self._finish_activity(progress.activity, "completed")
-        logger.info(
-            "Imported %d item(s) from project %s chip %s into project %s chip %s (user %s)",
-            record.counts.applied_count,
-            request.source_project_id,
-            request.source_chip_id,
-            destination_project_id,
-            request.resolved_target_chip_id,
-            actor,
+        chip_id = selection.resolved_target_chip_id
+        epoch = self._repo.acquire_import_lock(
+            project_id=destination_project_id, chip_id=chip_id, import_id=import_id
         )
-        return to_record_response(record)
+        if epoch is None:
+            raise ConflictError(
+                f"Another import into chip '{chip_id}' is running; try again when it finishes"
+            )
+        run = _ImportRun(
+            import_id=import_id,
+            destination_project_id=destination_project_id,
+            request=selection,
+            actor=actor,
+            actor_user_id=actor_user_id,
+            lock_epoch=epoch,
+        )
+        try:
+            return self._apply_locked(run, request.preview_token)
+        finally:
+            self._repo.release_import_lock(
+                project_id=destination_project_id,
+                chip_id=chip_id,
+                import_id=import_id,
+                epoch=epoch,
+            )
 
     def list_imports(self, *, project_id: str, limit: int) -> ProjectImportListResponse:
         """The destination project's recent imports, newest first."""
@@ -222,6 +204,122 @@ class ProjectImportService:
         if record is None:
             raise NotFoundError(f"Import '{import_id}' not found")
         return to_record_response(record)
+
+    def _require_lock(self, run: _ImportRun) -> None:
+        """Stop an import whose lock lapsed and was taken over by another import.
+
+        Raises:
+            ConflictError: This import no longer holds the destination chip's lock.
+        """
+        if not self._repo.has_import_lock(
+            project_id=run.destination_project_id,
+            chip_id=run.chip_id,
+            import_id=run.import_id,
+            epoch=run.lock_epoch,
+        ):
+            raise ConflictError(
+                f"The import into chip '{run.chip_id}' ran past its lock and another import "
+                "took it over; preview again"
+            )
+
+    def _apply_locked(self, run: _ImportRun, token: str | None) -> ProjectImportRecordResponse:
+        request = run.request
+        prepared = self._prepare(run.destination_project_id, request)
+        if token is not None and token != prepared.token:
+            raise ConflictError(
+                "The source or destination changed since the preview; preview again"
+            )
+        plan, snapshot = prepared.plan, prepared.snapshot
+        to_apply = [item for item in plan.items if should_apply(item, request)]
+        # The lock is held, so any running import record is one that was interrupted.
+        repairs = find_repairs(
+            repository=self._repo,
+            provenance=self._provenance,
+            destination_project_id=run.destination_project_id,
+            request=request,
+            plan=plan,
+            snapshot=snapshot,
+            running_before=now(),
+        )
+        validate_values([*to_apply, *(repair.item for repair in repairs)])
+        if snapshot.destination_chip is None:
+            self._require_known_topology(snapshot)
+        progress = ApplyProgress()
+
+        def record(status: ImportStatus) -> ProjectImportRecordModel:
+            return build_record(
+                import_id=run.import_id,
+                destination_project_id=run.destination_project_id,
+                request=request,
+                plan=plan,
+                progress=progress,
+                actor=run.actor,
+                actor_user_id=run.actor_user_id,
+                status=status,
+            )
+
+        writes = bool(to_apply or repairs or snapshot.destination_chip is None)
+        if writes:
+            # Audit before the first write, so even an interrupted import leaves a trace.
+            self._repo.insert_record(record("running"))
+        try:
+            if to_apply or repairs:
+                progress.activity = self._provenance.start_activity(
+                    run.destination_project_id, run.chip_id, import_id=run.import_id
+                )
+            self._apply_chip(run, snapshot, progress)
+            if progress.activity is not None:
+                self._apply_parameters(run, to_apply, progress, snapshot, prepared.source_entities)
+                self._apply_repairs(run, repairs, progress, prepared.source_entities)
+            final = record("completed")
+            stored = self._repo.finish_record(final) if writes else self._repo.insert_record(final)
+        except AppError:
+            self._record_failure(record, progress, run.import_id)
+            raise
+        except Exception as exc:
+            self._record_failure(record, progress, run.import_id)
+            logger.exception(
+                "Import %s from project %s chip %s into project %s failed",
+                run.import_id,
+                request.source_project_id,
+                request.source_chip_id,
+                run.destination_project_id,
+            )
+            raise OperationFailedError(
+                code="project_import_failed", message="The project import failed"
+            ) from exc
+        self._provenance.finish_activity(progress.activity, "completed")
+        logger.info(
+            "Imported %d item(s) from project %s chip %s into project %s chip %s (user %s)",
+            stored.counts.applied_count,
+            request.source_project_id,
+            request.source_chip_id,
+            run.destination_project_id,
+            run.chip_id,
+            run.actor,
+        )
+        return to_record_response(stored)
+
+    def _prepare(self, destination_project_id: str, request: ProjectImportRequest) -> _Prepared:
+        snapshot = self._snapshot(destination_project_id, request)
+        require_compatible_chips(snapshot, request.resolved_target_chip_id)
+        plan = build_plan(request, snapshot)
+        if len(plan.items) > MAX_IMPORT_ITEMS:
+            raise ValidationError(
+                f"The selection expands to {len(plan.items)} items, more than the "
+                f"{MAX_IMPORT_ITEMS} one import may hold; select fewer qubits, couplings, or "
+                "parameters",
+                status_code=422,
+            )
+        source_entities = self._provenance.source_entities(request, plan)
+        token = preview_token(
+            destination_project_id=destination_project_id,
+            request=request,
+            snapshot=snapshot,
+            plan=plan,
+            source_entities=source_entities,
+        )
+        return _Prepared(snapshot=snapshot, plan=plan, source_entities=source_entities, token=token)
 
     def _snapshot(
         self, destination_project_id: str, request: ProjectImportRequest
@@ -276,32 +374,40 @@ class ProjectImportService:
             lineage=lineage,
         )
 
-    def _start_activity(
-        self, destination_project_id: str, request: ProjectImportRequest, *, import_id: str
-    ) -> ImportActivity:
-        run_id = f"project-import-{import_id[:12]}"
-        created = self._activities.create_activity(
-            execution_id=run_id,
-            task_id=run_id,
-            task_name=_TASK_NAME,
-            project_id=destination_project_id,
-            task_type="project_import",
-            chip_id=request.resolved_target_chip_id,
-            started_at=now(),
-            status="running",
-        )
-        return ImportActivity(activity_id=created.activity_id, execution_id=run_id, task_id=run_id)
+    @staticmethod
+    def _require_known_topology(snapshot: ImportSnapshot) -> None:
+        """Refuse to create a chip whose topology this deployment cannot lay out.
+
+        A created chip gets a row per topology qubit and coupling, so the topology must load
+        and match the chip size before anything is written.
+        """
+        source = snapshot.source_chip
+        topology_id = source.topology_id or f"square-lattice-mux-{source.size}"
+        try:
+            topology = load_topology(topology_id)
+        except (FileNotFoundError, ValueError) as exc:
+            raise ValidationError(
+                f"Topology '{topology_id}' of the source chip is not available here, so the "
+                "destination chip cannot be created",
+                status_code=422,
+            ) from exc
+        if topology.num_qubits != source.size:
+            raise ValidationError(
+                f"The source chip size {source.size} does not match its topology "
+                f"'{topology_id}' with {topology.num_qubits} qubits",
+                status_code=422,
+            )
 
     def _record_failure(
         self,
-        audit: Callable[[ImportStatus], ProjectImportRecordModel],
+        record: Callable[[ImportStatus], ProjectImportRecordModel],
         progress: ApplyProgress,
         import_id: str,
     ) -> None:
         """Mark the activity failed and audit whatever the import already wrote."""
-        self._finish_activity(progress.activity, "failed")
+        self._provenance.finish_activity(progress.activity, "failed")
         try:
-            audit("failed")
+            self._repo.finish_record(record("failed"))
         except Exception:
             logger.exception(
                 "Import %s failed after writing %d item(s), and recording its audit failed",
@@ -310,72 +416,66 @@ class ProjectImportService:
             )
 
     def _apply_chip(
-        self,
-        destination_project_id: str,
-        request: ProjectImportRequest,
-        snapshot: ImportSnapshot,
-        plan: ImportPlan,
-        progress: ApplyProgress,
-        *,
-        actor: str,
+        self, run: _ImportRun, snapshot: ImportSnapshot, progress: ApplyProgress
     ) -> None:
-        """Create or update the destination chip when the plan imports its metadata."""
-        chip_item = next((item for item in plan.items if item.preview.target_type == "chip"), None)
-        if chip_item is None or not should_apply(chip_item, request):
+        """Create the destination chip with a row per topology qubit and coupling.
+
+        An existing chip already has the source's layout (see ``require_compatible_chips``),
+        so an import never rewrites it.
+        """
+        if snapshot.destination_chip is not None:
             return
         source_chip = snapshot.source_chip
-        target_chip_id = request.resolved_target_chip_id
-        if snapshot.destination_chip is None:
-            try:
-                self._chips.create(
-                    ChipModel(
-                        project_id=destination_project_id,
-                        chip_id=target_chip_id,
-                        username=actor,
-                        size=source_chip.size,
-                        topology_id=source_chip.topology_id,
-                        installed_at=now(),
-                        system_info=SystemInfoModel(),
-                    )
+        try:
+            self._chips.create(
+                ChipModel(
+                    project_id=run.destination_project_id,
+                    chip_id=run.chip_id,
+                    username=run.actor,
+                    size=source_chip.size,
+                    topology_id=source_chip.topology_id,
+                    installed_at=now(),
+                    system_info=SystemInfoModel(),
                 )
-            except ValueError as exc:
-                raise ConflictError(
-                    f"Chip '{target_chip_id}' was created in the destination after the preview; "
-                    "preview again"
-                ) from exc
-            progress.chip_created = True
-        elif not self._repo.update_chip_metadata(
-            project_id=destination_project_id,
-            chip_id=target_chip_id,
-            size=source_chip.size,
-            topology_id=source_chip.topology_id,
-        ):
-            raise ConflictError(
-                f"Chip '{target_chip_id}' was removed from the destination after the preview; "
-                "preview again"
             )
+        except ValueError as exc:
+            raise ConflictError(
+                f"Chip '{run.chip_id}' was created in the destination after the preview; "
+                "preview again"
+            ) from exc
+        progress.chip_created = True
         progress.chip_applied = True
+        # Every element of the layout exists from the start, as for a chip created directly,
+        # so later calibration of an unselected qubit or coupling has a row to update.
+        ChipInitializer.ensure_topology_documents(
+            project_id=run.destination_project_id,
+            chip_id=run.chip_id,
+            topology_id=source_chip.topology_id,
+            size=source_chip.size,
+        )
 
     def _apply_parameters(
         self,
-        destination_project_id: str,
-        request: ProjectImportRequest,
+        run: _ImportRun,
         to_apply: list[PlannedItem],
         progress: ApplyProgress,
         snapshot: ImportSnapshot,
-        *,
-        import_id: str,
-        actor: str,
-        actor_user_id: str | None,
-        activity: ImportActivity,
+        source_entities: SourceEntities,
     ) -> None:
-        """Write the parameters target by target, auditing each write as soon as it lands."""
-        target_chip_id = request.resolved_target_chip_id
+        """Write the parameters target by target, auditing each write as soon as it lands.
+
+        Each parameter is written only while the destination still holds the value the plan
+        observed, under either policy: ``overwrite`` replaces the reviewed destination value,
+        never a local change made while the import runs.
+        """
+        activity = progress.activity
+        if activity is None:
+            return
         grouped: dict[tuple[ImportParameterTargetType, str], list[PlannedItem]] = defaultdict(list)
         for item in to_apply:
-            preview = item.preview
-            if preview.target_type != "chip" and item.source_parameter is not None:
-                grouped[(preview.target_type, preview.qid)].append(item)
+            key = item.parameter_key
+            if key is not None and item.source_parameter is not None:
+                grouped[(key[0], key[1])].append(item)
 
         for (target_type, qid), items in grouped.items():
             parameters = {
@@ -383,243 +483,215 @@ class ProjectImportService:
                 for item in items
                 if item.source_parameter is not None
             }
-            # Under "skip" a parameter is written only while the destination still holds the
-            # value this plan was built from; a concurrent edit is kept, never overwritten.
             observed = snapshot.destination_targets[target_type].get(qid, {})
-            expected = (
-                {name: observed.get(name) for name in parameters}
-                if request.conflict_policy == "skip"
-                else None
-            )
-            # Read the source lineage before writing, so a failed read leaves nothing
-            # written and a written value is always in the audit record.
             applied = {
-                item.preview.parameter_name: self._applied_item(request, item) for item in items
+                item.preview.parameter_name: self._applied_item(item, source_entities)
+                for item in items
             }
+            # Record what is about to be written first, so an import that stops right after
+            # storing a value still leaves the fingerprint a retry needs to complete it. Only
+            # the key and hash are kept: a value that never lands must not leave source data.
+            self._repo.add_pending_writes(
+                import_id=run.import_id,
+                items=[
+                    ProjectImportItemModel(
+                        target_type=item.target_type,
+                        qid=item.qid,
+                        parameter_name=item.parameter_name,
+                        action=item.action,
+                        outcome="applied",
+                        written_fingerprint=item.written_fingerprint,
+                    )
+                    for item in applied.values()
+                ],
+            )
+            self._require_lock(run)
             written = self._repo.write_parameters(
-                project_id=destination_project_id,
-                chip_id=target_chip_id,
+                project_id=run.destination_project_id,
+                chip_id=run.chip_id,
                 target_type=target_type,
                 qid=qid,
-                username=actor,
-                user_id=actor_user_id,
+                username=run.actor,
+                user_id=run.actor_user_id,
                 parameters=parameters,
-                expected=expected,
+                expected={name: observed.get(name) for name in parameters},
                 on_written=lambda name, applied=applied: progress.applied.append(applied[name]),
+            )
+            self._repo.append_items(
+                import_id=run.import_id,
+                items=[applied[name] for name in parameters if name in written],
             )
             for name, item in applied.items():
                 if name not in written:
                     progress.skipped.append(
-                        item.model_copy(update={"action": "conflict", "outcome": "skipped"})
+                        item.model_copy(
+                            update={
+                                "action": "conflict",
+                                "outcome": "skipped",
+                                "reason": "The destination changed while the import ran",
+                            }
+                        )
                     )
             if not written:
                 continue
             self._repo.record_history(
-                project_id=destination_project_id,
-                chip_id=target_chip_id,
+                project_id=run.destination_project_id,
+                chip_id=run.chip_id,
                 target_type=target_type,
                 qid=qid,
-                username=actor,
-                user_id=actor_user_id,
+                username=run.actor,
+                user_id=run.actor_user_id,
             )
             for name in sorted(written, key=list(parameters).index):
                 parameter = parameters[name]
-                self._save_lineage(
-                    destination_project_id, request, target_type, qid, name, parameter, import_id
-                )
-                self._record_version(
-                    destination_project_id, target_chip_id, qid, name, parameter, activity=activity
-                )
+                self._save_lineage(run, target_type, qid, name, parameter)
+                self._record_version(run, target_type, qid, name, parameter, activity)
 
     def _save_lineage(
         self,
-        destination_project_id: str,
-        request: ProjectImportRequest,
+        run: _ImportRun,
         target_type: ImportParameterTargetType,
         qid: str,
         name: str,
         parameter: dict[str, Any],
-        import_id: str,
     ) -> None:
-        self._repo.save_lineage(
+        """Store the parameter's lineage under this import's lock epoch.
+
+        Raises:
+            ConflictError: The lock was lost, or a later lock holder already wrote the lineage.
+        """
+        self._require_lock(run)
+        saved = self._repo.save_lineage(
             ProjectImportLineageModel(
-                project_id=destination_project_id,
-                chip_id=request.resolved_target_chip_id,
+                project_id=run.destination_project_id,
+                chip_id=run.chip_id,
                 target_type=target_type,
                 qid=qid,
                 parameter_name=name,
-                source_project_id=request.source_project_id,
-                source_chip_id=request.source_chip_id,
+                source_project_id=run.request.source_project_id,
+                source_chip_id=run.request.source_chip_id,
                 fingerprint=parameter_fingerprint(parameter),
-                import_id=import_id,
+                import_id=run.import_id,
+                lock_epoch=run.lock_epoch,
             )
         )
-
-    def _find_repairs(
-        self,
-        destination_project_id: str,
-        request: ProjectImportRequest,
-        plan: ImportPlan,
-        snapshot: ImportSnapshot,
-    ) -> list[_Repair]:
-        """Unchanged items whose lineage or provenance an earlier failed import never wrote.
-
-        Calibration values are written before their lineage and provenance, so a failure in
-        between leaves a value that later imports classify as unchanged. Detecting the gap
-        here lets a retry finish that work instead of skipping it forever. Only items a
-        failed import from the same source recorded as applied are considered, so a value
-        that merely equals the source never gains this source's lineage.
-        """
-        failed_writes = self._repo.latest_failed_writes(
-            project_id=destination_project_id,
-            source_project_id=request.source_project_id,
-            source_chip_id=request.source_chip_id,
-            target_chip_id=request.resolved_target_chip_id,
-        )
-        candidates: list[PlannedItem] = []
-        for item in plan.items:
-            preview = item.preview
-            if (
-                preview.action != "unchanged"
-                or item.source_parameter is None
-                or preview.target_type == "chip"
-            ):
-                continue
-            target_type: ImportParameterTargetType = (
-                "qubit" if preview.target_type == "qubit" else "coupling"
+        if not saved:
+            raise ConflictError(
+                f"A later import into chip '{run.chip_id}' already recorded {qid} {name}; "
+                "preview again"
             )
-            key = (target_type, preview.qid, preview.parameter_name)
-            if key not in failed_writes:
-                continue
-            # Only a failed import from this source demonstrably wrote the value; a later
-            # import, from any source, that recorded its own lineage takes precedence.
-            failed_id, failed_at = failed_writes[key]
-            lineage = snapshot.lineage.get(key)
-            if (
-                lineage is None
-                or lineage.import_id == failed_id
-                or (lineage.imported_at is not None and lineage.imported_at < failed_at)
-            ):
-                candidates.append(item)
-        if not candidates:
-            return []
-        chip_id = request.resolved_target_chip_id
-        current: dict[tuple[str, str], list[ParameterVersionEntity]] = defaultdict(list)
-        for version in self._versions.get_current_many(
-            destination_project_id,
-            keys=[(chip_id, item.preview.parameter_name, item.preview.qid) for item in candidates],
-        ):
-            current[(version.parameter_name, version.qid)].append(version)
-        repairs: list[_Repair] = []
-        for item in candidates:
-            preview = item.preview
-            parameter = item.source_parameter or {}
-            lineage = snapshot.lineage.get(
-                (preview.target_type, preview.qid, preview.parameter_name)
-            )
-            lineage_ok = (
-                lineage is not None
-                and lineage.source_project_id == request.source_project_id
-                and lineage.source_chip_id == request.source_chip_id
-                and lineage.fingerprint == parameter_fingerprint(parameter)
-            )
-            version_ok = self._provenance_complete(
-                destination_project_id,
-                current.get((preview.parameter_name, preview.qid), []),
-                version_fields(parameter),
-            )
-            if not (lineage_ok and version_ok):
-                repairs.append(_Repair(item=item, lineage=not lineage_ok, version=not version_ok))
-        return repairs
-
-    def _provenance_complete(
-        self,
-        project_id: str,
-        versions: list[ParameterVersionEntity],
-        expected: tuple[float | int | str, str, str, float] | None,
-    ) -> bool:
-        """Whether a parameter's current provenance fully records the stored value.
-
-        That is no current version for a missing value; otherwise exactly one current version
-        (a failed supersede can leave two) that matches the value, value type, unit, and
-        error and is linked to the activity that generated it.
-        """
-        if expected is None:
-            return not versions
-        if len(versions) != 1:
-            return False
-        version = versions[0]
-        if (version.value, version.value_type, version.unit, version.error) != expected:
-            return False
-        return bool(
-            self._relations.get_relations_from(
-                project_id,
-                "entity",
-                version.entity_id,
-                [ProvenanceRelationType.GENERATED_BY],
-            )
-        )
 
     def _apply_repairs(
         self,
-        destination_project_id: str,
-        request: ProjectImportRequest,
-        repairs: list[_Repair],
+        run: _ImportRun,
+        repairs: list[Repair],
         progress: ApplyProgress,
-        *,
-        import_id: str,
-        activity: ImportActivity,
-        actor: str,
-        actor_user_id: str | None,
+        source_entities: SourceEntities,
     ) -> None:
+        activity = progress.activity
+        if activity is None or not repairs:
+            return
+        self._require_lock(run)
+        # Re-read each value just before completing its records: one edited locally since
+        # the repair was planned is no longer what the interrupted import wrote.
+        repairs = [repair for repair in repairs if self._still_written(run, repair)]
+        if not repairs:
+            return
         targets: dict[tuple[ImportParameterTargetType, str], None] = {}
+        repaired: list[ProjectImportItemModel] = []
         for repair in repairs:
-            preview = repair.item.preview
-            target_type: ImportParameterTargetType = (
-                "qubit" if preview.target_type == "qubit" else "coupling"
-            )
-            targets[(target_type, preview.qid)] = None
-            progress.applied.append(self._applied_item(request, repair.item))
+            key = repair.item.parameter_key
+            if key is not None:
+                targets[(key[0], key[1])] = None
+            repaired.append(self._applied_item(repair.item, source_entities))
+        progress.applied.extend(repaired)
+        self._repo.append_items(import_id=run.import_id, items=repaired)
         # The failed import may also have stopped before the history snapshot. Record it before
         # completing lineage and provenance: a repair is detected only through that gap, so a
         # history failure here must leave it open for the next retry. Recording again replaces
         # the same day's snapshot, so it is safe when the earlier snapshot did succeed.
         for target_type, qid in targets:
             self._repo.record_history(
-                project_id=destination_project_id,
-                chip_id=request.resolved_target_chip_id,
+                project_id=run.destination_project_id,
+                chip_id=run.chip_id,
                 target_type=target_type,
                 qid=qid,
-                username=actor,
-                user_id=actor_user_id,
+                username=run.actor,
+                user_id=run.actor_user_id,
             )
         for repair in repairs:
-            preview = repair.item.preview
+            key = repair.item.parameter_key
+            if key is None:
+                continue
+            target_type, qid, name = key
             parameter = repair.item.source_parameter or {}
-            target_type = "qubit" if preview.target_type == "qubit" else "coupling"
+            if not self._still_written(run, repair):
+                continue
             if repair.lineage:
-                self._save_lineage(
-                    destination_project_id,
-                    request,
-                    target_type,
-                    preview.qid,
-                    preview.parameter_name,
-                    parameter,
-                    import_id,
-                )
+                self._save_lineage(run, target_type, qid, name, parameter)
             if repair.version:
-                self._record_version(
-                    destination_project_id,
-                    request.resolved_target_chip_id,
-                    preview.qid,
-                    preview.parameter_name,
-                    parameter,
-                    activity=activity,
-                )
+                self._record_version(run, target_type, qid, name, parameter, activity)
 
-    def _applied_item(
-        self, request: ProjectImportRequest, item: PlannedItem
-    ) -> ProjectImportItemModel:
+    def _record_version(
+        self,
+        run: _ImportRun,
+        target_type: ImportParameterTargetType,
+        qid: str,
+        name: str,
+        parameter: dict[str, Any],
+        activity: ImportActivity,
+    ) -> None:
+        """Record the parameter's provenance while, and only while, this import owns it."""
+        self._require_lock(run)
+        self._provenance.record_version(
+            run.destination_project_id,
+            run.chip_id,
+            qid,
+            name,
+            parameter,
+            activity=activity,
+            still_owner=lambda: self._still_owner(run, target_type, qid, name),
+        )
+
+    def _still_owner(
+        self, run: _ImportRun, target_type: ImportParameterTargetType, qid: str, name: str
+    ) -> bool:
+        """Whether this import still holds the lock, and no later lock holder wrote the lineage."""
+        if not self._repo.has_import_lock(
+            project_id=run.destination_project_id,
+            chip_id=run.chip_id,
+            import_id=run.import_id,
+            epoch=run.lock_epoch,
+        ):
+            return False
+        epoch = self._repo.lineage_epoch(
+            project_id=run.destination_project_id,
+            chip_id=run.chip_id,
+            target_type=target_type,
+            qid=qid,
+            name=name,
+        )
+        return epoch is None or epoch <= run.lock_epoch
+
+    def _still_written(self, run: _ImportRun, repair: Repair) -> bool:
+        """Whether the destination still holds the value the interrupted import wrote."""
+        key = repair.item.parameter_key
+        if key is None or repair.item.source_parameter is None:
+            return False
+        target_type, qid, name = key
+        current = self._repo.get_parameter(
+            project_id=run.destination_project_id,
+            chip_id=run.chip_id,
+            target_type=target_type,
+            qid=qid,
+            name=name,
+        )
+        return isinstance(current, dict) and parameter_fingerprint(
+            current
+        ) == parameter_fingerprint(repair.item.source_parameter)
+
+    @staticmethod
+    def _applied_item(item: PlannedItem, source_entities: SourceEntities) -> ProjectImportItemModel:
         preview = item.preview
         parameter = item.source_parameter or {}
         return ProjectImportItemModel(
@@ -628,69 +700,12 @@ class ProjectImportService:
             parameter_name=preview.parameter_name,
             action=preview.action,
             outcome="applied",
+            reason=preview.reason,
             source_value=parameter.get("value"),
             destination_value=preview.destination_value,
             source_calibrated_at=as_datetime(parameter.get("calibrated_at")),
             source_execution_id=str(parameter.get("execution_id") or ""),
             source_task_id=str(parameter.get("task_id") or ""),
-            source_entity_id=self._source_entity_id(request, preview.qid, preview.parameter_name),
+            source_entity_id=source_entities.get((preview.qid, preview.parameter_name)),
+            written_fingerprint=parameter_fingerprint(parameter),
         )
-
-    def _source_entity_id(self, request: ProjectImportRequest, qid: str, name: str) -> str:
-        """The source's current parameter version, read but never changed."""
-        version = self._versions.get_current(
-            project_id=request.source_project_id,
-            parameter_name=name,
-            qid=qid,
-            chip_id=request.source_chip_id,
-        )
-        return version.entity_id if version is not None else ""
-
-    def _record_version(
-        self,
-        project_id: str,
-        chip_id: str,
-        qid: str,
-        name: str,
-        parameter: dict[str, Any],
-        *,
-        activity: ImportActivity,
-    ) -> None:
-        fields = version_fields(parameter)
-        if fields is None:
-            # The destination now has no value, so no earlier version may stay current.
-            self._versions.invalidate_current(
-                project_id=project_id, parameter_name=name, qid=qid, chip_id=chip_id
-            )
-            return
-        value, value_type, unit, error = fields
-        version = self._versions.create_version(
-            parameter_name=name,
-            qid=qid,
-            value=value,
-            execution_id=activity.execution_id,
-            task_id=activity.task_id,
-            project_id=project_id,
-            task_name=_TASK_NAME,
-            chip_id=chip_id,
-            unit=unit,
-            error=error,
-            value_type=value_type,
-        )
-        self._relations.create_relation(
-            relation_type=ProvenanceRelationType.GENERATED_BY,
-            source_type="entity",
-            source_id=version.entity_id,
-            target_type="activity",
-            target_id=activity.activity_id,
-            project_id=project_id,
-            execution_id=activity.execution_id,
-        )
-
-    def _finish_activity(self, activity: ImportActivity | None, status: str) -> None:
-        if activity is None:
-            return
-        try:
-            self._activities.finish_activity(activity.activity_id, status=status, ended_at=now())
-        except Exception:
-            logger.exception("Failed to mark import activity %s %s", activity.activity_id, status)

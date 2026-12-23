@@ -30,7 +30,7 @@ class ProjectImportSummary(UniversalBaseModel):
     provenance_activity_id: str
     status: typing.Optional[ProjectImportSummaryStatus] = pydantic.Field(default=None)
     """
-    failed when the import stopped after writing some items
+    running while the import writes, failed when it stopped after writing some items
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

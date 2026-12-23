@@ -7819,7 +7819,7 @@
           "projects"
         ],
         "summary": "Import from another project",
-        "description": "Import the selected items and return the recorded audit entry.\n\nConflicting destination values are replaced only with the ``overwrite`` policy. Writes\ngo to the destination calibration database only, never to backend files or hardware.",
+        "description": "Import the selected items and return the recorded audit entry.\n\nConflicting destination values are replaced only with the ``overwrite`` policy. With a\n``preview_token``, an import whose source or destination changed since that preview is\nrefused with 409, as is an import into a chip another import is writing. Writes go to the\ndestination calibration database only, never to backend files or hardware.",
         "operationId": "applyProjectImport",
         "security": [
           {
@@ -7844,7 +7844,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProjectImportRequest"
+                "$ref": "#/components/schemas/ProjectImportApplyRequest"
               }
             }
           }
@@ -46865,6 +46865,108 @@
         "title": "ProjectCreate",
         "description": "Request schema for creating a new project."
       },
+      "ProjectImportApplyRequest": {
+        "properties": {
+          "source_project_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Source Project Id",
+            "description": "Project to import from"
+          },
+          "source_chip_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "title": "Source Chip Id",
+            "description": "Source chip"
+          },
+          "target_chip_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_.-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Chip Id",
+            "description": "Destination chip; defaults to the source chip ID"
+          },
+          "include_chip_metadata": {
+            "type": "boolean",
+            "title": "Include Chip Metadata",
+            "description": "Compare and import chip size and topology",
+            "default": true
+          },
+          "include_parameters": {
+            "type": "boolean",
+            "title": "Include Parameters",
+            "description": "Import calibration parameters",
+            "default": true
+          },
+          "qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Qids",
+            "description": "Qubit IDs to import"
+          },
+          "coupling_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Coupling Ids",
+            "description": "Coupling IDs to import"
+          },
+          "parameter_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Parameter Names",
+            "description": "Parameter names to import"
+          },
+          "conflict_policy": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "overwrite"
+            ],
+            "title": "Conflict Policy",
+            "description": "Whether to overwrite destination values that differ",
+            "default": "skip"
+          },
+          "preview_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Token",
+            "description": "The preview_token of the reviewed preview; the import is refused with 409 when the source or destination has changed since"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_project_id",
+          "source_chip_id"
+        ],
+        "title": "ProjectImportApplyRequest",
+        "description": "An import request, optionally bound to the preview it was reviewed from."
+      },
       "ProjectImportCounts": {
         "properties": {
           "import_count": {
@@ -47002,6 +47104,24 @@
             "title": "Reason",
             "description": "Why the item has this action",
             "default": ""
+          },
+          "blocked": {
+            "type": "boolean",
+            "title": "Blocked",
+            "description": "Never written under any conflict policy, for example for an incompatible unit",
+            "default": false
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Why the source value cannot be imported, such as NaN; an import that would write it is refused"
           }
         },
         "type": "object",
@@ -47051,6 +47171,17 @@
             },
             "type": "array",
             "title": "Items"
+          },
+          "repair_count": {
+            "type": "integer",
+            "title": "Repair Count",
+            "description": "Unchanged values whose records an earlier interrupted import left unfinished; an import completes them",
+            "default": 0
+          },
+          "preview_token": {
+            "type": "string",
+            "title": "Preview Token",
+            "description": "Digest of the previewed state; pass it to apply to detect changes"
           }
         },
         "type": "object",
@@ -47062,7 +47193,8 @@
           "target_chip_exists",
           "conflict_policy",
           "counts",
-          "items"
+          "items",
+          "preview_token"
         ],
         "title": "ProjectImportPreviewResponse",
         "description": "A deterministic preview of an import; nothing is written."
@@ -47123,11 +47255,12 @@
           "status": {
             "type": "string",
             "enum": [
+              "running",
               "completed",
               "failed"
             ],
             "title": "Status",
-            "description": "failed when the import stopped after writing some items",
+            "description": "running while the import writes, failed when it stopped after writing some items",
             "default": "completed"
           },
           "items": {
@@ -47286,6 +47419,11 @@
             ],
             "title": "Outcome"
           },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
           "source_value": {
             "title": "Source Value"
           },
@@ -47305,19 +47443,37 @@
             "title": "Source Calibrated At"
           },
           "source_execution_id": {
-            "type": "string",
-            "title": "Source Execution Id",
-            "default": ""
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Execution Id"
           },
           "source_task_id": {
-            "type": "string",
-            "title": "Source Task Id",
-            "default": ""
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Task Id"
           },
           "source_entity_id": {
-            "type": "string",
-            "title": "Source Entity Id",
-            "default": ""
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Entity Id"
           }
         },
         "type": "object",
@@ -47327,7 +47483,7 @@
           "outcome"
         ],
         "title": "ProjectImportResultItem",
-        "description": "One applied or skipped item of an import."
+        "description": "One applied or skipped item of an import.\n\nA skipped item carries no source value or identifiers, since it never reached the\ndestination and destination members may not be able to view the source project."
       },
       "ProjectImportSelection": {
         "properties": {
@@ -47428,11 +47584,12 @@
           "status": {
             "type": "string",
             "enum": [
+              "running",
               "completed",
               "failed"
             ],
             "title": "Status",
-            "description": "failed when the import stopped after writing some items",
+            "description": "running while the import writes, failed when it stopped after writing some items",
             "default": "completed"
           }
         },

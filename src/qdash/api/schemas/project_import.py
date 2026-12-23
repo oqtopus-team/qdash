@@ -5,6 +5,7 @@ from typing import Annotated, Any, Self
 
 from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
 
+from qdash.common.utils.chip_id import validate_chip_id
 from qdash.common.utils.datetime import ensure_timezone
 from qdash.datamodel.project_import import (
     ImportAction,
@@ -16,6 +17,7 @@ from qdash.datamodel.project_import import (
 
 _ID_PATTERN = r"^[A-Za-z0-9_.-]+$"
 _MAX_SELECTION = 2048
+MAX_IMPORT_ITEMS = 10_000
 
 
 def _as_utc(value: object) -> object:
@@ -80,10 +82,34 @@ class ProjectImportRequest(BaseModel):
             raise ValueError(msg)
         return self
 
+    @model_validator(mode="after")
+    def _valid_destination_chip(self) -> Self:
+        # The destination chip may be created, and a chip ID names configuration directories,
+        # so it must be a safe chip ID; "." or "template" never is.
+        validate_chip_id(self.resolved_target_chip_id)
+        return self
+
     @property
     def resolved_target_chip_id(self) -> str:
         """The destination chip ID."""
         return self.target_chip_id or self.source_chip_id
+
+
+class ProjectImportApplyRequest(ProjectImportRequest):
+    """An import request, optionally bound to the preview it was reviewed from."""
+
+    preview_token: str | None = Field(
+        None,
+        max_length=128,
+        description=(
+            "The preview_token of the reviewed preview; the import is refused with 409 when "
+            "the source or destination has changed since"
+        ),
+    )
+
+    def selection(self) -> ProjectImportRequest:
+        """The request without its preview binding."""
+        return ProjectImportRequest.model_validate(self.model_dump(exclude={"preview_token"}))
 
 
 class ProjectImportPreviewItem(BaseModel):
@@ -100,6 +126,19 @@ class ProjectImportPreviewItem(BaseModel):
     source_calibrated_at: OptionalUtcDatetime = None
     destination_calibrated_at: OptionalUtcDatetime = None
     reason: str = Field("", description="Why the item has this action")
+    blocked: bool = Field(
+        False,
+        description=(
+            "Never written under any conflict policy, for example for an incompatible unit"
+        ),
+    )
+    problem: str | None = Field(
+        None,
+        description=(
+            "Why the source value cannot be imported, such as NaN; an import that would "
+            "write it is refused"
+        ),
+    )
 
 
 class ProjectImportCounts(BaseModel):
@@ -124,22 +163,37 @@ class ProjectImportPreviewResponse(BaseModel):
     conflict_policy: ImportConflictPolicy
     counts: ProjectImportCounts
     items: list[ProjectImportPreviewItem]
+    repair_count: int = Field(
+        0,
+        description=(
+            "Unchanged values whose records an earlier interrupted import left unfinished; "
+            "an import completes them"
+        ),
+    )
+    preview_token: str = Field(
+        ..., description="Digest of the previewed state; pass it to apply to detect changes"
+    )
 
 
 class ProjectImportResultItem(BaseModel):
-    """One applied or skipped item of an import."""
+    """One applied or skipped item of an import.
+
+    A skipped item carries no source value or identifiers, since it never reached the
+    destination and destination members may not be able to view the source project.
+    """
 
     target_type: ImportTargetType
     qid: str = ""
     parameter_name: str = ""
     action: ImportAction
     outcome: ImportOutcome
+    reason: str = ""
     source_value: Any = None
     destination_value: Any = None
     source_calibrated_at: OptionalUtcDatetime = None
-    source_execution_id: str = ""
-    source_task_id: str = ""
-    source_entity_id: str = ""
+    source_execution_id: str | None = None
+    source_task_id: str | None = None
+    source_entity_id: str | None = None
 
 
 class ProjectImportSelection(BaseModel):
@@ -168,7 +222,10 @@ class ProjectImportSummary(BaseModel):
     chip_created: bool
     provenance_activity_id: str
     status: ImportStatus = Field(
-        "completed", description="failed when the import stopped after writing some items"
+        "completed",
+        description=(
+            "running while the import writes, failed when it stopped after writing some items"
+        ),
     )
 
 

@@ -804,7 +804,7 @@ export class ProjectsClient {
      *
      * Requires editor access to the destination project and viewer access to the source.
      *
-     * @param {QDashApi.PreviewProjectImportRequest} request
+     * @param {QDashApi.ProjectImportRequest} request
      * @param {ProjectsClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link QDashApi.NotFoundError}
@@ -815,24 +815,22 @@ export class ProjectsClient {
      * @example
      *     await client.projects.previewProjectImport({
      *         project_id: "project_id",
-     *         body: {
-     *             source_project_id: "source_project_id",
-     *             source_chip_id: "source_chip_id"
-     *         }
+     *         source_project_id: "source_project_id",
+     *         source_chip_id: "source_chip_id"
      *     })
      */
     public previewProjectImport(
-        request: QDashApi.PreviewProjectImportRequest,
+        request: QDashApi.ProjectImportRequest,
         requestOptions?: ProjectsClient.RequestOptions,
     ): core.HttpResponsePromise<QDashApi.ProjectImportPreviewResponse> {
         return core.HttpResponsePromise.fromPromise(this.__previewProjectImport(request, requestOptions));
     }
 
     private async __previewProjectImport(
-        request: QDashApi.PreviewProjectImportRequest,
+        request: QDashApi.ProjectImportRequest,
         requestOptions?: ProjectsClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.ProjectImportPreviewResponse>> {
-        const { project_id: projectId, body: _body } = request;
+        const { project_id: projectId, ..._body } = request;
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -891,10 +889,12 @@ export class ProjectsClient {
     /**
      * Import the selected items and return the recorded audit entry.
      *
-     * Conflicting destination values are replaced only with the ``overwrite`` policy. Writes
-     * go to the destination calibration database only, never to backend files or hardware.
+     * Conflicting destination values are replaced only with the ``overwrite`` policy. With a
+     * ``preview_token``, an import whose source or destination changed since that preview is
+     * refused with 409, as is an import into a chip another import is writing. Writes go to the
+     * destination calibration database only, never to backend files or hardware.
      *
-     * @param {QDashApi.ApplyProjectImportRequest} request
+     * @param {QDashApi.ProjectImportApplyRequest} request
      * @param {ProjectsClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link QDashApi.NotFoundError}
@@ -905,24 +905,22 @@ export class ProjectsClient {
      * @example
      *     await client.projects.applyProjectImport({
      *         project_id: "project_id",
-     *         body: {
-     *             source_project_id: "source_project_id",
-     *             source_chip_id: "source_chip_id"
-     *         }
+     *         source_project_id: "source_project_id",
+     *         source_chip_id: "source_chip_id"
      *     })
      */
     public applyProjectImport(
-        request: QDashApi.ApplyProjectImportRequest,
+        request: QDashApi.ProjectImportApplyRequest,
         requestOptions?: ProjectsClient.RequestOptions,
     ): core.HttpResponsePromise<QDashApi.ProjectImportRecordResponse> {
         return core.HttpResponsePromise.fromPromise(this.__applyProjectImport(request, requestOptions));
     }
 
     private async __applyProjectImport(
-        request: QDashApi.ApplyProjectImportRequest,
+        request: QDashApi.ProjectImportApplyRequest,
         requestOptions?: ProjectsClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.ProjectImportRecordResponse>> {
-        const { project_id: projectId, body: _body } = request;
+        const { project_id: projectId, ..._body } = request;
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,

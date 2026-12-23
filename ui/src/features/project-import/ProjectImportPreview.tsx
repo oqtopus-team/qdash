@@ -61,11 +61,17 @@ export function ProjectImportPreview({
     filter === "all" ? preview.items : preview.items.filter((item) => item.action === filter);
   const visible = showAll ? items : items.slice(0, ROW_LIMIT);
   const conflicts = preview.counts.conflict_count ?? 0;
-  const writes =
-    (preview.counts.import_count ?? 0) + (preview.conflict_policy === "overwrite" ? conflicts : 0);
+  const overwrite = preview.conflict_policy === "overwrite";
+  // A blocked item, such as one in an incompatible unit, is never written.
+  const writes = preview.items.filter(
+    (item) =>
+      !item.blocked && (item.action === "import" || (overwrite && item.action === "conflict")),
+  ).length;
+  const blocked = preview.items.filter((item) => item.blocked).length;
+  const problems = preview.items.filter((item) => item.problem).length;
   // With no new values to write, an import can still finish the lineage, provenance, and
-  // history an earlier failed import left incomplete for unchanged values.
-  const canRerun = writes === 0 && (preview.counts.unchanged_count ?? 0) > 0;
+  // history an earlier interrupted import left incomplete for unchanged values.
+  const canRerun = writes === 0 && (preview.repair_count ?? 0) > 0;
 
   return (
     <section aria-labelledby="project-import-preview-heading" className="flex flex-col gap-4">
@@ -101,9 +107,17 @@ export function ProjectImportPreview({
 
       {conflicts > 0 && (
         <div role="note" className="alert alert-warning alert-soft text-sm">
-          {preview.conflict_policy === "overwrite"
-            ? `${conflicts} destination value(s) differ from the source and will be overwritten.`
+          {overwrite
+            ? `${conflicts - blocked} destination value(s) differ from the source and will be overwritten.`
             : `${conflicts} destination value(s) differ from the source and will be kept.`}
+          {blocked > 0 && ` ${blocked} value(s) in an incompatible unit are always kept.`}
+        </div>
+      )}
+
+      {problems > 0 && (
+        <div role="alert" className="alert alert-error alert-soft text-sm">
+          {problems} source value(s) cannot be imported, such as NaN or infinity. Fix them in the
+          source project or leave them out of the selection.
         </div>
       )}
 
@@ -130,6 +144,9 @@ export function ProjectImportPreview({
                   >
                     {ACTION_BADGE[item.action].label}
                   </span>
+                  {(item.problem || item.blocked) && (
+                    <p className="mt-1 text-xs text-error">{item.problem ?? item.reason}</p>
+                  )}
                 </td>
                 <td className="font-mono">{formatValue(item, "source")}</td>
                 <td className="font-mono">{formatValue(item, "destination")}</td>

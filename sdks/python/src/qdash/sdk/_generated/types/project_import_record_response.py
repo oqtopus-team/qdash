@@ -31,7 +31,7 @@ class ProjectImportRecordResponse(UniversalBaseModel):
     provenance_activity_id: str
     status: typing.Optional[ProjectImportRecordResponseStatus] = pydantic.Field(default=None)
     """
-    failed when the import stopped after writing some items
+    running while the import writes, failed when it stopped after writing some items
     """
 
     items: typing.List[ProjectImportResultItem]

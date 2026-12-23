@@ -2,4 +2,4 @@
 
 import typing
 
-ProjectImportRecordResponseStatus = typing.Union[typing.Literal["completed", "failed"], typing.Any]
+ProjectImportRecordResponseStatus = typing.Union[typing.Literal["running", "completed", "failed"], typing.Any]

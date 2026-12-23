@@ -37,4 +37,14 @@ class ProjectImportPreviewItem(UniversalBaseModel):
     Why the item has this action
     """
 
+    blocked: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Never written under any conflict policy, for example for an incompatible unit
+    """
+
+    problem: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Why the source value cannot be imported, such as NaN; an import that would write it is refused
+    """
+
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

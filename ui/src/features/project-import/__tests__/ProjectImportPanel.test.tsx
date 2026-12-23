@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { ProjectImportPanel } from "@/features/project-import/ProjectImportPanel";
 import type {
+  ProjectImportApplyRequest,
   ProjectImportPreviewResponse,
   ProjectImportRecordResponse,
   ProjectImportRequest,
@@ -58,6 +59,16 @@ vi.mock("@/client/projects/projects", () => ({
             imported_at: "2026-12-20T01:00:00Z",
             counts: { applied_count: 3, skipped_count: 1 },
           },
+          {
+            import_id: "imp-0",
+            source_project_id: "other",
+            source_chip_id: "chipB",
+            target_chip_id: "chipB",
+            actor: "alice",
+            imported_at: "2026-12-19T01:00:00Z",
+            counts: { applied_count: 2, skipped_count: 0 },
+            status: "running",
+          },
         ],
       },
     },
@@ -71,7 +82,7 @@ vi.mock("@/client/projects/projects", () => ({
     }),
   useApplyProjectImport: () =>
     useMutation({
-      mutationFn: (variables: { projectId: string; data: ProjectImportRequest }) =>
+      mutationFn: (variables: { projectId: string; data: ProjectImportApplyRequest }) =>
         mocks.apply(variables),
     }),
 }));
@@ -84,6 +95,8 @@ const previewResponse: ProjectImportPreviewResponse = {
   target_chip_exists: true,
   conflict_policy: "skip",
   counts: { import_count: 1, unchanged_count: 1, conflict_count: 1, missing_count: 0 },
+  repair_count: 0,
+  preview_token: "token-1",
   items: [
     {
       target_type: "qubit",
@@ -199,7 +212,10 @@ describe("ProjectImportPanel", () => {
     fireEvent.click(within(preview).getByRole("button", { name: "Import 1 item(s)" }));
 
     await waitFor(() =>
-      expect(mocks.apply).toHaveBeenCalledWith({ projectId: "dst", data: expectedRequest }),
+      expect(mocks.apply).toHaveBeenCalledWith({
+        projectId: "dst",
+        data: { ...expectedRequest, preview_token: "token-1" },
+      }),
     );
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Imported 1 item(s) from chipA into chipA; kept 1 conflicting destination value(s).",
@@ -293,7 +309,78 @@ describe("ProjectImportPanel", () => {
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["imports", "dst"] }));
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["/chips"] });
     expect(await screen.findByRole("alert")).toBeInTheDocument();
+    // The failed import may have written values, so its preview no longer describes them.
+    expect(screen.queryByRole("region", { name: /Preview/ })).not.toBeInTheDocument();
     invalidate.mockRestore();
+  });
+
+  it("has nothing to run when every selected value is unchanged and complete", async () => {
+    mocks.preview.mockResolvedValue({
+      data: {
+        ...previewResponse,
+        counts: { import_count: 0, unchanged_count: 1, conflict_count: 0, missing_count: 0 },
+        items: [previewResponse.items[2]],
+      },
+    });
+    renderPanel();
+    selectSource();
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const preview = await screen.findByRole("region", { name: /Preview/ });
+
+    expect(within(preview).getByRole("button", { name: "Nothing to import" })).toBeDisabled();
+  });
+
+  it("never counts a value in an incompatible unit as written, and explains it", async () => {
+    mocks.preview.mockResolvedValue({
+      data: {
+        ...previewResponse,
+        conflict_policy: "overwrite",
+        counts: { import_count: 0, unchanged_count: 0, conflict_count: 2, missing_count: 0 },
+        items: [
+          { ...previewResponse.items[1] },
+          {
+            target_type: "qubit",
+            qid: "1",
+            parameter_name: "qubit_frequency",
+            action: "conflict",
+            source_value: 5.1,
+            destination_value: 3,
+            source_unit: "GHz",
+            destination_unit: "us",
+            blocked: true,
+            reason: "Source unit 'GHz' cannot replace destination unit 'us'",
+          },
+          {
+            target_type: "qubit",
+            qid: "2",
+            parameter_name: "t1",
+            action: "import",
+            source_value: "NaN",
+            problem: "Parameter measurement must be finite",
+          },
+        ],
+      },
+    });
+    renderPanel();
+    selectSource();
+    fireEvent.change(screen.getByLabelText("When the destination differs"), {
+      target: { value: "overwrite" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const preview = await screen.findByRole("region", { name: /Preview/ });
+
+    expect(within(preview).getByRole("button", { name: "Import 2 item(s)" })).toBeEnabled();
+    expect(within(preview).getByRole("note")).toHaveTextContent(
+      "1 destination value(s) differ from the source and will be overwritten. 1 value(s) in an incompatible unit are always kept.",
+    );
+    expect(
+      within(preview).getByText("Source unit 'GHz' cannot replace destination unit 'us'"),
+    ).toBeInTheDocument();
+    expect(within(preview).getByText("Parameter measurement must be finite")).toBeInTheDocument();
+    expect(within(preview).getByRole("alert")).toHaveTextContent(
+      "1 source value(s) cannot be imported",
+    );
+    await expectNoA11yViolations();
   });
 
   it("lets an unchanged selection run again to finish an earlier failed import", async () => {
@@ -301,6 +388,7 @@ describe("ProjectImportPanel", () => {
       data: {
         ...previewResponse,
         counts: { import_count: 0, unchanged_count: 1, conflict_count: 0, missing_count: 0 },
+        repair_count: 1,
         items: [previewResponse.items[2]],
       },
     });
@@ -342,6 +430,8 @@ describe("ProjectImportPanel", () => {
     expect(screen.queryByRole("form")).not.toBeInTheDocument();
     const history = screen.getByRole("region", { name: "Recent imports" });
     expect(within(history).getByText(/Source lab/)).toBeInTheDocument();
+    // An import interrupted before its final record still shows as running.
+    expect(within(history).getByText("Running")).toBeInTheDocument();
     await expectNoA11yViolations();
   });
 });

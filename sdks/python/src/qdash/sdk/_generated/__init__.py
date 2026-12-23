@@ -474,8 +474,6 @@ from .types import (
     ProjectImportRecordResponse,
     ProjectImportRecordResponseConflictPolicy,
     ProjectImportRecordResponseStatus,
-    ProjectImportRequest,
-    ProjectImportRequestConflictPolicy,
     ProjectImportResultItem,
     ProjectImportResultItemAction,
     ProjectImportResultItemOutcome,
@@ -710,6 +708,7 @@ from .metric_script import (
     MetricScriptUpdateRequestVisibility,
 )
 from .metrics import DownloadMetricsPdfRequestSelectionMode, GetChipMetricsRequestSelectionMode
+from .projects import ProjectImportApplyRequestConflictPolicy, ProjectImportRequestConflictPolicy
 
 __all__ = [
     "AbsolutePeriod",
@@ -1201,6 +1200,7 @@ __all__ = [
     "PluginIssueSeverity",
     "PluginsConfigInfo",
     "Position",
+    "ProjectImportApplyRequestConflictPolicy",
     "ProjectImportCounts",
     "ProjectImportListResponse",
     "ProjectImportPreviewItem",
@@ -1211,7 +1211,6 @@ __all__ = [
     "ProjectImportRecordResponse",
     "ProjectImportRecordResponseConflictPolicy",
     "ProjectImportRecordResponseStatus",
-    "ProjectImportRequest",
     "ProjectImportRequestConflictPolicy",
     "ProjectImportResultItem",
     "ProjectImportResultItemAction",

@@ -1,7 +1,7 @@
 """Domain models for selective cross-project imports and their audit trail."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field
 
@@ -12,7 +12,7 @@ ImportParameterTargetType = Literal["qubit", "coupling"]
 ImportAction = Literal["import", "unchanged", "conflict", "missing"]
 ImportOutcome = Literal["applied", "skipped", "none"]
 ImportConflictPolicy = Literal["skip", "overwrite"]
-ImportStatus = Literal["completed", "failed"]
+ImportStatus = Literal["running", "completed", "failed"]
 
 
 class ProjectImportSelectionModel(BaseModel):
@@ -37,19 +37,43 @@ class ProjectImportCountsModel(BaseModel):
 
 
 class ProjectImportItemModel(BaseModel):
-    """One imported or skipped item with its source identifiers."""
+    """One imported or skipped item.
+
+    Source values and identifiers are kept only for an applied item: a skipped item never
+    reached the destination, so its record must not disclose source data to destination
+    members who cannot view the source project.
+    """
 
     target_type: ImportTargetType
     qid: str = ""
     parameter_name: str = ""
     action: ImportAction
     outcome: ImportOutcome
+    reason: str = ""
     source_value: Any = None
     destination_value: Any = None
     source_calibrated_at: datetime | None = None
-    source_execution_id: str = ""
-    source_task_id: str = ""
-    source_entity_id: str = ""
+    source_execution_id: str | None = None
+    source_task_id: str | None = None
+    source_entity_id: str | None = None
+    written_fingerprint: str | None = Field(
+        None, description="Hash of the parameter as written; internal, never returned"
+    )
+
+    def redacted(self) -> Self:
+        """This item without source data when it was skipped."""
+        if self.outcome != "skipped":
+            return self
+        return self.model_copy(
+            update={
+                "source_value": None,
+                "source_calibrated_at": None,
+                "source_execution_id": None,
+                "source_task_id": None,
+                "source_entity_id": None,
+                "written_fingerprint": None,
+            }
+        )
 
 
 class ProjectImportRecordModel(BaseModel):
@@ -85,3 +109,4 @@ class ProjectImportLineageModel(BaseModel):
     fingerprint: str
     import_id: str
     imported_at: datetime = Field(default_factory=now)
+    lock_epoch: int | None = None

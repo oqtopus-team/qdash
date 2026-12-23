@@ -17,6 +17,7 @@ from qdash.api.lib.project import (
     require_viewable_source_project,
 )
 from qdash.api.schemas.project_import import (
+    ProjectImportApplyRequest,
     ProjectImportListResponse,
     ProjectImportPreviewResponse,
     ProjectImportRecordResponse,
@@ -58,14 +59,16 @@ def preview_project_import(
     operation_id="applyProjectImport",
 )
 def apply_project_import(
-    request: ProjectImportRequest,
+    request: ProjectImportApplyRequest,
     ctx: Annotated[ProjectContext, Depends(get_project_context_editor_from_path)],
     service: ProjectImportServiceDep,
 ) -> ProjectImportRecordResponse:
     """Import the selected items and return the recorded audit entry.
 
-    Conflicting destination values are replaced only with the ``overwrite`` policy. Writes
-    go to the destination calibration database only, never to backend files or hardware.
+    Conflicting destination values are replaced only with the ``overwrite`` policy. With a
+    ``preview_token``, an import whose source or destination changed since that preview is
+    refused with 409, as is an import into a chip another import is writing. Writes go to the
+    destination calibration database only, never to backend files or hardware.
     """
     _require_source_access(ctx, request)
     return service.apply(
