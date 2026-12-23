@@ -1,10 +1,13 @@
 import json
 import math
+from types import SimpleNamespace
 
+import pint
 import pytest
 from pydantic import ValidationError
 
 from qdash.common.config.metrics import CdfGroup, EvaluationConfig, MetricMetadata
+from qdash.common.units import convert as convert_module
 from qdash.common.units import convert_unit, pint_unit_name
 from qdash.plugin_sdk import (
     OutputParameterSpec,
@@ -130,10 +133,28 @@ def test_convert_unit_rejects_unknown_units() -> None:
         convert_unit(1.0, "invalid", Unit.ns)
 
 
-@pytest.mark.parametrize("malformed", ["ns (", "ns)", "1/", '"', "ns ** **"])
+@pytest.mark.parametrize(
+    "malformed", ["ns (", "ns)", "1/", '"', "ns ** **", "ns +", "ns / / us", "1/0", "ns ** 0"]
+)
 def test_convert_unit_reports_malformed_units_as_value_errors(malformed: str) -> None:
     with pytest.raises(ValueError, match="Malformed unit"):
         convert_unit(1.0, malformed, Unit.us)
+
+
+def test_convert_unit_translates_pint_definition_syntax_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Pint 0.26 reports malformed expressions as DefinitionSyntaxError, while the 0.25 release
+    # resolved on Python 3.11 raises other errors, so force it to cover every interpreter.
+    def _raise_definition_syntax_error(*_args: object) -> object:
+        raise pint.errors.DefinitionSyntaxError("unexpected token")
+
+    monkeypatch.setattr(
+        convert_module, "ureg", SimpleNamespace(Quantity=_raise_definition_syntax_error)
+    )
+    with pytest.raises(ValueError, match="Malformed unit") as exc_info:
+        convert_unit(1.0, "ns", Unit.us)
+    assert not isinstance(exc_info.value, pint.errors.PintError)
 
 
 def test_decibels_convert_only_to_decibels() -> None:

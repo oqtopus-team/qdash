@@ -50,6 +50,9 @@ def _output(name: str, value: float, unit: str) -> ReanalyzeOutputParameter:
             {"value": 25.0, "unit": "ns ("}, "unit_mismatch", 25.0, None, id="malformed-unit"
         ),
         pytest.param({"value": 25.0, "unit": "1/"}, "unit_mismatch", 25.0, None, id="dangling-op"),
+        pytest.param(
+            {"value": 25.0, "unit": "ns ** 0"}, "unit_mismatch", 25.0, None, id="zero-power"
+        ),
         pytest.param({"value": None, "unit": "μs"}, "original_missing", None, None, id="none"),
         pytest.param(
             {"value": float("nan"), "unit": "μs"}, "original_missing", None, None, id="nan"

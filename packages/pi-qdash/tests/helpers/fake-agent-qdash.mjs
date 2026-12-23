@@ -3,11 +3,11 @@
  * tests: sessions, actions with idempotency keys and state versions, staged
  * candidates, interventions that pause a session, and an expert who answers
  * them. It mirrors the server rules the tools rely on (see
- * src/qdash/api/services/agent_session_service.py,
- * agent_session_gate.py, and agent_intervention/service.py), including the
+ * src/qdash/api/services/agent/session/service.py,
+ * session/gate.py, and intervention/service.py), including the
  * checks of `autonomous` requests against the signed-in user (`GET
  * /auth/me`, set with `setCurrentUser`), and the append-only decisions and
- * the audit timeline of agent_session_audit.py; it measures nothing.
+ * the audit timeline of session/audit.py; it measures nothing.
  *
  * Shared by packages/pi-qdash/tests and the agent-runtime CLI/chat parity
  * tests, which reach it over HTTP through the real QDash client.
@@ -246,7 +246,7 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
   }
 
   /**
-   * QDash's step rule (agent_parameter_update.downstream_refusal), in short: unresolved evidence
+   * QDash's step rule (parameter_update.downstream_refusal), in short: unresolved evidence
    * anywhere in the session stops every step, a repeat included, until an expert's resume
    * answer cites that action; a dependent step also waits for the commit of a valid result.
    */

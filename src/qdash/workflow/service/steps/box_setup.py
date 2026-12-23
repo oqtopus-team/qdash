@@ -15,8 +15,8 @@ from qdash.workflow.service.targets import MuxTargets
 
 if TYPE_CHECKING:
     from qdash.datamodel.task_call import TaskCall
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
-    from qdash.workflow.service.steps.pipeline import StepContext
+    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
+    from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import Target
 
 
@@ -54,7 +54,7 @@ class ConfigureAll(CalibrationStep):
     @override
     def execute(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:
@@ -79,7 +79,7 @@ class ConfigureAll(CalibrationStep):
         logger.info("[%s] Completed", self.name)
         return ctx
 
-    def _resolve_mux_ids(self, session: ExecutionRuntime, targets: Target) -> list[int]:
+    def _resolve_mux_ids(self, session: StepRuntime, targets: Target) -> list[int]:
         """The MUXes to configure: the step's own, or the targets'."""
         if self.mux_ids is not None:
             return list(self.mux_ids)

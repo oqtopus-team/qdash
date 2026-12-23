@@ -204,7 +204,7 @@ class TestInvalidation:
         renamed, _ = _check_permission(PROJECT_ID, _editor(), ProjectPermission.READ)
         assert renamed.name == "Renamed"
 
-        service.delete_project(PROJECT_ID, renamed)
+        service.delete_project(renamed.project_id)
         with pytest.raises(HTTPException) as exc_info:
             _role()
         assert exc_info.value.status_code == 404

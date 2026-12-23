@@ -19,6 +19,7 @@ class UserListItem(UniversalBaseModel):
     avatar_key: typing.Optional[str] = None
     disabled: typing.Optional[bool] = None
     system_role: typing.Optional[SystemRole] = None
+    can_create_projects: typing.Optional[bool] = None
     default_project_id: typing.Optional[str] = None
     must_change_password: typing.Optional[bool] = None
 

@@ -4,6 +4,11 @@
 that external backend, task, scheduler, hook, route, agent-tool, and task-knowledge plugins build
 against without changing QDash core.
 
+> **Experimental.** The QDash plugin system and `qdash-plugin-sdk` are experimental. Until the
+> plugin contract stabilizes, a release may change or remove SDK interfaces drastically, without
+> a deprecation period or backward compatibility. Pin the QDash and `qdash-plugin-sdk` versions
+> your plugin is tested against, and check `CHANGELOG.md` before you upgrade.
+
 The package installs as `qdash.plugin_sdk` and depends only on Pydantic and `typing-extensions`,
 so you can develop and unit test a plugin without the QDash server, Prefect, MongoDB, or Qubex.
 QDash core imports the same base classes, so plugin tasks register directly in the worker's task
@@ -155,8 +160,10 @@ without requiring a `config/app/plugins.yaml` entry.
 in-process in the QDash API and workflow worker with full process permissions. Install only
 plugins you trust.
 
-`PLUGIN_SDK_API_VERSION` follows Semantic Versioning over `qdash.plugin_sdk.__all__`. Releases in
-`1.x` are additive; removals happen only in `2.0.0` after at least one minor release of
+`PLUGIN_SDK_API_VERSION` versions the contract over `qdash.plugin_sdk.__all__`. While the SDK is
+experimental, any release may remove or change a name without a deprecation period. Once the
+plugin contract stabilizes, it follows Semantic Versioning: releases within a major version are
+additive, and removals happen only in the next major version after at least one minor release of
 `DeprecationWarning`. Pin `sdk_api_version` as a literal on `PluginSpec`. Names you can import
 only from a submodule, such as `qdash.plugin_sdk.runtime.install_services`, are internal helpers
 for QDash and its bundled backends and carry no compatibility promise.

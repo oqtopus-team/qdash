@@ -15,9 +15,10 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastapi import HTTPException
 
-import qdash.api.services.agent_session.backend_apply as backend_apply_module
-import qdash.api.services.agent_session.dispatch as dispatch_module
-import qdash.api.services.agent_session_gate as gate
+import qdash.api.services.agent.session.backend_apply as backend_apply_module
+import qdash.api.services.agent.session.dispatch as dispatch_module
+import qdash.api.services.agent.session.gate as gate
+import qdash.api.services.calibration_session.agent_gate as agent_gate
 from qdash.api.schemas.agent_session import (
     ApplyAgentCandidateRequest,
     CommitAgentCandidateRequest,
@@ -28,9 +29,9 @@ from qdash.api.schemas.agent_session import (
     SubmitAgentActionRequest,
 )
 from qdash.api.schemas.task_file import ListTaskInfoResponse, TaskInfo
-from qdash.api.services import agent_plugin_events
-from qdash.api.services.agent_intervention import AgentInterventionService
-from qdash.api.services.agent_session import AgentSessionService
+from qdash.api.services.agent.intervention import AgentInterventionService
+from qdash.api.services.agent.session.service import AgentSessionService
+from qdash.api.services.calibration_session import agent_plugin_events
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import (
     AgentActionType,
@@ -231,7 +232,7 @@ def _crash_before_records_are_written(monkeypatch: pytest.MonkeyPatch) -> None:
         if doc.pending_intervention is not None and len(doc.pending_intervention) > 0:
             raise Crash("after reservation")
 
-    monkeypatch.setattr(gate, "materialize_pending_intervention", crash)
+    monkeypatch.setattr(agent_gate, "materialize_pending_intervention", crash)
 
 
 def _completed_with_candidate(session_id: str, action_id: str) -> None:
@@ -400,7 +401,7 @@ def test_crash_after_the_record_is_written_keeps_the_pause_and_never_duplicates(
         raise Crash("after incident persistence")
 
     with monkeypatch.context() as crashing:
-        crashing.setattr(gate, "_clear_pending", crash)
+        crashing.setattr(agent_gate, "_clear_pending", crash)
         with pytest.raises(Crash):
             _pause(interventions, session_id)
         assert AgentInterventionDocument.count() == 1
@@ -633,7 +634,7 @@ async def test_a_slow_dispatch_whose_reservation_was_released_never_runs(
             {"$set": {"dispatch_reserved_at": now() - timedelta(minutes=5)}},
         )
         # Another worker treats the stalled reservation as abandoned.
-        gate.release_abandoned_reservations(project_id, sid)
+        agent_gate.release_abandoned_reservations(project_id, sid)
         return real_gate(project_id, sid)
 
     monkeypatch.setattr(dispatch_module, "pass_execution_gate", stall)
@@ -749,7 +750,8 @@ def test_a_commit_reserved_before_the_pause_finishes_and_blocks_resume_meanwhile
         return write(**kwargs)
 
     monkeypatch.setattr(
-        "qdash.api.services.agent_candidate_commit.compare_and_set_parameter", pause_during_write
+        "qdash.api.services.agent.candidate_commit.compare_and_set_parameter",
+        pause_during_write,
     )
     committed = sessions.commit_action_candidate(
         project_id=PROJECT,

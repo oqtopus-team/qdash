@@ -20,18 +20,18 @@ _VISION_FIGURE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp"})
 class AgentSupportDataAccessProtocol(Protocol):
     """Subset of data-access methods used by support helpers."""
 
-    def load_latest_installed_chip(self) -> Any | None: ...
+    def load_latest_installed_chip(self, project_id: str) -> Any | None: ...
 
-    def load_qubit(self, chip_id: str, qid: str) -> Any | None: ...
+    def load_qubit(self, project_id: str, chip_id: str, qid: str) -> Any | None: ...
 
-    def load_task_result(self, task_id: str) -> Any | None: ...
+    def load_task_result(self, project_id: str, task_id: str) -> Any | None: ...
 
     def load_distinct_output_parameter_names(
-        self, chip_id: str, qid: str | None
+        self, project_id: str, chip_id: str, qid: str | None
     ) -> list[str] | None: ...
 
     def load_output_parameter_name_fallback_docs(
-        self, chip_id: str, qid: str | None
+        self, project_id: str, chip_id: str, qid: str | None
     ) -> list[Any]: ...
 
 
@@ -49,23 +49,23 @@ class AgentSupportService:
         self._logger = logger
         self._max_figure_size = max_figure_size
 
-    def load_default_chip_id(self) -> str | None:
-        """Load the most recently installed chip_id from DB."""
-        doc = self._data_access.load_latest_installed_chip()
+    def load_default_chip_id(self, project_id: str) -> str | None:
+        """Load the project's most recently installed chip_id from DB."""
+        doc = self._data_access.load_latest_installed_chip(project_id)
         if doc is None:
             return None
         return str(doc.chip_id)
 
-    def load_qubit_params(self, chip_id: str, qid: str) -> dict[str, Any]:
+    def load_qubit_params(self, project_id: str, chip_id: str, qid: str) -> dict[str, Any]:
         """Load current qubit parameters from DB."""
-        doc = self._data_access.load_qubit(chip_id, qid)
+        doc = self._data_access.load_qubit(project_id, chip_id, qid)
         if doc is None:
             return {}
         return cast("dict[str, Any]", sanitize_for_json(dict(doc.data)))
 
-    def load_task_result(self, task_id: str) -> dict[str, Any] | None:
-        """Load task result from DB."""
-        doc = self._data_access.load_task_result(task_id)
+    def load_task_result(self, project_id: str, task_id: str) -> dict[str, Any] | None:
+        """Load a project's task result from DB."""
+        doc = self._data_access.load_task_result(project_id, task_id)
         if doc is None:
             return None
         return {
@@ -135,15 +135,18 @@ class AgentSupportService:
 
     def load_available_parameters(
         self,
+        project_id: str,
         chip_id: str,
         qid: str | None = None,
     ) -> dict[str, Any]:
         """List distinct output parameter names recorded for a chip."""
         try:
-            names = self._data_access.load_distinct_output_parameter_names(chip_id, qid)
+            names = self._data_access.load_distinct_output_parameter_names(project_id, chip_id, qid)
         except (AttributeError, TypeError) as error:
             self._logger.warning("distinct() failed for output_parameter_names: %s", error)
-            docs = self._data_access.load_output_parameter_name_fallback_docs(chip_id, qid)
+            docs = self._data_access.load_output_parameter_name_fallback_docs(
+                project_id, chip_id, qid
+            )
             name_set: set[str] = set()
             for doc in docs:
                 if doc.output_parameter_names:

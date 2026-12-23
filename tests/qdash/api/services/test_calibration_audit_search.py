@@ -10,10 +10,10 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from qdash.api.services.calibration_audit_search import measure
+from qdash.api.services.calibration_audit.search import measure
 
 if TYPE_CHECKING:
-    from qdash.api.services.calibration_audit_records import AuditTaskProjection
+    from qdash.api.services.calibration_audit.records import AuditTaskProjection
 
 BASE = datetime(2026, 11, 20, tzinfo=UTC)
 

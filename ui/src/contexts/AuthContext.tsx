@@ -16,7 +16,13 @@ interface AuthContextType {
   accessToken: string | null;
   login: (username: string, password: string) => Promise<void>;
   logout: () => void;
+  /** True until the provider has read the session cookie. */
   loading: boolean;
+  /**
+   * True while a signed-in session waits for its user (`/auth/me`). False once the user is
+   * known or the request has failed, so callers can stop waiting for it.
+   */
+  userLoading: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -154,9 +160,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [logoutAsync, removeAuth, resetLogin, resetLogout]);
 
+  // The user is stored by an effect after the answer arrives, so it is still loading until then.
+  const userLoading = !!accessToken && user === null && !userError;
+
   const value = useMemo<AuthContextType>(
-    () => ({ user, username, accessToken, login, logout, loading }),
-    [user, username, accessToken, login, logout, loading],
+    () => ({ user, username, accessToken, login, logout, loading, userLoading }),
+    [user, username, accessToken, login, logout, loading, userLoading],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

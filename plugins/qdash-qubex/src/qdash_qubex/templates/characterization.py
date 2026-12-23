@@ -68,14 +68,14 @@ GE_CALIBRATION_TASKS: list[TaskCall] = [
         name="CreateDRAGPIPulse",
         run={"drag_pi_duration": 24, "shots": 2048, "interval": STANDARD_INTERVAL},
     ),
-    TaskCall(name="ReadoutClassification", run={"shots": 2048, "interval": LONG_INTERVAL}),
+    TaskCall(name="ReadoutClassification", run={"shots": 16384, "interval": LONG_INTERVAL}),
 ]
 
 GE_CHARACTERIZATION_TASKS: list[TaskCall] = [
     TaskCall(
         name="CheckT1Average",
         run={
-            "time_range": sweep.logspace(math.log10(100), math.log10(500_000), 51),
+            "time_range": sweep.logspace(math.log10(100), math.log10(1_000_000), 41),
             "shots": 1024,
             "interval": STANDARD_INTERVAL,
             "n_runs": 8,
@@ -84,7 +84,7 @@ GE_CHARACTERIZATION_TASKS: list[TaskCall] = [
     TaskCall(
         name="CheckT2EchoAverage",
         run={
-            "time_range": sweep.logspace(math.log10(300), math.log10(100_000), 51),
+            "time_range": sweep.logspace(math.log10(100), math.log10(1_000_000), 41),
             "shots": 1024,
             "interval": STANDARD_INTERVAL,
             "n_runs": 8,
@@ -95,7 +95,7 @@ GE_CHARACTERIZATION_TASKS: list[TaskCall] = [
         run={
             # Set qubit_detuning_range/resonator_detuning_range to explicit lists
             # here when the Qubex target-specific defaults are not appropriate.
-            "shots": 1024,
+            "shots": 512,
             "interval": STANDARD_INTERVAL,
             "target_min_qubit_detuning": -0.02,
         },
@@ -146,11 +146,11 @@ EF_CALIBRATION_TASKS: list[TaskCall] = [
     ),
     TaskCall(
         name="CreateEFHPIPulse",
-        run={"ef_hpi_duration": 32, "shots": 2048, "interval": SHORT_INTERVAL},
+        run={"ef_hpi_duration": 32, "shots": 2048, "interval": STANDARD_INTERVAL},
     ),
     TaskCall(
         name="CreateEFPIPulse",
-        run={"ef_pi_duration": 32, "shots": 2048, "interval": SHORT_INTERVAL},
+        run={"ef_pi_duration": 32, "shots": 2048, "interval": STANDARD_INTERVAL},
     ),
     TaskCall(name="EFReadoutClassification", run={"shots": 2048, "interval": LONG_INTERVAL}),
 ]
@@ -337,7 +337,7 @@ def characterization(
         steps=steps,
         default_run_parameters={
             "readout_duration": 1024,
-            "interval": STANDARD_INTERVAL,
+            "interval": 256 * 1024,
         },
         tags=tags,
     )

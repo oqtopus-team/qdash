@@ -114,13 +114,17 @@ regardless of change size, including documentation-only changes.
 
 ## Plugin Compatibility Guardrails
 
-Plugins built against `qdash-plugin-sdk` must keep loading across QDash releases. The reasons and
+The plugin system and `qdash-plugin-sdk` are experimental: until the contract stabilizes, a
+release may change or remove SDK interfaces without backward compatibility. The reasons and
 procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compatibility.mdx`.
 
 - Core internals may change freely; the contract is only what `qdash.plugin_sdk` exports.
   Plugins import only `qdash.plugin_sdk`, and core never imports a plugin implementation.
-- Never add a required method, parameter, or field to a stable SDK interface. Add a backend
-  feature as an optional `BackendCapability`, and give new event and model fields defaults.
+- Prefer additive changes: add a backend feature as an optional `BackendCapability`, and give new
+  event and model fields defaults. An intentional breaking change to the SDK is allowed while it is
+  experimental: run `task update-plugin-sdk-api-baseline`, review the baseline diff, update the
+  affected fixtures and tests under `tests/compatibility/`, and describe the migration in
+  `CHANGELOG.md`.
 - When core changes an object a plugin sees, adapt it on the core side
   (`src/qdash/workflow/backends/adapters.py`) instead of changing the contract.
 - Preserve scientific semantics and units: a measured `0` stays a value, `None` means missing,
@@ -134,13 +138,14 @@ procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compat
   `qdash-plugin-sdk` free of runtime dependencies beyond Pydantic and `typing-extensions`; a
   library it imports lazily and needs only for type checking belongs in
   `[dependency-groups].typecheck`, never in `[project].dependencies`.
-- Never rewrite the frozen fixtures under `tests/compatibility/plugins/` or
-  `tests/compatibility/contracts/`, and never run `task update-plugin-sdk-api-baseline` to hide
-  a regression; regenerate the baseline only for a reviewed, intended contract change.
+- Never run `task update-plugin-sdk-api-baseline` or edit `tests/compatibility/` fixtures to hide
+  a regression; change them only for a reviewed, intended contract change.
 - Run `task check-plugin-sdk-api` and `task test-compatibility` after changing the SDK, the plugin
-  registry, the event bus, the backend adapters, or a model plugins return. Pull requests also run
-  `scripts/check_plugin_sdk_api.py --check --base-ref <base>` and
-  `scripts/check_frozen_plugin_fixtures.py --base-ref <base>` against the base commit.
+  registry, the event bus, the backend adapters, or a model plugins return. While the SDK is
+  experimental, CI does not run the base-commit checks
+  (`scripts/check_plugin_sdk_api.py --check --base-ref <base>` and
+  `scripts/check_frozen_plugin_fixtures.py --base-ref <base>`); keep the scripts and their tests
+  for when the plugin system stabilizes.
 
 ## Python Conventions
 

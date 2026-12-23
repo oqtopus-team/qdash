@@ -11,7 +11,13 @@ from qdash.datamodel.user import USERNAME_PATTERN_DESCRIPTION, Username
 class ProjectCreate(BaseModel):
     """Request schema for creating a new project."""
 
-    name: str = Field(..., min_length=1, max_length=100, description="Project display name")
+    name: str = Field(
+        ...,
+        min_length=1,
+        max_length=100,
+        pattern=r"\S",
+        description="Project display name",
+    )
     description: str | None = Field(None, max_length=500, description="Project description")
     tags: list[str] = Field(default_factory=list, description="Project tags")
 
@@ -19,7 +25,9 @@ class ProjectCreate(BaseModel):
 class ProjectUpdate(BaseModel):
     """Request schema for updating a project."""
 
-    name: str | None = Field(None, min_length=1, max_length=100, description="Project display name")
+    name: str | None = Field(
+        None, min_length=1, max_length=100, pattern=r"\S", description="Project display name"
+    )
     description: str | None = Field(None, max_length=500, description="Project description")
     tags: list[str] | None = Field(None, description="Project tags")
     default_role: ProjectRole | None = Field(None, description="Default role for new members")
@@ -35,6 +43,10 @@ class ProjectResponse(BaseModel):
     description: str | None
     tags: list[str]
     default_role: ProjectRole
+    role: ProjectRole | None = Field(
+        default=None,
+        description="The requesting user's role in the project, when the response is for them",
+    )
     created_at: datetime
     updated_at: datetime
 

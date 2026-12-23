@@ -96,7 +96,17 @@ def convert_unit(value: float, from_unit: Unit | str, to_unit: Unit | str) -> fl
         raise ValueError(f"Cannot convert {from_unit!r} to {to_unit!r}") from None
     except (pint.errors.UndefinedUnitError, AttributeError, TypeError) as exc:
         raise ValueError(f"Unknown unit in {from_unit!r} -> {to_unit!r}: {exc}") from None
-    except (tokenize.TokenError, SyntaxError, AssertionError):
+    except (
+        tokenize.TokenError,
+        SyntaxError,
+        AssertionError,
+        pint.errors.DefinitionSyntaxError,
+        ZeroDivisionError,
+        KeyError,
+    ):
         # Pint's expression parser raises these for malformed strings such as "ns (" or "1/".
+        # Pint 0.25 raises TokenError/AssertionError where 0.26 raises DefinitionSyntaxError.
+        # On both, a literal zero divisor ("1/0") raises ZeroDivisionError, and a zero power
+        # ("ns ** 0") raises KeyError while Pint builds the unit container.
         raise ValueError(f"Malformed unit in {from_unit!r} -> {to_unit!r}") from None
     return _scale(number, factor)

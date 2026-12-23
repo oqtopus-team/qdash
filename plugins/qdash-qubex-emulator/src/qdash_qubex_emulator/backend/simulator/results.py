@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any, ClassVar, Protocol
 
 from qdash_qubex_emulator.device import EMULATOR_READOUT_AMPLITUDE
 
@@ -13,9 +13,6 @@ from .plotting import (
     _plot_iq_series,
     _plot_normalized_series,
 )
-
-if TYPE_CHECKING:
-    from .simulation import QubexEmulatorExperiment
 
 
 class _FallbackResult(dict):  # noqa: PLW1641 - mutable mapping, unhashable like dict
@@ -363,8 +360,17 @@ class _EmulatedCalibNote:
         del args, kwargs
 
 
+class _ControlParamsSource(Protocol):
+    """The experiment surface ``_EmulatedControlParams`` reads, kept here to avoid a cycle."""
+
+    CONTROL_AMPLITUDE_SCALE: ClassVar[float]
+
+    @property
+    def params(self) -> Any: ...
+
+
 class _EmulatedControlParams:
-    def __init__(self, experiment: QubexEmulatorExperiment) -> None:
+    def __init__(self, experiment: _ControlParamsSource) -> None:
         self._experiment = experiment
 
     def get_readout_amplitude(self, target: str) -> float:

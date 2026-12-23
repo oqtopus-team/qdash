@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 from pymongo import DESCENDING
+from pymongo.errors import DuplicateKeyError
 
 from qdash.common.units.metrics import merge_unit_average_buckets, metric_value_in_unit
 from qdash.datamodel.chip import ChipModel
@@ -106,7 +107,8 @@ class MongoChipRepository:
         Raises
         ------
         ValueError
-            If a chip with the same chip_id already exists in the project
+            If a chip with the same chip_id already exists in the project, including one
+            inserted concurrently after the existence check
 
         """
         # Check for existing chip
@@ -128,7 +130,12 @@ class MongoChipRepository:
             installed_at=chip.installed_at,
             system_info=chip.system_info,
         )
-        doc.insert()
+        try:
+            doc.insert()
+        except DuplicateKeyError as exc:
+            raise ValueError(
+                f"Chip {chip.chip_id} already exists in project {chip.project_id}"
+            ) from exc
         return self._to_model(doc)
 
     def get_current_chip(self, username: str) -> ChipModel | None:

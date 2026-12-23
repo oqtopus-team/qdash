@@ -23,7 +23,7 @@ export class ProjectsClient {
     }
 
     /**
-     * List all projects the user has access to.
+     * List the projects the user is an active member of, with the user's role in each.
      *
      * @param {ProjectsClient.RequestOptions} requestOptions - Request-specific configuration.
      *
@@ -90,6 +90,10 @@ export class ProjectsClient {
 
     /**
      * Create a new project with the current user as owner.
+     *
+     * System administrators and users an administrator allowed to create projects
+     * (``can_create_projects``) may call this; others receive 403. A user without a default
+     * project gets the new project as their default.
      *
      * @param {QDashApi.ProjectCreate} request
      * @param {ProjectsClient.RequestOptions} requestOptions - Request-specific configuration.
@@ -235,7 +239,11 @@ export class ProjectsClient {
     }
 
     /**
-     * Delete a project. Owner only.
+     * Delete a project and its memberships. Owner only.
+     *
+     * The owner's default project cannot be deleted; set another default first. A project
+     * with a running workflow or calibration cannot be deleted either (409). Users whose
+     * default it was are left without a default project.
      *
      * @param {QDashApi.DeleteProjectRequest} request
      * @param {ProjectsClient.RequestOptions} requestOptions - Request-specific configuration.
@@ -705,7 +713,11 @@ export class ProjectsClient {
     }
 
     /**
-     * Transfer project ownership to another user. Admin only.
+     * Transfer project ownership to another user.
+     *
+     * The project owner may transfer to an active member; a system administrator may transfer
+     * to any enabled user. The previous owner stays in the project as an editor, and the
+     * response's ``role`` is the caller's role after the transfer.
      *
      * @param {QDashApi.TransferProjectOwnershipRequest} request
      * @param {ProjectsClient.RequestOptions} requestOptions - Request-specific configuration.
@@ -784,6 +796,342 @@ export class ProjectsClient {
             _response.rawResponse,
             "POST",
             "/projects/{project_id}/transfer",
+        );
+    }
+
+    /**
+     * Classify each selected item as import, unchanged, conflict, or missing; writes nothing.
+     *
+     * Requires editor access to the destination project and viewer access to the source.
+     *
+     * @param {QDashApi.ProjectImportRequest} request
+     * @param {ProjectsClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.projects.previewProjectImport({
+     *         project_id: "project_id",
+     *         source_project_id: "source_project_id",
+     *         source_chip_id: "source_chip_id"
+     *     })
+     */
+    public previewProjectImport(
+        request: QDashApi.ProjectImportRequest,
+        requestOptions?: ProjectsClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ProjectImportPreviewResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__previewProjectImport(request, requestOptions));
+    }
+
+    private async __previewProjectImport(
+        request: QDashApi.ProjectImportRequest,
+        requestOptions?: ProjectsClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ProjectImportPreviewResponse>> {
+        const { project_id: projectId, ..._body } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `projects/${core.url.encodePathParam(projectId, errors.ApiError)}/imports/preview`,
+            ),
+            method: "POST",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(_body, requestOptions?.additionalBodyParameters),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return {
+                data: _response.body as QDashApi.ProjectImportPreviewResponse,
+                rawResponse: _response.rawResponse,
+            };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "POST",
+            "/projects/{project_id}/imports/preview",
+        );
+    }
+
+    /**
+     * Import the selected items and return the recorded audit entry.
+     *
+     * Conflicting destination values are replaced only with the ``overwrite`` policy. With a
+     * ``preview_token``, an import whose source or destination changed since that preview is
+     * refused with 409, as is an import into a chip another import is writing. Writes go to the
+     * destination calibration database only, never to backend files or hardware.
+     *
+     * @param {QDashApi.ProjectImportApplyRequest} request
+     * @param {ProjectsClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.projects.applyProjectImport({
+     *         project_id: "project_id",
+     *         source_project_id: "source_project_id",
+     *         source_chip_id: "source_chip_id"
+     *     })
+     */
+    public applyProjectImport(
+        request: QDashApi.ProjectImportApplyRequest,
+        requestOptions?: ProjectsClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ProjectImportRecordResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__applyProjectImport(request, requestOptions));
+    }
+
+    private async __applyProjectImport(
+        request: QDashApi.ProjectImportApplyRequest,
+        requestOptions?: ProjectsClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ProjectImportRecordResponse>> {
+        const { project_id: projectId, ..._body } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `projects/${core.url.encodePathParam(projectId, errors.ApiError)}/imports/apply`,
+            ),
+            method: "POST",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(_body, requestOptions?.additionalBodyParameters),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.ProjectImportRecordResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "POST",
+            "/projects/{project_id}/imports/apply",
+        );
+    }
+
+    /**
+     * List the project's import audit records, newest first.
+     *
+     * @param {QDashApi.ListProjectImportsRequest} request
+     * @param {ProjectsClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.projects.listProjectImports({
+     *         project_id: "project_id"
+     *     })
+     */
+    public listProjectImports(
+        request: QDashApi.ListProjectImportsRequest,
+        requestOptions?: ProjectsClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ProjectImportListResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__listProjectImports(request, requestOptions));
+    }
+
+    private async __listProjectImports(
+        request: QDashApi.ListProjectImportsRequest,
+        requestOptions?: ProjectsClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ProjectImportListResponse>> {
+        const { project_id: projectId, limit } = request;
+        const _queryParams: Record<string, unknown> = {
+            limit,
+        };
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `projects/${core.url.encodePathParam(projectId, errors.ApiError)}/imports`,
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.ProjectImportListResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/projects/{project_id}/imports",
+        );
+    }
+
+    /**
+     * Get one import audit record with its applied and skipped items.
+     *
+     * @param {QDashApi.GetProjectImportRequest} request
+     * @param {ProjectsClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.projects.getProjectImport({
+     *         project_id: "project_id",
+     *         import_id: "import_id"
+     *     })
+     */
+    public getProjectImport(
+        request: QDashApi.GetProjectImportRequest,
+        requestOptions?: ProjectsClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ProjectImportRecordResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getProjectImport(request, requestOptions));
+    }
+
+    private async __getProjectImport(
+        request: QDashApi.GetProjectImportRequest,
+        requestOptions?: ProjectsClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ProjectImportRecordResponse>> {
+        const { project_id: projectId, import_id: importId } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `projects/${core.url.encodePathParam(projectId, errors.ApiError)}/imports/${core.url.encodePathParam(importId, errors.ApiError)}`,
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.ProjectImportRecordResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/projects/{project_id}/imports/{import_id}",
         );
     }
 }

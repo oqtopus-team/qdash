@@ -204,8 +204,8 @@ class CreateZX90(QubexTask):
             default=None,
             description=(
                 "Safety factor for the adiabatic amplitude cap. Unset inherits "
-                "cr_adiabatic_safe_factor from CheckCrossResonance, else 0.75. A looser "
-                "value than the inherited one is rejected."
+                "cr_adiabatic_safe_factor from CheckCrossResonance, else 0.75. An explicit "
+                "value in (0, 1] overrides the inherited one."
             ),
         ),
         "max_amplitude": RunParameterSpec(
@@ -214,8 +214,8 @@ class CreateZX90(QubexTask):
             default=None,
             description=(
                 "Maximum CR amplitude. Unset inherits cr_max_amplitude from "
-                "CheckCrossResonance, else 1.0. A looser value than the inherited one is "
-                "rejected."
+                "CheckCrossResonance, else 1.0. An explicit value in (0, 1] overrides the "
+                "inherited one."
             ),
         ),
         "rotary_multiple": RunParameterSpec(

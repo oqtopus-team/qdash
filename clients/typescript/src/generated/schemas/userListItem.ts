@@ -22,6 +22,7 @@ export interface UserListItem {
   avatar_key?: UserListItemAvatarKey;
   disabled?: boolean;
   system_role?: SystemRole;
+  can_create_projects?: boolean;
   default_project_id?: UserListItemDefaultProjectId;
   must_change_password?: boolean;
 }

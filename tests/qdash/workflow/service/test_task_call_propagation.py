@@ -760,4 +760,5 @@ def test_check_templates_run_one_step_with_per_target_fail_fast(
             assert session.parameters["ramsey_long"]["run"] == {
                 "time_range": {"value": (0, 50_001, 500), "value_type": "np.arange"},
                 "detuning": {"value": 0.0002},
+                "interval": {"value": 384 * 1024},
             }
