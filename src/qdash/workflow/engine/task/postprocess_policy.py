@@ -79,19 +79,65 @@ def record_r2_metric(
     task_model.quality_metrics[QUALITY_METRIC_R2] = float(r2_value)
 
 
+def postprocess_r2(postprocess_result: PostProcessResult | None) -> float | None:
+    """The R² a postprocess result reports in ``quality_metrics``, or ``None``."""
+    if postprocess_result is None:
+        return None
+    return postprocess_result.quality_metrics.get(QUALITY_METRIC_R2)
+
+
+def record_quality_metrics(
+    state_manager: TaskStateManager,
+    task_name: str,
+    task_type: str,
+    qid: str,
+    postprocess_result: PostProcessResult,
+) -> None:
+    """Store the quality metrics a postprocess result reports on the qid's task.
+
+    They replace the metric of the same name recorded from ``RunResult.r2``, so a
+    postprocess ``r2`` wins. Called before the result is judged, so a rejected
+    result keeps its metrics. A metric that is not a finite number, which only a
+    result changed after validation can hold, is never stored; any value of that
+    name recorded earlier is cleared, and :func:`evaluate_r2` fails such an R².
+    """
+    metrics = postprocess_result.quality_metrics
+    if not metrics:
+        return
+    task_model = state_manager.get_task(task_name, task_type, qid)
+    for name, value in metrics.items():
+        if is_invalid_measurement(value):
+            logger.warning(
+                "Ignoring quality metric %s=%r of task=%s qid=%s: not a finite number",
+                name,
+                value,
+                task_name,
+                qid,
+            )
+            task_model.quality_metrics.pop(name, None)
+            continue
+        task_model.quality_metrics[name] = float(value)
+
+
 def evaluate_r2(
     result_processor: TaskResultProcessor,
     task: TaskProtocol,
     run_result: RunResult,
     qid: str,
+    postprocess_result: PostProcessResult | None = None,
 ) -> R2Evaluation:
     """Judge a qid's R² against the task threshold.
 
-    A run without R² passes. A missing value for ``qid`` fails without an
-    error; a value below the threshold, or one that is not a finite number,
-    fails with a deferred error.
+    The postprocess result's ``quality_metrics["r2"]`` is judged when it reports
+    one; otherwise ``run_result.r2`` for ``qid``. A run without R² passes. A
+    missing value for ``qid`` fails without an error; a value below the
+    threshold, or one that is not a finite number, fails with a deferred error.
     """
-    if not run_result.has_r2() or run_result.r2 is None:
+    reported = postprocess_r2(postprocess_result)
+    r2_by_qid: dict[str, float | None] | None = (
+        {qid: reported} if reported is not None else run_result.r2
+    )
+    if r2_by_qid is None:
         return R2_PASSED
     task_name = task.get_name()
     logger.warning(
@@ -99,19 +145,19 @@ def evaluate_r2(
         task_name,
         qid,
         task.r2_threshold,
-        run_result.r2,
+        r2_by_qid,
     )
-    r2_value = run_result.r2.get(qid)
+    r2_value = r2_by_qid.get(qid)
     if r2_value is None:
         logger.warning(
             "R² validation skipped because value is missing: task=%s qid=%s r2=%s",
             task_name,
             qid,
-            run_result.r2,
+            r2_by_qid,
         )
         return R2Evaluation(passed=False)
     try:
-        result_processor.validate_r2(run_result.r2, qid, task.r2_threshold)
+        result_processor.validate_r2(r2_by_qid, qid, task.r2_threshold)
     except R2ValidationError:
         if is_invalid_measurement(r2_value):
             logger.warning(
@@ -303,6 +349,10 @@ class PostprocessApplier:
         failed R² before the error is raised, so the calibration note is
         updated. If the backend save fails, committed outputs are rolled back.
 
+        The R² judged is the postprocess ``quality_metrics["r2"]`` when it reports
+        one, else ``run_result.r2``; reported quality metrics are recorded before the
+        result is judged, so a rejected result keeps them.
+
         A run that reports R² for other qids but not for ``qid`` commits nothing.
         It raises only with ``require_r2``, which a MUX member sets: the member
         never ran itself, so a missing R² means its result was never judged.
@@ -325,6 +375,8 @@ class PostprocessApplier:
         task_model.warnings = [*task_model.warnings, *postprocess_result.warnings]
 
         self._artifacts.save_postprocess_artifacts(postprocess_result, task_name, task_type, qid)
+        # Quality metrics, like warnings, are kept on a rejected result.
+        record_quality_metrics(self._state_manager, task_name, task_type, qid, postprocess_result)
         self._reject_validation_error(task, backend, postprocess_result, qid, execution_record)
 
         outputs = (
@@ -340,7 +392,9 @@ class PostprocessApplier:
             else None
         )
         # A failed or missing R² commits nothing; the backend save still records the note.
-        r2_evaluation = evaluate_r2(self._result_processor, task, run_result, qid)
+        r2_evaluation = evaluate_r2(
+            self._result_processor, task, run_result, qid, postprocess_result
+        )
         committed = False
         try:
             if outputs is not None and r2_evaluation.passed:

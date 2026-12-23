@@ -302,6 +302,7 @@ class QMTask(BaseTask):
         """
         raise NotImplementedError
 
+    @override
     def run_int(self, key: str) -> int:
         """Return run parameter ``key`` as an integer.
 
@@ -314,6 +315,7 @@ class QMTask(BaseTask):
             raise ValueError(f"{self.name} run parameter {key!r} must be an integer: {value!r}")
         return int(value)
 
+    @override
     def run_sweep(self, key: str) -> tuple[int, ...]:
         """Return the integer points of sweep run parameter ``key``.
 
@@ -341,6 +343,7 @@ class QMTask(BaseTask):
             raise ValueError(f"{self.name} run parameter {key!r} must hold integers")
         return tuple(int(p) for p in points)
 
+    @override
     def run_float(self, key: str) -> float:
         """Return run parameter ``key`` as a finite float.
 
@@ -359,6 +362,7 @@ class QMTask(BaseTask):
             )
         return float(value)
 
+    @override
     def run_str(self, key: str) -> str:
         """Return run parameter ``key`` as a non-empty string, such as a QuAM operation name.
 
@@ -484,6 +488,7 @@ class QMTask(BaseTask):
             )
         ]
 
+    @override
     def reject(
         self, qid: str, reason: str, figure: FigureArtifact | Sequence[FigureArtifact]
     ) -> PostProcessResult:

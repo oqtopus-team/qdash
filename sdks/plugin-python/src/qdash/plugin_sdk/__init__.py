@@ -67,6 +67,7 @@ from qdash.plugin_sdk.figures import (
     set_figure_role,
 )
 from qdash.plugin_sdk.input_resolution import ResolvedInputs, resolve_database_inputs
+from qdash.plugin_sdk.lease import ResourceBusyError, ResourceLease
 from qdash.plugin_sdk.logging import run_logger
 from qdash.plugin_sdk.manifest import (
     BackendCapability,
@@ -295,8 +296,10 @@ __all__ = [
     "ReanalysisResult",
     "ReanalysisSpec",
     "ResolvedInputs",
+    "ResourceBusyError",
     "ResourceConflictOneQubitScheduler",
     "ResourceConflictTwoQubitScheduler",
+    "ResourceLease",
     "RunParameterModel",
     "RunParameterSpec",
     "RunResult",

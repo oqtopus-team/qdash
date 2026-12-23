@@ -200,7 +200,7 @@ class CheckResonatorQubitMapping(QubexTask):
             "only one, use figure_index: 0."
         ),
     )
-    is_mux_level: bool = True
+    is_mux_level: ClassVar[bool] = True
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         # Optional: the candidates come from every MUX qubit, so the representative
         # may have no stored resonator. An explicit override replaces its candidate.

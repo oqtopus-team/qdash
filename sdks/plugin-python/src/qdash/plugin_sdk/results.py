@@ -4,6 +4,9 @@ These classes are used for communication between task preprocessing,
 execution, and postprocessing phases.
 """
 
+import math
+import numbers
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -54,6 +57,15 @@ def _without_non_finite(parameter: Any) -> Any:
     }
 
 
+def _is_finite_real(value: object) -> bool:
+    if _is_bool_like(value) or not isinstance(value, numbers.Real):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 class PreProcessResult(BaseModel):
     """Result class for task preprocessing.
 
@@ -97,6 +109,11 @@ class PostProcessResult(BaseModel):
         weak peak, or a fit at the edge of its search range). Unlike
         ``validation_error`` they leave the task completed; they are recorded
         on the task result for review.
+    quality_metrics : dict[str, float]
+        Finite numeric fit metrics for this qid, such as ``"r2"``. QDash records them on
+        the task result even when the result is rejected, and judges ``"r2"`` against the
+        task's ``r2_threshold`` in place of ``RunResult.r2`` for this qid. Bools, NaN, and
+        infinities are refused; leave a metric out when the fit did not produce one.
     """
 
     model_config = {"arbitrary_types_allowed": True}
@@ -106,6 +123,7 @@ class PostProcessResult(BaseModel):
     raw_data: list[Any] = Field(default_factory=list)
     validation_error: str | None = None
     warnings: list[TaskWarning] = Field(default_factory=list)
+    quality_metrics: dict[str, float] = Field(default_factory=dict)
 
     @model_validator(mode="before")
     @classmethod
@@ -131,6 +149,32 @@ class PostProcessResult(BaseModel):
         if isinstance(values, dict):
             return {name: _revalidation_input(value) for name, value in values.items()}
         return values
+
+    @field_validator("quality_metrics", mode="before")
+    @classmethod
+    def _reject_invalid_quality_metrics(cls, values: Any) -> Any:
+        """Refuse a metric that is a bool or not a finite real number.
+
+        A bool would be coerced to ``1.0``/``0.0`` and pass a threshold as a perfect fit, and
+        a numeric string would hide a type error, so both are refused before Pydantic coerces
+        them. NumPy numbers pass; NumPy bools do not. Any mapping is checked, not only a
+        ``dict``, and a plain ``dict`` is returned so nothing reaches Pydantic unchecked.
+        """
+        if not isinstance(values, Mapping):
+            return values
+        items = list(values.items())
+        bad_names = sorted(repr(name) for name, _ in items if not isinstance(name, str))
+        if bad_names:
+            msg = f"Quality metric names must be strings (names: {', '.join(bad_names)})"
+            raise ValueError(msg)
+        invalid = sorted(str(name) for name, value in items if not _is_finite_real(value))
+        if invalid:
+            msg = (
+                "Quality metrics must be finite numbers, not bools, NaN, infinities, or "
+                f"other values (metrics: {', '.join(invalid)})"
+            )
+            raise ValueError(msg)
+        return dict(items)
 
 
 class RunResult(BaseModel):

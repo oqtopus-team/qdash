@@ -205,7 +205,7 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
     )
-    is_mux_level: bool = True
+    is_mux_level: ClassVar[bool] = True
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_frequency": RunParameterSpec(

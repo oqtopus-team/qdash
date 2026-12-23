@@ -193,7 +193,7 @@ class CheckResonatorSpectroscopy(QubexTask):
             "evaluate that figure with figure_index: 0; do not ask for figure_indices: [1, 0]."
         ),
     )
-    is_mux_level: bool = True
+    is_mux_level: ClassVar[bool] = True
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "frequency_range": RunParameterSpec(
