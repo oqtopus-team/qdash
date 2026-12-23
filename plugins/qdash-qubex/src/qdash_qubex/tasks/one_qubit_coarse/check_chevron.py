@@ -19,8 +19,8 @@ from qdash.plugin_sdk import (
     outputs,
     run_logger,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
     first_validation_error,

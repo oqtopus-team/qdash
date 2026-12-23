@@ -21,6 +21,7 @@ from qdash.datamodel.calibration_plan import (
 )
 from qdash.datamodel.task_call import TaskCall, calls_json
 from qdash.workflow.service._internal.flows import pipeline_flow
+from qdash.workflow.service._internal.pipeline_runner import run_pipeline
 from qdash.workflow.service._internal.plan_approval import (
     ApprovedPlanCheck,
     PlanApprovalMismatch,
@@ -296,8 +297,11 @@ def test_a_mismatch_stops_the_run_before_any_reservation_or_execution(
     env = pipeline_execution_env
     session = _owner(env)
     with pytest.raises(PlanApprovalMismatch, match="target_qids"):
-        session.run_pipeline(
-            QubitTargets(["0"]), steps=[GenerateCRSchedule()], approved_plan=_transform_plan(["1"])
+        run_pipeline(
+            session,
+            QubitTargets(["0"]),
+            steps=[GenerateCRSchedule()],
+            approved_plan=_transform_plan(["1"]),
         )
     assert env.lock.try_lock_calls == []
     assert env.records == []
@@ -310,8 +314,11 @@ def test_a_matching_plan_runs(
 ) -> None:
     env = pipeline_execution_env
     session = _owner(env)
-    session.run_pipeline(
-        QubitTargets(["0"]), steps=[GenerateCRSchedule()], approved_plan=_transform_plan(["0"])
+    run_pipeline(
+        session,
+        QubitTargets(["0"]),
+        steps=[GenerateCRSchedule()],
+        approved_plan=_transform_plan(["0"]),
     )
     assert env.lock.try_lock_calls == ["exec-reserved"]
     assert [record.status for record in env.records] == ["completed"]

@@ -366,3 +366,43 @@ class TestMongoCalibrationNoteRepository:
         assert collection.update is not None
         assert collection.update["$set"]["user_id"] == "usr_alice"
         assert "user_id" not in collection.update["$setOnInsert"]
+
+    def test_merge_note_fields_does_not_read_back_the_master_note(
+        self, init_db: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each worker's merge is one update; the chip-wide note is never sent back."""
+        collection = init_db[CalibrationNoteDocument.Settings.name]
+        calls: list[str] = []
+        for name in ("update_one", "find_one_and_update"):
+            method = getattr(collection, name)
+
+            def recording(*args: Any, _name: str = name, _method: Any = method, **kw: Any) -> Any:
+                calls.append(_name)
+                return _method(*args, **kw)
+
+            monkeypatch.setattr(collection, name, recording)
+        monkeypatch.setattr(
+            MongoCalibrationNoteRepository,
+            "_user_id_for_username",
+            staticmethod(lambda username: "usr_alice"),
+        )
+        query = {
+            "task_id": "master",
+            "chip_id": "64Qv3",
+            "project_id": "project-1",
+            "username": "alice",
+            "execution_id": "20240101-001",
+        }
+        repo = MongoCalibrationNoteRepository()
+
+        repo.merge_note_fields(query, {"rabi_params": {"Q00": {"amplitude": 0.1}}})
+        repo.merge_note_fields(query, {"rabi_params": {"Q01": {"amplitude": 0.2}}})
+
+        assert calls == ["update_one", "update_one"]
+        stored = collection.find_one(query)
+        assert stored is not None
+        assert stored["note"] == {
+            "rabi_params": {"Q00": {"amplitude": 0.1}, "Q01": {"amplitude": 0.2}}
+        }
+        assert stored["version"] == 2
+        assert stored["user_id"] == "usr_alice"

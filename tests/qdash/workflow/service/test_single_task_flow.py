@@ -44,7 +44,7 @@ class RecordingSession(ExecutionRuntime):
         RecordingSession.instances.append(self)
 
     @override
-    def _initialize(self, qids: list[str], *, connect_backend: bool = True) -> None:
+    def initialize(self, qids: list[str], *, connect_backend: bool = True) -> None:
         self.initialized_qids = qids
         self._initialized = True
 

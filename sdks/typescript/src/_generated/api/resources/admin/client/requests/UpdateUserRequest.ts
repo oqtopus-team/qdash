@@ -15,4 +15,6 @@ export interface UpdateUserRequest {
     avatar_key?: string | null;
     disabled?: boolean | null;
     system_role?: QDashApi.SystemRole | null;
+    /** Allow or deny the user creating projects they own */
+    can_create_projects?: boolean | null;
 }

@@ -5,11 +5,16 @@ import typing
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
 from ..types.member_response import MemberResponse
+from ..types.project_import_list_response import ProjectImportListResponse
+from ..types.project_import_preview_response import ProjectImportPreviewResponse
+from ..types.project_import_record_response import ProjectImportRecordResponse
 from ..types.project_response import ProjectResponse
 from ..types.project_role import ProjectRole
 from ..types.qdash_api_schemas_project_member_list_response import QdashApiSchemasProjectMemberListResponse
 from ..types.qdash_api_schemas_project_project_list_response import QdashApiSchemasProjectProjectListResponse
 from .raw_client import AsyncRawProjectsClient, RawProjectsClient
+from .types.project_import_apply_request_conflict_policy import ProjectImportApplyRequestConflictPolicy
+from .types.project_import_request_conflict_policy import ProjectImportRequestConflictPolicy
 
 # this is used as the default value for optional parameters
 OMIT = typing.cast(typing.Any, ...)
@@ -34,7 +39,7 @@ class ProjectsClient:
         self, *, request_options: typing.Optional[RequestOptions] = None
     ) -> QdashApiSchemasProjectProjectListResponse:
         """
-        List all projects the user has access to.
+        List the projects the user is an active member of, with the user's role in each.
 
         Parameters
         ----------
@@ -70,6 +75,10 @@ class ProjectsClient:
     ) -> ProjectResponse:
         """
         Create a new project with the current user as owner.
+
+        System administrators and users an administrator allowed to create projects
+        (``can_create_projects``) may call this; others receive 403. A user without a default
+        project gets the new project as their default.
 
         Parameters
         ----------
@@ -145,7 +154,11 @@ class ProjectsClient:
 
     def delete_project(self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None) -> None:
         """
-        Delete a project. Owner only.
+        Delete a project and its memberships. Owner only.
+
+        The owner's default project cannot be deleted; set another default first. A project
+        with a running workflow or calibration cannot be deleted either (409). Users whose
+        default it was are left without a default project.
 
         Parameters
         ----------
@@ -415,7 +428,11 @@ class ProjectsClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ProjectResponse:
         """
-        Transfer project ownership to another user. Admin only.
+        Transfer project ownership to another user.
+
+        The project owner may transfer to an active member; a system administrator may transfer
+        to any enabled user. The previous owner stays in the project as an editor, and the
+        response's ``role`` is the caller's role after the transfer.
 
         Parameters
         ----------
@@ -454,6 +471,274 @@ class ProjectsClient:
         )
         return _response.data
 
+    def preview_project_import(
+        self,
+        project_id: str,
+        *,
+        source_project_id: str,
+        source_chip_id: str,
+        target_chip_id: typing.Optional[str] = OMIT,
+        include_chip_metadata: typing.Optional[bool] = OMIT,
+        include_parameters: typing.Optional[bool] = OMIT,
+        qids: typing.Optional[typing.Sequence[str]] = OMIT,
+        coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
+        conflict_policy: typing.Optional[ProjectImportRequestConflictPolicy] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ProjectImportPreviewResponse:
+        """
+        Classify each selected item as import, unchanged, conflict, or missing; writes nothing.
+
+        Requires editor access to the destination project and viewer access to the source.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        source_project_id : str
+            Project to import from
+
+        source_chip_id : str
+            Source chip
+
+        target_chip_id : typing.Optional[str]
+            Destination chip; defaults to the source chip ID
+
+        include_chip_metadata : typing.Optional[bool]
+            Compare and import chip size and topology
+
+        include_parameters : typing.Optional[bool]
+            Import calibration parameters
+
+        qids : typing.Optional[typing.Sequence[str]]
+            Qubit IDs to import
+
+        coupling_ids : typing.Optional[typing.Sequence[str]]
+            Coupling IDs to import
+
+        parameter_names : typing.Optional[typing.Sequence[str]]
+            Parameter names to import
+
+        conflict_policy : typing.Optional[ProjectImportRequestConflictPolicy]
+            Whether to overwrite destination values that differ
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ProjectImportPreviewResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.projects.preview_project_import(
+            project_id="project_id",
+            source_project_id="source_project_id",
+            source_chip_id="source_chip_id",
+        )
+        """
+        _response = self._raw_client.preview_project_import(
+            project_id,
+            source_project_id=source_project_id,
+            source_chip_id=source_chip_id,
+            target_chip_id=target_chip_id,
+            include_chip_metadata=include_chip_metadata,
+            include_parameters=include_parameters,
+            qids=qids,
+            coupling_ids=coupling_ids,
+            parameter_names=parameter_names,
+            conflict_policy=conflict_policy,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def apply_project_import(
+        self,
+        project_id: str,
+        *,
+        source_project_id: str,
+        source_chip_id: str,
+        target_chip_id: typing.Optional[str] = OMIT,
+        include_chip_metadata: typing.Optional[bool] = OMIT,
+        include_parameters: typing.Optional[bool] = OMIT,
+        qids: typing.Optional[typing.Sequence[str]] = OMIT,
+        coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
+        conflict_policy: typing.Optional[ProjectImportApplyRequestConflictPolicy] = OMIT,
+        preview_token: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ProjectImportRecordResponse:
+        """
+        Import the selected items and return the recorded audit entry.
+
+        Conflicting destination values are replaced only with the ``overwrite`` policy. With a
+        ``preview_token``, an import whose source or destination changed since that preview is
+        refused with 409, as is an import into a chip another import is writing. Writes go to the
+        destination calibration database only, never to backend files or hardware.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        source_project_id : str
+            Project to import from
+
+        source_chip_id : str
+            Source chip
+
+        target_chip_id : typing.Optional[str]
+            Destination chip; defaults to the source chip ID
+
+        include_chip_metadata : typing.Optional[bool]
+            Compare and import chip size and topology
+
+        include_parameters : typing.Optional[bool]
+            Import calibration parameters
+
+        qids : typing.Optional[typing.Sequence[str]]
+            Qubit IDs to import
+
+        coupling_ids : typing.Optional[typing.Sequence[str]]
+            Coupling IDs to import
+
+        parameter_names : typing.Optional[typing.Sequence[str]]
+            Parameter names to import
+
+        conflict_policy : typing.Optional[ProjectImportApplyRequestConflictPolicy]
+            Whether to overwrite destination values that differ
+
+        preview_token : typing.Optional[str]
+            The preview_token of the reviewed preview; the import is refused with 409 when the source or destination has changed since
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ProjectImportRecordResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.projects.apply_project_import(
+            project_id="project_id",
+            source_project_id="source_project_id",
+            source_chip_id="source_chip_id",
+        )
+        """
+        _response = self._raw_client.apply_project_import(
+            project_id,
+            source_project_id=source_project_id,
+            source_chip_id=source_chip_id,
+            target_chip_id=target_chip_id,
+            include_chip_metadata=include_chip_metadata,
+            include_parameters=include_parameters,
+            qids=qids,
+            coupling_ids=coupling_ids,
+            parameter_names=parameter_names,
+            conflict_policy=conflict_policy,
+            preview_token=preview_token,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def list_project_imports(
+        self,
+        project_id: str,
+        *,
+        limit: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ProjectImportListResponse:
+        """
+        List the project's import audit records, newest first.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        limit : typing.Optional[int]
+            Maximum records to return
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ProjectImportListResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.projects.list_project_imports(
+            project_id="project_id",
+        )
+        """
+        _response = self._raw_client.list_project_imports(project_id, limit=limit, request_options=request_options)
+        return _response.data
+
+    def get_project_import(
+        self, project_id: str, import_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ProjectImportRecordResponse:
+        """
+        Get one import audit record with its applied and skipped items.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        import_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ProjectImportRecordResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.projects.get_project_import(
+            project_id="project_id",
+            import_id="import_id",
+        )
+        """
+        _response = self._raw_client.get_project_import(project_id, import_id, request_options=request_options)
+        return _response.data
+
 
 class AsyncProjectsClient:
     def __init__(self, *, client_wrapper: AsyncClientWrapper):
@@ -474,7 +759,7 @@ class AsyncProjectsClient:
         self, *, request_options: typing.Optional[RequestOptions] = None
     ) -> QdashApiSchemasProjectProjectListResponse:
         """
-        List all projects the user has access to.
+        List the projects the user is an active member of, with the user's role in each.
 
         Parameters
         ----------
@@ -518,6 +803,10 @@ class AsyncProjectsClient:
     ) -> ProjectResponse:
         """
         Create a new project with the current user as owner.
+
+        System administrators and users an administrator allowed to create projects
+        (``can_create_projects``) may call this; others receive 403. A user without a default
+        project gets the new project as their default.
 
         Parameters
         ----------
@@ -609,7 +898,11 @@ class AsyncProjectsClient:
 
     async def delete_project(self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None) -> None:
         """
-        Delete a project. Owner only.
+        Delete a project and its memberships. Owner only.
+
+        The owner's default project cannot be deleted; set another default first. A project
+        with a running workflow or calibration cannot be deleted either (409). Users whose
+        default it was are left without a default project.
 
         Parameters
         ----------
@@ -927,7 +1220,11 @@ class AsyncProjectsClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ProjectResponse:
         """
-        Transfer project ownership to another user. Admin only.
+        Transfer project ownership to another user.
+
+        The project owner may transfer to an active member; a system administrator may transfer
+        to any enabled user. The previous owner stays in the project as an editor, and the
+        response's ``role`` is the caller's role after the transfer.
 
         Parameters
         ----------
@@ -972,4 +1269,306 @@ class AsyncProjectsClient:
         _response = await self._raw_client.transfer_project_ownership(
             project_id, username=username, role=role, request_options=request_options
         )
+        return _response.data
+
+    async def preview_project_import(
+        self,
+        project_id: str,
+        *,
+        source_project_id: str,
+        source_chip_id: str,
+        target_chip_id: typing.Optional[str] = OMIT,
+        include_chip_metadata: typing.Optional[bool] = OMIT,
+        include_parameters: typing.Optional[bool] = OMIT,
+        qids: typing.Optional[typing.Sequence[str]] = OMIT,
+        coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
+        conflict_policy: typing.Optional[ProjectImportRequestConflictPolicy] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ProjectImportPreviewResponse:
+        """
+        Classify each selected item as import, unchanged, conflict, or missing; writes nothing.
+
+        Requires editor access to the destination project and viewer access to the source.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        source_project_id : str
+            Project to import from
+
+        source_chip_id : str
+            Source chip
+
+        target_chip_id : typing.Optional[str]
+            Destination chip; defaults to the source chip ID
+
+        include_chip_metadata : typing.Optional[bool]
+            Compare and import chip size and topology
+
+        include_parameters : typing.Optional[bool]
+            Import calibration parameters
+
+        qids : typing.Optional[typing.Sequence[str]]
+            Qubit IDs to import
+
+        coupling_ids : typing.Optional[typing.Sequence[str]]
+            Coupling IDs to import
+
+        parameter_names : typing.Optional[typing.Sequence[str]]
+            Parameter names to import
+
+        conflict_policy : typing.Optional[ProjectImportRequestConflictPolicy]
+            Whether to overwrite destination values that differ
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ProjectImportPreviewResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.projects.preview_project_import(
+                project_id="project_id",
+                source_project_id="source_project_id",
+                source_chip_id="source_chip_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.preview_project_import(
+            project_id,
+            source_project_id=source_project_id,
+            source_chip_id=source_chip_id,
+            target_chip_id=target_chip_id,
+            include_chip_metadata=include_chip_metadata,
+            include_parameters=include_parameters,
+            qids=qids,
+            coupling_ids=coupling_ids,
+            parameter_names=parameter_names,
+            conflict_policy=conflict_policy,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def apply_project_import(
+        self,
+        project_id: str,
+        *,
+        source_project_id: str,
+        source_chip_id: str,
+        target_chip_id: typing.Optional[str] = OMIT,
+        include_chip_metadata: typing.Optional[bool] = OMIT,
+        include_parameters: typing.Optional[bool] = OMIT,
+        qids: typing.Optional[typing.Sequence[str]] = OMIT,
+        coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
+        conflict_policy: typing.Optional[ProjectImportApplyRequestConflictPolicy] = OMIT,
+        preview_token: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ProjectImportRecordResponse:
+        """
+        Import the selected items and return the recorded audit entry.
+
+        Conflicting destination values are replaced only with the ``overwrite`` policy. With a
+        ``preview_token``, an import whose source or destination changed since that preview is
+        refused with 409, as is an import into a chip another import is writing. Writes go to the
+        destination calibration database only, never to backend files or hardware.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        source_project_id : str
+            Project to import from
+
+        source_chip_id : str
+            Source chip
+
+        target_chip_id : typing.Optional[str]
+            Destination chip; defaults to the source chip ID
+
+        include_chip_metadata : typing.Optional[bool]
+            Compare and import chip size and topology
+
+        include_parameters : typing.Optional[bool]
+            Import calibration parameters
+
+        qids : typing.Optional[typing.Sequence[str]]
+            Qubit IDs to import
+
+        coupling_ids : typing.Optional[typing.Sequence[str]]
+            Coupling IDs to import
+
+        parameter_names : typing.Optional[typing.Sequence[str]]
+            Parameter names to import
+
+        conflict_policy : typing.Optional[ProjectImportApplyRequestConflictPolicy]
+            Whether to overwrite destination values that differ
+
+        preview_token : typing.Optional[str]
+            The preview_token of the reviewed preview; the import is refused with 409 when the source or destination has changed since
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ProjectImportRecordResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.projects.apply_project_import(
+                project_id="project_id",
+                source_project_id="source_project_id",
+                source_chip_id="source_chip_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.apply_project_import(
+            project_id,
+            source_project_id=source_project_id,
+            source_chip_id=source_chip_id,
+            target_chip_id=target_chip_id,
+            include_chip_metadata=include_chip_metadata,
+            include_parameters=include_parameters,
+            qids=qids,
+            coupling_ids=coupling_ids,
+            parameter_names=parameter_names,
+            conflict_policy=conflict_policy,
+            preview_token=preview_token,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def list_project_imports(
+        self,
+        project_id: str,
+        *,
+        limit: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ProjectImportListResponse:
+        """
+        List the project's import audit records, newest first.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        limit : typing.Optional[int]
+            Maximum records to return
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ProjectImportListResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.projects.list_project_imports(
+                project_id="project_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.list_project_imports(
+            project_id, limit=limit, request_options=request_options
+        )
+        return _response.data
+
+    async def get_project_import(
+        self, project_id: str, import_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ProjectImportRecordResponse:
+        """
+        Get one import audit record with its applied and skipped items.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        import_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ProjectImportRecordResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.projects.get_project_import(
+                project_id="project_id",
+                import_id="import_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_project_import(project_id, import_id, request_options=request_options)
         return _response.data

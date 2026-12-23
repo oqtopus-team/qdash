@@ -25,7 +25,7 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
-from qdash_qubex.tasks import params
+from qdash_qubex import params
 from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks._runtime.validation import (
     require_ef_configuration,

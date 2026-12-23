@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { driver, type PopoverDOM } from "driver.js";
 import "driver.js/dist/driver.css";
+// After driver.css, so the QDash overrides win at equal specificity.
+import "./coachmarks.css";
 
 import { useToast } from "@/components/ui/Toast";
 

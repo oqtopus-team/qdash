@@ -20,7 +20,7 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
-from qdash_qubex.tasks import params
+from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
     first_validation_error,

@@ -1285,6 +1285,24 @@ class ArchiveFlowResponse(BaseModel):
     """
 
 
+class ArtifactMetadataResponse(BaseModel):
+    """
+    File metadata of a calibration artifact in any format.
+    """
+
+    filename: Annotated[str, Field(title="Filename")]
+    extension: Annotated[str, Field(title="Extension")]
+    """
+    Lowercase file extension without the dot, or empty
+    """
+    media_type: Annotated[str, Field(title="Media Type")]
+    size_bytes: Annotated[int, Field(ge=0, title="Size Bytes")]
+    previewable: Annotated[bool, Field(title="Previewable")]
+    """
+    Whether `previewArtifactByPath` can build a table preview of the file
+    """
+
+
 class ArtifactPreviewResponse(BaseModel):
     """
     Tabular preview of a NetCDF calibration artifact.
@@ -2350,6 +2368,17 @@ class ExpectedVersion(RootModel[int]):
     root: Annotated[int, Field(ge=0, title="Expected Version")]
     """
     Reject with 409 unless the dashboard is still at this version; omit to update whatever is stored
+    """
+
+
+class DefaultProjectUpdate(BaseModel):
+    """
+    Request to change the current user's default project.
+    """
+
+    project_id: Annotated[str, Field(min_length=1, title="Project Id")]
+    """
+    Project the user is an active member of
     """
 
 
@@ -5606,7 +5635,7 @@ class ProjectCreate(BaseModel):
     Request schema for creating a new project.
     """
 
-    name: Annotated[str, Field(max_length=100, min_length=1, title="Name")]
+    name: Annotated[str, Field(max_length=100, min_length=1, pattern="\\S", title="Name")]
     """
     Project display name
     """
@@ -5617,6 +5646,334 @@ class ProjectCreate(BaseModel):
     tags: Annotated[list[str] | None, Field(title="Tags")] = None
     """
     Project tags
+    """
+
+
+class TargetChipId(RootModel[str]):
+    root: Annotated[
+        str,
+        Field(
+            max_length=128,
+            min_length=1,
+            pattern="^[A-Za-z0-9_.-]+$",
+            title="Target Chip Id",
+        ),
+    ]
+    """
+    Destination chip; defaults to the source chip ID
+    """
+
+
+class ConflictPolicy(StrEnum):
+    """
+    Whether to overwrite destination values that differ
+    """
+
+    skip = "skip"
+    overwrite = "overwrite"
+
+
+class PreviewToken(RootModel[str]):
+    root: Annotated[str, Field(max_length=128, title="Preview Token")]
+    """
+    The preview_token of the reviewed preview; the import is refused with 409 when the source or destination has changed since
+    """
+
+
+class ProjectImportApplyRequest(BaseModel):
+    """
+    An import request, optionally bound to the preview it was reviewed from.
+    """
+
+    source_project_id: Annotated[str, Field(min_length=1, title="Source Project Id")]
+    """
+    Project to import from
+    """
+    source_chip_id: Annotated[
+        str,
+        Field(
+            max_length=128,
+            min_length=1,
+            pattern="^[A-Za-z0-9_.-]+$",
+            title="Source Chip Id",
+        ),
+    ]
+    """
+    Source chip
+    """
+    target_chip_id: Annotated[TargetChipId | None, Field(title="Target Chip Id")] = None
+    """
+    Destination chip; defaults to the source chip ID
+    """
+    include_chip_metadata: Annotated[bool, Field(title="Include Chip Metadata")] = True
+    """
+    Compare and import chip size and topology
+    """
+    include_parameters: Annotated[bool, Field(title="Include Parameters")] = True
+    """
+    Import calibration parameters
+    """
+    qids: Annotated[list[str] | None, Field(max_length=2048, title="Qids")] = None
+    """
+    Qubit IDs to import
+    """
+    coupling_ids: Annotated[list[str] | None, Field(max_length=2048, title="Coupling Ids")] = None
+    """
+    Coupling IDs to import
+    """
+    parameter_names: Annotated[
+        list[str] | None, Field(max_length=2048, title="Parameter Names")
+    ] = None
+    """
+    Parameter names to import
+    """
+    conflict_policy: Annotated[ConflictPolicy, Field(title="Conflict Policy")] = ConflictPolicy.skip
+    """
+    Whether to overwrite destination values that differ
+    """
+    preview_token: Annotated[PreviewToken | None, Field(title="Preview Token")] = None
+    """
+    The preview_token of the reviewed preview; the import is refused with 409 when the source or destination has changed since
+    """
+
+
+class ProjectImportCounts(BaseModel):
+    """
+    How many items fall into each action, and after an import, each outcome.
+    """
+
+    import_count: Annotated[int, Field(title="Import Count")] = 0
+    unchanged_count: Annotated[int, Field(title="Unchanged Count")] = 0
+    conflict_count: Annotated[int, Field(title="Conflict Count")] = 0
+    missing_count: Annotated[int, Field(title="Missing Count")] = 0
+    applied_count: Annotated[int, Field(title="Applied Count")] = 0
+    skipped_count: Annotated[int, Field(title="Skipped Count")] = 0
+
+
+class TargetType2(StrEnum):
+    chip = "chip"
+    qubit = "qubit"
+    coupling = "coupling"
+
+
+class Action(StrEnum):
+    import_ = "import"
+    unchanged = "unchanged"
+    conflict = "conflict"
+    missing = "missing"
+
+
+class ProjectImportPreviewItem(BaseModel):
+    """
+    One chip, qubit parameter, or coupling parameter and what an import does with it.
+    """
+
+    target_type: Annotated[TargetType2, Field(title="Target Type")]
+    qid: Annotated[str, Field(title="Qid")] = ""
+    """
+    Qubit or coupling ID; empty for the chip
+    """
+    parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
+    """
+    Parameter name; empty for the chip
+    """
+    action: Annotated[Action, Field(title="Action")]
+    source_value: Annotated[Any | None, Field(title="Source Value")] = None
+    destination_value: Annotated[Any | None, Field(title="Destination Value")] = None
+    source_unit: Annotated[str, Field(title="Source Unit")] = ""
+    destination_unit: Annotated[str, Field(title="Destination Unit")] = ""
+    source_calibrated_at: Annotated[AwareDatetime | None, Field(title="Source Calibrated At")] = (
+        None
+    )
+    destination_calibrated_at: Annotated[
+        AwareDatetime | None, Field(title="Destination Calibrated At")
+    ] = None
+    reason: Annotated[str, Field(title="Reason")] = ""
+    """
+    Why the item has this action
+    """
+    blocked: Annotated[bool, Field(title="Blocked")] = False
+    """
+    Never written under any conflict policy, for example for an incompatible unit
+    """
+    problem: Annotated[str | None, Field(title="Problem")] = None
+    """
+    Why the source value cannot be imported, such as NaN; an import that would write it is refused
+    """
+
+
+class ConflictPolicy1(StrEnum):
+    skip = "skip"
+    overwrite = "overwrite"
+
+
+class ProjectImportPreviewResponse(BaseModel):
+    """
+    A deterministic preview of an import; nothing is written.
+    """
+
+    destination_project_id: Annotated[str, Field(title="Destination Project Id")]
+    source_project_id: Annotated[str, Field(title="Source Project Id")]
+    source_chip_id: Annotated[str, Field(title="Source Chip Id")]
+    target_chip_id: Annotated[str, Field(title="Target Chip Id")]
+    target_chip_exists: Annotated[bool, Field(title="Target Chip Exists")]
+    conflict_policy: Annotated[ConflictPolicy1, Field(title="Conflict Policy")]
+    counts: ProjectImportCounts
+    items: Annotated[list[ProjectImportPreviewItem], Field(title="Items")]
+    repair_count: Annotated[int, Field(title="Repair Count")] = 0
+    """
+    Unchanged values whose records an earlier interrupted import left unfinished; an import completes them
+    """
+    preview_token: Annotated[str, Field(title="Preview Token")]
+    """
+    Digest of the previewed state; pass it to apply to detect changes
+    """
+
+
+class Status16(StrEnum):
+    """
+    running while the import writes, failed when it stopped after writing some items
+    """
+
+    running = "running"
+    completed = "completed"
+    failed = "failed"
+
+
+class ConflictPolicy3(StrEnum):
+    """
+    Whether to overwrite destination values that differ
+    """
+
+    skip = "skip"
+    overwrite = "overwrite"
+
+
+class ProjectImportRequest(BaseModel):
+    """
+    What to import from a source project into the destination project in the path.
+
+    Empty ``qids`` and ``coupling_ids`` select every qubit and coupling of the source chip;
+    an empty ``parameter_names`` selects every current parameter of each selected target.
+    """
+
+    source_project_id: Annotated[str, Field(min_length=1, title="Source Project Id")]
+    """
+    Project to import from
+    """
+    source_chip_id: Annotated[
+        str,
+        Field(
+            max_length=128,
+            min_length=1,
+            pattern="^[A-Za-z0-9_.-]+$",
+            title="Source Chip Id",
+        ),
+    ]
+    """
+    Source chip
+    """
+    target_chip_id: Annotated[TargetChipId | None, Field(title="Target Chip Id")] = None
+    """
+    Destination chip; defaults to the source chip ID
+    """
+    include_chip_metadata: Annotated[bool, Field(title="Include Chip Metadata")] = True
+    """
+    Compare and import chip size and topology
+    """
+    include_parameters: Annotated[bool, Field(title="Include Parameters")] = True
+    """
+    Import calibration parameters
+    """
+    qids: Annotated[list[str] | None, Field(max_length=2048, title="Qids")] = None
+    """
+    Qubit IDs to import
+    """
+    coupling_ids: Annotated[list[str] | None, Field(max_length=2048, title="Coupling Ids")] = None
+    """
+    Coupling IDs to import
+    """
+    parameter_names: Annotated[
+        list[str] | None, Field(max_length=2048, title="Parameter Names")
+    ] = None
+    """
+    Parameter names to import
+    """
+    conflict_policy: Annotated[ConflictPolicy3, Field(title="Conflict Policy")] = (
+        ConflictPolicy3.skip
+    )
+    """
+    Whether to overwrite destination values that differ
+    """
+
+
+class Outcome(StrEnum):
+    applied = "applied"
+    skipped = "skipped"
+    none = "none"
+
+
+class ProjectImportResultItem(BaseModel):
+    """
+    One applied or skipped item of an import.
+
+    A skipped item carries no source value or identifiers, since it never reached the
+    destination and destination members may not be able to view the source project.
+    """
+
+    target_type: Annotated[TargetType2, Field(title="Target Type")]
+    qid: Annotated[str, Field(title="Qid")] = ""
+    parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
+    action: Annotated[Action, Field(title="Action")]
+    outcome: Annotated[Outcome, Field(title="Outcome")]
+    reason: Annotated[str, Field(title="Reason")] = ""
+    source_value: Annotated[Any | None, Field(title="Source Value")] = None
+    destination_value: Annotated[Any | None, Field(title="Destination Value")] = None
+    source_calibrated_at: Annotated[AwareDatetime | None, Field(title="Source Calibrated At")] = (
+        None
+    )
+    source_execution_id: Annotated[str | None, Field(title="Source Execution Id")] = None
+    source_task_id: Annotated[str | None, Field(title="Source Task Id")] = None
+    source_entity_id: Annotated[str | None, Field(title="Source Entity Id")] = None
+
+
+class ProjectImportSelection(BaseModel):
+    """
+    The resource selection an import was run with.
+    """
+
+    include_chip_metadata: Annotated[bool, Field(title="Include Chip Metadata")]
+    include_parameters: Annotated[bool, Field(title="Include Parameters")]
+    qids: Annotated[list[str], Field(title="Qids")]
+    coupling_ids: Annotated[list[str], Field(title="Coupling Ids")]
+    parameter_names: Annotated[list[str], Field(title="Parameter Names")]
+
+
+class ConflictPolicy4(StrEnum):
+    skip = "skip"
+    overwrite = "overwrite"
+
+
+class ProjectImportSummary(BaseModel):
+    """
+    An import audit record without its items.
+    """
+
+    import_id: Annotated[str, Field(title="Import Id")]
+    destination_project_id: Annotated[str, Field(title="Destination Project Id")]
+    source_project_id: Annotated[str, Field(title="Source Project Id")]
+    source_chip_id: Annotated[str, Field(title="Source Chip Id")]
+    target_chip_id: Annotated[str, Field(title="Target Chip Id")]
+    actor: Annotated[str, Field(title="Actor")]
+    imported_at: Annotated[AwareDatetime, Field(title="Imported At")]
+    conflict_policy: Annotated[ConflictPolicy4, Field(title="Conflict Policy")]
+    selection: ProjectImportSelection
+    counts: ProjectImportCounts
+    chip_created: Annotated[bool, Field(title="Chip Created")]
+    provenance_activity_id: Annotated[str, Field(title="Provenance Activity Id")]
+    status: Annotated[Status16, Field(title="Status")] = Status16.completed
+    """
+    running while the import writes, failed when it stopped after writing some items
     """
 
 
@@ -5650,7 +6007,7 @@ class ProjectRole(StrEnum):
 
 
 class Name4(RootModel[str]):
-    root: Annotated[str, Field(max_length=100, min_length=1, title="Name")]
+    root: Annotated[str, Field(max_length=100, min_length=1, pattern="\\S", title="Name")]
     """
     Project display name
     """
@@ -6694,7 +7051,7 @@ class SeedImportSource(StrEnum):
     manual = "manual"
 
 
-class Status16(StrEnum):
+class Status18(StrEnum):
     new = "new"
     same = "same"
     different = "different"
@@ -6712,7 +7069,7 @@ class SeedQubitComparison(BaseModel):
     """
     Unit QDash stores the value in; empty when the stored record has none.
     """
-    status: Annotated[Status16, Field(title="Status")]
+    status: Annotated[Status18, Field(title="Status")]
 
 
 class Note(RootModel[str]):
@@ -6839,7 +7196,7 @@ class StopAgentSessionRequest(BaseModel):
     """
 
 
-class Outcome(StrEnum):
+class Outcome1(StrEnum):
     """
     stopped: this request ended the session. already_stopped: an earlier request with this key stopped it. already_ended: it had already ended another way (completed, cancelled, or expired), and this request changed nothing
     """
@@ -7778,6 +8135,10 @@ class UpdateUserRequest(BaseModel):
     avatar_key: Annotated[str | None, Field(title="Avatar Key")] = None
     disabled: Annotated[bool | None, Field(title="Disabled")] = None
     system_role: SystemRole | None = None
+    can_create_projects: Annotated[bool | None, Field(title="Can Create Projects")] = None
+    """
+    Allow or deny the user creating projects they own
+    """
 
 
 class User(BaseModel):
@@ -7794,6 +8155,10 @@ class User(BaseModel):
     default_project_id: Annotated[str | None, Field(title="Default Project Id")] = None
     must_change_password: Annotated[bool, Field(title="Must Change Password")] = False
     system_role: SystemRole = SystemRole.user
+    can_create_projects: Annotated[bool, Field(title="Can Create Projects")] = False
+    """
+    Whether an administrator allowed the user to create projects they own
+    """
 
 
 class Source14(StrEnum):
@@ -7899,6 +8264,7 @@ class UserDetailResponse(BaseModel):
     avatar_key: Annotated[str | None, Field(title="Avatar Key")] = None
     disabled: Annotated[bool, Field(title="Disabled")] = False
     system_role: SystemRole = SystemRole.user
+    can_create_projects: Annotated[bool, Field(title="Can Create Projects")] = False
     default_project_id: Annotated[str | None, Field(title="Default Project Id")] = None
     must_change_password: Annotated[bool, Field(title="Must Change Password")] = False
     created_at: Annotated[AwareDatetime | None, Field(title="Created At")] = None
@@ -7917,6 +8283,7 @@ class UserListItem(BaseModel):
     avatar_key: Annotated[str | None, Field(title="Avatar Key")] = None
     disabled: Annotated[bool, Field(title="Disabled")] = False
     system_role: SystemRole = SystemRole.user
+    can_create_projects: Annotated[bool, Field(title="Can Create Projects")] = False
     default_project_id: Annotated[str | None, Field(title="Default Project Id")] = None
     must_change_password: Annotated[bool, Field(title="Must Change Password")] = False
 
@@ -7961,6 +8328,10 @@ class UserWithToken(BaseModel):
     default_project_id: Annotated[str | None, Field(title="Default Project Id")] = None
     must_change_password: Annotated[bool, Field(title="Must Change Password")] = False
     system_role: SystemRole = SystemRole.user
+    can_create_projects: Annotated[bool, Field(title="Can Create Projects")] = False
+    """
+    Whether an administrator allowed the user to create projects they own
+    """
     access_token: Annotated[str, Field(title="Access Token")]
     initial_password: Annotated[str | None, Field(title="Initial Password")] = None
 
@@ -11324,6 +11695,39 @@ class PipelineStepTypeInfo(BaseModel):
     """
 
 
+class ProjectImportListResponse(BaseModel):
+    """
+    Recent imports into a project, newest first.
+    """
+
+    imports: Annotated[list[ProjectImportSummary], Field(title="Imports")]
+    total: Annotated[int, Field(title="Total")]
+
+
+class ProjectImportRecordResponse(BaseModel):
+    """
+    An import audit record with its applied and skipped items.
+    """
+
+    import_id: Annotated[str, Field(title="Import Id")]
+    destination_project_id: Annotated[str, Field(title="Destination Project Id")]
+    source_project_id: Annotated[str, Field(title="Source Project Id")]
+    source_chip_id: Annotated[str, Field(title="Source Chip Id")]
+    target_chip_id: Annotated[str, Field(title="Target Chip Id")]
+    actor: Annotated[str, Field(title="Actor")]
+    imported_at: Annotated[AwareDatetime, Field(title="Imported At")]
+    conflict_policy: Annotated[ConflictPolicy1, Field(title="Conflict Policy")]
+    selection: ProjectImportSelection
+    counts: ProjectImportCounts
+    chip_created: Annotated[bool, Field(title="Chip Created")]
+    provenance_activity_id: Annotated[str, Field(title="Provenance Activity Id")]
+    status: Annotated[Status16, Field(title="Status")] = Status16.completed
+    """
+    running while the import writes, failed when it stopped after writing some items
+    """
+    items: Annotated[list[ProjectImportResultItem], Field(title="Items")]
+
+
 class ProjectResponse(BaseModel):
     """
     Response schema for project information.
@@ -11336,6 +11740,10 @@ class ProjectResponse(BaseModel):
     description: Annotated[str | None, Field(title="Description")]
     tags: Annotated[list[str], Field(title="Tags")]
     default_role: ProjectRole
+    role: ProjectRole | None = None
+    """
+    The requesting user's role in the project, when the response is for them
+    """
     created_at: Annotated[AwareDatetime, Field(title="Created At")]
     updated_at: Annotated[AwareDatetime, Field(title="Updated At")]
 
@@ -11642,7 +12050,7 @@ class StopAgentSessionResponse(BaseModel):
     What a stop request did, read back from QDash's records.
     """
 
-    outcome: Annotated[Outcome, Field(title="Outcome")]
+    outcome: Annotated[Outcome1, Field(title="Outcome")]
     """
     stopped: this request ended the session. already_stopped: an earlier request with this key stopped it. already_ended: it had already ended another way (completed, cancelled, or expired), and this request changed nothing
     """

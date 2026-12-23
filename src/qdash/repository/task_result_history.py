@@ -6,6 +6,7 @@ history persistence operations.
 
 import logging
 import math
+from collections.abc import Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, TypeAlias, TypeVar
 
@@ -32,7 +33,7 @@ from qdash.repository.metric_pipeline import FINITE_METRIC_VALUE_STAGE
 from qdash.repository.types import MetricAggregateResult, MetricAggregates
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
 
     from qdash.plugin_sdk import Unit
 
@@ -315,11 +316,13 @@ class MongoTaskResultHistoryRepository:
         )
 
     def update_progress(
-        self, *, project_id: str | None, task_id: str, progress: dict[str, object]
+        self, *, project_id: str | None, task_ids: Sequence[str], progress: dict[str, object]
     ) -> None:
-        """Store live progress in the task's calibration metadata."""
-        TaskResultHistoryDocument.get_collection().update_one(
-            {"project_id": project_id, "task_id": task_id},
+        """Store one live progress snapshot in each given task's calibration metadata."""
+        if not task_ids:
+            return
+        TaskResultHistoryDocument.get_collection().update_many(
+            {"project_id": project_id, "task_id": {"$in": list(task_ids)}},
             {"$set": {"note.progress": progress}},
         )
 

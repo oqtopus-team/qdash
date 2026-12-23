@@ -402,6 +402,21 @@ describe("buildForumThreadZip", () => {
     expect(md).toContain("Legacy **markdown** content.");
   });
 
+  it.each([
+    ["an unknown block type", [{ type: "notABlock", content: "Block text" }]],
+    ["a nested child of an unknown type", [{ type: "paragraph", children: [{ type: "bogus" }] }]],
+    ["a non-object props", [{ type: "paragraph", props: "bold" }]],
+  ])("rejects when content_blocks has %s", async (_label, contentBlocks) => {
+    const post = makePost({
+      number: 10,
+      title: "Malformed blocks",
+      content: "Stored **markdown** content.",
+      content_blocks: contentBlocks,
+    });
+
+    await expect(buildForumThreadZip(post, [])).rejects.toThrow();
+  });
+
   it("keeps the original URL when fetch rejects or responds with ok: false", async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url === "/api/forum/images/rejects.png") {

@@ -13,7 +13,7 @@ from qubex.experiment.models.result import Result
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import BaseTask, inputs
-from qdash_qubex.tasks import params
+from qdash_qubex import params
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
     OneQubitBatchRunner,

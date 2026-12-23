@@ -10,7 +10,7 @@ import pytest
 
 import qdash.api.services.execution.service as execution_service
 from qdash.api.adapters.prefect import flow_runs as prefect_flow_runs
-from qdash.api.services.calibration_session_lifecycle import CalibrationSessionLifecycle
+from qdash.api.services.calibration_session.lifecycle import CalibrationSessionLifecycle
 from qdash.api.services.execution import RUNNING_LOCK_RECONCILE_INTERVAL_SECONDS
 from qdash.api.services.execution_reconciliation import (
     MISSING_FLOW_RUN_GRACE_SECONDS,

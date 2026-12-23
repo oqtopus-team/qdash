@@ -151,3 +151,78 @@ def test_find_on_chip_requires_the_chip_and_the_project(init_db: Any) -> None:
     assert found.execution_id == "e-1"
     assert repo.find_on_chip("proj-1", "chip-2", "e-1") is None
     assert repo.find_on_chip("proj-1", "chip-1", "e-2") is None
+
+
+def test_heads_skip_excluded_executions_without_a_nin_query(init_db: Any, monkeypatch: Any) -> None:
+    day = datetime(2026, 12, 1, tzinfo=UTC)
+    for minute in range(12):
+        _started(f"e-{minute:02d}", day + timedelta(minutes=minute))
+    _started("e-other", day + timedelta(minutes=30), project_id="proj-2")
+    collection = ExecutionHistoryDocument.get_collection()
+    queries: list[dict[str, Any]] = []
+    find = collection.find
+
+    def recording_find(query: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        queries.append(query)
+        return find(query, *args, **kwargs)
+
+    monkeypatch.setattr(collection, "find", recording_find)
+    repo = MongoExecutionHistoryRepository()
+    excluded = frozenset({"e-11", "e-10", "e-08", "e-03"})
+
+    heads = repo.list_heads_by_chip(
+        project_id="proj-1", chip_id="chip-1", started_between=None, excluding=excluded, limit=3
+    )
+    unlimited = repo.list_heads_by_chip(
+        project_id="proj-1", chip_id="chip-1", started_between=None, excluding=excluded, limit=20
+    )
+
+    assert [head["execution_id"] for head in heads] == ["e-09", "e-07", "e-06"]
+    assert len(unlimited) == 8
+    assert queries
+    assert all("execution_id" not in query for query in queries)
+    assert (
+        repo.list_heads_by_chip(
+            project_id="proj-1", chip_id="chip-1", started_between=None, excluding=(), limit=0
+        )
+        == []
+    )
+
+
+def test_count_started_by_local_hour_groups_by_wall_clock_hour_and_status(
+    init_db: Any,
+) -> None:
+    # Asia/Kolkata is UTC+05:30, so a local hour starts at half past a UTC hour.
+    _started("e-1", datetime(2026, 12, 1, 18, 29, tzinfo=UTC))  # 23:59 local, Dec 1
+    _started("e-2", datetime(2026, 12, 1, 18, 30, tzinfo=UTC))  # 00:00 local, Dec 2
+    _started("e-3", datetime(2026, 12, 1, 18, 45, tzinfo=UTC))  # 00:15 local, Dec 2
+    _execution("e-4", "failed")
+    ExecutionHistoryDocument.get_collection().update_one(
+        {"execution_id": "e-4"}, {"$set": {"start_at": datetime(2026, 12, 1, 19, 0, tzinfo=UTC)}}
+    )
+    _started("e-old", datetime(2026, 11, 1, tzinfo=UTC))
+    _started("e-other", datetime(2026, 12, 1, 19, 0, tzinfo=UTC), project_id="proj-2")
+    repo = MongoExecutionHistoryRepository()
+
+    rows = repo.count_started_by_local_hour(
+        project_id="proj-1",
+        chip_id="chip-1",
+        since=datetime(2026, 11, 30, tzinfo=UTC),
+        timezone="Asia/Kolkata",
+    )
+
+    counted = sorted((r.year, r.day_of_year, r.hour, r.status, r.count) for r in rows)
+    assert counted == [
+        (2026, 335, 23, "completed", 1),
+        (2026, 336, 0, "completed", 2),
+        (2026, 336, 0, "failed", 1),
+    ]
+    assert (
+        repo.count_started_by_local_hour(
+            project_id="proj-1",
+            chip_id="other-chip",
+            since=datetime(2026, 11, 30, tzinfo=UTC),
+            timezone="UTC",
+        )
+        == []
+    )

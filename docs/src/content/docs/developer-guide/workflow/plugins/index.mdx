@@ -14,6 +14,14 @@ task to the built-in package instead, see
 to drop a single task file into a deployment, see
 [custom task directories](/developer-guide/workflow/engine-architecture/#add-a-custom-task-outside-the-package).
 
+<Aside type="caution" title="Experimental">
+The plugin system and `qdash-plugin-sdk` are experimental. A QDash release may change or remove
+SDK interfaces without backward compatibility until the plugin contract stabilizes, so pin the
+QDash and `qdash-plugin-sdk` versions your plugin is tested against and expect to update it on
+upgrades. [Compatibility and Stability](/developer-guide/workflow/plugins/compatibility/)
+describes what the checks guard today.
+</Aside>
+
 | Plugin | What it shows |
 | --- | --- |
 | `examples/minimal-backend-plugin/` | The starter: a standalone package, outside the QDash workspace, that imports only the standard library and `qdash.plugin_sdk` |

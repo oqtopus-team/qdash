@@ -24,9 +24,9 @@ from qdash.api.schemas.agent_session import (
     SubmitAgentActionRequest,
 )
 from qdash.api.schemas.task_file import ListTaskInfoResponse, TaskInfo
-from qdash.api.services.agent_session import AgentSessionService
-from qdash.api.services.agent_session.mappers import request_hash
-from qdash.api.services.agent_session_gate import raw_document
+from qdash.api.services.agent.session.mappers import request_hash
+from qdash.api.services.agent.session.service import AgentSessionService
+from qdash.api.services.calibration_session.agent_gate import raw_document
 from qdash.datamodel.agent_session import (
     AgentActionType,
     AgentAutonomy,

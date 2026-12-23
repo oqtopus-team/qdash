@@ -22,8 +22,8 @@ from qdash.plugin_sdk import (
     outputs,
     run_logger,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.sweep import (
     max_readout_span_ghz,
     record_default_max_readout_span,

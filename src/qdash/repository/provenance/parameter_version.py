@@ -4,6 +4,7 @@ import logging
 from datetime import datetime
 from typing import Any, TypeAlias
 
+from pymongo import DESCENDING
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
@@ -236,6 +237,75 @@ class MongoParameterVersionRepository:
             invalidated_at=invalidated_at,
             chip_id=chip_id,
         )
+
+    def withdraw_version(self, *, project_id: str, entity_id: str) -> None:
+        """Undo a version a writer recorded without the right to, restoring what it superseded.
+
+        While the version is still current, it keeps its place in the history with an empty
+        validity (``valid_until`` equal to ``valid_from``), and the newest lower-numbered
+        version it superseded becomes current again. Once a later version has superseded it, that later
+        version is the current one, so nothing is restored. A writer that learns, after
+        recording, that another writer took over the parameter calls this so the other
+        writer's version stays the only current one.
+        """
+        collection = ParameterVersionDocument.get_collection()
+        version = ParameterVersionDocument.find_one(
+            {"project_id": project_id, "entity_id": entity_id}
+        ).run()
+        if version is None:
+            return
+        withdrawn = collection.update_one(
+            {"_id": version.id, "valid_until": None},
+            {"$set": {"valid_until": version.valid_from}},
+        )
+        if not withdrawn.matched_count:
+            return
+        # Only the version it directly superseded comes back. Versions recorded within the same
+        # millisecond share that end time, and the older of them were already superseded by
+        # the newest one, so restoring them too would leave several current versions.
+        previous = collection.find_one(
+            {
+                "project_id": project_id,
+                "parameter_name": version.parameter_name,
+                "qid": version.qid,
+                "chip_id": version.chip_id,
+                "version": {"$lt": version.version},
+                "valid_until": version.valid_from,
+            },
+            sort=[("version", DESCENDING)],
+        )
+        if previous is not None:
+            collection.update_one({"_id": previous["_id"]}, {"$set": {"valid_until": None}})
+
+    def restore_current(
+        self, *, project_id: str, entity_ids: list[str], invalidated_at: datetime
+    ) -> None:
+        """Make versions current again that ``invalidate_current`` ended at ``invalidated_at``.
+
+        A parameter that meanwhile gained another current version keeps that one alone.
+        """
+        if not entity_ids:
+            return
+        collection = ParameterVersionDocument.get_collection()
+        ended = collection.find(
+            {
+                "project_id": project_id,
+                "entity_id": {"$in": entity_ids},
+                "valid_until": invalidated_at,
+            }
+        )
+        for row in ended:
+            has_current = collection.find_one(
+                {
+                    "project_id": project_id,
+                    "parameter_name": row["parameter_name"],
+                    "qid": row["qid"],
+                    "chip_id": row.get("chip_id"),
+                    "valid_until": None,
+                }
+            )
+            if has_current is None:
+                collection.update_one({"_id": row["_id"]}, {"$set": {"valid_until": None}})
 
     def get_current(
         self,

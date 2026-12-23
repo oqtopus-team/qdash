@@ -19,7 +19,7 @@ from prefect.client.orchestration import get_client
 from prefect.client.schemas.actions import DeploymentScheduleCreate, WorkPoolCreate
 from prefect.exceptions import ObjectAlreadyExists, ObjectNotFound
 
-from qdash.api.services.flow.inspection import FlowInspectionError, inspect_flow_source
+from qdash.api.lib.flow_inspection import FlowInspectionError, inspect_flow_source
 from qdash.api.services.orchestration import DeploymentRegistrationError
 from qdash.common.user_flows import (
     is_valid_user_flow_name,

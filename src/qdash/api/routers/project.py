@@ -3,10 +3,10 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 
 from qdash.api.dependencies.aliases import ProjectServiceDep
-from qdash.api.lib.auth import AdminUserDep, CurrentUserDep
+from qdash.api.lib.auth import CurrentUserDep
 from qdash.api.lib.project import (
     ProjectContext,
     get_project_context_from_path,
@@ -23,7 +23,7 @@ from qdash.api.schemas.project import (
     ProjectUpdate,
 )
 from qdash.api.services.project_service import ProjectService
-from qdash.datamodel.user import SystemRole
+from qdash.datamodel.project import ProjectRole
 
 logger = logging.getLogger(__name__)
 
@@ -48,23 +48,20 @@ def create_project(
     current_user: CurrentUserDep,
     service: ProjectServiceDep,
 ) -> ProjectResponse:
-    """Create a new project with the current user as owner."""
+    """Create a new project with the current user as owner.
+
+    System administrators and users an administrator allowed to create projects
+    (``can_create_projects``) may call this; others receive 403. A user without a default
+    project gets the new project as their default.
+    """
     logger.debug("Creating project '%s' for user %s", project_data.name, current_user.username)
-
-    if current_user.system_role != SystemRole.ADMIN:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only administrators can create projects.",
-        )
-
-    project = service.create_project(
-        owner_username=current_user.username,
+    project = service.create_owned_project(
+        current_user,
         name=project_data.name,
         description=project_data.description,
         tags=project_data.tags,
     )
-
-    return ProjectService.to_project_response(project)
+    return ProjectService.to_project_response(project, ProjectRole.OWNER)
 
 
 @router.get(
@@ -76,13 +73,13 @@ def list_projects(
     current_user: CurrentUserDep,
     service: ProjectServiceDep,
 ) -> ProjectListResponse:
-    """List all projects the user has access to."""
+    """List the projects the user is an active member of, with the user's role in each."""
     logger.debug("Listing projects for user %s", current_user.username)
 
-    projects = service.list_projects(current_user.username)
+    projects = service.list_projects_with_roles(current_user.username)
 
     return ProjectListResponse(
-        projects=[ProjectService.to_project_response(p) for p in projects],
+        projects=[ProjectService.to_project_response(p, role) for p, role in projects],
         total=len(projects),
     )
 
@@ -96,7 +93,7 @@ def get_project(
     ctx: Annotated[ProjectContext, Depends(get_project_context_from_path)],
 ) -> ProjectResponse:
     """Get details of a specific project."""
-    return ProjectService.to_project_response(ctx.project)
+    return ProjectService.to_project_response(ctx.project, ctx.role)
 
 
 @router.patch(
@@ -119,7 +116,7 @@ def update_project(
             "default_role": project_data.default_role,
         },
     )
-    return ProjectService.to_project_response(project)
+    return ProjectService.to_project_response(project, ctx.role)
 
 
 @router.delete(
@@ -132,9 +129,13 @@ def delete_project(
     ctx: Annotated[ProjectContext, Depends(get_project_context_owner_from_path)],
     service: ProjectServiceDep,
 ) -> None:
-    """Delete a project. Owner only."""
-    logger.warning("Deleting project %s by user %s", ctx.project_id, ctx.user.username)
-    service.delete_project(ctx.project_id, ctx.project)
+    """Delete a project and its memberships. Owner only.
+
+    The owner's default project cannot be deleted; set another default first. A project
+    with a running workflow or calibration cannot be deleted either (409). Users whose
+    default it was are left without a default project.
+    """
+    service.delete_owned_project(ctx.project, ctx.user)
 
 
 # --- Member Management ---
@@ -229,13 +230,17 @@ def remove_member(
 def transfer_ownership(
     project_id: str,
     new_owner: MemberInvite,
-    admin: AdminUserDep,
+    current_user: CurrentUserDep,
     service: ProjectServiceDep,
 ) -> ProjectResponse:
-    """Transfer project ownership to another user. Admin only."""
-    project = service.transfer_ownership(
-        project_id=project_id,
-        new_owner_username=new_owner.username,
-        admin_username=admin.username,
+    """Transfer project ownership to another user.
+
+    The project owner may transfer to an active member; a system administrator may transfer
+    to any enabled user. The previous owner stays in the project as an editor, and the
+    response's ``role`` is the caller's role after the transfer.
+    """
+    project = service.transfer_ownership_as(
+        current_user, project_id=project_id, new_owner_username=new_owner.username
     )
-    return ProjectService.to_project_response(project)
+    # The caller's role after the transfer: a previous owner is now an editor.
+    return ProjectService.to_project_response(project, service.member_role(project, current_user))

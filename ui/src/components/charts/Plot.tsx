@@ -36,17 +36,6 @@ interface PlotProps {
   onRelayout?: (event: PlotRelayoutEvent) => void;
 }
 
-const typedPlotly = Plotly as unknown as {
-  Plots: { resize: (div: HTMLElement) => void };
-  react: (
-    div: HTMLElement,
-    data: PlotProps["data"],
-    layout?: PlotProps["layout"],
-    config?: PlotProps["config"],
-  ) => Promise<HTMLElement>;
-  purge: (div: HTMLElement) => void;
-};
-
 const PLOTLY_EVENTS = [
   ["plotly_selected", "onSelected"],
   ["plotly_click", "onClick"],
@@ -55,6 +44,7 @@ const PLOTLY_EVENTS = [
   ["plotly_relayout", "onRelayout"],
 ] as const;
 
+/** Renders a Plotly figure into a div, themed to the active color scheme. */
 export default function Plot({
   data,
   layout: layoutProp,
@@ -113,8 +103,7 @@ export default function Plot({
 
     let cancelled = false;
 
-    void typedPlotly
-      .react(container, data, layout, config)
+    void Plotly.react(container, data, layout, config)
       .then((graphDiv) => {
         if (cancelled) return;
 
@@ -158,7 +147,7 @@ export default function Plot({
     const container = containerRef.current;
     if (!container) return;
 
-    const resize = () => typedPlotly.Plots.resize(container);
+    const resize = () => Plotly.Plots.resize(container);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resize);
     observer?.observe(container);
     window.addEventListener("resize", resize);
@@ -176,7 +165,7 @@ export default function Plot({
     return () => {
       if (!container) return;
       handlersRef.current.onPurge?.(figureRef.current, container);
-      typedPlotly.purge(container);
+      Plotly.purge(container);
     };
   }, []);
 

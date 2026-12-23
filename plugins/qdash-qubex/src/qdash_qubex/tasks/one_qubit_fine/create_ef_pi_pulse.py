@@ -18,8 +18,8 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.validation import (
     DEFAULT_RABI_R2_THRESHOLD,
     finite_value_error,

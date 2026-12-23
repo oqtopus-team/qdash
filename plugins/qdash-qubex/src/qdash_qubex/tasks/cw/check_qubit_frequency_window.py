@@ -24,12 +24,12 @@ from qdash.plugin_sdk import (
     run_logger,
     set_figure_role,
 )
+from qdash_qubex import params
 from qdash_qubex.analysis.spectroscopy import (
     DEFAULT_MIN_WINDOW_GHZ,
     create_qubit_frequency_window_figure,
     estimate_qubit_frequency_window,
 )
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks.base import QubexTask
 
 if TYPE_CHECKING:

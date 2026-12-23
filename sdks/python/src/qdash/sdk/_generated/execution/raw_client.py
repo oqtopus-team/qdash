@@ -20,6 +20,7 @@ from ..errors.not_found_error import NotFoundError
 from ..errors.service_unavailable_error import ServiceUnavailableError
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
 from ..types.agent_session_graph_response import AgentSessionGraphResponse
+from ..types.artifact_metadata_response import ArtifactMetadataResponse
 from ..types.artifact_preview_response import ArtifactPreviewResponse
 from ..types.cancel_execution_response import CancelExecutionResponse
 from ..types.detail import Detail
@@ -256,6 +257,76 @@ class RawExecutionClient:
                 raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
             yield _stream()
+
+    def get_artifact_metadata(
+        self, *, path: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[ArtifactMetadataResponse]:
+        """
+        Return the name, format, media type, and size of an artifact in any format.
+
+        Raw data a plugin stores in a format QDash cannot preview, such as HDF5, NPZ, or
+        Parquet, is described here so the UI can show it and offer a download.
+
+        Parameters
+        ----------
+        path : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ArtifactMetadataResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "executions/artifact/metadata",
+            method="GET",
+            params={
+                "path": path,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ArtifactMetadataResponse,
+                    parse_obj_as(
+                        type_=ArtifactMetadataResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def preview_artifact_by_path(
         self, *, path: str, request_options: typing.Optional[RequestOptions] = None
@@ -1394,6 +1465,76 @@ class AsyncRawExecutionClient:
                 raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
             yield await _stream()
+
+    async def get_artifact_metadata(
+        self, *, path: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[ArtifactMetadataResponse]:
+        """
+        Return the name, format, media type, and size of an artifact in any format.
+
+        Raw data a plugin stores in a format QDash cannot preview, such as HDF5, NPZ, or
+        Parquet, is described here so the UI can show it and offer a download.
+
+        Parameters
+        ----------
+        path : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ArtifactMetadataResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "executions/artifact/metadata",
+            method="GET",
+            params={
+                "path": path,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ArtifactMetadataResponse,
+                    parse_obj_as(
+                        type_=ArtifactMetadataResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def preview_artifact_by_path(
         self, *, path: str, request_options: typing.Optional[RequestOptions] = None

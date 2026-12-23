@@ -36,7 +36,7 @@ from qdash.api.schemas.calibration_pipeline import (
     ResolvedPipelineTargets,
     ValidatePipelineResponse,
 )
-from qdash.api.services.agent_execution_links import utc
+from qdash.api.services.calibration_session.agent_execution_links import utc
 from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_pipeline import SPEC_VERSION, CalibrationPipelineSpec
 from qdash.datamodel.calibration_plan import (

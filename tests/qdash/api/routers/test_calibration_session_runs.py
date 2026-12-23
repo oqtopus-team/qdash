@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures("lab")
 
-READER = "qdash.api.services.calibration_session_lifecycle.read_prefect_flow_states"
+READER = "qdash.api.services.calibration_session.lifecycle.read_prefect_flow_states"
 
 
 class FakePrefect:
@@ -202,7 +202,7 @@ class TestFlowStatus:
 
 class TestLookup:
     def test_a_run_past_the_detail_page_is_found(self, test_client, flows):
-        from qdash.api.services.calibration_session_service import MAX_DETAIL_CHILDREN
+        from qdash.api.services.calibration_session.service import MAX_DETAIL_CHILDREN
 
         session_id = _create_session(test_client)
         oldest = _launch(test_client, session_id, "old", "fr-old")

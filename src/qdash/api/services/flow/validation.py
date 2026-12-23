@@ -6,7 +6,7 @@ import ast
 import re
 
 from qdash.api.lib.errors import ValidationError
-from qdash.api.services.flow.flow_metadata import (
+from qdash.api.lib.flow_metadata import (
     is_flow_decorator,
     validate_session_name_declaration,
 )

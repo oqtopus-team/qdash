@@ -52,11 +52,11 @@ from qdash.api.schemas.agent_session import (
     StopAgentSessionResponse,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_intervention import (
+from qdash.api.services.agent.intervention import (
     AgentInterventionForumService,
     AgentInterventionService,
 )
-from qdash.api.services.agent_session import AgentSessionAuditService
+from qdash.api.services.agent.session.audit import AgentSessionAuditService
 from qdash.api.services.audit_timeline import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from qdash.datamodel.agent_session import AgentSessionStatus
 

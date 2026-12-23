@@ -1,16 +1,10 @@
 """Database session management with dependency injection support."""
 
-import asyncio
 import os
-import threading
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI
 from pymongo import MongoClient
 from pymongo.database import Database
-from pymongo.errors import DuplicateKeyError
 
 from qdash.api.lib.auth_cache import clear_auth_caches
 from qdash.api.middleware.timing import RequestDbTimingListener
@@ -19,6 +13,7 @@ from qdash.dbmodel.initialize import (
     _prepare_flow_indexes,
     _prepare_parameter_version_indexes,
 )
+from qdash.dbmodel.lookups import clear_lookup_caches
 from qdash.dbmodel.odm import init_odm
 
 # Global client and database references
@@ -122,6 +117,7 @@ def set_test_client(client: MongoClient[Any], db_name: str = "test_db") -> None:
     _database = client[db_name]
     # Entries read from the previous database must not answer for the new one.
     clear_auth_caches()
+    clear_lookup_caches()
     init_odm(database=_database, document_models=document_models())
 
 
@@ -132,107 +128,3 @@ def close_db() -> None:
         _client.close()
     _client = None
     _database = None
-
-
-def create_initial_admin() -> None:
-    """Create initial admin user from environment variables if not exists.
-
-    Environment variables:
-    - QDASH_ADMIN_USERNAME: Admin username (required)
-    - QDASH_ADMIN_PASSWORD: Admin password (required)
-
-    If both are set and the user doesn't exist, creates the admin user
-    with a default project.
-    """
-    import logging
-    import secrets
-
-    from qdash.api.lib.auth import get_password_hash
-    from qdash.api.services.project_service import ProjectService
-    from qdash.datamodel.system_info import SystemInfoModel
-    from qdash.datamodel.user import SystemRole, generate_user_id
-    from qdash.dbmodel.user import UserDocument
-
-    logger = logging.getLogger(__name__)
-
-    admin_username = os.getenv("QDASH_ADMIN_USERNAME", "").strip()
-    admin_password = os.getenv("QDASH_ADMIN_PASSWORD")
-
-    if admin_username == "" or admin_password is None or admin_password == "":
-        return
-
-    # Check if user already exists
-    existing_user = UserDocument.find_one({"username": admin_username}).run()
-    if existing_user:
-        logger.debug("Initial admin user '%s' already exists", admin_username)
-        return
-
-    # Create password hash
-    hashed_password = get_password_hash(admin_password)
-    access_token = secrets.token_urlsafe(32)
-
-    # Create admin user
-    user = UserDocument(
-        user_id=generate_user_id(),
-        username=admin_username,
-        hashed_password=hashed_password,
-        access_token=access_token,
-        display_name="Administrator",
-        system_role=SystemRole.ADMIN,
-        system_info=SystemInfoModel(),
-    )
-    try:
-        user.insert()
-    except DuplicateKeyError:
-        # Another API worker booting on the same empty database created it first.
-        logger.debug("Initial admin user '%s' was created by another worker", admin_username)
-        return
-    logger.info("Created initial admin user: %s", admin_username)
-
-    # Create default project for admin
-    service = ProjectService()
-    project = service.create_project(
-        owner_username=admin_username,
-        name=f"{admin_username}'s project",
-    )
-    user.default_project_id = project.project_id
-    user.save()
-    logger.info("Created default project for admin: %s", admin_username)
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Initialize and close the database connection.
-
-    Parameters
-    ----------
-    app : FastAPI
-        FastAPI application instance
-
-    """
-    from qdash.api.logging_config import setup_logging
-    from qdash.api.services.agent_intervention import run_intervention_sweeper
-    from qdash.api.services.agent_intervention.sweeper import SHUTDOWN_WAIT_SECONDS
-    from qdash.api.services.calibration_session_lifecycle import run_lifecycle_sweeper
-
-    setup_logging()
-    init_db()
-    create_initial_admin()
-    stop_sweeping = threading.Event()
-    sweeper = run_intervention_sweeper(stop=stop_sweeping)
-    # Closes automatic calibration sessions whose work ended, including after a crash.
-    lifecycle_sweeper = run_lifecycle_sweeper()
-    try:
-        yield
-    finally:
-        stop_sweeping.set()
-        sweeper.cancel()
-        lifecycle_sweeper.cancel()
-        # The intervention sweep gets a bounded wait. The lifecycle sweeper bounds its own wait
-        # and then records the failure of a cancelled triage claim, so it is awaited to the end:
-        # closing the database first would lose that write.
-        await asyncio.gather(
-            asyncio.wait({sweeper}, timeout=SHUTDOWN_WAIT_SECONDS + 1),
-            asyncio.wait({lifecycle_sweeper}),
-        )
-        close_db()

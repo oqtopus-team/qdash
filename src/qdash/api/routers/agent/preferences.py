@@ -15,7 +15,7 @@ from qdash.api.schemas.agent_preferences import (
     AgentSkillList,
     AgentSystemPrompt,
 )
-from qdash.api.services import pi_chat
+from qdash.api.services.agent import pi_chat
 from qdash.repository import MongoUserRepository
 
 router = APIRouter()

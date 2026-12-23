@@ -2,7 +2,7 @@
 
 from qdash.agent.config import AgentConfig, ModelConfig
 from qdash.agent.contracts.models import ChatRequest
-from qdash.api.services import pi_chat
+from qdash.api.services.agent import pi_chat
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.user import UserDocument
 
