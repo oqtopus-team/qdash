@@ -785,3 +785,201 @@ def test_select_delay_accepts_short_pulse_broadened_beyond_nominal_ratio():
     assert selection.reason == "selected"
     assert selection.selected_total_ns == 320.0
     assert selection.estimated_midpoint_ns == pytest.approx(arrival_ns + width_ns / 2)
+
+
+# A 1024 ns readout whose ring-down broadens it to ~1165 ns, wider than the
+# 1144 ns QuEL-1 window: rises are clean at 1/0..9/0 and falls at 10/0..18/0.
+RINGDOWN_ARRIVAL_NS = 1200.0
+RINGDOWN_WIDTH_NS = 1165.0
+
+
+def _ringdown_capture(total_ns: float) -> Waveform:
+    rng = np.random.default_rng(round(total_ns * 10))
+    time = np.arange(QUEL1_SAMPLES) * SAMPLING_NS
+    start = RINGDOWN_ARRIVAL_NS - total_ns
+    envelope = 0.5 * (np.tanh((time - start) / 6) - np.tanh((time - start - RINGDOWN_WIDTH_NS) / 6))
+    noise = rng.normal(size=QUEL1_SAMPLES) + 1j * rng.normal(size=QUEL1_SAMPLES)
+    iq = envelope * (0.3 + 0.4j) + 0.005 * noise
+    return Waveform(0, "Q00", total_ns, time, iq, DURATION_NS)
+
+
+def test_pipeline_centers_rise_and_nominal_duration_when_ringdown_exceeds_window():
+    coarse = analyze_waveforms([_ringdown_capture(total_delay_ns(d, 0)) for d in range(19)])
+    assert any(result.edge_kind == "rising_only" for result in coarse)
+    assert any(result.edge_kind == "falling_only" for result in coarse)
+
+    coarse_selection = select_delay(coarse, mux=0, center=QUEL1_CENTER_NS)
+
+    assert coarse_selection.reason == "selected"
+    assert coarse_selection.nominal_duration_fallback
+    assert coarse_selection.selected_total_ns is not None
+    delay, _ = split_total_delay(coarse_selection.selected_total_ns)
+
+    # No word at the chosen block holds both edges, and too few hold a clean
+    # rise or fall on their own, so the word sweep is pooled with the coarse sweep.
+    fine = analyze_waveforms([_ringdown_capture(total_delay_ns(delay, w)) for w in (0, 4, 8, 12)])
+    assert not any(result.edge_kind == "both" for result in fine)
+    assert select_delay(fine, mux=0, center=QUEL1_CENTER_NS).reason == "insufficient_support"
+    fine_selection = select_delay([*coarse, *fine], mux=0, center=QUEL1_CENTER_NS)
+    assert fine_selection.reason == "selected"
+    assert fine_selection.nominal_duration_fallback
+    assert fine_selection.selected_total_ns is not None
+
+    verification = analyze_waveforms([_ringdown_capture(fine_selection.selected_total_ns)])
+    assert verification[0].fall_ns is None
+    final = finalize_delay(verification, fine_selection, center=QUEL1_CENTER_NS)
+
+    assert final.reason == "ready"
+    assert final.nominal_duration_fallback
+    assert final.final_total_ns is not None
+    rise = RINGDOWN_ARRIVAL_NS - final.final_total_ns
+    assert final.predicted_pre_margin_ns is not None
+    assert final.predicted_pre_margin_ns == pytest.approx(rise, abs=2)
+    assert final.predicted_pre_margin_ns >= 32
+    assert final.predicted_post_margin_ns is not None
+    assert final.predicted_post_margin_ns >= 32
+    assert rise + DURATION_NS <= QUEL1_SAMPLES * SAMPLING_NS - 32
+
+
+def _rise_and_fall_clusters(
+    arrival_ns: float, width_ns: float, nominal_ns: float
+) -> list[EdgeResult]:
+    """Return rises at two delays and falls at two others, never in one capture."""
+    time = np.arange(QUEL1_SAMPLES) * SAMPLING_NS
+
+    def edge(total: float, rise: float | None, fall: float | None) -> EdgeResult:
+        waveform = Waveform(0, "Q00", total, time, np.zeros(QUEL1_SAMPLES, complex), nominal_ns)
+        return EdgeResult(waveform, success=True, rise_ns=rise, fall_ns=fall, reason="ok")
+
+    departure = arrival_ns + width_ns
+    return [edge(total, arrival_ns - total, None) for total in (512.0, 640.0)] + [
+        edge(total, None, departure - total) for total in (departure - 600.0, departure - 472.0)
+    ]
+
+
+def test_select_delay_reports_pulse_does_not_fit_when_nominal_duration_exceeds_window():
+    # Even the 1120 ns nominal pulse needs more than the 1144 ns window minus margins.
+    results = _rise_and_fall_clusters(1000.0, 1250.0, 1120.0)
+
+    selection = select_delay(results, mux=0, center=QUEL1_CENTER_NS)
+
+    assert selection.reason == "pulse_does_not_fit"
+    assert selection.selected_total_ns is None
+    assert not selection.nominal_duration_fallback
+
+
+def test_select_delay_keeps_observed_width_when_it_fits():
+    results = _rise_and_fall_clusters(1000.0, 1060.0, DURATION_NS)
+
+    selection = select_delay(results, mux=0, center=QUEL1_CENTER_NS)
+
+    assert selection.reason == "selected"
+    assert not selection.nominal_duration_fallback
+    assert selection.estimated_midpoint_ns == pytest.approx(1000.0 + 1060.0 / 2)
+
+
+def test_select_delay_does_not_fall_back_without_observed_rise():
+    # Only falls are clustered; the rise would be inferred from fall - duration,
+    # which ring-down shifts late, so no nominal-duration fallback is allowed.
+    time = np.arange(QUEL1_SAMPLES) * SAMPLING_NS
+    departure, nominal = 2200.0, 1120.0
+    results = [
+        EdgeResult(
+            Waveform(0, "Q00", total, time, np.zeros(QUEL1_SAMPLES, complex), nominal),
+            success=True,
+            fall_ns=departure - total,
+            reason="ok",
+        )
+        for total in (departure - 600.0, departure - 472.0)
+    ]
+
+    selection = select_delay(results, mux=0, center=QUEL1_CENTER_NS)
+
+    assert selection.reason == "pulse_does_not_fit"
+    assert not selection.nominal_duration_fallback
+
+
+def _rise_only_verification(
+    rise_ns: float, *, nominal_ns: float, fallback: bool, selected: float = 1152.0
+) -> tuple[list[EdgeResult], SelectionReport]:
+    time = np.arange(QUEL1_SAMPLES) * SAMPLING_NS
+    waveform = Waveform(0, "Q00", selected, time, np.zeros(QUEL1_SAMPLES, complex), nominal_ns)
+    result = EdgeResult(
+        waveform, success=True, rise_ns=rise_ns, edge_kind="rising_only", reason="ok"
+    )
+    selection = SelectionReport(
+        mux=0,
+        reason="selected",
+        center_ns=QUEL1_CENTER_NS,
+        selected_total_ns=selected,
+        supporting_targets=("Q00",),
+        nominal_duration_fallback=fallback,
+    )
+    return [result], selection
+
+
+def test_finalize_delay_verifies_rise_and_nominal_duration_after_fallback():
+    results, selection = _rise_only_verification(48.0, nominal_ns=DURATION_NS, fallback=True)
+
+    final = finalize_delay(results, selection, center=QUEL1_CENTER_NS)
+
+    assert final.reason == "ready"
+    assert final.nominal_duration_fallback
+    assert final.final_total_ns == 1152.0
+    assert final.predicted_pre_margin_ns == pytest.approx(48.0)
+    assert final.predicted_post_margin_ns == pytest.approx(1144.0 - 48.0 - DURATION_NS)
+
+
+@pytest.mark.parametrize(
+    ("rise_ns", "nominal_ns", "fallback", "reason"),
+    [
+        # Without the selection's fallback a missing fall still fails.
+        (48.0, DURATION_NS, False, "missing_falling_edge"),
+        (48.0, float("nan"), True, "missing_falling_edge"),
+        # The nominal pulse would end past the window end.
+        (48.0, 1120.0, True, "invalid_pulse_bounds"),
+        # The nominal pulse lies in the window but cannot keep the relaxed margins.
+        (10.0, 1120.0, True, "pulse_does_not_fit"),
+    ],
+)
+def test_finalize_delay_keeps_guardrails_for_missing_fall(rise_ns, nominal_ns, fallback, reason):
+    results, selection = _rise_only_verification(rise_ns, nominal_ns=nominal_ns, fallback=fallback)
+
+    final = finalize_delay(results, selection, center=QUEL1_CENTER_NS)
+
+    assert final.reason == reason
+    assert final.final_total_ns is None
+
+
+def test_finalize_delay_retries_nominal_duration_for_every_target_of_mixed_verification():
+    # Q00 lost its fall past the window; Q01 still shows a ring-down fall at
+    # 1130 ns, too late to keep margins. Both nominal pulses [16, 1040] fit.
+    time = np.arange(QUEL1_SAMPLES) * SAMPLING_NS
+    selected = 1152.0
+    results = [
+        EdgeResult(
+            Waveform(0, target, selected, time, np.zeros(QUEL1_SAMPLES, complex), DURATION_NS),
+            success=True,
+            rise_ns=16.0,
+            fall_ns=fall,
+            reason="ok",
+        )
+        for target, fall in (("Q00", None), ("Q01", 1130.0))
+    ]
+    selection = SelectionReport(
+        mux=0,
+        reason="selected",
+        center_ns=QUEL1_CENTER_NS,
+        selected_total_ns=selected,
+        supporting_targets=("Q00", "Q01"),
+        nominal_duration_fallback=True,
+    )
+
+    final = finalize_delay(results, selection, center=QUEL1_CENTER_NS)
+
+    assert final.reason == "ready"
+    assert final.nominal_duration_fallback
+    # The nominal pulses are recentered: 64 ns earlier leaves 80 ns and 40 ns.
+    assert final.final_total_ns == total_delay_ns(8, 8)
+    assert final.predicted_pre_margin_ns == pytest.approx(80.0)
+    assert final.predicted_post_margin_ns == pytest.approx(40.0)
