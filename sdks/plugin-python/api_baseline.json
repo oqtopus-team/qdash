@@ -751,22 +751,6 @@
             }
           ]
         },
-        "prepare_batch_inputs": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "backend",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "qid",
-              "required": true
-            }
-          ]
-        },
         "prepare_run": {
           "abstract": false,
           "kind": "method",

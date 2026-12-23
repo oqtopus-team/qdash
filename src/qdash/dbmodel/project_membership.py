@@ -12,7 +12,11 @@ from qdash.dbmodel.odm import Document
 
 
 class ProjectMembershipDocument(Document):
-    """Represents a user's membership state in a project."""
+    """Represents a user's membership state in a project.
+
+    A membership an ownership transfer wrote also stores ``transfer_epoch``, the project's
+    transfer epoch at that write, outside this model: reads leave it out and saves keep it.
+    """
 
     project_id: Annotated[str, Field(description="Project identifier")]
     user_id: Annotated[str, Field(description="Member user ID")]

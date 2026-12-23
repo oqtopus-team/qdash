@@ -187,7 +187,7 @@ def test_get_task_names_lists_db_only_default_backend(monkeypatch: pytest.Monkey
             return ["CustomSimTask"]
 
     monkeypatch.setenv("DEFAULT_BACKEND", "custom_sim")
-    monkeypatch.setattr("qdash.api.dependencies.get_task_file_service", _TaskFiles)
+    monkeypatch.setattr("qdash.api.services.chip.service.TaskFileService", _TaskFiles)
     _get_task_names_cached.cache_clear()
 
     try:

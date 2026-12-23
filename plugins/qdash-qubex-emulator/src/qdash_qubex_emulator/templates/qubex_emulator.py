@@ -43,6 +43,7 @@ Example:
     )
 """
 
+import math
 from typing import Any
 
 from qdash.calibration import (
@@ -52,8 +53,11 @@ from qdash.calibration import (
     OneQubitExecutionMode,
     QubitTargets,
     TaskCall,
+    sweep,
 )
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
+
+STANDARD_INTERVAL = 384 * 1024
 
 # Tasks the template runs when none are given; every name is listed for the qubex_emulator backend in
 # config/app/plugins.yaml and resolves its inputs from the tasks before it.
@@ -63,9 +67,15 @@ QUBEX_EMULATOR_CALIBRATION_TASKS: list[TaskCall] = [
     TaskCall(name="CheckRabi"),
     TaskCall(name="CreateHPIPulse"),
     TaskCall(name="CreatePIPulse"),
-    TaskCall(name="CheckT1"),
-    TaskCall(name="CheckT2Echo"),
-    TaskCall(name="CheckRamsey"),
+    TaskCall(
+        name="CheckT1",
+        run={"time_range": sweep.logspace(math.log10(100), math.log10(1_000_000), 41)},
+    ),
+    TaskCall(
+        name="CheckT2Echo",
+        run={"time_range": sweep.logspace(math.log10(100), math.log10(1_000_000), 41)},
+    ),
+    TaskCall(name="CheckRamsey", run={"interval": STANDARD_INTERVAL}),
 ]
 
 # MUXes the template calibrates when neither mux_ids nor qids is given: MUX 0 to 3, the whole

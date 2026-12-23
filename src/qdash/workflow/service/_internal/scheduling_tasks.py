@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
 
 _T = TypeVar("_T")
 
@@ -232,7 +233,7 @@ def calibrate_mux_chunk(
 # The session is a live object, not a cacheable input.
 @task(task_run_name=_mux_task_run_name, log_prints=True, cache_policy=CACHE_POLICY_NO_CACHE)
 def calibrate_mux_qubits_in_session(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     qids: list[str],
     plan: StepCalls,
 ) -> TargetResultsMap:

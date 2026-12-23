@@ -40,14 +40,14 @@ from qdash.workflow.service.steps.base import CalibrationStep
 if TYPE_CHECKING:
     from logging import Logger, LoggerAdapter
 
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
     from qdash.workflow.service._internal.types import StageResultsMap
-    from qdash.workflow.service.steps.pipeline import StepContext
+    from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import MuxTargets, Target
 
 
 def _execute_scheduled_one_qubit(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     *,
     qids: list[str],
     plan: StepCalls,
@@ -74,7 +74,7 @@ def _execute_scheduled_one_qubit(
 
 
 def _execute_mux_one_qubit(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     *,
     targets: MuxTargets,
     plan: StepCalls,
@@ -180,7 +180,7 @@ class OneQubit(CalibrationStep):
     @override
     def execute(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:
@@ -224,7 +224,7 @@ class OneQubit(CalibrationStep):
         return self._complete(ctx, raw_results, logger)
 
     @override
-    def preflight(self, session: ExecutionRuntime) -> None:
+    def preflight(self, session: StepRuntime) -> None:
         """Check manual rounds, or a batch mode's plan, before the pipeline starts."""
         if self._rounds is not None:
             from qdash.workflow.service._internal.manual_rounds import check_qubit_rounds
@@ -242,7 +242,7 @@ class OneQubit(CalibrationStep):
             check_simultaneous_spectroscopy_plan(session, self.step_calls(session))
 
     @override
-    def preflight_targets(self, session: ExecutionRuntime, targets: Target) -> None:
+    def preflight_targets(self, session: StepRuntime, targets: Target) -> None:
         """Reject ``parallel_batch`` targets that drop a needed MUX representative.
 
         Later steps run on a subset of the pipeline targets, so a selection
@@ -257,13 +257,13 @@ class OneQubit(CalibrationStep):
         )
 
     @staticmethod
-    def _target_qids(session: ExecutionRuntime, targets: Target) -> list[str]:
+    def _target_qids(session: StepRuntime, targets: Target) -> list[str]:
         return targets.to_qids(
             session.chip_id, mux_mapping=session.mux_mapping, backend_name=session.backend_name
         )
 
     def _execute_manual(
-        self, session: ExecutionRuntime, candidates: list[str], plan: StepCalls
+        self, session: StepRuntime, candidates: list[str], plan: StepCalls
     ) -> StageResultsMap:
         """Run the step's manual rounds after checking them against its current qubits."""
         from qdash.workflow.service._internal.manual_rounds import run_qubit_rounds
@@ -275,7 +275,7 @@ class OneQubit(CalibrationStep):
         )
 
     def _execute_targets(
-        self, session: ExecutionRuntime, targets: Target, plan: StepCalls
+        self, session: StepRuntime, targets: Target, plan: StepCalls
     ) -> StageResultsMap:
         """Run the pipeline targets: MUX targets by MUX, any other targets by qubit."""
         from qdash.workflow.service.targets import MuxTargets
@@ -292,7 +292,7 @@ class OneQubit(CalibrationStep):
 
     def _execute_scheduled(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         qids: list[str],
         plan: StepCalls | None = None,
     ) -> StageResultsMap:

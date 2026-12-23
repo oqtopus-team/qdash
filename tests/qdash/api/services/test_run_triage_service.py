@@ -10,10 +10,11 @@ import pytest
 from typing_extensions import override
 
 from qdash.agent.config import AgentConfig
-from qdash.api.services import run_triage_chat, run_triage_service
-from qdash.api.services.agent_session import AgentSessionService
-from qdash.api.services.run_triage_chat import TriageChatResult
-from qdash.api.services.run_triage_service import (
+from qdash.api.services.agent.session.service import AgentSessionService
+from qdash.api.services.agent.triage import chat as run_triage_chat
+from qdash.api.services.agent.triage import run_service as run_triage_service
+from qdash.api.services.agent.triage.chat import TriageChatResult
+from qdash.api.services.agent.triage.run_service import (
     TRIAGE_STALE_AFTER,
     RunTriageService,
     TriageChat,
@@ -434,6 +435,37 @@ class TestAutoRecover:
         assert AgentSessionDocument.find({}).count() == 0
         assert "no agent session was opened" in chat.calls[0].opening
 
+    @pytest.mark.asyncio
+    async def test_the_provided_service_opens_recovery_sessions_through_the_dependency_layer(
+        self, monkeypatch
+    ):
+        from qdash.api import dependencies
+
+        class Refusing:
+            def create_session(self, **_: Any) -> Any:
+                raise RuntimeError("opened through the provider")
+
+        requested: list[Refusing] = []
+
+        def provider() -> Refusing:
+            requested.append(Refusing())
+            return requested[-1]
+
+        monkeypatch.setattr(dependencies, "get_agent_session_service", provider)
+        _session()
+        _run(mode=RunTriageMode.AUTO_RECOVER)
+        _execution("cpr-1")
+        _lobster_tasks()
+        claimed = RunTriageService.claim("cpr-1")
+        assert claimed is not None
+
+        await dependencies.get_run_triage_service().execute(claimed, RunFlowEndState.COMPLETED)
+
+        triage = _triage()
+        assert len(requested) == 1
+        assert triage.status == RunTriageStatus.FAILED
+        assert triage.error == "RuntimeError: opened through the provider"
+
     def test_retry_budget_is_per_qubit_and_capped(self):
         config = RunTriageConfig(enabled=True, max_retries_per_qubit=2, max_total_retries=5)
         assert retry_budget(config, 1) == 2
@@ -551,8 +583,8 @@ def test_summary_keeps_the_triage_summary_section():
 @pytest.mark.asyncio
 async def test_the_chat_turn_is_persisted_in_the_users_chat(monkeypatch):
     from qdash.api.lib.sse import sse_event
-    from qdash.api.services import pi_chat
-    from qdash.api.services.run_triage_chat import create_chat_session, run_triage_chat
+    from qdash.api.services.agent import pi_chat
+    from qdash.api.services.agent.triage.chat import create_chat_session, run_triage_chat
 
     sent: list[dict[str, Any]] = []
 
@@ -593,8 +625,8 @@ async def test_the_chat_turn_is_persisted_in_the_users_chat(monkeypatch):
 @pytest.mark.asyncio
 async def test_the_turns_usage_comes_back_with_its_answer(monkeypatch):
     from qdash.api.lib.sse import sse_event
-    from qdash.api.services import pi_chat
-    from qdash.api.services.run_triage_chat import create_chat_session, run_triage_chat
+    from qdash.api.services.agent import pi_chat
+    from qdash.api.services.agent.triage.chat import create_chat_session, run_triage_chat
 
     usage = {"input_tokens": 1200, "output_tokens": 300, "total_tokens": 1500, "cost_usd": 0.01}
 
@@ -630,9 +662,9 @@ async def test_the_turns_usage_comes_back_with_its_answer(monkeypatch):
 async def test_an_explicit_model_and_thinking_level_run_as_given(monkeypatch):
     from qdash.agent.config import ModelConfig
     from qdash.api.lib.sse import sse_event
-    from qdash.api.services import pi_chat
-    from qdash.api.services import run_triage_chat as triage_chat_module
-    from qdash.api.services.run_triage_chat import create_chat_session, run_triage_chat
+    from qdash.api.services.agent import pi_chat
+    from qdash.api.services.agent.triage import chat as triage_chat_module
+    from qdash.api.services.agent.triage.chat import create_chat_session, run_triage_chat
 
     chosen = ModelConfig(provider="openai", name="gpt-6")
     config = AgentConfig(
@@ -780,7 +812,7 @@ class OvertakingChat(FakeChat):
 
     @override
     async def __call__(self, chat: TriageChat) -> str | TriageChatResult:
-        from qdash.api.services.run_triage_service import _claim_manual, fail_stale_triages
+        from qdash.api.services.agent.triage.run_service import _claim_manual, fail_stale_triages
 
         RunDocument.get_collection().update_one(
             {"run_id": "cpr-1"},
@@ -815,7 +847,7 @@ async def test_a_stale_attempt_never_overwrites_a_newer_one(error):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("end", [RunFlowEndState.CANCELLED, RunFlowEndState.CRASHED])
 async def test_a_claimed_triage_of_a_stopped_run_is_skipped(end):
-    from qdash.api.services.run_triage_service import _claim_manual
+    from qdash.api.services.agent.triage.run_service import _claim_manual
 
     _run(triage_status=RunTriageStatus.COMPLETED)
     _execution("cpr-1")
@@ -835,9 +867,9 @@ async def test_a_claimed_triage_of_a_stopped_run_is_skipped(end):
 @pytest.mark.asyncio
 async def test_the_turns_tool_trace_and_triage_context_come_back_with_its_answer(monkeypatch):
     from qdash.api.lib.sse import sse_event
-    from qdash.api.services import pi_chat
-    from qdash.api.services.run_triage_chat import create_chat_session, run_triage_chat
-    from qdash.api.services.runtime_presentation import evaluation_for_chat
+    from qdash.api.services.agent import pi_chat
+    from qdash.api.services.agent.runtime_presentation import evaluation_for_chat
+    from qdash.api.services.agent.triage.chat import create_chat_session, run_triage_chat
 
     context = {"execution": {"execution_id": "ex-1"}, "flagged_qids": ["46"], "qubits": []}
     record = {

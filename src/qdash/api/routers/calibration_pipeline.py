@@ -31,10 +31,10 @@ from qdash.api.services.flow import FlowService
 from qdash.api.services.pipeline_launch import record_pipeline_launch
 from qdash.api.services.run_ledger import (
     RecordedPlan,
-    RunLedger,
     pipeline_request_hash,
     plan_request_hash,
 )
+from qdash.api.services.run_ledger.ledger import RunLedger
 from qdash.datamodel.run import RunIdentity, RunKind
 
 router = APIRouter(prefix="/calibration-pipelines")

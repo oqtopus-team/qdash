@@ -236,10 +236,48 @@ def test_zx90_inherits_check_cr_bounds_and_accepts_tighter_run_value(
 
 
 @pytest.mark.parametrize(
+    ("run", "inputs", "expected"),
+    [
+        (
+            {"adiabatic_safe_factor": 0.85},
+            {"cr_adiabatic_safe_factor": 0.80},
+            {"adiabatic_safe_factor": 0.85, "max_amplitude": 1.0},
+        ),
+        (
+            {"max_amplitude": 0.7},
+            {"cr_max_amplitude": 0.6},
+            {"adiabatic_safe_factor": 0.75, "max_amplitude": 0.7},
+        ),
+    ],
+)
+def test_zx90_explicit_run_bound_overrides_looser_than_inherited(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run: dict[str, Any],
+    inputs: dict[str, Any],
+    expected: dict[str, float],
+) -> None:
+    # Both the amplitude_range stop and the root exceed the inherited cap, so the run
+    # succeeds only when the explicit run bound sets the cap.
+    cap = min(expected["adiabatic_safe_factor"], expected["max_amplitude"])
+    stop = cap - 0.01
+    note = _note(tmp_path)
+    calibrate = FakeZX90Qubex(note, [{"root": stop - 0.01}])
+    task = _zx90_task(run={**run, "amplitude_range": [0.1, stop, 10]}, inputs=inputs)
+    post, save = _run_task(task, _zx90_exp(note, calibrate), monkeypatch)
+
+    (kwargs,) = calibrate.calls
+    assert kwargs["adiabatic_safe_factor"] == expected["adiabatic_safe_factor"]
+    assert kwargs["max_amplitude"] == expected["max_amplitude"]
+    assert kwargs["amplitude_range"][-1] == pytest.approx(stop)
+    assert post.validation_error is None
+    assert post.output_parameters["cr_amplitude"].value == pytest.approx(stop - 0.01)
+    save.assert_called_once()
+
+
+@pytest.mark.parametrize(
     ("run", "inputs", "message"),
     [
-        ({"max_amplitude": 0.7}, {"cr_max_amplitude": 0.6}, "looser than the approved"),
-        ({"adiabatic_safe_factor": 0.9}, {"cr_adiabatic_safe_factor": 0.5}, "looser"),
         ({"ramptime": math.nan}, {}, "ramptime must be finite"),
         ({"ramptime": 0.0}, {}, "ramptime must be positive"),
         ({}, {"cr_ramptime": -4.0}, "input cr_ramptime must be positive"),
@@ -247,7 +285,16 @@ def test_zx90_inherits_check_cr_bounds_and_accepts_tighter_run_value(
         ({}, {"cr_duration": 24.0}, "at least 2 \\* ramptime"),
         ({"duration": -1.0}, {}, "duration must be positive"),
         ({"adiabatic_safe_factor": 1.5}, {}, "adiabatic_safe_factor must be in"),
+        ({"adiabatic_safe_factor": 0.0}, {}, "adiabatic_safe_factor must be in"),
+        ({"adiabatic_safe_factor": math.nan}, {}, "adiabatic_safe_factor must be finite"),
+        ({"adiabatic_safe_factor": True}, {}, "adiabatic_safe_factor must be numeric"),
         ({"max_amplitude": 0.0}, {}, "max_amplitude must be in"),
+        ({"max_amplitude": -0.5}, {}, "max_amplitude must be in"),
+        ({"max_amplitude": 1.2}, {}, "max_amplitude must be in"),
+        ({"max_amplitude": math.nan}, {}, "max_amplitude must be finite"),
+        ({"max_amplitude": True}, {}, "max_amplitude must be numeric"),
+        ({}, {"cr_max_amplitude": 1.5}, "input cr_max_amplitude must be in"),
+        ({}, {"cr_adiabatic_safe_factor": 0.0}, "input cr_adiabatic_safe_factor must be in"),
         ({"amplitude_range": [0.3, 0.2, 10]}, {}, "0 <= start < stop"),
         ({"amplitude_range": [0.1, 0.3, 2]}, {}, "num must be an integer"),
         ({"amplitude_range": [0.1, 0.8, 10]}, {}, "exceeds the approved CR amplitude cap"),

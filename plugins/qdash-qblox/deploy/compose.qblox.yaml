@@ -1,0 +1,93 @@
+# Overlay that adds the experimental qblox backend to deploy/compose.yaml; see
+# plugins/qdash-qblox/README.md. Run it from the repository root, with deploy/compose.yaml first
+# so relative paths resolve from deploy/:
+#   QBLOX_MODE=dummy docker compose -f deploy/compose.yaml \
+#     -f plugins/qdash-qblox/deploy/compose.qblox.yaml up -d --build
+#   QBLOX_MODE=hardware QBLOX_CONFIG_DIR=/srv/qblox/lab-a \
+#     QBLOX_APPLICATIONS_SPEC="qblox-applications @ git+https://<host>/qblox-applications.git@<ref>" \
+#     docker compose -f deploy/compose.yaml \
+#     -f plugins/qdash-qblox/deploy/compose.qblox.yaml up -d --build
+# Dummy mode serves the bundled replay data without a dummy Cluster by default
+# (QBLOX_DUMMY_CLUSTER=false), so it runs with no qblox-applications in the image. Set
+# QBLOX_DUMMY_CLUSTER=true, with QBLOX_APPLICATIONS_SPEC, to compile every schedule on a dummy
+# Cluster first; hardware mode needs QBLOX_APPLICATIONS_SPEC and refuses QBLOX_DUMMY_CLUSTER=true.
+# QDash publishes no qblox images yet, so both are built from this checkout:
+# - api: qdash-api plus the plugin's base package (no qblox-scheduler), so the API lists the
+#   backend's tasks and the Workflow Editor offers its templates.
+# - qblox-worker: a Python 3.12 worker with qblox-scheduler and qblox-instruments on
+#   qblox-pool. It reads hardware_config.json and quantum_device.json from QBLOX_CONFIG_DIR,
+#   mounted read-only, and in hardware mode reaches the Cluster at the ip that file names.
+#   Set QBLOX_APPLICATIONS_SPEC to bake in qblox-applications (BasicTransmonElement).
+# The mode has no default: set QBLOX_MODE to hardware or dummy. The plugins.yaml below replaces
+# ./config as the configuration override directory.
+
+services:
+  api:
+    build:
+      context: ../plugins/qdash-qblox
+      dockerfile: Dockerfile.api
+      args:
+        QDASH_API_IMAGE: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
+    image: qdash-qblox-api:local
+    environment: &qblox-environment
+      DEFAULT_BACKEND: qblox
+      QDASH_CONFIG_OVERRIDE_DIR: /app/qblox-config
+    configs: &qblox-configs
+      - source: qblox-plugins
+        target: /app/qblox-config/app/plugins.yaml
+
+  user-flow-worker:
+    # The backend runs on its own worker; this one keeps the API's default and configuration.
+    environment: *qblox-environment
+    configs: *qblox-configs
+
+  qblox-worker:
+    # Same environment, data, and dependencies as user-flow-worker, on its own image and pool.
+    extends:
+      file: compose.yaml
+      service: user-flow-worker
+    build:
+      context: ../plugins/qdash-qblox
+      args:
+        QDASH_WORKER_BASE: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-worker-base-py312:${QDASH_VERSION:-latest}
+        QBLOX_APPLICATIONS_SPEC: ${QBLOX_APPLICATIONS_SPEC:-}
+    image: qdash-qblox-worker:local
+    environment: *qblox-environment
+    configs: *qblox-configs
+    volumes:
+      - qblox-worker-logs:/app/logs
+      # hardware_config.json and quantum_device.json. Read-only: the backend never writes to
+      # them; write-back goes to the separate quantum_device_export file, if one is set.
+      - ${QBLOX_CONFIG_DIR:-../plugins/qdash-qblox/src/qdash_qblox/configs/dummy}:/qblox-config:ro
+      # The Qblox HardwareAgent's datasets and snapshots.
+      - qblox-worker-output:/qblox-output
+
+configs:
+  # Merged over the image's config/app/plugins.yaml; keys not set here keep the image's values.
+  qblox-plugins:
+    content: |
+      default_backend: qblox
+      backends:
+        qblox:
+          description: "Qblox Cluster (experimental)"
+          # Served by the qblox-worker service, which has qblox-scheduler installed.
+          work_pool: "qblox-pool"
+          options:
+            mode: "${QBLOX_MODE:?set QBLOX_MODE to hardware or dummy}"
+            # Replay only, unless a dummy Cluster is asked for; ignored in hardware mode.
+            dummy_cluster: ${QBLOX_DUMMY_CLUSTER:-false}
+            hardware_config: /qblox-config/hardware_config.json
+            quantum_device: /qblox-config/quantum_device.json
+            output_dir: /qblox-output
+            lock_scope: execution
+          tasks:
+            One Qubit:
+              - CheckResonatorSpectroscopy
+              - CheckQubitSpectroscopy
+              - CheckRabi
+              - CheckT1
+              - CheckRamsey
+
+volumes:
+  qblox-worker-logs:
+  qblox-worker-output:

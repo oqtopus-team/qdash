@@ -56,6 +56,7 @@ export * from "./plugins/client/requests/index.js";
 export * as plugins from "./plugins/index.js";
 export * from "./projects/client/requests/index.js";
 export * as projects from "./projects/index.js";
+export * from "./projects/types/index.js";
 export * from "./provenance/client/requests/index.js";
 export * as provenance from "./provenance/index.js";
 export * as settings from "./settings/index.js";

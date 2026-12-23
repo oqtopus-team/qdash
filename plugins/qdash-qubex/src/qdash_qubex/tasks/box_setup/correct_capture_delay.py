@@ -10,6 +10,10 @@ verifies the candidate, and then remeasures the final value.
 - QuEL-3 sweeps ``capture_delay`` in ns once (0.8 ns sampling grid).
   Both backends select calibrated delays on a 32 ns grid.
 
+When ring-down broadens the pulse beyond the capture window, the delay centers
+the observed rise plus the nominal readout duration instead, and the ring-down
+tail may be clipped at the window end.
+
 All captures use one representative qubit with readout amplitude 1.0.
 """
 
@@ -37,6 +41,7 @@ from qdash.plugin_sdk import (
     outputs,
     set_figure_role,
 )
+from qdash_qubex import params
 from qdash_qubex.analysis.capture_delay import (
     MARGIN_NS,
     QUEL1_RESOLUTION_NS,
@@ -48,11 +53,11 @@ from qdash_qubex.analysis.capture_delay import (
     Waveform,
     analyze_waveforms,
     finalize_delay,
+    min_margin_ns,
     select_delay,
     split_total_delay,
     total_delay_ns,
 )
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.raw_data import scan_raw_data
 from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
 
@@ -148,6 +153,22 @@ def _edges_have_margins(edges: list[EdgeResult]) -> bool:
         and edge.fall_ns is not None
         and edge.rise_ns - edge.time_start_ns >= MARGIN_NS
         and edge.time_stop_ns - edge.fall_ns >= MARGIN_NS
+        for edge in edges
+    )
+
+
+def _nominal_pulse_has_margins(edges: list[EdgeResult], margin: float) -> bool:
+    """Return whether every capture found the rise with the nominal pulse ``margin`` inside.
+
+    The falling edge is not required: ring-down may carry it past the window end.
+    """
+    return bool(edges) and all(
+        edge.success
+        and edge.rise_ns is not None
+        and math.isfinite(edge.waveform.pulse_duration_ns)
+        and edge.waveform.pulse_duration_ns > 0
+        and edge.rise_ns - edge.time_start_ns >= margin
+        and edge.time_stop_ns - (edge.rise_ns + edge.waveform.pulse_duration_ns) >= margin
         for edge in edges
     )
 
@@ -384,14 +405,38 @@ class CorrectCaptureDelay(QubexTask):
             result.fine = measure_and_analyze(
                 "fine", [_quel1_setting(delay, int(w)) for w in words]
             )
+            fine_edges = result.fine
+            if selection.nominal_duration_fallback:
+                # At the chosen block the ring-down hides every fall and only the
+                # first words keep the rise clear of the window start, so the word
+                # sweep alone cannot cluster either edge; pool it with the coarse
+                # sweep that observed both.
+                fine_edges = [*result.coarse, *result.fine]
             result.fine_selection = select_delay(
-                result.fine, mux=mux, center=center, resolution_ns=resolution
+                fine_edges, mux=mux, center=center, resolution_ns=resolution
             )
             selection = result.fine_selection
             selected_total = selection.selected_total_ns
             if selected_total is None:
                 result.error = f"word sweep: {selection.reason}"
                 return
+
+        nominal = selection.nominal_duration_fallback
+        if nominal:
+            logger.warning(
+                "%s MUX%d: the pulse with ring-down on %s is wider than the capture window; "
+                "centering the rise plus the nominal readout duration (%s ns) instead, so the "
+                "ring-down tail may be clipped at the window end",
+                self.name,
+                mux,
+                target,
+                coarse[0].waveform.pulse_duration_ns,
+            )
+
+        def has_margins(edges: list[EdgeResult]) -> bool:
+            return _edges_have_margins(edges) or (
+                nominal and _nominal_pulse_has_margins(edges, MARGIN_NS)
+            )
 
         result.verification = measure_and_analyze("verification", [setting(selected_total)])
         result.final = finalize_delay(
@@ -401,13 +446,14 @@ class CorrectCaptureDelay(QubexTask):
             result.final_check = measure_and_analyze(
                 "final_check", [setting(result.final.final_total_ns)]
             )
-            if _edges_have_margins(result.final_check):
+            if has_margins(result.final_check):
                 return
 
         # The rounded delay may clip a leading/trailing ringing lobe in the
         # verification, or ring-down fluctuation may push an edge out of the final
-        # capture. Fall back to the nearest sweep delay whose rise and fall were
-        # both captured with at least MARGIN_NS on each side.
+        # capture. Fall back to the nearest sweep delay whose rise and fall (or,
+        # after the nominal-duration fallback, rise and nominal pulse end) were
+        # captured with at least MARGIN_NS on each side.
         rejected_totals: list[float] = [selected_total]
         if result.final.final_total_ns is not None and not math.isclose(
             result.final.final_total_ns, selected_total
@@ -421,7 +467,7 @@ class CorrectCaptureDelay(QubexTask):
             {
                 edge.waveform.total_delay_ns
                 for edge in (*result.fine, *result.coarse)
-                if _edges_have_margins([edge]) and not is_rejected(edge.waveform.total_delay_ns)
+                if has_margins([edge]) and not is_rejected(edge.waveform.total_delay_ns)
             },
             key=lambda total: abs(total - selected_total),
         )
@@ -445,26 +491,28 @@ class CorrectCaptureDelay(QubexTask):
                 # Keep the verified fallback delay rather than bouncing back to a
                 # delay that already failed.
                 verif_edge = candidate_verif[0]
-                if (
-                    not _edges_have_margins([verif_edge])
-                    or verif_edge.rise_ns is None
-                    or verif_edge.fall_ns is None
-                ):
+                if not has_margins([verif_edge]) or verif_edge.rise_ns is None:
                     rejected_totals.append(candidate_total)
                     continue
+                if _edges_have_margins([verif_edge]) and verif_edge.fall_ns is not None:
+                    verif_end, from_nominal = verif_edge.fall_ns, False
+                else:
+                    verif_end = verif_edge.rise_ns + verif_edge.waveform.pulse_duration_ns
+                    from_nominal = True
                 candidate_final = FinalReport(
                     mux=candidate_final.mux,
                     reason="ready",
                     final_total_ns=candidate_total,
-                    predicted_midpoint_ns=(verif_edge.rise_ns + verif_edge.fall_ns) / 2,
+                    predicted_midpoint_ns=(verif_edge.rise_ns + verif_end) / 2,
                     predicted_pre_margin_ns=verif_edge.rise_ns - verif_edge.time_start_ns,
-                    predicted_post_margin_ns=verif_edge.time_stop_ns - verif_edge.fall_ns,
+                    predicted_post_margin_ns=verif_edge.time_stop_ns - verif_end,
+                    nominal_duration_fallback=from_nominal,
                 )
                 candidate_final_total = candidate_total
             candidate_check = measure_and_analyze(
                 "fallback_check", [setting(candidate_final_total)]
             )
-            if _edges_have_margins(candidate_check):
+            if has_margins(candidate_check):
                 result.verification = candidate_verif
                 result.final = candidate_final
                 result.final_check = candidate_check
@@ -475,9 +523,19 @@ class CorrectCaptureDelay(QubexTask):
         # No fallback succeeded: keep the primary delay's captures for the figures.
         if result.final.final_total_ns is None:
             result.error = f"verification: {result.final.reason}"
-        elif not _edges_captured(result.final_check):
+        elif result.final.nominal_duration_fallback:
+            # Detecting both edges is not enough here: the delay was chosen for
+            # the rise and the nominal pulse, so those must keep the relaxed margin.
+            if not _nominal_pulse_has_margins(result.final_check, min_margin_ns(resolution)):
+                result.error = (
+                    f"final check: rise and nominal pulse not captured with margin for {target}"
+                )
+        elif not _edges_captured(result.final_check) and not (
+            nominal and _nominal_pulse_has_margins(result.final_check, min_margin_ns(resolution))
+        ):
             result.error = f"final check: pulse edges not captured for {target}"
-        # Otherwise both edges were captured with a margin slightly below
+        # Otherwise both edges (or, after the nominal-duration fallback, the rise
+        # and the nominal pulse) were captured with a margin slightly below
         # MARGIN_NS and no fallback did better, so the primary delay stands.
 
     def _measure(

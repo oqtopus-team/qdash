@@ -6,9 +6,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Response, status
 
 from qdash.api.dependencies import get_auth_service
+from qdash.api.dependencies.aliases import ProjectServiceDep
 from qdash.api.lib.auth import AdminUserDep, CurrentUserDep, authenticate_user
 from qdash.api.lib.prefect_access import is_prefect_read_request
 from qdash.api.schemas.auth import (
+    DefaultProjectUpdate,
     PasswordChange,
     PasswordReset,
     PasswordResetResponse,
@@ -222,6 +224,25 @@ def update_current_user_profile(
 ) -> User:
     """Update the current user's editable profile fields."""
     user = auth_service.update_profile(current_user.username, profile_data)
+    return User.model_validate(user, from_attributes=True)
+
+
+@router.put(
+    "/me/default-project",
+    summary="Set the current user's default project",
+    operation_id="setCurrentUserDefaultProject",
+)
+def set_current_user_default_project(
+    request: DefaultProjectUpdate,
+    current_user: CurrentUserDep,
+    service: ProjectServiceDep,
+) -> User:
+    """Make a project the current user belongs to their default project.
+
+    The default project is used when a request names no project with the ``X-Project-Id``
+    header. Returns 403 when the user is not an active member of the project.
+    """
+    user = service.set_default_project(current_user, request.project_id)
     return User.model_validate(user, from_attributes=True)
 
 

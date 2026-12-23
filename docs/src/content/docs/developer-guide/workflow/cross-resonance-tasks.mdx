@@ -25,9 +25,9 @@ Stored ramp time must match the requested value. No ramp time is universally saf
 ## Amplitude caps
 
 The cap combines `max_amplitude` with Qubex's adiabatic bound. CheckCrossResonance publishes the
-bounds it used; CreateZX90 inherits them or uses legacy defaults of 0.75 and 1.0.
-A run may tighten inherited bounds but cannot loosen them. To change the accepted bound,
-rerun characterization or explicitly override its input.
+bounds it used. When its `adiabatic_safe_factor` or `max_amplitude` run parameter is unset,
+CreateZX90 inherits the published bound, or uses the legacy default of 0.75 or 1.0. An explicit
+run value in (0, 1] overrides the inherited bound, whether tighter or looser.
 
 ## CR duration
 

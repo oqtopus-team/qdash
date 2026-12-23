@@ -21,8 +21,8 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.figures import build_figures, missing_figures_warning
 from qdash_qubex.tasks._runtime.raw_data import scan_raw_data
 from qdash_qubex.tasks._runtime.validation import (
@@ -38,7 +38,6 @@ from qdash_qubex.tasks.two_qubit.cr_controls import (
     DEFAULT_ADIABATIC_SAFE_FACTOR,
     DEFAULT_MAX_AMPLITUDE,
     copy_cr_entry,
-    cr_pair_label,
     exceeds,
     finite_number,
     put_back_cr_entry,
@@ -205,8 +204,8 @@ class CreateZX90(QubexTask):
             default=None,
             description=(
                 "Safety factor for the adiabatic amplitude cap. Unset inherits "
-                "cr_adiabatic_safe_factor from CheckCrossResonance, else 0.75. A looser "
-                "value than the inherited one is rejected."
+                "cr_adiabatic_safe_factor from CheckCrossResonance, else 0.75. An explicit "
+                "value in (0, 1] overrides the inherited one."
             ),
         ),
         "max_amplitude": RunParameterSpec(
@@ -215,8 +214,8 @@ class CreateZX90(QubexTask):
             default=None,
             description=(
                 "Maximum CR amplitude. Unset inherits cr_max_amplitude from "
-                "CheckCrossResonance, else 1.0. A looser value than the inherited one is "
-                "rejected."
+                "CheckCrossResonance, else 1.0. An explicit value in (0, 1] overrides the "
+                "inherited one."
             ),
         ),
         "rotary_multiple": RunParameterSpec(
@@ -528,10 +527,8 @@ class CreateZX90(QubexTask):
         if cr_amplitude <= 0:
             raise ValueError(f"input cr_amplitude must be positive, got {cr_amplitude}")
         exp = self.get_experiment(backend)
-        control, target = (
-            exp.get_qubit_label(int(q)) for q in qid.split("-")
-        )  # e.g., "0-1" → "Q00","Q01"
-        label = cr_pair_label(exp, qid)  # e.g., "Q00-Q01"
+        control, target = self.get_coupling_labels(backend, qid)
+        label = self.get_coupling_label(backend, qid)
         # Same cap as the Qubex scan clip.
         f_delta = abs(float(exp.qubits[target].frequency) - float(exp.qubits[control].frequency))
         adiabatic_cap = finite_number(

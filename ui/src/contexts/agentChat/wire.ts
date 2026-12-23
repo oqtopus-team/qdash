@@ -197,8 +197,19 @@ export function summaryToSession(s: ServerSessionSummary): AgentChatSession {
   };
 }
 
+/** Whether a result payload carries an answer `blocks` array (its entries are not inspected). */
+export function isAgentBlocksResult(payload: unknown): payload is AgentBlocksResult {
+  return (
+    payload !== null &&
+    typeof payload === "object" &&
+    "blocks" in payload &&
+    Array.isArray(payload.blocks)
+  );
+}
+
+/** The answer blocks of a result payload, or its explanation (or JSON) as a single text block. */
 export function resultToBlocks(payload: Record<string, unknown>): AgentBlocksResult {
-  if (Array.isArray(payload.blocks)) return payload as unknown as AgentBlocksResult;
+  if (isAgentBlocksResult(payload)) return payload;
   const text =
     typeof payload.explanation === "string" ? payload.explanation : JSON.stringify(payload);
   return {

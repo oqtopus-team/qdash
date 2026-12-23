@@ -7,7 +7,15 @@ from datetime import timedelta
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    RootModel,
+    StringConstraints,
+)
+from typing_extensions import TypeAliasType
 
 
 class AbsolutePeriod(BaseModel):
@@ -260,6 +268,128 @@ class AgentChatBranchSchema(BaseModel):
     source_entry_id: Annotated[str, Field(title="Source Entry Id")]
     """
     The answer it was branched at
+    """
+
+
+class Instructions(RootModel[str]):
+    root: Annotated[str, Field(max_length=2000, title="Instructions")]
+    """
+    What the summary should focus on, as typed after /compact
+    """
+
+
+class AgentChatCompactRequest(BaseModel):
+    """
+    A manual compaction of a chat's context.
+    """
+
+    instructions: Annotated[Instructions | None, Field(title="Instructions")] = None
+    """
+    What the summary should focus on, as typed after /compact
+    """
+
+
+class AgentChatCompactionSchema(BaseModel):
+    """
+    The latest compaction of a chat: earlier history the model now sees only summarized.
+    """
+
+    entry_id: Annotated[str, Field(title="Entry Id")]
+    """
+    The compaction's entry in the runtime's transcript
+    """
+    first_kept_entry_id: Annotated[str | None, Field(title="First Kept Entry Id")] = None
+    """
+    The oldest entry the model still sees verbatim after the summary
+    """
+    summary: Annotated[str, Field(title="Summary")]
+    """
+    The summary that replaced the earlier history
+    """
+    created_at: Annotated[int | None, Field(title="Created At")] = None
+    """
+    When the summary was written, in Unix milliseconds
+    """
+
+
+class AgentChatContextModelSchema(BaseModel):
+    """
+    The model whose context window a chat's context is measured against.
+    """
+
+    provider: Annotated[str, Field(title="Provider")]
+    name: Annotated[str, Field(title="Name")]
+
+
+class Utilization(RootModel[float]):
+    root: Annotated[float, Field(ge=0.0, title="Utilization")]
+    """
+    estimated_tokens / context_window; null when the window is unknown
+    """
+
+
+class AgentChatContextResponse(BaseModel):
+    """
+    How full a chat's model context is.
+    """
+
+    estimated_tokens: Annotated[int, Field(ge=0, title="Estimated Tokens")]
+    """
+    Estimated tokens of the model's next request over the context
+    """
+    context_window: Annotated[int | None, Field(title="Context Window")] = None
+    """
+    The model's context window in tokens; null when unknown
+    """
+    utilization: Annotated[Utilization | None, Field(title="Utilization")] = None
+    """
+    estimated_tokens / context_window; null when the window is unknown
+    """
+    active_message_count: Annotated[int, Field(ge=0, title="Active Message Count")]
+    """
+    Messages the model sees, a compaction summary included
+    """
+    compaction_count: Annotated[int, Field(ge=0, title="Compaction Count")]
+    """
+    Compactions of the chat so far
+    """
+    latest_compaction: AgentChatCompactionSchema | None = None
+    model: AgentChatContextModelSchema | None = None
+    """
+    The chat's model; null when none is configured
+    """
+
+
+class Goal(RootModel[str]):
+    root: Annotated[str, Field(max_length=2000, title="Goal")]
+    """
+    What the new chat should focus on
+    """
+
+
+class AgentChatHandoffRequest(BaseModel):
+    """
+    A handoff brief that continues a chat in a new one.
+    """
+
+    goal: Annotated[Goal | None, Field(title="Goal")] = None
+    """
+    What the new chat should focus on
+    """
+
+
+class AgentChatHandoffResponse(BaseModel):
+    """
+    A brief for the first message of a new chat, for the user to review before sending.
+    """
+
+    prompt: Annotated[str, Field(title="Prompt")]
+    """
+    The brief: goal, constraints, progress, and next steps
+    """
+    title: Annotated[str, Field(title="Title")]
+    """
+    A title for the new chat
     """
 
 
@@ -1160,6 +1290,24 @@ class ArchiveFlowResponse(BaseModel):
     message: Annotated[str, Field(title="Message")]
     """
     Success message
+    """
+
+
+class ArtifactMetadataResponse(BaseModel):
+    """
+    File metadata of a calibration artifact in any format.
+    """
+
+    filename: Annotated[str, Field(title="Filename")]
+    extension: Annotated[str, Field(title="Extension")]
+    """
+    Lowercase file extension without the dot, or empty
+    """
+    media_type: Annotated[str, Field(title="Media Type")]
+    size_bytes: Annotated[int, Field(ge=0, title="Size Bytes")]
+    previewable: Annotated[bool, Field(title="Previewable")]
+    """
+    Whether `previewArtifactByPath` can build a table preview of the file
     """
 
 
@@ -2177,6 +2325,11 @@ class CryostatUpdateRequest(BaseModel):
     decommissioned_at: Annotated[AwareDatetime | None, Field(title="Decommissioned At")] = None
 
 
+class DashboardAction(StrEnum):
+    create = "create"
+    update = "update"
+
+
 class Visibility(StrEnum):
     private = "private"
     project = "project"
@@ -2186,11 +2339,13 @@ class ChipId(RootModel[str]):
     root: Annotated[str, Field(max_length=100, title="Chip Id")]
 
 
-class TemplateId(RootModel[str]):
-    root: Annotated[str, Field(max_length=100, title="Template Id")]
+class DashboardBundleIssue(BaseModel):
     """
-    Template whose panels are copied into the dashboard when panels is empty
+    A problem found in a bundle, located by a dotted path such as ``panels.2.config``.
     """
+
+    path: Annotated[str, Field(title="Path")]
+    message: Annotated[str, Field(title="Message")]
 
 
 class Type(StrEnum):
@@ -2202,6 +2357,81 @@ class Type(StrEnum):
     coupling_metric = "coupling_metric"
     metric_script = "metric_script"
     markdown = "markdown"
+
+
+class DashboardId(RootModel[str]):
+    root: Annotated[str, Field(max_length=64, title="Dashboard Id")]
+    """
+    Dashboard to update; omit to create a new dashboard owned by the caller
+    """
+
+
+class ExpectedVersion(RootModel[int]):
+    root: Annotated[int, Field(ge=0, title="Expected Version")]
+    """
+    With dashboard_id: reject with 409 unless the dashboard is still at this version
+    """
+
+
+ScriptBindingsAdditionalProperty = TypeAliasType(
+    "ScriptBindingsAdditionalProperty",
+    Annotated[str, Field(max_length=64, min_length=1)],
+)
+
+
+class Visibility1(StrEnum):
+    """
+    Visibility of a script the bundle creates; a shared dashboard needs project
+    """
+
+    private = "private"
+    project = "project"
+
+
+class DashboardBundleScript(BaseModel):
+    """
+    A metric script carried by a bundle, addressed by its ``ref``.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    ref: Annotated[str, Field(pattern="^[a-z0-9][a-z0-9_-]{0,63}$", title="Ref")]
+    """
+    Bundle-local key that metric_script panels use as config.script_ref
+    """
+    name: Annotated[str, Field(max_length=120, min_length=1, title="Name")]
+    description: Annotated[str, Field(max_length=2000, title="Description")] = ""
+    visibility: Annotated[Visibility1, Field(title="Visibility")] = Visibility1.private
+    """
+    Visibility of a script the bundle creates; a shared dashboard needs project
+    """
+    source: Annotated[str, Field(max_length=262144, title="Source")]
+    """
+    Python source (≤ 256 KiB)
+    """
+
+
+class Action(StrEnum):
+    """
+    create: a new script; update: a new revision or metadata of a bound script; reuse: a bound script's existing revision, unchanged
+    """
+
+    create = "create"
+    update = "update"
+    reuse = "reuse"
+
+
+class Visibility2(StrEnum):
+    private = "private"
+    project = "project"
+
+
+class TemplateId(RootModel[str]):
+    root: Annotated[str, Field(max_length=100, title="Template Id")]
+    """
+    Template whose panels are copied into the dashboard when panels is empty
+    """
 
 
 class DashboardTemplateResponse(BaseModel):
@@ -2224,10 +2454,21 @@ class Description(RootModel[str]):
     root: Annotated[str, Field(max_length=2000, title="Description")]
 
 
-class ExpectedVersion(RootModel[int]):
+class ExpectedVersion1(RootModel[int]):
     root: Annotated[int, Field(ge=0, title="Expected Version")]
     """
     Reject with 409 unless the dashboard is still at this version; omit to update whatever is stored
+    """
+
+
+class DefaultProjectUpdate(BaseModel):
+    """
+    Request to change the current user's default project.
+    """
+
+    project_id: Annotated[str, Field(min_length=1, title="Project Id")]
+    """
+    Project the user is an active member of
     """
 
 
@@ -3683,7 +3924,7 @@ class Status7(StrEnum):
     resolved = "resolved"
 
 
-class ChipId2(RootModel[str]):
+class ChipId3(RootModel[str]):
     root: Annotated[str, Field(max_length=128, title="Chip Id")]
     """
     Linked chip ID
@@ -3763,7 +4004,7 @@ class ForumPostCreate(BaseModel):
     """
     Thread workflow status
     """
-    chip_id: Annotated[ChipId2 | None, Field(title="Chip Id")] = None
+    chip_id: Annotated[ChipId3 | None, Field(title="Chip Id")] = None
     """
     Linked chip ID
     """
@@ -3832,7 +4073,7 @@ class Status9(StrEnum):
     resolved = "resolved"
 
 
-class ChipId3(RootModel[str]):
+class ChipId4(RootModel[str]):
     root: Annotated[str, Field(max_length=128, title="Chip Id")]
     """
     Updated linked chip ID
@@ -3893,7 +4134,7 @@ class ForumPostUpdate(BaseModel):
     """
     Updated thread workflow status
     """
-    chip_id: Annotated[ChipId3 | None, Field(title="Chip Id")] = None
+    chip_id: Annotated[ChipId4 | None, Field(title="Chip Id")] = None
     """
     Updated linked chip ID
     """
@@ -4572,7 +4813,7 @@ class MetricScriptCreateRequest(BaseModel):
 
     name: Annotated[str, Field(max_length=120, min_length=1, title="Name")]
     description: Annotated[str, Field(max_length=2000, title="Description")] = ""
-    visibility: Annotated[Visibility, Field(title="Visibility")] = Visibility.private
+    visibility: Annotated[Visibility2, Field(title="Visibility")] = Visibility2.private
     source: Annotated[Source3 | None, Field(title="Source")] = None
     """
     Python source (≤ 256 KiB)
@@ -4654,7 +4895,7 @@ class MetricScriptUpdateRequest(BaseModel):
 
     name: Annotated[Name3 | None, Field(title="Name")] = None
     description: Annotated[Description3 | None, Field(title="Description")] = None
-    visibility: Annotated[Visibility | None, Field(title="Visibility")] = None
+    visibility: Annotated[Visibility2 | None, Field(title="Visibility")] = None
     source: Annotated[Source4 | None, Field(title="Source")] = None
     expected_revision: Annotated[ExpectedRevision | None, Field(title="Expected Revision")] = None
     """
@@ -5484,7 +5725,7 @@ class ProjectCreate(BaseModel):
     Request schema for creating a new project.
     """
 
-    name: Annotated[str, Field(max_length=100, min_length=1, title="Name")]
+    name: Annotated[str, Field(max_length=100, min_length=1, pattern="\\S", title="Name")]
     """
     Project display name
     """
@@ -5495,6 +5736,334 @@ class ProjectCreate(BaseModel):
     tags: Annotated[list[str] | None, Field(title="Tags")] = None
     """
     Project tags
+    """
+
+
+class TargetChipId(RootModel[str]):
+    root: Annotated[
+        str,
+        Field(
+            max_length=128,
+            min_length=1,
+            pattern="^[A-Za-z0-9_.-]+$",
+            title="Target Chip Id",
+        ),
+    ]
+    """
+    Destination chip; defaults to the source chip ID
+    """
+
+
+class ConflictPolicy(StrEnum):
+    """
+    Whether to overwrite destination values that differ
+    """
+
+    skip = "skip"
+    overwrite = "overwrite"
+
+
+class PreviewToken(RootModel[str]):
+    root: Annotated[str, Field(max_length=128, title="Preview Token")]
+    """
+    The preview_token of the reviewed preview; the import is refused with 409 when the source or destination has changed since
+    """
+
+
+class ProjectImportApplyRequest(BaseModel):
+    """
+    An import request, optionally bound to the preview it was reviewed from.
+    """
+
+    source_project_id: Annotated[str, Field(min_length=1, title="Source Project Id")]
+    """
+    Project to import from
+    """
+    source_chip_id: Annotated[
+        str,
+        Field(
+            max_length=128,
+            min_length=1,
+            pattern="^[A-Za-z0-9_.-]+$",
+            title="Source Chip Id",
+        ),
+    ]
+    """
+    Source chip
+    """
+    target_chip_id: Annotated[TargetChipId | None, Field(title="Target Chip Id")] = None
+    """
+    Destination chip; defaults to the source chip ID
+    """
+    include_chip_metadata: Annotated[bool, Field(title="Include Chip Metadata")] = True
+    """
+    Compare and import chip size and topology
+    """
+    include_parameters: Annotated[bool, Field(title="Include Parameters")] = True
+    """
+    Import calibration parameters
+    """
+    qids: Annotated[list[str] | None, Field(max_length=2048, title="Qids")] = None
+    """
+    Qubit IDs to import
+    """
+    coupling_ids: Annotated[list[str] | None, Field(max_length=2048, title="Coupling Ids")] = None
+    """
+    Coupling IDs to import
+    """
+    parameter_names: Annotated[
+        list[str] | None, Field(max_length=2048, title="Parameter Names")
+    ] = None
+    """
+    Parameter names to import
+    """
+    conflict_policy: Annotated[ConflictPolicy, Field(title="Conflict Policy")] = ConflictPolicy.skip
+    """
+    Whether to overwrite destination values that differ
+    """
+    preview_token: Annotated[PreviewToken | None, Field(title="Preview Token")] = None
+    """
+    The preview_token of the reviewed preview; the import is refused with 409 when the source or destination has changed since
+    """
+
+
+class ProjectImportCounts(BaseModel):
+    """
+    How many items fall into each action, and after an import, each outcome.
+    """
+
+    import_count: Annotated[int, Field(title="Import Count")] = 0
+    unchanged_count: Annotated[int, Field(title="Unchanged Count")] = 0
+    conflict_count: Annotated[int, Field(title="Conflict Count")] = 0
+    missing_count: Annotated[int, Field(title="Missing Count")] = 0
+    applied_count: Annotated[int, Field(title="Applied Count")] = 0
+    skipped_count: Annotated[int, Field(title="Skipped Count")] = 0
+
+
+class TargetType2(StrEnum):
+    chip = "chip"
+    qubit = "qubit"
+    coupling = "coupling"
+
+
+class Action1(StrEnum):
+    import_ = "import"
+    unchanged = "unchanged"
+    conflict = "conflict"
+    missing = "missing"
+
+
+class ProjectImportPreviewItem(BaseModel):
+    """
+    One chip, qubit parameter, or coupling parameter and what an import does with it.
+    """
+
+    target_type: Annotated[TargetType2, Field(title="Target Type")]
+    qid: Annotated[str, Field(title="Qid")] = ""
+    """
+    Qubit or coupling ID; empty for the chip
+    """
+    parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
+    """
+    Parameter name; empty for the chip
+    """
+    action: Annotated[Action1, Field(title="Action")]
+    source_value: Annotated[Any | None, Field(title="Source Value")] = None
+    destination_value: Annotated[Any | None, Field(title="Destination Value")] = None
+    source_unit: Annotated[str, Field(title="Source Unit")] = ""
+    destination_unit: Annotated[str, Field(title="Destination Unit")] = ""
+    source_calibrated_at: Annotated[AwareDatetime | None, Field(title="Source Calibrated At")] = (
+        None
+    )
+    destination_calibrated_at: Annotated[
+        AwareDatetime | None, Field(title="Destination Calibrated At")
+    ] = None
+    reason: Annotated[str, Field(title="Reason")] = ""
+    """
+    Why the item has this action
+    """
+    blocked: Annotated[bool, Field(title="Blocked")] = False
+    """
+    Never written under any conflict policy, for example for an incompatible unit
+    """
+    problem: Annotated[str | None, Field(title="Problem")] = None
+    """
+    Why the source value cannot be imported, such as NaN; an import that would write it is refused
+    """
+
+
+class ConflictPolicy1(StrEnum):
+    skip = "skip"
+    overwrite = "overwrite"
+
+
+class ProjectImportPreviewResponse(BaseModel):
+    """
+    A deterministic preview of an import; nothing is written.
+    """
+
+    destination_project_id: Annotated[str, Field(title="Destination Project Id")]
+    source_project_id: Annotated[str, Field(title="Source Project Id")]
+    source_chip_id: Annotated[str, Field(title="Source Chip Id")]
+    target_chip_id: Annotated[str, Field(title="Target Chip Id")]
+    target_chip_exists: Annotated[bool, Field(title="Target Chip Exists")]
+    conflict_policy: Annotated[ConflictPolicy1, Field(title="Conflict Policy")]
+    counts: ProjectImportCounts
+    items: Annotated[list[ProjectImportPreviewItem], Field(title="Items")]
+    repair_count: Annotated[int, Field(title="Repair Count")] = 0
+    """
+    Unchanged values whose records an earlier interrupted import left unfinished; an import completes them
+    """
+    preview_token: Annotated[str, Field(title="Preview Token")]
+    """
+    Digest of the previewed state; pass it to apply to detect changes
+    """
+
+
+class Status16(StrEnum):
+    """
+    running while the import writes, failed when it stopped after writing some items
+    """
+
+    running = "running"
+    completed = "completed"
+    failed = "failed"
+
+
+class ConflictPolicy3(StrEnum):
+    """
+    Whether to overwrite destination values that differ
+    """
+
+    skip = "skip"
+    overwrite = "overwrite"
+
+
+class ProjectImportRequest(BaseModel):
+    """
+    What to import from a source project into the destination project in the path.
+
+    Empty ``qids`` and ``coupling_ids`` select every qubit and coupling of the source chip;
+    an empty ``parameter_names`` selects every current parameter of each selected target.
+    """
+
+    source_project_id: Annotated[str, Field(min_length=1, title="Source Project Id")]
+    """
+    Project to import from
+    """
+    source_chip_id: Annotated[
+        str,
+        Field(
+            max_length=128,
+            min_length=1,
+            pattern="^[A-Za-z0-9_.-]+$",
+            title="Source Chip Id",
+        ),
+    ]
+    """
+    Source chip
+    """
+    target_chip_id: Annotated[TargetChipId | None, Field(title="Target Chip Id")] = None
+    """
+    Destination chip; defaults to the source chip ID
+    """
+    include_chip_metadata: Annotated[bool, Field(title="Include Chip Metadata")] = True
+    """
+    Compare and import chip size and topology
+    """
+    include_parameters: Annotated[bool, Field(title="Include Parameters")] = True
+    """
+    Import calibration parameters
+    """
+    qids: Annotated[list[str] | None, Field(max_length=2048, title="Qids")] = None
+    """
+    Qubit IDs to import
+    """
+    coupling_ids: Annotated[list[str] | None, Field(max_length=2048, title="Coupling Ids")] = None
+    """
+    Coupling IDs to import
+    """
+    parameter_names: Annotated[
+        list[str] | None, Field(max_length=2048, title="Parameter Names")
+    ] = None
+    """
+    Parameter names to import
+    """
+    conflict_policy: Annotated[ConflictPolicy3, Field(title="Conflict Policy")] = (
+        ConflictPolicy3.skip
+    )
+    """
+    Whether to overwrite destination values that differ
+    """
+
+
+class Outcome(StrEnum):
+    applied = "applied"
+    skipped = "skipped"
+    none = "none"
+
+
+class ProjectImportResultItem(BaseModel):
+    """
+    One applied or skipped item of an import.
+
+    A skipped item carries no source value or identifiers, since it never reached the
+    destination and destination members may not be able to view the source project.
+    """
+
+    target_type: Annotated[TargetType2, Field(title="Target Type")]
+    qid: Annotated[str, Field(title="Qid")] = ""
+    parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
+    action: Annotated[Action1, Field(title="Action")]
+    outcome: Annotated[Outcome, Field(title="Outcome")]
+    reason: Annotated[str, Field(title="Reason")] = ""
+    source_value: Annotated[Any | None, Field(title="Source Value")] = None
+    destination_value: Annotated[Any | None, Field(title="Destination Value")] = None
+    source_calibrated_at: Annotated[AwareDatetime | None, Field(title="Source Calibrated At")] = (
+        None
+    )
+    source_execution_id: Annotated[str | None, Field(title="Source Execution Id")] = None
+    source_task_id: Annotated[str | None, Field(title="Source Task Id")] = None
+    source_entity_id: Annotated[str | None, Field(title="Source Entity Id")] = None
+
+
+class ProjectImportSelection(BaseModel):
+    """
+    The resource selection an import was run with.
+    """
+
+    include_chip_metadata: Annotated[bool, Field(title="Include Chip Metadata")]
+    include_parameters: Annotated[bool, Field(title="Include Parameters")]
+    qids: Annotated[list[str], Field(title="Qids")]
+    coupling_ids: Annotated[list[str], Field(title="Coupling Ids")]
+    parameter_names: Annotated[list[str], Field(title="Parameter Names")]
+
+
+class ConflictPolicy4(StrEnum):
+    skip = "skip"
+    overwrite = "overwrite"
+
+
+class ProjectImportSummary(BaseModel):
+    """
+    An import audit record without its items.
+    """
+
+    import_id: Annotated[str, Field(title="Import Id")]
+    destination_project_id: Annotated[str, Field(title="Destination Project Id")]
+    source_project_id: Annotated[str, Field(title="Source Project Id")]
+    source_chip_id: Annotated[str, Field(title="Source Chip Id")]
+    target_chip_id: Annotated[str, Field(title="Target Chip Id")]
+    actor: Annotated[str, Field(title="Actor")]
+    imported_at: Annotated[AwareDatetime, Field(title="Imported At")]
+    conflict_policy: Annotated[ConflictPolicy4, Field(title="Conflict Policy")]
+    selection: ProjectImportSelection
+    counts: ProjectImportCounts
+    chip_created: Annotated[bool, Field(title="Chip Created")]
+    provenance_activity_id: Annotated[str, Field(title="Provenance Activity Id")]
+    status: Annotated[Status16, Field(title="Status")] = Status16.completed
+    """
+    running while the import writes, failed when it stopped after writing some items
     """
 
 
@@ -5528,7 +6097,7 @@ class ProjectRole(StrEnum):
 
 
 class Name4(RootModel[str]):
-    root: Annotated[str, Field(max_length=100, min_length=1, title="Name")]
+    root: Annotated[str, Field(max_length=100, min_length=1, pattern="\\S", title="Name")]
     """
     Project display name
     """
@@ -6572,7 +7141,7 @@ class SeedImportSource(StrEnum):
     manual = "manual"
 
 
-class Status16(StrEnum):
+class Status18(StrEnum):
     new = "new"
     same = "same"
     different = "different"
@@ -6590,7 +7159,7 @@ class SeedQubitComparison(BaseModel):
     """
     Unit QDash stores the value in; empty when the stored record has none.
     """
-    status: Annotated[Status16, Field(title="Status")]
+    status: Annotated[Status18, Field(title="Status")]
 
 
 class Note(RootModel[str]):
@@ -6717,7 +7286,7 @@ class StopAgentSessionRequest(BaseModel):
     """
 
 
-class Outcome(StrEnum):
+class Outcome1(StrEnum):
     """
     stopped: this request ended the session. already_stopped: an earlier request with this key stopped it. already_ended: it had already ended another way (completed, cancelled, or expired), and this request changed nothing
     """
@@ -7656,6 +8225,10 @@ class UpdateUserRequest(BaseModel):
     avatar_key: Annotated[str | None, Field(title="Avatar Key")] = None
     disabled: Annotated[bool | None, Field(title="Disabled")] = None
     system_role: SystemRole | None = None
+    can_create_projects: Annotated[bool | None, Field(title="Can Create Projects")] = None
+    """
+    Allow or deny the user creating projects they own
+    """
 
 
 class User(BaseModel):
@@ -7672,6 +8245,10 @@ class User(BaseModel):
     default_project_id: Annotated[str | None, Field(title="Default Project Id")] = None
     must_change_password: Annotated[bool, Field(title="Must Change Password")] = False
     system_role: SystemRole = SystemRole.user
+    can_create_projects: Annotated[bool, Field(title="Can Create Projects")] = False
+    """
+    Whether an administrator allowed the user to create projects they own
+    """
 
 
 class Source14(StrEnum):
@@ -7777,6 +8354,7 @@ class UserDetailResponse(BaseModel):
     avatar_key: Annotated[str | None, Field(title="Avatar Key")] = None
     disabled: Annotated[bool, Field(title="Disabled")] = False
     system_role: SystemRole = SystemRole.user
+    can_create_projects: Annotated[bool, Field(title="Can Create Projects")] = False
     default_project_id: Annotated[str | None, Field(title="Default Project Id")] = None
     must_change_password: Annotated[bool, Field(title="Must Change Password")] = False
     created_at: Annotated[AwareDatetime | None, Field(title="Created At")] = None
@@ -7795,6 +8373,7 @@ class UserListItem(BaseModel):
     avatar_key: Annotated[str | None, Field(title="Avatar Key")] = None
     disabled: Annotated[bool, Field(title="Disabled")] = False
     system_role: SystemRole = SystemRole.user
+    can_create_projects: Annotated[bool, Field(title="Can Create Projects")] = False
     default_project_id: Annotated[str | None, Field(title="Default Project Id")] = None
     must_change_password: Annotated[bool, Field(title="Must Change Password")] = False
 
@@ -7839,6 +8418,10 @@ class UserWithToken(BaseModel):
     default_project_id: Annotated[str | None, Field(title="Default Project Id")] = None
     must_change_password: Annotated[bool, Field(title="Must Change Password")] = False
     system_role: SystemRole = SystemRole.user
+    can_create_projects: Annotated[bool, Field(title="Can Create Projects")] = False
+    """
+    Whether an administrator allowed the user to create projects they own
+    """
     access_token: Annotated[str, Field(title="Access Token")]
     initial_password: Annotated[str | None, Field(title="Initial Password")] = None
 
@@ -8549,6 +9132,22 @@ class AgentCandidateSetCommitResponse(BaseModel):
     state_version_after: Annotated[int, Field(title="State Version After")]
     created_at: Annotated[AwareDatetime, Field(title="Created At")]
     committed_at: Annotated[AwareDatetime | None, Field(title="Committed At")] = None
+
+
+class AgentChatCompactResponse(BaseModel):
+    """
+    The outcome of a manual compaction.
+    """
+
+    compacted: Annotated[bool, Field(title="Compacted")]
+    """
+    False when the context had nothing old enough to summarize
+    """
+    summary: Annotated[str | None, Field(title="Summary")] = None
+    """
+    The new summary, when compacted
+    """
+    context: AgentChatContextResponse
 
 
 class AgentChatContext(BaseModel):
@@ -9575,6 +10174,35 @@ class CryostatResponse(BaseModel):
     note: NoteModel | None = None
 
 
+class DashboardBundlePanel(BaseModel):
+    """
+    A panel of a bundle.
+
+    A ``metric_script`` panel sets ``config.script_ref`` to the ``ref`` of a bundle script
+    and omits ``script_id`` and ``script_revision``; applying the bundle pins the revision
+    it saves or reuses. Every other config field and every other panel type is the same as
+    on a stored dashboard.
+    """
+
+    panel_id: Annotated[str, Field(max_length=64, min_length=1, title="Panel Id")]
+    """
+    Dashboard-unique ID
+    """
+    type: Annotated[Type, Field(title="Type")]
+    """
+    Panel kind
+    """
+    title: Annotated[str, Field(max_length=200, title="Title")] = ""
+    """
+    Panel heading
+    """
+    layout: PanelLayoutModel
+    config: Annotated[dict[str, Any] | None, Field(title="Config")] = None
+    """
+    Type-specific settings
+    """
+
+
 class DashboardPanelModel(BaseModel):
     """
     One panel of a dashboard.
@@ -9641,7 +10269,7 @@ class DashboardResponse(BaseModel):
     project_id: Annotated[str, Field(title="Project Id")]
     name: Annotated[str, Field(title="Name")]
     description: Annotated[str, Field(title="Description")]
-    visibility: Annotated[Visibility, Field(title="Visibility")]
+    visibility: Annotated[Visibility2, Field(title="Visibility")]
     chip_id: Annotated[str | None, Field(title="Chip Id")]
     panels: Annotated[list[DashboardPanelResponse], Field(title="Panels")]
     owner_username: Annotated[str, Field(title="Owner Username")]
@@ -9684,10 +10312,10 @@ class DashboardUpdateRequest(BaseModel):
 
     name: Annotated[Name | None, Field(title="Name")] = None
     description: Annotated[Description | None, Field(title="Description")] = None
-    visibility: Annotated[Visibility | None, Field(title="Visibility")] = None
+    visibility: Annotated[Visibility2 | None, Field(title="Visibility")] = None
     chip_id: Annotated[ChipId | None, Field(title="Chip Id")] = None
     panels: Annotated[Panels | None, Field(title="Panels")] = None
-    expected_version: Annotated[ExpectedVersion | None, Field(title="Expected Version")] = None
+    expected_version: Annotated[ExpectedVersion1 | None, Field(title="Expected Version")] = None
     """
     Reject with 409 unless the dashboard is still at this version; omit to update whatever is stored
     """
@@ -11008,7 +11636,7 @@ class MetricScriptSummary(BaseModel):
     project_id: Annotated[str, Field(title="Project Id")]
     name: Annotated[str, Field(title="Name")]
     description: Annotated[str, Field(title="Description")]
-    visibility: Annotated[Visibility, Field(title="Visibility")]
+    visibility: Annotated[Visibility2, Field(title="Visibility")]
     status: Annotated[Status11, Field(title="Status")]
     revision: Annotated[int, Field(title="Revision")]
     active_revision: Annotated[int | None, Field(title="Active Revision")]
@@ -11186,6 +11814,39 @@ class PipelineStepTypeInfo(BaseModel):
     """
 
 
+class ProjectImportListResponse(BaseModel):
+    """
+    Recent imports into a project, newest first.
+    """
+
+    imports: Annotated[list[ProjectImportSummary], Field(title="Imports")]
+    total: Annotated[int, Field(title="Total")]
+
+
+class ProjectImportRecordResponse(BaseModel):
+    """
+    An import audit record with its applied and skipped items.
+    """
+
+    import_id: Annotated[str, Field(title="Import Id")]
+    destination_project_id: Annotated[str, Field(title="Destination Project Id")]
+    source_project_id: Annotated[str, Field(title="Source Project Id")]
+    source_chip_id: Annotated[str, Field(title="Source Chip Id")]
+    target_chip_id: Annotated[str, Field(title="Target Chip Id")]
+    actor: Annotated[str, Field(title="Actor")]
+    imported_at: Annotated[AwareDatetime, Field(title="Imported At")]
+    conflict_policy: Annotated[ConflictPolicy1, Field(title="Conflict Policy")]
+    selection: ProjectImportSelection
+    counts: ProjectImportCounts
+    chip_created: Annotated[bool, Field(title="Chip Created")]
+    provenance_activity_id: Annotated[str, Field(title="Provenance Activity Id")]
+    status: Annotated[Status16, Field(title="Status")] = Status16.completed
+    """
+    running while the import writes, failed when it stopped after writing some items
+    """
+    items: Annotated[list[ProjectImportResultItem], Field(title="Items")]
+
+
 class ProjectResponse(BaseModel):
     """
     Response schema for project information.
@@ -11198,6 +11859,10 @@ class ProjectResponse(BaseModel):
     description: Annotated[str | None, Field(title="Description")]
     tags: Annotated[list[str], Field(title="Tags")]
     default_role: ProjectRole
+    role: ProjectRole | None = None
+    """
+    The requesting user's role in the project, when the response is for them
+    """
     created_at: Annotated[AwareDatetime, Field(title="Created At")]
     updated_at: Annotated[AwareDatetime, Field(title="Updated At")]
 
@@ -11504,7 +12169,7 @@ class StopAgentSessionResponse(BaseModel):
     What a stop request did, read back from QDash's records.
     """
 
-    outcome: Annotated[Outcome, Field(title="Outcome")]
+    outcome: Annotated[Outcome1, Field(title="Outcome")]
     """
     stopped: this request ended the session. already_stopped: an earlier request with this key stopped it. already_ended: it had already ended another way (completed, cancelled, or expired), and this request changed nothing
     """
@@ -12303,6 +12968,67 @@ class CreateEvaluationRunResponse(BaseModel):
     """
 
 
+class DashboardBundleDashboard(BaseModel):
+    """
+    The dashboard part of a bundle.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(max_length=200, min_length=1, title="Name")]
+    description: Annotated[str, Field(max_length=2000, title="Description")] = ""
+    visibility: Annotated[Visibility, Field(title="Visibility")] = Visibility.private
+    chip_id: Annotated[ChipId | None, Field(title="Chip Id")] = None
+    panels: Annotated[list[DashboardBundlePanel] | None, Field(max_length=50, title="Panels")] = (
+        None
+    )
+
+
+class DashboardBundleScriptReport(BaseModel):
+    """
+    What validating or applying a bundle does with one of its scripts.
+    """
+
+    ref: Annotated[str, Field(title="Ref")]
+    action: Annotated[Action, Field(title="Action")]
+    """
+    create: a new script; update: a new revision or metadata of a bound script; reuse: a bound script's existing revision, unchanged
+    """
+    script_id: Annotated[str | None, Field(title="Script Id")]
+    """
+    Bound or created script; None until created
+    """
+    revision: Annotated[int | None, Field(title="Revision")]
+    """
+    Revision the panels pin; None until a new revision is saved
+    """
+    ok: Annotated[bool, Field(title="Ok")]
+    """
+    The source compiled
+    """
+    metrics: Annotated[list[MetricInfo], Field(title="Metrics")]
+    diagnostics: Annotated[list[ScriptDiagnostic], Field(title="Diagnostics")]
+
+
+class DashboardBundleValidateResponse(BaseModel):
+    """
+    Dry-run outcome of a bundle. Validating writes nothing.
+    """
+
+    ok: Annotated[bool, Field(title="Ok")]
+    """
+    No errors: applying the bundle now would succeed
+    """
+    dashboard_action: Annotated[DashboardAction, Field(title="Dashboard Action")]
+    errors: Annotated[list[DashboardBundleIssue], Field(title="Errors")]
+    warnings: Annotated[list[DashboardBundleIssue], Field(title="Warnings")]
+    """
+    Problems that do not block applying, such as overlapping panels
+    """
+    scripts: Annotated[list[DashboardBundleScriptReport], Field(title="Scripts")]
+
+
 class DashboardCreateRequest(BaseModel):
     """
     Body for creating a dashboard.
@@ -12310,7 +13036,7 @@ class DashboardCreateRequest(BaseModel):
 
     name: Annotated[str, Field(max_length=200, min_length=1, title="Name")]
     description: Annotated[str, Field(max_length=2000, title="Description")] = ""
-    visibility: Annotated[Visibility, Field(title="Visibility")] = Visibility.private
+    visibility: Annotated[Visibility2, Field(title="Visibility")] = Visibility2.private
     chip_id: Annotated[ChipId | None, Field(title="Chip Id")] = None
     panels: Annotated[list[DashboardPanelModel] | None, Field(max_length=50, title="Panels")] = None
     template_id: Annotated[TemplateId | None, Field(title="Template Id")] = None
@@ -12766,7 +13492,7 @@ class MetricScriptResponse(BaseModel):
     project_id: Annotated[str, Field(title="Project Id")]
     name: Annotated[str, Field(title="Name")]
     description: Annotated[str, Field(title="Description")]
-    visibility: Annotated[Visibility, Field(title="Visibility")]
+    visibility: Annotated[Visibility2, Field(title="Visibility")]
     status: Annotated[Status11, Field(title="Status")]
     revision: Annotated[int, Field(title="Revision")]
     active_revision: Annotated[int | None, Field(title="Active Revision")]
@@ -13288,6 +14014,81 @@ class CalibrationSessionDetailResponse(BaseModel):
     latest_requested_run: CalibrationLatestRequestedRun | None = None
     """
     The most recently requested pipeline run and its recorded execution outcome; null without a run. Not the current or last written hardware state
+    """
+
+
+class DashboardBundle(BaseModel):
+    """
+    A dashboard with its panels and the metric scripts they use.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    schema_version: Annotated[Literal[1], Field(title="Schema Version")] = 1
+    """
+    Bundle format version
+    """
+    dashboard: DashboardBundleDashboard
+    scripts: Annotated[
+        list[DashboardBundleScript] | None, Field(max_length=50, title="Scripts")
+    ] = None
+
+
+class DashboardBundleApplyResponse(BaseModel):
+    """
+    The dashboard a bundle created or updated, and what happened to each script.
+    """
+
+    dashboard_action: Annotated[DashboardAction, Field(title="Dashboard Action")]
+    dashboard: DashboardResponse
+    scripts: Annotated[list[DashboardBundleScriptReport], Field(title="Scripts")]
+    warnings: Annotated[list[DashboardBundleIssue], Field(title="Warnings")]
+
+
+class DashboardBundleExportResponse(BaseModel):
+    """
+    A dashboard as a portable bundle.
+
+    ``bundle`` carries no project IDs. ``script_bindings``, ``dashboard_id`` and ``version``
+    let the caller apply an edited bundle back onto this dashboard and its scripts.
+    """
+
+    bundle: DashboardBundle
+    dashboard_id: Annotated[str, Field(title="Dashboard Id")]
+    version: Annotated[int, Field(title="Version")]
+    script_bindings: Annotated[dict[str, str], Field(title="Script Bindings")]
+    """
+    Script ID each script ref of the bundle was exported from
+    """
+
+
+class DashboardBundleRequest(BaseModel):
+    """
+    Body for validating or applying a bundle.
+
+    The target fields say where the bundle goes and which stored scripts its refs stand for.
+    """
+
+    bundle: DashboardBundle
+    dashboard_id: Annotated[DashboardId | None, Field(title="Dashboard Id")] = None
+    """
+    Dashboard to update; omit to create a new dashboard owned by the caller
+    """
+    expected_version: Annotated[ExpectedVersion | None, Field(title="Expected Version")] = None
+    """
+    With dashboard_id: reject with 409 unless the dashboard is still at this version
+    """
+    script_bindings: Annotated[
+        dict[
+            Annotated[str, StringConstraints(min_length=1, max_length=64)],
+            ScriptBindingsAdditionalProperty,
+        ]
+        | None,
+        Field(title="Script Bindings"),
+    ] = None
+    """
+    Script ID each script ref stands for. A bound script gets a new revision only when the bundle source matches none of its valid revisions. When updating a dashboard, an unbound ref is matched to a script the dashboard pins: by the ref its export gives the script, then by identical source, then by panel_id
     """
 
 

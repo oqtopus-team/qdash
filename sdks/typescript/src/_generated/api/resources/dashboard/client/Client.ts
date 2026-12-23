@@ -303,6 +303,245 @@ export class DashboardClient {
     }
 
     /**
+     * Compile the bundle's scripts and check its panels and target; nothing is saved.
+     *
+     * Problems in the bundle are listed in ``errors`` and ``warnings``. A target dashboard
+     * that is missing, not editable or past ``expected_version`` fails the request as on apply.
+     *
+     * @param {QDashApi.DashboardBundleRequest} request
+     * @param {DashboardClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.dashboard.validateDashboardBundle({
+     *         bundle: {
+     *             dashboard: {
+     *                 name: "name"
+     *             }
+     *         }
+     *     })
+     */
+    public validateDashboardBundle(
+        request: QDashApi.DashboardBundleRequest,
+        requestOptions?: DashboardClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.DashboardBundleValidateResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__validateDashboardBundle(request, requestOptions));
+    }
+
+    private async __validateDashboardBundle(
+        request: QDashApi.DashboardBundleRequest,
+        requestOptions?: DashboardClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.DashboardBundleValidateResponse>> {
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                "dashboards/bundles/validate",
+            ),
+            method: "POST",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(request, requestOptions?.additionalBodyParameters),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return {
+                data: _response.body as QDashApi.DashboardBundleValidateResponse,
+                rawResponse: _response.rawResponse,
+            };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(_response.error, _response.rawResponse, "POST", "/dashboards/bundles/validate");
+    }
+
+    /**
+     * Save the bundle's scripts, pin their revisions, and create or update the dashboard.
+     *
+     * A bundle with errors is refused with 422 before anything is saved. Applying the same
+     * bundle again reuses the scripts' revisions instead of adding new ones.
+     *
+     * @param {QDashApi.DashboardBundleRequest} request
+     * @param {DashboardClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.dashboard.applyDashboardBundle({
+     *         bundle: {
+     *             dashboard: {
+     *                 name: "name"
+     *             }
+     *         }
+     *     })
+     */
+    public applyDashboardBundle(
+        request: QDashApi.DashboardBundleRequest,
+        requestOptions?: DashboardClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.DashboardBundleApplyResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__applyDashboardBundle(request, requestOptions));
+    }
+
+    private async __applyDashboardBundle(
+        request: QDashApi.DashboardBundleRequest,
+        requestOptions?: DashboardClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.DashboardBundleApplyResponse>> {
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                "dashboards/bundles/apply",
+            ),
+            method: "POST",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(request, requestOptions?.additionalBodyParameters),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return {
+                data: _response.body as QDashApi.DashboardBundleApplyResponse,
+                rawResponse: _response.rawResponse,
+            };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(_response.error, _response.rawResponse, "POST", "/dashboards/bundles/apply");
+    }
+
+    /**
+     * Return the dashboard and the pinned source of its metric scripts as a bundle.
+     *
+     * @param {QDashApi.ExportDashboardBundleRequest} request
+     * @param {DashboardClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.dashboard.exportDashboardBundle({
+     *         dashboard_id: "dashboard_id"
+     *     })
+     */
+    public exportDashboardBundle(
+        request: QDashApi.ExportDashboardBundleRequest,
+        requestOptions?: DashboardClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.DashboardBundleExportResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__exportDashboardBundle(request, requestOptions));
+    }
+
+    private async __exportDashboardBundle(
+        request: QDashApi.ExportDashboardBundleRequest,
+        requestOptions?: DashboardClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.DashboardBundleExportResponse>> {
+        const { dashboard_id: dashboardId } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `dashboards/${core.url.encodePathParam(dashboardId, errors.ApiError)}/export`,
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return {
+                data: _response.body as QDashApi.DashboardBundleExportResponse,
+                rawResponse: _response.rawResponse,
+            };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/dashboards/{dashboard_id}/export",
+        );
+    }
+
+    /**
      * Return a dashboard the caller owns or that is shared with the project.
      *
      * @param {QDashApi.GetDashboardRequest} request

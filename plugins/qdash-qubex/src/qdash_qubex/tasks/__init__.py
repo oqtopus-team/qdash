@@ -5,7 +5,7 @@ This package is the own task module of the ``qubex`` backend in the ``qdash-qube
 ``BaseTask.registry["qubex"]``; the QDash task loader imports it before any other task source
 of the ``qubex`` backend. The tasks live in category packages, such as
 :mod:`~qdash_qubex.tasks.one_qubit_coarse`, and share :class:`~qdash_qubex.tasks.base.QubexTask`
-and the parameter registry :mod:`~qdash_qubex.tasks.params`.
+and the parameter registry :mod:`qdash_qubex.params`.
 """
 
 from qdash_qubex.tasks.base import QubexTask

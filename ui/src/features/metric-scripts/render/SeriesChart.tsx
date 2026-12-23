@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 
-import type { Data, PlotMouseEvent } from "plotly.js";
+import type { PlotMouseEvent } from "plotly.js";
 
 import type { MetricCell, MetricScriptEvaluateResponse, MetricSeriesPoint } from "@/schemas";
 import Plot from "@/components/charts/Plot";
@@ -233,7 +233,7 @@ export function SeriesChart({
       ) : (
         <div className="min-h-40 flex-1" data-testid="series-chart">
           <Plot
-            data={traces as unknown as Data[]}
+            data={traces}
             layout={{
               autosize: true,
               margin: { l: 56, r: 16, t: 8, b: 40 },

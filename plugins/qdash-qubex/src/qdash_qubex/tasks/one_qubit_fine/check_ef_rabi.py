@@ -20,7 +20,7 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
-from qdash_qubex.tasks import params
+from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
     DEFAULT_RABI_R2_THRESHOLD,
     finite_value_error,
@@ -139,7 +139,7 @@ class CheckEFRabi(QubexTask):
             return error
         if float(values["frequency"]) <= 0:
             return f"EF Rabi frequency must be positive for {label}: {values['frequency']}"
-        if float(values["r2"]) <= self.r2_threshold:
+        if self.r2_is_lower_than_threshold(float(values["r2"])):
             return f"EF Rabi R² must exceed {self.r2_threshold} for {label}: {values['r2']}"
         return None
 
@@ -148,15 +148,16 @@ class CheckEFRabi(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         require_ef_configuration(exp, label)
-        exp.params.control_amplitude[label] = self._get_calibration_value("control_amplitude")
-        exp.params.readout_amplitude[label] = self._get_calibration_value("readout_amplitude")
         ef_label = exp.ctx.resolve_ef_label(label)
-        with exp.modified_frequencies(
-            {
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            control_amplitude={label: self._get_calibration_value("control_amplitude")},
+            frequencies={
                 exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
                 ef_label: self._get_calibration_value("control_frequency_ef"),
                 exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
-            }
+            },
         ):
             # TODO(qubex): expose explicit GE preparation waveforms through
             # obtain_ef_rabi_params() and ef_rabi_experiment(). The current API

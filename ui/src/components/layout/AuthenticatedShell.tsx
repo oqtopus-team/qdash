@@ -1,7 +1,7 @@
 import { AppLink } from "@/components/ui/AppLink";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { FolderLock, Settings, ShieldCheck } from "lucide-react";
+import { FolderLock, FolderPlus, Settings, ShieldCheck } from "lucide-react";
 
 import { GlobalKeyboardShortcuts } from "./GlobalKeyboardShortcuts";
 import { Navbar } from "./Navbar";
@@ -19,6 +19,7 @@ import { ChatDockProvider } from "@/contexts/ChatDockContext";
 import { AgentChatSessionProvider } from "@/contexts/AgentChatSessionContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { canCreateProjects } from "@/lib/utils/projectAccess";
 
 interface AuthenticatedShellProps {
   children: React.ReactNode;
@@ -30,6 +31,7 @@ const PROJECT_OPTIONAL_PATH_PREFIXES = ["/admin", "/settings"];
 function ProjectAccessState() {
   const { user } = useAuth();
   const isAdmin = user?.system_role === "admin";
+  const allowCreate = canCreateProjects(user);
 
   return (
     <div className="min-h-full flex items-center justify-center px-6 py-12">
@@ -39,10 +41,19 @@ function ProjectAccessState() {
         </div>
         <h1 className="text-xl font-medium text-base-content">No project access</h1>
         <p className="mt-3 text-sm leading-6 text-base-content/70">
-          You are not a member of any project yet. Ask a project owner or administrator to invite
-          you before viewing measurement results, chips, workflows, or project discussions.
+          You are not a member of any project yet.{" "}
+          {allowCreate
+            ? "Create a project of your own, or ask a project owner to invite you"
+            : "Ask a project owner or administrator to invite you"}{" "}
+          before viewing measurement results, chips, workflows, or project discussions.
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-3">
+          {allowCreate && (
+            <AppLink href="/settings?tab=project" className="btn btn-primary">
+              <FolderPlus data-icon="inline-start" aria-hidden="true" />
+              Create a project
+            </AppLink>
+          )}
           {isAdmin && (
             <AppLink href="/admin" className="btn btn-primary">
               <ShieldCheck data-icon="inline-start" aria-hidden="true" />

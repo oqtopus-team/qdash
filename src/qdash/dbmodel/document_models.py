@@ -49,6 +49,11 @@ from qdash.dbmodel.notification import NotificationDocument
 from qdash.dbmodel.pipeline_launch import PipelineLaunchDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_execution_counter import ProjectExecutionCounterDocument
+from qdash.dbmodel.project_import import (
+    ProjectImportDocument,
+    ProjectImportLineageDocument,
+    ProjectImportLockDocument,
+)
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.provenance import (
     ActivityDocument,
@@ -90,6 +95,9 @@ def document_models() -> list[Any]:
         CouplingDocument,
         ProjectDocument,
         ProjectMembershipDocument,
+        ProjectImportDocument,
+        ProjectImportLineageDocument,
+        ProjectImportLockDocument,
         UserDocument,
         UserAvatarDocument,
         ExecutionCounterDocument,

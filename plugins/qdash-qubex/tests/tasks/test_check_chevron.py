@@ -26,6 +26,10 @@ class _DummyExperiment:
         assert qid == 0
         return "Q00"
 
+    def get_resonator_label(self, qid: int) -> str:
+        assert qid == 0
+        return "RQ00"
+
     def modified_frequencies(self, frequencies: dict[str, float]):
         self.modified_frequency_calls.append(frequencies)
         return nullcontext()
@@ -56,6 +60,7 @@ def test_check_chevron_run_executes_one_fixed_grid_sweep(monkeypatch) -> None:
 
     def fake_estimate_qubit_frequency_from_chevron(**kwargs: Any) -> Any:
         captured.update(kwargs)
+        captured["readout_amplitude_during_run"] = experiment.params.readout_amplitude["Q00"]
         return raw_result
 
     monkeypatch.setattr(task, "get_experiment", lambda _backend: experiment)
@@ -70,7 +75,8 @@ def test_check_chevron_run_executes_one_fixed_grid_sweep(monkeypatch) -> None:
     assert result.raw_result.data["resonant_frequencies"]["Q00"] == 4.321
     assert result.r2 is None
     assert experiment.modified_frequency_calls == [{"Q00": 4.25, "RQ00": 6.1}]
-    assert experiment.params.readout_amplitude["Q00"] == 0.031
+    assert captured["readout_amplitude_during_run"] == 0.031
+    assert experiment.params.readout_amplitude["Q00"] == 0.0
     assert captured["exp"] is experiment
     assert captured["targets"] == ["Q00"]
     assert captured["frequencies"] == {"Q00": 4.25}

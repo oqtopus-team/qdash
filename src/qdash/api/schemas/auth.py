@@ -15,6 +15,10 @@ class User(BaseModel):
     default_project_id: str | None = None
     must_change_password: bool = False
     system_role: SystemRole = SystemRole.USER
+    can_create_projects: bool = Field(
+        default=False,
+        description="Whether an administrator allowed the user to create projects they own",
+    )
 
 
 class UserWithToken(BaseModel):
@@ -29,6 +33,10 @@ class UserWithToken(BaseModel):
     default_project_id: str | None = None
     must_change_password: bool = False
     system_role: SystemRole = SystemRole.USER
+    can_create_projects: bool = Field(
+        default=False,
+        description="Whether an administrator allowed the user to create projects they own",
+    )
     access_token: str
     initial_password: str | None = None
 
@@ -56,6 +64,14 @@ class UserProfileUpdate(BaseModel):
 
     display_name: str | None = Field(default=None, max_length=100)
     avatar_key: str | None = Field(default=None, max_length=64, pattern=r"^[a-z0-9_-]+$")
+
+
+class DefaultProjectUpdate(BaseModel):
+    """Request to change the current user's default project."""
+
+    project_id: str = Field(
+        ..., min_length=1, description="Project the user is an active member of"
+    )
 
 
 class TokenResponse(BaseModel):

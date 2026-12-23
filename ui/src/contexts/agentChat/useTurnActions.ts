@@ -96,6 +96,8 @@ export function useTurnActions(
         history,
         shown,
         userAt: continuing ? -1 : history.length,
+        // An approval's label was never typed, so it does not go back to the composer.
+        draft: continuing || options?.approval ? undefined : text,
         continuing,
         original,
         startedAt,

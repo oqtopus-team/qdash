@@ -4,6 +4,7 @@ import importlib
 
 import pytest
 
+from qdash.calibration import sweep
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -67,18 +68,32 @@ def test_one_qubit_template_passes_template_task_lists(monkeypatch) -> None:
 
     steps = result["steps"]
     assert len(steps) == 3
-    # The stages match coarse_one and fine_one call for call, settings included.
     assert effective_settings(steps[0].tasks) == effective_settings(coarse_step.tasks)
     assert isinstance(steps[1], FilterByStatus)
     assert effective_settings(steps[2].tasks) == effective_settings(fine_step.tasks)
     assert "task_parameters" not in result["kwargs"]
 
 
-PULSE_DURATIONS = {
-    "CreateHPIPulse": {"hpi_duration": 32},
-    "CreatePIPulse": {"pi_duration": 32},
-    "CreateDRAGHPIPulse": {"drag_hpi_duration": 16},
-    "CreateDRAGPIPulse": {"drag_pi_duration": 24},
+PULSE_SETTINGS = {
+    "CreateHPIPulse": {"hpi_duration": 32, "interval": 256 * 1024},
+    "CreatePIPulse": {"pi_duration": 32, "interval": 256 * 1024},
+    "CreateDRAGHPIPulse": {"drag_hpi_duration": 16, "interval": 384 * 1024},
+    "CreateDRAGPIPulse": {"drag_pi_duration": 24, "interval": 384 * 1024},
+}
+BENCHMARK_SETTINGS = {
+    "RandomizedBenchmarking": {"n_trials": 30, "shots": 1024, "interval": 512 * 1024},
+    "X90InterleavedRandomizedBenchmarking": {"n_trials": 30, "shots": 1024, "interval": 512 * 1024},
+}
+MEASUREMENT_INTERVALS = {
+    "CheckCoarseReadoutParams": 384 * 1024,
+    "CheckDRAGHPIPulse": 384 * 1024,
+    "CheckDRAGPIPulse": 384 * 1024,
+    "CheckHPIPulse": 384 * 1024,
+    "CheckOptimalReadoutAmplitude": 512 * 1024,
+    "CheckOptimalReadoutFrequency": 512 * 1024,
+    "CheckPIPulse": 384 * 1024,
+    "CheckRabi": 256 * 1024,
+    "CheckRamsey": 384 * 1024,
 }
 
 
@@ -90,12 +105,23 @@ def test_one_qubit_template_sets_durations_on_every_pulse_call(monkeypatch, chec
         username="alice", chip_id="64Q", mux_ids=[0], check_only=check_only
     )
 
+    expected_runs = (
+        PULSE_SETTINGS
+        | BENCHMARK_SETTINGS
+        | {name: {"interval": interval} for name, interval in MEASUREMENT_INTERVALS.items()}
+    )
+    expected_runs["ReadoutClassification"] = {"shots": 16384, "interval": 512 * 1024}
+    expected_settings = {name: settings(run=run) for name, run in expected_runs.items()}
+    for name in ("CheckT1", "CheckT2Echo"):
+        expected_settings[name] = settings(
+            run={"interval": 384 * 1024, "time_range": sweep.logspace(2, 6, 41)}
+        )
     pulse_calls = 0
     for step in result["steps"]:
         for call in getattr(step, "tasks", None) or ():
-            expected = settings(run=PULSE_DURATIONS.get(call.name, {}))
+            expected = expected_settings.get(call.name, settings())
             assert call.effective_settings({}) == expected, call.resolved_call_id
-            pulse_calls += call.name in PULSE_DURATIONS
+            pulse_calls += call.name in PULSE_SETTINGS
     # Four pulse types in the coarse stage, plus three rounds of them in the fine stage.
     assert pulse_calls == (4 if check_only else 16)
 

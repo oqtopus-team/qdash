@@ -17,6 +17,25 @@ For HTTP schemas, use [OpenAPI](/api/).
 | `user_avatar` | `UserAvatarDocument` | `user_avatar.py` |
 | `project` | `ProjectDocument` | `project.py` |
 | `project_membership` | `ProjectMembershipDocument` | `project_membership.py` |
+| `project_import` | `ProjectImportDocument` | `project_import.py` |
+| `project_import_lineage` | `ProjectImportLineageDocument` | `project_import.py` |
+| `project_import_lock` | `ProjectImportLockDocument` | `project_import.py` |
+
+A `project_import` document is the audit record of one
+[import from another project](/user-guide/projects-and-data-sharing/#import-from-another-project).
+Its `project_id` is the destination; it records the source project and chip, the actor, the
+selection, counts, and each applied or skipped item. Only an applied item keeps its source value
+and identifiers. The record is stored with `status` `running` before the first write, lists each
+planned write in `pending_writes` before making it, gains each written item as it lands, and ends `completed` or `failed`; a record left `running` belongs to an
+interrupted import. A
+`project_import_lineage` document holds, for each imported destination parameter, its source and
+a hash of the value written. A later import compares that hash with the current destination value
+to tell an untouched imported value, which it updates, from a local edit, which it reports as a
+conflict. A `project_import_lock` document holds a destination chip for one running import; its
+`expires_at` lets another import take over a lock an interrupted import never released. The
+document stays after release, and its `epoch` grows with each acquisition: a lineage records the
+epoch it was written under, so an import whose lock was taken over can never replace the lineage
+of the import that took it.
 
 ## Calibration and Hardware
 
@@ -49,6 +68,9 @@ For HTTP schemas, use [OpenAPI](/api/).
 | `evaluation` | `EvaluationDocument` | `evaluation.py` |
 | `evaluation_asset` | `EvaluationAssetDocument` | `evaluation_asset.py` |
 | `execution_triage` | `ExecutionTriageDocument` | `execution_triage.py` |
+
+See the [MongoDB write flow](/developer-guide/workflow/calibration-data-lifecycle/#mongodb-write-flow)
+for when a calibration execution writes these collections.
 
 ### Saved Flows
 

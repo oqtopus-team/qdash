@@ -5,8 +5,9 @@ representative qubit to all other qubits in the same MUX group.
 
 For MUX-level tasks (e.g. CheckResonatorSpectroscopy), the task runs once for
 the representative qubit but produces results for all qubits in the MUX.
-MuxDistributor handles postprocessing, saving, and recording for each
-non-representative qubit.
+MuxDistributor runs postprocess for each non-representative qubit and hands
+the result to the same applier the representative uses (``PostprocessApplier.apply``),
+so every member is validated, saved and persisted like a qid that ran itself.
 
 Extracted from TaskExecutor to isolate MUX distribution concerns.
 """
@@ -14,17 +15,13 @@ Extracted from TaskExecutor to isolate MUX distribution concerns.
 import logging
 import traceback
 from collections.abc import Callable, Collection
-from typing import TYPE_CHECKING
+from copy import deepcopy
+from typing import TYPE_CHECKING, Any, Protocol
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
-from qdash.workflow.engine.task.artifacts import TaskArtifactSaver
+from qdash.workflow.engine.task.errors import ends_batch, is_persistence_failure
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
-from qdash.workflow.engine.task.postprocess_policy import (
-    R2Evaluation,
-    commit_output_parameters,
-    evaluate_r2,
-    validate_output_parameters,
-)
+from qdash.workflow.engine.task.postprocess_policy import record_r2_metric
 from qdash.workflow.engine.task.types import (
     PostprocessValidationError,
     TaskPersistenceError,
@@ -34,12 +31,9 @@ from qdash.workflow.engine.task.types import (
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_invocation import TaskInvocation
-    from qdash.plugin_sdk import BaseBackend, RunResult
-    from qdash.repository import FilesystemCalibDataSaver
+    from qdash.plugin_sdk import BaseBackend, PostProcessResult, RunResult
     from qdash.workflow.engine.execution.record import ExecutionRecord
-    from qdash.workflow.engine.task.backend_saver import BackendSaver
     from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-    from qdash.workflow.engine.task.result_processor import TaskResultProcessor
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import TaskProtocol
 
@@ -50,37 +44,20 @@ OutcomeListener = Callable[[str, str, str, "str | None"], None]
 (``error`` is ``None``) or fails."""
 
 
-def _reject_validation_error(validation_error: str | None) -> None:
-    """Raise when postprocess rejected the result for one distributed qid.
+class ResultApplier(Protocol):
+    """Validate, persist and save one qid's postprocess result (``PostprocessApplier.apply``)."""
 
-    Raised, not just recorded, so the failure carries the same
-    ``PostprocessValidationError`` traceback as a ``TaskExecutor`` rejection and
-    run triage classifies it as a validation failure.
-
-    Raises
-    ------
-    PostprocessValidationError
-        If ``validation_error`` is set.
-    """
-    if validation_error is not None and validation_error != "":
-        raise PostprocessValidationError(validation_error)
-
-
-def _reject_failed_r2(evaluation: R2Evaluation, task_name: str, qid: str) -> None:
-    """Raise when a distributed qid's R² is missing, too low, or not finite.
-
-    Raised before any output is committed, so a failed member keeps only its
-    diagnostics and warnings and is recorded as failed.
-
-    Raises
-    ------
-    ValueError
-        If the R² evaluation did not pass.
-    """
-    if evaluation.passed:
-        return
-    evaluation.raise_if_failed()
-    raise ValueError(f"{task_name} R² value is missing for qid {qid}")
+    def __call__(
+        self,
+        task: "TaskProtocol",
+        backend: "BaseBackend",
+        run_result: "RunResult",
+        postprocess_result: "PostProcessResult",
+        qid: str,
+        execution_record: "ExecutionRecord | None",
+        *,
+        require_r2: bool = False,
+    ) -> dict[str, Any]: ...
 
 
 class MuxDistributor:
@@ -97,14 +74,8 @@ class MuxDistributor:
         Manager for task state
     execution_id : str
         Current execution ID
-    result_processor : TaskResultProcessor
-        Processor for result validation
-    data_saver : FilesystemCalibDataSaver
-        Saver for figures and raw data
     history_recorder : TaskHistoryRecorder
         Recorder for task history
-    backend_saver : BackendSaver
-        Backend-specific persistence handler
     mux_mapping : MuxMapping | None
         The execution's MUX membership, pinned when the run was planned. A chip
         without a topology is pinned as :meth:`MuxMapping.legacy`. None means
@@ -117,34 +88,28 @@ class MuxDistributor:
         from stored calibration only.
     on_outcome : OutcomeListener | None
         Told each distributed qid's terminal outcome, such as to emit its plugin event.
-    publish_outputs : bool, default=True
-        Whether accepted outputs update ``calib_data``. False stages them on the
-        task result only, matching ``update_calibration_parameters=False``.
+    source_task_id : str | None
+        The task a re-execution was started from. Each distributed qid records it,
+        as the representative does, so the source lists the whole re-executed MUX.
     """
 
     def __init__(
         self,
         state_manager: "TaskStateManager",
         execution_id: str,
-        result_processor: "TaskResultProcessor",
-        data_saver: "FilesystemCalibDataSaver",
         history_recorder: "TaskHistoryRecorder",
-        backend_saver: "BackendSaver",
         mux_mapping: "MuxMapping | None" = None,
         input_resolver: TaskInputResolver | None = None,
         on_outcome: OutcomeListener | None = None,
-        publish_outputs: bool = True,
+        source_task_id: str | None = None,
     ) -> None:
         self._state_manager = state_manager
         self._execution_id = execution_id
-        self._result_processor = result_processor
-        self._artifacts = TaskArtifactSaver(state_manager, data_saver)
         self._history_recorder = history_recorder
-        self._backend_saver = backend_saver
         self._mux_mapping = mux_mapping
         self._input_resolver = input_resolver or TaskInputResolver(state_manager)
         self._on_outcome = on_outcome
-        self._publish_outputs = publish_outputs
+        self._source_task_id = source_task_id or None
 
     def require_mapping(self, task_name: str) -> "MuxMapping":
         """The pinned MUX mapping; raises ``MuxMappingError`` if none was pinned.
@@ -189,14 +154,19 @@ class MuxDistributor:
         execution_record: "ExecutionRecord",
         run_result: "RunResult",
         representative_qid: str,
+        *,
+        apply: ResultApplier,
         members: "Collection[str] | None" = None,
     ) -> None:
         """Distribute MUX task results to other qubits in the MUX.
 
         For MUX-level tasks, the task runs once for the representative qubit
         but produces results for all qubits in the MUX. This method calls
-        postprocess for each other qubit to save their figures and output
-        parameters.
+        postprocess for each other qubit and hands its result to ``apply``.
+
+        A member whose result or history cannot be stored does not stop the others:
+        every member is distributed first, then the first error that ends the batch
+        is raised, else the first persistence failure.
 
         Parameters
         ----------
@@ -210,6 +180,8 @@ class MuxDistributor:
             The run result from the representative qubit's execution
         representative_qid : str
             The representative qubit ID (the one that executed the task)
+        apply : ResultApplier
+            Validates, persists and saves one member's postprocess result.
         members : Collection[str] | None
             The MUX members that may receive the result; ``None`` fans out to every
             member. Members outside the representative's MUX are ignored.
@@ -227,7 +199,8 @@ class MuxDistributor:
             return
         mux_id = mapping.mux_of(representative_qid)
 
-        # Distributed results belong to the same planned call as the representative.
+        # Distributed results belong to the same planned call, and the same run,
+        # as the representative.
         representative = self._state_manager.get_task(
             task.get_name(), task.get_task_type(), representative_qid
         )
@@ -235,18 +208,31 @@ class MuxDistributor:
         # so that "Q12" never receives a second result as member "12".
         representative_member = canonical_qid(representative_qid)
         allowed = None if members is None else {canonical_qid(qid) for qid in members}
+        recording_errors: list[Exception] = []
         for target_qid in mapping.qids_of(mux_id):
             if target_qid == representative_member:
                 continue
             if allowed is not None and target_qid not in allowed:
                 continue
-            self._distribute_to_qid(
-                task,
-                backend,
-                execution_record,
-                run_result,
-                target_qid,
-                invocation=representative.invocation,
+            try:
+                self._distribute_to_qid(
+                    task,
+                    backend,
+                    execution_record,
+                    run_result,
+                    target_qid,
+                    apply=apply,
+                    invocation=representative.invocation,
+                    run_parameters=representative.run_parameters,
+                )
+            except Exception as error:
+                recording_errors.append(error)
+        if recording_errors:
+            raise next(
+                (e for e in recording_errors if ends_batch(e)),
+                next(
+                    (e for e in recording_errors if is_persistence_failure(e)), recording_errors[0]
+                ),
             )
 
     def _distribute_to_qid(
@@ -256,9 +242,16 @@ class MuxDistributor:
         execution_record: "ExecutionRecord",
         run_result: "RunResult",
         target_qid: str,
-        invocation: "TaskInvocation | None" = None,
+        *,
+        apply: ResultApplier,
+        invocation: "TaskInvocation | None",
+        run_parameters: "dict[str, Any]",
     ) -> None:
         """Postprocess, save, and record a MUX task result for a single qubit.
+
+        A failure of this member is recorded on it. Only a persistence failure (of
+        its result or its history), an error that ends the batch, or a cancellation
+        is raised: the representative's measurement already ran.
 
         Parameters
         ----------
@@ -272,6 +265,13 @@ class MuxDistributor:
             The run result from the representative qubit's execution
         target_qid : str
             The qubit ID to distribute results to
+        apply : ResultApplier
+            Validates, persists and saves the member's postprocess result.
+        invocation : TaskInvocation | None
+            The representative's planned call, which the member belongs to.
+        run_parameters : dict[str, Any]
+            The representative's recorded run parameters; the member was measured
+            in the same run.
         """
         task_name = task.get_name()
         task_type = task.get_task_type()
@@ -282,48 +282,35 @@ class MuxDistributor:
             distributed.invocation = invocation
             self._state_manager.start_task(task_name, task_type, target_qid)
             # Recorded before postprocess so a rejected or failed result still
-            # names the calibration it used and gets provenance USED edges.
+            # names the calibration and sweep it used and gets provenance USED edges.
             self._record_inputs(task, backend, target_qid, invocation)
+            # Always replaced, even when empty, so a repeated attempt does not keep
+            # the previous attempt's sweep.
+            self._state_manager.put_run_parameters(
+                task_name, deepcopy(run_parameters), task_type, target_qid
+            )
+            record_r2_metric(
+                self._state_manager,
+                task_name,
+                task_type,
+                target_qid,
+                run_result.r2.get(target_qid) if run_result.r2 is not None else None,
+            )
 
             postprocess_result = task.postprocess(
                 backend, self._execution_id, run_result, target_qid
             )
-
             if postprocess_result:
-                self._state_manager.get_task(task_name, task_type, target_qid).warnings = list(
-                    postprocess_result.warnings
-                )
-                # Artifacts are saved first so a rejected result keeps them for review.
-                # As for the representative, a figure failure becomes a warning and
-                # never skips the raw data or the backend save.
-                self._artifacts.save_postprocess_artifacts(
-                    postprocess_result, task_name, task_type, target_qid
-                )
-                # A rejected result publishes nothing and is not saved to the database.
-                _reject_validation_error(postprocess_result.validation_error)
-                outputs = (
-                    validate_output_parameters(
-                        state_manager=self._state_manager,
-                        result_processor=self._result_processor,
-                        execution_id=self._execution_id,
-                        task=task,
-                        output_parameters=postprocess_result.output_parameters,
-                        qid=target_qid,
-                    )
-                    if postprocess_result.output_parameters
-                    else None
-                )
                 # Each member is judged on its own R², not the representative's.
-                _reject_failed_r2(
-                    evaluate_r2(self._result_processor, task, run_result, target_qid),
-                    task_name,
+                apply(
+                    task,
+                    backend,
+                    run_result,
+                    postprocess_result,
                     target_qid,
+                    execution_record,
+                    require_r2=True,
                 )
-                if outputs is not None:
-                    commit_output_parameters(
-                        self._state_manager, outputs, publish=self._publish_outputs
-                    )
-                self._backend_saver.save_mux_qid(task, execution_record, target_qid, backend)
 
             self._state_manager.update_task_status_to_completed(
                 task_name, f"{task_name} completed (MUX distribution)", task_type, target_qid
@@ -353,6 +340,13 @@ class MuxDistributor:
                 self._record_failure(task_name, task_type, target_qid, e)
             finally:
                 self._finish(task_name, task_type, target_qid, execution_record)
+            if ends_batch(e) or isinstance(e, TaskPersistenceError):
+                raise
+            if is_persistence_failure(e):
+                raise TaskPersistenceError(
+                    f"Task {task_name} measured MUX member {target_qid} but recording its "
+                    f"result failed: {e}"
+                ) from e
 
         except BaseException as e:
             # A cancellation (for example a Prefect timeout) bypasses the handlers
@@ -398,6 +392,12 @@ class MuxDistributor:
             self._history_recorder.record_task_result(
                 executed_task, execution_record.to_datamodel()
             )
+            if self._source_task_id is not None:
+                self._history_recorder.set_source_task_id(
+                    project_id=execution_record.project_id,
+                    task_id=executed_task.task_id,
+                    source_task_id=self._source_task_id,
+                )
         except Exception as e:
             if isinstance(e, TaskPersistenceError) or getattr(e, "abort_batch_retry", False):
                 raise

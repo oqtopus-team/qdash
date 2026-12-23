@@ -16,7 +16,7 @@ QDash is a web platform for managing and monitoring qubit calibration workflows.
 - Frontend: `ui/` is a Vite single-page app using React, TypeScript, TanStack Router, DaisyUI, TanStack Query, and Bun. It is a member of the root Bun workspace: install from the repository root, and put dependency `overrides` in the root `package.json`.
 - Backend API: `src/qdash/api/` uses FastAPI with MongoDB/PostgreSQL-related services.
 - Pi extensions: `packages/pi-qdash/` and `packages/pi-qcaleval/` share a root Bun workspace with `agent-runtime/`, `clients/typescript/`, and `sdks/typescript/`; install dependencies from the repository root. They remain independently published npm packages.
-- Python plugins: `plugins/qdash-qubex/`, `plugins/qdash-qubex-emulator/`, and `plugins/qdash-slack/` are uv workspace members that register only through the `qdash.plugins` entry point with a `PluginSpec` from the plugin SDK (`sdks/plugin-python/`). Core installs them through the optional `qubex` and `slack` extras and never imports them. The Qubex backends ship their tasks and flow templates in their own packages. `plugins/qdash-qibocal-emulator/` and `plugins/qdash-tergite-emulator/` are outside the workspace and run their own tests: Backend CI runs their mocked suites, and `.github/workflows/plugin-emulators-real.yml` runs their `real_backend` tests in isolated environments with the Qibocal and tergite-tuner extras. `plugins/qdash-qm/` (Quantum Machines, native QUA programs and QuAM state) is experimental: it is verified only by its offline suite against fake QM and QuAM doubles, its interfaces may change without compatibility guarantees, and it stays out of `docs/` until it is validated on hardware. It is outside the workspace too, and Backend CI runs that offline suite. `plugins/qdash-laboneq/` (Zurich Instruments LabOne Q, native device setup descriptor and serialized QPU, explicit `hardware` and `emulation` modes) is experimental on the same terms: it is verified by its offline suite against a fake LabOne Q API and has not run on hardware, it is outside the workspace, Backend CI runs that offline suite, and its container, Compose, and hardware instructions live only in its `README.md`. Never add those extras, the `qm-qua` and `quam` of `qdash-qm[backend]`, or the `laboneq` and `laboneq-applications` of `qdash-laboneq[backend]`, to the root workspace or to `backend-ci.yml`.
+- Python plugins: `plugins/qdash-qubex/`, `plugins/qdash-qubex-emulator/`, and `plugins/qdash-slack/` are uv workspace members that register only through the `qdash.plugins` entry point with a `PluginSpec` from the plugin SDK (`sdks/plugin-python/`). Core installs them through the optional `qubex` and `slack` extras and never imports them. The Qubex backends ship their tasks and flow templates in their own packages. `plugins/qdash-qibocal-emulator/` and `plugins/qdash-tergite-emulator/` are outside the workspace and run their own tests: Backend CI runs their mocked suites, and `.github/workflows/plugin-emulators-real.yml` runs their `real_backend` tests in isolated environments with the Qibocal and tergite-tuner extras. `plugins/qdash-qm/` (Quantum Machines, native QUA programs and QuAM state) is experimental: it is verified only by its offline suite against fake QM and QuAM doubles, its interfaces may change without compatibility guarantees, and it stays out of `docs/` until it is validated on hardware. `plugins/qdash-qblox/` (Qblox Scheduler `HardwareAgent` schedules, with explicit `hardware` and `dummy` modes and replay data) is experimental on the same terms: offline suite against fake `qblox_scheduler` and qcodes doubles only, no compatibility guarantees, and out of `docs/` until validated on hardware. `plugins/qdash-laboneq/` (Zurich Instruments LabOne Q, native device setup descriptor and serialized QPU, explicit `hardware` and `emulation` modes) is experimental on the same terms: it is verified by its offline suite against a fake LabOne Q API and has not run on hardware, and its container, Compose, and hardware instructions live only in its `README.md`. All three are outside the workspace too, and Backend CI runs their offline suites. Never add those extras, the `qm-qua` and `quam` of `qdash-qm[backend]`, the `qblox-scheduler` and `qblox-instruments` of `qdash-qblox[backend]`, or the `laboneq` and `laboneq-applications` of `qdash-laboneq[backend]`, to the root workspace or to `backend-ci.yml`.
 - Agent UI spec: `packages/agent-ui-spec/` is a private workspace package holding the `render_ui` catalog and validation; `ui/` and `agent-runtime/` both import it as `@oqtopus-team/agent-ui-spec`. TypeScript packages import each other by package name, never by relative paths that leave their own directory.
 - Workflow engine: `src/qdash/workflow/` uses Prefect 3 and qubex.
 - Shared data/model code lives under `src/qdash/common`, `src/qdash/datamodel`, `src/qdash/dbmodel`, and repository/service modules.
@@ -114,13 +114,17 @@ regardless of change size, including documentation-only changes.
 
 ## Plugin Compatibility Guardrails
 
-Plugins built against `qdash-plugin-sdk` must keep loading across QDash releases. The reasons and
+The plugin system and `qdash-plugin-sdk` are experimental: until the contract stabilizes, a
+release may change or remove SDK interfaces without backward compatibility. The reasons and
 procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compatibility.mdx`.
 
 - Core internals may change freely; the contract is only what `qdash.plugin_sdk` exports.
   Plugins import only `qdash.plugin_sdk`, and core never imports a plugin implementation.
-- Never add a required method, parameter, or field to a stable SDK interface. Add a backend
-  feature as an optional `BackendCapability`, and give new event and model fields defaults.
+- Prefer additive changes: add a backend feature as an optional `BackendCapability`, and give new
+  event and model fields defaults. An intentional breaking change to the SDK is allowed while it is
+  experimental: run `task update-plugin-sdk-api-baseline`, review the baseline diff, update the
+  affected fixtures and tests under `tests/compatibility/`, and describe the migration in
+  `CHANGELOG.md`.
 - When core changes an object a plugin sees, adapt it on the core side
   (`src/qdash/workflow/backends/adapters.py`) instead of changing the contract.
 - Preserve scientific semantics and units: a measured `0` stays a value, `None` means missing,
@@ -134,13 +138,14 @@ procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compat
   `qdash-plugin-sdk` free of runtime dependencies beyond Pydantic and `typing-extensions`; a
   library it imports lazily and needs only for type checking belongs in
   `[dependency-groups].typecheck`, never in `[project].dependencies`.
-- Never rewrite the frozen fixtures under `tests/compatibility/plugins/` or
-  `tests/compatibility/contracts/`, and never run `task update-plugin-sdk-api-baseline` to hide
-  a regression; regenerate the baseline only for a reviewed, intended contract change.
+- Never run `task update-plugin-sdk-api-baseline` or edit `tests/compatibility/` fixtures to hide
+  a regression; change them only for a reviewed, intended contract change.
 - Run `task check-plugin-sdk-api` and `task test-compatibility` after changing the SDK, the plugin
-  registry, the event bus, the backend adapters, or a model plugins return. Pull requests also run
-  `scripts/check_plugin_sdk_api.py --check --base-ref <base>` and
-  `scripts/check_frozen_plugin_fixtures.py --base-ref <base>` against the base commit.
+  registry, the event bus, the backend adapters, or a model plugins return. While the SDK is
+  experimental, CI does not run the base-commit checks
+  (`scripts/check_plugin_sdk_api.py --check --base-ref <base>` and
+  `scripts/check_frozen_plugin_fixtures.py --base-ref <base>`); keep the scripts and their tests
+  for when the plugin system stabilizes.
 
 ## Python Conventions
 

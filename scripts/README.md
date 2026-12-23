@@ -14,7 +14,8 @@ utilities that talk to a deployment or a chip belong in [`src/tools/`](../src/to
 | `pytest_shard.py` | Backend CI test shards |
 | `generate_task_catalog.py`, `generate_triage_report_contract.py`, `generate_python_client_models.py`, `generate_python_sdk.py` | `task generate` |
 | `codegen/` | Shared code generation options (`python_options.py`) and the SDK codegen check (`validate_sdk.py`, `task check-sdk-codegen-quality`) |
-| `check_plugin_sdk_api.py`, `check_frozen_plugin_fixtures.py` | `task check-plugin-sdk-api`, Backend CI on pull requests |
+| `check_plugin_sdk_api.py` | `task check-plugin-sdk-api` (`--check` against the committed `sdks/plugin-python/api_baseline.json`), `task check`, Backend CI, client release workflow |
+| `check_plugin_sdk_api.py --check --base-ref <base>`, `check_frozen_plugin_fixtures.py --base-ref <base>` | Run by hand; base-commit plugin compatibility guards, disabled in CI while the plugin system is experimental |
 | `generate_topology.py` | Topology files ([square lattice topology](../docs/src/content/docs/developer-guide/architecture/square-lattice-topology.mdx)) |
 | `fetch_task_figures.py`, `export_issue_knowledge.py` | Documentation and knowledge exports, run by hand |
 | `benchmark_chip_queries.py` | Query performance benchmarks, run by hand |

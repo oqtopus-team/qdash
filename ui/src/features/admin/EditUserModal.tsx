@@ -19,6 +19,7 @@ type EditUserModalProps = {
     organization?: string;
     disabled?: boolean;
     system_role?: SystemRole;
+    can_create_projects?: boolean;
   }) => Promise<void>;
   isLoading: boolean;
 };
@@ -28,6 +29,7 @@ const editUserSchema = z.object({
   organization: z.string().trim(),
   disabled: z.boolean(),
   systemRole: z.enum(SystemRole, { error: "Select a system role" }),
+  canCreateProjects: z.boolean(),
 });
 
 type EditUserFormInput = z.input<typeof editUserSchema>;
@@ -62,9 +64,11 @@ export function EditUserModal({
       organization: user.organization ?? "",
       disabled: user.disabled ?? false,
       systemRole: user.system_role ?? "user",
+      canCreateProjects: user.can_create_projects ?? false,
     },
   });
   const disabled = watch("disabled");
+  const isAdminRole = watch("systemRole") === "admin";
 
   const resetPasswordMutation = useResetPassword();
   const isPending = isLoading || isSubmitting || resetPasswordMutation.isPending;
@@ -77,6 +81,7 @@ export function EditUserModal({
         organization: data.organization,
         disabled: data.disabled,
         system_role: data.systemRole,
+        can_create_projects: data.canCreateProjects,
       });
     } catch (err) {
       setServerError(getApiErrorMessage(err, "Failed to update user"));
@@ -196,6 +201,24 @@ export function EditUserModal({
                   : "Admin users can manage all users and system settings"}
               </span>
             </label>
+          </div>
+
+          <div className="form-control flex flex-col gap-1">
+            <label className="choice-field gap-3" htmlFor="edit-user-can-create-projects">
+              <input
+                id="edit-user-can-create-projects"
+                type="checkbox"
+                className="toggle toggle-primary"
+                aria-describedby="edit-user-can-create-projects-hint"
+                {...register("canCreateProjects")}
+              />
+              <span>Can create projects</span>
+            </label>
+            <span id="edit-user-can-create-projects-hint" className="text-xs text-base-content/60">
+              {isAdminRole
+                ? "Admins can always create projects."
+                : "The user owns each project they create and can run workflows in it, including on shared hardware. Grant this only to users trusted with device access."}
+            </span>
           </div>
 
           <div className="divider">Password</div>

@@ -771,6 +771,51 @@ def test_download_artifacts_as_archive_includes_non_netcdf_raw_data(
         assert archive.read("CheckRabi_raw_1.h5") == b"hdf5"
 
 
+@pytest.mark.parametrize(
+    ("filename", "extension", "media_type", "previewable"),
+    [
+        ("CheckRabi_raw_0.nc", "nc", "application/x-netcdf", True),
+        ("CheckRabi_raw_0.json", "json", "application/json", False),
+        # An extension no media type table knows, in upper case.
+        ("CheckRabi_raw_0.QDRAW", "qdraw", "application/octet-stream", False),
+        ("CheckRabi_raw_0", "", "application/octet-stream", False),
+    ],
+)
+def test_get_artifact_metadata_describes_any_format(
+    test_client: TestClient,
+    calib_data: Path,
+    filename: str,
+    extension: str,
+    media_type: str,
+    previewable: bool,
+) -> None:
+    artifact = calib_data / "raw_data" / filename
+    artifact.parent.mkdir()
+    artifact.write_bytes(b"0123456789")
+
+    response = test_client.get("/executions/artifact/metadata", params={"path": str(artifact)})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "filename": filename,
+        "extension": extension,
+        "media_type": media_type,
+        "size_bytes": 10,
+        "previewable": previewable,
+    }
+
+
+def test_get_artifact_metadata_hides_files_outside_calib_data(
+    test_client: TestClient, calib_data: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    outside = tmp_path_factory.mktemp("outside") / "secret.h5"
+    outside.write_bytes(b"secret")
+
+    for path in (outside, calib_data / "missing.h5", calib_data):
+        response = test_client.get("/executions/artifact/metadata", params={"path": str(path)})
+        assert response.status_code == 404
+
+
 def test_preview_artifact_by_path_rejects_non_netcdf_raw_data(
     test_client: TestClient,
     calib_data: Path,

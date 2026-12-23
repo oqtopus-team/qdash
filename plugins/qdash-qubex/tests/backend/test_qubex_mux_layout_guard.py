@@ -19,6 +19,7 @@ from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.topology import load_topology
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.workflow.backends.factory import create_backend
+from qdash.workflow.service._internal.pipeline_runner import run_pipeline
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.mux_mapping import check_qubex_mux_mapping, qubex_mux_mapping_errors
 
@@ -387,7 +388,7 @@ def test_runner_checks_a_resolved_mapping_before_saving_notes(
 # ------------------------------------------------------------- ExecutionRuntime
 
 LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
-PIPELINE = "qdash.workflow.service._internal.runtime.pipeline"
+PIPELINE = "qdash.workflow.service._internal.pipeline_runner"
 TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
 
 
@@ -431,7 +432,7 @@ def test_calib_session_rejects_qubex_before_locking_or_connecting(
     )
 
     with pytest.raises(MuxMappingError, match="not supported by the Qubex backend"):
-        session._initialize(["0"])
+        session.initialize(["0"])
 
     lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()
@@ -450,7 +451,7 @@ def test_calib_session_pipeline_rejects_qubex_before_reserving(
     monkeypatch.setattr(f"{PIPELINE}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="not supported by the Qubex backend"):
-        session.run_pipeline(QubitTargets(["0"]), [])
+        run_pipeline(session, QubitTargets(["0"]), [])
 
     lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()
@@ -463,7 +464,7 @@ def test_calib_session_keeps_arbitrary_groups_on_the_emulator_backend(
         monkeypatch, "qubex_emulator", MuxMapping.from_groups(SWAPPED_MEMBERSHIP)
     )
 
-    session._initialize(["0"])
+    session.initialize(["0"])
 
     runner.assert_called_once()
     # The Execution carries the session's mapping for MUX result fan-out; only the
@@ -478,6 +479,6 @@ def test_calib_session_hands_a_compatible_mapping_to_the_qubex_backend(
     mapping = MuxMapping.from_groups(COMPATIBLE)
     session, runner = _calib_session(monkeypatch, "qubex", mapping)
 
-    session._initialize(["0"])
+    session.initialize(["0"])
 
     assert runner.call_args.kwargs["config"].mux_mapping is mapping

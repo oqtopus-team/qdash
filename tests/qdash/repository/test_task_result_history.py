@@ -628,3 +628,42 @@ def test_update_raw_data_path_sets_paths_without_touching_the_result(init_db) ->
     assert stored is not None
     assert stored.raw_data_path == ["/calib/raw_data/CheckQubitSpectroscopy_0_raw_0.nc"]
     assert stored.status == TaskStatusModel.RUNNING
+
+
+def test_update_progress_sets_every_listed_task_in_one_write(init_db) -> None:
+    """A batch's shared progress lands on each of its tasks, scoped to the project."""
+    collection = init_db[TaskResultHistoryDocument.Settings.name]
+    collection.insert_many(
+        [
+            {"project_id": "p1", "task_id": "t0", "note": {"keep": 1}},
+            {"project_id": "p1", "task_id": "t1", "note": {}},
+            {"project_id": "p1", "task_id": "t2", "note": {}},
+            {"project_id": "p2", "task_id": "t0", "note": {}},
+        ]
+    )
+    progress: dict[str, object] = {"current": 2, "total": 5}
+
+    with patch.object(collection, "update_one") as update_one:
+        MongoTaskResultHistoryRepository().update_progress(
+            project_id="p1", task_ids=["t0", "t1"], progress=progress
+        )
+
+    update_one.assert_not_called()
+    notes = {(row["project_id"], row["task_id"]): row["note"] for row in collection.find()}
+    assert notes == {
+        ("p1", "t0"): {"keep": 1, "progress": progress},
+        ("p1", "t1"): {"progress": progress},
+        ("p1", "t2"): {},
+        ("p2", "t0"): {},
+    }
+
+
+def test_update_progress_with_no_tasks_writes_nothing(init_db) -> None:
+    collection = init_db[TaskResultHistoryDocument.Settings.name]
+
+    with patch.object(collection, "update_many") as update_many:
+        MongoTaskResultHistoryRepository().update_progress(
+            project_id="p1", task_ids=[], progress={"current": 1}
+        )
+
+    update_many.assert_not_called()

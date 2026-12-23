@@ -182,7 +182,7 @@ describe("SharedChatPageContent", () => {
     mocks.share = {
       isLoading: false,
       isError: true,
-      error: { isAxiosError: true, response: { status: 404 } },
+      error: { response: { status: 404 } },
     };
     renderWithRouter(<SharedChatPageContent shareId="chatshare_abc" />);
     expect(screen.getByText("This shared chat is not available")).toBeInTheDocument();

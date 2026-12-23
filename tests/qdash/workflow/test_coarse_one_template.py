@@ -92,7 +92,7 @@ def test_coarse_one_forwards_execution_context_and_preserves_task_scan_defaults(
         "tags": ["coarse"],
         "default_run_parameters": {
             "readout_duration": 1024,
-            "interval": 150 * 1024,
+            "interval": 256 * 1024,
         },
     }
 
@@ -103,11 +103,13 @@ def test_coarse_one_sets_pulse_durations_on_each_pulse_call() -> None:
     durations = {
         call_id: call_settings["run"]
         for call_id, call_settings in effective_settings(result["steps"][0].tasks)
-        if call_settings["run"]
+        if call_id.startswith("Create")
     }
     assert durations == {
-        "CreateHPIPulse": settings(run={"hpi_duration": 32})["run"],
-        "CreatePIPulse": settings(run={"pi_duration": 32})["run"],
-        "CreateDRAGHPIPulse": settings(run={"drag_hpi_duration": 16})["run"],
-        "CreateDRAGPIPulse": settings(run={"drag_pi_duration": 24})["run"],
+        "CreateHPIPulse": settings(run={"hpi_duration": 32, "interval": 256 * 1024})["run"],
+        "CreatePIPulse": settings(run={"pi_duration": 32, "interval": 256 * 1024})["run"],
+        "CreateDRAGHPIPulse": settings(run={"drag_hpi_duration": 16, "interval": 384 * 1024})[
+            "run"
+        ],
+        "CreateDRAGPIPulse": settings(run={"drag_pi_duration": 24, "interval": 384 * 1024})["run"],
     }

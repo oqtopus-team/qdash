@@ -361,7 +361,7 @@ class TestStoreOutputParameters:
 
 class TestBackendSaverPublication:
     @staticmethod
-    def _save(output_parameters: dict[str, Any], *, mux: bool = False) -> SimpleNamespace:
+    def _save(output_parameters: dict[str, Any]) -> SimpleNamespace:
         state_manager = MagicMock()
         state_manager.get_task.return_value = SimpleNamespace(
             output_parameters=output_parameters, status=TaskStatusModel.RUNNING
@@ -383,22 +383,18 @@ class TestBackendSaverPublication:
             patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo,
             patch("qdash.repository.MongoCouplingCalibrationRepository") as coupling_repo,
         ):
-            if mux:
-                saver.save_mux_qid(_probe_task(), execution_record, "0", backend)
-            else:
-                saver.save(_probe_task(), execution_record, "0", backend, success=True)
+            saver.save(_probe_task(), execution_record, "0", backend, success=True)
         return SimpleNamespace(
             backend=backend,
             qubit_repo=qubit_repo.return_value,
             coupling_repo=coupling_repo.return_value,
         )
 
-    @pytest.mark.parametrize("mux", [False, True])
     @pytest.mark.parametrize("shape", ["model", "dict"])
     @pytest.mark.parametrize("field", FIELDS)
     @pytest.mark.parametrize("item", UNVALIDATED_INVALID, ids=_stable_id)
     def test_an_invalid_output_publishes_nothing(
-        self, mux: bool, shape: str, field: str, item: object
+        self, shape: str, field: str, item: object
     ) -> None:
         bad = _mutated(field, item, "assign")
         outputs = {
@@ -413,7 +409,7 @@ class TestBackendSaverPublication:
             patch.object(BackendSaver, "_update_backend_params") as sync,
             pytest.raises(ValueError, match=refusal),
         ):
-            self._save(outputs, mux=mux)
+            self._save(outputs)
         write.assert_not_called()
         sync.assert_not_called()
 

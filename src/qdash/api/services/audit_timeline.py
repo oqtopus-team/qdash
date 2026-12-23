@@ -55,6 +55,22 @@ CURSOR_PREFIX = "v2"
 SNAPSHOT_ATTEMPTS = 3
 # Inserts one recording tries while concurrent recordings keep taking the slot it chose.
 MAX_SLOT_ATTEMPTS = 20
+# Order of an agent session's events that share a timestamp: cause before effect. A
+# calibration session's audit keeps this order for the agent session events it includes.
+AGENT_SESSION_KIND_RANK = {
+    "session_created": 0,
+    "action_proposed": 1,
+    "measurement": 2,
+    "evaluation": 3,
+    "decision": 4,
+    "intervention_opened": 5,
+    "candidate_commit": 6,
+    "candidate_set_commit": 7,
+    "backend_apply": 8,
+    "intervention_response": 9,
+    "intervention_resumed": 10,
+    "resume_outcome": 11,
+}
 
 
 def utc(value: datetime | None) -> datetime | None:

@@ -19,18 +19,24 @@ COUPLING_PARAMS = ("zx_rate", "coupling_strength")
 
 
 class TaskContextBuilder:
-    """Build a task result's context from task knowledge and repository-backed loaders."""
+    """Build a task result's context from task knowledge and repository-backed loaders.
+
+    Every record loader takes the project ID first, so a chat only reads the project the
+    caller was authorized for, even when another project uses the same chip and qubit IDs.
+    """
 
     def __init__(
         self,
         *,
-        load_qubit_params: Callable[[str, str], dict[str, Any]],
-        load_task_result: Callable[[str], dict[str, Any] | None],
-        load_task_history: Callable[[str, str, str, int], list[dict[str, Any]]],
+        load_qubit_params: Callable[[str, str, str], dict[str, Any]],
+        load_task_result: Callable[[str, str], dict[str, Any] | None],
+        load_task_history: Callable[[str, str, str, str, int], list[dict[str, Any]]],
         load_neighbor_qubit_params: Callable[
-            [str, str, list[str] | None], dict[str, dict[str, Any]]
+            [str, str, str, list[str] | None], dict[str, dict[str, Any]]
         ],
-        load_coupling_params: Callable[[str, str, list[str] | None], dict[str, dict[str, Any]]],
+        load_coupling_params: Callable[
+            [str, str, str, list[str] | None], dict[str, dict[str, Any]]
+        ],
         load_figure_as_base64: Callable[[list[str]], str | None],
         load_figures_as_base64: Callable[[list[str]], list[tuple[str, str]]],
         collect_expected_images: Callable[..., list[tuple[str, str]]],
@@ -47,6 +53,7 @@ class TaskContextBuilder:
     def build_task_context(
         self,
         *,
+        project_id: str,
         task_name: str,
         chip_id: str,
         qid: str,
@@ -63,12 +70,13 @@ class TaskContextBuilder:
 
         knowledge = get_task_knowledge(task_name)
         knowledge_prompt = self._build_task_knowledge_prompt(task_name, knowledge)
-        qubit_params = self._load_qubit_params(chip_id, qid)
-        task_result = self._load_task_result(task_id)
+        qubit_params = self._load_qubit_params(project_id, chip_id, qid)
+        task_result = self._load_task_result(project_id, task_id)
         input_params, output_params, run_params, figure_paths = self._extract_task_result_payload(
             task_result
         )
         history_results, neighbor_qubit_params, coupling_params = self._load_related_context(
+            project_id=project_id,
             task_name=task_name,
             chip_id=chip_id,
             qid=qid,
@@ -126,6 +134,7 @@ class TaskContextBuilder:
     def _load_related_context(
         self,
         *,
+        project_id: str,
         task_name: str,
         chip_id: str,
         qid: str,
@@ -138,11 +147,15 @@ class TaskContextBuilder:
         also get the coupling's parameters. The planner fetches anything else.
         """
         del knowledge
-        history_results = self._load_task_history(task_name, chip_id, qid, HISTORY_LAST_N)
+        history_results = self._load_task_history(
+            project_id, task_name, chip_id, qid, HISTORY_LAST_N
+        )
         neighbor_qubit_params: dict[str, dict[str, Any]] = {}
         coupling_params: dict[str, dict[str, Any]] = {}
         if "-" in qid:
-            coupling_params = self._load_coupling_params(chip_id, qid, list(COUPLING_PARAMS))
+            coupling_params = self._load_coupling_params(
+                project_id, chip_id, qid, list(COUPLING_PARAMS)
+            )
         return history_results, neighbor_qubit_params, coupling_params
 
     def _resolve_images(

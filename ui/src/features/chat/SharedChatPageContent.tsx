@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { AppLink } from "@/components/ui/AppLink";
-import { isAxiosError } from "axios";
 import { ArrowLeft, CircleSlash, Info, Square, Trash2, XCircle } from "lucide-react";
 
 import {
@@ -19,7 +18,7 @@ import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { VisibilityLabel } from "@/components/ui/VisibilityLabel";
-import { getApiErrorMessage } from "@/lib/utils/apiError";
+import { getApiErrorMessage, getApiErrorStatus } from "@/lib/utils/apiError";
 import { formatDateTime, formatRelativeTime } from "@/lib/utils/datetime";
 import { sharedChatUrl } from "@/lib/utils/sharedChat";
 import type { UiBlockPayload } from "@oqtopus-team/agent-ui-spec";
@@ -200,7 +199,7 @@ export function SharedChatPageContent({ shareId }: { shareId: string }) {
   }
   const data = shareQuery.data?.data;
   if (shareQuery.isError || !data) {
-    const missing = isAxiosError(shareQuery.error) && shareQuery.error.response?.status === 404;
+    const missing = getApiErrorStatus(shareQuery.error) === 404;
     return (
       <Frame>
         {missing ? (

@@ -27,6 +27,11 @@ from qdash.api.schemas.task import (
     TaskKnowledgeResponse,
     TaskResultResponse,
 )
+from qdash.api.services.agent.pi_chat import QDashAuth
+from qdash.api.services.agent.pi_evaluation_service import (
+    EvaluationRuntimeError,
+    preview_evaluation_prompts,
+)
 from qdash.api.services.calibration_run_launch import launch_run
 from qdash.api.services.catalog_task_run import (
     resolve_catalog_task,
@@ -34,11 +39,6 @@ from qdash.api.services.catalog_task_run import (
     validate_overrides,
 )
 from qdash.api.services.knowledge_draft_service import task_archive
-from qdash.api.services.pi_chat import QDashAuth
-from qdash.api.services.pi_evaluation_service import (
-    EvaluationRuntimeError,
-    preview_evaluation_prompts,
-)
 from qdash.datamodel.run import RunIdentity, RunKind
 from qdash.datamodel.task_knowledge import get_task_knowledge as lookup_task_knowledge
 

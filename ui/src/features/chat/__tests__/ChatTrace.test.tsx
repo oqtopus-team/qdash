@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -259,7 +259,7 @@ describe("ChatTrace", () => {
     expect(screen.getByText("exit 1")).toBeTruthy();
   });
 
-  it("shows a code mode script with its output and the tool calls it made", () => {
+  it("shows a code mode script as a card whose sheet lists the calls it made", () => {
     renderWithRouter(
       <ChatTraceSummary
         trace={{
@@ -280,15 +280,32 @@ describe("ChatTrace", () => {
         }}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /Ran a script/ }));
-    expect(screen.getByText(/ok\s+qdash_list_chips \(12 ms\)/)).toBeTruthy();
-    expect(screen.getByText("javascript")).toBeTruthy();
+    const card = screen.getByTestId("codemode-card");
+    expect(card.textContent).toMatch(/Ran a script.*2s.*1 call/);
+    fireEvent.click(screen.getByRole("button", { name: /Inspect script/ }));
+    const sheet = screen.getByRole("dialog", { name: "Ran a script" });
+    expect(within(sheet).getByRole("tab", { name: /Steps/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(within(sheet).getByText("qdash_list_chips")).toBeTruthy();
+    expect(within(sheet).getByText("12 ms")).toBeTruthy();
   });
 
-  it("folds a live code mode step, showing its failure until it is opened", () => {
+  it("keeps a failed script's card in view while its group is folded", () => {
     renderWithRouter(
       <LiveTrace
         steps={[
+          {
+            kind: "tool",
+            id: "b1",
+            tool: "bash",
+            label: "Bash",
+            status: "done",
+            startedAt: 0,
+            endedAt: 500,
+            args: { command: "ls" },
+          },
           {
             kind: "tool",
             id: "s2",
@@ -304,18 +321,68 @@ describe("ChatTrace", () => {
         ]}
       />,
     );
-    const row = screen.getByRole("button", { name: /Ran a script.*Failed/ });
-    expect(row.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.getByTestId("tool-failure-line").textContent).toMatch(
-      /qdash_list_cryostats \(3 ms\): QDash answered 503/,
+    const group = screen.getByTestId("tool-group-summary");
+    expect(group.getAttribute("aria-expanded")).toBe("false");
+    // The folded group shows the script's card, not a bare failure line.
+    expect(screen.queryByTestId("tool-group-failure")).toBeNull();
+    const [card] = screen.getAllByTestId("codemode-card");
+    expect(card.closest("[hidden]")).toBeNull();
+    expect(card.getAttribute("data-status")).toBe("error");
+    expect(card.textContent).toMatch(/Script failed/);
+    expect(card.textContent).toMatch(/1 failed/);
+    expect(screen.getAllByTestId("codemode-failure")[0].textContent).toBe("Script failed");
+  });
+
+  it("keeps a sheet opened from a folded running script open, and current, once the script succeeds", () => {
+    const bash = {
+      kind: "tool" as const,
+      id: "b1",
+      tool: "bash",
+      label: "Bash",
+      status: "done" as const,
+      startedAt: 0,
+      endedAt: 500,
+      args: { command: "ls" },
+    };
+    const running = {
+      kind: "tool" as const,
+      id: "s1",
+      tool: "codemode",
+      label: "Code mode script",
+      status: "running" as const,
+      startedAt: 0,
+      args: { code: "await tools.qdash_list_chips({});" },
+    };
+    const { rerender } = renderWithRouter(<LiveTrace steps={[bash, running]} />);
+    expect(screen.getByTestId("tool-group-summary").getAttribute("aria-expanded")).toBe("false");
+    // The folded group shows the running script's card; its Inspect is the visible one.
+    const inspect = screen
+      .getAllByRole("button", { name: /Inspect script/ })
+      .find((button) => !button.closest("[hidden]"));
+    if (!inspect) throw new Error("the folded group shows no script card");
+    fireEvent.click(inspect);
+    expect(screen.getByRole("dialog", { name: "Running a script" })).toBeTruthy();
+
+    rerender(
+      <LiveTrace
+        steps={[
+          bash,
+          {
+            ...running,
+            status: "done",
+            endedAt: 2000,
+            output: "4",
+            codemodeCalls: [{ name: "qdash_list_chips", status: "done", durationMs: 12 }],
+          },
+        ]}
+      />,
     );
-    fireEvent.click(row);
-    // Open, not only mounted: folded output stays mounted under aria-hidden="true".
-    const output = screen.getByText(/qdash_list_cryostats \(3 ms\): QDash answered 503/);
-    expect(output.closest("[aria-hidden]")?.getAttribute("aria-hidden")).toBe("false");
-    expect(
-      screen.getByText("javascript").closest("[aria-hidden]")?.getAttribute("aria-hidden"),
-    ).toBe("false");
+    // The folded group no longer shows the succeeded script's card, but its sheet stays open.
+    const sheet = screen.getByRole("dialog", { name: "Ran a script" });
+    expect(within(sheet).getByText("Done")).toBeTruthy();
+    expect(within(sheet).getByText("qdash_list_chips")).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("folds a finished workspace step in the summary until it is opened", () => {

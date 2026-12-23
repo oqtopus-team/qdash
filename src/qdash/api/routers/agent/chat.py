@@ -41,23 +41,21 @@ from qdash.api.lib.project import (
 )
 from qdash.api.lib.sse import ClosingStreamingResponse, sse_event
 from qdash.api.schemas.agent_config import AgentConfigResponse
-from qdash.api.services import chat_turn_runs, pi_chat
-from qdash.api.services.agent_chat import (
-    ChatUnavailableError,
-    RuntimeTarget,
-    request_turn_stop,
-)
-from qdash.api.services.agent_investigation_service import (
+from qdash.api.services.agent import pi_chat
+from qdash.api.services.agent.chat import turn_runs as chat_turn_runs
+from qdash.api.services.agent.chat.runtime_target import ChatUnavailableError, RuntimeTarget
+from qdash.api.services.agent.chat.turns import request_turn_stop
+from qdash.api.services.agent.evaluation import ChatTurnRefusedError
+from qdash.api.services.agent.investigation_service import (
     AgentInvestigationService,
     InvestigationNotFoundError,
 )
-from qdash.api.services.evaluation import ChatTurnRefusedError
 from qdash.datamodel.task_knowledge import get_task_knowledge
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
-    from qdash.api.services.chat_types import JsonObject
+    from qdash.api.services.agent.chat.types import JsonObject
 
 router = APIRouter()
 public_router = APIRouter()
@@ -361,6 +359,15 @@ async def chat_stream(
                 status_code=404, detail=f"Execution {exc} not found in this project"
             ) from exc
         investigation_message = investigation.opening_message
+    # A task chat reads the result, its qubit and its history from one project only, the
+    # one the user may read, checked before streaming; a chip or qubit ID of another
+    # project never leaks into the context.
+    task_project_id: str | None = None
+    if request.task is not None and not request.continue_run and not request.reattach:
+        task_ctx: ProjectContext = await asyncio.to_thread(
+            get_project_context, current_user, project_id
+        )
+        task_project_id = task_ctx.project_id
 
     async def event_generator(request: ChatRequest) -> AsyncGenerator[str, None]:
         config = load_agent_config()
@@ -375,13 +382,14 @@ async def chat_stream(
 
         task_bundle = None
         images_sent: JsonObject | None = None
-        if request.task is not None and not request.continue_run and not request.reattach:
+        if request.task is not None and task_project_id is not None and not request.reattach:
             yield sse_event(
                 "status",
                 {"step": "build_context", "message": "タスク結果のコンテキストを構築中..."},
             )
             await asyncio.sleep(0)
             task_bundle = agent_runtime.build_task_context(
+                project_id=task_project_id,
                 task_name=request.task.task_name,
                 chip_id=request.task.chip_id,
                 qid=request.task.qid,

@@ -32,12 +32,13 @@ from qdash.workflow.backends.adapters import (
     resolve_backend_class_capability,
 )
 from qdash.workflow.backends.registry import backend_class, register_backend
+from qdash.workflow.service._internal.pipeline_runner import run_pipeline
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
 
 LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
 TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
-PIPELINE = "qdash.workflow.service._internal.runtime.pipeline"
+PIPELINE = "qdash.workflow.service._internal.pipeline_runner"
 
 # Qubex drives MUX N as qubits 4N..4N+3; these pairs are fine for the lab backend.
 PAIRED_LAYOUT = {0: [0, 2], 1: [1, 3]}
@@ -240,7 +241,7 @@ def test_runtime_runs_a_custom_backend_on_a_layout_qubex_rejects(
     mapping = MuxMapping.from_groups(PAIRED_LAYOUT)
     runtime, runner = _runtime(monkeypatch, "paired_lab", mapping)
 
-    runtime._initialize(["0"])
+    runtime.initialize(["0"])
 
     config = runner.call_args.kwargs["config"]
     assert config.mux_mapping is mapping
@@ -255,7 +256,7 @@ def test_runtime_applies_the_custom_mux_check_before_locking(
     runtime, runner = _runtime(monkeypatch, "paired_lab", MuxMapping.from_groups({0: [0, 1, 2]}))
 
     with pytest.raises(MuxMappingError, match="two qubits per MUX"):
-        runtime._initialize(["0"])
+        runtime.initialize(["0"])
 
     runtime._reservation.lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()
@@ -271,7 +272,7 @@ def test_pipeline_applies_the_custom_mux_check_before_reserving(
     monkeypatch.setattr(f"{PIPELINE}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="two qubits per MUX"):
-        runtime.run_pipeline(QubitTargets(["0"]), [])
+        run_pipeline(runtime, QubitTargets(["0"]), [])
 
     runtime._reservation.lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()
@@ -386,7 +387,7 @@ def test_pipeline_resolves_targets_through_the_runtime_backend(
     monkeypatch.setattr(f"{PIPELINE}.get_run_logger", MagicMock())
 
     with pytest.raises(RuntimeError, match="stop after target resolution"):
-        runtime.run_pipeline(RecordingTargets(["0"]), [])
+        run_pipeline(runtime, RecordingTargets(["0"]), [])
 
     assert seen == ["lab"]
 

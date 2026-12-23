@@ -7,8 +7,18 @@ A project holds a team's chips, calibration values, workflows, results, and disc
 
 ## Active Project
 
-Use the project selector to switch projects. Confirm the project and chip before running a
-calibration or changing shared data. Every new account starts with its own default project.
+Use the project selector to switch among the projects you belong to. Confirm the project and
+chip before running a calibration or changing shared data. Switching drops the data shown for
+the previous project, so pages load only the selected project's records.
+
+QDash opens the project named in the link you follow, or else the project you last used in this
+browser. Your default project opens when neither names one, and an API client uses it when it
+names none. To change it, open **Settings → Project** and select **Set as default** on another
+project. Each browser tab keeps its own project, so switching in one tab does not move the
+others.
+
+Without a default project, an API request that names no project uses the only project you own.
+If you own no project or several, the request fails until you name a project or set a default.
 
 ## Choose a Project Role
 
@@ -19,11 +29,32 @@ calibration or changing shared data. Every new account starts with its own defau
 | Owner | Editor access plus membership, settings, and deletion |
 
 Each project has one Owner. Transfer ownership before that person leaves; the previous Owner
-becomes an Editor. A system Admin still needs project membership to read calibration data.
+becomes an Editor. An Owner can transfer ownership only to an active member of the project; an
+administrator can transfer it to any user. A system Admin still needs project membership to read
+calibration data.
 
 ## Create a Project
 
-A system administrator creates projects and assigns owners from **Admin**.
+A system administrator can always create projects and assign owners from **Admin**. Other users
+create projects only after an administrator turns on **Can create projects** for them under
+**Admin → Users → Edit User**. With that permission:
+
+1. Open **Settings → Project**, or select **New or manage projects** in the project selector.
+2. Select **New project**, enter a name and an optional description, and select
+   **Create project**.
+
+You become the project's Owner and QDash switches to it. A new project starts with no chips or
+calibration data and stays private until you add members. Your first project also becomes your
+default project.
+
+Owning a project gives you Editor access in it, which includes creating chips and running
+calibrations. A chip in any project can use the deployment's physical device, and a running
+calibration blocks only other runs in the same project. The Owner can also add other users to
+the project as Editors, and those Editors can then run calibrations on the same device without
+an administrator's approval. Administrators should therefore grant **Can create projects** only
+to users they already trust with device access and with deciding who else gets it, and those
+users should coordinate device time with the owners of shared projects. Joining a project grants
+only the role its Owner assigns.
 
 ## Manage Members
 
@@ -36,7 +67,14 @@ As the project owner:
 
 ![Adding a project member](/qdash/images/guides/add-project-member.gif)
 
-Deleting a project removes its project records and cannot be undone through the UI.
+Removing a member also clears their default project when it was this project.
+
+Under **Current project**, the Owner can rename the project, change its description, or delete
+it. Deleting a project removes its settings and memberships, so no one can open the project or
+its chips and results afterward; the UI cannot undo it. QDash refuses the deletion while a
+workflow or calibration of the project is running, or while its ownership is being transferred;
+wait for it to finish or cancel it first. You cannot delete your own default project; set another default first. Members whose default it was
+are left without a default project.
 
 ## Share Results
 
@@ -44,8 +82,61 @@ Share a result link with someone who belongs to the same project. Accepted calib
 are shared within that project and chip. Removing a member revokes access but preserves their
 records. See [handing off a result](/user-guide/reviewing-results/#share-and-hand-off-a-result).
 
+## Import from Another Project
+
+Import a chip's metadata and current calibration parameters from another project when a team
+starts from values measured elsewhere. You need Viewer access to the source project and Editor
+access to the destination. The import is one way: it never changes the source project, and it
+writes only the destination's calibration records, never hardware or backend configuration.
+
+The import copies only the calibration parameters QDash stores in its database. Shared backend
+configuration, such as `qubex-config`, and the execution lock of a physical QPU are not
+separated by project, so projects that run on the same hardware still share them.
+
+1. Open **Settings → Project** in the destination project.
+2. Under **Import from another project**, choose the source project and chip. Leave
+   **Destination chip** empty to use the source chip ID. A missing destination chip is created
+   with a row for every qubit and coupling of its topology. An existing destination chip must
+   have the same size and topology as the source chip; otherwise the import is refused, and the
+   destination chip is never changed.
+3. Optionally limit the import to some qubit IDs, coupling IDs, or parameter names. Leave both
+   ID fields empty to select every qubit and coupling; entering IDs in either field selects only
+   the listed qubits and couplings, so the other kind is left out. An empty parameter field
+   selects every parameter of the selected targets. One import holds at most 10,000 items.
+4. Choose what happens **When the destination differs**: keep the destination value, or
+   overwrite it with the source.
+5. Select **Preview**. Each item is marked Import, Unchanged, Conflict, or Missing.
+6. Select **Import**. If the source or destination changed after the preview, the import is
+   refused and nothing is written; preview again. A destination value edited while the import
+   runs is kept under either policy. **Recent imports** records who imported what.
+
+Only one import into a destination chip runs at a time; a second one is refused until the first
+finishes.
+
+Import again to pull newer source values. A parameter that nobody changed in the destination
+since its last import is updated without a conflict; one that was recalibrated or edited
+locally is reported as a conflict. An imported parameter that was later deleted in the
+destination is also a conflict, so **Skip conflicting values** does not bring it back.
+
+A value whose unit cannot replace the destination's, such as a time in place of a frequency, is
+always kept, whatever the policy. Units of one dimension, such as GHz and MHz, can replace each
+other.
+
+The record of a value the import kept lists the destination value only. It never shows the
+source value, so members who cannot view the source project do not see it.
+
+If an import fails or stops partway, **Recent imports** marks it Failed or leaves it Running.
+Preview and import again with the same selection; values it already wrote show as Unchanged, and
+**Run import again** finishes their records.
+
+An import that would write an invalid value, such as NaN or infinity, is refused before
+anything is written; the preview marks such values. Fix the value in the source project and
+preview again. Only values the import would write are checked, so a conflicting value that
+**Skip conflicting values** keeps does not block it.
+
 ## Programmatic Access
 
 Select the project in a [client profile](/reference/clients/python/#connect-to-a-deployment).
-There is no normal operation for moving data between projects; create or import it in the
-intended project.
+Imports between projects use the same preview and apply operations as the page above. Pass the
+preview's `preview_token` to the apply operation to have a changed source or destination refused;
+see the [API reference](/api/).

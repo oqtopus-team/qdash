@@ -1,8 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { SettingsPageContent } from "@/features/settings/SettingsPageContent";
+import { SETTINGS_SEARCH_DEFAULTS, settingsSearchSchema } from "@/hooks/url-state";
+import { renderAtRoute } from "@/test/router";
 import { glyphAvatarDataUri, resolveAvatarSpec } from "@/lib/avatar/glyphAvatar";
 import type { MemberResponse } from "@/schemas";
 
@@ -21,6 +24,10 @@ vi.mock("@/client/user-avatar/user-avatar", () => ({
 
 vi.mock("@/features/settings/AppearanceSettingsPanel", () => ({
   AppearanceSettingsPanel: () => null,
+}));
+
+vi.mock("@/features/project-import/ProjectImportPanel", () => ({
+  ProjectImportPanel: () => null,
 }));
 
 vi.mock("@/contexts/AuthContext", () => ({
@@ -72,15 +79,28 @@ vi.mock("@/client/projects/projects", () => ({
     isPending: false,
     error: null,
   }),
+  getListProjectsQueryKey: () => ["/projects"],
+  useCreateProject: () => ({ mutateAsync: vi.fn(), reset: vi.fn(), error: null }),
+  useUpdateProject: () => ({ mutateAsync: vi.fn(), isError: false, error: null }),
+  useDeleteProject: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
-function renderProjectTab() {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <SettingsPageContent />
-    </QueryClientProvider>,
-  );
-  fireEvent.click(screen.getByText("Project"));
+function renderSettings(url = "/settings") {
+  const client = new QueryClient();
+  return renderAtRoute(<SettingsPageContent />, {
+    url,
+    path: "/settings",
+    validateSearch: settingsSearchSchema,
+    searchDefaults: SETTINGS_SEARCH_DEFAULTS,
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
+
+async function renderProjectTab() {
+  await renderSettings();
+  await act(async () => fireEvent.click(screen.getByText("Project")));
   return screen.getByRole("table");
 }
 
@@ -101,8 +121,8 @@ describe("Settings project members avatars", () => {
     mocks.inviteError = null;
   });
 
-  it("shows each member's avatar beside the username", () => {
-    const table = renderProjectTab();
+  it("shows each member's avatar beside the username", async () => {
+    const table = await renderProjectTab();
 
     expectAvatar(memberRow(table, "olivia"), "olivia");
     expectAvatar(memberRow(table, "bob"), "bob");
@@ -111,7 +131,7 @@ describe("Settings project members avatars", () => {
   it("keeps owner role change and removal controls on member rows", async () => {
     mocks.updateMember.mockResolvedValue(undefined);
     mocks.removeMember.mockResolvedValue(undefined);
-    const table = renderProjectTab();
+    const table = await renderProjectTab();
     const bobRow = memberRow(table, "bob");
 
     fireEvent.change(within(bobRow).getByRole("combobox"), {
@@ -134,9 +154,9 @@ describe("Settings project members avatars", () => {
     );
   });
 
-  it("shows avatars to members without owner controls", () => {
+  it("shows avatars to members without owner controls", async () => {
     mocks.isOwner = false;
-    const table = renderProjectTab();
+    const table = await renderProjectTab();
     const bobRow = memberRow(table, "bob");
 
     expectAvatar(bobRow, "bob");
@@ -145,7 +165,7 @@ describe("Settings project members avatars", () => {
 
   it("invites a member through the owner invite form", async () => {
     mocks.inviteMember.mockResolvedValue(undefined);
-    renderProjectTab();
+    await renderProjectTab();
 
     fireEvent.change(screen.getByRole("textbox", { name: "Username" }), {
       target: { value: " carol " },
@@ -163,12 +183,43 @@ describe("Settings project members avatars", () => {
     );
   });
 
-  it("keeps invite API failures in the member error alert", () => {
+  it("keeps invite API failures in the member error alert", async () => {
     mocks.inviteError = Object.assign(new Error("Request failed with status code 404"), {
       response: { data: { detail: "User not found" } },
     });
-    renderProjectTab();
+    await renderProjectTab();
 
     expect(screen.getByText("User not found")).toBeTruthy();
+  });
+});
+
+describe("Settings tab in the URL", () => {
+  afterEach(cleanup);
+
+  it("opens the tab a link names", async () => {
+    await renderSettings("/settings?tab=project");
+
+    expect(screen.getByRole("table")).toBeTruthy();
+  });
+
+  it("switches tabs when a link to another tab is followed on Settings", async () => {
+    const view = await renderSettings("/settings");
+    expect(screen.queryByRole("table")).toBeNull();
+
+    // The project selector's link navigates while Settings already shows Appearance.
+    await view.goTo("/settings?tab=project");
+
+    expect(screen.getByRole("table")).toBeTruthy();
+    expect(screen.getByText("Project").className).toContain("tab-active");
+  });
+
+  it("writes the chosen tab to the URL and leaves the default out", async () => {
+    const view = await renderSettings("/settings");
+
+    await act(async () => fireEvent.click(screen.getByText("Project")));
+    expect(view.router.state.location.search).toEqual({ tab: "project" });
+
+    await act(async () => fireEvent.click(screen.getByText("Appearance")));
+    expect(view.urlUpdates[view.urlUpdates.length - 1]?.searchStr).toBe("");
   });
 });

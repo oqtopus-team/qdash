@@ -57,8 +57,8 @@ class CheckRamsey(LabOneQTask):
         when_to_use="Run it after CheckRabi to measure dephasing and refine the qubit frequency.",
         prerequisites=(
             "A TunableTransmonQubit for the qid with a calibrated ge pi/2 pulse and readout.",
-            "A detuning larger than the qubit's offset from the drive, and below the Nyquist "
-            "frequency of the delay step.",
+            "A detuning larger than the qubit's offset from the drive, and between a quarter "
+            "period over the delay span and the Nyquist frequency of the mean delay step.",
         ),
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(

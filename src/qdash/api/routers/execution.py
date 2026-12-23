@@ -7,7 +7,6 @@ Business logic is delegated to ExecutionService for better testability.
 from __future__ import annotations
 
 import logging
-import mimetypes
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Annotated
@@ -28,6 +27,7 @@ from qdash.api.lib.cache_control import IMMUTABLE_ARTIFACT_CACHE_CONTROL
 from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.error import Detail, OperationErrorDetail
 from qdash.api.schemas.execution import (
+    ArtifactMetadataResponse,
     ArtifactPreviewResponse,
     CancelExecutionResponse,
     ExecutionActivityGranularity,
@@ -49,7 +49,11 @@ from qdash.api.schemas.execution_triage import (
     ExecutionTriagesResponse,
     TriageExecutionRequest,
 )
-from qdash.api.services.artifact_preview_service import preview_netcdf
+from qdash.api.services.artifact_preview_service import (
+    artifact_media_type,
+    describe_artifact,
+    preview_netcdf,
+)
 from qdash.api.services.execution import MAX_SIX_HOUR_ACTIVITY_DAYS
 from qdash.api.services.execution_group_service import ExecutionGroupService
 from qdash.common.config.path_resolver import (
@@ -150,12 +154,9 @@ def get_figure_by_path(path: str) -> FileResponse:
 def download_artifact_by_path(path: str) -> FileResponse:
     """Download a calibration artifact such as figure JSON or raw NetCDF data."""
     resolved_path = _served_file(path)
-    # Raw data may be in any format a plugin chose; Starlette would label an unknown
-    # extension (.h5, .npz, .parquet) as text/plain, so fall back to a binary type.
-    media_type = mimetypes.guess_type(resolved_path.name)[0] or "application/octet-stream"
     return FileResponse(
         resolved_path,
-        media_type=media_type,
+        media_type=artifact_media_type(resolved_path),
         filename=resolved_path.name,
         headers={**_figure_headers(resolved_path), "X-Content-Type-Options": "nosniff"},
     )
@@ -209,6 +210,22 @@ def download_artifacts_as_archive(
         filename="artifacts.zip",
         background=BackgroundTask(archive_path.unlink, missing_ok=True),
     )
+
+
+@router.get(
+    "/executions/artifact/metadata",
+    responses={404: {"model": Detail}},
+    response_model=ArtifactMetadataResponse,
+    summary="Get the file metadata of a calibration artifact",
+    operation_id="getArtifactMetadata",
+)
+def get_artifact_metadata(path: str) -> ArtifactMetadataResponse:
+    """Return the name, format, media type, and size of an artifact in any format.
+
+    Raw data a plugin stores in a format QDash cannot preview, such as HDF5, NPZ, or
+    Parquet, is described here so the UI can show it and offer a download.
+    """
+    return describe_artifact(_served_file(path))
 
 
 @router.get(
