@@ -11,8 +11,9 @@ Install Chromium with ``task docs-record-install``.
 Authentication uses QDASH_ADMIN_USERNAME and QDASH_ADMIN_PASSWORD from the root
 .env or environment, or an existing session supplied with --storage-state.
 Login and the initial page load happen before recording. The normal run creates
-john-smith; --preview stops before submitting. A repeated normal run requires that
-username to be free.
+john-smith on screen; --preview stops before submitting. The macro refuses to run when
+john-smith already exists, and deletes the account it created once recording ends, even
+when it fails, so every run leaves the users as it found them.
 Recordings are saved under .tmp/docs-gifs/user-guide/authentication-and-users/.
 GIF conversion needs ffmpeg.
 """
@@ -30,6 +31,7 @@ from common import (
     project_id,
     record,
     run,
+    scratch_user,
     ui_base,
 )
 
@@ -37,6 +39,8 @@ if TYPE_CHECKING:
     import argparse
 
     from common import Cursor
+
+USERNAME = "john-smith"
 
 
 async def open_admin_page(page: Any, start_url: str) -> Cursor:
@@ -61,7 +65,7 @@ async def create_user(
     await username.wait_for(state="visible")
     await page.wait_for_timeout(500)
     await username.focus()
-    await page.keyboard.type("john-smith", delay=type_delay)
+    await page.keyboard.type(USERNAME, delay=type_delay)
     await page.wait_for_timeout(350)
     await page.keyboard.press("Tab")
     await page.get_by_placeholder("Enter display name (optional)").evaluate(
@@ -104,7 +108,12 @@ def main() -> None:
             page, cursor, preview=args.preview, move_ms=args.move_ms, type_delay=args.type_delay
         )
 
-    run(record(args, stem=stem, start_url=start_url, open_page=open_page, perform=perform, env=env))
+    with scratch_user(env, USERNAME):
+        run(
+            record(
+                args, stem=stem, start_url=start_url, open_page=open_page, perform=perform, env=env
+            )
+        )
 
 
 if __name__ == "__main__":

@@ -10,8 +10,10 @@ Run from the repository root:
 Install Chromium with ``task docs-record-install``.
 Authentication uses QDASH_ADMIN_USERNAME and QDASH_ADMIN_PASSWORD from the root
 .env or environment, or an existing session supplied with --storage-state.
-Login and the initial page load happen before recording. The user john-smith must
-already exist; record GIF=create-user first. The cursor goes straight to the Edit
+Login and the initial page load happen before recording. The macro refuses to run when
+john-smith already exists; it creates john-smith through the API before recording (like
+GIF=create-user does on screen) and deletes the account once recording ends, even when
+it fails, so every run leaves the users as it found them. The cursor goes straight to the Edit
 button on john-smith's row in the unfiltered users list (no search). The normal run
 resets john-smith's password and shows the temporary password; --preview stops
 before resetting it.
@@ -24,7 +26,17 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
-from common import build_parser, load_env, park_cursor, parse_args, project_id, record, run, ui_base
+from common import (
+    build_parser,
+    load_env,
+    park_cursor,
+    parse_args,
+    project_id,
+    record,
+    run,
+    scratch_user,
+    ui_base,
+)
 
 if TYPE_CHECKING:
     import argparse
@@ -32,6 +44,12 @@ if TYPE_CHECKING:
     from common import Cursor
 
 USERNAME = "john-smith"
+# The account GIF=create-user makes on screen; its password is generated and never printed.
+DEMO_PROFILE = {
+    "display_name": "John",
+    "organization": "Example",
+    "create_default_project": True,
+}
 
 
 async def in_viewport(page: Any, locator: Any, margin: float = 24) -> bool:
@@ -91,7 +109,9 @@ async def glide(page: Any, locator: Any, start: Cursor, duration_ms: int) -> Cur
 
 async def visible_edit_button(page: Any, username: str, timeout_ms: int = 5000) -> Any:
     """Return the single visible Edit button scoped to the user's table row or mobile card."""
-    row = page.get_by_role("row").filter(has=page.get_by_role("cell", name=username, exact=True))
+    # Match the username text, not the cell's accessible name: the avatar's alt text repeats
+    # the username, so the cell is named "john-smith john-smith".
+    row = page.get_by_role("row").filter(has=page.get_by_text(username, exact=True))
     card = (
         page.locator("div.card-body")
         .filter(has=page.get_by_role("heading", name=username, exact=True))
@@ -109,10 +129,7 @@ async def visible_edit_button(page: Any, username: str, timeout_ms: int = 5000) 
             break
         await page.wait_for_timeout(100)
     if not visible:
-        raise SystemExit(
-            f"User {username!r} was not found on the Admin page. "
-            "Run `task docs-record SCRIPT=authentication-and-users GIF=create-user` first."
-        )
+        raise SystemExit(f"No visible Edit button for {username!r} on the Admin page")
     if len(visible) != 1:
         raise RuntimeError(
             f"Expected one visible Edit button for {username!r}, found {len(visible)}"
@@ -204,7 +221,12 @@ def main() -> None:
         """Run the recorded steps for this macro."""
         await reset_password(page, cursor, preview=args.preview, move_ms=args.move_ms)
 
-    run(record(args, stem=stem, start_url=start_url, open_page=open_page, perform=perform, env=env))
+    with scratch_user(env, USERNAME, register=DEMO_PROFILE):
+        run(
+            record(
+                args, stem=stem, start_url=start_url, open_page=open_page, perform=perform, env=env
+            )
+        )
 
 
 if __name__ == "__main__":

@@ -11,7 +11,8 @@ Run it through Task from the repository root:
 The page is given as its docs path. ``user-guide/first-calibration``, ``first-calibration``,
 ``docs/user-guide/first-calibration.md`` and the published URL all name the same page.
 Its macros live in ``scripts/docs_gifs/pages/<page>/``; each ``<stem>.py`` there records
-``<stem>.gif`` and files starting with ``_`` are shared modules.
+``<stem>.gif`` and files starting with ``_`` are shared modules. When the folder has a
+``_cleanup.py``, it runs once after the last GIF, also after a failure or Ctrl-C.
 
 Each macro runs in its own process, so a failure or timeout in one GIF does not stop the
 others. Output, including a log per GIF, goes to ``.tmp/docs-gifs/<page>/``. The command
@@ -39,8 +40,12 @@ LIB_DIR = ROOT / "lib"
 OUTPUT_DIR = REPO_ROOT / ".tmp" / "docs-gifs"
 PUBLISH_DIR = REPO_ROOT / "docs" / "public" / "images" / "guides"
 DEFAULT_VIEWPORT = "1376x860"
+IS_WINDOWS = os.name == "nt"
 # A first-calibration scene may run the whole guide, including a calibration, off camera.
 DEFAULT_TIMEOUT_S = 20 * 60
+CLEANUP_TIMEOUT_S = 5 * 60
+# How long a stopped macro may take to close its browser and delete its demo data.
+STOP_GRACE_S = 60
 
 
 class SelectionError(LookupError):
@@ -128,10 +133,26 @@ def select_macros(page_dir: Path, stems: list[str]) -> list[Path]:
 
 
 def _stop(process: subprocess.Popen[bytes]) -> None:
-    """Terminate the macro and the browser it started."""
+    """Ask the macro to clean up and exit, and kill it when it does not."""
+    if process.poll() is not None:
+        return
+    if IS_WINDOWS:
+        # CTRL_BREAK reaches the macro's own process group and runs its cleanup. It needs a
+        # shared console; without one, end the process tree at once.
+        try:
+            process.send_signal(getattr(signal, "CTRL_BREAK_EVENT", signal.SIGTERM))
+            process.wait(timeout=STOP_GRACE_S)
+        except (OSError, subprocess.TimeoutExpired):
+            subprocess.run(  # noqa: S603 - fixed arguments, taskkill ships with Windows.
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],  # noqa: S607
+                capture_output=True,
+                check=False,
+            )
+            process.wait()
+        return
     try:
         os.killpg(process.pid, signal.SIGTERM)
-        process.wait(timeout=10)
+        process.wait(timeout=STOP_GRACE_S)
     except ProcessLookupError:
         return
     except subprocess.TimeoutExpired:
@@ -141,13 +162,15 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
 
 def run_macro(command: list[str], env: dict[str, str], log: Path, timeout_s: float) -> str:
     """Run one macro, mirroring its output to the terminal and ``log``; return its status."""
-    # A new session lets a timeout or Ctrl-C stop the macro's Chromium children as well.
+    # Its own session (POSIX) or process group (Windows) lets _stop signal the macro and its
+    # Chromium children without signalling the runner.
     process = subprocess.Popen(  # noqa: S603 - the command is built from local macro paths.
         command,
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         start_new_session=True,
+        creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
     )
     timed_out = threading.Event()
 
@@ -219,6 +242,20 @@ def record_page(
             PUBLISH_DIR.mkdir(parents=True, exist_ok=True)
             shutil.copy2(gif, PUBLISH_DIR / gif.name)
     return results
+
+
+def clean_page(page: str, page_dir: Path, output: Path) -> bool:
+    """Run the page's ``_cleanup.py`` when it has one and report whether it succeeded."""
+    script = page_dir / "_cleanup.py"
+    if not script.is_file():
+        return True
+    print(f"\n==> {page}: cleanup", flush=True)
+    output.mkdir(parents=True, exist_ok=True)
+    log = output / "cleanup.log"
+    status = run_macro([sys.executable, str(script)], macro_env(page_dir), log, CLEANUP_TIMEOUT_S)
+    if status != "ok":
+        print(f"error: cleanup {status}; demo data may remain, see {log}", file=sys.stderr)
+    return status == "ok"
 
 
 def print_summary(page: str, results: list[Result]) -> None:
@@ -302,6 +339,7 @@ def main(argv: list[str] | None = None) -> int:
     ]
     output = (args.output or OUTPUT_DIR / page).resolve()
     results: list[Result] = []
+    cleaned = True
     try:
         results = record_page(
             page,
@@ -315,9 +353,13 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("\nInterrupted; skipping the remaining GIFs.", file=sys.stderr)
         return 130
+    finally:
+        cleaned = clean_page(page, PAGES_DIR / page, output)
     print_summary(page, results)
-    return 0 if all(result.ok for result in results) else 1
+    return 0 if cleaned and all(result.ok for result in results) else 1
 
 
 if __name__ == "__main__":
+    # Stop the macro and clean up on SIGTERM as on Ctrl-C.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     sys.exit(main())

@@ -9,7 +9,7 @@ Run from the repository root:
 
 Install Chromium with ``task docs-record-install``.
 Authentication uses QDASH_ADMIN_USERNAME and QDASH_ADMIN_PASSWORD from the root
-.env or environment, or an existing session supplied with --storage-state.
+.env or environment; the API setup always needs them, even with --storage-state.
 
 The sequence follows the "Share Results" section of
 docs/user-guide/projects-and-data-sharing.md: the video starts on Settings > Project in
@@ -19,8 +19,9 @@ execution ID and the user that produced it, and copies the page link with the Co
 palette action "Copy current page link". That action is the UI's own share-link feature;
 the copied URL carries ?project= so the recipient opens the same project.
 
-The macro mutates no QDash state and needs no setup; it requires at least one task result in
-"admin's project". The member list shows whatever members the project has at recording time.
+When "admin's project" has no task result yet, the script creates the demo chip of
+``lib/demo_chip.py`` before recording and deletes it afterwards; it changes nothing else.
+The member list shows whatever members the project has at recording time.
 --preview stops on the copy action without selecting it. Recordings are saved under
 .tmp/docs-gifs/user-guide/projects-and-data-sharing/.
 """
@@ -40,6 +41,7 @@ from common import (
     run,
     ui_base,
 )
+from demo_chip import demo_task_results
 
 if TYPE_CHECKING:
     import argparse
@@ -86,7 +88,7 @@ async def open_project_settings(page: Any, start_url: str, origin: str) -> Curso
     # Wait for the member list to render.
     card = members_card(page)
     await card.locator("p").filter(has_text=PROJECT_NAME).first.wait_for(state="visible")
-    await card.locator("tbody td.font-mono").first.wait_for(state="visible")
+    await card.locator("tbody .font-mono").first.wait_for(state="visible")
     # Park the cursor at its start position.
     await page.wait_for_timeout(800)
     return await park_cursor(page)
@@ -154,9 +156,8 @@ async def share_results(
     await page.wait_for_timeout(2200)
 
 
-async def main_async(args: argparse.Namespace) -> None:
+async def main_async(args: argparse.Namespace, env: dict[str, str]) -> None:
     """Record the share-results macro."""
-    env = load_env()
     origin = ui_base(env)
     start_url = f"{origin}/settings?tab=project&project={PROJECT_ID}"
     stem = "share-results-preview" if args.preview else "share-results"
@@ -179,7 +180,10 @@ async def main_async(args: argparse.Namespace) -> None:
 def main() -> None:
     """Parse recording options and run the share-results macro."""
     parser = build_parser(__doc__, "Stop on the copy-link action without copying")
-    run(main_async(parse_args(parser)))
+    args = parse_args(parser)
+    env = load_env()
+    with demo_task_results(env, PROJECT_ID):
+        run(main_async(args, env))
 
 
 if __name__ == "__main__":

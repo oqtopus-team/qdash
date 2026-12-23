@@ -11,13 +11,10 @@ Install Chromium with ``task docs-record-install``.
 Authentication uses QDASH_ADMIN_USERNAME and QDASH_ADMIN_PASSWORD from the root
 .env or environment; the API setup always needs them, even with --storage-state.
 The admin must own "admin's project", which every recording starts in.
-Before recording, the API setup leaves admin as the only row in the members table.
-Any other active member of admin's project (john-smith from GIF=change-project-role,
-jane-doe from GIF=manage-project-members) is deleted. Deleting a user also deletes the
-projects they own, including john-smith's default project. john-smith is then
-recreated like GIF=create-user does (display name John, organization Example, a default
-project, and a server-generated password that is never printed), so the macro can be
-rerun. Users other than these two are never deleted; the setup stops instead.
+admin must be its only active member and john-smith must not exist yet. Before recording,
+the API setup creates john-smith like GIF=create-user does (display name John, organization
+Example, a default project, and a server-generated password that is never printed). The
+account is deleted afterwards, which also removes its membership and default project.
 The video starts on Settings > Project with only admin listed, types john-smith,
 adds them as a Viewer (the invite role defaults to Viewer, so the cursor skips it),
 and ends on the new row. --preview types the username and stops on Add Member
@@ -31,15 +28,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from common import (
-    ApiClient,
     build_parser,
     glide,
     load_env,
+    member_row,
     park_cursor,
     parse_args,
     project_id,
     record,
     run,
+    scratch_user,
     ui_base,
     use_in_page_pickers,
 )
@@ -53,57 +51,8 @@ PROJECT_ID = project_id()
 PROJECT_NAME = "admin's project"
 PROJECT_STORAGE_KEY = "qdash_current_project_id"
 USERNAME = "john-smith"
-DISPLAY_NAME = "John"
-ORGANIZATION = "Example"
-# Demo users the setup may delete to clear their membership records.
-DEMO_USERNAMES = (USERNAME, "jane-doe")
+ACCOUNT = {"display_name": "John", "organization": "Example", "create_default_project": True}
 MEMBERS_PATH = f"/projects/{PROJECT_ID}/members"
-
-
-def prepare_members(api: ApiClient, admin_username: str) -> None:
-    """Leave admin as the only active member and make sure john-smith exists.
-
-    The members table lists active members only; deleting the account clears an active
-    membership. Deleting a user also deletes the projects they own, so
-    a demo user who owns a project other than their default one is refused.
-    """
-    # Find the users with a membership record in admin's project.
-    members = api.request("GET", MEMBERS_PATH)["members"]
-    listed = {m["username"] for m in members} - {admin_username}
-    unexpected = sorted(listed - set(DEMO_USERNAMES))
-    if unexpected:
-        raise SystemExit(f"{PROJECT_NAME!r} also lists {unexpected}; remove them by hand first")
-    # Delete each listed demo user unless they own a project besides their default one.
-    users = {u["username"]: u for u in api.request("GET", "/admin/users?limit=1000")["users"]}
-    projects = api.request("GET", "/admin/projects?limit=1000")["projects"]
-    for username in sorted(listed):
-        default_project = users.get(username, {}).get("default_project_id")
-        owned = [
-            p["name"]
-            for p in projects
-            if p.get("owner_username") == username and p["project_id"] != default_project
-        ]
-        if owned:
-            raise SystemExit(f"{username!r} owns {owned}; refusing to delete the user")
-        api.request("DELETE", f"/admin/users/{username}")
-        users.pop(username, None)
-    # Recreate john-smith the way GIF=create-user does when the account is missing.
-    if USERNAME not in users:
-        api.request(
-            "POST",
-            "/auth/register",
-            {
-                "username": USERNAME,
-                "display_name": DISPLAY_NAME,
-                "organization": ORGANIZATION,
-                "create_default_project": True,
-            },
-        )
-
-
-def member_row(page: Any, username: str) -> Any:
-    """Return the members-table row for the given username."""
-    return page.get_by_role("row").filter(has=page.get_by_role("cell", name=username, exact=True))
 
 
 def members_path_matches(response: Any, method: str, suffix: str) -> bool:
@@ -132,7 +81,7 @@ async def open_project_tab(page: Any, start_url: str) -> Cursor:
         raise SystemExit(f"Settings did not settle on {PROJECT_NAME!r} within 30 s")
     # Check that admin is the only member listed.
     if await page.locator("table tbody tr").count() != 1:
-        raise SystemExit("The members table lists more than admin; the setup did not apply")
+        raise SystemExit(f"{PROJECT_NAME!r} lists more members than admin; remove them first")
     await use_in_page_pickers(page)
     # Park the cursor at its start position.
     await page.wait_for_timeout(800)
@@ -185,11 +134,10 @@ async def add_member(
 
 
 def main() -> None:
-    """Parse recording options, reset the members table, and record the macro."""
+    """Parse recording options, create john-smith, and record the macro."""
     parser = build_parser(__doc__, "Type the username and stop before adding the member")
     args: argparse.Namespace = parse_args(parser)
     env = load_env()
-    prepare_members(ApiClient.admin(env), env.get("QDASH_ADMIN_USERNAME") or "admin")
     start_url = f"{ui_base(env)}/settings?tab=project&project={PROJECT_ID}"
     stem = "add-project-member-preview" if args.preview else "add-project-member"
 
@@ -207,17 +155,18 @@ def main() -> None:
             type_delay=args.type_delay,
         )
 
-    run(
-        record(
-            args,
-            stem=stem,
-            start_url=start_url,
-            open_page=open_page,
-            perform=perform,
-            env=env,
-            init_script=f"localStorage.setItem({PROJECT_STORAGE_KEY!r}, {PROJECT_ID!r});",
+    with scratch_user(env, USERNAME, register=ACCOUNT):
+        run(
+            record(
+                args,
+                stem=stem,
+                start_url=start_url,
+                open_page=open_page,
+                perform=perform,
+                env=env,
+                init_script=f"localStorage.setItem({PROJECT_STORAGE_KEY!r}, {PROJECT_ID!r});",
+            )
         )
-    )
 
 
 if __name__ == "__main__":

@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import functools
 import importlib.util
 import json
 import os
+import signal
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 from gif import DEFAULT_GIF_FPS, GIF_FPS_CHOICES, convert_video_to_gif
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Iterator
     from types import ModuleType
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -125,6 +128,127 @@ class ApiClient:
         return json.loads(raw) if raw else None
 
 
+def retryable(exc: BaseException) -> bool:
+    """Return True for API failures that a busy or restarting stack can recover from."""
+    if isinstance(exc, OSError):  # Timeouts and refused connections.
+        return True
+    message = str(exc)
+    return "Cannot reach the QDash API" in message or " failed with 5" in message
+
+
+def with_retries(call: Callable[[], Any], *, attempts: int = 4, pause_s: float = 5) -> Any:
+    """Return ``call()``, trying again while a busy stack times out or answers 5xx."""
+    for _ in range(attempts - 1):
+        try:
+            return call()
+        except (SystemExit, OSError) as exc:
+            if not retryable(exc):
+                raise
+            print(f"Retrying: {exc}")
+            time.sleep(pause_s)
+    return call()
+
+
+def delete_record(env: dict[str, str], path: str, headers: dict[str, str] | None = None) -> None:
+    """Delete one record the macro created; a record that is already gone is fine.
+
+    It logs in again because a long recording may outlive the first token.
+    """
+    try:
+        with_retries(lambda: ApiClient.admin(env).request("DELETE", path, headers=headers))
+    except SystemExit as exc:
+        if " failed with 404" not in str(exc):
+            raise
+        return
+    print(f"Deleted {path}")
+
+
+def _exit_on_signal(signum: int, frame: object) -> None:
+    """Turn the runner's stop signal (timeout or Ctrl-C) into SystemExit so cleanup runs."""
+    raise SystemExit(128 + signum)
+
+
+@contextlib.contextmanager
+def cleanup_on_stop() -> Iterator[None]:
+    """Let ``finally`` blocks run when the runner stops the macro.
+
+    The runner sends SIGTERM, or CTRL_BREAK (SIGBREAK) on Windows.
+    """
+    stop_signal = getattr(signal, "SIGBREAK", signal.SIGTERM)
+    previous = signal.signal(stop_signal, _exit_on_signal)
+    try:
+        yield
+    finally:
+        signal.signal(stop_signal, previous)
+
+
+def user_exists(api: ApiClient, username: str) -> bool:
+    """Report whether an account with ``username`` exists."""
+    users = api.request("GET", "/admin/users?limit=1000")["users"]
+    return any(user["username"] == username for user in users)
+
+
+@contextlib.contextmanager
+def scratch_user(
+    env: dict[str, str], username: str, *, register: dict[str, Any] | None = None
+) -> Iterator[None]:
+    """Own ``username`` for one recording and delete it afterwards.
+
+    The account must not exist yet, so the macro never deletes a user it did not create.
+    With ``register`` the account is created through the API before recording (the
+    payload of ``POST /auth/register`` without the username); otherwise the macro creates
+    it on screen. On exit, including a failure, a timeout, or Ctrl-C, the account is
+    deleted when it exists, which also deletes its default project.
+    """
+    api = ApiClient.admin(env)
+    if user_exists(api, username):
+        raise SystemExit(
+            f"{username!r} already exists. This macro only deletes the account it creates;"
+            " delete the user in Admin > Users first."
+        )
+    with cleanup_on_stop():
+        try:
+            if register is not None:
+                api.request("POST", "/auth/register", {"username": username, **register})
+            yield
+        finally:
+            if with_retries(lambda: user_exists(ApiClient.admin(env), username)):
+                delete_record(env, f"/admin/users/{username}")
+
+
+@contextlib.contextmanager
+def scratch_project(env: dict[str, str], name: str, description: str) -> Iterator[None]:
+    """Provide an admin-owned project called ``name`` for one recording.
+
+    An existing one is used as it is; otherwise it is created and deleted on exit.
+    """
+
+    def find() -> list[dict[str, Any]]:
+        """Return every project called ``name``."""
+        projects = ApiClient.admin(env).request("GET", "/admin/projects?limit=1000")["projects"]
+        return [project for project in projects if project["name"] == name]
+
+    owners = [project["owner_username"] for project in find()]
+    if owners == [env["QDASH_ADMIN_USERNAME"]]:
+        yield
+        return
+    if owners:
+        raise SystemExit(
+            f"Expected at most one project named {name!r}, owned by the admin;"
+            f" found projects owned by {owners}"
+        )
+    with cleanup_on_stop():
+        try:
+            ApiClient.admin(env).request(
+                "POST", "/projects", {"name": name, "description": description}
+            )
+            yield
+        finally:
+            for project in with_retries(find):
+                if project["owner_username"] == env["QDASH_ADMIN_USERNAME"]:
+                    delete_record(env, f"/projects/{project['project_id']}")
+
+
 PROJECT_STORAGE_KEY = "qdash_current_project_id"
 
 
@@ -138,7 +262,7 @@ def project_id() -> str:
     env = load_env()
     if env.get("DOCS_GIF_PROJECT_ID"):
         return env["DOCS_GIF_PROJECT_ID"]
-    default = ApiClient.admin(env).default_project_id
+    default = with_retries(lambda: ApiClient.admin(env)).default_project_id
     if not default:
         raise SystemExit("The admin has no default project; set DOCS_GIF_PROJECT_ID in .env")
     return default
@@ -147,6 +271,15 @@ def project_id() -> str:
 def project_init_script() -> str:
     """Return an init script that selects the recording project in localStorage."""
     return f"localStorage.setItem({PROJECT_STORAGE_KEY!r}, {project_id()!r});"
+
+
+def member_row(page: Any, username: str) -> Any:
+    """Return the row for ``username`` in the members table of Settings > Project.
+
+    The avatar's alt text repeats the username, so match the visible text and not the
+    accessible name of the cell.
+    """
+    return page.locator("tbody tr").filter(has=page.get_by_text(username, exact=True))
 
 
 async def glide(page: Any, locator: Any, start: Cursor, duration_ms: int) -> Cursor:
@@ -263,6 +396,13 @@ def parse_args(parser: argparse.ArgumentParser) -> argparse.Namespace:
     return args
 
 
+async def check_no_error(page: Any) -> None:
+    """Stop when the page shows an error banner, so a GIF of a broken page is never ok."""
+    banner = page.locator(".alert-error").filter(visible=True)
+    if await banner.count():
+        raise SystemExit(f"The page shows an error: {(await banner.first.inner_text()).strip()}")
+
+
 async def record(
     args: argparse.Namespace,
     *,
@@ -325,11 +465,13 @@ async def record(
                 page = await context.new_page()
                 page.set_default_timeout(30000)
                 cursor = await open_page(page)
+                await check_no_error(page)
                 # Start recording only after the start screen has rendered, so loading
                 # states stay out of the video.
                 await page.screencast.start(path=str(video_path), fps=args.fps, size=viewport)
                 try:
                     await perform(page, cursor)
+                    await check_no_error(page)
                 finally:
                     await page.screencast.stop()
             finally:

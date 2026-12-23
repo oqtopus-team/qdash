@@ -11,13 +11,9 @@ Install Chromium with ``task docs-record-install``.
 Authentication uses QDASH_ADMIN_USERNAME and QDASH_ADMIN_PASSWORD from the root
 .env or environment; the API setup always needs them, even with --storage-state.
 The admin must own "admin's project", which every recording starts in.
-Before recording, the API setup makes john-smith an active Viewer of admin's project
-(inviting or re-inviting the user, or resetting the role, as needed), so the macro can
-be rerun.
-The setup also removes the demo user jane-doe (from GIF=manage-project-members)
-from the members table by deleting her account when she is still an active member of
-admin's project. GIF=manage-project-members recreates her on its next run.
-The user john-smith must already exist; record GIF=create-user first.
+john-smith must not exist yet. Before recording, the API setup creates the account and
+makes it an active Viewer of admin's project. The account is deleted afterwards, which also
+removes its membership.
 The video starts on Settings > Project with admin and john-smith listed, clicks Remove
 on john-smith's row, and ends once the row disappears (the member list only shows
 active members). --preview only hovers Remove.
@@ -34,11 +30,13 @@ from common import (
     build_parser,
     glide,
     load_env,
+    member_row,
     park_cursor,
     parse_args,
     project_id,
     record,
     run,
+    scratch_user,
     ui_base,
     use_in_page_pickers,
 )
@@ -53,54 +51,8 @@ PROJECT_NAME = "admin's project"
 PROJECT_STORAGE_KEY = "qdash_current_project_id"
 USERNAME = "john-smith"
 ROLE = "viewer"
-HIDDEN_USERNAME = "jane-doe"
+ACCOUNT = {"display_name": "John", "organization": "Example", "create_default_project": False}
 MEMBERS_PATH = f"/projects/{PROJECT_ID}/members"
-
-
-def prepare_membership(api: ApiClient) -> None:
-    """Make john-smith an active Viewer of admin's project, inviting or updating as needed."""
-    # Check that john-smith exists before touching the membership.
-    users = api.request("GET", "/admin/users?limit=1000")["users"]
-    if not any(user["username"] == USERNAME for user in users):
-        raise SystemExit(
-            f"User {USERNAME!r} does not exist. "
-            "Run `task docs-record SCRIPT=authentication-and-users GIF=create-user` first."
-        )
-    # Look up john-smith's active membership, then invite or reset the role to Viewer.
-    members = api.request("GET", MEMBERS_PATH)["members"]
-    current = next(
-        (m for m in members if m["username"] == USERNAME and m["status"] == "active"), None
-    )
-    if current is None:
-        api.request("POST", MEMBERS_PATH, {"username": USERNAME, "role": ROLE})
-    elif current["role"] == "owner":
-        raise SystemExit(f"{USERNAME!r} owns {PROJECT_NAME!r}; refusing to remove the owner")
-    elif current["role"] != ROLE:
-        api.request("PATCH", f"{MEMBERS_PATH}/{USERNAME}", {"role": ROLE})
-
-
-def hide_demo_member(api: ApiClient) -> None:
-    """Delete jane-doe when she is an active member of admin's project.
-
-    The Settings table lists active members only, so a revoked membership never shows;
-    deleting the account keeps an active one out of the recording. Deleting a user also
-    deletes the projects they own, so that case is refused.
-    """
-    # Check whether jane-doe has a membership record in admin's project.
-    members = api.request("GET", MEMBERS_PATH)["members"]
-    if not any(m["username"] == HIDDEN_USERNAME for m in members):
-        return
-    # Delete her account unless she owns a project.
-    projects = api.request("GET", "/admin/projects?limit=1000")["projects"]
-    owned = [p["name"] for p in projects if p.get("owner_username") == HIDDEN_USERNAME]
-    if owned:
-        raise SystemExit(f"{HIDDEN_USERNAME!r} owns {owned}; refusing to delete the user")
-    api.request("DELETE", f"/admin/users/{HIDDEN_USERNAME}")
-
-
-def member_row(page: Any, username: str) -> Any:
-    """Return the members-table row for the given username."""
-    return page.get_by_role("row").filter(has=page.get_by_role("cell", name=username, exact=True))
 
 
 def members_path_matches(response: Any, method: str, suffix: str) -> bool:
@@ -166,13 +118,10 @@ async def remove_member(page: Any, cursor: Cursor, *, preview: bool, move_ms: in
 
 
 def main() -> None:
-    """Parse recording options, prepare the members table, and record the macro."""
+    """Parse recording options, add john-smith, and record the macro."""
     parser = build_parser(__doc__, "Hover Remove without removing the member")
     args: argparse.Namespace = parse_args(parser)
     env = load_env()
-    api = ApiClient.admin(env)
-    hide_demo_member(api)
-    prepare_membership(api)
     start_url = f"{ui_base(env)}/settings?tab=project&project={PROJECT_ID}"
     stem = "remove-project-member-preview" if args.preview else "remove-project-member"
 
@@ -184,17 +133,19 @@ def main() -> None:
         """Run the recorded steps for this macro."""
         await remove_member(page, cursor, preview=args.preview, move_ms=args.move_ms)
 
-    run(
-        record(
-            args,
-            stem=stem,
-            start_url=start_url,
-            open_page=open_page,
-            perform=perform,
-            env=env,
-            init_script=f"localStorage.setItem({PROJECT_STORAGE_KEY!r}, {PROJECT_ID!r});",
+    with scratch_user(env, USERNAME, register=ACCOUNT):
+        ApiClient.admin(env).request("POST", MEMBERS_PATH, {"username": USERNAME, "role": ROLE})
+        run(
+            record(
+                args,
+                stem=stem,
+                start_url=start_url,
+                open_page=open_page,
+                perform=perform,
+                env=env,
+                init_script=f"localStorage.setItem({PROJECT_STORAGE_KEY!r}, {PROJECT_ID!r});",
+            )
         )
-    )
 
 
 if __name__ == "__main__":

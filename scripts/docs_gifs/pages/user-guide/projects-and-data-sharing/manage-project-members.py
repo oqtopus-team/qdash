@@ -11,10 +11,9 @@ Install Chromium with ``task docs-record-install``.
 Authentication uses QDASH_ADMIN_USERNAME and QDASH_ADMIN_PASSWORD from the root
 .env or environment; the API setup always needs them, even with --storage-state.
 The admin must own "admin's project", which every recording starts in.
-Before recording, the API setup creates the demo user jane-doe when missing (with a
-server-generated password that is never printed and no default project). When jane-doe
-is still an active member of admin's project, the setup deletes and recreates her
-account; the macro can then be rerun.
+jane-doe must not exist yet. Before recording, the API setup creates the account with a
+server-generated password that is never printed and no default project. The account is
+deleted afterwards.
 The video starts on Settings > Project, adds jane-doe as a Viewer (the invite role
 defaults to Viewer, so the cursor skips it), changes the new member to Editor, then
 removes jane-doe and ends once her row disappears (the member list only shows active
@@ -28,16 +27,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from common import (
-    ApiClient,
     build_parser,
     glide,
     hover_option,
     load_env,
+    member_row,
     park_cursor,
     parse_args,
     project_id,
     record,
     run,
+    scratch_user,
     ui_base,
     use_in_page_pickers,
 )
@@ -51,42 +51,8 @@ PROJECT_ID = project_id()
 PROJECT_NAME = "admin's project"
 PROJECT_STORAGE_KEY = "qdash_current_project_id"
 USERNAME = "jane-doe"
-DISPLAY_NAME = "Jane Doe"
+ACCOUNT = {"display_name": "Jane Doe", "create_default_project": False}
 MEMBERS_PATH = f"/projects/{PROJECT_ID}/members"
-
-
-def prepare_demo_user(api: ApiClient) -> None:
-    """Ensure jane-doe exists and is not an active member of admin's project.
-
-    The members API and the Settings table list active members only, so an earlier
-    removal (which marks the membership revoked) never shows. An active membership is
-    cleared by deleting and recreating jane-doe. Deleting a user also deletes the
-    projects they own, so that case is refused.
-    """
-    # Check whether jane-doe exists and has a membership record.
-    users = api.request("GET", "/admin/users?limit=1000")["users"]
-    exists = any(user["username"] == USERNAME for user in users)
-    members = api.request("GET", MEMBERS_PATH)["members"]
-    # Delete the account if she has a leftover membership, unless she owns a project.
-    if exists and any(m["username"] == USERNAME for m in members):
-        projects = api.request("GET", "/admin/projects?limit=1000")["projects"]
-        owned = [p["name"] for p in projects if p.get("owner_username") == USERNAME]
-        if owned:
-            raise SystemExit(f"{USERNAME!r} owns {owned}; refusing to delete the user")
-        api.request("DELETE", f"/admin/users/{USERNAME}")
-        exists = False
-    # Register jane-doe when she does not exist.
-    if not exists:
-        api.request(
-            "POST",
-            "/auth/register",
-            {"username": USERNAME, "display_name": DISPLAY_NAME, "create_default_project": False},
-        )
-
-
-def member_row(page: Any, username: str) -> Any:
-    """Return the members-table row for the given username."""
-    return page.get_by_role("row").filter(has=page.get_by_role("cell", name=username, exact=True))
 
 
 def members_path_matches(response: Any, method: str, suffix: str) -> bool:
@@ -197,11 +163,10 @@ async def manage_members(
 
 
 def main() -> None:
-    """Parse recording options, prepare jane-doe, and record the macro."""
+    """Parse recording options, create jane-doe, and record the macro."""
     parser = build_parser(__doc__, "Type the username and stop before adding the member")
     args: argparse.Namespace = parse_args(parser)
     env = load_env()
-    prepare_demo_user(ApiClient.admin(env))
     start_url = f"{ui_base(env)}/settings?tab=project&project={PROJECT_ID}"
     stem = "manage-project-members-preview" if args.preview else "manage-project-members"
 
@@ -219,17 +184,18 @@ def main() -> None:
             type_delay=args.type_delay,
         )
 
-    run(
-        record(
-            args,
-            stem=stem,
-            start_url=start_url,
-            open_page=open_page,
-            perform=perform,
-            env=env,
-            init_script=f"localStorage.setItem({PROJECT_STORAGE_KEY!r}, {PROJECT_ID!r});",
+    with scratch_user(env, USERNAME, register=ACCOUNT):
+        run(
+            record(
+                args,
+                stem=stem,
+                start_url=start_url,
+                open_page=open_page,
+                perform=perform,
+                env=env,
+                init_script=f"localStorage.setItem({PROJECT_STORAGE_KEY!r}, {PROJECT_ID!r});",
+            )
         )
-    )
 
 
 if __name__ == "__main__":

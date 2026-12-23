@@ -1,7 +1,9 @@
 """Page selection and per-GIF isolation in the docs GIF runner."""
 
 import importlib.util
+import subprocess
 import sys
+import time
 from pathlib import Path
 from types import ModuleType
 
@@ -142,3 +144,97 @@ def test_exit_status_reports_failures(tmp_path: Path, monkeypatch: pytest.Monkey
     assert rec.main(["guide", "--output", str(tmp_path / "out"), "--headless"]) == 1
     assert rec.main(["guide", "--gif", "alpha", "--output", str(tmp_path / "out")]) == 0
     assert rec.main(["nowhere"]) == 2
+
+
+@pytest.mark.parametrize("exits", [True, False])
+def test_windows_stop_kills_the_process_tree_only_after_the_grace_period(
+    monkeypatch: pytest.MonkeyPatch, exits: bool
+) -> None:
+    calls: list[list[str]] = []
+
+    class FakeProcess:
+        pid = 4321
+        signals = 0
+
+        def poll(self) -> None:
+            return None
+
+        def send_signal(self, _: int) -> None:
+            self.signals += 1
+
+        def wait(self, timeout: float | None = None) -> int:
+            if timeout is not None and not exits:
+                raise subprocess.TimeoutExpired("macro", timeout)
+            return 1
+
+    def fake_run(args: list[str], **_: object) -> None:
+        calls.append(args)
+
+    monkeypatch.setattr(rec, "IS_WINDOWS", True)
+    monkeypatch.setattr(rec.subprocess, "run", fake_run)
+    process = FakeProcess()
+
+    rec._stop(process)
+
+    assert process.signals == 1
+    assert calls == ([] if exits else [["taskkill", "/PID", "4321", "/T", "/F"]])
+
+
+def test_timed_out_macro_runs_its_cleanup(tmp_path: Path) -> None:
+    macro = tmp_path / "hangs.py"
+    macro.write_text(
+        "import asyncio\nfrom common import cleanup_on_stop\n"
+        "with cleanup_on_stop():\n"
+        "    try:\n        asyncio.run(asyncio.sleep(60))\n"
+        "    finally:\n        print('cleaned')\n",
+        encoding="utf-8",
+    )
+    log = tmp_path / "hangs.log"
+
+    started = time.monotonic()
+    status = rec.run_macro([sys.executable, str(macro)], rec.macro_env(tmp_path), log, 3)
+
+    assert time.monotonic() - started < 30
+
+    assert status == "timeout"
+    assert log.read_text(encoding="utf-8").strip() == "cleaned"
+
+
+def test_stop_leaves_a_finished_process_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FinishedProcess:
+        pid = 1
+
+        def poll(self) -> int:
+            return 0
+
+    def unexpected(*_: object, **__: object) -> None:
+        raise AssertionError("a finished macro must not be signalled")
+
+    monkeypatch.setattr(rec.os, "killpg", unexpected, raising=False)
+    monkeypatch.setattr(rec.subprocess, "run", unexpected)
+
+    rec._stop(FinishedProcess())
+
+
+@pytest.mark.parametrize(("exit_code", "status"), [(0, 0), (3, 1)])
+def test_page_cleanup_runs_once_after_the_last_gif(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exit_code: int, status: int
+) -> None:
+    page = tmp_path / "pages/guide/page"
+    page.mkdir(parents=True)
+    for stem in ("first", "second"):
+        (page / f"{stem}.py").write_text(FAKE_MACRO, encoding="utf-8")
+    output = tmp_path / "out"
+    (page / "_cleanup.py").write_text(
+        "import sys\nfrom pathlib import Path\n"
+        f"out = Path({str(output)!r})\n"
+        "print(sorted(p.name for p in out.glob('*.gif')))\n"
+        f"sys.exit({exit_code})\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(rec, "PAGES_DIR", tmp_path / "pages")
+
+    assert rec.main(["guide/page", "--output", str(output)]) == status
+
+    log = (output / "cleanup.log").read_text(encoding="utf-8")
+    assert log.strip() == "['first.gif', 'second.gif']"

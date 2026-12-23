@@ -9,13 +9,11 @@ Run from the repository root:
 
 Install Chromium with ``task docs-record-install``.
 Authentication uses QDASH_ADMIN_USERNAME and QDASH_ADMIN_PASSWORD from the root
-.env or environment, or an existing session supplied with --storage-state.
+.env or environment; the API setup always needs them, even with --storage-state.
 
-Before recording, the script makes sure the admin can access a second project named
-"Fridge B Characterization": it reuses that project when the admin already sees it and
-otherwise creates it through the API with the admin as Owner. This is the only state the
-macro mutates; repeated runs reuse the project. Setup needs .env credentials even with
---storage-state.
+Before recording, the script creates a second project named "Fridge B Characterization",
+and, when admin's project has no task result yet, the demo chip of ``lib/demo_chip.py``.
+Whatever it created is deleted afterwards; existing records are used as they are.
 
 The video starts on Task Results with "admin's project" active (forced with ?project=),
 where that project's results are listed. It opens the navbar project selector, switches to
@@ -30,7 +28,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from common import (
-    ApiClient,
     build_parser,
     glide,
     load_env,
@@ -39,8 +36,10 @@ from common import (
     project_id,
     record,
     run,
+    scratch_project,
     ui_base,
 )
+from demo_chip import demo_task_results
 
 if TYPE_CHECKING:
     import argparse
@@ -51,26 +50,6 @@ START_PROJECT_ID = project_id()
 START_PROJECT_NAME = "admin's project"
 SECOND_PROJECT_NAME = "Fridge B Characterization"
 SECOND_PROJECT_DESCRIPTION = "Second-fridge chip characterization"
-
-
-def ensure_second_project(env: dict[str, str]) -> str:
-    """Return the ID of the admin's "Fridge B Characterization" project, creating it if absent."""
-    # Check that the admin can access the starting project.
-    client = ApiClient.admin(env)
-    projects = client.request("GET", "/projects")["projects"]
-    if not any(p["project_id"] == START_PROJECT_ID for p in projects):
-        raise SystemExit(f"The admin cannot access {START_PROJECT_NAME} ({START_PROJECT_ID})")
-    # Reuse the second project if it exists, otherwise create it.
-    for project in projects:
-        if project["name"] == SECOND_PROJECT_NAME:
-            return project["project_id"]
-    created = client.request(
-        "POST",
-        "/projects",
-        {"name": SECOND_PROJECT_NAME, "description": SECOND_PROJECT_DESCRIPTION},
-    )
-    print(f"Created project {SECOND_PROJECT_NAME!r} ({created['project_id']})")
-    return created["project_id"]
 
 
 def selector(page: Any) -> Any:
@@ -86,7 +65,7 @@ def project_item(page: Any, name: str) -> Any:
 async def wait_for_results(page: Any, *, empty: bool) -> None:
     """Wait until Task Results shows either the empty state or at least one result row."""
     if empty:
-        await page.get_by_text("No task results found", exact=True).wait_for(state="visible")
+        await page.get_by_text("No task results yet", exact=True).wait_for(state="visible")
     else:
         await page.locator("tbody tr a[href^='/task-results/']").first.wait_for(state="visible")
 
@@ -147,10 +126,8 @@ async def switch_project(page: Any, cursor: Cursor, *, preview: bool, move_ms: i
     await page.wait_for_timeout(2500)
 
 
-async def main_async(args: argparse.Namespace) -> None:
-    """Prepare the second project and record the macro."""
-    env = load_env()
-    ensure_second_project(env)
+async def main_async(args: argparse.Namespace, env: dict[str, str]) -> None:
+    """Record the switch-project macro."""
     start_url = f"{ui_base(env)}/task-results?project={START_PROJECT_ID}"
     stem = "switch-project-preview" if args.preview else "switch-project"
 
@@ -170,7 +147,13 @@ async def main_async(args: argparse.Namespace) -> None:
 def main() -> None:
     """Parse recording options and run the switch-project macro."""
     parser = build_parser(__doc__, "Open the selector but stop before switching projects")
-    run(main_async(parse_args(parser)))
+    args = parse_args(parser)
+    env = load_env()
+    with (
+        demo_task_results(env, START_PROJECT_ID),
+        scratch_project(env, SECOND_PROJECT_NAME, SECOND_PROJECT_DESCRIPTION),
+    ):
+        run(main_async(args, env))
 
 
 if __name__ == "__main__":

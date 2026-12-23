@@ -71,16 +71,27 @@ successful GIFs to `docs/public/images/guides/`.
 
 The macros need the local stack and `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD` in `.env`.
 They record in the admin's default project; set `DOCS_GIF_PROJECT_ID` to use another one.
-Macros that depend on earlier state say so in their docstring, for example
-`reset-password` needs the user that `create-user` creates. The first-calibration macros run a
-calibration on the Fake backend and need at least 11 GiB of Docker memory.
+A fresh stack is enough: each macro creates the users, projects, chip and results it needs and
+deletes what it created, also when recording fails. Details are in each docstring. Keep in mind:
+
+- The macros that use `john-smith` or `jane-doe` stop when that account already exists.
+  Delete the account first; the macros never delete one they did not create.
+- `change-password` changes the admin password back after recording.
+- The overview, `share-results` and `switch-project` macros add demo results on chip `64Q`
+  through the user-flow-worker container when they are missing, so they need the Docker CLI.
+- The first-calibration macros run a calibration on the Fake backend and need at least 11 GiB
+  of Docker memory. They share the chip `demo-64q` and its run within one `task docs-record`;
+  the page's `_cleanup.py` removes the chip, its flow, its configuration and the calibration
+  history and result files of these runs after the last GIF. They refuse to start when
+  `demo-64q` already exists.
 
 To add a macro, put `<stem>.py` in `scripts/docs_gifs/pages/<docs path>/`, named after the
 GIF it writes. One macro records one GIF of one step; a page section with several steps gets
 several macros. Build it on `record()` in `scripts/docs_gifs/lib/common.py`, which logs in
 and loads the start screen before recording. Prepare earlier steps off camera, through the API
 or in `open_page`. Code shared by the macros of one page goes in a module whose name starts
-with `_`, such as `_journey.py`; the runner does not record those.
+with `_`, such as `_journey.py`; the runner does not record those. A `_cleanup.py` there runs once
+after the last GIF.
 
 ## Demo Video
 

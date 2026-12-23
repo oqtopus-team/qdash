@@ -17,12 +17,11 @@ The Admin UI has no form for a named project. Its only creation control is the
 "<username>'s project" and sets it as that user's default project. A named project is
 created with ``POST /projects``, which makes the calling system admin its owner.
 
-The normal run therefore prepares the data before recording: it deletes every project
-named "Fridge C Characterization" owned by the admin, then creates it again via the API
-with a short description, so repeated runs end in the same state. The video starts on
-Admin > Users, opens the Projects tab, points at the new row, and opens its Members
-dialog to show admin as the owner. --preview changes no data and stops on the Projects
-tab before opening the Members dialog. No other project, user, or membership changes.
+Before recording, the API setup therefore creates "Fridge C Characterization" with a short
+description, and deletes it afterwards; a project of that name that the admin already owns
+is used as it is. The video starts on Admin > Users, opens the Projects tab, points at the
+new row, and opens its Members dialog to show admin as the owner. --preview stops before
+opening the Members dialog. No other project, user, or membership changes.
 Recordings are saved under .tmp/docs-gifs/user-guide/projects-and-data-sharing/. GIF
 conversion needs ffmpeg.
 """
@@ -32,7 +31,6 @@ from __future__ import annotations
 from typing import Any
 
 from common import (
-    ApiClient,
     Cursor,
     build_parser,
     glide,
@@ -42,6 +40,7 @@ from common import (
     project_id,
     record,
     run,
+    scratch_project,
     ui_base,
 )
 
@@ -49,28 +48,6 @@ ACTIVE_PROJECT_ID = project_id()
 PROJECT_NAME = "Fridge C Characterization"
 PROJECT_DESCRIPTION = "Third-fridge chip characterization"
 STORAGE_KEY = "qdash_current_project_id"
-
-
-def reset_project(env: dict[str, str]) -> str:
-    """Delete any existing demo project and create it again; return the new project ID."""
-    client = ApiClient.admin(env)
-    admin = env["QDASH_ADMIN_USERNAME"]
-    projects = client.request("GET", "/admin/projects")["projects"]
-    # Delete any existing demo project, refusing if another user owns it.
-    for project in projects:
-        if project["name"] != PROJECT_NAME:
-            continue
-        if project["owner_username"] != admin:
-            raise SystemExit(
-                f"{PROJECT_NAME!r} ({project['project_id']}) is owned by "
-                f"{project['owner_username']!r}; delete it manually before recording."
-            )
-        client.request("DELETE", f"/projects/{project['project_id']}")
-    # Create the demo project again; the admin becomes its owner.
-    created = client.request(
-        "POST", "/projects", {"name": PROJECT_NAME, "description": PROJECT_DESCRIPTION}
-    )
-    return created["project_id"]
 
 
 def projects_tab(page: Any) -> Any:
@@ -107,10 +84,6 @@ async def show_project(page: Any, cursor: Cursor, *, preview: bool, move_ms: int
     )
     await page.wait_for_timeout(600)
     row = project_row(page)
-    # Stop early in --preview when the demo project row is missing.
-    if preview and not await row.count():
-        await page.wait_for_timeout(1800)
-        return
     # Point at the project name, its owner, and the Members button.
     cursor = await glide(page, row.get_by_text(PROJECT_NAME, exact=True), cursor, move_ms)
     await page.wait_for_timeout(500)
@@ -137,11 +110,9 @@ async def show_project(page: Any, cursor: Cursor, *, preview: bool, move_ms: int
 
 def main() -> None:
     """Parse recording options, prepare the demo project, and run the macro."""
-    parser = build_parser(__doc__, "Change no data and stop before opening Members")
+    parser = build_parser(__doc__, "Stop before opening Members")
     args = parse_args(parser)
     env = load_env()
-    if not args.preview:
-        reset_project(env)
     url = f"{ui_base(env)}/admin?project={ACTIVE_PROJECT_ID}"
 
     async def open_page(page: Any) -> Cursor:
@@ -153,17 +124,18 @@ def main() -> None:
         await show_project(page, cursor, preview=args.preview, move_ms=args.move_ms)
 
     stem = "create-project-preview" if args.preview else "create-project"
-    run(
-        record(
-            args,
-            stem=stem,
-            start_url=url,
-            open_page=open_page,
-            perform=perform,
-            env=env,
-            init_script=f"localStorage.setItem({STORAGE_KEY!r}, {ACTIVE_PROJECT_ID!r});",
+    with scratch_project(env, PROJECT_NAME, PROJECT_DESCRIPTION):
+        run(
+            record(
+                args,
+                stem=stem,
+                start_url=url,
+                open_page=open_page,
+                perform=perform,
+                env=env,
+                init_script=f"localStorage.setItem({STORAGE_KEY!r}, {ACTIVE_PROJECT_ID!r});",
+            )
         )
-    )
 
 
 if __name__ == "__main__":

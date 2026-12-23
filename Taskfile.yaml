@@ -148,9 +148,11 @@ tasks:
     desc: "Record the GIFs of one user-guide page, one isolated macro per GIF (usage: task docs-record SCRIPT=user-guide/first-calibration [GIF=<stem>] [PREVIEW=1] [HEADLESS=1] [PUBLISH=1] [VIEWPORT=1376x860] [ARGS='--fps 10']). Omit SCRIPT to list pages."
     dotenv: [.env]
     cmds:
+      # `python`, not `python3`: uv's environment on Windows has only python.exe, so python3
+      # would resolve to another interpreter on PATH that lacks Playwright.
       - >-
         uv run --no-project --with playwright --with imageio-ffmpeg
-        python3 scripts/docs_gifs/record.py {{shellQuote (.SCRIPT | default "")}}
+        python scripts/docs_gifs/record.py {{shellQuote (.SCRIPT | default "")}}
         {{if .GIF}}--gif {{shellQuote .GIF}}{{end}}
         {{if .PREVIEW}}--preview{{end}}
         {{if .HEADLESS}}--headless{{end}}

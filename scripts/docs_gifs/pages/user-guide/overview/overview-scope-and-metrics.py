@@ -1,25 +1,24 @@
 #!/usr/bin/env python3
-"""Record selecting the Dashboard data scope with a smoothly moving cursor.
+"""Record selecting the Overview data scope with a smoothly moving cursor.
 
 Run from the repository root:
 
-    task docs-record SCRIPT=user-guide/dashboards GIF=dashboard-scope-and-metrics
-    task docs-record SCRIPT=user-guide/dashboards GIF=dashboard-scope-and-metrics PREVIEW=1
-    task docs-record SCRIPT=dashboards GIF=dashboard-scope-and-metrics ARGS=--move-ms=1600
+    task docs-record SCRIPT=user-guide/overview GIF=overview-scope-and-metrics
+    task docs-record SCRIPT=user-guide/overview GIF=overview-scope-and-metrics PREVIEW=1
+    task docs-record SCRIPT=overview GIF=overview-scope-and-metrics ARGS=--move-ms=1600
 
 Install Chromium with ``task docs-record-install``.
 Authentication uses QDASH_ADMIN_USERNAME and QDASH_ADMIN_PASSWORD from the root
 .env or environment; the API setup always needs them, even with --storage-state.
-The admin must own "admin's project", which every recording starts in, and the project
-must hold calibration results for chip 64Q in October 2026.
-Before recording, the API setup creates the demo cryostat dr-demo and two cool-downs of
-64Q in it: an ended CD-2026-10A (2026-10-01 to 2026-10-20) and an active CD-2026-10B
-(from 2026-10-21), which becomes the chip's current cool-down. Existing records are left
-as they are, so the macro can be rerun.
-The video starts on Dashboard for 64Q in the current cool-down with Latest values,
+Before recording, ``lib/demo_chip.py`` creates what the project is missing: chip 64Q with
+calibration results, the demo cryostat dr-demo, and two cool-downs of 64Q in it, an ended
+CD-2026-10A (2026-10-01 to 2026-10-20) and an active CD-2026-10B (from 2026-10-21).
+Whatever it created is deleted afterwards. An existing 64Q is used as it is and must
+already have results in both cool-downs. Adding the results needs the Docker CLI.
+The video starts on Overview for 64Q in the current cool-down with Latest values,
 selects CD-2026-10A, switches Value selection to Average, and scrolls to the populated
 Qubit Frequency topology. --preview only opens the cool-down list.
-Recordings are saved under .tmp/docs-gifs/user-guide/dashboards/. GIF conversion needs ffmpeg.
+Recordings are saved under .tmp/docs-gifs/user-guide/overview/. GIF conversion needs ffmpeg.
 """
 
 from __future__ import annotations
@@ -27,7 +26,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from common import (
-    ApiClient,
     build_parser,
     glide,
     load_env,
@@ -38,6 +36,7 @@ from common import (
     run,
     ui_base,
 )
+from demo_chip import ACTIVE_COOLDOWN, CHIP_ID, METRIC_KEY, PAST_COOLDOWN, demo_chip
 
 if TYPE_CHECKING:
     import argparse
@@ -46,62 +45,8 @@ if TYPE_CHECKING:
 
 PROJECT_ID = project_id()
 PROJECT_STORAGE_KEY = "qdash_current_project_id"
-PROJECT_HEADERS = {"X-Project-Id": PROJECT_ID}
-CHIP_ID = "64Q"
-CRYO_ID = "dr-demo"
-PAST_COOLDOWN = {
-    "cooldown_id": "CD-2026-10A",
-    "started_at": "2026-10-01T00:00:00",
-    "ended_at": "2026-10-20T00:00:00",
-}
-ACTIVE_COOLDOWN = {
-    "cooldown_id": "CD-2026-10B",
-    "started_at": "2026-10-21T00:00:00",
-    "ended_at": None,
-}
-METRIC_KEY = "qubit_frequency"
 VALUE_MODE = "Average"
 METRICS_PATH = f"/metrics/chips/{CHIP_ID}/metrics"
-
-
-def prepare_cooldowns(api: ApiClient) -> None:
-    """Create the demo cryostat and both 64Q cool-downs when they are missing."""
-    # Create the demo cryostat.
-    cryostats = api.request("GET", "/cryostats", headers=PROJECT_HEADERS)["cryostats"]
-    if not any(c["cryo_id"] == CRYO_ID for c in cryostats):
-        api.request(
-            "POST",
-            "/cryostats",
-            {"cryo_id": CRYO_ID, "name": "Demo dilution refrigerator"},
-            headers=PROJECT_HEADERS,
-        )
-    # Create the ended cool-down first so the active one ends up as the chip's current one.
-    existing = {
-        c["cooldown_id"]: c
-        for c in api.request("GET", "/cooldowns", headers=PROJECT_HEADERS)["cooldowns"]
-    }
-    for cooldown in (PAST_COOLDOWN, ACTIVE_COOLDOWN):
-        if cooldown["cooldown_id"] in existing:
-            if CHIP_ID not in existing[cooldown["cooldown_id"]]["chip_ids"]:
-                api.request(
-                    "POST",
-                    f"/cooldowns/{cooldown['cooldown_id']}/chips/{CHIP_ID}",
-                    headers=PROJECT_HEADERS,
-                )
-            continue
-        api.request(
-            "POST",
-            "/cooldowns",
-            {**cooldown, "cryo_id": CRYO_ID, "chip_ids": [CHIP_ID]},
-            headers=PROJECT_HEADERS,
-        )
-    # Confirm the active cool-down is the chip's current one, which sets the default scope.
-    chip = api.request("GET", f"/chips/{CHIP_ID}", headers=PROJECT_HEADERS)
-    if chip.get("current_cooldown_id") != ACTIVE_COOLDOWN["cooldown_id"]:
-        raise SystemExit(
-            f"{CHIP_ID} current cool-down is {chip.get('current_cooldown_id')!r}, "
-            f"expected {ACTIVE_COOLDOWN['cooldown_id']!r}"
-        )
 
 
 def cooldown_control(page: Any) -> Any:
@@ -114,9 +59,9 @@ def value_button(page: Any, mode: str) -> Any:
     return page.locator("button[aria-pressed]").filter(has_text=mode)
 
 
-async def open_dashboard(page: Any, start_url: str) -> Cursor:
-    """Load Dashboard for 64Q in its current cool-down before recording starts."""
-    # Open Dashboard and confirm the login succeeded.
+async def open_overview(page: Any, start_url: str) -> Cursor:
+    """Load Overview for 64Q in its current cool-down before recording starts."""
+    # Open Overview and confirm the login succeeded.
     await page.goto(start_url, wait_until="networkidle")
     if "/login" in page.url:
         raise SystemExit("Login failed; check QDASH_ADMIN_PASSWORD in .env")
@@ -127,7 +72,7 @@ async def open_dashboard(page: Any, start_url: str) -> Cursor:
         .wait_for(state="visible")
     )
     await value_button(page, "Latest").and_(page.locator("[aria-pressed='true']")).wait_for()
-    await page.locator(f"#dashboard-qubit-metric-{METRIC_KEY}").wait_for(state="visible")
+    await page.locator(f"#overview-qubit-metric-{METRIC_KEY}").wait_for(state="visible")
     await page.wait_for_load_state("networkidle")
     await page.evaluate("window.scrollTo(0, 0)")
     # Park the cursor at its start position.
@@ -199,40 +144,40 @@ async def select_scope(page: Any, cursor: Cursor, *, preview: bool, move_ms: int
     # Move the cursor aside and scroll to the populated metric topology.
     viewport = page.viewport_size
     await page.mouse.move(viewport["width"] - 120, viewport["height"] // 2)
-    metric = page.locator(f"#dashboard-qubit-metric-{METRIC_KEY}")
+    metric = page.locator(f"#overview-qubit-metric-{METRIC_KEY}")
     await smooth_scroll_to(page, metric, max(1200, move_ms * 2))
     # Hold on the result.
     await page.wait_for_timeout(2600)
 
 
 def main() -> None:
-    """Parse recording options, prepare the cool-downs, and record the macro."""
+    """Parse recording options, prepare the demo chip, and record the macro."""
     parser = build_parser(__doc__, "Open the cool-down list without selecting one")
     args: argparse.Namespace = parse_args(parser)
     env = load_env()
-    prepare_cooldowns(ApiClient.admin(env))
-    start_url = f"{ui_base(env)}/dashboard?project={PROJECT_ID}&chip={CHIP_ID}"
-    stem = "dashboard-scope-and-metrics-preview" if args.preview else "dashboard-scope-and-metrics"
+    start_url = f"{ui_base(env)}/overview?project={PROJECT_ID}&chip={CHIP_ID}"
+    stem = "overview-scope-and-metrics-preview" if args.preview else "overview-scope-and-metrics"
 
     async def open_page(page: Any) -> Cursor:
         """Open the start screen for this macro."""
-        return await open_dashboard(page, start_url)
+        return await open_overview(page, start_url)
 
     async def perform(page: Any, cursor: Cursor) -> None:
         """Run the recorded steps for this macro."""
         await select_scope(page, cursor, preview=args.preview, move_ms=args.move_ms)
 
-    run(
-        record(
-            args,
-            stem=stem,
-            start_url=start_url,
-            open_page=open_page,
-            perform=perform,
-            env=env,
-            init_script=f"localStorage.setItem({PROJECT_STORAGE_KEY!r}, {PROJECT_ID!r});",
+    with demo_chip(env, PROJECT_ID):
+        run(
+            record(
+                args,
+                stem=stem,
+                start_url=start_url,
+                open_page=open_page,
+                perform=perform,
+                env=env,
+                init_script=f"localStorage.setItem({PROJECT_STORAGE_KEY!r}, {PROJECT_ID!r});",
+            )
         )
-    )
 
 
 if __name__ == "__main__":
