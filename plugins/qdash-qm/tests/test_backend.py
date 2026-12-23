@@ -19,12 +19,14 @@ from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash_qm.backend import (
     MISSING_QM_MESSAGE,
     ClusterBusyError,
+    ClusterLease,
     ClusterSession,
     QMBackend,
     SharedClusterCapability,
 )
 from qdash_qm.backend.config import QuamStateError
 from qdash_qm.plugin import PLUGIN, REQUIRED_SDK_API_VERSION
+from qdash_qm.tasks import CheckT1
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "qdash_qm"
 HAS_QM = importlib.util.find_spec("qm") is not None
@@ -226,6 +228,48 @@ def test_resolve_qubit_checks_the_quam_state(make_backend):
     with pytest.raises(QuamStateError, match="qid '9' has no QuAM qubit"):
         backend.resolve_qubit("9")
     backend.disconnect()
+
+
+@pytest.fixture
+def lease_claims(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    claims: list[str] = []
+    acquire = ClusterLease.acquire
+
+    def record(self: ClusterLease) -> None:
+        claims.append(self.cluster_key)
+        acquire(self)
+
+    monkeypatch.setattr(ClusterLease, "acquire", record)
+    return claims
+
+
+@pytest.mark.parametrize("lock_scope", ["execution", "session"])
+def test_prepare_run_checks_the_target_without_connecting_or_claiming_the_cluster(
+    make_backend, cluster, tmp_path, lease_claims, lock_scope
+):
+    backend = make_backend(lock_scope=lock_scope, lock_dir=str(tmp_path))
+
+    assert backend.resolve_qubit("1") == "q1"
+    CheckT1().prepare_run(backend, "0")
+    with pytest.raises(QuamStateError, match="qid '9' has no QuAM qubit"):
+        CheckT1().prepare_run(backend, "9")
+
+    assert not backend.is_connected
+    assert cluster.opened == 0
+    assert lease_claims == []
+    assert list(tmp_path.iterdir()) == []
+    # Another backend can still claim the whole cluster for its session at once.
+    other = make_backend(lock_scope="session", lock_timeout_s=0.1)
+    other.connect()
+    other.disconnect()
+
+
+def test_prepare_run_reports_an_unreadable_quam_state_without_connecting(make_backend, cluster):
+    backend = make_backend(quam_state={"no": "qubits"}, quam_wiring=None, lock_scope="session")
+    with pytest.raises(QuamStateError, match="no 'qubits' mapping"):
+        CheckT1().prepare_run(backend, "0")
+    assert not backend.is_connected
+    assert cluster.opened == 0
 
 
 def test_concurrent_connects_open_one_session(make_backend, cluster):

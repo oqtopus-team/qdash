@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 
@@ -73,6 +74,32 @@ def test_the_lock_file_names_its_holder(tmp_path):
     assert '"pid"' in path.read_text(encoding="utf-8")
     first.release()
     assert path.read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="lock_dir needs POSIX file locks")
+def test_a_lock_file_that_is_a_symbolic_link_is_refused(tmp_path):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("precious")
+    claim = lease("cluster-link", lock_dir=tmp_path)
+    [path] = claim.lock_paths
+    path.symlink_to(victim)
+    with pytest.raises(OSError, match="symbolic link"):
+        claim.acquire()
+    assert not claim.held
+    assert victim.read_text() == "precious"
+    # The process lock taken before the file was refused is released again.
+    with lease("cluster-link") as again:
+        assert again.held
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="lock_dir needs POSIX file locks")
+def test_a_lock_file_that_is_not_a_regular_file_is_refused(tmp_path):
+    claim = lease("cluster-fifo", lock_dir=tmp_path)
+    [path] = claim.lock_paths
+    os.mkfifo(path)
+    with pytest.raises(OSError, match="not a regular file"):
+        claim.acquire()
+    assert not claim.held
 
 
 def test_execution_scope_claims_per_schedule_and_session_scope_for_the_connection():

@@ -331,6 +331,10 @@ class TaskExecutor:
             execution_record = self._prepare_batch_inputs(task, backend, qids, execution_record)
             self._prepare_batch_mux_participants(task, mux_fanout)
             with self._progress_context(backend, task, qids, execution_record):
+                # As in a single run, the backend checks each qid just before it is
+                # measured; one refusal stops the batch before any hardware work.
+                for qid in qids:
+                    run_before_task_hook(backend, task_name, qid)
                 try:
                     run_result = (
                         task.batch_run(backend, qids)

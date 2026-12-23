@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import textwrap
@@ -92,6 +93,31 @@ def test_the_lock_file_records_the_holder_and_is_cleared_on_release(tmp_path):
         assert claim.lock_path is not None
         assert '"pid"' in claim.lock_path.read_text()
     assert claim.lock_path.read_text() == ""
+
+
+def test_a_lock_file_that_is_a_symbolic_link_is_refused(tmp_path):
+    key = unique_key()
+    victim = tmp_path / "victim.txt"
+    victim.write_text("precious")
+    claim = lease(key, lock_dir=tmp_path)
+    assert claim.lock_path is not None
+    claim.lock_path.symlink_to(victim)
+    with pytest.raises(OSError, match="symbolic link"):
+        claim.acquire()
+    assert not claim.held
+    assert victim.read_text() == "precious"
+    # The process lock taken before the file was refused is released again.
+    with lease(key) as again:
+        assert again.held
+
+
+def test_a_lock_file_that_is_not_a_regular_file_is_refused(tmp_path):
+    claim = lease(unique_key(), lock_dir=tmp_path)
+    assert claim.lock_path is not None
+    os.mkfifo(claim.lock_path)
+    with pytest.raises(OSError, match="not a regular file"):
+        claim.acquire()
+    assert not claim.held
 
 
 def test_lock_file_names_are_filesystem_safe(tmp_path):
