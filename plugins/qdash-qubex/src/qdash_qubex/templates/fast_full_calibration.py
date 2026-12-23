@@ -36,30 +36,47 @@ from qdash.calibration import (
 )
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
+SHORT_INTERVAL = 256 * 1024
+STANDARD_INTERVAL = 384 * 1024
+LONG_INTERVAL = 512 * 1024
+
 FAST_1Q_CHECK_TASKS: list[TaskCall] = [
-    TaskCall(name="CheckRabi"),
-    TaskCall(name="CreateHPIPulse", run={"hpi_duration": 32}),
-    TaskCall(name="CheckHPIPulse"),
-    TaskCall(name="CheckRamsey"),
+    TaskCall(name="CheckRabi", run={"interval": SHORT_INTERVAL}),
+    TaskCall(name="CreateHPIPulse", run={"hpi_duration": 32, "interval": SHORT_INTERVAL}),
+    TaskCall(name="CheckHPIPulse", run={"interval": STANDARD_INTERVAL}),
+    TaskCall(name="CheckRamsey", run={"interval": STANDARD_INTERVAL}),
 ]
 
 FAST_1Q_FINE_TUNE_TASKS: list[TaskCall] = [
-    TaskCall(name="CheckRabi"),
-    TaskCall(name="CreateHPIPulse", run={"hpi_duration": 32}),
-    TaskCall(name="CheckHPIPulse"),
-    TaskCall(name="CreatePIPulse", run={"pi_duration": 32}),
-    TaskCall(name="CheckPIPulse"),
-    TaskCall(name="CreateDRAGHPIPulse", run={"drag_hpi_duration": 16}),
-    TaskCall(name="CheckDRAGHPIPulse"),
-    TaskCall(name="CreateDRAGPIPulse", run={"drag_pi_duration": 24}),
-    TaskCall(name="CheckDRAGPIPulse"),
-    TaskCall(name="ReadoutClassification"),
-    TaskCall(name="RandomizedBenchmarking"),
-    TaskCall(name="X90InterleavedRandomizedBenchmarking"),
+    TaskCall(name="CheckRabi", run={"interval": SHORT_INTERVAL}),
+    TaskCall(name="CreateHPIPulse", run={"hpi_duration": 32, "interval": SHORT_INTERVAL}),
+    TaskCall(name="CheckHPIPulse", run={"interval": STANDARD_INTERVAL}),
+    TaskCall(name="CreatePIPulse", run={"pi_duration": 32, "interval": SHORT_INTERVAL}),
+    TaskCall(name="CheckPIPulse", run={"interval": STANDARD_INTERVAL}),
+    TaskCall(
+        name="CreateDRAGHPIPulse", run={"drag_hpi_duration": 16, "interval": STANDARD_INTERVAL}
+    ),
+    TaskCall(name="CheckDRAGHPIPulse", run={"interval": STANDARD_INTERVAL}),
+    TaskCall(name="CreateDRAGPIPulse", run={"drag_pi_duration": 24, "interval": STANDARD_INTERVAL}),
+    TaskCall(name="CheckDRAGPIPulse", run={"interval": STANDARD_INTERVAL}),
+    TaskCall(name="ReadoutClassification", run={"shots": 16384, "interval": LONG_INTERVAL}),
+    TaskCall(
+        name="RandomizedBenchmarking",
+        run={"n_trials": 30, "shots": 1024, "interval": LONG_INTERVAL},
+    ),
+    TaskCall(
+        name="X90InterleavedRandomizedBenchmarking",
+        run={"n_trials": 30, "shots": 1024, "interval": LONG_INTERVAL},
+    ),
     # Beta paired-IRB task; planned to be merged into v1 after evaluation:
     # TaskCall(
     #     name="X90InterleavedRandomizedBenchmarkingV2",
-    #     run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)},
+    #     run={
+    #         "n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096),
+    #         "n_trials": 30,
+    #         "shots": 1024,
+    #         "interval": LONG_INTERVAL,
+    #     },
     # ),
 ]
 
@@ -67,22 +84,34 @@ FAST_1Q_FINE_TUNE_TASKS: list[TaskCall] = [
 FAST_2Q_TASKS: list[TaskCall] = [
     TaskCall(
         name="CheckCrossResonance",
-        # Uncomment to tune the CR parameter search.
-        # run={
-        #     "adiabatic_safe_factor": 0.65,
-        #     "max_amplitude": 0.85,
-        #     "max_time_range": 8192,
-        # },
+        run={
+            "adiabatic_safe_factor": 0.80,
+            "max_amplitude": 1.0,
+            "max_time_range": 8192,
+            "interval": STANDARD_INTERVAL,
+        },
     ),
-    TaskCall(name="CreateZX90"),
-    TaskCall(name="CheckZX90"),
-    TaskCall(name="CheckBellState"),
-    TaskCall(name="CheckBellStateTomography"),
-    TaskCall(name="ZX90InterleavedRandomizedBenchmarking"),
+    TaskCall(
+        name="CreateZX90",
+        input={"cr_adiabatic_safe_factor": 0.85},
+        run={"interval": STANDARD_INTERVAL},
+    ),
+    TaskCall(name="CheckZX90", run={"interval": STANDARD_INTERVAL}),
+    TaskCall(name="CheckBellState", run={"interval": STANDARD_INTERVAL}),
+    TaskCall(name="CheckBellStateTomography", run={"interval": LONG_INTERVAL}),
+    TaskCall(
+        name="ZX90InterleavedRandomizedBenchmarking",
+        run={"n_trials": 30, "shots": 1024, "interval": LONG_INTERVAL},
+    ),
     # Beta paired-IRB task; planned to be merged into v1 after evaluation:
     # TaskCall(
     #     name="ZX90InterleavedRandomizedBenchmarkingV2",
-    #     run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)},
+    #     run={
+    #         "n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256),
+    #         "n_trials": 30,
+    #         "shots": 1024,
+    #         "interval": LONG_INTERVAL,
+    #     },
     # ),
 ]
 
@@ -161,7 +190,7 @@ def fast_full_calibration(
         steps=steps,
         default_run_parameters={
             "readout_duration": 1024,
-            "interval": 150 * 1024,
+            "interval": 256 * 1024,
         },
         tags=tags,
     )

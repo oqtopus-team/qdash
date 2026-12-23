@@ -50,7 +50,7 @@ def test_simple_calibration_default_calls_carry_the_hpi_duration() -> None:
     assert "task_parameters" not in result["kwargs"]
     assert result["kwargs"]["default_run_parameters"] == {
         "readout_duration": 1024,
-        "interval": 150 * 1024,
+        "interval": 256 * 1024,
     }
 
 

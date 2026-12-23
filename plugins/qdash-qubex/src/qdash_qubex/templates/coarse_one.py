@@ -10,10 +10,21 @@ Example:
     coarse_one(username="alice", chip_id="64Qv3", mux_ids=[0, 1])
 """
 
+import math
 from typing import Any
 
-from qdash.calibration import CalibrationTargets, MuxTargets, OneQubit, QubitTargets, TaskCall
+from qdash.calibration import (
+    CalibrationTargets,
+    MuxTargets,
+    OneQubit,
+    QubitTargets,
+    TaskCall,
+    sweep,
+)
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
+
+SHORT_INTERVAL = 256 * 1024
+STANDARD_INTERVAL = 384 * 1024
 
 
 @calibration_flow(session_name="Coarse 1Q Calibration")
@@ -58,24 +69,52 @@ def coarse_one(
             tasks=[
                 # Apply the starting configuration before the readout search.
                 TaskCall(name="Configure", call_id="configure_initial"),
-                TaskCall(name="CheckCoarseReadoutParams"),
+                TaskCall(name="CheckCoarseReadoutParams", run={"interval": STANDARD_INTERVAL}),
                 # Apply the updated readout settings before pulse calibration.
                 TaskCall(name="Configure", call_id="configure_readout"),
                 # Update control amplitude from the measured Rabi frequency.
-                TaskCall(name="CheckRabi", call_id="rabi_amplitude_update"),
+                TaskCall(
+                    name="CheckRabi",
+                    call_id="rabi_amplitude_update",
+                    run={"interval": SHORT_INTERVAL},
+                ),
                 # Measure again at the updated amplitude for HPI creation.
-                TaskCall(name="CheckRabi", call_id="rabi_at_updated_amplitude"),
-                TaskCall(name="CreateHPIPulse", run={"hpi_duration": 32}),
-                TaskCall(name="CheckHPIPulse"),
-                TaskCall(name="CreatePIPulse", run={"pi_duration": 32}),
-                TaskCall(name="CheckPIPulse"),
-                TaskCall(name="CreateDRAGHPIPulse", run={"drag_hpi_duration": 16}),
-                TaskCall(name="CheckDRAGHPIPulse"),
-                TaskCall(name="CreateDRAGPIPulse", run={"drag_pi_duration": 24}),
-                TaskCall(name="CheckDRAGPIPulse"),
-                TaskCall(name="CheckT1"),
-                TaskCall(name="CheckT2Echo"),
-                TaskCall(name="CheckRamsey"),
+                TaskCall(
+                    name="CheckRabi",
+                    call_id="rabi_at_updated_amplitude",
+                    run={"interval": SHORT_INTERVAL},
+                ),
+                TaskCall(
+                    name="CreateHPIPulse", run={"hpi_duration": 32, "interval": SHORT_INTERVAL}
+                ),
+                TaskCall(name="CheckHPIPulse", run={"interval": STANDARD_INTERVAL}),
+                TaskCall(name="CreatePIPulse", run={"pi_duration": 32, "interval": SHORT_INTERVAL}),
+                TaskCall(name="CheckPIPulse", run={"interval": STANDARD_INTERVAL}),
+                TaskCall(
+                    name="CreateDRAGHPIPulse",
+                    run={"drag_hpi_duration": 16, "interval": STANDARD_INTERVAL},
+                ),
+                TaskCall(name="CheckDRAGHPIPulse", run={"interval": STANDARD_INTERVAL}),
+                TaskCall(
+                    name="CreateDRAGPIPulse",
+                    run={"drag_pi_duration": 24, "interval": STANDARD_INTERVAL},
+                ),
+                TaskCall(name="CheckDRAGPIPulse", run={"interval": STANDARD_INTERVAL}),
+                TaskCall(
+                    name="CheckT1",
+                    run={
+                        "interval": STANDARD_INTERVAL,
+                        "time_range": sweep.logspace(math.log10(100), math.log10(1_000_000), 41),
+                    },
+                ),
+                TaskCall(
+                    name="CheckT2Echo",
+                    run={
+                        "interval": STANDARD_INTERVAL,
+                        "time_range": sweep.logspace(math.log10(100), math.log10(1_000_000), 41),
+                    },
+                ),
+                TaskCall(name="CheckRamsey", run={"interval": STANDARD_INTERVAL}),
             ],
         )
     ]
@@ -87,7 +126,7 @@ def coarse_one(
         steps=steps,
         default_run_parameters={
             "readout_duration": 1024,
-            "interval": 150 * 1024,
+            "interval": 256 * 1024,
         },
         tags=tags,
     )

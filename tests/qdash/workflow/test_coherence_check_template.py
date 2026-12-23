@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib
 import json
-import math
 from pathlib import Path
 
 import pytest
@@ -141,11 +140,11 @@ def test_coherence_check_scales_long_ramsey_range_and_detuning_on_its_call() -> 
     assert long_ramsey.call_id == "ramsey_long"
     # Each Ramsey carries its own settings on its call.
     assert short_ramsey.effective_settings({}) == settings(
-        run={"time_range": sweep.arange(0, 10_001, 100), "detuning": 0.001}
+        run={"time_range": sweep.arange(0, 10_001, 100), "detuning": 0.001, "interval": 384 * 1024}
     )
     assert long_ramsey.effective_settings({}) == settings(
         # Keep 101 points while extending the time scale by 5x.
-        run={"time_range": sweep.arange(0, 50_001, 500), "detuning": 0.0002}
+        run={"time_range": sweep.arange(0, 50_001, 500), "detuning": 0.0002, "interval": 384 * 1024}
     )
 
 
@@ -172,7 +171,7 @@ def test_coherence_check_calls_carry_every_measurement_setting() -> None:
     # No per-task defaults: every setting is visible on the call it applies to.
     assert "task_parameters" not in result["kwargs"]
     (step,) = result["steps"]
-    coherence_range = sweep.logspace(math.log10(300), math.log10(500_000), 51)
+    coherence_range = sweep.logspace(2, 6, 41)
     assert effective_settings(step.tasks) == [
         ("configure_initial", settings()),
         (
@@ -182,22 +181,35 @@ def test_coherence_check_calls_carry_every_measurement_setting() -> None:
                     "detuning_range": sweep.linspace(-0.05, 0.05, 41),
                     "time_range": sweep.linspace(0, 250, 26),
                     "shots": 256,
+                    "interval": 256 * 1024,
                 },
                 update_calibration_parameters=False,
             ),
         ),
-        ("rabi_initial", settings()),
-        ("CheckT1", settings(run={"time_range": coherence_range})),
-        ("CheckT2Echo", settings(run={"time_range": coherence_range})),
+        ("rabi_initial", settings(run={"interval": 256 * 1024})),
+        ("CheckT1", settings(run={"time_range": coherence_range, "interval": 384 * 1024})),
+        ("CheckT2Echo", settings(run={"time_range": coherence_range, "interval": 384 * 1024})),
         (
             "ramsey_short",
-            settings(run={"time_range": sweep.arange(0, 10_001, 100), "detuning": 0.001}),
+            settings(
+                run={
+                    "time_range": sweep.arange(0, 10_001, 100),
+                    "detuning": 0.001,
+                    "interval": 384 * 1024,
+                }
+            ),
         ),
         ("configure_long_ramsey", settings()),
-        ("rabi_long_ramsey", settings()),
+        ("rabi_long_ramsey", settings(run={"interval": 256 * 1024})),
         (
             "ramsey_long",
-            settings(run={"time_range": sweep.arange(0, 50_001, 500), "detuning": 0.0002}),
+            settings(
+                run={
+                    "time_range": sweep.arange(0, 50_001, 500),
+                    "detuning": 0.0002,
+                    "interval": 384 * 1024,
+                }
+            ),
         ),
     ]
 
