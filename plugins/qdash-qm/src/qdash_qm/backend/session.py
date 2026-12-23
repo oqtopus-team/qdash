@@ -29,6 +29,7 @@ import json
 import os
 import re
 import socket
+import stat
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -290,7 +291,7 @@ class ClusterLease:
                 "does not provide"
             ) from e
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+        fd = _open_lock_file(path)
         try:
             while True:
                 try:
@@ -342,6 +343,35 @@ class ClusterLease:
     ) -> None:
         """Release the lease."""
         self.release()
+
+
+def _open_lock_file(path: Path) -> int:
+    """Open or create the lock file at ``path``, refusing anything but a regular file.
+
+    The lock directory is shared with other users, so the file at a predictable name may have
+    been replaced. Writing the holder truncates the file, so a symbolic link must never be
+    followed (``O_NOFOLLOW``) and the opened object must be a regular file.
+
+    Raises:
+        OSError: If ``path`` is a symbolic link or not a regular file, or cannot be opened.
+
+    """
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(path, flags, 0o666)
+    except OSError as e:
+        if path.is_symlink():
+            raise OSError(e.errno, f"Refusing the lock file {path}: it is a symbolic link") from e
+        raise
+    try:
+        regular = stat.S_ISREG(os.fstat(fd).st_mode)
+    except BaseException:
+        os.close(fd)
+        raise
+    if not regular:
+        os.close(fd)
+        raise OSError(f"Refusing the lock file {path}: it is not a regular file")
+    return fd
 
 
 def _write_holder(fd: int, cluster_key: str) -> None:

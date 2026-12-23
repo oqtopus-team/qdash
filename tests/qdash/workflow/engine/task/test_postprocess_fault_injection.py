@@ -34,7 +34,7 @@ from qdash.plugin_sdk import (
 from qdash.repository.filesystem import FIGURE_SAVE_FAILED
 from qdash.repository.inmemory import InMemoryExecutionRepository
 from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.task.backend_saver import BackendSaver
+from qdash.workflow.engine.task.backend_saver import BACKEND_PARAMS_EXPORT_FAILED, BackendSaver
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
@@ -155,6 +155,37 @@ class _Backend:
 
     def get_capability(self, capability_type: type) -> object | None:
         return self._notes if capability_type is CalibrationNoteCapability else None
+
+
+class _FailingExport:
+    """A params updater whose export fails for the qids in ``fail_for``."""
+
+    def __init__(self, fail_for: set[str]) -> None:
+        self.fail_for = fail_for
+        self.exported: dict[str, dict[str, Any]] = {}
+
+    def target_files(self, params: dict[str, Any]) -> set[str]:
+        return {f"{name}.yaml" for name in params}
+
+    def update(self, qid: str, params: dict[str, Any]) -> set[str]:
+        if qid in self.fail_for:
+            raise OSError(f"params repository is read-only for qid {qid}")
+        self.exported[qid] = {name: _value(parameter) for name, parameter in params.items()}
+        return self.target_files(params)
+
+
+class _ExportingBackend(_Backend):
+    """A backend that also exports accepted outputs to its parameter files."""
+
+    def __init__(self, notes: _Notes, export: _FailingExport) -> None:
+        super().__init__(notes)
+        self._persistence = SimpleNamespace(create_params_updater=lambda _chip_id=None: export)
+
+    @override
+    def get_capability(self, capability_type: type) -> object | None:
+        if capability_type is ConfigPersistenceCapability:
+            return self._persistence
+        return super().get_capability(capability_type)
 
 
 class _ParamsFiles:
@@ -831,3 +862,55 @@ def test_mux_member_history_error_does_not_mask_cancellation(
     assert harness.state.calib_data.qubit["1"][PARAM] == PRIOR
     assert harness.record.calib_data.qubit["1"][PARAM] == PRIOR
     assert _value(harness.db.data["1"][PARAM]) == PRIOR.value
+
+
+def _assert_export_failure_warning(harness: _Harness, qid: str) -> None:
+    for recorded in (harness.task(qid), harness.history.last(qid)):
+        [warning] = recorded.warnings
+        assert warning.code == BACKEND_PARAMS_EXPORT_FAILED
+        assert "read-only" in warning.message
+        assert "calibration database" in warning.message
+
+
+def test_backend_params_export_failure_keeps_the_published_result_with_a_warning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(monkeypatch, ["0"])
+    export = _FailingExport(fail_for={"0"})
+    harness.backend = _ExportingBackend(harness.notes, export)
+
+    harness.execute(_Task({"0": _result(value=5.3)}, r2={"0": 0.99}), "0")
+
+    # The database already holds the value; the export failure neither rolls it back
+    # nor fails the task, and it stays visible on the result and in its history.
+    harness.assert_completed_with("0", 5.3)
+    _assert_export_failure_warning(harness, "0")
+    assert export.exported == {}
+    assert harness.downstream_inputs() == {"0": 5.3}
+
+
+def test_batch_backend_params_export_failure_warns_only_its_qid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(monkeypatch, ["0", "1"])
+    export = _FailingExport(fail_for={"1"})
+    harness.backend = _ExportingBackend(harness.notes, export)
+    batch_run_calls: list[list[str]] = []
+    task = _Task({"0": _result(value=5.3), "1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99})
+    original_batch_run = task.batch_run
+
+    def counting_batch_run(backend: object, qids: list[str]) -> RunResult:
+        batch_run_calls.append(list(qids))
+        return original_batch_run(backend, qids)
+
+    monkeypatch.setattr(task, "batch_run", counting_batch_run)
+
+    results = harness.execute_batch(task)
+
+    assert all(result.success for result in results.values())
+    harness.assert_completed_with("0", 5.3)
+    harness.assert_completed_with("1", 6.5)
+    assert harness.task("0").warnings == []
+    _assert_export_failure_warning(harness, "1")
+    assert export.exported == {"0": {PARAM: 5.3}}
+    assert batch_run_calls == [["0", "1"]]

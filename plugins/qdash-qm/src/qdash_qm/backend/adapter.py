@@ -247,11 +247,16 @@ class QMBackend(BaseBackend):
     def resolve_qubit(self, qid: str) -> str:
         """Return the QuAM qubit name of QDash ``qid``, checking its channels.
 
+        Only the QuAM state is read: nothing connects and no cluster lease is claimed, so a
+        task's ``prepare_run`` can validate its target before it reaches the cluster, with
+        either lock scope.
+
         Raises:
-            QuamStateError: If ``qid`` maps to no qubit, or the qubit lacks a channel.
+            QuamStateError: If the state cannot be loaded, ``qid`` maps to no qubit, or the
+                qubit lacks a channel.
 
         """
-        state = self.quam_state
+        state, _ = self._resolve()
         name = resolve_qubit_name(self.options, state, qid)
         state.require_qubit(name)
         return name

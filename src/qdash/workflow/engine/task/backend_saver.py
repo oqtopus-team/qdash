@@ -12,10 +12,10 @@ import logging
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from qdash.datamodel.task import TaskResultOutputParameter, TaskStatusModel
-from qdash.plugin_sdk import CalibrationNoteCapability, OutputParameterSpec
+from qdash.plugin_sdk import CalibrationNoteCapability, OutputParameterSpec, TaskWarning
 from qdash.workflow.backends.adapters import backend_params_updater, resolve_backend_capability
 from qdash.workflow.engine.task.result_processor import is_invalid_measurement
 
@@ -33,6 +33,9 @@ OutputParameterMap = Mapping[str, TaskResultOutputParameter]
 
 PublishTargets = dict[str, tuple[str, ...]]
 """Calibration parameter names each measured output publishes to."""
+
+BACKEND_PARAMS_EXPORT_FAILED: Final = "backend_params_export_failed"
+"""``TaskWarning`` code for published outputs the backend parameter files did not receive."""
 
 
 class _CalibrationRepository(Protocol):
@@ -378,7 +381,7 @@ class BackendSaver:
             return
         if not plan.output_parameters or not task.is_qubit_task():
             return
-        self._update_backend_params(backend, execution_record, qid, plan.persisted_parameters)
+        self._update_backend_params(task, backend, execution_record, qid, plan.persisted_parameters)
 
     @staticmethod
     def _build_persistence_plan(
@@ -418,6 +421,7 @@ class BackendSaver:
 
     def _update_backend_params(
         self,
+        task: TaskProtocol,
         backend: BaseBackend,
         execution_record: ExecutionRecord,
         qid: str,
@@ -425,8 +429,15 @@ class BackendSaver:
     ) -> None:
         """Update backend parameters using the params updater.
 
+        The calibration database already holds the outputs, and the measurement is not
+        repeated, so an export failure neither rolls them back nor fails the task: it
+        becomes a ``backend_params_export_failed`` warning on the task result, so the
+        backend files' drift from the database stays visible in task history.
+
         Parameters
         ----------
+        task : TaskProtocol
+            The task whose result the outputs belong to
         backend : BaseBackend
             The backend
         execution_record : ExecutionRecord
@@ -443,6 +454,24 @@ class BackendSaver:
             updater.update(qid, output_parameters)
         except Exception as exc:
             logger.warning("Failed to update backend params for qid=%s: %s", qid, exc)
+            self._record_export_failure(task, backend.name, qid, exc)
+
+    def _record_export_failure(
+        self, task: TaskProtocol, backend_name: str, qid: str, error: Exception
+    ) -> None:
+        """Append a ``backend_params_export_failed`` warning to the qid's task result."""
+        task_model = self._state_manager.get_task(task.get_name(), task.get_task_type(), qid)
+        task_model.warnings = [
+            *task_model.warnings,
+            TaskWarning(
+                code=BACKEND_PARAMS_EXPORT_FAILED,
+                message=(
+                    f"Outputs of {task.get_name()} were saved to the calibration database but "
+                    f"not exported to the {backend_name} parameter files "
+                    f"({type(error).__name__}: {error})"
+                ),
+            ),
+        ]
 
     @staticmethod
     def _attach_previous_database_values(

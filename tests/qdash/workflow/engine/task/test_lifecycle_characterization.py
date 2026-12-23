@@ -1,0 +1,562 @@
+"""Characterize the task lifecycle contract ``TaskExecutor`` keeps today.
+
+These tests pin the observable order and outcomes of single and batch execution so a
+lifecycle refactor (issue #2576) can be checked against them. They run the real
+``TaskExecutor``, ``TaskStateManager``, ``ExecutionRecord``, ``TaskResultProcessor`` and
+``BackendSaver``, replacing only storage (calibration database, history, figures and raw
+data) with in-memory fakes.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, ClassVar, cast
+from unittest.mock import MagicMock
+
+import plotly.graph_objects as go
+import pytest
+from typing_extensions import override
+
+from qdash.common.plugins import clear_event_bus, get_event_bus
+from qdash.datamodel.task import TaskStatusModel
+from qdash.plugin_sdk import (
+    BackendCapability,
+    BaseBackend,
+    BeforeEvent,
+    BeforeTaskEvent,
+    BeforeTaskRunHook,
+    InputParameterModel,
+    InputParameterSpec,
+    OutputParameterModel,
+    PluginEvent,
+    PostProcessResult,
+    PreProcessResult,
+    RunParameterModel,
+    RunResult,
+    TaskCompletedEvent,
+    TaskWarning,
+)
+from qdash.repository.inmemory import InMemoryExecutionRepository
+from qdash.workflow.engine.execution.record import ExecutionRecord
+from qdash.workflow.engine.task.backend_saver import BackendSaver
+from qdash.workflow.engine.task.errors import aborts_batch_retry
+from qdash.workflow.engine.task.executor import TaskExecutor
+from qdash.workflow.engine.task.input_resolver import TaskInputResolver
+from qdash.workflow.engine.task.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash.workflow.engine.task.types import PostprocessValidationError, TaskPersistenceError
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Mapping
+
+TASK = "CheckQubitFrequency"
+PARAM = "qubit_frequency"
+EXECUTION_ID = "exec-lifecycle"
+
+
+class PyMongoError(Exception):
+    """Stands in for ``pymongo.errors.PyMongoError``, which the engine matches by name."""
+
+
+class _CalibrationDb:
+    """The qubit calibration repository; a qid in ``fail_for`` raises a database error."""
+
+    def __init__(self) -> None:
+        self.data: dict[str, dict[str, Any]] = {}
+        self.fail_for: set[str] = set()
+
+    def get_calibration_data_for_update(self, *, qid: str, **_kwargs: Any) -> dict[str, Any]:
+        return dict(self.data.get(qid, {}))
+
+    def update_calib_data(self, *, qid: str, output_parameters: dict[str, Any], **_kw: Any):
+        if qid in self.fail_for:
+            raise PyMongoError(f"database unavailable for qid {qid}")
+        self.data.setdefault(qid, {}).update(output_parameters)
+
+
+class _DataSaver:
+    def save_figures(
+        self, figures: list[Any], task_name: str, task_type: str, qid: str, **_kwargs: Any
+    ) -> tuple[list[str], list[str]]:
+        return [f"fig/{qid}.png"], [f"fig/{qid}.json"]
+
+    def save_raw_data(
+        self, raw_data: list[Any], task_name: str, task_type: str, qid: str, **_kwargs: Any
+    ) -> list[str]:
+        return [f"raw/{qid}.nc"]
+
+
+@dataclass(frozen=True)
+class _RecordingRunHook(BeforeTaskRunHook):
+    events: list[str] = field(default_factory=list, compare=False)
+
+    @override
+    def before_task_run(self, task_name: str, qid: str) -> None:
+        self.events.append(f"BeforeTaskRunHook:{qid}")
+
+
+class _Backend(BaseBackend):
+    """A connected backend with a recording before-run check and no live calibration reads."""
+
+    name = "lifecycle"
+
+    def __init__(self, events: list[str]) -> None:
+        self._hook = _RecordingRunHook(events=events)
+
+    @override
+    def connect(self) -> None:
+        pass
+
+    @override
+    def disconnect(self) -> None:
+        pass
+
+    @property
+    @override
+    def is_connected(self) -> bool:
+        return True
+
+    @override
+    def version(self) -> str:
+        return "0"
+
+    @override
+    def get_instance(self) -> object:
+        return object()
+
+    @override
+    def get_capabilities(self) -> tuple[BackendCapability, ...]:
+        return (self._hook,)
+
+    @override
+    def get_qubit_calibration_data(self, qid: str) -> dict[str, Any]:
+        raise AssertionError(f"live calibration read for qid {qid}")
+
+
+class _Task:
+    """A qubit task that logs each lifecycle call in ``events``."""
+
+    persist_calibration_note = True
+    backend = "lifecycle"
+    is_mux_level = False
+    r2_threshold = 0.7
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
+
+    def __init__(
+        self,
+        events: list[str],
+        results: Mapping[str, PostProcessResult] | None = None,
+        r2: dict[str, float] | None = None,
+    ) -> None:
+        self.events = events
+        self.input_parameters: dict[str, Any] = {}
+        self.input_parameters_from_snapshot = False
+        self.input_overrides: dict[str, Any] = {}
+        self.run_overrides: dict[str, Any] = {}
+        self.run_parameters: dict[str, Any] = {}
+        self.results: dict[str, PostProcessResult] = dict(results or {})
+        self.r2 = r2
+        self.run_inputs: dict[str, object] = {}
+
+    def get_name(self) -> str:
+        return TASK
+
+    def get_task_type(self) -> str:
+        return "qubit"
+
+    def is_qubit_task(self) -> bool:
+        return True
+
+    def is_coupling_task(self) -> bool:
+        return False
+
+    def preprocess(self, backend: Any, qid: str) -> PreProcessResult | None:
+        self.events.append("preprocess")
+        return PreProcessResult(input_parameters=self.input_parameters)
+
+    def validate_run_snapshot(self, parameters: Mapping[str, Any]) -> None:
+        return None
+
+    def resolve_run_parameters(self, backend: Any, qid: str) -> None:
+        self.events.append("resolve_run_parameters")
+
+    def prepare_run(self, backend: Any, qid: str) -> None:
+        self.events.append("prepare_run")
+
+    def run(self, backend: Any, qid: str) -> RunResult:
+        self.events.append("run")
+        self.run_inputs = {name: model.value for name, model in self.input_parameters.items()}
+        return RunResult(raw_result={}, r2=self.r2)
+
+    def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
+        self.events.append(f"batch_run:{','.join(qids)}")
+        return RunResult(raw_result={}, r2=self.r2)
+
+    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+        self.events.append("extract_raw_data")
+        return [[1.0, 2.0]]
+
+    def extract_batch_raw_data(
+        self, backend: Any, run_result: RunResult, qids: list[str]
+    ) -> dict[str, list[Any]]:
+        self.events.append(f"extract_batch_raw_data:{','.join(qids)}")
+        return {qid: [[1.0, 2.0]] for qid in qids}
+
+    def postprocess(
+        self, backend: Any, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult:
+        self.events.append(f"postprocess:{qid}")
+        return self.results.get(qid, _result())
+
+    def attach_task_id(self, task_id: str) -> dict[str, OutputParameterModel]:
+        return {}
+
+
+class _InputTask(_Task):
+    """A task with two database inputs; its preprocess finds only ``readout_amplitude``."""
+
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+        PARAM: InputParameterSpec.required_database(unit="GHz"),
+        "readout_amplitude": InputParameterSpec.required_database(),
+    }
+
+    def __init__(self, events: list[str], *, preprocess_raises: bool) -> None:
+        super().__init__(events, r2={"0": 0.99})
+        self.input_parameters = {
+            PARAM: InputParameterModel(value=None, unit="GHz"),
+            "readout_amplitude": InputParameterModel(value=None),
+        }
+        self.preprocess_raises = preprocess_raises
+
+    @override
+    def preprocess(self, backend: Any, qid: str) -> PreProcessResult | None:
+        self.events.append("preprocess")
+        # Keep what the database had before reporting what it lacks, as QDash tasks do.
+        self.input_parameters["readout_amplitude"].value = 0.05
+        if self.preprocess_raises:
+            raise ValueError(f"{PARAM} is missing from the database")
+        return PreProcessResult(input_parameters=self.input_parameters)
+
+
+class _SnapshotTask(_InputTask):
+    """Reads the database only when its inputs did not come from a snapshot."""
+
+    @override
+    def preprocess(self, backend: Any, qid: str) -> PreProcessResult | None:
+        self.events.append(f"preprocess:from_snapshot={self.input_parameters_from_snapshot}")
+        if not self.input_parameters_from_snapshot:
+            backend.get_qubit_calibration_data(qid)
+        return PreProcessResult(input_parameters=self.input_parameters)
+
+    @override
+    def run(self, backend: Any, qid: str) -> RunResult:
+        self.events.append(f"run:from_snapshot={self.input_parameters_from_snapshot}")
+        self.run_inputs = {name: model.value for name, model in self.input_parameters.items()}
+        self.run_inputs["shots"] = self.run_parameters["shots"].value
+        return RunResult(raw_result={}, r2=self.r2)
+
+
+def _result(value: float = 5.3, **kwargs: Any) -> PostProcessResult:
+    return PostProcessResult(
+        output_parameters={PARAM: OutputParameterModel(value=value, unit="GHz")},
+        figures=[go.Figure()],
+        **kwargs,
+    )
+
+
+class _Run:
+    """A TaskExecutor over real state, with in-memory storage, for one execution."""
+
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        qids: list[str],
+        *,
+        snapshot_loader: Any = None,
+    ) -> None:
+        self.events: list[str] = []
+        self.db = _CalibrationDb()
+        monkeypatch.setattr("qdash.repository.MongoQubitCalibrationRepository", lambda: self.db)
+        self.backend = _Backend(self.events)
+        self.state = TaskStateManager(qids=qids)
+        self.record = ExecutionRecord.create(
+            username="alice",
+            execution_id=EXECUTION_ID,
+            calib_data_path="/tmp/calib",
+            chip_id="chip-1",
+            project_id="project-1",
+            repository=InMemoryExecutionRepository(),
+        )
+        self.saves: list[tuple[str, bool]] = []
+        original_save = BackendSaver.save
+        events = self.events
+        saves = self.saves
+
+        def recording_save(
+            saver: BackendSaver, task: Any, record: Any, qid: str, backend: Any, success: bool
+        ) -> None:
+            events.append("BackendSaver.save")
+            saves.append((qid, success))
+            original_save(saver, task, record, qid, backend, success)
+
+        monkeypatch.setattr(BackendSaver, "save", recording_save)
+        self.executor = TaskExecutor(
+            state_manager=self.state,
+            calib_dir="/tmp/calib",
+            execution_id=EXECUTION_ID,
+            task_manager_id="tm-1",
+            result_processor=TaskResultProcessor(),
+            history_recorder=MagicMock(),
+            data_saver=cast("Any", _DataSaver()),
+            snapshot_loader=snapshot_loader,
+        )
+
+    def execute(self, task: _Task, qid: str = "0") -> None:
+        self.executor.execute(cast("Any", task), self.backend, qid, execution_record=self.record)
+
+    def execute_batch(self, task: _Task, qids: list[str]) -> dict[str, Any]:
+        _, results = self.executor.execute_batch(
+            cast("Any", task), self.backend, qids, execution_record=self.record
+        )
+        return results
+
+    def task(self, qid: str) -> Any:
+        return self.state.get_task(TASK, "qubit", qid)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_event_bus() -> Iterator[None]:
+    clear_event_bus()
+    yield
+    clear_event_bus()
+
+
+def _record_plugin_events(events: list[str]) -> None:
+    def before(event: BeforeEvent) -> None:
+        if isinstance(event, BeforeTaskEvent):
+            events.append(f"BeforeTaskEvent:{event.qid}")
+
+    def after(event: PluginEvent) -> None:
+        if isinstance(event, TaskCompletedEvent):
+            events.append(f"TaskCompletedEvent:{event.qid}")
+
+    get_event_bus().register_before_hook("lifecycle-before", before)
+    get_event_bus().register_hook("lifecycle-after", after, events=("task.completed",))
+
+
+def _record_input_steps(monkeypatch: pytest.MonkeyPatch, events: list[str]) -> None:
+    apply_input_overrides = TaskInputResolver.apply_input_overrides
+    validate = TaskInputResolver.validate_effective_inputs
+
+    def recording_overrides(resolver: TaskInputResolver, task: Any, *args: Any) -> None:
+        events.append("input_overrides")
+        apply_input_overrides(resolver, task, *args)
+
+    def recording_validate(task: Any) -> None:
+        events.append("validate_effective_inputs")
+        validate(task)
+
+    monkeypatch.setattr(TaskInputResolver, "apply_input_overrides", recording_overrides)
+    monkeypatch.setattr(
+        TaskInputResolver, "validate_effective_inputs", staticmethod(recording_validate)
+    )
+
+
+def test_single_execution_runs_every_hook_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _Run(monkeypatch, ["0"])
+    _record_plugin_events(run.events)
+    _record_input_steps(monkeypatch, run.events)
+
+    run.execute(_Task(run.events, r2={"0": 0.99}))
+
+    assert run.events == [
+        "BeforeTaskEvent:0",
+        "preprocess",
+        "input_overrides",
+        "validate_effective_inputs",
+        "resolve_run_parameters",
+        "prepare_run",
+        "BeforeTaskRunHook:0",
+        "run",
+        "extract_raw_data",
+        "postprocess:0",
+        "BackendSaver.save",
+        "TaskCompletedEvent:0",
+    ]
+    assert run.task("0").status == TaskStatusModel.COMPLETED
+    assert run.db.data["0"][PARAM].value == 5.3
+
+
+@pytest.mark.parametrize("preprocess_raises", [False, True], ids=["partial", "raises"])
+def test_input_overrides_supply_inputs_preprocess_did_not_resolve(
+    monkeypatch: pytest.MonkeyPatch, preprocess_raises: bool
+) -> None:
+    run = _Run(monkeypatch, ["0"])
+    task = _InputTask(run.events, preprocess_raises=preprocess_raises)
+    task.input_overrides = {PARAM: 5.2}
+
+    run.execute(task)
+
+    # A failing preprocess is logged, not fatal: the values it kept and the explicit
+    # override together make the effective inputs.
+    assert task.run_inputs == {PARAM: 5.2, "readout_amplitude": 0.05}
+    recorded = run.task("0").input_parameters
+    assert recorded[PARAM].value == 5.2
+    assert recorded["readout_amplitude"].value == 0.05
+    assert run.task("0").status == TaskStatusModel.COMPLETED
+
+
+@pytest.mark.parametrize("preprocess_raises", [False, True], ids=["partial", "raises"])
+def test_an_unresolved_input_without_an_override_fails_before_any_hardware_work(
+    monkeypatch: pytest.MonkeyPatch, preprocess_raises: bool
+) -> None:
+    run = _Run(monkeypatch, ["0"])
+    task = _InputTask(run.events, preprocess_raises=preprocess_raises)
+
+    with pytest.raises(ValueError, match=f"Input parameter '{PARAM}' was not resolved"):
+        run.execute(task)
+
+    assert run.events == ["preprocess"]
+    assert run.task("0").status == TaskStatusModel.FAILED
+    assert run.saves == []
+
+
+def test_snapshot_reexecution_keeps_snapshot_inputs_without_live_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    snapshot_loader = MagicMock()
+    snapshot_loader.requires_snapshot.return_value = True
+    snapshot_loader.get_snapshot.return_value = (
+        {PARAM: {"value": 5.1, "unit": "GHz"}, "readout_amplitude": {"value": 0.04}},
+        {"shots": {"value": 512, "value_type": "int"}},
+    )
+    run = _Run(monkeypatch, ["0"], snapshot_loader=snapshot_loader)
+    task = _SnapshotTask(run.events, preprocess_raises=False)
+    task.run_parameters = {"shots": RunParameterModel(value=1024, value_type="int")}
+
+    run.execute(task)
+
+    # The snapshot is applied before preprocess, which therefore never reads the
+    # database (the backend raises on a live read), and the flag holds through the run.
+    assert "preprocess:from_snapshot=True" in run.events
+    assert "run:from_snapshot=True" in run.events
+    assert task.input_parameters_from_snapshot is True
+    assert task.run_inputs == {PARAM: 5.1, "readout_amplitude": 0.04, "shots": 512}
+    recorded = run.task("0")
+    assert recorded.input_parameters[PARAM].value == 5.1
+    assert recorded.run_parameters["shots"]["value"] == 512
+    assert recorded.status == TaskStatusModel.COMPLETED
+
+
+def test_a_rejected_result_keeps_its_figures_and_warnings_but_publishes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = _Run(monkeypatch, ["0"])
+    warning = TaskWarning(code="weak_peak", message="the peak is barely above the noise")
+    rejected = _result(value=6.5, validation_error="fit diverged", warnings=[warning])
+    task = _Task(run.events, results={"0": rejected}, r2={"0": 0.99})
+
+    with pytest.raises(PostprocessValidationError, match="fit diverged"):
+        run.execute(task)
+
+    recorded = run.task("0")
+    assert recorded.status == TaskStatusModel.FAILED
+    assert recorded.figure_path == ["fig/0.png"]
+    assert recorded.json_figure_path == ["fig/0.json"]
+    assert recorded.raw_data_path == ["raw/0.nc"]
+    assert recorded.warnings == [warning]
+    assert recorded.output_parameters == {}
+    assert PARAM not in run.state.calib_data.qubit.get("0", {})
+    assert run.db.data == {}
+    # The backend save still runs, unaccepted, so the calibration note is updated.
+    assert run.saves == [("0", False)]
+
+
+def test_a_batch_validation_failure_fails_only_its_own_qid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = _Run(monkeypatch, ["0", "1", "2"])
+    task = _Task(
+        run.events,
+        results={"1": _result(validation_error="fit diverged")},
+        r2={"0": 0.99, "1": 0.99, "2": 0.99},
+    )
+
+    results = run.execute_batch(task, ["0", "1", "2"])
+
+    assert {qid: result.success for qid, result in results.items()} == {
+        "0": True,
+        "1": False,
+        "2": True,
+    }
+    assert [run.task(qid).status for qid in ("0", "1", "2")] == [
+        TaskStatusModel.COMPLETED,
+        TaskStatusModel.FAILED,
+        TaskStatusModel.COMPLETED,
+    ]
+    assert sorted(run.db.data) == ["0", "2"]
+    assert [event for event in run.events if event.startswith("batch_run")] == ["batch_run:0,1,2"]
+
+
+def test_a_batch_persistence_failure_stops_retries_after_saving_the_siblings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = _Run(monkeypatch, ["0", "1", "2"])
+    run.db.fail_for = {"1"}
+    task = _Task(run.events, r2={"0": 0.99, "1": 0.99, "2": 0.99})
+
+    with pytest.raises(TaskPersistenceError) as caught:
+        run.execute_batch(task, ["0", "1", "2"])
+
+    # The hardware already measured every qid, so the batch must not be measured again.
+    assert caught.value.abort_batch_retry is True
+    assert aborts_batch_retry(caught.value)
+    assert [event for event in run.events if event.startswith("batch_run")] == ["batch_run:0,1,2"]
+    # The siblings after the failing qid are still postprocessed and saved.
+    assert [run.task(qid).status for qid in ("0", "1", "2")] == [
+        TaskStatusModel.COMPLETED,
+        TaskStatusModel.FAILED,
+        TaskStatusModel.COMPLETED,
+    ]
+    assert sorted(run.db.data) == ["0", "2"]
+    assert run.task("1").output_parameters == {}
+    assert PARAM not in run.state.calib_data.qubit.get("1", {})
+
+
+def test_a_batch_checks_every_qid_before_its_single_measurement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = _Run(monkeypatch, ["0", "1"])
+    _record_plugin_events(run.events)
+    task = _Task(run.events, r2={"0": 0.99, "1": 0.99})
+
+    run.execute_batch(task, ["0", "1"])
+
+    assert run.events == [
+        "BeforeTaskEvent:0",
+        "BeforeTaskEvent:1",
+        "resolve_run_parameters",
+        "resolve_run_parameters",
+        "BeforeTaskRunHook:0",
+        "BeforeTaskRunHook:1",
+        "batch_run:0,1",
+        "extract_batch_raw_data:0,1",
+        "postprocess:0",
+        "BackendSaver.save",
+        "TaskCompletedEvent:0",
+        "postprocess:1",
+        "BackendSaver.save",
+        "TaskCompletedEvent:1",
+    ]
+
+
+def test_execution_without_a_record_skips_the_backend_save(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = _Run(monkeypatch, ["0"])
+
+    run.executor.execute(cast("Any", _Task(run.events, r2={"0": 0.99})), run.backend, "0")
+
+    assert run.saves == []
+    assert run.db.data == {}
+    assert run.task("0").status == TaskStatusModel.COMPLETED

@@ -5,8 +5,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from qdash.datamodel.task import TaskStatusModel
-from qdash.plugin_sdk import OutputParameterSpec, ParameterModel
-from qdash.workflow.engine.task.backend_saver import BackendSaver, resolve_publish_targets
+from qdash.plugin_sdk import OutputParameterSpec, ParameterModel, TaskWarning
+from qdash.workflow.engine.task.backend_saver import (
+    BACKEND_PARAMS_EXPORT_FAILED,
+    BackendSaver,
+    resolve_publish_targets,
+)
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
 if TYPE_CHECKING:
@@ -455,3 +459,46 @@ def test_failed_task_outputs_never_reach_the_database_or_backend_params() -> Non
     qubit_repo_cls.return_value.update_calib_data.assert_not_called()
     updater.update.assert_not_called()
     assert task_model.output_parameters is output_parameters
+
+
+def test_backend_params_export_failure_becomes_a_task_warning() -> None:
+    output_parameters = {"qubit_frequency": ParameterModel(value=5.2, unit="GHz")}
+    earlier = TaskWarning(code="low_quality_level", message="weak peak")
+    task_model = SimpleNamespace(
+        output_parameters=output_parameters, status=TaskStatusModel.RUNNING, warnings=[earlier]
+    )
+    state_manager = MagicMock()
+    state_manager.get_task.return_value = task_model
+    execution_record = cast(
+        "ExecutionRecord",
+        SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1"),
+    )
+    task = MagicMock()
+    task.get_name.return_value = "CheckQubitFrequency"
+    task.get_task_type.return_value = "qubit"
+    task.is_qubit_task.return_value = True
+    task.is_coupling_task.return_value = False
+    task.__class__.output_spec = {}
+    backend = _mock_backend()
+    backend.name = "qubex"
+    updater = MagicMock()
+    updater.update.side_effect = OSError("params repository is read-only")
+    saver = BackendSaver(state_manager, "alice", "/tmp/calib", "tm-1")
+
+    with (
+        patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls,
+        patch.object(backend, "create_params_updater", return_value=updater),
+    ):
+        qubit_repo_cls.return_value.get_calibration_data_for_update.return_value = {}
+        saver.save(task, execution_record, "1", backend, success=True)
+
+    # The database write stands: the export runs after it and is not rolled back.
+    qubit_repo_cls.return_value.update_calib_data.assert_called_once()
+    assert task_model.output_parameters["qubit_frequency"]["database_updated"] is True
+    [kept, warning] = task_model.warnings
+    assert kept == earlier
+    assert warning.code == BACKEND_PARAMS_EXPORT_FAILED
+    assert warning.message == (
+        "Outputs of CheckQubitFrequency were saved to the calibration database but not "
+        "exported to the qubex parameter files (OSError: params repository is read-only)"
+    )
