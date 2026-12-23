@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 from .plotting import _plot_amplitude_fit, _plot_iq_series, _plot_normalized_series
 from .qxsim import _simulation_dependencies
@@ -11,8 +11,6 @@ from .results import _EmulatedPulseCalibrationData, _FallbackExperimentResult, _
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
-
-    from .simulation import QubexEmulatorExperiment
 
 
 class _PulseCalibrationMixin:
@@ -265,7 +263,7 @@ class _PulseCalibrationMixin:
         return self.calibrate_drag_hpi_pulse(targets, **kwargs)
 
     @property
-    def pulse(self) -> QubexEmulatorExperiment:
+    def pulse(self) -> Self:
         """Expose an experiment-like pulse service."""
         return self
 

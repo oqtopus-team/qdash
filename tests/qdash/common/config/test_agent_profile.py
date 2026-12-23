@@ -480,9 +480,9 @@ def test_the_default_chat_model_is_native_openai_gpt_6_sol_and_qwen_stays_select
     """The committed default chat runs GPT-6 Sol on OpenAI's own API, from the catalog."""
     from qdash.agent.config.settings import select_chat_model
     from qdash.agent.contracts.models import ChatRequest
-    from qdash.api.services import pi_chat
-    from qdash.api.services.evaluation import planner_model_config
-    from qdash.api.services.pi_chat import request_payload
+    from qdash.api.services.agent import pi_chat
+    from qdash.api.services.agent.evaluation import planner_model_config
+    from qdash.api.services.agent.pi_chat import request_payload
 
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", REPO_CONFIG)
     monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: "")

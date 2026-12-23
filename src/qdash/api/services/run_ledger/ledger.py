@@ -27,12 +27,13 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar, cast
 from uuid import uuid4
 
 from fastapi import HTTPException, status
 
 from qdash.api.lib.errors import AppError, OperationFailedError
+from qdash.api.services.calibration_audit.evidence import check_run_decision
 from qdash.api.services.run_ledger.dispatch_state import DEFINITE_REFUSALS, dispatch_status
 from qdash.api.services.run_ledger.hashing import scoped_request_hash
 from qdash.api.services.run_ledger.types import RecordedPlan, RunDispatch, run_provenance
@@ -64,7 +65,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from qdash.api.schemas.flow import ExecuteFlowResponse
-    from qdash.api.services.calibration_session_service import CalibrationSessionService
+    from qdash.datamodel.calibration_session import CalibrationChildReservation
     from qdash.datamodel.launch_origin import ReportedLaunchOrigin
     from qdash.datamodel.run_triage import RunTriageState
     from qdash.repository.calibration_session import CalibrationSessionRecord
@@ -80,6 +81,46 @@ def _run_name(run_name: str | Callable[[TPrepared], str], validated: TPrepared) 
     return run_name if isinstance(run_name, str) else run_name(validated)
 
 
+class _CalibrationSessionRelations(Protocol):
+    """The calibration session relations of ``CalibrationSessionService`` a launch uses."""
+
+    def load(self, project_id: str, calibration_session_id: str) -> CalibrationSessionRecord: ...
+
+    def owned(
+        self, project_id: str, calibration_session_id: str, username: str
+    ) -> CalibrationSessionRecord: ...
+
+    def recover_reservations(self, project_id: str, calibration_session_id: str) -> None: ...
+
+    def reserve_child(
+        self,
+        *,
+        project_id: str,
+        calibration_session_id: str,
+        chip_id: str,
+        username: str,
+        kind: CalibrationChildKind,
+        child_id: str,
+    ) -> CalibrationChildReservation: ...
+
+    def finalize_child(
+        self,
+        *,
+        project_id: str,
+        calibration_session_id: str,
+        reservation_id: str,
+        admit: bool = False,
+    ) -> bool: ...
+
+    def release_child(
+        self, *, project_id: str, calibration_session_id: str, reservation_id: str
+    ) -> None: ...
+
+    def reject_unlaunched(self, reservation: CalibrationChildReservation) -> None: ...
+
+    def closed(self, calibration_session_id: str) -> HTTPException: ...
+
+
 @dataclass(frozen=True)
 class _Found:
     run: RunRecord
@@ -90,7 +131,7 @@ class _Found:
 class RunLedger:
     """Record, launch, replay, and settle runs; associate them with calibration sessions."""
 
-    def __init__(self, sessions: CalibrationSessionService) -> None:
+    def __init__(self, sessions: _CalibrationSessionRelations) -> None:
         self._sessions = sessions
 
     async def launch(
@@ -406,9 +447,6 @@ class RunLedger:
                     "joins none. Pass the decision's calibration_session_id."
                 ),
             )
-        # Imported here: the audit reads agent sessions, whose service imports this module.
-        from qdash.api.services.calibration_session_audit import check_run_decision
-
         check_run_decision(
             session or self._sessions.load(project_id, calibration_session_id),
             decision_id,

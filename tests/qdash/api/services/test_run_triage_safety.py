@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from qdash.api.services import run_triage_service
-from qdash.api.services.agent_session import AgentSessionService
-from qdash.api.services.run_triage_service import (
+from qdash.api.services.agent.session.service import AgentSessionService
+from qdash.api.services.agent.triage import run_service as run_triage_service
+from qdash.api.services.agent.triage.run_service import (
     STOPPED_WITH_API,
     RunTriageService,
     _claim_manual,
@@ -374,7 +374,7 @@ class TestReadOnlyTurns:
     async def test_the_chat_turn_asks_the_runtime_for_no_write_tools(self, monkeypatch):
         from qdash.agent.config import AgentConfig
         from qdash.agent.contracts import ChatRequest
-        from qdash.api.services import pi_chat
+        from qdash.api.services.agent import pi_chat
 
         sent: list[dict[str, Any]] = []
 

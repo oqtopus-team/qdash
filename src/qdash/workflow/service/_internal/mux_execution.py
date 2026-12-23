@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_call import StepCalls, TaskCall
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
     from qdash.workflow.service._internal.types import (
         TargetCallSummaryDict,
         TargetResultsMap,
@@ -66,7 +66,7 @@ def should_skip_task_for_qid(
     task_name: str,
     qid: str,
     backend_name: str,
-    session: ExecutionRuntime | None = None,
+    session: StepRuntime | None = None,
 ) -> bool:
     """Check if a task should be skipped for the given qubit.
 
@@ -100,7 +100,7 @@ def should_skip_task_for_qid(
     return False
 
 
-def mux_skip(session: ExecutionRuntime) -> Callable[[TaskCall, str], bool]:
+def mux_skip(session: StepRuntime) -> Callable[[TaskCall, str], bool]:
     """A ``skip_call`` that skips MUX tasks on non-representative qubits.
 
     The session's MUX mapping decides the representative; a MUX task on a
@@ -114,9 +114,7 @@ def mux_skip(session: ExecutionRuntime) -> Callable[[TaskCall, str], bool]:
     return skip
 
 
-def _representatives_first(
-    session: ExecutionRuntime, qids: list[str], plan: StepCalls
-) -> list[str]:
+def _representatives_first(session: StepRuntime, qids: list[str], plan: StepCalls) -> list[str]:
     """``qids`` with MUX representatives moved ahead of the other members.
 
     Only a plan with a MUX task is reordered, stably, so a member's skipped MUX
@@ -145,7 +143,7 @@ def _representatives_first(
 
 
 def _mux_representative_result(
-    session: ExecutionRuntime, qid: str, results: Mapping[str, TargetCallSummaryDict]
+    session: StepRuntime, qid: str, results: Mapping[str, TargetCallSummaryDict]
 ) -> tuple[str, TargetCallSummaryDict] | None:
     """The MUX representative of ``qid`` and its result, when it ran in ``results``."""
     # Resolved only for a skipped MUX call, where the mapping already resolved.
@@ -161,7 +159,7 @@ def _mux_representative_result(
 
 
 def execute_mux_qubits_with_session(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     qids: list[str],
     plan: StepCalls,
     logger: Any,
@@ -256,7 +254,7 @@ def simultaneous_spectroscopy_preflight_problems(
     return problems
 
 
-def check_simultaneous_spectroscopy_plan(session: ExecutionRuntime, plan: StepCalls) -> None:
+def check_simultaneous_spectroscopy_plan(session: StepRuntime, plan: StepCalls) -> None:
     """Raise ``ValueError`` before any hardware work when ``simultaneous_spectroscopy`` cannot run."""
     problems = simultaneous_spectroscopy_preflight_problems(
         plan, session.task_parameters, session.backend_name
@@ -265,7 +263,7 @@ def check_simultaneous_spectroscopy_plan(session: ExecutionRuntime, plan: StepCa
         raise ValueError("simultaneous_spectroscopy cannot run this step: " + "; ".join(problems))
 
 
-def check_parallel_batch_plan(session: ExecutionRuntime, plan: StepCalls) -> None:
+def check_parallel_batch_plan(session: StepRuntime, plan: StepCalls) -> None:
     """Raise ``ValueError`` before any hardware work when ``parallel_batch`` cannot run ``plan``."""
     problems = parallel_batch_preflight_problems(
         plan, session.task_parameters, session.backend_name
@@ -309,7 +307,7 @@ def parallel_batch_target_problems(
 
 
 def check_parallel_batch_targets(
-    session: ExecutionRuntime, plan: StepCalls, qids: list[str], *, step: str
+    session: StepRuntime, plan: StepCalls, qids: list[str], *, step: str
 ) -> None:
     """Raise ``ValueError`` before any hardware work when ``qids`` drop a needed representative."""
     problems = parallel_batch_target_problems(plan, qids, session.mux_mapping, session.backend_name)
@@ -320,7 +318,7 @@ def check_parallel_batch_targets(
 
 
 def cross_mux_batch_call_ids(
-    session: ExecutionRuntime, plan: StepCalls, logger: Any
+    session: StepRuntime, plan: StepCalls, logger: Any
 ) -> tuple[frozenset[str], frozenset[str]]:
     """Ids of the plan's calls that a MUX chunk runs once across its MUXes.
 
@@ -359,7 +357,7 @@ def cross_mux_batch_call_ids(
 
 
 def execute_mux_chunk_with_session(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     mux_groups: list[list[str]],
     plan: StepCalls,
     logger: Any,
@@ -404,7 +402,7 @@ def execute_mux_chunk_with_session(
 
 
 def execute_single_qubit_with_session(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     qid: str,
     plan: StepCalls,
     logger: Any,
@@ -414,7 +412,7 @@ def execute_single_qubit_with_session(
 
 
 def execute_coupling_pair_with_session(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     coupling_qid: str,
     plan: StepCalls,
     logger: Any,

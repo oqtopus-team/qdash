@@ -18,6 +18,7 @@ from typing_extensions import override
 
 from qdash.datamodel.step_record import TransformStepRecord, step_keys
 from qdash.datamodel.task_call import TaskCall
+from qdash.workflow.service._internal.pipeline_runner import run_pipeline
 from qdash.workflow.service.results import OneQubitResult, QubitCalibData
 from qdash.workflow.service.steps import (
     FilterByMetric,
@@ -145,7 +146,8 @@ def test_calibration_filters_and_schedule_record_ordered_executions(
     cr_scheduler.generate.return_value = SimpleNamespace(parallel_groups=[[("0", "4")]])
     session = _owner(env)
 
-    results = session.run_pipeline(
+    results = run_pipeline(
+        session,
         QubitTargets(["0", "1", "2", "3", "4"]),
         steps=[
             OneQubit(step_id="check", tasks=[TaskCall(name="CheckRabi", call_id="rabi")]),
@@ -269,7 +271,8 @@ def test_step_executions_are_named_after_the_run_only_when_it_has_a_name(
         counter_repo=IncrementingExecutionCounterRepository(2),
     )
 
-    session.run_pipeline(
+    run_pipeline(
+        session,
         QubitTargets(["0"]),
         steps=[
             OneQubit(step_id="check", tasks=[TaskCall(name="CheckRabi")]),
@@ -290,7 +293,8 @@ def test_recorded_outcomes_are_snapshots(
     monkeypatch.setattr(OneQubit, "execute", _check_result({"0": "success", "1": "failed"}))
     session = _owner(env)
 
-    results = session.run_pipeline(
+    results = run_pipeline(
+        session,
         QubitTargets(["0", "1"]),
         steps=[
             OneQubit(step_id="check", tasks=[TaskCall(name="CheckRabi")]),
@@ -318,7 +322,7 @@ def test_a_transform_only_run_needs_no_backend_and_publishes_nothing(
     env = pipeline_execution_env
     session = _owner(env)
 
-    results = session.run_pipeline(QubitTargets(["0"]), steps=[GenerateCRSchedule()])
+    results = run_pipeline(session, QubitTargets(["0"]), steps=[GenerateCRSchedule()])
 
     [record] = env.records
     # The reserved execution is adopted by the first step, whatever its kind.
@@ -347,7 +351,8 @@ def test_a_filter_without_a_source_records_that_it_kept_every_candidate(
     monkeypatch.setattr(OneQubit, "execute", _check_result({}))
     session = _owner(env)
 
-    session.run_pipeline(
+    run_pipeline(
+        session,
         QubitTargets(["0", "1"]),
         steps=[
             OneQubit(step_id="check", tasks=[TaskCall(name="CheckRabi")]),
@@ -380,7 +385,8 @@ def test_a_transform_first_hands_the_next_step_a_new_execution(
 
     monkeypatch.setattr(OneQubit, "execute", execute)
     session = _owner(env)
-    session.run_pipeline(
+    run_pipeline(
+        session,
         QubitTargets(["0", "1"]),
         steps=[ClearCandidates(), OneQubit(tasks=[TaskCall(name="CheckRabi")])],
     )
@@ -412,7 +418,8 @@ def test_a_failing_transform_closes_its_execution_and_stops_the_run(
     session = _owner(env)
 
     with pytest.raises(type(exc)):
-        session.run_pipeline(
+        run_pipeline(
+            session,
             QubitTargets(["0"]),
             steps=[
                 OneQubit(step_id="check", tasks=[TaskCall(name="CheckRabi")]),

@@ -19,9 +19,13 @@ Paths below are relative to `src/qdash/api/` unless shown otherwise.
 | Location | Owns |
 | --- | --- |
 | `app/` | Application construction and router registration |
+| `lifespan.py` | Process startup and shutdown: database, initial admin, and background sweepers |
 | `routers/` | HTTP input, dependencies, and responses |
 | `schemas/` | Request and response models |
 | `services/` | Domain rules and integration orchestration |
+| `services/agent/` | Agent sessions, interventions, parameter updates, chat, Pi chat and evaluation, and AI triage |
+| `services/calibration_session/` | Calibration session lifecycle, reservations, links, and the agent-session reads it shares |
+| `services/calibration_audit/` | A calibration session's audit records, events, decisions, evidence, and search |
 | `adapters/` | Implementations of service protocols for external systems, such as Prefect |
 | `dependencies/` | Service and repository providers |
 | `lib/auth.py`, `lib/project.py` | Identity and project permissions |
@@ -33,6 +37,26 @@ Paths below are relative to `src/qdash/api/` unless shown otherwise.
 Keep routes thin. Match domain filenames across layers; split large services into packages
 without changing their public contract.
 
+## Keep the Calibration Core Independent of Agent Services
+
+Services under `services/agent/` may import any calibration core service. No module under
+`services/` outside `services/agent/` imports `qdash.api.services.agent`, including imports
+under `TYPE_CHECKING` and inside functions; `tests/infra/test_api_import_boundaries.py`
+enforces it with no allowlist. Put a primitive both sides need in the core, as
+`services/calibration_session/agent_gate.py` holds the agent-session loading and admission
+updates the calibration session relies on. When core code needs agent behavior, accept it as a
+constructor argument typed by a protocol, and wire it in `dependencies/`: the calibration
+session audit receives the agent session audit's timeline this way.
+
+`services/agent/` groups its modules by responsibility, without an `agent_` prefix: `chat/`,
+`session/`, `intervention/`, `parameter_update/`, `triage/`, `pi_chat/`, and `evaluation/`.
+The `__init__.py` files of `services/agent/`, `services/agent/chat/`,
+`services/agent/session/`, `services/agent/triage/`, `services/calibration_session/`, and
+`services/calibration_audit/` re-export nothing; import their submodules directly, such as
+`qdash.api.services.agent.session.service`.
+`tests/infra/test_agent_service_cycles.py` and `tests/infra/test_pi_chat_import_cycles.py`
+keep these packages out of every import cycle.
+
 ## Wire Dependencies Through Providers
 
 Inject providers with `Depends`; do not construct services in routes. Inject collaborators into
@@ -41,8 +65,8 @@ Services reach the workflow orchestrator through the protocols in `services/orch
 only `adapters/prefect/` imports Prefect, and the `default_*` factories in that module wire the
 Prefect adapters when a service is built without one. Only the database bootstrap in `db/`
 imports `qdash.dbmodel`; every other API module reaches persistence through repositories and
-services.
-`tests/infra/test_api_import_boundaries.py` enforces both rules.
+services. `db/` never imports services or providers; `lifespan.py` wires them to it.
+`tests/infra/test_api_import_boundaries.py` enforces these rules.
 `@cached_dependency_provider` caches long-lived providers. Tests that change their configuration
 must call `clear_dependency_caches()`; HTTP tests must restore `app.dependency_overrides`.
 

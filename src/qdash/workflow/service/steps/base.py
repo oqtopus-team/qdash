@@ -13,8 +13,8 @@ from qdash.datamodel.task_call import StepCalls, TaskCall
 
 if TYPE_CHECKING:
     from qdash.datamodel.step_record import TransformStepRecord
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
-    from qdash.workflow.service.steps.pipeline import StepContext
+    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
+    from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import Target
 
 
@@ -57,14 +57,14 @@ class Step(ABC):
         """Whether the pipeline owner needs a hardware connection for this step."""
         return True
 
-    def preflight(self, session: ExecutionRuntime) -> None:
+    def preflight(self, session: StepRuntime) -> None:
         """Reject what the step can never run, before any step of the pipeline starts.
 
         Runs without hardware access. Steps with manual rounds check them
         against the chip's wiring and couplings here. Default: no check.
         """
 
-    def preflight_targets(self, session: ExecutionRuntime, targets: Target) -> None:
+    def preflight_targets(self, session: StepRuntime, targets: Target) -> None:
         """Reject pipeline targets the step can never run, before any step starts.
 
         Runs after :meth:`preflight`, without hardware access. Default: no check.
@@ -73,14 +73,14 @@ class Step(ABC):
     @abstractmethod
     def execute(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:
         """Execute the step.
 
         Args:
-            session: ExecutionRuntime instance (provides execute_task, etc.)
+            session: The runtime of the step's Execution (provides execute_task, etc.)
             targets: Target specification
             ctx: Current pipeline context
 
@@ -122,7 +122,7 @@ class CalibrationStep(Step):
         """Default for calls without on_failure: run a target's later calls after a failure."""
         return False
 
-    def step_calls(self, session: ExecutionRuntime) -> StepCalls:
+    def step_calls(self, session: StepRuntime) -> StepCalls:
         """The calls with step identity and failure policy, as workers receive them."""
         digest = getattr(session, "plan_digest", None)
         return StepCalls(

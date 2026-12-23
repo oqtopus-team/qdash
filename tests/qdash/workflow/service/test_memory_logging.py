@@ -183,7 +183,7 @@ def test_borrowed_session_logs_memory_around_the_round(monkeypatch: pytest.Monke
         def __init__(self, *_args: Any, **_kwargs: Any) -> None:
             pass
 
-        def _initialize(self, qids: list[str]) -> None:
+        def initialize(self, qids: list[str]) -> None:
             events.append("initialize")
 
         def release_borrowed(self) -> None:

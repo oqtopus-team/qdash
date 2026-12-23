@@ -183,6 +183,7 @@ export function AdminPageContent() {
     organization?: string;
     disabled?: boolean;
     system_role?: SystemRole;
+    can_create_projects?: boolean;
   }) => {
     if (!selectedUser) return;
 

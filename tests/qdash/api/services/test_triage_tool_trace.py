@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from qdash.api.services.runtime_presentation import evaluation_for_chat
+from qdash.api.services.agent.runtime_presentation import evaluation_for_chat
 from qdash.api.services.triage_tool_trace import (
     MAX_FIGURE_PATH_CHARS,
     MAX_FIGURES_PER_STEP,

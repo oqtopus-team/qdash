@@ -37,16 +37,16 @@ from qdash.workflow.service.targets import CouplingTargets
 if TYPE_CHECKING:
     from qdash.datamodel.step_record import TransformStepRecord
     from qdash.workflow.engine import CRScheduler
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
     from qdash.workflow.service._internal.types import TargetResultsMap
-    from qdash.workflow.service.steps.pipeline import StepContext
+    from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import Target
 
 PairGroups = list[list[tuple[str, str]]]
 
 
 def _run_coupling_groups(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     coupling_groups: list[list[str]],
     plan: StepCalls,
 ) -> TargetResultsMap:
@@ -73,7 +73,7 @@ def _run_coupling_groups(
     return all_raw_results
 
 
-def _cr_scheduler(session: ExecutionRuntime) -> CRScheduler:
+def _cr_scheduler(session: StepRuntime) -> CRScheduler:
     """CR scheduler on the session's pinned MUX mapping.
 
     The session resolved the chip topology once for its reservation and
@@ -105,7 +105,7 @@ def _candidate_pairs(
 
 def _generate_groups(
     name: str,
-    session: ExecutionRuntime,
+    session: StepRuntime,
     targets: Target,
     candidates: list[str],
     max_parallel_ops: int,
@@ -206,7 +206,7 @@ class GenerateCRSchedule(TransformStep):
     @override
     def execute(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:
@@ -333,7 +333,7 @@ class TwoQubit(CalibrationStep):
         return {self.resolved_step_id, "candidate_couplings"}
 
     @override
-    def preflight(self, session: ExecutionRuntime) -> None:
+    def preflight(self, session: StepRuntime) -> None:
         """Check manual rounds against the chip before the pipeline starts."""
         if self._rounds is not None:
             from qdash.workflow.service._internal.manual_rounds import check_pair_rounds
@@ -343,7 +343,7 @@ class TwoQubit(CalibrationStep):
     @override
     def execute(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:
@@ -362,7 +362,7 @@ class TwoQubit(CalibrationStep):
 
     def _run(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         targets: Target,
         ctx: StepContext,
         plan: StepCalls,
@@ -389,7 +389,7 @@ class TwoQubit(CalibrationStep):
         return result
 
     def _run_manual(
-        self, session: ExecutionRuntime, ctx: StepContext, plan: StepCalls
+        self, session: StepRuntime, ctx: StepContext, plan: StepCalls
     ) -> TargetResultsMap:
         """Run manual rounds after checking them against the current candidate qubits."""
         from qdash.workflow.service._internal.manual_rounds import run_pair_rounds
@@ -405,7 +405,7 @@ class TwoQubit(CalibrationStep):
         )
 
     def _automatic_groups(
-        self, session: ExecutionRuntime, targets: Target, ctx: StepContext
+        self, session: StepRuntime, targets: Target, ctx: StepContext
     ) -> PairGroups:
         """Groups of an automatic run for the current candidates.
 
@@ -428,7 +428,7 @@ class TwoQubit(CalibrationStep):
 
     def _run_automatic(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         targets: Target,
         ctx: StepContext,
         plan: StepCalls,

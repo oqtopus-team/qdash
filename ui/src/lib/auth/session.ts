@@ -26,11 +26,42 @@ export function getAccessToken(): string | null {
   return readCookie(ACCESS_TOKEN_COOKIE);
 }
 
-export function getProjectId(): string | null {
+/**
+ * The project this tab works in, held in memory so that each tab keeps its own: `localStorage`
+ * is shared by every tab, and a switch in one must not redirect another tab's requests.
+ */
+let activeProjectId: string | null = null;
+
+/** The project the last tab chose, saved so that a new tab starts in it. */
+export function getStoredProjectId(): string | null {
   if (typeof window === "undefined") {
     return null;
   }
   return localStorage.getItem(PROJECT_STORAGE_KEY);
+}
+
+/**
+ * The project this tab's requests name in `X-Project-Id`: the tab's own selection, or, before
+ * the tab has chosen one, the project saved by the last tab.
+ */
+export function getProjectId(): string | null {
+  return activeProjectId ?? getStoredProjectId();
+}
+
+/**
+ * Makes `projectId` this tab's project and saves it as the starting project of new tabs; `null`
+ * forgets both, as on sign-out.
+ */
+export function setActiveProjectId(projectId: string | null): void {
+  activeProjectId = projectId;
+  if (typeof window === "undefined") {
+    return;
+  }
+  if (projectId) {
+    localStorage.setItem(PROJECT_STORAGE_KEY, projectId);
+  } else {
+    localStorage.removeItem(PROJECT_STORAGE_KEY);
+  }
 }
 
 export function buildAuthHeaders(): Record<string, string> {

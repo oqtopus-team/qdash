@@ -408,7 +408,7 @@ class ToolTrace:
     def apply(self, event: str, data: dict[str, Any]) -> None:
         """Fold one SSE event of the turn; events other than tool calls are ignored.
 
-        ``restart`` (``chat_turn_runs`` reconnected and replays the turn) starts the trace
+        ``restart`` (``chat.turn_runs`` reconnected and replays the turn) starts the trace
         over, so a replayed call is recorded and counted once.
         """
         if event == "restart":

@@ -10,7 +10,8 @@ import { useAuth } from "./AuthContext";
 
 import type { ProjectResponse, ProjectRole } from "@/schemas";
 
-import { useListProjects, useListProjectMembers } from "@/client/projects/projects";
+import { useListProjects } from "@/client/projects/projects";
+import { getProjectId, getStoredProjectId, setActiveProjectId } from "@/lib/auth/session";
 
 interface ProjectContextType {
   currentProject: ProjectResponse | null;
@@ -23,6 +24,10 @@ interface ProjectContextType {
   canEdit: boolean;
   can: (permission: ProjectPermission) => boolean;
   loading: boolean;
+  /**
+   * Makes a project current. A project missing from the loaded list, such as one just
+   * created, is selected once the refetched list contains it.
+   */
   switchProject: (projectId: string) => void;
   refreshProjects: () => void;
 }
@@ -36,8 +41,6 @@ const ROLE_PERMISSIONS: Record<ProjectRole, ProjectPermission[]> = {
 };
 
 const ProjectContext = createContext<ProjectContextType | undefined>(undefined);
-
-const PROJECT_STORAGE_KEY = "qdash_current_project_id";
 
 /** Project lists and memberships change rarely; do not refetch them on every mount. */
 const PROJECT_QUERY_STALE_TIME_MS = 5 * 60_000;
@@ -67,7 +70,7 @@ function isProjectIndependentQuery(query: Query): boolean {
 /**
  * Drops the cached answers of the previous project and refetches the queries on screen.
  *
- * Requests carry the project from storage, and generated query keys do not include it, so data
+ * Requests carry the tab's project, and generated query keys do not include it, so data
  * cached for one project would otherwise show under the same key in the next one (a chip ID can
  * exist in both). Resetting, unlike invalidating, also clears the data shown while the refetch
  * runs and cancels requests still in flight, so a late answer for the previous project is never
@@ -80,14 +83,15 @@ function resetProjectScopedQueries(queryClient: QueryClient) {
 }
 
 export function ProjectProvider({ children }: { children: ReactNode }) {
-  const { user, accessToken, loading: authLoading } = useAuth();
+  const { user, accessToken, loading: authLoading, userLoading } = useAuth();
   const queryClient = useQueryClient();
   const pathname = useLocation({ select: (location) => location.pathname });
+  const searchStr = useLocation({ select: (location) => location.searchStr });
   const [urlProjectId, setUrlProjectId] = useState<string | null>(null);
   const [urlProjectInitialized, setUrlProjectInitialized] = useState(false);
   const [currentProject, setCurrentProject] = useState<ProjectResponse | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
-  const [role, setRole] = useState<ProjectRole | null>(null);
+  const [pendingProjectId, setPendingProjectId] = useState<string | null>(null);
 
   const {
     data: projectsData,
@@ -100,24 +104,6 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       staleTime: PROJECT_QUERY_STALE_TIME_MS,
     },
   });
-
-  const { data: membersData } = useListProjectMembers(projectId ?? "", {
-    query: {
-      enabled: !!projectId && !!accessToken,
-      retry: false,
-      staleTime: PROJECT_QUERY_STALE_TIME_MS,
-    },
-  });
-
-  // Update role when members data changes
-  useEffect(() => {
-    if (!membersData?.data?.members || !user?.username) {
-      setRole(null);
-      return;
-    }
-    const membership = membersData.data.members.find((m) => m.username === user.username);
-    setRole((membership?.role as ProjectRole) ?? null);
-  }, [membersData, user?.username]);
 
   const projects = useMemo(
     () => projectsData?.data?.projects ?? [],
@@ -184,28 +170,39 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     }
   }, [pathname, projectId, readProjectFromUrl, writeProjectToUrl]);
 
+  // A navigation that rewrites the query string on the same page, such as a link to
+  // `/settings?tab=project` from Settings, can drop `project`. Put the tab's project back, so a
+  // reload or a copied link stays in it; a URL naming another project is left to the selection.
+  useEffect(() => {
+    if (!projectId) return;
+    if (!new URLSearchParams(window.location.search).has("project")) {
+      writeProjectToUrl(projectId);
+    }
+  }, [searchStr, projectId, writeProjectToUrl]);
+
   useEffect(() => {
     if (!urlProjectInitialized || !projects.length) return;
 
-    const storedProjectId = localStorage.getItem(PROJECT_STORAGE_KEY);
-    const urlProject = urlProjectId ? projects.find((p) => p.project_id === urlProjectId) : null;
-    const storedProject = storedProjectId
-      ? projects.find((p) => p.project_id === storedProjectId)
-      : null;
-    const defaultProject = user?.default_project_id
-      ? projects.find((p) => p.project_id === user.default_project_id)
-      : null;
-    const nextProject = urlProject ?? storedProject ?? defaultProject ?? projects[0] ?? null;
+    const listed = (id: string | null | undefined) =>
+      id ? (projects.find((p) => p.project_id === id) ?? null) : null;
+    // The URL decides first, then the tab's own project; the project another tab saved only
+    // seeds a tab that has none yet.
+    const chosenProject = listed(urlProjectId) ?? listed(projectId) ?? listed(getStoredProjectId());
+    // Without a choice, the user's default decides. Wait while the signed-in user is loading
+    // instead of taking the first project, which would then replace the default for good; once
+    // `/auth/me` has failed, fall back to the first project rather than wait forever.
+    if (!chosenProject && (authLoading || userLoading)) return;
+    const nextProject = chosenProject ?? listed(user?.default_project_id) ?? projects[0] ?? null;
 
     if (!nextProject) return;
 
     if (nextProject.project_id !== projectId) {
-      // Requests so far carried the stored project. When the URL (a deep link, or Back to an
+      // Requests so far carried the saved project. When the URL (a deep link, or Back to an
       // entry of another project) names a different one, their answers belong to that project.
-      const requestedProjectId = localStorage.getItem(PROJECT_STORAGE_KEY);
+      const requestedProjectId = getProjectId();
       setCurrentProject(nextProject);
       setProjectId(nextProject.project_id);
-      localStorage.setItem(PROJECT_STORAGE_KEY, nextProject.project_id);
+      setActiveProjectId(nextProject.project_id);
 
       if (projectId !== null || requestedProjectId !== nextProject.project_id) {
         resetProjectScopedQueries(queryClient);
@@ -217,11 +214,13 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     }
   }, [
     projectId,
+    authLoading,
     projects,
     queryClient,
     urlProjectId,
     urlProjectInitialized,
-    user?.default_project_id,
+    user,
+    userLoading,
     writeProjectToUrl,
   ]);
 
@@ -233,8 +232,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     if (!accessToken) {
       setCurrentProject(null);
       setProjectId(null);
-      setRole(null);
-      localStorage.removeItem(PROJECT_STORAGE_KEY);
+      setActiveProjectId(null);
       return;
     }
 
@@ -242,8 +240,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
     setCurrentProject(null);
     setProjectId(null);
-    setRole(null);
-    localStorage.removeItem(PROJECT_STORAGE_KEY);
+    setActiveProjectId(null);
     clearProjectFromUrl();
   }, [
     accessToken,
@@ -254,25 +251,59 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     urlProjectInitialized,
   ]);
 
+  const selectProject = useCallback(
+    (project: ProjectResponse) => {
+      if (project.project_id === projectId) return;
+      setCurrentProject(project);
+      setProjectId(project.project_id);
+      setActiveProjectId(project.project_id);
+      // A new history entry, so Back returns to the previous project with its chip intact.
+      writeProjectToUrl(project.project_id, "push", { clearProjectScopedParams: true });
+      resetProjectScopedQueries(queryClient);
+    },
+    [projectId, queryClient, writeProjectToUrl],
+  );
+
   const switchProject = useCallback(
     (newProjectId: string) => {
       const project = projects.find((p) => p.project_id === newProjectId);
-      if (project && project.project_id !== projectId) {
-        setCurrentProject(project);
-        setProjectId(project.project_id);
-        localStorage.setItem(PROJECT_STORAGE_KEY, project.project_id);
-        // A new history entry, so Back returns to the previous project with its chip intact.
-        writeProjectToUrl(project.project_id, "push", { clearProjectScopedParams: true });
-        resetProjectScopedQueries(queryClient);
+      if (project) {
+        // A later choice supersedes a project still waiting for the refetched list.
+        setPendingProjectId(null);
+        selectProject(project);
+        return;
       }
+      // Not loaded yet: keep the current project until the refetched list has the new one,
+      // so the selection effect never falls back to another project in between.
+      setPendingProjectId(newProjectId);
+      void refetch().then((result) => {
+        const loaded = result.data?.data?.projects ?? [];
+        if (!loaded.some((p) => p.project_id === newProjectId)) setPendingProjectId(null);
+      });
     },
-    [projects, projectId, queryClient, writeProjectToUrl],
+    [projects, refetch, selectProject],
   );
+
+  useEffect(() => {
+    if (!pendingProjectId) return;
+    const project = projects.find((p) => p.project_id === pendingProjectId);
+    if (!project) return;
+    setPendingProjectId(null);
+    selectProject(project);
+  }, [pendingProjectId, projects, selectProject]);
 
   const refreshProjects = useCallback(() => {
     refetch();
   }, [refetch]);
 
+  // The list is refetched after a rename, so prefer its copy over the one kept at selection.
+  const activeProject = useMemo(
+    () => projects.find((p) => p.project_id === projectId) ?? currentProject,
+    [currentProject, projectId, projects],
+  );
+
+  // The list answers with the user's role in each project, so the role follows the project.
+  const role: ProjectRole | null = activeProject?.role ?? null;
   const isOwner = role === "owner";
   const isEditor = role === "editor";
   const isViewer = role === "viewer";
@@ -282,9 +313,15 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   );
   const canEdit = can("write");
 
+  // While the first project waits for `/auth/me`, the tab has projects but none chosen yet;
+  // reporting that as loaded would flash the no-project state until the user arrives.
+  const awaitingSelection =
+    projectId === null && projects.length > 0 && (authLoading || userLoading);
+  const loading = isLoading || awaitingSelection;
+
   const value = useMemo<ProjectContextType>(
     () => ({
-      currentProject,
+      currentProject: activeProject,
       projects,
       projectId,
       role,
@@ -293,12 +330,12 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       isViewer,
       canEdit,
       can,
-      loading: isLoading,
+      loading,
       switchProject,
       refreshProjects,
     }),
     [
-      currentProject,
+      activeProject,
       projects,
       projectId,
       role,
@@ -307,7 +344,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       isViewer,
       canEdit,
       can,
-      isLoading,
+      loading,
       switchProject,
       refreshProjects,
     ],

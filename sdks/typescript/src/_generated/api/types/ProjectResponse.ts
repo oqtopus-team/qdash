@@ -13,6 +13,8 @@ export interface ProjectResponse {
     description: string | null;
     tags: string[];
     default_role: QDashApi.ProjectRole;
+    /** The requesting user's role in the project, when the response is for them */
+    role?: (QDashApi.ProjectRole | null) | undefined;
     created_at: string;
     updated_at: string;
 }

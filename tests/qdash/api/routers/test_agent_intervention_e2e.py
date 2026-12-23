@@ -13,8 +13,8 @@ from typing import Any
 import pytest
 
 from qdash.api.dependencies import get_agent_intervention_service, get_agent_session_service
-from qdash.api.services.agent_intervention import AgentInterventionService
-from qdash.api.services.agent_session import AgentSessionService
+from qdash.api.services.agent.intervention import AgentInterventionService
+from qdash.api.services.agent.session.service import AgentSessionService
 from qdash.client import QDashClient, QDashConfig
 from qdash.client.services.agent_runner import (
     PLAN_COMPLETE,

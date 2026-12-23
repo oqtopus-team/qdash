@@ -1,6 +1,8 @@
 [project]
 name = "qdash-plugin-sdk"
 description = "Contracts for QDash backend and calibration task plugins"
+# Experimental: the plugin contract may break across releases until it stabilizes.
+classifiers = ["Development Status :: 3 - Alpha"]
 authors = [
     {name = "OQTOPUS Team", email = "oqtopus-team@googlegroups.com"}
 ]

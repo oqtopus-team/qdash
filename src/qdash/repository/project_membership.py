@@ -1,7 +1,11 @@
 """Project membership repository implementation."""
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any, TypeAlias
+
+from bson import ObjectId
+from pymongo.errors import DuplicateKeyError
 
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -132,6 +136,10 @@ class MongoProjectMembershipRepository:
         """
         membership.save()
 
+    def delete(self, membership: ProjectMembershipDocument) -> None:
+        """Delete a single membership document."""
+        membership.delete()
+
     def create_membership(
         self,
         project_id: str,
@@ -166,6 +174,163 @@ class MongoProjectMembershipRepository:
         )
         membership.insert()
         return membership
+
+    # Ownership transfers write memberships fenced by the project's transfer epoch, which
+    # ``MongoProjectRepository.replace_owner`` hands out. Each membership a transfer writes
+    # stores it in ``transfer_epoch``, a field kept outside the model: reads leave it out and
+    # saves keep it. A write carrying an older epoch than the stored one is refused, so a
+    # transfer that stalled never overwrites what a later transfer wrote.
+
+    def update_role_with_epoch(
+        self,
+        membership_id: ObjectId,
+        *,
+        role: ProjectRole,
+        status: str,
+        user_id: str | None,
+        updated_at: datetime,
+        epoch: int,
+    ) -> bool:
+        """Write a membership's role for transfer ``epoch``; False when a later one wrote it."""
+        result = ProjectMembershipDocument.get_collection().update_one(
+            {
+                "_id": membership_id,
+                "$or": [
+                    {"transfer_epoch": {"$exists": False}},
+                    {"transfer_epoch": {"$lt": epoch}},
+                ],
+            },
+            {
+                "$set": {
+                    "role": role,
+                    "status": status,
+                    "user_id": user_id,
+                    "system_info.updated_at": updated_at,
+                    "transfer_epoch": epoch,
+                }
+            },
+        )
+        return result.matched_count > 0
+
+    def create_membership_with_epoch(
+        self,
+        project_id: str,
+        *,
+        user_id: str,
+        username: str,
+        role: ProjectRole,
+        invited_by_user_id: str | None,
+        invited_by: str | None,
+        epoch: int,
+    ) -> ProjectMembershipDocument | None:
+        """Create an active membership for transfer ``epoch``; None when one already exists."""
+        membership = ProjectMembershipDocument(
+            project_id=project_id,
+            user_id=user_id,
+            username=username,
+            role=role,
+            status="active",
+            invited_by_user_id=invited_by_user_id,
+            invited_by=invited_by,
+            system_info=SystemInfoModel(),
+        )
+        row = membership.to_bson(include_id=True)
+        row["transfer_epoch"] = epoch
+        try:
+            membership.id = ProjectMembershipDocument.get_collection().insert_one(row).inserted_id
+        except DuplicateKeyError:
+            return None
+        return membership
+
+    def restore_role_with_epoch(
+        self,
+        membership_id: ObjectId,
+        *,
+        role: ProjectRole,
+        status: str,
+        user_id: str | None,
+        updated_at: datetime,
+        epoch: int,
+    ) -> bool:
+        """Put back a membership transfer ``epoch`` wrote, only while no later one rewrote it."""
+        result = ProjectMembershipDocument.get_collection().update_one(
+            {"_id": membership_id, "transfer_epoch": epoch},
+            {
+                "$set": {
+                    "role": role,
+                    "status": status,
+                    "user_id": user_id,
+                    "system_info.updated_at": updated_at,
+                }
+            },
+        )
+        return result.matched_count > 0
+
+    def ensure_owner_role_with_epoch(
+        self, project_id: str, user_id: str, *, updated_at: datetime, epoch: int
+    ) -> bool:
+        """Make the user's membership an active owner one for transfer ``epoch``.
+
+        Matches the membership directly rather than one read before, so a transfer that
+        failed while reading still restores its previous owner. Writes nothing when a later
+        transfer wrote the membership, or when the user has none.
+        """
+        result = ProjectMembershipDocument.get_collection().update_one(
+            {
+                "project_id": project_id,
+                "user_id": user_id,
+                "$or": [
+                    {"transfer_epoch": {"$exists": False}},
+                    {"transfer_epoch": {"$lte": epoch}},
+                ],
+            },
+            {
+                "$set": {
+                    "role": ProjectRole.OWNER.value,
+                    "status": "active",
+                    "system_info.updated_at": updated_at,
+                    "transfer_epoch": epoch,
+                }
+            },
+        )
+        return result.matched_count > 0
+
+    def delete_if_epoch(self, membership_id: ObjectId, epoch: int) -> bool:
+        """Delete a membership transfer ``epoch`` created, only while no later one rewrote it."""
+        result = ProjectMembershipDocument.get_collection().delete_one(
+            {"_id": membership_id, "transfer_epoch": epoch}
+        )
+        return result.deleted_count > 0
+
+    # A member's role and removal are written only while the membership is an active
+    # non-owner one, checked in the same update: a transfer that promoted the member after
+    # the caller read the membership is never undone by it.
+    @staticmethod
+    def _active_non_owner(project_id: str, user_id: str) -> dict[str, Any]:
+        return {
+            "project_id": project_id,
+            "user_id": user_id,
+            "status": "active",
+            "role": {"$ne": ProjectRole.OWNER.value},
+        }
+
+    def update_non_owner_role(
+        self, project_id: str, user_id: str, *, role: ProjectRole, updated_at: datetime
+    ) -> bool:
+        """Set an active non-owner member's role; False when no such membership matched."""
+        result = ProjectMembershipDocument.get_collection().update_one(
+            self._active_non_owner(project_id, user_id),
+            {"$set": {"role": role.value, "system_info.updated_at": updated_at}},
+        )
+        return result.matched_count > 0
+
+    def revoke_non_owner(self, project_id: str, user_id: str, *, updated_at: datetime) -> bool:
+        """Revoke an active non-owner membership; False when no such membership matched."""
+        result = ProjectMembershipDocument.get_collection().update_one(
+            self._active_non_owner(project_id, user_id),
+            {"$set": {"status": "revoked", "system_info.updated_at": updated_at}},
+        )
+        return result.matched_count > 0
 
     def delete_for_user(self, *, user_id: str, username: str) -> None:
         """Delete every membership held by the user, matched by user ID or username."""
