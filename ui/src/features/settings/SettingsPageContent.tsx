@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Cpu } from "lucide-react";
 
+import { ProjectImportPanel } from "@/features/project-import/ProjectImportPanel";
 import { ApiAccessTokenPanel } from "@/features/settings/ApiAccessTokenPanel";
 import { AppearanceSettingsPanel } from "@/features/settings/AppearanceSettingsPanel";
 import { PasswordChangeCard } from "@/features/settings/PasswordChangeCard";
@@ -153,7 +154,10 @@ export function SettingsPageContent() {
           {activeTab === "appearance" ? (
             <AppearanceSettingsPanel />
           ) : activeTab === "project" ? (
-            <ProjectSettingsPanel />
+            <>
+              <ProjectSettingsPanel />
+              <ProjectImportPanel />
+            </>
           ) : activeTab === "agent" ? (
             <AgentSettingsPanel />
           ) : activeTab === "account" ? (

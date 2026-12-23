@@ -7750,6 +7750,261 @@
         ]
       }
     },
+    "/projects/{project_id}/imports/preview": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Preview an import from another project",
+        "description": "Classify each selected item as import, unchanged, conflict, or missing; writes nothing.\n\nRequires editor access to the destination project and viewer access to the source.",
+        "operationId": "previewProjectImport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Project identifier",
+              "title": "Project Id"
+            },
+            "description": "Project identifier"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectImportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectImportPreviewResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/imports/apply": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Import from another project",
+        "description": "Import the selected items and return the recorded audit entry.\n\nConflicting destination values are replaced only with the ``overwrite`` policy. With a\n``preview_token``, an import whose source or destination changed since that preview is\nrefused with 409, as is an import into a chip another import is writing. Writes go to the\ndestination calibration database only, never to backend files or hardware.",
+        "operationId": "applyProjectImport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Project identifier",
+              "title": "Project Id"
+            },
+            "description": "Project identifier"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectImportApplyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectImportRecordResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/imports": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "List recent imports into a project",
+        "description": "List the project's import audit records, newest first.",
+        "operationId": "listProjectImports",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Project identifier",
+              "title": "Project Id"
+            },
+            "description": "Project identifier"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "description": "Maximum records to return",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "Maximum records to return"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectImportListResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/imports/{import_id}": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Get an import record",
+        "description": "Get one import audit record with its applied and skipped items.",
+        "operationId": "getProjectImport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Import Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Project identifier",
+              "title": "Project Id"
+            },
+            "description": "Project identifier"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectImportRecordResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/chips": {
       "get": {
         "tags": [
@@ -46609,6 +46864,752 @@
         ],
         "title": "ProjectCreate",
         "description": "Request schema for creating a new project."
+      },
+      "ProjectImportApplyRequest": {
+        "properties": {
+          "source_project_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Source Project Id",
+            "description": "Project to import from"
+          },
+          "source_chip_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "title": "Source Chip Id",
+            "description": "Source chip"
+          },
+          "target_chip_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_.-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Chip Id",
+            "description": "Destination chip; defaults to the source chip ID"
+          },
+          "include_chip_metadata": {
+            "type": "boolean",
+            "title": "Include Chip Metadata",
+            "description": "Compare and import chip size and topology",
+            "default": true
+          },
+          "include_parameters": {
+            "type": "boolean",
+            "title": "Include Parameters",
+            "description": "Import calibration parameters",
+            "default": true
+          },
+          "qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Qids",
+            "description": "Qubit IDs to import"
+          },
+          "coupling_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Coupling Ids",
+            "description": "Coupling IDs to import"
+          },
+          "parameter_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Parameter Names",
+            "description": "Parameter names to import"
+          },
+          "conflict_policy": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "overwrite"
+            ],
+            "title": "Conflict Policy",
+            "description": "Whether to overwrite destination values that differ",
+            "default": "skip"
+          },
+          "preview_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Token",
+            "description": "The preview_token of the reviewed preview; the import is refused with 409 when the source or destination has changed since"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_project_id",
+          "source_chip_id"
+        ],
+        "title": "ProjectImportApplyRequest",
+        "description": "An import request, optionally bound to the preview it was reviewed from."
+      },
+      "ProjectImportCounts": {
+        "properties": {
+          "import_count": {
+            "type": "integer",
+            "title": "Import Count",
+            "default": 0
+          },
+          "unchanged_count": {
+            "type": "integer",
+            "title": "Unchanged Count",
+            "default": 0
+          },
+          "conflict_count": {
+            "type": "integer",
+            "title": "Conflict Count",
+            "default": 0
+          },
+          "missing_count": {
+            "type": "integer",
+            "title": "Missing Count",
+            "default": 0
+          },
+          "applied_count": {
+            "type": "integer",
+            "title": "Applied Count",
+            "default": 0
+          },
+          "skipped_count": {
+            "type": "integer",
+            "title": "Skipped Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ProjectImportCounts",
+        "description": "How many items fall into each action, and after an import, each outcome."
+      },
+      "ProjectImportListResponse": {
+        "properties": {
+          "imports": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectImportSummary"
+            },
+            "type": "array",
+            "title": "Imports"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "imports",
+          "total"
+        ],
+        "title": "ProjectImportListResponse",
+        "description": "Recent imports into a project, newest first."
+      },
+      "ProjectImportPreviewItem": {
+        "properties": {
+          "target_type": {
+            "type": "string",
+            "enum": [
+              "chip",
+              "qubit",
+              "coupling"
+            ],
+            "title": "Target Type"
+          },
+          "qid": {
+            "type": "string",
+            "title": "Qid",
+            "description": "Qubit or coupling ID; empty for the chip",
+            "default": ""
+          },
+          "parameter_name": {
+            "type": "string",
+            "title": "Parameter Name",
+            "description": "Parameter name; empty for the chip",
+            "default": ""
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "import",
+              "unchanged",
+              "conflict",
+              "missing"
+            ],
+            "title": "Action"
+          },
+          "source_value": {
+            "title": "Source Value"
+          },
+          "destination_value": {
+            "title": "Destination Value"
+          },
+          "source_unit": {
+            "type": "string",
+            "title": "Source Unit",
+            "default": ""
+          },
+          "destination_unit": {
+            "type": "string",
+            "title": "Destination Unit",
+            "default": ""
+          },
+          "source_calibrated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Calibrated At"
+          },
+          "destination_calibrated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Calibrated At"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "Why the item has this action",
+            "default": ""
+          },
+          "blocked": {
+            "type": "boolean",
+            "title": "Blocked",
+            "description": "Never written under any conflict policy, for example for an incompatible unit",
+            "default": false
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Why the source value cannot be imported, such as NaN; an import that would write it is refused"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_type",
+          "action"
+        ],
+        "title": "ProjectImportPreviewItem",
+        "description": "One chip, qubit parameter, or coupling parameter and what an import does with it."
+      },
+      "ProjectImportPreviewResponse": {
+        "properties": {
+          "destination_project_id": {
+            "type": "string",
+            "title": "Destination Project Id"
+          },
+          "source_project_id": {
+            "type": "string",
+            "title": "Source Project Id"
+          },
+          "source_chip_id": {
+            "type": "string",
+            "title": "Source Chip Id"
+          },
+          "target_chip_id": {
+            "type": "string",
+            "title": "Target Chip Id"
+          },
+          "target_chip_exists": {
+            "type": "boolean",
+            "title": "Target Chip Exists"
+          },
+          "conflict_policy": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "overwrite"
+            ],
+            "title": "Conflict Policy"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ProjectImportCounts"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectImportPreviewItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "repair_count": {
+            "type": "integer",
+            "title": "Repair Count",
+            "description": "Unchanged values whose records an earlier interrupted import left unfinished; an import completes them",
+            "default": 0
+          },
+          "preview_token": {
+            "type": "string",
+            "title": "Preview Token",
+            "description": "Digest of the previewed state; pass it to apply to detect changes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "destination_project_id",
+          "source_project_id",
+          "source_chip_id",
+          "target_chip_id",
+          "target_chip_exists",
+          "conflict_policy",
+          "counts",
+          "items",
+          "preview_token"
+        ],
+        "title": "ProjectImportPreviewResponse",
+        "description": "A deterministic preview of an import; nothing is written."
+      },
+      "ProjectImportRecordResponse": {
+        "properties": {
+          "import_id": {
+            "type": "string",
+            "title": "Import Id"
+          },
+          "destination_project_id": {
+            "type": "string",
+            "title": "Destination Project Id"
+          },
+          "source_project_id": {
+            "type": "string",
+            "title": "Source Project Id"
+          },
+          "source_chip_id": {
+            "type": "string",
+            "title": "Source Chip Id"
+          },
+          "target_chip_id": {
+            "type": "string",
+            "title": "Target Chip Id"
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          },
+          "imported_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Imported At"
+          },
+          "conflict_policy": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "overwrite"
+            ],
+            "title": "Conflict Policy"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/ProjectImportSelection"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ProjectImportCounts"
+          },
+          "chip_created": {
+            "type": "boolean",
+            "title": "Chip Created"
+          },
+          "provenance_activity_id": {
+            "type": "string",
+            "title": "Provenance Activity Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "completed",
+              "failed"
+            ],
+            "title": "Status",
+            "description": "running while the import writes, failed when it stopped after writing some items",
+            "default": "completed"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectImportResultItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "import_id",
+          "destination_project_id",
+          "source_project_id",
+          "source_chip_id",
+          "target_chip_id",
+          "actor",
+          "imported_at",
+          "conflict_policy",
+          "selection",
+          "counts",
+          "chip_created",
+          "provenance_activity_id",
+          "items"
+        ],
+        "title": "ProjectImportRecordResponse",
+        "description": "An import audit record with its applied and skipped items."
+      },
+      "ProjectImportRequest": {
+        "properties": {
+          "source_project_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Source Project Id",
+            "description": "Project to import from"
+          },
+          "source_chip_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "title": "Source Chip Id",
+            "description": "Source chip"
+          },
+          "target_chip_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_.-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Chip Id",
+            "description": "Destination chip; defaults to the source chip ID"
+          },
+          "include_chip_metadata": {
+            "type": "boolean",
+            "title": "Include Chip Metadata",
+            "description": "Compare and import chip size and topology",
+            "default": true
+          },
+          "include_parameters": {
+            "type": "boolean",
+            "title": "Include Parameters",
+            "description": "Import calibration parameters",
+            "default": true
+          },
+          "qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Qids",
+            "description": "Qubit IDs to import"
+          },
+          "coupling_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Coupling Ids",
+            "description": "Coupling IDs to import"
+          },
+          "parameter_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Parameter Names",
+            "description": "Parameter names to import"
+          },
+          "conflict_policy": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "overwrite"
+            ],
+            "title": "Conflict Policy",
+            "description": "Whether to overwrite destination values that differ",
+            "default": "skip"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_project_id",
+          "source_chip_id"
+        ],
+        "title": "ProjectImportRequest",
+        "description": "What to import from a source project into the destination project in the path.\n\nEmpty ``qids`` and ``coupling_ids`` select every qubit and coupling of the source chip;\nan empty ``parameter_names`` selects every current parameter of each selected target."
+      },
+      "ProjectImportResultItem": {
+        "properties": {
+          "target_type": {
+            "type": "string",
+            "enum": [
+              "chip",
+              "qubit",
+              "coupling"
+            ],
+            "title": "Target Type"
+          },
+          "qid": {
+            "type": "string",
+            "title": "Qid",
+            "default": ""
+          },
+          "parameter_name": {
+            "type": "string",
+            "title": "Parameter Name",
+            "default": ""
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "import",
+              "unchanged",
+              "conflict",
+              "missing"
+            ],
+            "title": "Action"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "skipped",
+              "none"
+            ],
+            "title": "Outcome"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "source_value": {
+            "title": "Source Value"
+          },
+          "destination_value": {
+            "title": "Destination Value"
+          },
+          "source_calibrated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Calibrated At"
+          },
+          "source_execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Execution Id"
+          },
+          "source_task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Task Id"
+          },
+          "source_entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Entity Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_type",
+          "action",
+          "outcome"
+        ],
+        "title": "ProjectImportResultItem",
+        "description": "One applied or skipped item of an import.\n\nA skipped item carries no source value or identifiers, since it never reached the\ndestination and destination members may not be able to view the source project."
+      },
+      "ProjectImportSelection": {
+        "properties": {
+          "include_chip_metadata": {
+            "type": "boolean",
+            "title": "Include Chip Metadata"
+          },
+          "include_parameters": {
+            "type": "boolean",
+            "title": "Include Parameters"
+          },
+          "qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Qids"
+          },
+          "coupling_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Coupling Ids"
+          },
+          "parameter_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Parameter Names"
+          }
+        },
+        "type": "object",
+        "required": [
+          "include_chip_metadata",
+          "include_parameters",
+          "qids",
+          "coupling_ids",
+          "parameter_names"
+        ],
+        "title": "ProjectImportSelection",
+        "description": "The resource selection an import was run with."
+      },
+      "ProjectImportSummary": {
+        "properties": {
+          "import_id": {
+            "type": "string",
+            "title": "Import Id"
+          },
+          "destination_project_id": {
+            "type": "string",
+            "title": "Destination Project Id"
+          },
+          "source_project_id": {
+            "type": "string",
+            "title": "Source Project Id"
+          },
+          "source_chip_id": {
+            "type": "string",
+            "title": "Source Chip Id"
+          },
+          "target_chip_id": {
+            "type": "string",
+            "title": "Target Chip Id"
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          },
+          "imported_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Imported At"
+          },
+          "conflict_policy": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "overwrite"
+            ],
+            "title": "Conflict Policy"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/ProjectImportSelection"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ProjectImportCounts"
+          },
+          "chip_created": {
+            "type": "boolean",
+            "title": "Chip Created"
+          },
+          "provenance_activity_id": {
+            "type": "string",
+            "title": "Provenance Activity Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "completed",
+              "failed"
+            ],
+            "title": "Status",
+            "description": "running while the import writes, failed when it stopped after writing some items",
+            "default": "completed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "import_id",
+          "destination_project_id",
+          "source_project_id",
+          "source_chip_id",
+          "target_chip_id",
+          "actor",
+          "imported_at",
+          "conflict_policy",
+          "selection",
+          "counts",
+          "chip_created",
+          "provenance_activity_id"
+        ],
+        "title": "ProjectImportSummary",
+        "description": "An import audit record without its items."
       },
       "ProjectListItem": {
         "properties": {

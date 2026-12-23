@@ -233,6 +233,28 @@ def authorize_plugin_agent_tool(
     return None
 
 
+SOURCE_PROJECT_NOT_FOUND = "Source project not found"
+
+
+def require_viewable_source_project(project_id: str, user: User) -> None:
+    """Check that ``user`` can view a project named in a request body, not in the path.
+
+    An unknown project and one the user cannot view both raise the same 404, so a caller
+    cannot probe which project IDs exist.
+
+    Raises:
+        HTTPException: 404 when the project is unknown or not viewable.
+    """
+    try:
+        _check_permission(project_id, user, ProjectPermission.READ)
+    except HTTPException as exc:
+        if exc.status_code in (status.HTTP_403_FORBIDDEN, status.HTTP_404_NOT_FOUND):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=SOURCE_PROJECT_NOT_FOUND
+            ) from None
+        raise
+
+
 # --- Path-based dependencies for /projects/{project_id} endpoints ---
 
 
