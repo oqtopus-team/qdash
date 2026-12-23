@@ -75,6 +75,7 @@ class ExecutionRunner:
         snapshot_loader: SnapshotParameterLoader | None = None,
         *,
         github_pull_fn: Callable[[], str | None] | None = None,
+        source_task_id: str | None = None,
     ) -> None:
         """Initialize the session manager.
 
@@ -84,11 +85,12 @@ class ExecutionRunner:
             github_pull_fn: Optional callback that pulls the configuration and
                 returns its commit id, or None when nothing was pulled. It owns
                 the credential check.
+            source_task_id: Task result whose snapshot a re-execution restores.
         """
         self.config = config
         self._github_pull_fn = github_pull_fn
         self._snapshot_loader = snapshot_loader
-        self._source_task_id: str | None = None
+        self._source_task_id = source_task_id
 
         # Set by initialize().
         self._execution_record: ExecutionRecord | None = None
@@ -118,6 +120,25 @@ class ExecutionRunner:
         """Get the Backend instance."""
         if self._backend is None:
             raise RuntimeError("Session not initialized. Call initialize() first.")
+        return self._backend
+
+    @property
+    def current_execution_record(self) -> ExecutionRecord | None:
+        """The ExecutionRecord, or ``None`` before :meth:`initialize` creates it."""
+        return self._execution_record
+
+    def adopt_execution_record(self, record: ExecutionRecord | None) -> None:
+        """Replace the ExecutionRecord, as its owner does after closing it."""
+        self._execution_record = record
+
+    @property
+    def current_task_context(self) -> TaskContext | None:
+        """The session TaskContext, or ``None`` before :meth:`initialize` creates it."""
+        return self._task_context
+
+    @property
+    def current_backend(self) -> BaseBackend | None:
+        """The backend, or ``None`` before :meth:`initialize` creates it."""
         return self._backend
 
     @property

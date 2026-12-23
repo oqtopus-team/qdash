@@ -241,7 +241,7 @@ def test_runtime_runs_a_custom_backend_on_a_layout_qubex_rejects(
     mapping = MuxMapping.from_groups(PAIRED_LAYOUT)
     runtime, runner = _runtime(monkeypatch, "paired_lab", mapping)
 
-    runtime._initialize(["0"])
+    runtime.initialize(["0"])
 
     config = runner.call_args.kwargs["config"]
     assert config.mux_mapping is mapping
@@ -256,7 +256,7 @@ def test_runtime_applies_the_custom_mux_check_before_locking(
     runtime, runner = _runtime(monkeypatch, "paired_lab", MuxMapping.from_groups({0: [0, 1, 2]}))
 
     with pytest.raises(MuxMappingError, match="two qubits per MUX"):
-        runtime._initialize(["0"])
+        runtime.initialize(["0"])
 
     runtime._reservation.lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()

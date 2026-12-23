@@ -60,24 +60,10 @@ if TYPE_CHECKING:
     from qdash.workflow.service.github import GitHubPushConfig
 
 
-class _ReservationState(Protocol):
-    """The hardware reservation state a runtime's lifecycle reads."""
-
-    lock_acquired: bool
-    reserved_scope: ExecutionResourceScope | None
-
-
-class _TopologyView(Protocol):
-    """The MUX topology query an Execution opens with."""
-
-    def backend_mux_mapping(self, backend: type[BaseBackend]) -> MuxMapping | None: ...
-
-
 class _ExecutionRuntime(Protocol):
     """The members of ``ExecutionRuntime`` this module reads and sets.
 
     A structural mirror, so this module never imports :mod:`.runtime`, which imports it.
-    The private members are runtime state this module owns together with the runtime.
     """
 
     settings: RuntimeSettings
@@ -85,10 +71,8 @@ class _ExecutionRuntime(Protocol):
     execution_id: str | None
     github_integration: GitHubIntegration | None
     execution_record: ExecutionRecord | None
-    _initialized: bool
-    _configuration_mode: str | None
-    _runner: ExecutionRunner | None
-    _transform_record: ExecutionRecord | None
+    configuration_mode: str | None
+    transform_record: ExecutionRecord | None
 
     @property
     def is_worker(self) -> bool: ...
@@ -121,13 +105,12 @@ class _ExecutionRuntime(Protocol):
     def backend(self) -> BaseBackend | None: ...
 
     @property
-    def _record(self) -> ExecutionRecord: ...
+    def lock_acquired(self) -> bool: ...
 
     @property
-    def _reservation(self) -> _ReservationState: ...
+    def reserved_scope(self) -> ExecutionResourceScope | None: ...
 
-    @property
-    def _topology(self) -> _TopologyView: ...
+    def backend_mux_mapping(self, backend: type[BaseBackend]) -> MuxMapping | None: ...
 
     def resource_scope(self, parameters: dict[str, Any]) -> ExecutionResourceScope: ...
 
@@ -143,27 +126,23 @@ class _ExecutionRuntime(Protocol):
 
     def abandon_calibration(self) -> None: ...
 
-    def _initialize(self, qids: list[str], *, connect_backend: bool = True) -> None: ...
+    def initialize(self, qids: list[str], *, connect_backend: bool = True) -> None: ...
 
-    def _ensure_execution_id(self) -> str: ...
+    def attach_runner(self, runner: ExecutionRunner) -> None: ...
 
-    def _acquire_resource_scope(self, scope: ExecutionResourceScope) -> None: ...
+    def ensure_execution_id(self) -> str: ...
 
-    def _validate_resource_scope(self, parameters: dict[str, Any]) -> None: ...
+    def acquire_resource_scope(self, scope: ExecutionResourceScope) -> None: ...
 
-    def _release_lock_if_acquired(self) -> None: ...
+    def validate_resource_scope(self, parameters: dict[str, Any]) -> None: ...
 
-    def _release_resources(self, *, reset_initialized: bool = True) -> None: ...
+    def release_lock_if_acquired(self) -> None: ...
 
-    def _execution_note(self, flow_run_id: str | None) -> dict[str, Any]: ...
+    def release_resources(self, *, reset_initialized: bool = True) -> None: ...
 
-    def _calibration_note(self, run_name: str | None) -> dict[str, str]: ...
+    def calibration_note(self, run_name: str | None) -> dict[str, str]: ...
 
-    def _pull_github_config(self) -> str | None: ...
-
-    def _close_after(self, exc: BaseException) -> None: ...
-
-    def _close_transform_after(self, exc: BaseException) -> None: ...
+    def pull_github_config(self) -> str | None: ...
 
 
 _Runtime = TypeVar("_Runtime", bound="_ExecutionRuntime")
@@ -175,21 +154,17 @@ def open_execution(
     """Create ``runtime``'s Execution state and backend for ``qids``.
 
     An owner reserves ``qids`` first unless it already holds a reservation;
-    a worker validates ``qids`` against the reservation it borrows.
+    a worker validates ``qids`` against the reservation it borrows. The runtime
+    calls this only while uninitialized and marks itself initialized when it returns.
     """
-    if runtime._initialized:
-        return
-
     runtime.qids = qids
     # Reject a MUX layout the backend cannot drive before any lock,
     # Execution or hardware session exists.
-    execution_mux_mapping = runtime._topology.backend_mux_mapping(
-        backend_class(runtime.backend_name)
-    )
+    execution_mux_mapping = runtime.backend_mux_mapping(backend_class(runtime.backend_name))
     flow_run_id = prefect_context.read_flow_run_id_from_context()
 
-    execution_id = runtime._ensure_execution_id()
-    runtime._validate_resource_scope({"qids": qids})
+    execution_id = runtime.ensure_execution_id()
+    runtime.validate_resource_scope({"qids": qids})
 
     runtime.github_integration = GitHubIntegration(
         username=runtime.username,
@@ -201,12 +176,12 @@ def open_execution(
 
     # A pipeline reserves its complete plan before any step starts. Later
     # step execution IDs never change the reservation owner or narrow scope.
-    if not runtime.is_worker and not runtime._reservation.lock_acquired:
-        runtime._acquire_resource_scope(runtime.resource_scope({"qids": qids}))
+    if not runtime.is_worker and not runtime.lock_acquired:
+        runtime.acquire_resource_scope(runtime.resource_scope({"qids": qids}))
 
     # Interruptions before the caller holds a session also release the claim.
     try:
-        note = runtime._execution_note(flow_run_id)
+        note = execution_note(runtime, flow_run_id)
 
         config = build_calib_config(
             runtime.settings,
@@ -216,23 +191,21 @@ def open_execution(
             worker=runtime.is_worker,
             connect_backend=connect_backend,
             mux_mapping=execution_mux_mapping,
-            configuration_mode=runtime._configuration_mode,
+            configuration_mode=runtime.configuration_mode,
         )
         # Keep CalibConfig's environment-backed default when no mode is set, and
         # hand the resolved value to this session's workers.
-        runtime._configuration_mode = config.configuration_mode
+        runtime.configuration_mode = config.configuration_mode
         runner = ExecutionRunner(
             config=config,
             snapshot_loader=build_snapshot_loader(runtime.settings),
-            github_pull_fn=runtime._pull_github_config,
+            github_pull_fn=runtime.pull_github_config,
+            source_task_id=runtime.settings.snapshot.task_id,
         )
-        runtime._runner = runner
-        runner._source_task_id = runtime.settings.snapshot.task_id
+        runtime.attach_runner(runner)
         runner.initialize()
-
-        runtime._initialized = True
     except BaseException:
-        runtime._release_lock_if_acquired()
+        runtime.release_lock_if_acquired()
         raise
 
 
@@ -244,8 +217,8 @@ def execution_note(runtime: _ExecutionRuntime, flow_run_id: str | None) -> dict[
         note["flow_run_id"] = flow_run_id
     if not runtime.is_worker:
         # Every owned step execution names its calibration session and run.
-        note.update(runtime._calibration_note(runtime.flow_name))
-    reserved_scope = runtime._reservation.reserved_scope
+        note.update(runtime.calibration_note(runtime.flow_name))
+    reserved_scope = runtime.reserved_scope
     if reserved_scope is not None:
         reservation: HardwareReservationNoteDict = {
             "chip_id": reserved_scope.chip_id,
@@ -266,8 +239,11 @@ def pull_github_config(runtime: _ExecutionRuntime) -> str | None:
 
 def publication_context(runtime: _ExecutionRuntime) -> PublicationContext:
     """Snapshot what publishing ``runtime``'s owned Execution reads."""
+    record = runtime.execution_record
+    if record is None:
+        raise RuntimeError("ExecutionRecord not initialized")
     return PublicationContext(
-        record=runtime._record,
+        record=record,
         backend=runtime.backend,
         chip_id=runtime.chip_id,
         project_id=runtime.project_id,
@@ -310,7 +286,7 @@ def finish(
         return push_to_github_if_configured(publication_context(runtime), logger, push_to_github)
     finally:
         # A completed session stays initialized; only fail, cancel and abandon reset it.
-        runtime._release_resources(reset_initialized=False)
+        runtime.release_resources(reset_initialized=False)
 
 
 def fail(runtime: _ExecutionRuntime, error_message: str) -> None:
@@ -328,7 +304,7 @@ def fail(runtime: _ExecutionRuntime, error_message: str) -> None:
         )
         runtime.execution_record = record.reload().fail(error_message)
     finally:
-        runtime._release_resources()
+        runtime.release_resources()
 
 
 def cancel(runtime: _ExecutionRuntime) -> None:
@@ -340,7 +316,7 @@ def cancel(runtime: _ExecutionRuntime) -> None:
         finalize_tasks_on_cancel(record, runtime.execution_id, get_run_logger())
         runtime.execution_record = record.reload().cancel()
     finally:
-        runtime._release_resources()
+        runtime.release_resources()
 
 
 def close_after(runtime: _ExecutionRuntime, exc: BaseException) -> None:
@@ -370,12 +346,12 @@ def owned_execution(
     if runtime.is_worker:
         raise RuntimeError("A worker session borrows its Execution and cannot own one")
     try:
-        runtime._initialize(qids, connect_backend=connect_backend)
+        runtime.initialize(qids, connect_backend=connect_backend)
         yield runtime
         runtime.finish_calibration()
     except BaseException as exc:
         with contextlib.suppress(Exception):
-            runtime._close_after(exc)
+            close_after(runtime, exc)
         raise
 
 
@@ -388,34 +364,34 @@ def transform_execution(runtime: _ExecutionRuntime) -> Generator[ExecutionRecord
     if runtime.is_worker:
         raise RuntimeError("A worker session borrows its Execution and cannot own one")
     flow_run_id = prefect_context.read_flow_run_id_from_context()
-    execution_id = runtime._ensure_execution_id()
+    execution_id = runtime.ensure_execution_id()
     record = create_transform_record(
-        runtime.settings, execution_id=execution_id, note=runtime._execution_note(flow_run_id)
+        runtime.settings, execution_id=execution_id, note=execution_note(runtime, flow_run_id)
     )
-    runtime._transform_record = record
+    runtime.transform_record = record
     try:
         record.save()
         record.start()
         yield record
-        runtime._transform_record = record.reload().complete()
+        runtime.transform_record = record.reload().complete()
     except BaseException as exc:
         with contextlib.suppress(Exception):
-            runtime._close_transform_after(exc)
+            close_transform_after(runtime, exc)
         raise
 
 
 def close_transform_after(runtime: _ExecutionRuntime, exc: BaseException) -> None:
     """Record how a transform step's Execution ended; it holds no resource."""
-    record = runtime._transform_record
+    record = runtime.transform_record
     if record is None:
         return
     if is_cancellation(exc):
         get_run_logger().info("Execution was cancelled")
-        runtime._transform_record = record.reload().cancel()
+        runtime.transform_record = record.reload().cancel()
     elif is_external_termination(exc):
         get_run_logger().info(
             "Interrupted by a termination signal; "
             "leaving the execution for the flow run hooks to close"
         )
     else:
-        runtime._transform_record = record.reload().fail(str(exc))
+        runtime.transform_record = record.reload().fail(str(exc))

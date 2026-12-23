@@ -432,7 +432,7 @@ def test_calib_session_rejects_qubex_before_locking_or_connecting(
     )
 
     with pytest.raises(MuxMappingError, match="not supported by the Qubex backend"):
-        session._initialize(["0"])
+        session.initialize(["0"])
 
     lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()
@@ -464,7 +464,7 @@ def test_calib_session_keeps_arbitrary_groups_on_the_emulator_backend(
         monkeypatch, "qubex_emulator", MuxMapping.from_groups(SWAPPED_MEMBERSHIP)
     )
 
-    session._initialize(["0"])
+    session.initialize(["0"])
 
     runner.assert_called_once()
     # The Execution carries the session's mapping for MUX result fan-out; only the
@@ -479,6 +479,6 @@ def test_calib_session_hands_a_compatible_mapping_to_the_qubex_backend(
     mapping = MuxMapping.from_groups(COMPATIBLE)
     session, runner = _calib_session(monkeypatch, "qubex", mapping)
 
-    session._initialize(["0"])
+    session.initialize(["0"])
 
     assert runner.call_args.kwargs["config"].mux_mapping is mapping
