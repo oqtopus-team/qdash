@@ -19,7 +19,8 @@ from qdash.plugin_sdk import (
     BackendCapability,
     BaseBackend,
     BeforeTaskRunHook,
-    ConfigPersistenceCapability,
+    ConfigSyncCapability,
+    ParameterExportCapability,
     WiringCapability,
 )
 
@@ -105,8 +106,8 @@ def _manifest_capability(name: str, capability_type: type[_CapabilityT]) -> _Cap
 
 def backend_params_updater(backend: BaseBackend, chip_id: str | None) -> ParamsUpdater | None:
     """The writer for ``backend``'s parameter files of ``chip_id``, or ``None`` without one."""
-    config_persistence = resolve_backend_capability(backend, ConfigPersistenceCapability)
-    return None if config_persistence is None else config_persistence.create_params_updater(chip_id)
+    parameter_export = resolve_backend_capability(backend, ParameterExportCapability)
+    return None if parameter_export is None else parameter_export.create_params_updater(chip_id)
 
 
 def backend_synced_config_layout(backend_cls: type[BaseBackend]) -> ConfigRepositoryLayout | None:
@@ -114,8 +115,8 @@ def backend_synced_config_layout(backend_cls: type[BaseBackend]) -> ConfigReposi
 
     Runs on the backend sync the configuration repository only when this is not ``None``.
     """
-    config_persistence = resolve_backend_class_capability(backend_cls, ConfigPersistenceCapability)
-    return None if config_persistence is None else config_persistence.synced_layout()
+    config_sync = resolve_backend_class_capability(backend_cls, ConfigSyncCapability)
+    return None if config_sync is None else config_sync.synced_layout()
 
 
 def resource_wiring_path(chip_id: str, backend_name: str | None = None) -> Path | None:

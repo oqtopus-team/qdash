@@ -156,10 +156,11 @@ class BaseBackend(ABC):
     :mod:`qdash.plugin_sdk.capabilities` in ``capabilities``, or return it from
     ``get_capabilities`` when it needs the instance. They are
     :class:`~qdash.plugin_sdk.CalibrationNoteCapability` (calibration notes),
-    :class:`~qdash.plugin_sdk.ConfigPersistenceCapability` (parameter files and optional
-    configuration repository sync), :class:`~qdash.plugin_sdk.SessionModeCapability`
-    (control layouts), :class:`~qdash.plugin_sdk.BeforeTaskRunHook` (a check just before
-    each task measures),
+    :class:`~qdash.plugin_sdk.ParameterExportCapability` (writing accepted outputs to
+    parameter files), :class:`~qdash.plugin_sdk.ConfigSyncCapability` (configuration
+    repository sync), :class:`~qdash.plugin_sdk.SessionModeCapability` (control layouts),
+    :class:`~qdash.plugin_sdk.BeforeTaskRunHook` (a check just before each task measures),
+    :class:`~qdash.plugin_sdk.SharedResourceCapability` (a lease on shared lab resources),
     and :class:`~qdash.plugin_sdk.WiringCapability` (MUX constraints and wiring files).
     QDash resolves a capability on the class for class-level lookups, such as wiring paths
     and configuration sync, so list one in ``capabilities`` when it does not need the
@@ -263,7 +264,7 @@ class BaseBackend(ABC):
         """Whether the backend offers a capability of type ``capability_type``.
 
         This checks only that a capability of that type is registered, not any feature
-        flag on it such as ``ConfigPersistenceCapability.supports_sync``; read the flags
+        flag on it such as ``ConfigSyncCapability.supports_sync``; read the flags
         from :meth:`get_capability`.
         """
         return self.get_capability(capability_type) is not None

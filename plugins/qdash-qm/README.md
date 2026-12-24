@@ -201,7 +201,8 @@ is built to coexist with them:
   tasks. With `session`, it holds the claim and the machine from connect to disconnect, for a
   calibration that must not be interleaved.
 
-The backend reports these settings as a `SharedClusterCapability` from `get_capabilities()`.
+The backend reports these settings as a `SharedClusterCapability` from `get_capabilities()`, a
+`SharedResourceCapability` subclass whose `resource_keys` holds the cluster key.
 Programs submitted to one backend from several threads run one at a time, and disconnecting
 waits for a running program instead of closing the connection under it.
 

@@ -385,7 +385,7 @@ rejection, not a zero. The figure, a Plotly JSON `FigureArtifact`, is still save
 
 Measuring never changes the instruments or the QPU file the backend loaded. Applying calibration
 is a separate, explicit step: only when `export_dir` is set does the backend offer a
-`ConfigPersistenceCapability`, and QDash then calls its parameter updater for the outputs of
+`ParameterExportCapability`, and QDash then calls its parameter updater for the outputs of
 results it accepted. The export uses LabOne Q's own serialization:
 
 - `<export_dir>/qpu.json` is the current export, which a later session or another LabOne Q user

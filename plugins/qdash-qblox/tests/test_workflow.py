@@ -13,7 +13,7 @@ import pytest
 from fake_qblox import LIVE_PI_AMPLITUDE, LIVE_QUBIT_OFFSET_HZ
 from task_helpers import StoredCalibration, execute
 
-from qdash.plugin_sdk import ConfigPersistenceCapability
+from qdash.plugin_sdk import ParameterExportCapability
 from qdash_qblox.backend.config import read_json_document
 from qdash_qblox.replay_fixtures import MODELS
 from qdash_qblox.tasks.registry import ONE_QUBIT_COARSE_TASKS
@@ -96,7 +96,7 @@ def test_the_workflow_acquires_live_on_hardware_and_exports_accepted_values(
     # Measuring alone never wrote the native file.
     assert not target.exists()
 
-    updater = backend.get_capability(ConfigPersistenceCapability).create_params_updater(None)
+    updater = backend.get_capability(ParameterExportCapability).create_params_updater(None)
     for _, _, _, post in results.values():
         updater.update("0", post.output_parameters)
     exported = read_json_document(target)["elements"]["q0"]

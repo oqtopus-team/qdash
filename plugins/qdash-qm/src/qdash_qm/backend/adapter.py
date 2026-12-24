@@ -20,10 +20,9 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import BackendCapability, BaseBackend
+from qdash.plugin_sdk import BackendCapability, BaseBackend, SharedResourceCapability
 from qdash_qm.backend.config import (
     ClusterTarget,
-    LockScope,
     QMBackendOptions,
     QuamState,
     QuamStateError,
@@ -51,25 +50,25 @@ RunnerFactory = Callable[[QMBackendOptions, QuamState], ProgramRunner]
 
 
 @dataclass(frozen=True)
-class SharedClusterCapability(BackendCapability):
+class SharedClusterCapability(SharedResourceCapability):
     """The backend coordinates with other users of a shared Quantum Machines cluster.
+
+    The shared-resource fields come from :class:`~qdash.plugin_sdk.SharedResourceCapability`:
+    ``resource_keys`` holds ``cluster_key`` when it is set; ``lock_scope`` is ``execution``
+    (claim per program) or ``session`` (claim per connection); ``lock_timeout_s`` is the
+    longest wait for the cluster lock; and ``cross_process`` says whether the claim is a
+    shared lock file other processes honor, rather than only an in-process lock. The backend
+    has one mode, so ``mode`` stays empty.
 
     Attributes:
         cluster_key: The cluster the backend addresses (``host:port/cluster``), resolved from
             the options and the QuAM ``network`` section exactly as the runtime connects.
-        lock_scope: ``execution`` (claim per program) or ``session`` (claim per connection).
-        lock_timeout_s: Longest wait for the cluster lock.
         queue_timeout_s: Longest wait for the QM queue and controller ports.
-        cross_process: Whether the claim is a shared lock file other processes honor, rather
-            than only an in-process lock.
 
     """
 
     cluster_key: str = ""
-    lock_scope: LockScope = "execution"
-    lock_timeout_s: float = 0.0
     queue_timeout_s: float = 0.0
-    cross_process: bool = False
 
 
 def _default_runner_factory(options: QMBackendOptions, state: QuamState) -> ProgramRunner:
@@ -227,6 +226,7 @@ class QMBackend(BaseBackend):
         return (
             *self.capabilities,
             SharedClusterCapability(
+                resource_keys=(target.key,) if target.key else (),
                 cluster_key=target.key,
                 lock_scope=self.options.lock_scope,
                 lock_timeout_s=self.options.lock_timeout_s,

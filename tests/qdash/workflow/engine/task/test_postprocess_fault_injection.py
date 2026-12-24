@@ -25,11 +25,11 @@ from qdash.datamodel.task import BaseTaskResultModel, CalibDataModel, TaskStatus
 from qdash.plugin_sdk import (
     BatchRunner,
     CalibrationNoteCapability,
-    ConfigPersistenceCapability,
     InputParameterModel,
     InputParameterSpec,
     OutputParameterModel,
     OutputParameterSpec,
+    ParameterExportCapability,
     ParameterModel,
     PostProcessResult,
     RunResult,
@@ -184,12 +184,12 @@ class _ExportingBackend(_Backend):
 
     def __init__(self, notes: _Notes, export: _FailingExport) -> None:
         super().__init__(notes)
-        self._persistence = SimpleNamespace(create_params_updater=lambda _chip_id=None: export)
+        self._parameter_export = SimpleNamespace(create_params_updater=lambda _chip_id=None: export)
 
     @override
     def get_capability(self, capability_type: type) -> object | None:
-        if capability_type is ConfigPersistenceCapability:
-            return self._persistence
+        if capability_type is ParameterExportCapability:
+            return self._parameter_export
         return super().get_capability(capability_type)
 
 
@@ -213,10 +213,10 @@ class _ParamsBackend:
     name = "fault-injection-params"
 
     def __init__(self, files: _ParamsFiles) -> None:
-        self._persistence = SimpleNamespace(create_params_updater=lambda _chip_id=None: files)
+        self._parameter_export = SimpleNamespace(create_params_updater=lambda _chip_id=None: files)
 
     def get_capability(self, capability_type: type) -> object | None:
-        return self._persistence if capability_type is ConfigPersistenceCapability else None
+        return self._parameter_export if capability_type is ParameterExportCapability else None
 
 
 class _DataSaver:

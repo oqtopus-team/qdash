@@ -21,8 +21,13 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import BackendCapability, BaseBackend, ConfigPersistenceCapability
-from qdash_laboneq.backend.config import LabOneQBackendOptions, LockScope, Mode
+from qdash.plugin_sdk import (
+    BackendCapability,
+    BaseBackend,
+    ParameterExportCapability,
+    SharedResourceCapability,
+)
+from qdash_laboneq.backend.config import LabOneQBackendOptions, Mode
 from qdash_laboneq.backend.documents import LabOneQConfigError
 from qdash_laboneq.backend.export import NativeLoader, QpuExporter, laboneq_native_loader
 from qdash_laboneq.backend.preflight import LabOneQSetup, load_setup, resolve_element_uid
@@ -41,34 +46,35 @@ RunnerFactory = Callable[[LabOneQBackendOptions, LabOneQSetup], ExperimentRunner
 
 
 @dataclass(frozen=True)
-class LabOneQSetupCapability(BackendCapability):
+class LabOneQSetupCapability(SharedResourceCapability):
     """How the backend reaches and shares its LabOne Q setup.
 
+    The shared-resource fields come from :class:`~qdash.plugin_sdk.SharedResourceCapability`:
+    ``mode`` is ``hardware`` or ``emulation``; ``resource_keys`` are the resources the setup
+    lease claims, the Data Server and each instrument in hardware mode and
+    ``emulation/<name>`` alone in emulation, so emulation never waits for hardware runs;
+    ``lock_scope`` is ``execution`` (claim per experiment) or ``session`` (claim per
+    connection); ``lock_timeout_s`` is the longest wait for the setup lock; and
+    ``cross_process`` says whether the claim is a shared lock file other processes honor.
+
     Attributes:
-        mode: ``hardware`` or ``emulation``.
         setup_key: The Data Server and setup, for diagnostics (``emulation/<name>`` when
             emulated).
-        lock_keys: The resources the setup lease claims: the Data Server and each instrument
-            in hardware mode, ``emulation/<name>`` alone in emulation, so emulation never waits
-            for hardware runs.
-        lock_scope: ``execution`` (claim per experiment) or ``session`` (claim per connection).
-        lock_timeout_s: Longest wait for the setup lock.
         run_timeout_s: Longest wait for one experiment.
-        cross_process: Whether the claim is a shared lock file other processes honor.
 
     """
 
-    mode: Mode = "emulation"
     setup_key: str = ""
-    lock_keys: tuple[str, ...] = ()
-    lock_scope: LockScope = "execution"
-    lock_timeout_s: float = 0.0
     run_timeout_s: float = 0.0
-    cross_process: bool = False
+
+    @property
+    def lock_keys(self) -> tuple[str, ...]:
+        """The resources the setup lease claims; the same as ``resource_keys``."""
+        return self.resource_keys
 
 
 @dataclass(frozen=True)
-class LabOneQExportCapability(ConfigPersistenceCapability):
+class LabOneQExportCapability(ParameterExportCapability):
     """Accepted parameters are exported into versioned serialized QPUs; never synced with Git.
 
     Attributes:
@@ -76,7 +82,6 @@ class LabOneQExportCapability(ConfigPersistenceCapability):
 
     """
 
-    supports_sync: bool = False
     backend: LabOneQBackend | None = None
 
     @override
@@ -253,7 +258,7 @@ class LabOneQBackend(BaseBackend):
             LabOneQSetupCapability(
                 mode=self.mode,
                 setup_key=self.options.setup_key,
-                lock_keys=self._capability_lock_keys(),
+                resource_keys=self._capability_lock_keys(),
                 lock_scope=self.options.lock_scope,
                 lock_timeout_s=self.options.lock_timeout_s,
                 run_timeout_s=self.options.run_timeout_s,
@@ -269,7 +274,9 @@ class LabOneQBackend(BaseBackend):
             return self.lock_keys()
         except LabOneQConfigError:
             # Capabilities are listed even when the files are broken; preflight reports why.
-            return ()
+            # Without the descriptor's instruments, the Data Server key alone still names
+            # the shared resource.
+            return self.options.lock_keys(())
 
     def resolve_qubit(self, qid: str) -> str:
         """Return the quantum element UID of QDash ``qid``, checking the tasks can drive it.

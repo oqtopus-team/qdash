@@ -65,6 +65,13 @@ before starting anything while `DEFAULT_BACKEND` is `fake`.
     `BatchRunner.postprocess` to `(backend, qid, run_result)`. When the runner's
     `extract_raw_data` returns `None`, QDash calls the task's `extract_raw_data` for each qid.
   - `assert_task_conforms` in `qdash.plugin_sdk.testing` no longer takes `execution_id`.
+- Backends written against an earlier `qdash-plugin-sdk` preview replace
+  `ConfigPersistenceCapability`, which is removed, with two capabilities. Implement
+  `create_params_updater` on a `ParameterExportCapability`, and move `layout` and
+  `supports_sync` to a `ConfigSyncCapability`. A backend that only writes parameter files the
+  configuration repository does not track offers a `ParameterExportCapability` alone, without
+  `supports_sync=False`. A backend that leases shared lab resources can report the lease as a
+  `SharedResourceCapability`.
 
 #### Slack notifications move to the `qdash-slack` plugin
 

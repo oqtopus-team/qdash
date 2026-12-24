@@ -63,7 +63,7 @@ _MANAGED_HINT = "QDash manages it for every run; remove the argument"
 
 _GITHUB_HINT = (
     "GitHub pull and push follow github.enabled and github.branch in "
-    "config/app/workflow.yaml (backends with synced config persistence); "
+    "config/app/workflow.yaml (backends with a synced ConfigSyncCapability); "
     "TaskCall(..., update_calibration_parameters=False) controls calibration writes, "
     "not synchronization"
 )

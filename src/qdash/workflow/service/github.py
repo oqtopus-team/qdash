@@ -96,7 +96,7 @@ class GitHubIntegration:
     - pull_github task for config synchronization
     - push_github task for file uploads
 
-    The files come from the synced layout of the backend's ``ConfigPersistenceCapability``. A
+    The files come from the synced layout of the backend's ``ConfigSyncCapability``. A
     backend without one, without a layout, or whose ``supports_sync`` is false, does not
     sync: :meth:`pull_config` returns ``None`` and :meth:`push_files` pushes nothing.
 

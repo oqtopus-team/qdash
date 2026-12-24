@@ -12,7 +12,9 @@ from isolation import imported_modules
 
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
-    ConfigPersistenceCapability,
+    ConfigSyncCapability,
+    ParameterExportCapability,
+    SharedResourceCapability,
     WiringCapability,
 )
 from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
@@ -154,11 +156,12 @@ def test_task_modules_import_qm_only_inside_their_program_builders():
 def test_backend_is_database_only_with_a_shared_cluster_capability(make_backend):
     backend = make_backend(lock_dir="/shared/locks", lock_scope="session")
     assert not any(
-        isinstance(c, (ConfigPersistenceCapability, WiringCapability))
+        isinstance(c, (ParameterExportCapability, ConfigSyncCapability, WiringCapability))
         for c in backend.get_capabilities()
     )
     capability = backend.get_capability(SharedClusterCapability)
     assert capability == SharedClusterCapability(
+        resource_keys=("127.0.0.1/lab_cluster",),
         cluster_key="127.0.0.1/lab_cluster",
         lock_scope="session",
         lock_timeout_s=5.0,
@@ -166,6 +169,7 @@ def test_backend_is_database_only_with_a_shared_cluster_capability(make_backend)
         cross_process=True,
     )
     assert backend.has_capability(SharedClusterCapability)
+    assert backend.get_capability(SharedResourceCapability) == capability
 
 
 def test_invalid_options_fail_at_construction():

@@ -8,7 +8,7 @@ The manifest declares no API-side capabilities, so the API treats the backend as
 database-only: no configuration tree, no parameter YAML sync, and no wiring file. The worker
 reads the LabOne Q device setup descriptor and the serialized QPU from the paths in the backend
 options, and the backend itself offers the explicit export of accepted parameters as a
-``ConfigPersistenceCapability`` at run time. The manifest names the plugin's sources and
+``ParameterExportCapability`` at run time. The manifest names the plugin's sources and
 contributes the Workflow Editor template in ``qdash_laboneq/templates/``.
 """
 
