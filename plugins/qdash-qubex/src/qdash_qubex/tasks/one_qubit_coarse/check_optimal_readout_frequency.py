@@ -9,12 +9,13 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
     outputs,
+    run_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -25,7 +26,7 @@ from qdash_qubex.tasks._runtime.input_loading import (
     qubit_role_data_sources,
     resolve_available_inputs,
 )
-from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
+from qdash_qubex.tasks.base import QubexTask, readout_duration_param
 
 # Looked up, not declared: the task requires no inputs, but uses the readout
 # amplitude CheckOptimalReadoutAmplitude stored for the qubit when there is one.
@@ -56,21 +57,22 @@ class CheckOptimalReadoutFrequency(QubexTask):
         ),
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "shots": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        shots: int = run_param(
+            CALIBRATION_SHOTS,
             unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
             description="Number of shots for Rabi oscillation",
-        ),
-        "interval": RunParameterSpec(
+        )
+        interval: int = run_param(
+            DEFAULT_INTERVAL,
             unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
             description="Time interval for Rabi oscillation",
-        ),
-    }
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.readout_frequency.with_description("Optimal Readout Frequency"),
     )
@@ -95,8 +97,8 @@ class CheckOptimalReadoutFrequency(QubexTask):
         result = exp.find_optimal_readout_frequency(
             target=label,
             readout_amplitude=self._readout_amplitude(),
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            n_shots=self.run_params.shots,
+            shot_interval=self.run_params.interval,
             objective="fidelity",
         )
 

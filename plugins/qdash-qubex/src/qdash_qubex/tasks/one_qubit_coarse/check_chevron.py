@@ -2,6 +2,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any, ClassVar, cast
 
+import numpy as np
 import plotly.graph_objects as go
 from qubex.contrib.experiment import estimate_qubit_frequency_from_chevron
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
@@ -11,13 +12,15 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
     outputs,
     run_logger,
+    run_param,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -25,7 +28,7 @@ from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
     first_validation_error,
 )
-from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
+from qdash_qubex.tasks.base import QubexTask, readout_duration_param
 
 logger = logging.getLogger(__name__)
 
@@ -76,45 +79,45 @@ class CheckChevron(QubexTask):
             less_than_or_equal=CONTROL_AMPLITUDE_MAX,
         ),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "detuning_range": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        detuning_range: tuple[float, ...] = sweep_param(
+            "np.linspace",
+            (-0.05, 0.05, 41),
             unit=Unit.GHz,
-            value_type="np.linspace",
-            default=(-0.05, 0.05, 41),
             description="Drive-frequency detuning sweep around control_frequency",
-        ),
-        "time_range": RunParameterSpec(
+        )
+        time_range: tuple[float, ...] = sweep_param(
+            "np.linspace",
+            (0, 250, 26),
             unit=Unit.ns,
-            value_type="np.linspace",
-            default=(0, 250, 26),
             description="Control-pulse duration sweep",
-        ),
-        "shots": RunParameterSpec(
+        )
+        shots: int = run_param(
+            DEFAULT_SHOTS // 4,
             unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_SHOTS // 4,
             description="Number of shots per Chevron sweep point",
-        ),
-        "interval": RunParameterSpec(
+        )
+        interval: float = run_param(
+            DEFAULT_INTERVAL,
             unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_INTERVAL,
             description="Time interval between shots",
-        ),
-        "target_omega_rabi": RunParameterSpec(
+        )
+        # postprocess reads the two thresholds raw, so an invalid value rejects the result.
+        target_omega_rabi: float = run_param(
+            DEFAULT_TARGET_OMEGA_RABI,
             unit=Unit.GHz,
-            value_type="float",
-            default=DEFAULT_TARGET_OMEGA_RABI,
             description="Target Rabi frequency used to estimate control amplitude",
-        ),
-        "minimum_peak_background_rms_ratio": RunParameterSpec(
+        )
+        minimum_peak_background_rms_ratio: float = run_param(
+            DEFAULT_MINIMUM_PEAK_BACKGROUND_RMS_RATIO,
             unit=Unit.au,
-            value_type="float",
-            default=DEFAULT_MINIMUM_PEAK_BACKGROUND_RMS_RATIO,
             description="Minimum matched-transform peak/background RMS ratio",
-        ),
-    }
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.qubit_frequency.publish("qubit_frequency", "control_frequency").with_description(
             "Qubit bare frequency estimated by matched-transform analysis"
@@ -274,10 +277,10 @@ class CheckChevron(QubexTask):
                 targets=[label],
                 frequencies={label: control_frequency},
                 amplitudes={label: control_amplitude},
-                detuning_range=self.run_parameters["detuning_range"].get_value(),
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                detuning_range=np.asarray(self.run_params.detuning_range),
+                time_range=np.asarray(self.run_params.time_range),
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
                 plot=False,
                 save_image=False,
             )

@@ -12,12 +12,14 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
     outputs,
+    run_param,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -29,7 +31,7 @@ from qdash_qubex.tasks._runtime.fit_quality import reports_fit_r2
 from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
     required_rabi_normalization_inputs,
 )
 
@@ -70,27 +72,28 @@ class CheckT1(QubexTask):
         # RabiParam normalizes measured IQ values; its readout duration is validated.
         **required_rabi_normalization_inputs(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "time_range": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        time_range: tuple[float, ...] = sweep_param(
+            "np.logspace",
+            (np.log10(100), np.log10(500 * 1000), 51),
             unit=Unit.ns,
-            value_type="np.logspace",
-            default=(np.log10(100), np.log10(500 * 1000), 51),
             description="Time range for T1 time",
-        ),
-        "shots": RunParameterSpec(
+        )
+        shots: int = run_param(
+            DEFAULT_SHOTS,
             unit=Unit.none,
-            value_type="int",
-            default=DEFAULT_SHOTS,
             description="Number of shots for T1 time",
-        ),
-        "interval": RunParameterSpec(
+        )
+        interval: int = run_param(
+            DEFAULT_INTERVAL,
             unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
             description="Time interval for T1 time",
-        ),
-    }
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t1,
     )
@@ -148,8 +151,8 @@ class CheckT1(QubexTask):
         """
         with self.session_overrides(backend, readout_amplitude=readout_amplitudes):
             return self.get_experiment(backend).t1_experiment(
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                time_range=np.asarray(self.run_params.time_range),
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
                 targets=list(readout_amplitudes),
             )

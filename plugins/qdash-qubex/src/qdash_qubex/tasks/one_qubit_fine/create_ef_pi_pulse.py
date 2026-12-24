@@ -10,15 +10,14 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
-    float_param,
     inputs,
-    int_param,
     outputs,
     r2_quality_metrics,
+    run_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -28,7 +27,7 @@ from qdash_qubex.tasks._runtime.validation import (
     first_validation_error,
     require_ef_configuration,
 )
-from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
+from qdash_qubex.tasks.base import QubexTask, readout_duration_param
 
 
 class CreateEFPIPulse(QubexTask):
@@ -83,27 +82,23 @@ class CreateEFPIPulse(QubexTask):
         ),
         params.ef_rabi_r2.required(ui_group="EF Rabi normalization", ui_group_collapsed=True),
     )
-    # Kept as entries: readout_duration comes from a shared helper, and postprocess validates
-    # the raw duration so an invalid value is rejected.
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "ef_pi_duration": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        ef_pi_duration: float = run_param(
+            PI_DURATION,
             unit=Unit.ns,
-            value_type="float",
-            default=PI_DURATION,
             description="EF pi pulse duration",
-        ),
-    }
-    shots = int_param(
-        default=CALIBRATION_SHOTS,
-        unit=Unit.au,
-        description="Shots per EF pi calibration point",
-    )
-    interval = float_param(
-        default=DEFAULT_INTERVAL,
-        unit=Unit.ns,
-        description="Time interval between shots",
-    )
+        )
+        shots: int = run_param(
+            CALIBRATION_SHOTS, unit=Unit.au, description="Shots per EF pi calibration point"
+        )
+        interval: float = run_param(
+            DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval between shots"
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.ef_pi_amplitude,
         params.ef_pi_duration,
@@ -127,10 +122,10 @@ class CreateEFPIPulse(QubexTask):
         ):
             result = exp.calibrate_ef_pi_pulse(
                 targets=label,
-                duration=self.run_parameters["ef_pi_duration"].get_value(),
+                duration=self.run_params.ef_pi_duration,
                 r2_threshold=self.r2_threshold,
-                n_shots=self.shots,
-                shot_interval=self.interval,
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
                 plot=False,
             )
         if not self.r2_is_lower_than_threshold(result.data[ef_label].r2):
@@ -145,6 +140,7 @@ class CreateEFPIPulse(QubexTask):
         ef_label = exp.ctx.resolve_ef_label(self.get_qubit_label(backend, qid))
         data = run_result.raw_result.data[ef_label]
         amplitude = float(data.calib_value)
+        # Read raw, so a non-finite duration is rejected rather than raised.
         duration = float(self.run_parameters["ef_pi_duration"].get_value())
         r2 = data.r2
         r2_error = finite_value_error(r2, f"EF pi R² for {ef_label}", maximum=1.0)

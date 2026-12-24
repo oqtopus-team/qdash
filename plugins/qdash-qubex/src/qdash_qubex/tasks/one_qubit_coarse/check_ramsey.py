@@ -3,6 +3,7 @@ import math
 from functools import cached_property
 from typing import Any, ClassVar
 
+import numpy as np
 import plotly.graph_objects as go
 from qubex.measurement.measurement_defaults import (
     DEFAULT_INTERVAL,
@@ -15,14 +16,16 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     ProgressPlan,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     TaskWarning,
     Unit,
     inputs,
     outputs,
     run_logger,
+    run_param,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -36,7 +39,7 @@ from qdash_qubex.tasks._runtime.fit_quality import optional_r2, reports_fit_r2
 from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
     required_rabi_normalization_inputs,
 )
 
@@ -100,33 +103,33 @@ class CheckRamsey(QubexTask):
         # RabiParam normalizes measured IQ values; its readout duration is validated.
         **required_rabi_normalization_inputs(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "detuning": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        detuning: float = run_param(
+            0.001,
             unit=Unit.GHz,
-            value_type="float",
-            default=0.001,
             description="Detuning for Ramsey oscillation",
-        ),
-        "time_range": RunParameterSpec(
+        )
+        time_range: tuple[float, ...] = sweep_param(
+            "np.arange",
+            (0, 10001, 100),
             unit=Unit.ns,
-            value_type="np.arange",
-            default=(0, 10001, 100),
             description="Time range for Rabi oscillation",
-        ),
-        "shots": RunParameterSpec(
+        )
+        shots: int = run_param(
+            DEFAULT_SHOTS,
             unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_SHOTS,
             description="Number of shots for Rabi oscillation",
-        ),
-        "interval": RunParameterSpec(
+        )
+        interval: int = run_param(
+            DEFAULT_INTERVAL,
             unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
             description="Time interval for Rabi oscillation",
-        ),
-    }
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.ramsey_frequency,
         params.qubit_frequency.publish("qubit_frequency", "control_frequency"),
@@ -365,19 +368,19 @@ class CheckRamsey(QubexTask):
             frequencies=self._control_frequency_override(backend, qid),
         ):
             result_y = exp.ramsey_experiment(
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                detuning=self.run_parameters["detuning"].get_value(),
+                time_range=np.asarray(self.run_params.time_range),
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
+                detuning=self.run_params.detuning,
                 second_rotation_axis="Y",  # Default axis for Ramsey
                 spectator_state="0",
                 targets=label,
             )
             result_x = exp.ramsey_experiment(
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                detuning=self.run_parameters["detuning"].get_value(),
+                time_range=np.asarray(self.run_params.time_range),
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
+                detuning=self.run_params.detuning,
                 second_rotation_axis="X",  # Default axis for Ramsey
                 spectator_state="0",
                 targets=label,
@@ -422,10 +425,10 @@ class CheckRamsey(QubexTask):
         ):
             for axis in ("Y", "X"):
                 results[axis.lower()] = exp.ramsey_experiment(
-                    time_range=self.run_parameters["time_range"].get_value(),
-                    n_shots=self.run_parameters["shots"].get_value(),
-                    shot_interval=self.run_parameters["interval"].get_value(),
-                    detuning=self.run_parameters["detuning"].get_value(),
+                    time_range=np.asarray(self.run_params.time_range),
+                    n_shots=self.run_params.shots,
+                    shot_interval=self.run_params.interval,
+                    detuning=self.run_params.detuning,
                     second_rotation_axis=axis,
                     spectator_state="0",
                     targets=labels,

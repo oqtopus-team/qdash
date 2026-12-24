@@ -13,12 +13,13 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     ProgressPlan,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
     outputs,
+    run_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -32,7 +33,7 @@ from qdash_qubex.tasks._runtime.validation import (
 )
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
     required_rabi_normalization_inputs,
 )
 
@@ -72,27 +73,27 @@ class CreateDRAGHPIPulse(QubexTask):
         # RabiParam calibrates the pulse and normalizes IQ; validate its readout context.
         **required_rabi_normalization_inputs(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "drag_hpi_duration": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        drag_hpi_duration: int = run_param(
+            DRAG_HPI_DURATION,
             unit=Unit.ns,
-            value_type="int",
-            default=DRAG_HPI_DURATION,
             description="HPI pulse duration",
-        ),
-        "shots": RunParameterSpec(
+        )
+        shots: int = run_param(
+            CALIBRATION_SHOTS,
             unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
             description="Number of shots",
-        ),
-        "interval": RunParameterSpec(
+        )
+        interval: int = run_param(
+            DEFAULT_INTERVAL,
             unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
             description="Time interval",
-        ),
-    }
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.drag_hpi_beta,
         params.drag_hpi_amplitude,
@@ -128,7 +129,7 @@ class CreateDRAGHPIPulse(QubexTask):
             outputs={
                 "drag_hpi_beta": beta,
                 "drag_hpi_amplitude": amplitude,
-                "drag_hpi_duration": self.run_int("drag_hpi_duration"),
+                "drag_hpi_duration": self.run_params.drag_hpi_duration,
             },
             figures=figures,
         )
@@ -148,9 +149,9 @@ class CreateDRAGHPIPulse(QubexTask):
                 n_rotations=4,
                 n_turns=1,
                 n_iterations=2,
-                duration=self.run_parameters["drag_hpi_duration"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                duration=self.run_params.drag_hpi_duration,
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
             )
         self.save_calibration(backend)
         return RunResult(raw_result=result)

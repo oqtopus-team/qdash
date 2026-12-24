@@ -9,12 +9,13 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
     outputs,
+    run_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -25,7 +26,7 @@ from qdash_qubex.tasks._runtime.fit_quality import reports_fit_r2
 from qdash_qubex.tasks._runtime.validation import finite_value_error
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
     required_rabi_normalization_inputs,
 )
 
@@ -63,24 +64,27 @@ class CreatePIPulse(QubexTask):
         # RabiParam calibrates the pulse and normalizes IQ; validate its readout context.
         **required_rabi_normalization_inputs(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "pi_duration": RunParameterSpec(
-            unit=Unit.ns, value_type="int", default=PI_DURATION, description="PI pulse duration"
-        ),
-        "shots": RunParameterSpec(
-            unit=Unit.none,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Number of shots for calibration",
-        ),
-        "interval": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        pi_duration: int = run_param(
+            PI_DURATION,
             unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
+            description="PI pulse duration",
+        )
+        shots: int = run_param(
+            CALIBRATION_SHOTS,
+            unit=Unit.none,
+            description="Number of shots for calibration",
+        )
+        interval: int = run_param(
+            DEFAULT_INTERVAL,
+            unit=Unit.ns,
             description="Time interval for calibration",
-        ),
-    }
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.pi_amplitude,
         params.pi_duration.with_default(None),
@@ -106,7 +110,7 @@ class CreatePIPulse(QubexTask):
         return self.accept(
             outputs={
                 "pi_amplitude": pi_amplitude,
-                "pi_duration": self.run_int("pi_duration"),
+                "pi_duration": self.run_params.pi_duration,
             },
             figures=figures,
         )
@@ -123,9 +127,9 @@ class CreatePIPulse(QubexTask):
             result = exp.calibrate_pi_pulse(
                 targets=[label],
                 n_rotations=1,
-                duration=self.run_parameters["pi_duration"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                duration=self.run_params.pi_duration,
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
             )
         self.save_calibration(backend)
         return RunResult(raw_result=result)

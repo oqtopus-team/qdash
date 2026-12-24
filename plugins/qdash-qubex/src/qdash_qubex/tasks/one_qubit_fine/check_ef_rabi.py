@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
 
+import numpy as np
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
@@ -12,15 +13,15 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
-    float_param,
     inputs,
-    int_param,
     outputs,
     r2_quality_metrics,
+    run_param,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
@@ -31,7 +32,7 @@ from qdash_qubex.tasks._runtime.validation import (
 )
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
     required_rabi_normalization_inputs,
 )
 
@@ -83,27 +84,24 @@ class CheckEFRabi(QubexTask):
         params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
         **required_rabi_normalization_inputs(),
     )
-    # Kept as entries: readout_duration comes from a shared helper, and sweep_param has no
-    # range constructor.
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "time_range": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        time_range: tuple[int, ...] = sweep_param(
+            "range",
+            (0, 401, 8),
             unit=Unit.ns,
-            value_type="range",
-            default=(0, 401, 8),
             description="EF Rabi drive-time sweep",
-        ),
-    }
-    shots = int_param(
-        default=CALIBRATION_SHOTS,
-        unit=Unit.au,
-        description="Shots per EF Rabi point",
-    )
-    interval = float_param(
-        default=DEFAULT_INTERVAL,
-        unit=Unit.ns,
-        description="Time interval between shots",
-    )
+        )
+        shots: int = run_param(
+            CALIBRATION_SHOTS, unit=Unit.au, description="Shots per EF Rabi point"
+        )
+        interval: float = run_param(
+            DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval between shots"
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.ef_rabi_amplitude,
         params.ef_rabi_frequency,
@@ -170,9 +168,9 @@ class CheckEFRabi(QubexTask):
             # entries or patch x180(): those mutate shared session state.
             result = exp.obtain_ef_rabi_params(
                 targets=label,
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.shots,
-                shot_interval=self.interval,
+                time_range=np.asarray(self.run_params.time_range),
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
                 plot=False,
             )
         if self._validation_error(result.rabi_params[ef_label], ef_label) is None:

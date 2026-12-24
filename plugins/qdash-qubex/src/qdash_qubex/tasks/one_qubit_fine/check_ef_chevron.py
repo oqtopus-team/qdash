@@ -13,13 +13,15 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     convert_unit,
     inputs,
     outputs,
+    run_param,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
@@ -27,7 +29,7 @@ from qdash_qubex.tasks._runtime.validation import (
     first_validation_error,
     require_ef_configuration,
 )
-from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
+from qdash_qubex.tasks.base import QubexTask, readout_duration_param
 from qdash_qubex.tasks.one_qubit_fine.efh_chevron import (
     fixed_chevron_inputs,
     fixed_sweep_frequency_error,
@@ -74,54 +76,50 @@ class CheckEFChevron(QubexTask):
         params.readout_amplitude,
         params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "center_frequency": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        center_frequency: float | None = run_param(
+            None,
             unit=Unit.GHz,
-            value_type="float",
-            default=None,
-            description=(
-                "EF sweep center. Defaults to the configured EF frequency or "
-                "18/19 of the GE drive frequency."
-            ),
-        ),
-        "drive_amplitude": RunParameterSpec(
+            description="EF sweep center. Defaults to the configured EF frequency or "
+            "18/19 of the GE drive frequency.",
+        )
+        drive_amplitude: float | None = run_param(
+            None,
             unit=Unit.au,
-            value_type="float",
-            default=None,
             description="Normalized EF drive amplitude. Defaults to GE amplitude divided by sqrt(2).",
-        ),
-        "detuning_range": RunParameterSpec(
+        )
+        detuning_range: tuple[float, ...] = sweep_param(
+            "np.linspace",
+            (-0.05, 0.05, 41),
             unit=Unit.GHz,
-            value_type="np.linspace",
-            default=(-0.05, 0.05, 41),
             description="EF detuning sweep relative to center_frequency",
-        ),
-        "time_range": RunParameterSpec(
+        )
+        time_range: tuple[int, ...] = sweep_param(
+            "range",
+            (0, 257, 8),
             unit=Unit.ns,
-            value_type="range",
-            default=(0, 257, 8),
             description="EF drive duration sweep",
-        ),
-        "shots": RunParameterSpec(
+        )
+        shots: int = run_param(
+            DEFAULT_SHOTS // 4,
             unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_SHOTS // 4,
             description="Number of shots per EF chevron point",
-        ),
-        "interval": RunParameterSpec(
+        )
+        interval: float = run_param(
+            DEFAULT_INTERVAL,
             unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_INTERVAL,
             description="Time interval between shots",
-        ),
-        "minimum_peak_background_rms_ratio": RunParameterSpec(
+        )
+        minimum_peak_background_rms_ratio: float = run_param(
+            5.0,
             unit=Unit.au,
-            value_type="float",
-            default=5.0,
             description="Minimum matched-transform peak/background RMS ratio",
-        ),
-    }
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.ef_frequency.publish("ef_frequency", "control_frequency_ef"),
         params.qubit_anharmonicity,
@@ -145,6 +143,7 @@ class CheckEFChevron(QubexTask):
         frequency = result.data["resonant_frequencies"].get(label)
         ge_frequency = self.inputs[params.control_frequency]
         anharmonicity = None if frequency is None else frequency - ge_frequency
+        # Read raw, so an invalid threshold rejects the result as in CheckChevron.
         threshold = self.run_parameters["minimum_peak_background_rms_ratio"].get_value()
         threshold_error = finite_value_error(
             threshold, "minimum_peak_background_rms_ratio", minimum=0

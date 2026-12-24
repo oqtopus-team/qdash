@@ -12,13 +12,14 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     ProgressPlan,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
+    run_param,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -27,7 +28,7 @@ from qdash_qubex.tasks._runtime.fit_quality import mean_r2, reports_fit_r2
 from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
     required_rabi_normalization_inputs,
 )
 from qdash_qubex.tasks.one_qubit_coarse._repeated_coherence import (
@@ -81,34 +82,30 @@ class CheckT2EchoAverage(QubexTask):
         **required_rabi_normalization_inputs(),
     )
 
-    # Kept as entries, in declared order: readout_duration comes from a shared helper, and
-    # interval's default is the integral float Qubex declares, which int_param cannot record.
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "time_range": RunParameterSpec(
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        time_range: tuple[float, ...] = sweep_param(
+            "np.logspace",
+            (np.log10(300), np.log10(100 * 1000), 51),
             unit=Unit.ns,
-            value_type="np.logspace",
-            default=(np.log10(300), np.log10(100 * 1000), 51),
             description="Time range for T2 echo time",
-        ),
-        "shots": RunParameterSpec(
+        )
+        shots: int = run_param(
+            DEFAULT_SHOTS,
             unit=Unit.none,
-            value_type="int",
-            default=DEFAULT_SHOTS,
             description="Number of shots for T2 echo time",
-        ),
-        "interval": RunParameterSpec(
+        )
+        interval: int = run_param(
+            DEFAULT_INTERVAL,
             unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
             description="Time interval for T2 echo time",
-        ),
-    }
-    n_runs = int_param(
-        default=10,
-        unit=Unit.none,
-        description="Number of T2 echo measurement repetitions",
-    )
+        )
+
+        n_runs: int = run_param(
+            10, unit=Unit.none, description="Number of T2 echo measurement repetitions"
+        )
+
+    run_params = RunParams.bind()
 
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t2_echo_average,
@@ -117,7 +114,7 @@ class CheckT2EchoAverage(QubexTask):
 
     def get_progress_plan(self) -> ProgressPlan:
         """Return one progress phase per repeated T2 echo measurement."""
-        n_runs = self.n_runs
+        n_runs = self.run_params.n_runs
         return ProgressPlan(n_runs, n_runs)
 
     @override
@@ -126,7 +123,7 @@ class CheckT2EchoAverage(QubexTask):
         label = self.get_qubit_label(backend, qid)
         labels = [label]
 
-        n_runs = self.n_runs
+        n_runs = self.run_params.n_runs
 
         t2_values = []
         t2_err_values = []
@@ -140,10 +137,10 @@ class CheckT2EchoAverage(QubexTask):
             for _ in range(n_runs):
                 result = exp.t2_experiment(
                     labels,
-                    time_range=self.run_parameters["time_range"].get_value(),
+                    time_range=np.asarray(self.run_params.time_range),
                     pi_cpmg=exp.pi_pulse[label].shifted(np.pi / 2),
-                    n_shots=self.run_parameters["shots"].get_value(),
-                    shot_interval=self.run_parameters["interval"].get_value(),
+                    n_shots=self.run_params.shots,
+                    shot_interval=self.run_params.interval,
                     save_image=False,
                 )
                 t2_values.append(from_ns(result.data[label].t2, Unit.us))

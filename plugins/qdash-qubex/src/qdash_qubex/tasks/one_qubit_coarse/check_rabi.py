@@ -15,13 +15,15 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
     outputs,
     run_logger,
+    run_param,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -34,7 +36,7 @@ from qdash_qubex.tasks._runtime.fit_quality import reports_fit_r2
 from qdash_qubex.tasks._runtime.validation import DEFAULT_RABI_R2_THRESHOLD
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
 )
 
 DEFAULT_READOUT_AMPLITUDE = 0.2
@@ -189,27 +191,28 @@ class CheckRabi(QubexTask):
             "Readout amplitude"
         ),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "time_range": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        time_range: tuple[int, ...] = sweep_param(
+            "range",
+            (0, 401, 8),
             unit=Unit.ns,
-            value_type="range",
-            default=(0, 401, 8),
             description="Time range for Rabi oscillation",
-        ),
-        "shots": RunParameterSpec(
+        )
+        shots: int = run_param(
+            CALIBRATION_SHOTS,
             unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
             description="Number of shots for Rabi oscillation",
-        ),
-        "interval": RunParameterSpec(
+        )
+        interval: int = run_param(
+            DEFAULT_INTERVAL,
             unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
             description="Time interval for Rabi oscillation",
-        ),
-    }
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.rabi_amplitude,
         params.rabi_frequency,
@@ -308,9 +311,9 @@ class CheckRabi(QubexTask):
             result = exp.obtain_rabi_params(
                 amplitudes={label: control_amplitude_param.value},
                 frequencies={label: control_frequency_param.value},
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                time_range=np.asarray(self.run_params.time_range),
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
                 targets=label,
                 store_params=False,
             )
@@ -361,9 +364,9 @@ class CheckRabi(QubexTask):
             result = self.get_experiment(backend).obtain_rabi_params(
                 amplitudes=amplitudes,
                 frequencies=frequencies,
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                time_range=np.asarray(self.run_params.time_range),
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
                 targets=labels,
                 store_params=False,
                 # Qubex measures several targets one at a time unless asked otherwise.

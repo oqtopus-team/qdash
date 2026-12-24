@@ -9,11 +9,12 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
+    run_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -22,7 +23,7 @@ from qdash_qubex.tasks._multiplexed.one_qubit import (
 )
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
     required_rabi_normalization_inputs,
 )
 
@@ -62,27 +63,27 @@ class CheckHPIPulse(QubexTask):
         # RabiParam normalizes measured IQ values; its readout duration is validated.
         **required_rabi_normalization_inputs(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "shots": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        shots: int = run_param(
+            DEFAULT_SHOTS,
             unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_SHOTS,
             description="Number of shots for pulse verification",
-        ),
-        "repetitions": RunParameterSpec(
+        )
+        repetitions: int = run_param(
+            20,
             unit=Unit.au,
-            value_type="int",
-            default=20,
             description="Number of repetitions for the HPI pulse",
-        ),
-        "interval": RunParameterSpec(
+        )
+        interval: int = run_param(
+            DEFAULT_INTERVAL,
             unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
             description="Time interval",
-        ),
-    }
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     @override
@@ -104,9 +105,9 @@ class CheckHPIPulse(QubexTask):
         ):
             result = exp.repeat_sequence(
                 sequence={label: exp.hpi_pulse[label]},
-                repetitions=self.run_parameters["repetitions"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                repetitions=self.run_params.repetitions,
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
             )
         self.save_calibration(backend)
         return RunResult(raw_result=result)

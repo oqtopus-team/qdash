@@ -13,15 +13,14 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     ProgressPlan,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
-    bool_param,
     inputs,
-    optional_float_param,
     outputs,
     run_logger,
+    run_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -35,10 +34,7 @@ from qdash_qubex.tasks._multiplexed.sweep import (
 )
 from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
 from qdash_qubex.tasks._runtime.quel3_workarounds import guard_quel3_execution
-from qdash_qubex.tasks.base import (
-    QubexTask,
-    readout_duration_run_parameter,
-)
+from qdash_qubex.tasks.base import QubexTask, readout_duration_param
 from qdash_qubex.tasks.cw.check_control_amplitude import retry_amplitudes
 from qdash_qubex.tasks.one_qubit_coarse._adaptive_chevron import (
     Attempt,
@@ -112,70 +108,66 @@ class CheckAdaptiveChevron(QubexTask):
             greater_than_or_equal=CONTROL_AMPLITUDE_MIN, less_than_or_equal=CONTROL_AMPLITUDE_MAX
         ).with_description("Coarse control pulse amplitude"),
     )
-    # Kept as entries, in declared order: readout_duration comes from a shared helper; the
-    # threshold is read raw so an invalid value is rejected, and parse_retry_power_offsets
-    # raises ValueError for every invalid offset.
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "shots": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        shots: int = run_param(
+            DEFAULT_SHOTS // 4,
             unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_SHOTS // 4,
             description="Number of shots for adaptive chevron search and final sweeps",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_INTERVAL,
-            description="Time interval between shots",
-        ),
-        "minimum_peak_background_rms_ratio": RunParameterSpec(
+        )
+        interval: float = run_param(
+            DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval between shots"
+        )
+        # Read raw in _validation_error, so an invalid threshold rejects the result.
+        minimum_peak_background_rms_ratio: float = run_param(
+            DEFAULT_MINIMUM_PEAK_BACKGROUND_RMS_RATIO,
             unit=Unit.au,
-            value_type="float",
-            default=DEFAULT_MINIMUM_PEAK_BACKGROUND_RMS_RATIO,
             description="Minimum final peak/background RMS ratio required to accept the result",
-        ),
-        "retry_power_offsets_db": RunParameterSpec(
+        )
+        # Every invalid offset raises ValueError; see _retry_power_offsets_db.
+        retry_power_offsets_db: list[float] | None = run_param(
+            DEFAULT_RETRY_POWER_OFFSETS_DB,
             unit=Unit.dB,
-            value_type="list",
-            default=DEFAULT_RETRY_POWER_OFFSETS_DB,
             description=(
                 "Drive-power offsets in dB above coarse_control_amplitude, tried in order "
                 "only while no attempt passes validation. Amplitudes are capped at 1.0 a.u. "
                 "and repeated amplitudes are skipped. Empty measures once."
             ),
-        ),
-    }
-    multiplex_qubits = bool_param(
-        default=False,
-        unit=Unit.none,
-        description=(
-            "Beta. Measure the qubits of one MUX together, a readout-band pair at a time "
-            "(diagonal MUX slots first), through a temporary QDash-side shim. Steps then "
-            "run this call as one batch per MUX; drive-power retries rerun only the "
-            "qubits that failed. False measures one qubit at a time."
-        ),
-    )
-    max_readout_span_ghz = optional_float_param(
-        default=None,
-        unit=Unit.GHz,
-        description=(
-            "Largest readout frequency span in GHz of qubits measured together when "
-            "multiplex_qubits is true; a wider pair is measured one qubit at a time. Leave "
-            "blank to use the backend default, recorded before the run: 0.375 GHz fits "
-            "QuEL-1's +/-200 MHz AWG range around a centered carrier, and 0.95 GHz fits "
-            "QuEL-3's 1.0 GHz readout bandwidth with a 50 MHz margin."
-        ),
-    )
-    allow_adjacent_multiplex = bool_param(
-        default=False,
-        unit=Unit.none,
-        description=(
-            "When multiplex_qubits is true, also pair qubits in adjacent MUX slots when the "
-            "diagonal pairs exceed max_readout_span_ghz and adjacent pairs need fewer "
-            "measurements."
-        ),
-    )
+        )
+        multiplex_qubits: bool = run_param(
+            False,
+            unit=Unit.none,
+            description=(
+                "Beta. Measure the qubits of one MUX together, a readout-band pair at a time "
+                "(diagonal MUX slots first), through a temporary QDash-side shim. Steps then "
+                "run this call as one batch per MUX; drive-power retries rerun only the "
+                "qubits that failed. False measures one qubit at a time."
+            ),
+        )
+        max_readout_span_ghz: float | None = run_param(
+            None,
+            unit=Unit.GHz,
+            description=(
+                "Largest readout frequency span in GHz of qubits measured together when "
+                "multiplex_qubits is true; a wider pair is measured one qubit at a time. Leave "
+                "blank to use the backend default, recorded before the run: 0.375 GHz fits "
+                "QuEL-1's +/-200 MHz AWG range around a centered carrier, and 0.95 GHz fits "
+                "QuEL-3's 1.0 GHz readout bandwidth with a 50 MHz margin."
+            ),
+        )
+        allow_adjacent_multiplex: bool = run_param(
+            False,
+            unit=Unit.none,
+            description=(
+                "When multiplex_qubits is true, also pair qubits in adjacent MUX slots when the "
+                "diagonal pairs exceed max_readout_span_ghz and adjacent pairs need fewer "
+                "measurements."
+            ),
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.qubit_frequency.publish("qubit_frequency", "control_frequency").with_description(
             "Qubit bare frequency estimated by adaptive Chevron analysis"
@@ -302,12 +294,17 @@ class CheckAdaptiveChevron(QubexTask):
                 self.run_parameters[name] = self.run_spec[name].create_model()
         record_default_max_readout_span(
             self.run_parameters,
-            multiplexed=self.multiplex_qubits,
+            multiplexed=self.run_params.multiplex_qubits,
             get_exp=lambda: self.get_experiment(backend),
         )
 
     def _retry_power_offsets_db(self) -> list[float]:
-        return parse_retry_power_offsets(self._run_value("retry_power_offsets_db"))
+        try:
+            offsets = self.run_params.retry_power_offsets_db
+        except TypeError as error:
+            # An offset that is not a number is refused like any other invalid offset.
+            raise ValueError(str(error)) from error
+        return parse_retry_power_offsets(offsets)
 
     def _validation_error(self, result: Mapping[str, Any], label: str) -> str | None:
         """The first reason ``result`` cannot be accepted, or None when it passes."""
@@ -329,8 +326,8 @@ class CheckAdaptiveChevron(QubexTask):
                 targets=[label],
                 frequencies={label: qubit_frequency},
                 amplitudes={label: control_amplitude},
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
                 target_amplitude_scale_bounds=target_amplitude_scale_bounds(control_amplitude),
                 plot=False,
                 save_image=False,
@@ -371,7 +368,7 @@ class CheckAdaptiveChevron(QubexTask):
         units, qid_slots = measurement_units(
             backend,
             [qid for qid in qids if labels[qid] in inputs],
-            multiplex=self.multiplex_qubits,
+            multiplex=self.run_params.multiplex_qubits,
         )
         unit_labels = [[labels[qid] for qid in unit] for unit in units]
         slots = {labels[qid]: slot for qid, slot in qid_slots.items()}
@@ -447,7 +444,7 @@ class CheckAdaptiveChevron(QubexTask):
             for active in ([label for label in unit if label in amplitudes] for unit in units)
             if active
         ]
-        if self.multiplex_qubits:
+        if self.run_params.multiplex_qubits:
             if active_units:
                 result = self._run_multiplexed(exp, active_units, inputs, amplitudes, slots)
                 merged["readout_groups"].extend(result["readout_groups"])
@@ -490,10 +487,12 @@ class CheckAdaptiveChevron(QubexTask):
                 readout_amplitudes={label: inputs[label].readout_amplitude for label in labels},
                 mux_slots={label: slots[label] for label in labels if label in slots} or None,
                 mux_units=mux_units,
-                max_readout_span_ghz=max_readout_span_ghz(self.max_readout_span_ghz, exp),
-                allow_adjacent=self.allow_adjacent_multiplex,
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                max_readout_span_ghz=max_readout_span_ghz(
+                    self.run_params.max_readout_span_ghz, exp
+                ),
+                allow_adjacent=self.run_params.allow_adjacent_multiplex,
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
                 plot=False,
                 save_image=False,
             )

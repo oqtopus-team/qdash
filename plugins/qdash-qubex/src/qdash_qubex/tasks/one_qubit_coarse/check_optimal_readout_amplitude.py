@@ -1,6 +1,7 @@
 from functools import cached_property
 from typing import ClassVar
 
+import numpy as np
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
@@ -9,18 +10,20 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     outputs,
+    run_param,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     OneQubitBatchRunner,
 )
-from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
+from qdash_qubex.tasks.base import QubexTask, readout_duration_param
 
 
 class CheckOptimalReadoutAmplitude(QubexTask):
@@ -48,27 +51,28 @@ class CheckOptimalReadoutAmplitude(QubexTask):
         ),
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "amplitude_range": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        amplitude_range: tuple[float, ...] = sweep_param(
+            "np.arange",
+            (0.01, 0.25, 0.01),
             unit=Unit.au,
-            value_type="np.arange",
-            default=(0.01, 0.25, 0.01),
             description="Readout amplitude range",
-        ),
-        "shots": RunParameterSpec(
+        )
+        shots: int = run_param(
+            CALIBRATION_SHOTS,
             unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
             description="Number of shots for Rabi oscillation",
-        ),
-        "interval": RunParameterSpec(
+        )
+        interval: int = run_param(
+            DEFAULT_INTERVAL,
             unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
             description="Time interval for Rabi oscillation",
-        ),
-    }
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.readout_amplitude.with_description("Optimal Readout Amplitude"),
     )
@@ -97,9 +101,9 @@ class CheckOptimalReadoutAmplitude(QubexTask):
 
         result = exp.find_optimal_readout_amplitude(
             target=label,
-            amplitude_range=self.run_parameters["amplitude_range"].get_value(),
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            amplitude_range=np.asarray(self.run_params.amplitude_range),
+            n_shots=self.run_params.shots,
+            shot_interval=self.run_params.interval,
         )
 
         self.save_calibration(backend)

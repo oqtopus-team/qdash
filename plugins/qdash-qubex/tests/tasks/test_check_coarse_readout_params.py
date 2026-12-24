@@ -347,7 +347,7 @@ def test_invalid_reference_amplitude_stops_before_measurement(
 @pytest.mark.parametrize(
     ("name", "value", "error"),
     [
-        ("detuning_range", (-0.01, 0.01, 0), "detuning_range must contain"),
+        ("detuning_range", (-0.01, 0.01, 0), "'detuning_range' sweep .* has no points"),
         ("detuning_range", (-8.0, -7.0, 3), "frequencies must be finite and positive"),
         ("readout_amplitude_ratio_range", (-0.5, 0.5, 3), "readout_amplitude_ratio_range"),
         ("readout_amplitude_ratio_range", (0.8, 1.2, 0), "readout_amplitude_ratio_range"),

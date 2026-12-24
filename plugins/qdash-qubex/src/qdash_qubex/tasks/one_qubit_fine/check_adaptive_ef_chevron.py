@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, ClassVar
 
+import numpy as np
 from qubex.contrib.experiment import estimate_ef_frequency_from_chevron_adaptive
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL, DEFAULT_SHOTS
 from typing_extensions import override
@@ -13,13 +14,15 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     convert_unit,
     inputs,
     outputs,
+    run_param,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
@@ -27,7 +30,7 @@ from qdash_qubex.tasks._runtime.validation import (
     first_validation_error,
     require_ef_configuration,
 )
-from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
+from qdash_qubex.tasks.base import QubexTask, readout_duration_param
 from qdash_qubex.tasks.one_qubit_fine.efh_chevron import (
     order_chevron_figures,
     resolve_ef_seed_frequency,
@@ -79,39 +82,39 @@ class CheckAdaptiveEFChevron(QubexTask):
         params.readout_amplitude,
         params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "detuning_range": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        detuning_range: tuple[float, ...] = sweep_param(
+            "np.linspace",
+            (-0.05, 0.05, 41),
             unit=Unit.GHz,
-            value_type="np.linspace",
-            default=(-0.05, 0.05, 41),
             description="Final EF detuning sweep around the adaptively estimated frequency",
-        ),
-        "time_range": RunParameterSpec(
+        )
+        time_range: tuple[int, ...] = sweep_param(
+            "range",
+            (0, 257, 8),
             unit=Unit.ns,
-            value_type="range",
-            default=(0, 257, 8),
             description="Final EF drive duration sweep",
-        ),
-        "shots": RunParameterSpec(
+        )
+        shots: int = run_param(
+            DEFAULT_SHOTS // 4,
             unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_SHOTS // 4,
             description="Number of shots per EF chevron point",
-        ),
-        "interval": RunParameterSpec(
+        )
+        interval: float = run_param(
+            DEFAULT_INTERVAL,
             unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_INTERVAL,
             description="Time interval between shots",
-        ),
-        "minimum_peak_background_rms_ratio": RunParameterSpec(
+        )
+        minimum_peak_background_rms_ratio: float = run_param(
+            5.0,
             unit=Unit.au,
-            value_type="float",
-            default=5.0,
             description="Minimum matched-transform peak/background RMS ratio",
-        ),
-    }
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.ef_frequency.publish("ef_frequency", "control_frequency_ef"),
         params.qubit_anharmonicity,
@@ -127,6 +130,7 @@ class CheckAdaptiveEFChevron(QubexTask):
         frequency = result.data["resonant_frequencies"].get(label)
         ge_frequency = self.inputs[params.control_frequency]
         anharmonicity = None if frequency is None else frequency - ge_frequency
+        # Read raw, so an invalid threshold rejects the result as in CheckChevron.
         threshold = self.run_parameters["minimum_peak_background_rms_ratio"].get_value()
         threshold_error = finite_value_error(
             threshold, "minimum_peak_background_rms_ratio", minimum=0
@@ -177,10 +181,10 @@ class CheckAdaptiveEFChevron(QubexTask):
                 targets=[label],
                 frequencies={label: ef_frequency},
                 amplitudes={label: control_amplitude / math.sqrt(2)},
-                final_detuning_range=self.run_parameters["detuning_range"].get_value(),
-                final_time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                final_detuning_range=np.asarray(self.run_params.detuning_range),
+                final_time_range=np.asarray(self.run_params.time_range),
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
                 plot=False,
                 save_image=False,
             )

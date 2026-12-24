@@ -20,13 +20,15 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     ProgressPlan,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
     outputs,
     r2_quality_metrics,
+    run_param,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -41,7 +43,7 @@ from qdash_qubex.tasks._runtime.validation import (
 )
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
 )
 
 
@@ -126,42 +128,41 @@ class CheckCoarseReadoutParams(QubexTask):
             "Reference amplitude of the readout sweep"
         ),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "detuning_range": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        detuning_range: tuple[float, ...] = sweep_param(
+            "np.linspace",
+            (-0.015, 0.015, 13),
             unit=Unit.GHz,
-            value_type="np.linspace",
-            default=(-0.015, 0.015, 13),
             description="Offsets from readout_frequency (start, stop, number of points)",
-        ),
-        "readout_amplitude_ratio_range": RunParameterSpec(
+        )
+        readout_amplitude_ratio_range: tuple[float, ...] = sweep_param(
+            "np.linspace",
+            (0.8, 1.2, 5),
             unit=Unit.none,
-            value_type="np.linspace",
-            default=(0.8, 1.2, 5),
-            description=(
-                "Multipliers of readout_amplitude (start, stop, number of points). "
-                "Sweep amplitudes are capped at 1 and duplicate points are removed."
-            ),
-        ),
-        "time_range": RunParameterSpec(
+            description="Multipliers of readout_amplitude (start, stop, number of points). "
+            "Sweep amplitudes are capped at 1 and duplicate points are removed.",
+        )
+        time_range: tuple[float, ...] = sweep_param(
+            "np.arange",
+            (0, 101, 4),
             unit=Unit.ns,
-            value_type="np.arange",
-            default=(0, 101, 4),
             description="Rabi drive durations at each readout point (start, stop, step)",
-        ),
-        "shots": RunParameterSpec(
+        )
+        shots: int = run_param(
+            CALIBRATION_SHOTS // 2,
             unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS // 2,
             description="Number of shots per Rabi drive duration at each readout point",
-        ),
-        "interval": RunParameterSpec(
+        )
+        interval: int = run_param(
+            DEFAULT_INTERVAL,
             unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
             description="Time interval for Rabi oscillation",
-        ),
-    }
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.readout_frequency.with_description("Optimal Readout Frequency"),
         params.readout_amplitude.with_description("Optimal Readout Amplitude"),
@@ -175,18 +176,10 @@ class CheckCoarseReadoutParams(QubexTask):
         if not math.isfinite(amplitude) or not 0 < amplitude <= 1:
             raise ValueError("readout_amplitude must be finite and within (0, 1]")
 
-        detunings = np.asarray(self.run_parameters["detuning_range"].get_value(), dtype=float)
-        ratios = np.asarray(
-            self.run_parameters["readout_amplitude_ratio_range"].get_value(), dtype=float
-        )
-        if detunings.ndim != 1 or detunings.size == 0 or not np.isfinite(detunings).all():
-            raise ValueError("detuning_range must contain finite frequency offsets")
-        if (
-            ratios.ndim != 1
-            or ratios.size == 0
-            or not np.isfinite(ratios).all()
-            or np.any(ratios <= 0)
-        ):
+        # Reading a sweep refuses one without points or with a non-finite point.
+        detunings = np.asarray(self.run_params.detuning_range, dtype=float)
+        ratios = np.asarray(self.run_params.readout_amplitude_ratio_range, dtype=float)
+        if np.any(ratios <= 0):
             raise ValueError("readout_amplitude_ratio_range must contain finite positive ratios")
         frequencies = np.unique(frequency + detunings)
         if not np.isfinite(frequencies).all() or np.any(frequencies <= 0):
@@ -242,7 +235,7 @@ class CheckCoarseReadoutParams(QubexTask):
         import qubex
 
         frequencies, amplitudes = self._readout_sweep()
-        readout_duration = float(self.run_parameters["readout_duration"].get_value())
+        readout_duration = self.run_params.readout_duration
         if not math.isfinite(readout_duration) or readout_duration <= 0:
             raise ValueError("readout_duration must be finite and positive")
         exp = self.get_experiment(backend)
@@ -257,9 +250,9 @@ class CheckCoarseReadoutParams(QubexTask):
                 target=label,
                 frequency_range=frequencies,
                 readout_amplitudes=amplitudes,
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                time_range=np.asarray(self.run_params.time_range),
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
             )
 
         r2 = _selected_rabi_r2(result, label)
@@ -291,7 +284,7 @@ class CheckCoarseReadoutParams(QubexTask):
         each qubit's heatmap, optimum and figure are built as Qubex builds them
         for one target.
         """
-        readout_duration = float(self.run_parameters["readout_duration"].get_value())
+        readout_duration = self.run_params.readout_duration
         if not math.isfinite(readout_duration) or readout_duration <= 0:
             raise ValueError("readout_duration must be finite and positive")
         exp = self.get_experiment(backend)
@@ -362,11 +355,11 @@ class CheckCoarseReadoutParams(QubexTask):
             frequencies[read_label] = float(sweeps[qid][0][frequency_index])
         return exp.rabi_experiment(
             readout_duration=readout_duration,
-            time_range=self.run_parameters["time_range"].get_value(),
+            time_range=np.asarray(self.run_params.time_range),
             amplitudes={labels[qid]: exp.ctx.params.control_amplitude[labels[qid]] for qid in qids},
             frequencies=frequencies,
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            n_shots=self.run_params.shots,
+            shot_interval=self.run_params.interval,
             plot=False,
             store_params=False,
         )
