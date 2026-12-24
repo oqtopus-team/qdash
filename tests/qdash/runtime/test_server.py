@@ -33,6 +33,8 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
     monkeypatch.setenv("QDASH_UI_DIR", "")
     monkeypatch.delenv("QDASH_UI_DIR")
     monkeypatch.setattr("qdash.runtime.web.WEB_DIR", Path("/nonexistent/qdash/web"))
+    # A developer's built ui/dist must not change what these tests serve.
+    monkeypatch.setattr(server, "checkout_ui_dir", lambda root=None: None)
     return recorded
 
 
@@ -93,6 +95,7 @@ def test_reload_watches_the_qdash_package_not_the_working_directory(
     "options",
     [
         ServerOptions(reload=True, workers=2),
+        ServerOptions(dev=True, workers=2),
         ServerOptions(workers=0),
         ServerOptions(port=0),
         ServerOptions(port=70000),

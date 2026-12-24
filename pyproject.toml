@@ -49,7 +49,9 @@ dependencies = [
     "typing-extensions>=4.12.0",
     "uvicorn[standard]",
     # Ships qdash.plugin_sdk, the backend and task contracts the server shares with plugins.
-    "qdash-plugin-sdk",
+    # 1.12.3 is the first release with plugin SDK API 1.3.0, the task contract core and the
+    # built-in demo_emulator need; 1.12.2 and earlier ship API 1.2.0.
+    "qdash-plugin-sdk>=1.12.3",
     # Ships qdash.calibration, the calibration definitions the datamodel and worker share
     # with SDK users.
     "qdash-sdk",
@@ -59,6 +61,11 @@ dependencies = [
 # no console script of its own.
 [project.scripts]
 qdash = "qdash.runtime.cli:entrypoint"
+
+# The built-in demo backend: pure Python on the plugin SDK, synthetic demo data only. It loads
+# through this entry point like any external plugin; core never imports it.
+[project.entry-points."qdash.plugins"]
+demo_emulator = "qdash_demo_emulator.plugin:PLUGIN"
 
 [project.urls]
 Homepage = "https://github.com/oqtopus-team/qdash"
@@ -121,6 +128,7 @@ only-include = [
     "src/qdash/repository",
     "src/qdash/runtime",
     "src/qdash/workflow",
+    "src/qdash_demo_emulator",
 ]
 sources = ["src"]
 
@@ -139,6 +147,7 @@ only-include = [
     "src/qdash/repository",
     "src/qdash/runtime",
     "src/qdash/workflow",
+    "src/qdash_demo_emulator",
     "LICENSE",
     "README.md",
     "hatch_build.py",

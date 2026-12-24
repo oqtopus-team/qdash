@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = REPO_ROOT / "src/qdash/workflow/Dockerfile"
@@ -146,4 +148,8 @@ def test_worker_base_registers_the_bundled_plugin_sdk_without_extras() -> None:
     """
     pyproject = tomllib.loads((REPO_ROOT / "src/qdash/workflow/pyproject.toml").read_text())
 
-    assert "qdash-plugin-sdk" in pyproject["project"]["dependencies"]
+    names = {
+        canonicalize_name(Requirement(dependency).name)
+        for dependency in pyproject["project"]["dependencies"]
+    }
+    assert "qdash-plugin-sdk" in names

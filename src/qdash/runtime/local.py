@@ -8,8 +8,11 @@ Without Docker, the command runs every dependency itself, as children of one sup
    (:mod:`qdash.runtime.local_mongo`).
 2. ``prefect server start`` with its own ``PREFECT_HOME`` and SQLite database.
 3. The database migrations, ``python -m qdash.dbmodel.migration run --execute``.
-4. ``qdash server start --external`` for the API and the built web UI.
-5. ``qdash worker start``, unless ``--no-worker``.
+4. The first-run setup, ``python -m qdash.runtime.bootstrap`` (:mod:`qdash.runtime.bootstrap`):
+   the local admin and its project on an empty database and, with ``--demo``, the
+   ``demo_emulator`` chip and tasks. It never overwrites existing users, projects, or chips.
+5. ``qdash server start --external`` for the API and the built web UI.
+6. ``qdash worker start``, unless ``--no-worker``.
 
 Ctrl-C or SIGTERM stops them in reverse order. ``--ephemeral`` runs the same stack in a new
 temporary home that is deleted on exit and, by default, on free ports chosen by the OS.
@@ -69,6 +72,12 @@ DEFAULT_MONGO_PORT = 27018
 """Not 27017, so the local runtime never collides with a system or Compose MongoDB."""
 DEFAULT_WORK_POOL = "user-flows-pool"
 """As in ``qdash.common.work_pools``; repeated so the summary imports no workflow code."""
+DEMO_BACKEND = "demo_emulator"
+DEMO_CHIP_ID = "demo-16q"
+"""As in ``qdash.runtime.bootstrap``; repeated so the summary imports no database code."""
+UNAVAILABLE_FEATURES = (
+    "Agent Runtime and its /mcp endpoint, isolated metric script runner (Docker Compose only)"
+)
 
 PORT_NAMES = {"api": "QDash API/UI", "prefect": "Prefect server", "mongo": "MongoDB"}
 
@@ -83,6 +92,8 @@ class LocalOptions:
     mongod_path: str | None = None
     mongo_port: int | None = None
     prefect_port: int | None = None
+    demo: bool = False
+    """Set up the ``demo_emulator`` chip and make it the default backend."""
 
 
 @dataclass(frozen=True)
@@ -328,12 +339,25 @@ def api_argv(server: ServerOptions, ui_dir: Path | None, port: int) -> list[str]
         "--skip-migrations", "--no-banner", "--host", server.host, "--port", str(port),
         "--workers", str(server.workers),
     ]  # fmt: skip
-    if server.reload:
+    if server.dev:
+        argv.append("--dev")
+    elif server.reload:
         argv.append("--reload")
     if ui_dir is not None:
         argv += ["--ui-dir", str(ui_dir)]
     elif server.ui is False:
         argv.append("--no-ui")
+    return argv
+
+
+def bootstrap_argv(layout: InstanceLayout, *, demo: bool) -> list[str]:
+    """``python -m qdash.runtime.bootstrap`` for the instance in ``layout``."""
+    argv = [
+        sys.executable, "-m", "qdash.runtime.bootstrap",
+        "--credentials-file", str(layout.admin_credentials_file),
+    ]  # fmt: skip
+    if demo:
+        argv.append("--demo")
     return argv
 
 
@@ -364,6 +388,8 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
     layout, ports = plan.layout, plan.ports
     plain_env = service_env(layout, ports, None)
     db_env = service_env(layout, ports, plan.credentials)
+    if local.demo and not db_env.get("DEFAULT_BACKEND", "").strip():
+        db_env["DEFAULT_BACKEND"] = DEMO_BACKEND
     api_url = f"http://{url_host(server.host)}:{ports.api}"
     steps: list[Step] = [
         ServiceSpec(
@@ -407,6 +433,16 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
                 done_message="Database migrations applied",
             )
         )
+    steps.append(
+        TaskSpec(
+            name="First-run setup",
+            argv=bootstrap_argv(layout, demo=local.demo),
+            env=db_env,
+            log_name="bootstrap.log",
+            starting_message="Checking the local admin" + (" and demo chip" if local.demo else ""),
+            done_message="Local admin" + (" and demo chip" if local.demo else "") + " ready",
+        )
+    )
     steps.append(
         ServiceSpec(
             name="QDash API/UI",
@@ -542,6 +578,13 @@ def _state(
             "Data": str(layout.data_dir),
             "Logs": str(layout.logs_dir),
             "Credentials": f"{layout.credentials_file} (0600, not shown)",
+            "Admin login": f"{layout.admin_credentials_file} (0600, not shown)",
+            **(
+                {"Demo": f"chip {DEMO_CHIP_ID} on {DEMO_BACKEND} (synthetic data, no hardware)"}
+                if local.demo
+                else {}
+            ),
+            "Not available": UNAVAILABLE_FEATURES,
         },
         ui=plan.ui_dir is not None,
         instance_id=instance_id,
@@ -636,6 +679,7 @@ def run_local_server(
                     ),
                     title="QDash is running. Press Ctrl-C to stop.",
                 )
+                print_dev_hints(console, server, plan)
                 exited = supervisor.wait()
                 if exited is not None:
                     reporter.fail(f"{exited} exited unexpectedly; see {layout.logs_dir}")
@@ -665,6 +709,34 @@ def run_local_server(
         elif local.ephemeral:
             shutil.rmtree(home, ignore_errors=True)
             ui.ok(console, "Ephemeral data deleted", str(home))
+
+
+def dev_hints(server: ServerOptions, api_url: str, checkout: Path | None) -> list[str]:
+    """What ``--dev`` reloads, and how to run the web UI with hot reload from a checkout."""
+    if not server.dev:
+        return []
+    from qdash.runtime.server import UI_DEV_PORT, hmr_command
+
+    hints = ["The API restarts when QDash or editable plugin sources change."]
+    if checkout is not None and server.ui is not False and (checkout / "ui/package.json").is_file():
+        hints += [
+            f"Web UI with hot reload: run `{hmr_command(api_url)}` in {checkout}",
+            f"then open http://localhost:{UI_DEV_PORT} (the API stays at {api_url}/api).",
+        ]
+    return hints
+
+
+def print_dev_hints(console: Console, server: ServerOptions, plan: Plan) -> None:
+    """Print :func:`dev_hints` for the running instance."""
+    from qdash.runtime.server import checkout_root
+
+    api_url = f"http://{url_host(server.host)}:{plan.ports.api}"
+    from rich.markup import escape
+
+    for hint in dev_hints(server, api_url, checkout_root()):
+        console.print(f"  {escape(hint)}")
+    if server.dev:
+        console.print()
 
 
 def server_status(home: Path, console: Console) -> int:

@@ -4,7 +4,9 @@
   server on SQLite, the database migrations, the API with the built web UI, and the worker,
   stopped in reverse order on Ctrl-C (``qdash.runtime.local``). ``--ephemeral`` runs it in a
   temporary home deleted on exit; ``--external`` serves only the API and UI against the
-  MongoDB and Prefect the environment names, and starts or stops neither.
+  MongoDB and Prefect the environment names, and starts or stops neither. A managed
+  instance creates a local admin on its first start (``qdash.runtime.bootstrap``);
+  ``--demo`` adds the synthetic ``demo_emulator`` chip, and ``--dev`` reloads on source changes.
 - ``qdash server status`` and ``qdash server stop`` show and stop the managed instance.
 - ``qdash worker start`` sets up and starts the Prefect worker.
 - ``qdash version`` prints the QDash and Python versions and the installed plugins.
@@ -100,6 +102,7 @@ _LOCAL_ONLY_OPTIONS = (
     ("mongod_path", "--mongod-path"),
     ("mongo_port", "--mongo-port"),
     ("prefect_port", "--prefect-port"),
+    ("demo", "--demo"),
 )
 
 
@@ -133,6 +136,7 @@ def _server_start(args: argparse.Namespace) -> int:
         skip_migrations=args.skip_migrations,
         ui=args.ui,
         ui_dir=Path(args.ui_dir) if args.ui_dir else None,
+        dev=args.dev,
     )
     _path_overrides(args)
     if not args.external:
@@ -164,6 +168,7 @@ def _server_start_local(args: argparse.Namespace, options: ServerOptions) -> int
         mongod_path=args.mongod_path,
         mongo_port=args.mongo_port,
         prefect_port=args.prefect_port,
+        demo=args.demo,
     )
     try:
         return run_local_server(options, local, make_console(), version=qdash_version())
@@ -279,6 +284,14 @@ def _parser() -> argparse.ArgumentParser:
         "--no-worker", action="store_true", help="do not start the QDash worker"
     )
     server_start.add_argument(
+        "--demo",
+        action="store_true",
+        help=(
+            "set up the demo_emulator chip (synthetic data, never hardware) and make it the "
+            "default backend; existing chips and results are kept"
+        ),
+    )
+    server_start.add_argument(
         "--home",
         metavar="DIR",
         help="instance home for data, logs, and run state (default: $QDASH_HOME or "
@@ -315,6 +328,14 @@ def _parser() -> argparse.ArgumentParser:
         help="restart when the QDash sources change (development only)",
     )
     server_start.add_argument(
+        "--dev",
+        action="store_true",
+        help=(
+            "development mode: one API process that reloads when QDash or editable plugin "
+            "sources change, with web UI hot-reload instructions in a source checkout"
+        ),
+    )
+    server_start.add_argument(
         "--skip-migrations",
         action="store_true",
         help="start without applying pending database migrations",
@@ -324,8 +345,9 @@ def _parser() -> argparse.ArgumentParser:
         action=argparse.BooleanOptionalAction,
         default=None,
         help=(
-            "serve the built web UI at / and the API at /api (default: when a built UI is "
-            "bundled or --ui-dir is given); --no-ui serves the API alone"
+            "serve the built web UI at / and the API at /api (default: when --ui-dir is given, "
+            "a built UI is bundled, or a source checkout has ui/dist); --no-ui serves the API "
+            "alone"
         ),
     )
     server_start.add_argument(

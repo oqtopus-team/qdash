@@ -183,6 +183,19 @@ class ProjectService(ProjectOwnershipMixin):
             raise
         return project
 
+    def ensure_owner_membership(self, project: ProjectRecord) -> None:
+        """Give the project's owner the active owner membership ``create_project`` writes.
+
+        Idempotent; it restores the membership of a project whose creation was interrupted
+        after the insert.
+        """
+        self._ensure_membership(
+            project_id=project.project_id,
+            username=project.owner_username,
+            role=ProjectRole.OWNER,
+            status="active",
+        )
+
     def _delete_orphan_project(self, project: ProjectRecord) -> None:
         """Remove a project whose owner membership could not be written, logging a failure."""
         try:

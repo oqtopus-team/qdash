@@ -3,8 +3,9 @@
 ``qdash-qubex`` and ``qdash-qubex-emulator`` are the ``qubex`` extra, and ``qdash-slack`` the
 ``slack`` extra, of the root project, ``qdash-api``, and ``qdash-workflow``; none is a required
 dependency. The probe runs in a fresh interpreter in which an import hook refuses the plugins,
-the qubex library, and ``slack_sdk``, and entry point discovery returns no ``qdash.*`` entry
-point, as in an environment synced without the extras.
+the qubex library, ``slack_sdk``, and the built-in ``demo_emulator`` plugin that the ``qdash``
+wheel ships, and entry point discovery returns no ``qdash.*`` entry point, as in an environment
+synced without the extras.
 """
 
 from __future__ import annotations
@@ -26,7 +27,14 @@ PYPROJECTS = (
     "src/qdash/api/pyproject.toml",
     "src/qdash/workflow/pyproject.toml",
 )
-BLOCKED = ("qdash_qubex", "qdash_qubex_emulator", "qdash_slack", "qubex", "slack_sdk")
+BLOCKED = (
+    "qdash_qubex",
+    "qdash_qubex_emulator",
+    "qdash_slack",
+    "qdash_demo_emulator",
+    "qubex",
+    "slack_sdk",
+)
 
 PROBE = """
 import importlib.abc
