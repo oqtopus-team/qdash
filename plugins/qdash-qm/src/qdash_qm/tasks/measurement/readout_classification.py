@@ -14,11 +14,11 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     PreFitRawData,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
 )
 from qdash_qm.analysis.fitting import FitError, IQClassification, classify_iq_blobs
@@ -131,20 +131,12 @@ class ReadoutClassification(QMTask):
         params.qubit_frequency.optional(),
         params.readout_frequency.optional(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "n_shots": RunParameterSpec(
-            unit=Unit.none,
-            value_type="int",
-            default=1_000,
-            description="Single shots per prepared state",
-        ),
-        "relaxation_ns": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=500_000,
-            description="Wait after each readout for the qubit to relax",
-        ),
-    }
+    n_shots = int_param(default=1_000, description="Single shots per prepared state")
+    relaxation_ns = int_param(
+        default=500_000,
+        unit=Unit.ns,
+        description="Wait after each readout for the qubit to relax",
+    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.average_readout_fidelity,
         params.readout_fidelity_0,
@@ -160,14 +152,14 @@ class ReadoutClassification(QMTask):
             ValueError: If there are fewer than two shots or the relaxation is not a QUA wait.
 
         """
-        n_shots = check_count("n_shots", self.run_int("n_shots"))
+        n_shots = check_count("n_shots", self.n_shots)
         if n_shots < MIN_SHOTS:
             raise ValueError(
                 f"n_shots must be at least {MIN_SHOTS} to estimate each state's spread"
             )
-        relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
-        drive_hz = self.input_float("qubit_frequency", unit=Unit.Hz)
-        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
+        relaxation_ns = check_wait_ns("relaxation_ns", self.relaxation_ns)
+        drive_hz = self.inputs.get(params.qubit_frequency, unit=Unit.Hz)
+        readout_hz = self.inputs.get(params.readout_frequency, unit=Unit.Hz)
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,
@@ -235,10 +227,10 @@ class ReadoutClassification(QMTask):
             return self.reject(self.rejection(qid, problem or "no result"), figures=figures)
         return self.accept(
             outputs={
-                "average_readout_fidelity": classification.average_fidelity,
-                "readout_fidelity_0": classification.fidelity_0,
-                "readout_fidelity_1": classification.fidelity_1,
-                "readout_snr": classification.snr,
+                params.average_readout_fidelity: classification.average_fidelity,
+                params.readout_fidelity_0: classification.fidelity_0,
+                params.readout_fidelity_1: classification.fidelity_1,
+                params.readout_snr: classification.snr,
             },
             figures=figures,
         )

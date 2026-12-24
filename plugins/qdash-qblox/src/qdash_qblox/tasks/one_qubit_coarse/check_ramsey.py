@@ -12,12 +12,14 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
+    float_param,
     inputs,
+    int_param,
     outputs,
+    sweep_param,
 )
 from qdash_qblox.analysis.fitting import FitError, FitResult, fit_damped_cosine, project_iq
 from qdash_qblox.analysis.plotting import fit_figure
@@ -93,26 +95,19 @@ class CheckRamsey(QbloxTask):
         params.qubit_frequency.optional(),
         params.readout_frequency.optional(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "delay_range": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="np.arange",
-            default=(16, 20_016, 100),
-            description="Idle time between the X90 gates as [start, stop, step]",
-        ),
-        "detuning": RunParameterSpec(
-            unit=Unit.Hz,
-            value_type="float",
-            default=500_000.0,
-            description="Offset of the drive clock from the qubit frequency",
-        ),
-        "repetitions": RunParameterSpec(
-            unit=Unit.none,
-            value_type="int",
-            default=1024,
-            description="Repetitions averaged per delay",
-        ),
-    }
+    delay_range = sweep_param(
+        value_type="np.arange",
+        default=(16, 20_016, 100),
+        dtype=int,
+        unit=Unit.ns,
+        description="Idle time between the X90 gates as [start, stop, step]",
+    )
+    detuning = float_param(
+        default=500_000.0,
+        unit=Unit.Hz,
+        description="Offset of the drive clock from the qubit frequency",
+    )
+    repetitions = int_param(default=1024, description="Repetitions averaged per delay")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t2_star.with_description("T2* fitted from the decay of the Ramsey fringes"),
         params.ramsey_frequency.with_description("Frequency of the fitted Ramsey fringes"),
@@ -127,8 +122,8 @@ class CheckRamsey(QbloxTask):
                 Nyquist frequency of the delay step, or the count is invalid.
 
         """
-        delays_ns = check_delays_ns("delay_range", self.run_int_sweep("delay_range"))
-        detuning = self.run_float("detuning")
+        delays_ns = check_delays_ns("delay_range", self.delay_range)
+        detuning = self.detuning
         step_s = (delays_ns[1] - delays_ns[0]) / _NS_PER_S
         nyquist = 0.5 / step_s
         if detuning == 0 or abs(detuning) >= nyquist:
@@ -136,9 +131,9 @@ class CheckRamsey(QbloxTask):
                 f"detuning must be non-zero and below the {nyquist / _HZ_PER_MHZ:.3f} MHz "
                 "Nyquist frequency of the delay step"
             )
-        repetitions = check_count("repetitions", self.run_int("repetitions"))
-        qubit = self.frequency_hz("qubit_frequency", config, element, "f01")
-        readout = self.input_hz("readout_frequency")
+        repetitions = check_count("repetitions", self.repetitions)
+        qubit = self.frequency_hz(params.qubit_frequency, config, element, "f01")
+        readout = self.input_hz(params.readout_frequency)
         return ScheduleRequest(
             name=PROGRAM_NAME,
             element=element,
@@ -153,7 +148,7 @@ class CheckRamsey(QbloxTask):
             inputs={
                 "qubit_frequency_hz": qubit,
                 "readout_frequency_hz": self.frequency_hz(
-                    "readout_frequency", config, element, "readout"
+                    params.readout_frequency, config, element, "readout"
                 ),
             },
         )
@@ -202,8 +197,8 @@ class CheckRamsey(QbloxTask):
             figure,
             fit,
             {
-                "t2_star": (t2_us, None if tau_error is None else tau_error / _NS_PER_US),
-                "ramsey_frequency": (
+                params.t2_star: (t2_us, None if tau_error is None else tau_error / _NS_PER_US),
+                params.ramsey_frequency: (
                     fringe_mhz,
                     None if frequency_error is None else frequency_error * _NS_PER_S / _HZ_PER_MHZ,
                 ),

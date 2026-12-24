@@ -41,6 +41,7 @@ from qdash_laboneq.backend.mapping import PARAMETER_MAP
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from qdash.plugin_sdk import ParameterDef
     from qdash_laboneq.analysis.fitting import FitResult
     from qdash_laboneq.backend.qpu import QuantumElementView
 
@@ -88,16 +89,6 @@ class LabOneQTask(BaseTask):
 
         """
 
-    def run_count(self, key: str) -> int:
-        """Return run parameter ``key`` as a positive integer, such as an average count.
-
-        Raises:
-            TypeError: If the value is not a number.
-            ValueError: If the value is not a positive integral number.
-
-        """
-        return self.positive_count(key, self.run_int(key))
-
     def positive_count(self, key: str, value: int) -> int:
         """Return ``value``, read from run parameter ``key``, checked to be positive.
 
@@ -110,17 +101,6 @@ class LabOneQTask(BaseTask):
                 f"{self.name} run parameter {key!r} must be a positive integer: {value}"
             )
         return value
-
-    def run_increasing_sweep(self, key: str) -> np.ndarray:
-        """Return the points of sweep run parameter ``key`` as an array, strictly increasing.
-
-        Raises:
-            TypeError: If the value is not a sweep of numbers.
-            ValueError: If a point is not finite, there are fewer than two, or they do not
-                increase.
-
-        """
-        return self.increasing_points(key, self.run_sweep(key))
 
     def increasing_points(self, key: str, points: Sequence[float]) -> np.ndarray:
         """Return ``points``, read from sweep run parameter ``key``, as an increasing array.
@@ -260,7 +240,7 @@ class LabOneQTask(BaseTask):
         result: AcquisitionResult,
         figure: FigureArtifact,
         fit: FitResult,
-        outputs: Mapping[str, float | tuple[float, float | None]],
+        outputs: Mapping[ParameterDef[float], float | tuple[float, float | None]],
     ) -> PostProcessResult:
         """Return ``outputs`` with the figure, the fit's R², and the provenance warnings."""
         return self.accept(

@@ -12,12 +12,13 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
+    sweep_param,
 )
 from qdash_qm.analysis.fitting import FitError, FitResult, fit_exponential_decay, project_iq
 from qdash_qm.analysis.plotting import fit_figure
@@ -130,26 +131,19 @@ class CheckT1(QMTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         params.readout_frequency.optional(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "delay_range": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="np.arange",
-            default=(16, 200_000, 4_000),
-            description="Delay between the pi pulse and the readout as [start, stop, step]",
-        ),
-        "n_avg": RunParameterSpec(
-            unit=Unit.none,
-            value_type="int",
-            default=500,
-            description="Repetitions averaged on the controller per delay",
-        ),
-        "relaxation_ns": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=500_000,
-            description="Wait after each readout for the qubit to relax",
-        ),
-    }
+    delay_range = sweep_param(
+        value_type="np.arange",
+        default=(16, 200_000, 4_000),
+        dtype=int,
+        unit=Unit.ns,
+        description="Delay between the pi pulse and the readout as [start, stop, step]",
+    )
+    n_avg = int_param(default=500, description="Repetitions averaged on the controller per delay")
+    relaxation_ns = int_param(
+        default=500_000,
+        unit=Unit.ns,
+        description="Wait after each readout for the qubit to relax",
+    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t1.with_description("T1 fitted from the decay of the projected IQ signal"),
     )
@@ -163,10 +157,10 @@ class CheckT1(QMTask):
                 or the stored readout frequency is not a finite number.
 
         """
-        delays_ns = check_delay_sweep("delay_range", self.run_int_sweep("delay_range"))
-        n_avg = check_count("n_avg", self.run_int("n_avg"))
-        relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
-        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
+        delays_ns = check_delay_sweep("delay_range", self.delay_range)
+        n_avg = check_count("n_avg", self.n_avg)
+        relaxation_ns = check_wait_ns("relaxation_ns", self.relaxation_ns)
+        readout_hz = self.inputs.get(params.readout_frequency, unit=Unit.Hz)
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,
@@ -233,7 +227,7 @@ class CheckT1(QMTask):
             )
         error = fit.errors["tau"]
         return self.accept(
-            outputs={"t1": (t1_us, None if error is None else error / _NS_PER_US)},
+            outputs={params.t1: (t1_us, None if error is None else error / _NS_PER_US)},
             figures=[figure],
             quality_metrics=quality,
         )

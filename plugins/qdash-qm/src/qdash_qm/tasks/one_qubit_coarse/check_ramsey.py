@@ -32,12 +32,13 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
+    sweep_param,
 )
 from qdash_qm.analysis.fitting import FitError, FitResult, fit_damped_cosine, project_iq
 from qdash_qm.analysis.plotting import Series, series_figure
@@ -183,32 +184,24 @@ class CheckRamsey(QMTask):
         params.qubit_frequency.optional(),
         params.readout_frequency.optional(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "delay_range": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="np.arange",
-            default=(16, 40_016, 500),
-            description="Wait between the two x90 pulses as [start, stop, step]",
-        ),
-        "detuning": RunParameterSpec(
-            unit=Unit.Hz,
-            value_type="int",
-            default=250_000,
-            description="Virtual detuning applied by frame rotation, with either sign",
-        ),
-        "n_avg": RunParameterSpec(
-            unit=Unit.none,
-            value_type="int",
-            default=200,
-            description="Repetitions averaged on the controller per delay",
-        ),
-        "relaxation_ns": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=500_000,
-            description="Wait after each readout for the qubit to relax",
-        ),
-    }
+    delay_range = sweep_param(
+        value_type="np.arange",
+        default=(16, 40_016, 500),
+        dtype=int,
+        unit=Unit.ns,
+        description="Wait between the two x90 pulses as [start, stop, step]",
+    )
+    detuning = int_param(
+        default=250_000,
+        unit=Unit.Hz,
+        description="Virtual detuning applied by frame rotation, with either sign",
+    )
+    n_avg = int_param(default=200, description="Repetitions averaged on the controller per delay")
+    relaxation_ns = int_param(
+        default=500_000,
+        unit=Unit.ns,
+        description="Wait after each readout for the qubit to relax",
+    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.ramsey_frequency.with_description(
             "Fringe frequency fitted with the virtual detuning added"
@@ -229,8 +222,8 @@ class CheckRamsey(QMTask):
                 invalid.
 
         """
-        delays_ns = check_delay_sweep("delay_range", self.run_int_sweep("delay_range"))
-        detuning_hz = self.run_int("detuning")
+        delays_ns = check_delay_sweep("delay_range", self.delay_range)
+        detuning_hz = self.detuning
         if detuning_hz <= 0:
             raise ValueError(f"detuning must be a positive number of Hz, got {detuning_hz}")
         largest_step_s = float(np.max(np.diff(delays_ns))) * _S_PER_NS
@@ -239,10 +232,10 @@ class CheckRamsey(QMTask):
                 f"detuning {detuning_hz} Hz is above the Nyquist frequency of the "
                 f"{largest_step_s / _S_PER_NS:.0f} ns delay step; shorten the step"
             )
-        n_avg = check_count("n_avg", self.run_int("n_avg"))
-        relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
-        drive_hz = self.input_float("qubit_frequency", unit=Unit.Hz)
-        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
+        n_avg = check_count("n_avg", self.n_avg)
+        relaxation_ns = check_wait_ns("relaxation_ns", self.relaxation_ns)
+        drive_hz = self.inputs.get(params.qubit_frequency, unit=Unit.Hz)
+        readout_hz = self.inputs.get(params.readout_frequency, unit=Unit.Hz)
         signs = np.repeat(np.asarray(DETUNING_SIGNS, dtype=np.float64), len(delays_ns))
         return QuaProgramRequest(
             name=PROGRAM_NAME,
@@ -362,17 +355,17 @@ class CheckRamsey(QMTask):
         minus_tau_error = fits[-1].errors["tau"]
         return self.accept(
             outputs={
-                "ramsey_frequency": (
+                params.ramsey_frequency: (
                     f_plus / _HZ_PER_MHZ,
                     None if plus_f_error is None else plus_f_error / _S_PER_NS / _HZ_PER_MHZ,
                 ),
-                "qubit_frequency": (
+                params.qubit_frequency: (
                     qubit_hz / _HZ_PER_GHZ,
                     None
                     if plus_f_error is None or minus_f_error is None
                     else math.hypot(plus_f_error, minus_f_error) / 2 / _S_PER_NS / _HZ_PER_GHZ,
                 ),
-                "t2_star": (
+                params.t2_star: (
                     t2_us,
                     None
                     if plus_tau_error is None or minus_tau_error is None

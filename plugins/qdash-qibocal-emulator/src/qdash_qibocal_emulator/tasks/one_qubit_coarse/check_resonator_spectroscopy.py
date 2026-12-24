@@ -14,6 +14,8 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
+    float_param,
+    int_param,
     outputs,
 )
 from qdash_qibocal_emulator.tasks import params
@@ -65,31 +67,23 @@ class CheckResonatorSpectroscopy(QibocalEmulatorTask):
                 "frequency_width around the platform's probe frequency."
             ),
         ),
-        "frequency_width": RunParameterSpec(
-            unit=Unit.MHz,
-            value_type="float",
-            default=20.0,
-            description="Sweep width around the probe frequency when frequency_range is blank",
-        ),
-        "frequency_step": RunParameterSpec(
-            unit=Unit.MHz,
-            value_type="float",
-            default=0.2,
-            description="Sweep step when frequency_range is blank",
-        ),
-        "readout_amplitude": RunParameterSpec(
-            unit=Unit.au,
-            value_type="float",
-            default=0.1,
-            description="Readout probe amplitude",
-        ),
-        "shots": RunParameterSpec(
-            unit=Unit.none,
-            value_type="int",
-            default=1024,
-            description="Number of shots per frequency point",
-        ),
     }
+    frequency_width = float_param(
+        default=20.0,
+        unit=Unit.MHz,
+        description="Sweep width around the probe frequency when frequency_range is blank",
+    )
+    frequency_step = float_param(
+        default=0.2,
+        unit=Unit.MHz,
+        description="Sweep step when frequency_range is blank",
+    )
+    readout_amplitude = float_param(
+        default=0.1,
+        unit=Unit.au,
+        description="Readout probe amplitude",
+    )
+    shots = int_param(default=1024, description="Number of shots per frequency point")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.readout_frequency.with_description(
             "Readout frequency fitted by Qibocal resonator spectroscopy"
@@ -102,11 +96,11 @@ class CheckResonatorSpectroscopy(QibocalEmulatorTask):
             {
                 "frequency": frequency_sweep(
                     self.optional_run_bounds("frequency_range"),
-                    self.run_float("frequency_width"),
-                    self.run_float("frequency_step"),
+                    self.frequency_width,
+                    self.frequency_step,
                 ),
-                "amplitude": self.run_float("readout_amplitude"),
-                "nshots": self.run_int("shots"),
+                "amplitude": self.readout_amplitude,
+                "nshots": self.shots,
             },
         )
 
@@ -147,4 +141,6 @@ class CheckResonatorSpectroscopy(QibocalEmulatorTask):
         )
         if frequency_hz is None or frequency_hz <= 0:
             return self.reject(f"Resonator spectroscopy fit failed for qid={qid}", figures=[figure])
-        return self.accept(outputs={"readout_frequency": hz_to_ghz(frequency_hz)}, figures=[figure])
+        return self.accept(
+            outputs={params.readout_frequency: hz_to_ghz(frequency_hz)}, figures=[figure]
+        )

@@ -12,12 +12,13 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
+    sweep_param,
 )
 from qdash_qblox.analysis.fitting import FitError, FitResult, fit_cosine_rabi, project_iq
 from qdash_qblox.analysis.plotting import fit_figure
@@ -99,20 +100,13 @@ class CheckRabi(QbloxTask):
         params.qubit_frequency.optional(),
         params.readout_frequency.optional(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "amplitude_range": RunParameterSpec(
-            unit=Unit.au,
-            value_type="np.linspace",
-            default=(0.0, 0.3, 61),
-            description="amp180 of the X gate as [start, stop, num], a fraction of full scale",
-        ),
-        "repetitions": RunParameterSpec(
-            unit=Unit.none,
-            value_type="int",
-            default=1024,
-            description="Repetitions averaged per amplitude",
-        ),
-    }
+    amplitude_range = sweep_param(
+        value_type="np.linspace",
+        default=(0.0, 0.3, 61),
+        unit=Unit.au,
+        description="amp180 of the X gate as [start, stop, num], a fraction of full scale",
+    )
+    repetitions = int_param(default=1024, description="Repetitions averaged per amplitude")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.pi_amplitude.with_description("amp180 of the X gate that makes a pi rotation"),
         params.rabi_amplitude.with_description("Amplitude of the fitted Rabi oscillation (V)"),
@@ -129,11 +123,11 @@ class CheckRabi(QbloxTask):
         """
         amplitudes = check_amplitudes(
             "amplitude_range",
-            check_uniform_sweep("amplitude_range", self.run_sweep("amplitude_range")),
+            check_uniform_sweep("amplitude_range", self.amplitude_range),
         )
-        repetitions = check_count("repetitions", self.run_int("repetitions"))
-        qubit = self.input_hz("qubit_frequency")
-        readout = self.input_hz("readout_frequency")
+        repetitions = check_count("repetitions", self.repetitions)
+        qubit = self.input_hz(params.qubit_frequency)
+        readout = self.input_hz(params.readout_frequency)
         return ScheduleRequest(
             name=PROGRAM_NAME,
             element=element,
@@ -146,9 +140,11 @@ class CheckRabi(QbloxTask):
             axes={"amplitude": np.asarray(amplitudes)},
             parameters={"repetitions": repetitions},
             inputs={
-                "qubit_frequency_hz": self.frequency_hz("qubit_frequency", config, element, "f01"),
+                "qubit_frequency_hz": self.frequency_hz(
+                    params.qubit_frequency, config, element, "f01"
+                ),
                 "readout_frequency_hz": self.frequency_hz(
-                    "readout_frequency", config, element, "readout"
+                    params.readout_frequency, config, element, "readout"
                 ),
             },
         )
@@ -203,7 +199,7 @@ class CheckRabi(QbloxTask):
             figure,
             fit,
             {
-                "pi_amplitude": (pi_amplitude, fit.errors["pi_scale"]),
-                "rabi_amplitude": (fit.params["amplitude"], fit.errors["amplitude"]),
+                params.pi_amplitude: (pi_amplitude, fit.errors["pi_scale"]),
+                params.rabi_amplitude: (fit.params["amplitude"], fit.errors["amplitude"]),
             },
         )

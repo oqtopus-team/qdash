@@ -45,6 +45,7 @@ from qdash_qblox.tasks.provenance import ProvenanceArtifact
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from qdash.plugin_sdk import ParameterDef
     from qdash_qblox.analysis.fitting import FitResult
     from qdash_qblox.backend import NativeConfig
 
@@ -161,8 +162,8 @@ class QbloxTask(BaseTask):
 
         """
 
-    def input_hz(self, key: str) -> float | None:
-        """Return frequency input ``key``, declared in GHz, in Hz, or ``None`` when not set.
+    def input_hz(self, parameter: ParameterDef[float]) -> float | None:
+        """Return frequency input ``parameter``, declared in GHz, in Hz, or ``None`` when not set.
 
         ``None`` lets the schedule use the device element's clock; a supplied value must be a
         positive frequency, so a ``0`` is refused rather than mistaken for "not set".
@@ -172,16 +173,20 @@ class QbloxTask(BaseTask):
             ValueError: If the supplied frequency is not finite or not positive.
 
         """
-        value = self.input_float(key)
+        value = self.inputs.get(parameter)
         if value is None:
             return None
         if value <= 0:
-            raise ValueError(f"{self.name} input {key!r} must be a positive frequency: {value!r}")
+            raise ValueError(
+                f"{self.name} input {parameter.name!r} must be a positive frequency: {value!r}"
+            )
         return value * _HZ_PER_GHZ
 
-    def frequency_hz(self, key: str, config: NativeConfig, element: str, clock: str) -> float:
-        """Return frequency input ``key`` in Hz, or the element's ``clock`` when it is not set."""
-        value = self.input_hz(key)
+    def frequency_hz(
+        self, parameter: ParameterDef[float], config: NativeConfig, element: str, clock: str
+    ) -> float:
+        """Return frequency input ``parameter`` in Hz, or the element's ``clock`` when not set."""
+        value = self.input_hz(parameter)
         return self.element_hz(config, element, clock) if value is None else value
 
     @staticmethod
@@ -292,7 +297,7 @@ class QbloxTask(BaseTask):
         result: MeasurementResult,
         figure: FigureArtifact,
         fit: FitResult,
-        outputs: Mapping[str, float | tuple[float, float | None]],
+        outputs: Mapping[ParameterDef[float], float | tuple[float, float | None]],
     ) -> PostProcessResult:
         """Return ``outputs`` with the figure, the fit's R², and the origin warnings."""
         return self.accept(

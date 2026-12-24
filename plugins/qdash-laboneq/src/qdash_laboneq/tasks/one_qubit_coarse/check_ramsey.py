@@ -172,12 +172,12 @@ class CheckRamsey(LabOneQTask):
             figure,
             fit,
             {
-                "t2_star": (t2_star_us, None if tau_error is None else tau_error * _US_PER_S),
-                "ramsey_frequency": (
+                params.t2_star: (t2_star_us, None if tau_error is None else tau_error * _US_PER_S),
+                params.ramsey_frequency: (
                     fringe / _HZ_PER_MHZ,
                     None if frequency_error is None else frequency_error / _HZ_PER_MHZ,
                 ),
-                "qubit_frequency": (
+                params.qubit_frequency: (
                     (drive + detuning - fringe) / _HZ_PER_GHZ,
                     None if frequency_error is None else frequency_error / _HZ_PER_GHZ,
                 ),
