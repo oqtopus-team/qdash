@@ -9,11 +9,11 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
-    optional_float_param,
+    run_param,
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
@@ -38,59 +38,56 @@ class CheckWaveform(QubexTask):
         prerequisites=("None from calibration storage.",),
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
-    # A blank shots or interval passes None so Qubex uses its default, which int_param
-    # refuses. The interval default is also the integral float Qubex declares, which
-    # int_param would change in the recorded default.
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Number of shots for waveform measurement",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
-            description="Shot interval for waveform measurement",
-        ),
-    }
-    readout_amplitude = optional_float_param(
-        default=None,
-        unit=Unit.au,
-        description="Readout pulse amplitude. Uses qubex default when unset.",
-    )
-    readout_duration = optional_float_param(
-        default=None,
-        unit=Unit.ns,
-        description="Readout pulse duration. Uses qubex default when unset.",
-    )
-    readout_pre_margin = optional_float_param(
-        default=None,
-        unit=Unit.ns,
-        description="Readout pre-margin. Uses qubex default when unset.",
-    )
-    readout_post_margin = optional_float_param(
-        default=None,
-        unit=Unit.ns,
-        description="Readout post-margin. Uses qubex default when unset.",
-    )
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
-    def _blank_or_int(self, name: str) -> int | None:
-        """Integer run parameter ``name``, or None when blank so Qubex uses its default."""
-        return None if self._run_model(name).value is None else self.run_int(name)
+    class RunParams(TaskRunParams):
+        # A blank shots or interval passes None so Qubex uses its default. The interval
+        # default is the integral float Qubex declares, recorded as written.
+        shots: int | None = run_param(
+            CALIBRATION_SHOTS,
+            unit=Unit.au,
+            description="Number of shots for waveform measurement",
+        )
+        interval: int | None = run_param(
+            DEFAULT_INTERVAL,
+            unit=Unit.ns,
+            description="Shot interval for waveform measurement",
+        )
+        readout_amplitude: float | None = run_param(
+            None,
+            unit=Unit.au,
+            description="Readout pulse amplitude. Uses qubex default when unset.",
+        )
+        readout_duration: float | None = run_param(
+            None,
+            unit=Unit.ns,
+            description="Readout pulse duration. Uses qubex default when unset.",
+        )
+        readout_pre_margin: float | None = run_param(
+            None,
+            unit=Unit.ns,
+            description="Readout pre-margin. Uses qubex default when unset.",
+        )
+        readout_post_margin: float | None = run_param(
+            None,
+            unit=Unit.ns,
+            description="Readout post-margin. Uses qubex default when unset.",
+        )
+
+    run_params = RunParams.bind()
+
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     def _check_waveform(self, backend: QubexBackend, targets: str | list[str]) -> Any:
         exp = self.get_experiment(backend)
+        run_params = self.run_params
         return exp.check_waveform(
             targets=targets,
-            n_shots=self._blank_or_int("shots"),
-            shot_interval=self._blank_or_int("interval"),
-            readout_amplitude=self.readout_amplitude,
-            readout_duration=self.readout_duration,
-            readout_pre_margin=self.readout_pre_margin,
-            readout_post_margin=self.readout_post_margin,
+            n_shots=run_params.shots,
+            shot_interval=run_params.interval,
+            readout_amplitude=run_params.readout_amplitude,
+            readout_duration=run_params.readout_duration,
+            readout_pre_margin=run_params.readout_pre_margin,
+            readout_post_margin=run_params.readout_post_margin,
         )
 
     @override

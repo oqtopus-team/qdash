@@ -6,19 +6,22 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+import numpy as np
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     outputs,
     run_logger,
+    run_param,
     set_figure_role,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.analysis.spectroscopy import (
@@ -194,53 +197,53 @@ class CheckResonatorSpectroscopy(QubexTask):
     )
     is_mux_level: ClassVar[bool] = True
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "frequency_range": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        frequency_range: tuple[float, ...] | None = sweep_param(
+            "np.arange",
+            None,
             unit=Unit.GHz,
-            value_type="np.arange",
-            default=None,
             description=(
                 "Frequency range as [start, stop, step] in GHz. Leave blank to use "
                 "the connected readout box's qubex default: low band "
                 "[5.75, 6.75, 0.002], high band [9.75, 10.75, 0.002]."
             ),
-        ),
-        "power_range": RunParameterSpec(
+        )
+        power_range: tuple[float, ...] = sweep_param(
+            "np.arange",
+            (-60, 5, 5),
             unit=Unit.dB,
-            value_type="np.arange",
-            default=(-60, 5, 5),
             description=(
                 "Power range as [start, stop, step] in dB. The qubex default is "
                 "[-60, 5, 5] dB. The stop value is exclusive."
             ),
-        ),
-        "shots": RunParameterSpec(
+        )
+        shots: int = run_param(
+            1024,
             unit=Unit.au,
-            value_type="int",
-            default=1024,
             description="Number of shots for resonator spectroscopy",
-        ),
-        "interval": RunParameterSpec(
+        )
+        interval: float = run_param(
+            DEFAULT_RESONATOR_SPECTROSCOPY_INTERVAL,
             unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_RESONATOR_SPECTROSCOPY_INTERVAL,
             description=(
                 "Time interval between shots. The 256 ns default leaves room for readout "
                 "skew padding on QuEL-1; 0 can fail when that padding exceeds 64 samples."
             ),
-        ),
-        "resonator_assignment_order": RunParameterSpec(
+        )
+        resonator_assignment_order: list[int] = run_param(
+            [3, 0, 2, 1],
             unit=Unit.none,
-            value_type="list",
-            default=[3, 0, 2, 1],
             description=(
                 "Qubit offsets within each MUX in increasing resonator-frequency order. "
                 "Enter a JSON array containing each offset from 0 to 3 exactly once. "
                 "The default is [3, 0, 2, 1]. For 16Q, use [0, 3, 1, 2] when the "
                 "frequency order is mux[0] < mux[3] < mux[1] < mux[2]."
             ),
-        ),
-    }
+        )
+
+    run_params = RunParams.bind()
+
     _analysis_config: ClassVar[EstimateResonatorFrequencyConfig] = (
         EstimateResonatorFrequencyConfig()
     )
@@ -442,14 +445,18 @@ class CheckResonatorSpectroscopy(QubexTask):
         """
         if self._auto_resolved_frequency_range:
             return None if qid is None else self._resolved_frequency_ranges.get(qid)
-        parameter = self.run_parameters["frequency_range"]
-        return None if parameter.value is None else parameter.get_value()
+        return self._recorded_frequency_range()
+
+    def _recorded_frequency_range(self) -> np.ndarray | None:
+        """The recorded ``frequency_range`` sweep points, or ``None`` when blank."""
+        points = self.run_params.frequency_range
+        return None if points is None else np.asarray(points, dtype=float)
 
     def _resonator_assignment_order(self) -> list[int]:
         """Return a validated frequency-sorted permutation of MUX offsets."""
-        value = self.run_parameters["resonator_assignment_order"].get_value()
+        value = self.run_params.resonator_assignment_order
         peak_positions_from_assignment_order(value)
-        return [int(offset) for offset in value]
+        return value
 
     @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
@@ -469,7 +476,7 @@ class CheckResonatorSpectroscopy(QubexTask):
         box = exp.ctx.experiment_system.get_readout_box_for_qubit(label)
         parameter.value = tuple(box.traits.default_readout_frequency_range)
         self._auto_resolved_frequency_range = True
-        self._resolved_frequency_ranges[qid] = parameter.get_value()
+        self._resolved_frequency_ranges[qid] = self._recorded_frequency_range()
 
     def _measure(self, exp: Any, label: str, resonator_label: str, frequency_range: Any) -> Any:
         """Sweep ``label``'s MUX over ``frequency_range`` and readout power.
@@ -478,9 +485,10 @@ class CheckResonatorSpectroscopy(QubexTask):
         ``_resonator_sweep``; an experiment without its primitives falls back to
         Qubex ``resonator_spectroscopy``.
         """
-        power_range = self.run_parameters["power_range"].get_value()
-        n_shots = self.run_parameters["shots"].get_value()
-        shot_interval = self.run_parameters["interval"].get_value()
+        run_params = self.run_params
+        power_range = np.asarray(run_params.power_range, dtype=float)
+        n_shots = run_params.shots
+        shot_interval = run_params.interval
         with (
             guard_quel3_execution(f"resonator spectroscopy of {label}"),
             quel3_sweep_port_workaround(exp, resonator_label),
@@ -536,13 +544,14 @@ class CheckResonatorSpectroscopy(QubexTask):
             guard_quel3_execution(f"resonator spectroscopy of {', '.join(labels)}"),
             quel3_sweep_ports_workaround(exp, [resonator_labels[label] for label in labels]),
         ):
+            run_params = self.run_params
             return centered_multi_mux_resonator_spectroscopy(
                 exp,
                 labels,
                 frequency_range=ranges,
-                power_range=self.run_parameters["power_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                power_range=np.asarray(run_params.power_range, dtype=float),
+                n_shots=run_params.shots,
+                shot_interval=run_params.interval,
             )
 
     @cached_property
