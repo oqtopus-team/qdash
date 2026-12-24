@@ -26,6 +26,7 @@ from qdash_qubex.tasks._runtime.context_restore import (
     RABI_CONTEXT_PARAMETERS,
     ZX90_INPUTS,
 )
+from qdash_qubex.tasks._runtime.fit_quality import optional_r2
 from qdash_qubex.tasks._runtime.input_loading import (
     RoleDataSources,
     coupling_role_data_sources,
@@ -412,6 +413,17 @@ class QubexTask(BaseTask):
         """
         exp = self.get_experiment(backend)
         return str(exp.get_qubit_label(int(qid)))
+
+    def fit_r2(self, backend: "QubexBackend", qid: str, result: Any) -> float | None:
+        """``qid``'s fit R² in the Qubex ``result`` of a run, or ``None`` when it has none.
+
+        ``result`` is ``run``'s raw result, or in a batch the result of the group that
+        measured ``qid``. The default reads ``result.data[label].r2``; a task whose
+        result keeps its R² elsewhere overrides it. Only a ``postprocess`` decorated
+        with :func:`~qdash_qubex.tasks._runtime.fit_quality.reports_fit_r2` reports it.
+        """
+        label = self.get_qubit_label(backend, qid)
+        return optional_r2(result.data[label].r2)
 
     def get_resonator_label(self, backend: "QubexBackend", qid: str) -> str:
         """Get the resonator label for a given qubit ID.

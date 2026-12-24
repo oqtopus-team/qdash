@@ -22,6 +22,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
+from qdash_qubex.tasks._runtime.fit_quality import optional_r2, reports_fit_r2
 from qdash_qubex.tasks._runtime.output_units import from_ghz, to_ghz
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
@@ -182,6 +183,12 @@ class CheckCouplingStrength(QubexTask):
         }
 
     @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The R² Qubex reports in ``result.data["r2"]``, or ``None``."""
+        return optional_r2(result.data.get("r2"))
+
+    @override
+    @reports_fit_r2
     def postprocess(
         self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
@@ -259,4 +266,4 @@ class CheckCouplingStrength(QubexTask):
                 **self._run_kwargs(),
             )
 
-        return RunResult(raw_result=result, r2={qid: result.data.get("r2")})
+        return RunResult(raw_result=result)

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock
 
+import numpy as np
 import plotly.graph_objects as go
 import pytest
 
@@ -26,7 +27,7 @@ class _RabiData:
 
 
 class _PulseData:
-    def __init__(self, *, calib_value: float = 0.21, r2: float = 0.97) -> None:
+    def __init__(self, *, calib_value: float = 0.21, r2: Any = 0.97) -> None:
         self.calib_value = calib_value
         self.r2 = r2
 
@@ -228,24 +229,25 @@ def test_create_ef_pulse_tasks_publish_transition_specific_parameters(
         (CreateEFPIPulse, "calibrate_ef_pi_pulse"),
     ],
 )
+# A bool is no R²: float(True) would save and publish it as a perfect fit.
+@pytest.mark.parametrize("r2", [float("nan"), True, False, np.True_, np.False_], ids=repr)
 def test_create_ef_pulse_tasks_do_not_save_non_finite_fit(
     monkeypatch: pytest.MonkeyPatch,
     task_type: type[CreateEFHPIPulse | CreateEFPIPulse],
     method_name: str,
+    r2: Any,
 ) -> None:
     task = task_type()
     _set_inputs(task)
     exp = _experiment()
-    getattr(exp, method_name).return_value = SimpleNamespace(
-        data={"Q00-ef": _PulseData(r2=float("nan"))}
-    )
+    getattr(exp, method_name).return_value = SimpleNamespace(data={"Q00-ef": _PulseData(r2=r2)})
     save_calibration = MagicMock()
     monkeypatch.setattr(task, "save_calibration", save_calibration)
 
     run_result = task.run(_backend(exp), "0")
     processed = task.postprocess(_backend(exp), "0", run_result)
 
-    assert run_result.r2 == {"0": None}
+    assert processed.quality_metrics == {}
     assert processed.validation_error is not None
     save_calibration.assert_not_called()
 

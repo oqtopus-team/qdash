@@ -18,10 +18,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks._multiplexed.one_qubit import (
-    OneQubitBatchRunner,
-    optional_r2,
-)
+from qdash_qubex.tasks._multiplexed.one_qubit import OneQubitBatchRunner
 from qdash_qubex.tasks.base import (
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
@@ -96,10 +93,10 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
     def postprocess(
         self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
-        label = self.get_qubit_label(backend, qid)
         return self._postprocess_interleaved_rb(
+            backend,
+            qid,
             run_result,
-            label,
             fidelity_name="x90_gate_fidelity",
             depolarizing_rate_name="x90_depolarizing_rate",
         )
@@ -136,7 +133,6 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
             measure_group=self._measure_group,
             max_targets_per_acquisition=GROUP_RB_MAX_TARGETS_PER_ACQUISITION,
             check_qubit=partial(check_drag_hpi_pulse, self),
-            group_r2=self._group_r2,
         )
 
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
@@ -155,6 +151,3 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
                 **self._rb_sampling_kwargs(),
             )
         return dict.fromkeys(qids, result)
-
-    def _group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
-        return optional_r2(result[self.get_qubit_label(backend, qid)]["rb_fit_result"]["r2"])

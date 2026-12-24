@@ -234,6 +234,6 @@ def test_ramsey_run_logs_without_a_prefect_run_context(monkeypatch: pytest.Monke
 
     result = task.run(_backend(exp), "0")
 
-    assert result.r2 == {"0": 0.9}
+    assert task.fit_r2(_backend(exp), "0", result.raw_result) == 0.9
     assert axes == {"X": {"Q00": 0.2}, "Y": {"Q00": 0.2}}
     assert exp.params.readout_amplitude == {"Q00": 0.01}

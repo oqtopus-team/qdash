@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING, Any, Protocol
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
 from qdash.workflow.engine.task.errors import ends_batch, is_persistence_failure
 from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
-from qdash.workflow.engine.task.postprocess_policy import record_r2_metric
 from qdash.workflow.engine.task.types import (
     PostprocessValidationError,
     TaskPersistenceError,
@@ -51,22 +50,17 @@ class ResultApplier(Protocol):
         self,
         task: "TaskProtocol",
         backend: "BaseBackend",
-        run_result: "RunResult",
         postprocess_result: "PostProcessResult",
         qid: str,
         execution_record: "ExecutionRecord | None",
-        *,
-        require_r2: bool = False,
     ) -> dict[str, Any]: ...
 
 
 class MuxDistributor:
     """Distributes MUX task results from a representative qubit to other qubits.
 
-    Each member's R² is evaluated independently. A task with ``is_mux_level = True``
-    that sets ``RunResult.r2`` must therefore give an entry for every member qid it
-    distributes to, or omit ``r2`` entirely; a member missing from a non-empty
-    ``r2`` is recorded as failed and none of its outputs are committed.
+    Each member's R² is evaluated independently, from the ``quality_metrics`` of the
+    member's own postprocess result.
 
     Parameters
     ----------
@@ -289,26 +283,10 @@ class MuxDistributor:
             self._state_manager.put_run_parameters(
                 task_name, deepcopy(run_parameters), task_type, target_qid
             )
-            record_r2_metric(
-                self._state_manager,
-                task_name,
-                task_type,
-                target_qid,
-                run_result.r2.get(target_qid) if run_result.r2 is not None else None,
-            )
-
             postprocess_result = task.postprocess(backend, target_qid, run_result)
             if postprocess_result:
                 # Each member is judged on its own R², not the representative's.
-                apply(
-                    task,
-                    backend,
-                    run_result,
-                    postprocess_result,
-                    target_qid,
-                    execution_record,
-                    require_r2=True,
-                )
+                apply(task, backend, postprocess_result, target_qid, execution_record)
 
             self._state_manager.update_task_status_to_completed(
                 task_name, f"{task_name} completed (MUX distribution)", task_type, target_qid

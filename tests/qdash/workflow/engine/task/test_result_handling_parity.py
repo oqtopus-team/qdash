@@ -175,8 +175,10 @@ def test_mux_member_r2_is_recorded_and_judged_like_a_single_run(
     harness.assert_failed_without_outputs("1")
     assert message in harness.task("1").message
     assert harness.task("2").quality_metrics == {QUALITY_METRIC_R2: 0.95}
-    recorded = harness.task("1").quality_metrics[QUALITY_METRIC_R2]
-    assert recorded == member_r2 or (math.isnan(recorded) and math.isnan(member_r2))
+    # A non-finite R² is judged but never stored as a quality metric.
+    assert harness.task("1").quality_metrics.get(QUALITY_METRIC_R2) == (
+        None if math.isnan(member_r2) else member_r2
+    )
     # The rejected member still updates its calibration note, as a single run does.
     assert harness.notes.updates == ["0", "1", "2"]
 

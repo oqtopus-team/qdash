@@ -363,7 +363,12 @@ def test_two_backends_in_one_process_never_run_at_once(make_backend, sessions):
 
 
 def test_calibration_data_without_a_bound_reader_reads_nothing():
-    assert TergiteEmulatorBackend({"chip_id": "emu", "project_id": "p"}).calibration_data("0") == {}
+    assert (
+        TergiteEmulatorBackend({"chip_id": "emu", "project_id": "p"}).get_qubit_calibration_data(
+            "0"
+        )
+        == {}
+    )
 
 
 def test_calibration_data_reads_the_bound_reader(store):
@@ -371,8 +376,8 @@ def test_calibration_data_reads_the_bound_reader(store):
     backend = TergiteEmulatorBackend({"chip_id": "emu"})
     backend.bind_calibration_data_provider(store)
 
-    assert backend.calibration_data("0") == {"t1": {"value": 40.0, "unit": "μs"}}
-    assert backend.calibration_data("1") == {}
+    assert backend.get_qubit_calibration_data("0") == {"t1": {"value": 40.0, "unit": "μs"}}
+    assert backend.get_qubit_calibration_data("1") == {}
 
 
 def _all_imports(path: Path) -> list[str]:

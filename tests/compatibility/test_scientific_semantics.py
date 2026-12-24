@@ -34,6 +34,7 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
     Unit,
+    r2_quality_metrics,
 )
 from qdash.repository.chip import MongoChipRepository
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
@@ -205,12 +206,13 @@ class TestTaskResultValidation:
             TaskResultProcessor().validate_r2({"0": r2}, "0", threshold=0.0)
         assert _probe_task().r2_is_lower_than_threshold(r2) is True
 
-    # RunResult validates R² as a float, so only non-finite values reach the policy.
+    # quality_metrics refuses a non-finite R², so only a result changed after it was built
+    # (here built without validation) can reach the policy with one.
     @pytest.mark.parametrize("r2", NON_FINITE)
     def test_invalid_r2_fails_the_task_with_a_clear_message(self, r2: float) -> None:
-        run_result = RunResult(raw_result=None, r2={"0": r2})
+        result = PostProcessResult.model_construct(output_parameters={}, quality_metrics={"r2": r2})
 
-        evaluation = evaluate_r2(TaskResultProcessor(), _probe_task(), run_result, "0")
+        evaluation = evaluate_r2(TaskResultProcessor(), _probe_task(), "0", result)
 
         assert evaluation.passed is False
         with pytest.raises(ValueError, match="CheckProbe R² value is not finite"):
@@ -218,33 +220,40 @@ class TestTaskResultValidation:
 
     def test_missing_r2_is_not_an_invalid_r2(self) -> None:
         processor, task = TaskResultProcessor(), _probe_task()
-        missing_for_qid = evaluate_r2(processor, task, RunResult(raw_result=None, r2={}), "0")
+        without_r2 = PostProcessResult(output_parameters={})
 
         assert processor.validate_r2({"0": None}, "0") is True
-        assert evaluate_r2(processor, task, RunResult(raw_result=None), "0") is R2_PASSED
-        # A run that reports R² but none for this qid fails without an error message.
-        assert missing_for_qid.passed is False
-        assert missing_for_qid.error_message is None
+        assert evaluate_r2(processor, task, "0", without_r2) is R2_PASSED
+        # A fit without an R² reports no metric rather than an invalid one.
+        assert r2_quality_metrics(None) == {}
 
     # Without the check, Pydantic would store True as 1.0, a perfect fit.
     @pytest.mark.parametrize("flag", [True, False])
     def test_boolean_r2_is_rejected_when_the_result_is_built(self, flag: bool) -> None:
-        with pytest.raises(ValidationError, match="not a bool"):
-            RunResult(raw_result={}, r2={"0": flag})
+        with pytest.raises(ValidationError, match="not bools"):
+            PostProcessResult(output_parameters={}, quality_metrics={"r2": flag})
+        assert r2_quality_metrics(flag) == {}
 
-    @pytest.mark.parametrize("r2", [0.0, None])
-    def test_zero_and_missing_r2_are_kept(self, r2: float | None) -> None:
-        run_result = RunResult(raw_result={}, r2={"0": r2})
+    def test_zero_r2_is_kept(self) -> None:
+        result = PostProcessResult(output_parameters={}, quality_metrics=r2_quality_metrics(0.0))
 
-        assert run_result.r2 == {"0": r2}
-        assert run_result.r2 is not None
-        assert type(run_result.r2["0"]) is type(r2)
+        assert result.quality_metrics == {"r2": 0.0}
+        assert type(result.quality_metrics["r2"]) is float
+
+    def test_the_removed_run_result_r2_is_refused(self) -> None:
+        with pytest.raises(ValidationError, match=r"RunResult\.r2 was removed"):
+            RunResult.model_validate({"raw_result": {}, "r2": {"0": 0.9}})
 
     def test_boolean_r2_that_bypasses_validation_is_still_rejected(self) -> None:
-        run_result = RunResult.model_construct(raw_result={}, r2={"0": True})
+        result = PostProcessResult.model_construct(
+            output_parameters={}, quality_metrics={"r2": True}
+        )
 
         with pytest.raises(R2ValidationError, match="not finite"):
-            TaskResultProcessor().validate_r2(run_result.r2, "0", threshold=0.0)
+            TaskResultProcessor().validate_r2(
+                {"0": result.quality_metrics["r2"]}, "0", threshold=0.0
+            )
+        assert evaluate_r2(TaskResultProcessor(), _probe_task(), "0", result).passed is False
 
     @pytest.mark.parametrize("fidelity", [None, 0, 0.0, 0.5, 1, 1.0])
     def test_fidelity_bounds_are_inclusive(self, fidelity: float | None) -> None:

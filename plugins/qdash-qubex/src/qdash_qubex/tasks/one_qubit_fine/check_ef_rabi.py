@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
@@ -19,6 +18,7 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
     outputs,
+    r2_quality_metrics,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
@@ -173,11 +173,9 @@ class CheckEFRabi(QubexTask):
                 shot_interval=self.run_parameters["interval"].get_value(),
                 plot=False,
             )
-        rabi_param = result.rabi_params[ef_label]
-        r2 = float(rabi_param.r2) if math.isfinite(float(rabi_param.r2)) else None
-        if self._validation_error(rabi_param, ef_label) is None:
+        if self._validation_error(result.rabi_params[ef_label], ef_label) is None:
             self.save_calibration(backend)
-        return RunResult(raw_result=result, r2={qid: r2})
+        return RunResult(raw_result=result)
 
     @override
     def postprocess(
@@ -204,4 +202,5 @@ class CheckEFRabi(QubexTask):
             output_parameters=self.output_parameters,
             figures=[result.data[ef_label].fit()["fig"]],
             validation_error=self._validation_error(param, ef_label),
+            quality_metrics=r2_quality_metrics(param.r2),
         )

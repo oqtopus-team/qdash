@@ -127,7 +127,7 @@ def test_paired_irb_uses_calibrated_pulses_and_publishes_v2_fidelity(
     assert key in metrics
     assert task.name in get_tasks("qubex")
     assert BaseTask.registry["qubex"][task.name] is task_class
-    assert run_result.r2 == {qid: 0.85}
+    assert postprocess.quality_metrics == {"r2": 0.85}
     assert postprocess.validation_error is None
     assert list(postprocess.output_parameters) == [key]
     assert postprocess.output_parameters[key].value == 0.992
@@ -262,6 +262,48 @@ def test_invalid_paired_irb_keeps_diagnostics_and_withholds_metrics(
     assert data.payload["diagnostics"]["warnings"] == ("Example diagnostic",)
 
 
+_BOOL_R2 = [True, False, np.True_, np.False_]
+
+
+@pytest.mark.parametrize(
+    ("reference_r2", "interleaved_r2"),
+    [
+        *((flag, flag) for flag in _BOOL_R2),
+        *((flag, 0.95) for flag in _BOOL_R2),
+        *((0.95, flag) for flag in _BOOL_R2),
+    ],
+    ids=repr,
+)
+def test_a_boolean_paired_irb_r2_is_refused_not_read_as_a_perfect_fit(
+    backend: "QubexBackend",
+    monkeypatch: pytest.MonkeyPatch,
+    reference_r2: Any,
+    interleaved_r2: Any,
+) -> None:
+    # float(True) is 1.0, which would pass any threshold as a perfect fit.
+    task = X90InterleavedRandomizedBenchmarkingV2()
+    _set_single_qubit_inputs(task)
+    result = _result(
+        "Q00",
+        reference={"fit": {"r_squared": reference_r2}, "trials": np.array([[0.98, 0.97]])},
+        interleaved={"fit": {"r_squared": interleaved_r2}, "trials": np.array([[0.96, 0.95]])},
+    )
+    monkeypatch.setattr(
+        irb, "paired_interleaved_randomized_benchmarking", Mock(return_value=result)
+    )
+    run_result = task.run(backend, "0")
+
+    fit_r2 = task.fit_r2(backend, "0", run_result.raw_result)
+    postprocess = task.postprocess(backend, "0", run_result)
+
+    assert fit_r2 is not None
+    assert np.isnan(fit_r2)
+    assert postprocess.quality_metrics == {}
+    assert postprocess.output_parameters == {}
+    assert postprocess.validation_error is not None
+    assert "finite R²" in postprocess.validation_error
+
+
 def test_paired_irb_stores_trials_and_uses_the_weaker_fit_for_r2_validation(
     backend: "QubexBackend", monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -276,7 +318,9 @@ def test_paired_irb_stores_trials_and_uses_the_weaker_fit_for_r2_validation(
     run_result = task.run(backend, "0")
 
     with pytest.raises(R2ValidationError, match=r"0\.6000"):
-        TaskResultProcessor().validate_r2(run_result.r2, "0", task.r2_threshold)
+        TaskResultProcessor().validate_r2(
+            {"0": task.fit_r2(backend, "0", run_result.raw_result)}, "0", task.r2_threshold
+        )
 
     (data,) = task.extract_raw_data(backend, "0", run_result)
     loaded = irb.PairedIRBData.load_netcdf(data.save_netcdf(tmp_path / "paired-irb.nc"))

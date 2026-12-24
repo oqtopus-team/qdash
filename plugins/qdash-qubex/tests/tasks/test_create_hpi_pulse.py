@@ -84,6 +84,7 @@ class PostprocessExperiment:
 
 class PulseCalibrationData:
     calib_value = 0.25
+    r2 = 0.98
 
     @staticmethod
     def fit() -> dict[str, go.Figure]:
@@ -154,7 +155,7 @@ def test_create_pulse_publishes_effective_duration(
     else:
         raw_result = {
             "beta": {"Q01": 0.1},
-            "amplitude": {"Q01": {"amplitude": 0.25, "fig": go.Figure()}},
+            "amplitude": {"Q01": {"amplitude": 0.25, "fig": go.Figure(), "r2": 0.98}},
         }
 
     result = task.postprocess(
@@ -165,6 +166,7 @@ def test_create_pulse_publishes_effective_duration(
 
     assert task_type.output_spec[output_name].default is None
     assert result.output_parameters[output_name].value == duration
+    assert result.quality_metrics == {"r2": 0.98}
 
 
 def test_restore_rabi_context_rejects_low_quality_database_value() -> None:

@@ -18,10 +18,8 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks._multiplexed.one_qubit import (
-    OneQubitBatchRunner,
-    optional_r2,
-)
+from qdash_qubex.tasks._multiplexed.one_qubit import OneQubitBatchRunner
+from qdash_qubex.tasks._runtime.fit_quality import optional_r2, reports_fit_r2
 from qdash_qubex.tasks.base import (
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
@@ -97,6 +95,7 @@ class RandomizedBenchmarking(RBTask):
     )
 
     @override
+    @reports_fit_r2
     def postprocess(
         self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
@@ -125,8 +124,7 @@ class RandomizedBenchmarking(RBTask):
                 **self._rb_sampling_kwargs(),
             )
         self.save_calibration(backend)
-        r2 = result[label]["r2"]
-        return RunResult(raw_result=result, r2={qid: r2})
+        return RunResult(raw_result=result)
 
     @cached_property
     @override
@@ -140,7 +138,6 @@ class RandomizedBenchmarking(RBTask):
             measure_group=self._measure_group,
             max_targets_per_acquisition=GROUP_RB_MAX_TARGETS_PER_ACQUISITION,
             check_qubit=partial(check_drag_hpi_pulse, self),
-            group_r2=self._group_r2,
         )
 
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
@@ -154,5 +151,7 @@ class RandomizedBenchmarking(RBTask):
             )
         return dict.fromkeys(qids, result)
 
-    def _group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+    @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The R² of the benchmark's decay fit."""
         return optional_r2(result[self.get_qubit_label(backend, qid)]["r2"])

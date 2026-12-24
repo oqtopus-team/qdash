@@ -141,7 +141,7 @@ class TergiteEmulatorTask(BaseTask):
         """Resolve the declared inputs from the qubit's stored calibration."""
         declarations = self.__class__.input_spec
         if declarations and qid and not self.input_parameters_from_snapshot:
-            stored = self.tergite_backend(backend).calibration_data(qid)
+            stored = self.tergite_backend(backend).get_qubit_calibration_data(qid)
             resolved = resolve_database_inputs(declarations, stored, self.input_parameters)
             # Keep what was stored before failing: QDash applies input overrides after a failed
             # resolve_inputs, and they may supply only the missing inputs.

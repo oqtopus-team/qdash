@@ -243,7 +243,7 @@ def test_check_rabi_run_ignores_unusable_r2_values(
 
     run_result = task.run(backend, "1")
 
-    assert run_result.r2 == {"1": expected}
+    assert task.fit_r2(backend, "1", run_result.raw_result) == expected
     exp.ctx.store_rabi_params.assert_not_called()
 
 
@@ -252,7 +252,7 @@ def test_check_rabi_run_survives_a_raising_fit_accessor() -> None:
 
     run_result = task.run(backend, "1")
 
-    assert run_result.r2 == {"1": 0.9}
+    assert task.fit_r2(backend, "1", run_result.raw_result) == 0.9
 
 
 def test_check_rabi_stores_accepted_params_in_postprocess(monkeypatch: pytest.MonkeyPatch) -> None:

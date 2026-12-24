@@ -128,13 +128,18 @@ class ZX90InterleavedRandomizedBenchmarking(InterleavedRBTask):
     )
 
     @override
+    def rb_label(self, backend: QubexBackend, qid: str) -> str:
+        """The coupling ``qid`` names: ZX90 is benchmarked on the coupling target."""
+        return self.get_coupling_label(backend, qid)
+
+    @override
     def postprocess(
         self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
-        label = self.get_coupling_label(backend, qid)
         return self._postprocess_interleaved_rb(
+            backend,
+            qid,
             run_result,
-            label,
             fidelity_name="zx90_gate_fidelity",
             depolarizing_rate_name="zx90_depolarizing_rate",
         )

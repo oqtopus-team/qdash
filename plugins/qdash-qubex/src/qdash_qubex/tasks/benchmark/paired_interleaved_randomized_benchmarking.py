@@ -10,7 +10,8 @@ from qubex.contrib.experiment import paired_interleaved_randomized_benchmarking
 from qubex.core import DataModel
 from typing_extensions import override
 
-from qdash.plugin_sdk import PostProcessResult, RunResult
+from qdash.plugin_sdk import PostProcessResult, RunResult, r2_quality_metrics
+from qdash_qubex.tasks._runtime.fit_quality import weakest_r2
 from qdash_qubex.tasks.base import QubexTask
 
 if TYPE_CHECKING:
@@ -81,23 +82,11 @@ class PairedIRBTask(QubexTask):
         )
         self.save_calibration(backend)
         payload = cast("dict[str, Any]", result[label])
-        reference_r2 = payload["reference"]["fit"]["r_squared"]
-        interleaved_r2 = payload["interleaved"]["fit"]["r_squared"]
-        r2 = None
-        if (
-            reference_r2 is not None
-            and interleaved_r2 is not None
-            and math.isfinite(reference_r2)
-            and math.isfinite(interleaved_r2)
-        ):
-            r2 = min(reference_r2, interleaved_r2)
-
         return RunResult(
             raw_result=_PairedIRBRunResult(
                 data=PairedIRBData(target=label, payload=payload),
                 figure=result.get_figure(label),
-            ),
-            r2={qid: r2},
+            )
         )
 
     def _run_single_qubit(
@@ -124,17 +113,31 @@ class PairedIRBTask(QubexTask):
         return [_paired_irb_raw(run_result).data]
 
     @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The weaker R² of the reference and interleaved decay fits, or ``None``.
+
+        ``None`` when either fit has no R² and NaN when either is not a finite number,
+        a bool included.
+        """
+        payload = result.data.payload
+        return weakest_r2(
+            (payload["reference"]["fit"]["r_squared"], payload["interleaved"]["fit"]["r_squared"])
+        )
+
+    @override
     def postprocess(
         self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         raw = _paired_irb_raw(run_result)
         result = raw.data.payload
+        r2 = self.fit_r2(backend, qid, raw)
+        quality_metrics = r2_quality_metrics(r2)
         fidelity = result["gate_fidelity"]
         error = result["gate_fidelity_err"]
         validation_error = None
         if not 0.0 <= fidelity <= 1.0:
             validation_error = f"{self.name} fidelity is outside [0, 1]: {fidelity}"
-        elif run_result.r2 is None or run_result.r2.get(qid) is None:
+        elif r2 is None or not math.isfinite(r2):
             validation_error = f"{self.name} requires finite R² for both decay fits"
         elif error is None:
             method = result["uncertainty_method"]
@@ -144,10 +147,17 @@ class PairedIRBTask(QubexTask):
 
         if validation_error is not None:
             return PostProcessResult(
-                output_parameters={}, figures=[raw.figure], validation_error=validation_error
+                output_parameters={},
+                figures=[raw.figure],
+                validation_error=validation_error,
+                quality_metrics=quality_metrics,
             )
 
         (parameter,) = self.output_parameters.values()
         parameter.value = fidelity
         parameter.error = error
-        return PostProcessResult(output_parameters=self.output_parameters, figures=[raw.figure])
+        return PostProcessResult(
+            output_parameters=self.output_parameters,
+            figures=[raw.figure],
+            quality_metrics=quality_metrics,
+        )

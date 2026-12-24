@@ -23,6 +23,7 @@ from qdash.plugin_sdk.parameters import (
 __all__ = [
     "PostProcessResult",
     "RunResult",
+    "r2_quality_metrics",
 ]
 
 _MEASURED_FIELDS = ("value", "error")
@@ -86,8 +87,9 @@ class PostProcessResult(BaseModel):
     quality_metrics : dict[str, float]
         Finite numeric fit metrics for this qid, such as ``"r2"``. QDash records them on
         the task result even when the result is rejected, and judges ``"r2"`` against the
-        task's ``r2_threshold`` in place of ``RunResult.r2`` for this qid. Bools, NaN, and
-        infinities are refused; leave a metric out when the fit did not produce one.
+        task's ``r2_threshold``. Bools, NaN, and infinities are refused; leave a metric out
+        when the fit did not produce one, and reject the result with ``validation_error``
+        when the task needs it. :func:`r2_quality_metrics` builds the ``"r2"`` entry.
     """
 
     model_config = {"arbitrary_types_allowed": True}
@@ -152,30 +154,35 @@ class PostProcessResult(BaseModel):
 
 
 class RunResult(BaseModel):
-    """Result class for task execution."""
+    """Result class for task execution.
+
+    ``raw_result`` carries the measurement from ``run`` to ``postprocess``. Fit quality,
+    such as R², is reported by ``postprocess`` in :attr:`PostProcessResult.quality_metrics`.
+    """
+
+    model_config = {"extra": "forbid"}
 
     raw_result: Any
-    r2: dict[str, float | None] | None = None
 
-    @field_validator("r2", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def _reject_bool_r2(cls, values: Any) -> Any:
-        """Reject a boolean R² before Pydantic coerces ``True``/``False`` to ``1.0``/``0.0``.
-
-        A coerced ``True`` would pass every threshold as a perfect fit. NumPy bools are
-        rejected too. ``None`` and non-finite floats pass through, so the result processor
-        reports them as a missing or failed fit.
-        """
-        booleans = (
-            sorted(str(qid) for qid, value in values.items() if _is_bool_like(value))
-            if isinstance(values, dict)
-            else []
-        )
-        if booleans:
-            msg = f"R² must be a number or None, not a bool (qids: {', '.join(booleans)})"
+    def _reject_removed_r2(cls, data: Any) -> Any:
+        """Refuse the removed ``r2`` field instead of silently dropping a task's R²."""
+        if isinstance(data, Mapping) and "r2" in data:
+            msg = (
+                "RunResult.r2 was removed; report R² from postprocess as "
+                "PostProcessResult(quality_metrics={'r2': value})"
+            )
             raise ValueError(msg)
-        return values
+        return data
 
-    def has_r2(self) -> bool:
-        """Check if the result has R2 value."""
-        return self.r2 is not None
+
+def r2_quality_metrics(r2: float | None) -> dict[str, float]:
+    """``{"r2": r2}`` as :attr:`PostProcessResult.quality_metrics`, or ``{}`` without a finite R².
+
+    A missing, bool, NaN, or infinite R² is left out, as ``quality_metrics`` refuses it; the
+    task rejects such a fit itself, for example with :meth:`BaseTask.check_fit_quality`.
+    """
+    if r2 is None or not _is_finite_real(r2):
+        return {}
+    return {"r2": float(r2)}

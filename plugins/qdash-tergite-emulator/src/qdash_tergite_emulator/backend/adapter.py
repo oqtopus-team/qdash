@@ -346,11 +346,3 @@ class TergiteEmulatorBackend(BaseBackend):
             if state is not None:
                 session.apply_parameters(target, state)
             return session.run_node(node_name, target)
-
-    def calibration_data(self, qid: str) -> Mapping[str, Any]:
-        """Return the stored calibration parameters of ``qid``, keyed by parameter name.
-
-        QDash binds the reader of the execution's project and chip; without one, such as
-        outside an execution, there is no stored data.
-        """
-        return self.get_qubit_calibration_data(qid)

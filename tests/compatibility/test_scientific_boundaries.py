@@ -401,10 +401,10 @@ class TestTaskResultProcessor:
             TaskResultProcessor().validate_r2(r2_by_qid, "0", threshold=0.0)
 
     @pytest.mark.parametrize("r2", UNVALIDATED_INVALID, ids=_stable_id)
-    def test_evaluate_r2_fails_a_run_result_built_without_validation(self, r2: object) -> None:
-        run_result = RunResult.model_construct(raw_result=None, r2={"0": r2})
+    def test_evaluate_r2_fails_a_result_built_without_validation(self, r2: object) -> None:
+        result = PostProcessResult.model_construct(output_parameters={}, quality_metrics={"r2": r2})
 
-        evaluation = evaluate_r2(TaskResultProcessor(), _probe_task(), run_result, "0")
+        evaluation = evaluate_r2(TaskResultProcessor(), _probe_task(), "0", result)
 
         assert evaluation.passed is False
         with pytest.raises(ValueError, match="R² value is not finite"):
@@ -413,14 +413,16 @@ class TestTaskResultProcessor:
     @pytest.mark.parametrize("flag", [np.bool_(True), np.bool_(False)], ids=_stable_id)
     def test_a_numpy_bool_r2_is_refused_end_to_end(self, flag: Any) -> None:
         # Pydantic would coerce np.True_ to 1.0, a perfect fit that passes any threshold.
-        with pytest.raises(ValidationError, match="not a bool"):
-            RunResult(raw_result={}, r2={"0": flag})
-        run_result = RunResult.model_construct(raw_result={}, r2={"0": flag})
+        with pytest.raises(ValidationError, match="not bools"):
+            PostProcessResult(output_parameters={}, quality_metrics={"r2": flag})
+        result = PostProcessResult.model_construct(
+            output_parameters={}, quality_metrics={"r2": flag}
+        )
         r2_by_qid: dict[str, Any] = {"0": flag}
 
         with pytest.raises(R2ValidationError, match="not finite"):
             TaskResultProcessor().validate_r2(r2_by_qid, "0", threshold=0.9)
-        assert evaluate_r2(TaskResultProcessor(), _probe_task(), run_result, "0").passed is False
+        assert evaluate_r2(TaskResultProcessor(), _probe_task(), "0", result).passed is False
         assert _probe_task().r2_is_lower_than_threshold(flag) is True
 
 

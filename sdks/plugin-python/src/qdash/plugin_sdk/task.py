@@ -27,7 +27,7 @@ from qdash.plugin_sdk.parameters import (
     compatible_value_type,
 )
 from qdash.plugin_sdk.qubit import resolve_qid
-from qdash.plugin_sdk.results import PostProcessResult, RunResult
+from qdash.plugin_sdk.results import PostProcessResult, RunResult, _is_finite_real
 from qdash.plugin_sdk.units import Unit, convert_unit, normalize_unit_label
 
 __all__ = ["BaseTask"]
@@ -146,6 +146,23 @@ class BaseTask(ABC):
         if _is_bool_like(r2) or not math.isfinite(r2):
             return True
         return r2 <= self.r2_threshold
+
+    def check_fit_quality(
+        self, *, r2: float, value: float, parameter_name: str, at_bound: bool = False
+    ) -> str | None:
+        """Return why a fit must not be stored, or ``None`` when it may.
+
+        A fit is refused when its R² or fitted ``value`` (named ``parameter_name``) is not
+        a finite number, when R² is at or below ``r2_threshold``, or when the fit ended at
+        the edge of its search range (``at_bound``).
+        """
+        if not (_is_finite_real(r2) and _is_finite_real(value)):
+            return f"the fit returned non-finite values (R²={r2}, {parameter_name}={value})"
+        if self.r2_is_lower_than_threshold(r2):
+            return f"R²={r2:.3f} is at or below the threshold {self.r2_threshold}"
+        if at_bound:
+            return f"the fitted {parameter_name} lies at the edge of the sweep's search range"
+        return None
 
     def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return ``qid``'s raw artifacts to persist before postprocessing.
