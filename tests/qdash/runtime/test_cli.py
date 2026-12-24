@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from qdash.runtime import cli
+from qdash.runtime.local import LocalOptions
 from qdash.runtime.server import ServerOptions
 from qdash.runtime.worker import WorkerOptions
 from qdash.workflow import start_worker
@@ -25,7 +26,7 @@ def _isolated_path_env(monkeypatch: pytest.MonkeyPatch) -> None:
     ``delenv(raising=False)`` alone records nothing for an unset variable, so a value the
     command sets would outlive the test; ``setenv`` first records the original state.
     """
-    for name in ("QDASH_CONFIG_DIR", "QDASH_LOG_DIR", "CALIB_DATA_PATH", "QDASH_HOME"):
+    for name in ("QDASH_CONFIG_DIR", "QDASH_LOG_DIR", "CALIB_DATA_PATH", "QDASH_HOME", "NO_COLOR"):
         monkeypatch.setenv(name, "")
         monkeypatch.delenv(name)
 
@@ -51,6 +52,10 @@ def test_help_lists_every_command(capsys: pytest.CaptureFixture[str]) -> None:
         (["server", "start", "--help"], ("--host", "--port", "--workers", "--reload")),
         (["server", "start", "--help"], ("--skip-migrations", "--config-dir", "--log-dir")),
         (["server", "start", "--help"], ("--ui", "--no-ui", "--ui-dir")),
+        (["server", "start", "--help"], ("--ephemeral", "--external", "--no-worker", "--home")),
+        (["server", "start", "--help"], ("--mongod-path", "--mongo-port", "--prefect-port")),
+        (["server", "status", "--help"], ("--home",)),
+        (["server", "stop", "--help"], ("--home", "--timeout")),
         (["worker", "start", "--help"], ("--pool", "--role", "--backend-only")),
         (["worker", "start", "--help"], ("--config-dir", "--log-dir", "--calib-data-dir")),
     ],
@@ -68,7 +73,14 @@ def test_start_help_lists_options(
 
 @pytest.mark.parametrize(
     "argv",
-    [[], ["bogus"], ["server"], ["server", "stop"], ["worker", "start", "--role", "nope"]],
+    [
+        [],
+        ["bogus"],
+        ["server"],
+        ["server", "restart"],
+        ["server", "start", "--ephemeral", "--external"],
+        ["worker", "start", "--role", "nope"],
+    ],
 )
 def test_invalid_command_lines_are_usage_errors(
     argv: list[str], capsys: pytest.CaptureFixture[str]
@@ -149,7 +161,7 @@ def test_server_start_builds_options_and_applies_paths(
     monkeypatch.setattr("qdash.runtime.server.start_server", started.append)
 
     argv = [
-        "server", "start", "--host", "192.0.2.10", "--port", "8080", "--workers", "3",
+        "server", "start", "--external", "--no-banner", "--host", "192.0.2.10", "--port", "8080", "--workers", "3",
         "--skip-migrations", "--config-dir", "conf", "--log-dir", "logs",
         "--calib-data-dir", str(tmp_path / "calib"),
     ]  # fmt: skip
@@ -163,12 +175,158 @@ def test_server_start_builds_options_and_applies_paths(
     assert Path(os.environ["CALIB_DATA_PATH"]) == (tmp_path / "calib").resolve()
 
 
-def test_server_start_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_external_server_start_defaults(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     started: list[ServerOptions] = []
     monkeypatch.setattr("qdash.runtime.server.start_server", started.append)
-    assert cli.main(["server", "start"]) == 0
+    monkeypatch.setattr(cli, "qdash_version", lambda: "9.8.7")
+    assert cli.main(["server", "start", "--external"]) == 0
     assert started == [ServerOptions()]
     assert started[0].host == "127.0.0.1"
+    out = capsys.readouterr().out
+    assert "external" in out
+    assert "v9.8.7" in out
+    assert "/api" in out
+
+
+def test_external_banner_hides_credentials_in_urls(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("qdash.runtime.server.start_server", lambda _options: None)
+    monkeypatch.setenv(
+        "PREFECT_API_URL", "https://review-user:review-password@prefect.example/api?token=secret"
+    )
+    monkeypatch.setenv("MONGO_HOST", "mongo-user:mongo-password@db.example")
+    assert cli.main(["server", "start", "--external"]) == 0
+    out = capsys.readouterr().out
+    for secret in ("review-password", "secret", "mongo-password"):
+        assert secret not in out
+    assert "prefect.example/api" in out
+
+
+def test_external_never_starts_the_local_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    def local(*_args: Any, **_kwargs: Any) -> int:
+        pytest.fail("--external must not start MongoDB or Prefect")
+
+    monkeypatch.setattr("qdash.runtime.local.run_local_server", local)
+    monkeypatch.setattr("qdash.runtime.server.start_server", lambda _options: None)
+    assert cli.main(["server", "start", "--external", "--no-banner"]) == 0
+
+
+def _record_local(monkeypatch: pytest.MonkeyPatch) -> list[tuple[ServerOptions, LocalOptions]]:
+    calls: list[tuple[ServerOptions, LocalOptions]] = []
+
+    def run(server: ServerOptions, local: LocalOptions, console: Any, *, version: str) -> int:
+        calls.append((server, local))
+        return 0
+
+    def external(_options: ServerOptions) -> None:
+        pytest.fail("the default mode is the managed local runtime")
+
+    monkeypatch.setattr("qdash.runtime.local.run_local_server", run)
+    monkeypatch.setattr("qdash.runtime.server.start_server", external)
+    return calls
+
+
+def test_server_start_defaults_to_the_local_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _record_local(monkeypatch)
+    assert cli.main(["server", "start"]) == 0
+    assert calls == [(ServerOptions(), LocalOptions())]
+
+
+def test_server_start_local_options(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    calls = _record_local(monkeypatch)
+    argv = [
+        "server", "start", "--no-worker", "--home", str(tmp_path), "--mongod-path", "/m/mongod",
+        "--mongo-port", "17018", "--prefect-port", "14200", "--port", "15715", "--no-ui",
+    ]  # fmt: skip
+    assert cli.main(argv) == 0
+    server, local = calls[0]
+    assert server == ServerOptions(port=15715, ui=False)
+    assert local == LocalOptions(
+        home=tmp_path,
+        worker=False,
+        mongod_path="/m/mongod",
+        mongo_port=17018,
+        prefect_port=14200,
+    )
+
+
+def test_server_start_ephemeral(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _record_local(monkeypatch)
+    assert cli.main(["server", "start", "--ephemeral", "--no-worker"]) == 0
+    assert calls == [(ServerOptions(), LocalOptions(ephemeral=True, worker=False))]
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (["--external", "--no-worker"], "--no-worker cannot be combined with --external"),
+        (["--external", "--home", "h", "--mongo-port", "1"], "--home, --mongo-port cannot"),
+        (["--external", "--mongod-path", "m"], "--mongod-path cannot be combined"),
+        (["--ephemeral", "--home", "h"], "--ephemeral uses a temporary home"),
+        (["--mongo-port", "0"], "--mongo-port must be between 1 and 65535"),
+        (["--prefect-port", "70000"], "--prefect-port must be between 1 and 65535"),
+    ],
+)
+def test_server_start_rejects_conflicting_modes(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    message: str,
+) -> None:
+    calls = _record_local(monkeypatch)
+    assert cli.main(["server", "start", *argv]) == cli.EXIT_USAGE
+    assert message in capsys.readouterr().err
+    assert calls == []
+
+
+def test_local_option_errors_are_usage_errors(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from qdash.runtime.server import ServerOptionsError
+
+    def invalid(*_args: Any, **_kwargs: Any) -> int:
+        raise ServerOptionsError("--reload runs a single process")
+
+    monkeypatch.setattr("qdash.runtime.local.run_local_server", invalid)
+    assert cli.main(["server", "start"]) == cli.EXIT_USAGE
+    assert "--reload" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("action", ["status", "stop"])
+def test_status_and_stop_use_the_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, action: str
+) -> None:
+    received: list[tuple[str, Path, dict[str, Any]]] = []
+
+    def record(name: str, code: int) -> Any:
+        def handler(home: Path, _console: Any, **kwargs: Any) -> int:
+            received.append((name, home, kwargs))
+            return code
+
+        return handler
+
+    monkeypatch.setattr("qdash.runtime.local.server_status", record("status", 3))
+    monkeypatch.setattr("qdash.runtime.local.server_stop", record("stop", 0))
+    expected = 3 if action == "status" else 0
+    assert cli.main(["server", action, "--home", str(tmp_path)]) == expected
+    assert received[0][:2] == (action, tmp_path.resolve())
+    if action == "stop":
+        assert received[0][2] == {"timeout": 60.0}
+
+    monkeypatch.setenv("QDASH_HOME", str(tmp_path / "default"))
+    cli.main(["server", action])
+    assert received[1][1] == (tmp_path / "default").resolve()
+
+
+def test_status_and_stop_without_an_instance(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["server", "status", "--home", str(tmp_path)]) == 3
+    assert cli.main(["server", "stop", "--home", str(tmp_path)]) == 0
+    assert "No local QDash server" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -186,20 +344,24 @@ def test_server_start_ui_options(
 ) -> None:
     started: list[ServerOptions] = []
     monkeypatch.setattr("qdash.runtime.server.start_server", started.append)
-    assert cli.main(["server", "start", *argv]) == 0
+    assert cli.main(["server", "start", "--external", "--no-banner", *argv]) == 0
     assert started == [ServerOptions(ui=ui, ui_dir=ui_dir)]
 
 
 def test_server_start_reports_a_missing_ui(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    argv = ["server", "start", "--ui-dir", str(tmp_path / "missing"), "--skip-migrations"]
+    argv = [
+        "server", "start", "--external", "--no-banner", "--ui-dir", str(tmp_path / "missing"),
+        "--skip-migrations",
+    ]  # fmt: skip
     assert cli.main(argv) == cli.EXIT_USAGE
     assert "holds no built UI" in capsys.readouterr().err
 
 
 def test_server_start_reports_invalid_options(capsys: pytest.CaptureFixture[str]) -> None:
-    assert cli.main(["server", "start", "--reload", "--workers", "2"]) == cli.EXIT_USAGE
+    argv = ["server", "start", "--external", "--no-banner", "--reload", "--workers", "2"]
+    assert cli.main(argv) == cli.EXIT_USAGE
     assert "--reload" in capsys.readouterr().err
 
 
@@ -244,7 +406,7 @@ def test_import_and_version_load_no_server_or_workflow_code(tmp_path: Path) -> N
         "with contextlib.redirect_stdout(io.StringIO()):\n"
         "    cli.main(['version'])\n"
         "heavy = ('qdash.api', 'qdash.workflow', 'qdash.dbmodel', 'qdash.sdk', 'uvicorn',"
-        " 'prefect', 'fastapi', 'pymongo')\n"
+        " 'prefect', 'fastapi', 'pymongo', 'rich', 'httpx', 'filelock')\n"
         "print(json.dumps(sorted(m for m in sys.modules"
         " if any(m == h or m.startswith(h + '.') for h in heavy))))\n"
     )

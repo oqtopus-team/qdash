@@ -1,7 +1,11 @@
 """The ``qdash`` command: run the QDash server and worker from an installed package.
 
-- ``qdash server start`` applies pending database migrations and serves the API, and the
-  built web UI from the same origin when one is available.
+- ``qdash server start`` runs a managed local instance: the official ``mongod``, a Prefect
+  server on SQLite, the database migrations, the API with the built web UI, and the worker,
+  stopped in reverse order on Ctrl-C (``qdash.runtime.local``). ``--ephemeral`` runs it in a
+  temporary home deleted on exit; ``--external`` serves only the API and UI against the
+  MongoDB and Prefect the environment names, and starts or stops neither.
+- ``qdash server status`` and ``qdash server stop`` show and stop the managed instance.
 - ``qdash worker start`` sets up and starts the Prefect worker.
 - ``qdash version`` prints the QDash and Python versions and the installed plugins.
 - ``qdash config ...`` is the qdash-sdk command (``qdash config init``), run unchanged.
@@ -24,6 +28,8 @@ from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+
+    from qdash.runtime.server import ServerOptions
 
 PROG = "qdash"
 DISTRIBUTION = "qdash"
@@ -87,8 +93,37 @@ def _path_overrides(args: argparse.Namespace) -> None:
     )
 
 
+_LOCAL_ONLY_OPTIONS = (
+    ("ephemeral", "--ephemeral"),
+    ("no_worker", "--no-worker"),
+    ("home", "--home"),
+    ("mongod_path", "--mongod-path"),
+    ("mongo_port", "--mongo-port"),
+    ("prefect_port", "--prefect-port"),
+)
+
+
+def _home(args: argparse.Namespace) -> Path:
+    from qdash.runtime.paths import qdash_home
+
+    return Path(args.home).expanduser().resolve() if args.home else qdash_home()
+
+
 def _server_start(args: argparse.Namespace) -> int:
     from qdash.runtime.server import ServerOptions, ServerOptionsError, start_server
+
+    if args.external:
+        given = [flag for name, flag in _LOCAL_ONLY_OPTIONS if getattr(args, name)]
+        if given:
+            _error(f"{', '.join(given)} cannot be combined with --external")
+            return EXIT_USAGE
+    elif args.ephemeral and args.home:
+        _error("--ephemeral uses a temporary home; it cannot be combined with --home")
+        return EXIT_USAGE
+    for flag, port in (("--mongo-port", args.mongo_port), ("--prefect-port", args.prefect_port)):
+        if port is not None and not 0 < port < 65536:
+            _error(f"{flag} must be between 1 and 65535")
+            return EXIT_USAGE
 
     options = ServerOptions(
         host=args.host,
@@ -100,6 +135,10 @@ def _server_start(args: argparse.Namespace) -> int:
         ui_dir=Path(args.ui_dir) if args.ui_dir else None,
     )
     _path_overrides(args)
+    if not args.external:
+        return _server_start_local(args, options)
+    if not args.no_banner:
+        _print_external_banner(options)
     # Shows the migration progress; the API replaces this configuration when it starts.
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO").upper(),
@@ -111,6 +150,70 @@ def _server_start(args: argparse.Namespace) -> int:
         _error(str(exc))
         return EXIT_USAGE
     return EXIT_OK
+
+
+def _server_start_local(args: argparse.Namespace, options: ServerOptions) -> int:
+    from qdash.runtime.console import make_console
+    from qdash.runtime.local import LocalOptions, run_local_server
+    from qdash.runtime.server import ServerOptionsError
+
+    local = LocalOptions(
+        home=Path(args.home) if args.home else None,
+        ephemeral=args.ephemeral,
+        worker=not args.no_worker,
+        mongod_path=args.mongod_path,
+        mongo_port=args.mongo_port,
+        prefect_port=args.prefect_port,
+    )
+    try:
+        return run_local_server(options, local, make_console(), version=qdash_version())
+    except ServerOptionsError as exc:
+        _error(str(exc))
+        return EXIT_USAGE
+
+
+def _print_external_banner(options: ServerOptions) -> None:
+    from qdash.runtime.console import (
+        MODE_EXTERNAL,
+        Endpoint,
+        InstanceSummary,
+        make_console,
+        print_banner,
+        print_summary,
+        redact,
+    )
+    from qdash.runtime.local import connect_host
+
+    port = options.port or int(os.environ.get("API_PORT", "").strip() or 5715)
+    url = f"http://{connect_host(options.host)}:{port}"
+    mongo = f"{os.environ.get('MONGO_HOST', 'mongo')}:{os.environ.get('MONGO_PORT', '27017')}"
+    # print_summary redacts every address too; these come from the environment and may embed
+    # credentials, so they are redacted here as well.
+    mongo = redact(mongo)
+    prefect = redact(os.environ.get("PREFECT_API_URL", "")) or "(Prefect default)"
+    console = make_console()
+    print_banner(console, qdash_version(), MODE_EXTERNAL)
+    endpoints = (
+        Endpoint("API", f"{url}/api"),
+        Endpoint("Web UI", f"{url} (when a built UI is available)"),
+        Endpoint("Prefect (external)", prefect),
+        Endpoint("MongoDB (external)", mongo),
+    )
+    print_summary(console, InstanceSummary(mode=MODE_EXTERNAL, endpoints=endpoints))
+
+
+def _server_status(args: argparse.Namespace) -> int:
+    from qdash.runtime.console import make_console
+    from qdash.runtime.local import server_status
+
+    return server_status(_home(args), make_console())
+
+
+def _server_stop(args: argparse.Namespace) -> int:
+    from qdash.runtime.console import make_console
+    from qdash.runtime.local import server_stop
+
+    return server_stop(_home(args), make_console(), timeout=args.timeout)
 
 
 def _worker_start(args: argparse.Namespace) -> int:
@@ -145,17 +248,59 @@ def _parser() -> argparse.ArgumentParser:
     server_actions = server.add_subparsers(dest="action", required=True, metavar="<action>")
     server_start = server_actions.add_parser(
         "start",
-        help="apply pending database migrations, then serve the API",
+        help="run QDash locally: MongoDB, Prefect, migrations, API/UI, and the worker",
         description=(
-            "Apply pending database migrations, then serve the QDash API with uvicorn. "
-            "Relative directories are resolved against the current directory."
+            "Run a managed local QDash instance: the official mongod, a Prefect server on "
+            "SQLite, the database migrations, the API and web UI, and the worker. Ctrl-C "
+            "stops them in reverse order. --external instead serves only the API and UI "
+            "against an existing MongoDB and Prefect. Relative directories are resolved "
+            "against the current directory."
         ),
     )
+    mode = server_start.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--ephemeral",
+        action="store_true",
+        help="run in a temporary home that is deleted on exit, on free ports by default",
+    )
+    mode.add_argument(
+        "--external",
+        action="store_true",
+        help=(
+            "serve only the API and UI against the MongoDB and Prefect set in the "
+            "environment; start or stop neither"
+        ),
+    )
+    server_start.add_argument(
+        "--no-worker", action="store_true", help="do not start the QDash worker"
+    )
+    server_start.add_argument(
+        "--home",
+        metavar="DIR",
+        help="instance home for data, logs, and run state (default: $QDASH_HOME or "
+        "$XDG_DATA_HOME/qdash)",
+    )
+    server_start.add_argument(
+        "--mongod-path",
+        metavar="PATH",
+        help="mongod to run instead of the pinned download (default: $QDASH_MONGOD_PATH)",
+    )
+    server_start.add_argument(
+        "--mongo-port", type=int, help="local MongoDB port (default: 27018; free with --ephemeral)"
+    )
+    server_start.add_argument(
+        "--prefect-port",
+        type=int,
+        help="local Prefect server port (default: 4200; free with --ephemeral)",
+    )
+    server_start.add_argument("--no-banner", action="store_true", help=argparse.SUPPRESS)
     server_start.add_argument(
         "--host", default="127.0.0.1", help="interface to bind (default: 127.0.0.1)"
     )
     server_start.add_argument(
-        "--port", type=int, help="port to listen on (default: $API_PORT or 5715)"
+        "--port",
+        type=int,
+        help="API and UI port (default: $API_PORT or 5715; free with --ephemeral)",
     )
     server_start.add_argument(
         "--workers", type=int, default=1, help="number of server processes (default: 1)"
@@ -186,6 +331,25 @@ def _parser() -> argparse.ArgumentParser:
     )
     _add_path_options(server_start)
     server_start.set_defaults(handler=_server_start)
+
+    for action, handler, summary in (
+        ("status", _server_status, "show the services, ports, and paths of the local instance"),
+        ("stop", _server_stop, "stop the local instance in reverse order"),
+    ):
+        parser_ = server_actions.add_parser(action, help=summary, description=summary)
+        parser_.add_argument(
+            "--home",
+            metavar="DIR",
+            help="instance home (default: $QDASH_HOME or $XDG_DATA_HOME/qdash)",
+        )
+        if action == "stop":
+            parser_.add_argument(
+                "--timeout",
+                type=float,
+                default=60.0,
+                help="seconds to wait for a graceful stop (default: 60)",
+            )
+        parser_.set_defaults(handler=handler)
 
     worker = commands.add_parser("worker", help="run the QDash Prefect worker")
     worker_actions = worker.add_subparsers(dest="action", required=True, metavar="<action>")

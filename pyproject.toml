@@ -40,6 +40,8 @@ dependencies = [
     "pymongo==4.18.3",
     "pyyaml==6.0.3",
     "reportlab>=4.4.1",
+    # The terminal output of `qdash server` (banner, steps, and the services table).
+    "rich>=13.7.0",
     "ruamel.yaml>=0.18.0",
     # The API formats user-authored Python through the ruff executable at run time.
     "ruff==0.15.14",

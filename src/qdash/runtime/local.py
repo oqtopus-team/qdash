@@ -1,0 +1,640 @@
+"""``qdash server start`` in local mode: MongoDB, Prefect, migrations, the server, the worker.
+
+Without Docker, the command runs every dependency itself, as children of one supervisor
+(:mod:`qdash.runtime.supervisor`), in this order:
+
+1. ``mongod``, the official MongoDB Community build (:mod:`qdash.runtime.mongod`), on a
+   loopback port with access control and generated credentials
+   (:mod:`qdash.runtime.local_mongo`).
+2. ``prefect server start`` with its own ``PREFECT_HOME`` and SQLite database.
+3. The database migrations, ``python -m qdash.dbmodel.migration run --execute``.
+4. ``qdash server start --external`` for the API and the built web UI.
+5. ``qdash worker start``, unless ``--no-worker``.
+
+Ctrl-C or SIGTERM stops them in reverse order. ``--ephemeral`` runs the same stack in a new
+temporary home that is deleted on exit and, by default, on free ports chosen by the OS.
+Every service listens on ``127.0.0.1`` except the API, which follows ``--host``.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import shutil
+import signal
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from qdash.runtime import console as ui
+from qdash.runtime.supervisor import (
+    InstanceLayout,
+    InstanceState,
+    ProcessRecord,
+    ServiceSpec,
+    Step,
+    Supervisor,
+    SupervisorError,
+    TaskSpec,
+    check_ports,
+    free_port,
+    instance_lock,
+    lock_is_held,
+    port_in_use,
+    process_started,
+    read_state,
+    service_states,
+    stop_instance,
+    write_state,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Generator, Mapping
+
+    from rich.console import Console
+
+    from qdash.runtime.local_mongo import MongoCredentials
+    from qdash.runtime.server import ServerOptions
+
+LOOPBACK = "127.0.0.1"
+DEFAULT_API_PORT = 5715
+DEFAULT_PREFECT_PORT = 4200
+DEFAULT_MONGO_PORT = 27018
+"""Not 27017, so the local runtime never collides with a system or Compose MongoDB."""
+DEFAULT_WORK_POOL = "user-flows-pool"
+"""As in ``qdash.common.work_pools``; repeated so the summary imports no workflow code."""
+
+PORT_NAMES = {"api": "QDash API/UI", "prefect": "Prefect server", "mongo": "MongoDB"}
+
+
+@dataclass(frozen=True)
+class LocalOptions:
+    """The local-runtime options of ``qdash server start``; None picks the default."""
+
+    home: Path | None = None
+    ephemeral: bool = False
+    worker: bool = True
+    mongod_path: str | None = None
+    mongo_port: int | None = None
+    prefect_port: int | None = None
+
+
+@dataclass(frozen=True)
+class Ports:
+    """The ports of one instance."""
+
+    api: int
+    prefect: int
+    mongo: int
+
+    def by_name(self) -> dict[str, int]:
+        return {"api": self.api, "prefect": self.prefect, "mongo": self.mongo}
+
+
+class ConsoleReporter:
+    """A :class:`qdash.runtime.supervisor.Reporter` that prints through ``console``."""
+
+    def __init__(self, console: Console) -> None:
+        self.console = console
+
+    def step(self, message: str) -> None:
+        ui.step(self.console, message)
+
+    def ok(self, message: str, detail: str = "") -> None:
+        ui.ok(self.console, message, detail)
+
+    def warn(self, message: str) -> None:
+        ui.warn(self.console, message)
+
+    def fail(self, message: str) -> None:
+        ui.fail(self.console, message)
+
+
+def resolve_ports(
+    server: ServerOptions,
+    local: LocalOptions,
+    environ: Mapping[str, str] | None = None,
+    *,
+    pick: Callable[[], int] = free_port,
+) -> Ports:
+    """Explicit ports win. Ephemeral instances pick free ports, persistent ones the defaults.
+
+    The API port of a persistent instance also follows ``API_PORT``; ``MONGO_PORT`` is not
+    read, because in an existing ``.env`` it names the Compose MongoDB.
+    """
+    env = os.environ if environ is None else environ
+    if local.ephemeral:
+        taken = {
+            port for port in (server.port, local.prefect_port, local.mongo_port) if port is not None
+        }
+
+        def unique() -> int:
+            for _attempt in range(50):
+                port = pick()
+                if port not in taken:
+                    taken.add(port)
+                    return port
+            msg = "could not find a free loopback port"
+            raise SupervisorError(msg)
+
+        return Ports(
+            api=server.port or unique(),
+            prefect=local.prefect_port or unique(),
+            mongo=local.mongo_port or unique(),
+        )
+    api_env = env.get("API_PORT", "").strip()
+    return Ports(
+        api=server.port or (int(api_env) if api_env.isdigit() else DEFAULT_API_PORT),
+        prefect=local.prefect_port or DEFAULT_PREFECT_PORT,
+        mongo=local.mongo_port or DEFAULT_MONGO_PORT,
+    )
+
+
+FALLBACK_SCAN = 100
+"""How many ports above a busy default are tried before asking the OS for any free one."""
+
+
+def explicit_ports(
+    server: ServerOptions, local: LocalOptions, environ: Mapping[str, str] | None = None
+) -> set[str]:
+    """The names in :meth:`Ports.by_name` the user chose: an option, or ``API_PORT``."""
+    env = os.environ if environ is None else environ
+    explicit = {
+        name
+        for name, value in (
+            ("api", server.port),
+            ("prefect", local.prefect_port),
+            ("mongo", local.mongo_port),
+        )
+        if value is not None
+    }
+    if env.get("API_PORT", "").strip().isdigit():
+        explicit.add("api")
+    return explicit
+
+
+def avoid_busy_defaults(
+    ports: Ports,
+    explicit: set[str],
+    *,
+    in_use: Callable[[int], bool] = port_in_use,
+    pick: Callable[[], int] = free_port,
+) -> tuple[Ports, list[str]]:
+    """Move each port the user did not choose off a busy or shared port; return the notices.
+
+    A busy default moves to the next free port above it, never onto another service's port.
+    A port the user chose is kept as given, so :func:`check_ports` fails on it instead.
+    """
+    chosen = ports.by_name()
+    taken = {port for name, port in chosen.items() if name in explicit}
+    notices: list[str] = []
+    for name, port in chosen.items():
+        if name in explicit:
+            continue
+        if port not in taken and not in_use(port):
+            taken.add(port)
+            continue
+        candidates = [port + step for step in range(1, FALLBACK_SCAN + 1) if port + step < 65536]
+        replacement = next((c for c in candidates if c not in taken and not in_use(c)), None)
+        while replacement is None or replacement in taken:
+            replacement = pick()
+        reason = "is in use" if port not in taken else "is taken by another service"
+        notices.append(f"Port {port} for {PORT_NAMES[name]} {reason}; using {replacement} instead.")
+        chosen[name] = replacement
+        taken.add(replacement)
+    return Ports(**chosen), notices
+
+
+def connect_host(host: str) -> str:
+    """The address a local client uses for a server bound to ``host``."""
+    return LOOPBACK if host in {"0.0.0.0", "::", ""} else host  # noqa: S104 - comparison
+
+
+def _with_own_bin(env: dict[str, str]) -> dict[str, str]:
+    bin_dir = str(Path(sys.executable).parent)
+    entries = [entry for entry in env.get("PATH", "").split(os.pathsep) if entry]
+    env["PATH"] = os.pathsep.join([bin_dir, *(entry for entry in entries if entry != bin_dir)])
+    return env
+
+
+_INHERITED_PREFECT_PREFIXES = ("PREFECT_SERVER_DATABASE_", "PREFECT_API_DATABASE_")
+"""Prefect database settings, under either alias; the managed server owns its SQLite file."""
+_INHERITED_PREFECT_NAMES = (
+    "PREFECT_API_KEY",
+    "PREFECT_API_AUTH_STRING",
+    "PREFECT_SERVER_API_AUTH_STRING",
+    "PREFECT_PROFILE",
+    "PREFECT_PROFILES_PATH",
+    "PREFECT_UI_API_URL",
+    "PREFECT_SERVER_UI_API_URL",
+    "PREFECT_SERVER_UI_SERVE_BASE",
+)
+"""Inherited Prefect settings that would point the children at another server or profile."""
+
+
+def prefect_database_url(layout: InstanceLayout) -> str:
+    """The SQLite database of the managed Prefect server."""
+    return f"sqlite+aiosqlite:///{layout.prefect_dir / 'prefect.db'}"
+
+
+def service_env(
+    layout: InstanceLayout,
+    ports: Ports,
+    credentials: MongoCredentials | None,
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """The environment of the children; ``credentials`` only for those that use MongoDB."""
+    env = _with_own_bin(dict(os.environ if environ is None else environ))
+    for name in ("MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD"):
+        env.pop(name, None)
+    # Prefect reads PREFECT_SERVER_DATABASE_* before the PREFECT_API_DATABASE_* aliases, so an
+    # inherited value under either name would take the managed server off its own database.
+    for name in list(env):
+        if name.startswith(_INHERITED_PREFECT_PREFIXES) or name in _INHERITED_PREFECT_NAMES:
+            del env[name]
+    database_url = prefect_database_url(layout)
+    env |= {
+        "QDASH_HOME": str(layout.home),
+        "MONGO_HOST": LOOPBACK,
+        "MONGO_PORT": str(ports.mongo),
+        "API_PORT": str(ports.api),
+        "PREFECT_HOME": str(layout.prefect_dir),
+        "PREFECT_API_URL": f"http://{LOOPBACK}:{ports.prefect}/api",
+        "PREFECT_SERVER_DATABASE_CONNECTION_URL": database_url,
+        "PREFECT_API_DATABASE_CONNECTION_URL": database_url,
+        "PREFECT_SERVER_API_HOST": LOOPBACK,
+        "PREFECT_SERVER_API_PORT": str(ports.prefect),
+    }
+    if not env.get("MONGO_DB_NAME", "").strip():
+        env["MONGO_DB_NAME"] = "qdash"
+    if not env.get("QDASH_LOG_DIR", "").strip():
+        env["QDASH_LOG_DIR"] = str(layout.logs_dir)
+    if not env.get("CALIB_DATA_PATH", "").strip():
+        env["CALIB_DATA_PATH"] = str(layout.calib_dir)
+    if credentials is not None:
+        env["MONGO_INITDB_ROOT_USERNAME"] = credentials.username
+        env["MONGO_INITDB_ROOT_PASSWORD"] = credentials.password
+    return env
+
+
+def http_ready(url: str) -> Callable[[], bool]:
+    """A readiness check: ``url`` answers 200."""
+
+    def check() -> bool:
+        import httpx
+
+        try:
+            return httpx.get(url, timeout=2.0).status_code == 200
+        except httpx.HTTPError:
+            return False
+
+    return check
+
+
+def api_argv(server: ServerOptions, ui_dir: Path | None, port: int) -> list[str]:
+    """``qdash server start --external`` for the managed API/UI child."""
+    argv = [
+        sys.executable, "-m", "qdash.runtime", "server", "start", "--external",
+        "--skip-migrations", "--no-banner", "--host", server.host, "--port", str(port),
+        "--workers", str(server.workers),
+    ]  # fmt: skip
+    if server.reload:
+        argv.append("--reload")
+    if ui_dir is not None:
+        argv += ["--ui-dir", str(ui_dir)]
+    elif server.ui is False:
+        argv.append("--no-ui")
+    return argv
+
+
+def prefect_argv(port: int) -> list[str]:
+    """``prefect server start`` on the loopback interface."""
+    return [
+        sys.executable, "-m", "prefect", "server", "start", "--host", LOOPBACK, "--port", str(port),
+    ]  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Plan:
+    """Everything resolved before the first process starts."""
+
+    layout: InstanceLayout
+    ports: Ports
+    mongod: Path
+    mongod_version: str
+    credentials: MongoCredentials
+    ui_dir: Path | None
+
+
+def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[Step]:
+    """The startup steps, in order."""
+    from qdash.runtime.local_mongo import bootstrap_auth, mongo_ping, mongod_argv
+    from qdash.runtime.mongod import DATA_MARKER_NAME
+
+    layout, ports = plan.layout, plan.ports
+    plain_env = service_env(layout, ports, None)
+    db_env = service_env(layout, ports, plan.credentials)
+    api_url = f"http://{connect_host(server.host)}:{ports.api}"
+    steps: list[Step] = [
+        ServiceSpec(
+            name="MongoDB",
+            argv=mongod_argv(plan.mongod, layout.mongo_dbpath, ports.mongo),
+            env=plain_env,
+            log_name="mongod.log",
+            ready=lambda: mongo_ping(ports.mongo),
+            ready_timeout=90.0,
+            stop_timeout=30.0,
+            after_ready=lambda: bootstrap_auth(
+                ports.mongo,
+                plan.credentials,
+                layout.mongo_dir / DATA_MARKER_NAME,
+                plan.mongod_version,
+            ),
+            address=f"{LOOPBACK}:{ports.mongo}",
+            starting_message=f"Starting MongoDB {plan.mongod_version}",
+            ready_message="MongoDB ready (access control on)",
+        ),
+        ServiceSpec(
+            name="Prefect server",
+            argv=prefect_argv(ports.prefect),
+            env=plain_env,
+            log_name="prefect-server.log",
+            ready=http_ready(f"http://{LOOPBACK}:{ports.prefect}/api/health"),
+            ready_timeout=180.0,
+            address=f"http://{LOOPBACK}:{ports.prefect}",
+            starting_message="Starting Prefect server (SQLite)",
+            ready_message="Prefect server ready",
+        ),
+    ]
+    if not server.skip_migrations:
+        steps.append(
+            TaskSpec(
+                name="Database migrations",
+                argv=[sys.executable, "-m", "qdash.dbmodel.migration", "run", "--execute"],
+                env=db_env,
+                log_name="migrations.log",
+                starting_message="Applying database migrations",
+                done_message="Database migrations applied",
+            )
+        )
+    steps.append(
+        ServiceSpec(
+            name="QDash API/UI",
+            argv=api_argv(server, plan.ui_dir, ports.api),
+            env=db_env,
+            log_name="server.log",
+            ready=http_ready(f"{api_url}/api/health"),
+            ready_timeout=180.0,
+            address=api_url,
+            starting_message="Starting QDash API" + (" and web UI" if plan.ui_dir else ""),
+            ready_message="QDash API" + (" and web UI" if plan.ui_dir else "") + " ready",
+        )
+    )
+    if local.worker:
+        steps.append(
+            ServiceSpec(
+                name="QDash worker",
+                argv=[sys.executable, "-m", "qdash.runtime", "worker", "start"],
+                env=db_env,
+                log_name="worker.log",
+                ready=lambda: True,
+                stop_timeout=20.0,
+                address=f"pool {DEFAULT_WORK_POOL}",
+                starting_message="Starting QDash worker",
+                ready_message="QDash worker started",
+            )
+        )
+    return steps
+
+
+def summary_from_state(
+    state: InstanceState, states: Mapping[str, str] | None = None
+) -> ui.InstanceSummary:
+    """The services table for ``state``; ``states`` adds the State column."""
+    endpoints: list[ui.Endpoint] = []
+    for record in state.services:
+        status = (states or {}).get(record.name, "")
+        if record.name == "QDash API/UI":
+            if state.ui:
+                endpoints.append(ui.Endpoint("Web UI", record.address, record.pid, status))
+            endpoints.append(ui.Endpoint("API", f"{record.address}/api", record.pid, status))
+        else:
+            endpoints.append(ui.Endpoint(record.name, record.address, record.pid, status))
+    if states is not None:
+        supervisor = state.supervisor
+        endpoints.append(
+            ui.Endpoint("Supervisor", "-", supervisor.pid, states.get(supervisor.name, ""))
+        )
+    return ui.InstanceSummary(
+        mode=state.mode, endpoints=tuple(endpoints), paths=tuple(state.paths.items())
+    )
+
+
+@contextlib.contextmanager
+def stop_on_signals(event: threading.Event) -> Generator[None]:
+    """Turn SIGINT and SIGTERM into ``event`` while the block runs (main thread only)."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = {}
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        previous[signum] = signal.signal(signum, lambda _signum, _frame: event.set())
+    try:
+        yield
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+def prepare(
+    server: ServerOptions,
+    local: LocalOptions,
+    layout: InstanceLayout,
+    ports: Ports,
+    reporter: ConsoleReporter,
+) -> Plan:
+    """Check the options and ports, resolve ``mongod``, and check its data directory."""
+    from qdash.runtime.local_mongo import load_or_create_credentials
+    from qdash.runtime.mongod import (
+        DATA_MARKER_NAME,
+        DataMarker,
+        check_data_compatibility,
+        format_version,
+        mongod_version,
+        read_data_marker,
+        resolve_mongod,
+        write_data_marker,
+    )
+    from qdash.runtime.server import resolve_ui_dir, validate_options
+
+    validate_options(server)
+    ui_dir = resolve_ui_dir(server)
+    check_ports({PORT_NAMES[name]: port for name, port in ports.by_name().items()})
+
+    reporter.step("Resolving mongod")
+    resolved = resolve_mongod(
+        local.mongod_path,
+        on_download=lambda release: reporter.step(f"Downloading {release.url}"),
+    )
+    version = mongod_version(resolved.path)
+    reporter.ok(f"mongod {format_version(version)}", f"{resolved.source}: {resolved.path}")
+
+    layout.create()
+    marker_path = layout.mongo_dir / DATA_MARKER_NAME
+    marker = read_data_marker(marker_path)
+    check_data_compatibility(layout.mongo_dbpath, marker, version)
+    if marker is None:
+        write_data_marker(marker_path, DataMarker(version=format_version(version)))
+    credentials = load_or_create_credentials(layout.credentials_file)
+    return Plan(layout, ports, resolved.path, format_version(version), credentials, ui_dir)
+
+
+def _state(
+    plan: Plan, mode: str, local: LocalOptions, records: list[ProcessRecord], instance_id: str
+) -> InstanceState:
+    layout = plan.layout
+    pid = os.getpid()
+    return InstanceState(
+        mode=mode,
+        home=str(layout.home),
+        ephemeral=local.ephemeral,
+        started_at=time.time(),
+        supervisor=ProcessRecord("Supervisor", pid, process_started(pid)),
+        services=records,
+        ports=plan.ports.by_name(),
+        paths={
+            "Home": str(layout.home),
+            "Data": str(layout.data_dir),
+            "Logs": str(layout.logs_dir),
+            "Credentials": f"{layout.credentials_file} (0600, not shown)",
+        },
+        ui=plan.ui_dir is not None,
+        instance_id=instance_id,
+    )
+
+
+def _remove_state(layout: InstanceLayout) -> None:
+    with contextlib.suppress(FileNotFoundError):
+        layout.state_file.unlink()
+
+
+def run_local_server(
+    server: ServerOptions,
+    local: LocalOptions,
+    console: Console,
+    *,
+    version: str = "unknown",
+    stop_event: threading.Event | None = None,
+) -> int:
+    """Run the local instance in the foreground; return the exit status.
+
+    Raises :class:`qdash.runtime.server.ServerOptionsError` for invalid options. Any other
+    startup failure is reported, rolled back, and returned as status 1.
+    """
+    from qdash.runtime.mongod import MongodError
+
+    event = stop_event or threading.Event()
+    mode = ui.MODE_EPHEMERAL if local.ephemeral else ui.MODE_PERSISTENT
+    if local.ephemeral:
+        home = Path(tempfile.mkdtemp(prefix="qdash-ephemeral-"))
+    else:
+        from qdash.runtime.paths import qdash_home
+
+        home = (local.home or qdash_home()).expanduser().resolve()
+    layout = InstanceLayout(home)
+    reporter = ConsoleReporter(console)
+    instance_id = uuid.uuid4().hex
+    ui.print_banner(console, version, mode)
+    try:
+        with stop_on_signals(event), instance_lock(layout):
+            ports, notices = avoid_busy_defaults(
+                resolve_ports(server, local), explicit_ports(server, local)
+            )
+            for notice in notices:
+                reporter.warn(notice)
+            try:
+                plan = prepare(server, local, layout, ports, reporter)
+            except (MongodError, SupervisorError) as exc:
+                reporter.fail(str(exc))
+                return 1
+
+            def record(records: list[ProcessRecord]) -> None:
+                write_state(layout.state_file, _state(plan, mode, local, records, instance_id))
+
+            supervisor = Supervisor(
+                layout, build_steps(plan, server, local), reporter, event, on_change=record
+            )
+            record([])
+            try:
+                supervisor.start()
+            except (SupervisorError, MongodError):
+                _remove_state(layout)
+                return 1
+            except Exception as exc:  # reported; start() has already rolled back
+                reporter.fail(f"unexpected error: {type(exc).__name__}: {exc}")
+                _remove_state(layout)
+                return 1
+            # From here on the services run: whatever happens, they are stopped while the
+            # lock is still held, before an ephemeral home is deleted.
+            status = 0
+            try:
+                console.print()
+                ui.print_summary(
+                    console,
+                    summary_from_state(
+                        _state(plan, mode, local, supervisor.records(), instance_id)
+                    ),
+                    title="QDash is running. Press Ctrl-C to stop.",
+                )
+                exited = supervisor.wait()
+                if exited is not None:
+                    reporter.fail(f"{exited} exited unexpectedly; see {layout.logs_dir}")
+                    status = 1
+            except Exception as exc:  # reported; the finally block stops the services
+                reporter.fail(f"unexpected error: {type(exc).__name__}: {exc}")
+                status = 1
+            finally:
+                reporter.step("Shutting down")
+                supervisor.shutdown()
+                _remove_state(layout)
+            reporter.ok("QDash stopped")
+            return status
+    except SupervisorError as exc:
+        reporter.fail(str(exc))
+        return 1
+    finally:
+        if local.ephemeral:
+            shutil.rmtree(home, ignore_errors=True)
+            ui.ok(console, "Ephemeral data deleted", str(home))
+
+
+def server_status(home: Path, console: Console) -> int:
+    """Print the instance in ``home``; 0 when it runs, 3 when it does not."""
+    layout = InstanceLayout(home)
+    state = read_state(layout.state_file)
+    if state is None:
+        ui.warn(console, f"No local QDash server is recorded in {home}")
+        return 3
+    states = service_states(state)
+    running = states.get(state.supervisor.name) == "running" or lock_is_held(layout)
+    ui.print_summary(
+        console,
+        summary_from_state(state, states),
+        title="QDash is running" if running else "QDash is not running (stale state)",
+    )
+    return 0 if running else 3
+
+
+def server_stop(home: Path, console: Console, *, timeout: float = 60.0) -> int:
+    """Stop the instance in ``home``; 0 when it stopped or none was running."""
+    layout = InstanceLayout(home)
+    if not stop_instance(layout, ConsoleReporter(console), timeout=timeout):
+        ui.warn(console, f"No local QDash server is recorded in {home}")
+        return 0
+    ui.ok(console, "QDash stopped")
+    return 0
