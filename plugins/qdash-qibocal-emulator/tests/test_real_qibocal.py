@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from qdash_qibocal_emulator.backend import QibocalEmulatorBackend, QibocalEmulatorOptions
-from qdash_qibocal_emulator.tasks import (
+from qdash_qibocal_emulator.tasks.one_qubit_coarse import (
     CheckQubitSpectroscopy,
     CheckRabi,
     CheckResonatorSpectroscopy,

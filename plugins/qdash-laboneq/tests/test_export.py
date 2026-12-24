@@ -268,7 +268,7 @@ def test_the_workflow_exports_a_task_s_accepted_outputs_through_the_capability(
     adapters = pytest.importorskip("qdash.workflow.backends.adapters")
     from helpers import execute
 
-    from qdash_laboneq.tasks import CheckRabi
+    from qdash_laboneq.tasks.one_qubit_coarse import CheckRabi
 
     backend = make_backend("hardware", export_dir=str(tmp_path / "exports"))
     _, _, post = execute(CheckRabi(), backend)

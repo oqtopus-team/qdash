@@ -29,7 +29,7 @@ from qdash_qblox.backend import (
     SharedInstrumentCapability,
 )
 from qdash_qblox.plugin import PLUGIN, REQUIRED_SDK_API_VERSION
-from qdash_qblox.tasks import CheckRabi
+from qdash_qblox.tasks.one_qubit_coarse import CheckRabi
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "qdash_qblox"
 QBLOX_MODULES = {"qblox_scheduler", "qblox_instruments", "qcodes", "qblox_applications"}

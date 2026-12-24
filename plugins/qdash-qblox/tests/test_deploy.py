@@ -12,7 +12,7 @@ from conftest import DUMMY_DIR
 from task_helpers import StoredCalibration, execute
 
 from qdash_qblox.backend import QbloxBackend, QbloxBackendOptions
-from qdash_qblox.tasks import CheckT1
+from qdash_qblox.tasks.one_qubit_coarse import CheckT1
 
 OVERLAY = Path(__file__).resolve().parents[1] / "deploy" / "compose.qblox.yaml"
 # Compose's ${VAR}, ${VAR:-default}, and ${VAR:?error} forms, the only ones the overlay uses.

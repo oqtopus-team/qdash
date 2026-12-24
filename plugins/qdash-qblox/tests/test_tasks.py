@@ -22,8 +22,7 @@ from task_helpers import StoredCalibration, execute
 from qdash.plugin_sdk import FigureArtifact, PreFitRawData
 from qdash_qblox.backend import ReplayMismatchError
 from qdash_qblox.replay_fixtures import MODELS
-from qdash_qblox.tasks import (
-    ALL_TASKS,
+from qdash_qblox.tasks.one_qubit_coarse import (
     CheckQubitSpectroscopy,
     CheckRabi,
     CheckRamsey,
@@ -31,6 +30,7 @@ from qdash_qblox.tasks import (
     CheckT1,
 )
 from qdash_qblox.tasks.provenance import PROVENANCE_FORMAT, ProvenanceArtifact
+from qdash_qblox.tasks.registry import ALL_TASKS
 
 Q0 = MODELS["q0"]
 F01_HZ = 5.1e9

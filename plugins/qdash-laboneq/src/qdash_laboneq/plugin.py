@@ -1,9 +1,10 @@
 """The ``qdash.plugins`` spec of ``qdash-laboneq``.
 
-This module imports only the plugin SDK and :mod:`qdash_laboneq.manifest`. The manifest
-declares no API-side capabilities, so the API treats the backend as database-only; it
-contributes the backend's flow template to the Workflow Editor. The worker imports the adapter
-and the task package the spec names only when it builds the backend and loads its tasks.
+This module imports only the plugin SDK and :mod:`qdash_laboneq.manifest`. The manifest declares
+no API-side capabilities, so the API treats the backend as database-only; it contributes the
+backend's flow template to the Workflow Editor. The worker imports the adapter and the task
+package the spec names only when it builds the backend and loads its tasks, and the API imports
+the task package only when it lists the tasks of the declared catalog.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ PLUGIN: Final = PluginSpec(
             adapter="qdash_laboneq.backend:LabOneQBackend",
             manifest=MANIFEST,
             task_modules=("qdash_laboneq.tasks",),
+            task_catalog="qdash_laboneq.tasks:TASK_CATALOG",
         ),
     ),
 )

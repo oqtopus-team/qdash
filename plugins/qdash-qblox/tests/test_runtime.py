@@ -30,7 +30,7 @@ from qdash_qblox.backend.runtime import (
     session_hardware_config,
 )
 from qdash_qblox.backend.session import abandoned_call
-from qdash_qblox.tasks import CheckRabi, CheckT1
+from qdash_qblox.tasks.one_qubit_coarse import CheckRabi, CheckT1
 
 if TYPE_CHECKING:
     from collections.abc import Callable

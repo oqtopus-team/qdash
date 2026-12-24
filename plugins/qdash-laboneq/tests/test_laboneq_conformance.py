@@ -51,6 +51,14 @@ TASKS = (
     ("laboneq", "CheckResonatorSpectroscopy"),
     ("laboneq", "CheckT1"),
 )
+# The declared catalog lists the tasks in bring-up order, as ``tasks.registry`` does.
+CATALOG_TASKS = (
+    ("laboneq", "CheckResonatorSpectroscopy"),
+    ("laboneq", "CheckQubitSpectroscopy"),
+    ("laboneq", "CheckRabi"),
+    ("laboneq", "CheckT1"),
+    ("laboneq", "CheckRamsey"),
+)
 
 
 def test_spec_is_valid() -> None:
@@ -125,4 +133,5 @@ def test_backend_and_every_task_conform_in_both_modes(
         manifests=("laboneq",),
         backends=("laboneq",),
         tasks=TASKS,
+        catalog_tasks=CATALOG_TASKS,
     )

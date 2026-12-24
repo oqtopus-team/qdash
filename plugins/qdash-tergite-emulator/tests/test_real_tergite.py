@@ -18,7 +18,7 @@ import pytest
 
 from qdash.plugin_sdk import FigureArtifact, PreFitRawData
 from qdash_tergite_emulator.backend import TergiteEmulatorBackend
-from qdash_tergite_emulator.tasks import (
+from qdash_tergite_emulator.tasks.one_qubit_coarse import (
     CheckQubitSpectroscopy,
     CheckRabi,
     CheckRamsey,

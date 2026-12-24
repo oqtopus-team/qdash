@@ -14,13 +14,13 @@ from qdash_laboneq.backend.replay import (
     RESONATOR_OFFSET_HZ,
     SyntheticResponse,
 )
-from qdash_laboneq.tasks import (
-    ALL_TASKS,
+from qdash_laboneq.tasks.one_qubit_coarse import (
     CheckRabi,
     CheckRamsey,
     CheckResonatorSpectroscopy,
     CheckT1,
 )
+from qdash_laboneq.tasks.registry import ALL_TASKS
 
 
 @pytest.fixture

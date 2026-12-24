@@ -11,16 +11,15 @@ import numpy as np
 import pytest
 
 from qdash.plugin_sdk import BaseTask, FigureArtifact, PreFitRawData
-from qdash_tergite_emulator.tasks import (
-    ALL_TASKS,
-    ONE_QUBIT_COARSE_TASKS,
+from qdash_tergite_emulator.tasks.base import TergiteEmulatorTask
+from qdash_tergite_emulator.tasks.one_qubit_coarse import (
     CheckQubitSpectroscopy,
     CheckRabi,
     CheckRamsey,
     CheckResonatorSpectroscopy,
     CheckT1,
-    TergiteEmulatorTask,
 )
+from qdash_tergite_emulator.tasks.registry import ALL_TASKS, ONE_QUBIT_COARSE_TASKS
 
 QID = "0"
 CHAIN = (CheckResonatorSpectroscopy, CheckQubitSpectroscopy, CheckRabi, CheckRamsey, CheckT1)

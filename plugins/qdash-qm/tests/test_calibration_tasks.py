@@ -21,12 +21,12 @@ from fake_runner import (
 from task_helpers import StoredCalibration, execute
 
 from qdash.plugin_sdk import FigureArtifact, PreFitRawData
-from qdash_qm.tasks import (
+from qdash_qm.tasks.measurement import ReadoutClassification
+from qdash_qm.tasks.one_qubit_coarse import (
     CheckQubitSpectroscopy,
     CheckRabi,
     CheckRamsey,
     CheckT2Echo,
-    ReadoutClassification,
 )
 
 AVERAGED_TASKS = (CheckQubitSpectroscopy, CheckRabi, CheckRamsey, CheckT2Echo)

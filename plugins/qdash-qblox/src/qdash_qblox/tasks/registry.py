@@ -1,7 +1,8 @@
-"""Every task of the ``qblox`` backend, in bring-up order.
+"""Every task of the ``qblox`` backend, grouped by category.
 
-Importing this module imports the category package, and defining a task class registers it
-under ``BaseTask.registry["qblox"]``.
+Importing this module imports each category package, and defining a task class registers it
+under ``BaseTask.registry["qblox"]``. A new category adds its package import and its tuple
+here and joins ``ALL_TASKS``.
 """
 
 from __future__ import annotations

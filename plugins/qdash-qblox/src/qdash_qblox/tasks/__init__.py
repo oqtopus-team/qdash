@@ -2,27 +2,24 @@
 
 This package is the task module of the ``qblox`` backend in the plugin spec. Importing it
 imports :mod:`~qdash_qblox.tasks.registry`, which registers every task under
-``BaseTask.registry["qblox"]``. Each task module defines its own native Qblox Scheduler
-schedule builder.
+``BaseTask.registry["qblox"]``; a new task or category changes only the registry, never
+this module. The plugin names :data:`TASK_CATALOG` as the backend's declared ``task_catalog``,
+so the QDash API lists the live task classes instead of parsing source files. The API imports
+this module only when it lists the backend's tasks.
+
+Each task module defines its own native Qblox Scheduler schedule builder.
 """
 
-from qdash_qblox.tasks.base import QbloxTask
-from qdash_qblox.tasks.one_qubit_coarse import (
-    CheckQubitSpectroscopy,
-    CheckRabi,
-    CheckRamsey,
-    CheckResonatorSpectroscopy,
-    CheckT1,
-)
-from qdash_qblox.tasks.registry import ALL_TASKS, ONE_QUBIT_COARSE_TASKS
+from __future__ import annotations
 
-__all__ = [
-    "ALL_TASKS",
-    "ONE_QUBIT_COARSE_TASKS",
-    "CheckQubitSpectroscopy",
-    "CheckRabi",
-    "CheckRamsey",
-    "CheckResonatorSpectroscopy",
-    "CheckT1",
-    "QbloxTask",
-]
+from typing import TYPE_CHECKING
+
+from qdash_qblox.tasks.registry import ALL_TASKS
+
+if TYPE_CHECKING:
+    from qdash.plugin_sdk import BaseTask
+
+__all__ = ["ALL_TASKS", "TASK_CATALOG"]
+
+TASK_CATALOG: tuple[type[BaseTask], ...] = ALL_TASKS
+"""Every task the backend offers, in the order the QDash API lists them."""

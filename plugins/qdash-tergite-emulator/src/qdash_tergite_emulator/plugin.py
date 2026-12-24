@@ -1,9 +1,10 @@
 """The ``qdash.plugins`` spec of ``qdash-tergite-emulator``.
 
-This module imports only the plugin SDK and :mod:`qdash_tergite_emulator.manifest`. The manifest declares
-no capabilities, so the API treats the backend as database-only; it contributes the backend's
-flow templates to the Workflow Editor. The worker imports the adapter and the task package the
-spec names only when it builds the backend and loads its tasks.
+This module imports only the plugin SDK and :mod:`qdash_tergite_emulator.manifest`. The manifest
+declares no capabilities, so the API treats the backend as database-only; it contributes the
+backend's flow templates to the Workflow Editor. The worker imports the adapter and the task
+package the spec names only when it builds the backend and loads its tasks, and the API imports
+the task package only when it lists the tasks of the declared catalog.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ PLUGIN: Final = PluginSpec(
             adapter="qdash_tergite_emulator.backend:TergiteEmulatorBackend",
             manifest=MANIFEST,
             task_modules=("qdash_tergite_emulator.tasks",),
+            task_catalog="qdash_tergite_emulator.tasks:TASK_CATALOG",
         ),
     ),
 )
