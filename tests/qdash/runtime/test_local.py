@@ -8,7 +8,6 @@ import signal
 import socket
 import sys
 import threading
-import time
 from pathlib import Path
 from typing import Any
 
@@ -277,22 +276,39 @@ def fake_stack(monkeypatch: pytest.MonkeyPatch) -> list[Plan]:
 
 
 def _run_until_ready(
-    home: Path, server: ServerOptions, options: LocalOptions, stop: Any
+    monkeypatch: pytest.MonkeyPatch,
+    home: Path,
+    server: ServerOptions,
+    options: LocalOptions,
+    stop: Any,
 ) -> tuple[int, str, list[Any]]:
-    """Run the foreground server; ``stop(event)`` is called once its state lists services."""
+    """Run the foreground server; ``stop(event)`` is called once it has entered ``wait()``.
+
+    ``server.json`` already lists a service while that service's readiness check runs, so
+    watching the file could stop a startup still in progress. Entering
+    :meth:`Supervisor.wait` is the moment every step has succeeded.
+    """
     stream = io.StringIO()
     seen: list[Any] = []
     event = threading.Event()
+    waiting = threading.Event()
     done = threading.Event()
+    original_wait = local.Supervisor.wait
+
+    def wait(self: local.Supervisor) -> str | None:
+        waiting.set()
+        return original_wait(self)
+
+    monkeypatch.setattr(local.Supervisor, "wait", wait)
 
     def watch() -> None:
-        while not done.is_set():
-            state = read_state(InstanceLayout(home.resolve()).state_file)
-            if state is not None and len(state.services) == 2:
-                seen.append(state)
-                stop(event)
+        while not waiting.wait(0.1):
+            if done.is_set():
                 return
-            time.sleep(0.05)
+        state = read_state(InstanceLayout(home.resolve()).state_file)
+        if state is not None:
+            seen.append(state)
+        stop(event)
 
     watcher = threading.Thread(target=watch, daemon=True)
     watcher.start()
@@ -323,7 +339,11 @@ def test_ephemeral_run_stops_on_sigterm_and_deletes_its_home(
 
     in_main = threading.current_thread() is threading.main_thread()
     status, out, seen = _run_until_ready(
-        home, ServerOptions(), LocalOptions(ephemeral=True), sigterm if in_main else _set
+        monkeypatch,
+        home,
+        ServerOptions(),
+        LocalOptions(ephemeral=True),
+        sigterm if in_main else _set,
     )
     assert status == 0
     assert seen, "the state file listed both services while running"
@@ -340,10 +360,15 @@ def test_ephemeral_run_stops_on_sigterm_and_deletes_its_home(
 
 
 def test_persistent_run_keeps_data_and_hides_credentials(
-    tmp_path: Path, fake_stack: list[Plan], capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_stack: list[Plan],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     home = tmp_path / "home"
-    status, out, seen = _run_until_ready(home, ServerOptions(), LocalOptions(home=home), _set)
+    status, out, seen = _run_until_ready(
+        monkeypatch, home, ServerOptions(), LocalOptions(home=home), _set
+    )
     assert status == 0
     assert home.is_dir()
     password = fake_stack[0].credentials.password
@@ -354,7 +379,9 @@ def test_persistent_run_keeps_data_and_hides_credentials(
     assert local.server_status(home, ui.make_console(io.StringIO(), colour=False)) == 3
 
 
-def test_a_running_instance_rejects_a_second_start(tmp_path: Path, fake_stack: list[Plan]) -> None:
+def test_a_running_instance_rejects_a_second_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_stack: list[Plan]
+) -> None:
     home = tmp_path / "home"
     results: list[tuple[int, str]] = []
 
@@ -367,14 +394,16 @@ def test_a_running_instance_rejects_a_second_start(tmp_path: Path, fake_stack: l
         event.set()
 
     status, _out, _seen = _run_until_ready(
-        home, ServerOptions(), LocalOptions(home=home), second_start
+        monkeypatch, home, ServerOptions(), LocalOptions(home=home), second_start
     )
     assert status == 0
     assert results[0][0] == 1
     assert "already running" in results[0][1]
 
 
-def test_status_shows_states_without_credentials(tmp_path: Path, fake_stack: list[Plan]) -> None:
+def test_status_shows_states_without_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_stack: list[Plan]
+) -> None:
     home = tmp_path / "home"
     outputs: list[tuple[int, str]] = []
 
@@ -384,7 +413,7 @@ def test_status_shows_states_without_credentials(tmp_path: Path, fake_stack: lis
         outputs.append((code, stream.getvalue()))
         event.set()
 
-    _run_until_ready(home, ServerOptions(), LocalOptions(home=home), status_then_stop)
+    _run_until_ready(monkeypatch, home, ServerOptions(), LocalOptions(home=home), status_then_stop)
     code, out = outputs[0]
     assert code == 0
     assert "QDash is running" in out
@@ -575,7 +604,9 @@ def test_a_busy_default_port_falls_back_and_says_so(
     with listener:
         monkeypatch.setattr(local, "DEFAULT_PREFECT_PORT", busy)
         home = tmp_path / "home"
-        status, out, seen = _run_until_ready(home, ServerOptions(), LocalOptions(home=home), _set)
+        status, out, seen = _run_until_ready(
+            monkeypatch, home, ServerOptions(), LocalOptions(home=home), _set
+        )
     assert status == 0
     assert f"Port {busy} for Prefect server is in use; using " in out
     assert seen
