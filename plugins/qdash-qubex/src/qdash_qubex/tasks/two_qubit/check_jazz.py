@@ -2,6 +2,7 @@
 
 from typing import Any, ClassVar
 
+import numpy as np
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL, DEFAULT_SHOTS
 from typing_extensions import override
 
@@ -13,7 +14,9 @@ from qdash.plugin_sdk import (
     RunResult,
     Unit,
     inputs,
+    int_param,
     outputs,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -34,18 +37,6 @@ class CheckJAZZ(QubexTask):
     task_type: str = "coupling"
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
-        "time_range": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="np.arange",
-            default=(0, 20001, 400),
-            description="Wait time in each half of the JAZZ echo sequence",
-        ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_SHOTS,
-            description="Number of shots",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="int",
@@ -53,6 +44,14 @@ class CheckJAZZ(QubexTask):
             description="Time interval between shots",
         ),
     }
+    time_range = sweep_param(
+        value_type="np.arange",
+        default=(0, 20001, 400),
+        dtype=float,
+        unit=Unit.ns,
+        description="Wait time in each half of the JAZZ echo sequence",
+    )
+    shots = int_param(default=DEFAULT_SHOTS, unit=Unit.au, description="Number of shots")
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -109,13 +108,13 @@ class CheckJAZZ(QubexTask):
         result = exp.jazz_experiment(
             target_qubit=measured,
             spectator_qubit=spectator,
-            time_range=self.run_parameters["time_range"].get_value(),
+            time_range=np.asarray(self.time_range),
             x90={measured: exp.hpi_pulse[measured]},
             x180={
                 measured: exp.hpi_pulse[measured].repeated(2),
                 spectator: exp.hpi_pulse[spectator].repeated(2),
             },
-            n_shots=self.run_parameters["shots"].get_value(),
+            n_shots=self.shots,
             shot_interval=self.run_parameters["interval"].get_value(),
             plot=False,
         )

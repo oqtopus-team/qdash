@@ -12,6 +12,7 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -46,14 +47,10 @@ class Check1QGateCoherenceLimit(QubexTask):
         params.t2_echo_average,
     )
 
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "drag_hpi_duration": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=16,
-            description="DRAG half-pi pulse duration",
-        ),
-    }
+    run_spec: ClassVar[dict[str, RunParameterSpec]] = {}
+    drag_hpi_duration = int_param(
+        default=16, unit=Unit.ns, description="DRAG half-pi pulse duration"
+    )
 
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.one_qubit_gate_coherence_limit,
@@ -61,10 +58,10 @@ class Check1QGateCoherenceLimit(QubexTask):
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
-        gate_time = self.run_parameters["drag_hpi_duration"].get_value()
+        gate_time = self.drag_hpi_duration
         # Qubex takes T1 and T2 in ns, the unit of gate_time.
-        t1_ns = to_ns(self._get_calibration_value("t1_average"), Unit.us)
-        t2_ns = to_ns(self._get_calibration_value("t2_echo_average"), Unit.us)
+        t1_ns = to_ns(self.inputs[params.t1_average], Unit.us)
+        t2_ns = to_ns(self.inputs[params.t2_echo_average], Unit.us)
 
         result = calc_1q_gate_coherence_limit(
             gate_time=gate_time,

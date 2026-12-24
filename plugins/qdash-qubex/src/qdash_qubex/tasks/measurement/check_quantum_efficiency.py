@@ -21,6 +21,7 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -130,12 +131,6 @@ class CheckQuantumEfficiency(QubexTask):
                 "when unset."
             ),
         ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_SHOTS,
-            description="Shots per Ramsey phase and readout-state measurement",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="float",
@@ -143,6 +138,11 @@ class CheckQuantumEfficiency(QubexTask):
             description="Interval between shots",
         ),
     }
+    shots = int_param(
+        default=DEFAULT_SHOTS,
+        unit=Unit.au,
+        description="Shots per Ramsey phase and readout-state measurement",
+    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.quantum_efficiency,
     )
@@ -162,7 +162,7 @@ class CheckQuantumEfficiency(QubexTask):
 
     def _run_kwargs(self) -> dict[str, Any]:
         shots, interval = validate_shots_interval(
-            self.run_parameters["shots"].get_value(), self.run_parameters["interval"].get_value()
+            self.shots, self.run_parameters["interval"].get_value()
         )
         readout_duration = float(self.run_parameters["readout_duration"].get_value())
         if not math.isfinite(readout_duration) or readout_duration <= 0:
@@ -186,10 +186,10 @@ class CheckQuantumEfficiency(QubexTask):
         resonator_label = self.get_resonator_label(backend, qid)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
             frequencies={
-                label: self._get_calibration_value("control_frequency"),
-                resonator_label: self._get_calibration_value("readout_frequency"),
+                label: self.inputs[params.control_frequency],
+                resonator_label: self.inputs[params.readout_frequency],
             },
         ):
             result = quantum_efficiency_measurement(

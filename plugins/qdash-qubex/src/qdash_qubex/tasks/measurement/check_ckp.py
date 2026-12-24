@@ -18,6 +18,7 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
     r2_quality_metrics,
 )
@@ -100,9 +101,6 @@ class CheckCKP(QubexTask):
             default=None,
             description="Readout-frequency offsets. Uses Qubex's CKP default when unset.",
         ),
-        "shots": RunParameterSpec(
-            unit=Unit.au, value_type="int", default=1024, description="Shots per CKP point"
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns, value_type="int", default=153600, description="Shot interval"
         ),
@@ -113,6 +111,7 @@ class CheckCKP(QubexTask):
             description="Target minimum Stark-shift detuning during rough search",
         ),
     }
+    shots = int_param(default=1024, unit=Unit.au, description="Shots per CKP point")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.resonator_frequency.with_description(
             "Ground-state readout-resonator frequency (ωr_g)"
@@ -140,7 +139,7 @@ class CheckCKP(QubexTask):
 
     def _run_kwargs(self) -> dict[str, Any]:
         n_shots, interval = validate_shots_interval(
-            self.run_parameters["shots"].get_value(), self.run_parameters["interval"].get_value()
+            self.shots, self.run_parameters["interval"].get_value()
         )
         target_min_qubit_detuning = float(
             self.run_parameters["target_min_qubit_detuning"].get_value()
@@ -148,9 +147,9 @@ class CheckCKP(QubexTask):
         if not math.isfinite(target_min_qubit_detuning) or target_min_qubit_detuning >= 0:
             raise ValueError("target_min_qubit_detuning must be finite and negative")
         return {
-            "control_frequency": self._get_calibration_value("control_frequency"),
-            "readout_frequency": self._get_calibration_value("readout_frequency"),
-            "readout_amplitude": self._get_calibration_value("readout_amplitude"),
+            "control_frequency": self.inputs[params.control_frequency],
+            "readout_frequency": self.inputs[params.readout_frequency],
+            "readout_amplitude": self.inputs[params.readout_amplitude],
             "qubit_detuning_range": self._optional_sweep("qubit_detuning_range"),
             "resonator_detuning_range": self._optional_sweep("resonator_detuning_range"),
             "n_shots": n_shots,

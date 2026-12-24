@@ -37,9 +37,9 @@ class RBTask(QubexTask):
     def _rb_sampling_kwargs(self) -> dict[str, Any]:
         """Return the trial, shot, and interval arguments shared by every RB call."""
         return {
-            "n_trials": self.run_parameters["n_trials"].get_value(),
+            "n_trials": self.run_int("n_trials"),
             "save_image": False,
-            "n_shots": self.run_parameters["shots"].get_value(),
+            "n_shots": self.run_int("shots"),
             "shot_interval": self.run_parameters["interval"].get_value(),
         }
 

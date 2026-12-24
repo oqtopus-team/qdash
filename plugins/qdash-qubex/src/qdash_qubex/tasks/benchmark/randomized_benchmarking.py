@@ -14,6 +14,7 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -70,18 +71,6 @@ class RandomizedBenchmarking(RBTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
-        "n_trials": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=10,
-            description="Number of trials",
-        ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Number of shots",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="int",
@@ -89,6 +78,8 @@ class RandomizedBenchmarking(RBTask):
             description="Time interval",
         ),
     }
+    n_trials = int_param(default=10, unit=Unit.au, description="Number of trials")
+    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.average_gate_fidelity,
         params.depolarizing_rate,
@@ -116,7 +107,7 @@ class RandomizedBenchmarking(RBTask):
         label = self.get_qubit_label(backend, qid)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
         ):
             result = exp.randomized_benchmarking(
                 targets=label,

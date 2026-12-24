@@ -14,7 +14,9 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
+    float_param,
     inputs,
+    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -69,19 +71,13 @@ class EFReadoutClassification(QubexTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Shots per prepared state",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_INTERVAL,
-            description="Time interval between shots",
-        ),
     }
+    shots = int_param(
+        default=CALIBRATION_SHOTS, unit=Unit.au, description="Shots per prepared state"
+    )
+    interval = float_param(
+        default=DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval between shots"
+    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.average_ef_readout_fidelity,
         params.ef_readout_fidelity_g,
@@ -104,21 +100,19 @@ class EFReadoutClassification(QubexTask):
         require_ef_configuration(exp, label)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
             frequencies={
-                exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
-                exp.ctx.resolve_ef_label(label): self._get_calibration_value(
-                    "control_frequency_ef"
-                ),
-                exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
+                exp.ctx.resolve_ge_label(label): self.inputs[params.control_frequency],
+                exp.ctx.resolve_ef_label(label): self.inputs[params.control_frequency_ef],
+                exp.ctx.resolve_read_label(label): self.inputs[params.readout_frequency],
             },
         ):
             result = exp.build_classifier(
                 targets=label,
                 n_states=3,
                 save_dir=exp.classifier_dir,
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                n_shots=self.shots,
+                shot_interval=self.interval,
                 readout_duration=self.run_parameters["readout_duration"].get_value(),
                 plot=False,
             )

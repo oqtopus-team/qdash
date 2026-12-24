@@ -22,6 +22,7 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
@@ -132,18 +133,6 @@ class CheckReadoutMIST(QubexTask):
             default=True,
             description="Measure and fit a duration-matched blank reference cycle",
         ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_MEASUREMENT_SHOTS,
-            description="Shots for each GEF population measurement",
-        ),
-        "calibration_shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_CALIBRATION_SHOTS,
-            description="Shots for each shared GEF calibration configuration",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="float",
@@ -151,6 +140,16 @@ class CheckReadoutMIST(QubexTask):
             description="Interval between shots",
         ),
     }
+    shots = int_param(
+        default=DEFAULT_MEASUREMENT_SHOTS,
+        unit=Unit.au,
+        description="Shots for each GEF population measurement",
+    )
+    calibration_shots = int_param(
+        default=DEFAULT_CALIBRATION_SHOTS,
+        unit=Unit.au,
+        description="Shots for each shared GEF calibration configuration",
+    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     def _run_kwargs(self) -> dict[str, Any]:
@@ -158,11 +157,11 @@ class CheckReadoutMIST(QubexTask):
         cycle_gap = float(self.run_parameters["cycle_gap"].get_value())
         measure_reference = self.run_parameters["measure_reference"].get_value()
         shots, interval = validate_shots_interval(
-            self.run_parameters["shots"].get_value(),
+            self.shots,
             self.run_parameters["interval"].get_value(),
             minimum_shots=2,
         )
-        calibration_shots = int(self.run_parameters["calibration_shots"].get_value())
+        calibration_shots = self.calibration_shots
         if not math.isfinite(cycle_gap) or cycle_gap < 0:
             raise ValueError("cycle_gap must be finite and nonnegative")
         if not isinstance(measure_reference, bool):
@@ -193,13 +192,11 @@ class CheckReadoutMIST(QubexTask):
         require_ef_configuration(exp, label)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
             frequencies={
-                exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
-                exp.ctx.resolve_ef_label(label): self._get_calibration_value(
-                    "control_frequency_ef"
-                ),
-                exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
+                exp.ctx.resolve_ge_label(label): self.inputs[params.control_frequency],
+                exp.ctx.resolve_ef_label(label): self.inputs[params.control_frequency_ef],
+                exp.ctx.resolve_read_label(label): self.inputs[params.readout_frequency],
             },
         ):
             result = characterize_readout_mist(
