@@ -18,14 +18,19 @@ mapping, converts frequency and time values into the declared unit, and builds t
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
-
-from typing_extensions import TypeIs
+from typing import Any, Final
 
 from qdash.plugin_sdk.parameters import InputParameterModel, InputParameterSpec
-from qdash.plugin_sdk.units import convert_unit, parse_unit, unit_family
+from qdash.plugin_sdk.units import (
+    Unit,
+    convert_unit,
+    normalize_unit_label,
+    parse_unit,
+    unit_family,
+)
 
 __all__ = ["ResolvedInputs", "resolve_database_inputs"]
 
@@ -54,8 +59,43 @@ class ResolvedInputs:
             raise ValueError(msg)
 
 
-def _is_number(value: object) -> TypeIs[int | float]:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+# Legacy calibration documents spell kilohertz "KHz", which ``parse_unit`` rejects.
+_LEGACY_STORED_UNITS: Final[dict[str, Unit]] = {"KHz": Unit.kHz}
+
+
+def _finite_number(value: object) -> float | int | None:
+    """Return ``value`` as a finite number, parsing a numeric string, or ``None``.
+
+    ``InputParameterModel`` coerces a numeric string such as ``"5.1"`` to a float, so such a
+    string is checked and converted like the number it becomes. Booleans are not numbers.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        try:
+            value = float(value.strip())
+        except ValueError:
+            return None
+    if isinstance(value, (int, float)) and math.isfinite(value):
+        return value
+    return None
+
+
+def _stored_unit(name: str, raw: str, *, scaled: bool) -> Unit | str:
+    """Return the stored unit label ``raw`` names.
+
+    For a frequency or time declaration (``scaled``) only a unit :func:`parse_unit` knows is
+    accepted, since a custom label has no scale; otherwise a custom label is kept as is.
+    """
+    text = raw.strip()
+    legacy = _LEGACY_STORED_UNITS.get(text)
+    if legacy is not None:
+        return legacy
+    try:
+        return parse_unit(text) if scaled else normalize_unit_label(text)
+    except ValueError as err:
+        msg = f"Input {name!r} is stored in unknown unit {raw!r}"
+        raise ValueError(msg) from err
 
 
 def _stored_in_declared_unit(
@@ -63,36 +103,47 @@ def _stored_in_declared_unit(
 ) -> tuple[Any, Any]:
     """Return a stored value and error in the unit ``declaration`` declares.
 
-    Values without a stored unit, non-numeric values, and inputs whose declared unit is not
-    a frequency or time are returned unchanged.
+    A finite number or numeric string is checked against its stored unit and, for a
+    frequency or time declaration, converted into the declared unit; its error goes through
+    the same conversion. Any other value (a list, a non-numeric string, NaN) is returned
+    unchanged for ``InputParameterModel`` to validate.
 
     Raises:
-        ValueError: The stored unit is unknown or does not convert to the declared unit.
+        ValueError: The declared unit is not empty and the stored number has no unit, since
+            its scale is unknown; or the stored unit is unknown, or is not the declared unit
+            and does not convert to it.
     """
     value, error = stored.get("value"), stored.get("error")
-    stored_unit = stored.get("unit")
-    family = unit_family(declaration.unit)
-    if family is None or not isinstance(stored_unit, str) or not stored_unit.strip():
+    number = _finite_number(value)
+    if number is None:
         return value, error
-    if not _is_number(value):
-        return value, error
-    try:
-        source = parse_unit(stored_unit)
-    except ValueError as err:
-        msg = f"Input {name!r} is stored in unknown unit {stored_unit!r}"
-        raise ValueError(msg) from err
-    if source == declaration.unit:
-        return value, error
-    if unit_family(source) != family:
+    declared = declaration.unit
+    raw_unit = stored.get("unit")
+    if raw_unit is None or (isinstance(raw_unit, str) and not raw_unit.strip()):
+        if declared == Unit.none:
+            return number, error
         msg = (
-            f"Input {name!r} is stored in {stored_unit!r}, which does not convert to "
-            f"{str(declaration.unit)!r}"
+            f"Input {name!r} has no stored unit, so it cannot be read in the declared unit "
+            f"{str(declared)!r}"
+        )
+        raise ValueError(msg)
+    # A malformed non-string unit is reported as an unknown unit.
+    unit_text = raw_unit if isinstance(raw_unit, str) else str(raw_unit)
+    family = unit_family(declared)
+    source = _stored_unit(name, unit_text, scaled=family is not None)
+    error_number = _finite_number(error)
+    if source == declared:
+        return number, error if error_number is None else error_number
+    if family is None or unit_family(source) != family:
+        msg = (
+            f"Input {name!r} is stored in {unit_text!r}, which does not convert to "
+            f"{str(declared)!r}"
         )
         raise ValueError(msg)
     converted_error = (
-        convert_unit(float(error), source, declaration.unit) if _is_number(error) else error
+        error if error_number is None else convert_unit(error_number, source, declared)
     )
-    return convert_unit(float(value), source, declaration.unit), converted_error
+    return convert_unit(number, source, declared), converted_error
 
 
 def resolve_database_inputs(
@@ -115,7 +166,8 @@ def resolve_database_inputs(
         current: The task's current ``input_parameters``.
 
     Raises:
-        ValueError: A stored unit is unknown or does not convert to the declared unit.
+        ValueError: A stored number has no unit while the declared unit is not empty, or
+            its stored unit is unknown or does not convert to the declared unit.
     """
     resolved = dict(current)
     missing: list[str] = []
