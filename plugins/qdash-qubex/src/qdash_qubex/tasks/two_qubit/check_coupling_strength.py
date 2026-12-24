@@ -26,7 +26,6 @@ from qdash_qubex.tasks._runtime.fit_quality import optional_r2, reports_fit_r2
 from qdash_qubex.tasks._runtime.output_units import from_ghz, to_ghz
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
-    first_validation_error,
     validate_shots_interval,
 )
 from qdash_qubex.tasks.base import (
@@ -194,13 +193,16 @@ class CheckCouplingStrength(QubexTask):
     ) -> PostProcessResult:
         data = run_result.raw_result.data
         zeta = data.get("zeta")
-        zeta_error = finite_value_error(zeta, "static_zz_interaction")
+        figures = [figure] if (figure := data.get("fig")) is not None else []
         # Qubex reports zeta in GHz; QDash stores static ZZ in kHz.
-        self.output_parameters["static_zz_interaction"].value = from_ghz(zeta, Unit.kHz)
+        static_zz = from_ghz(zeta, Unit.kHz)
+        zeta_error = finite_value_error(zeta, "static_zz_interaction")
+        if zeta_error is not None or static_zz is None:
+            return self.reject(zeta_error or "static_zz_interaction is missing", figures=figures)
+        outputs: dict[str, float] = {"static_zz_interaction": static_zz}
 
-        strength = None
         anharmonicities = self._optional_anharmonicities()
-        if zeta_error is None and anharmonicities is not None:
+        if anharmonicities is not None:
             control_qubit_anharmonicity, target_qubit_anharmonicity = anharmonicities
             strength = self._calculate_coupling_strength(
                 xi=float(zeta) / 2,
@@ -209,28 +211,16 @@ class CheckCouplingStrength(QubexTask):
                 control_qubit_anharmonicity=control_qubit_anharmonicity,
                 target_qubit_anharmonicity=target_qubit_anharmonicity,
             )
-        self.output_parameters["qubit_qubit_coupling_strength"].value = from_ghz(strength, Unit.MHz)
-
-        figure = data.get("fig")
-        output_parameters = dict(self.output_parameters)
-        if strength is None:
-            output_parameters.pop("qubit_qubit_coupling_strength")
-        return PostProcessResult(
-            output_parameters=output_parameters,
-            figures=[figure] if figure is not None else [],
-            validation_error=first_validation_error(
-                zeta_error,
-                (
-                    finite_value_error(
-                        strength,
-                        "qubit_qubit_coupling_strength",
-                        minimum=0.0,
-                    )
-                    if strength is not None
-                    else None
-                ),
-            ),
-        )
+            strength_error = finite_value_error(
+                strength, "qubit_qubit_coupling_strength", minimum=0.0
+            )
+            strength_mhz = from_ghz(strength, Unit.MHz)
+            if strength_error is not None or strength_mhz is None:
+                return self.reject(
+                    strength_error or "qubit_qubit_coupling_strength is missing", figures=figures
+                )
+            outputs["qubit_qubit_coupling_strength"] = strength_mhz
+        return self.accept(outputs=outputs, figures=figures)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

@@ -262,7 +262,6 @@ class CheckQuantumEfficiency(QubexTask):
         del backend, qid
         result = run_result.raw_result
         efficiency = float(result.data["quantum_efficiency"])
-        self.output_parameters["quantum_efficiency"].value = efficiency
         if math.isfinite(efficiency) and efficiency > 1:
             logger.warning(
                 "Measured quantum efficiency exceeds the physical bound: %s",
@@ -273,12 +272,7 @@ class CheckQuantumEfficiency(QubexTask):
         if overview is None:
             overview = result.figure
         figures = [] if overview is None else [overview]
-        return PostProcessResult(
-            output_parameters=self.output_parameters,
-            figures=figures,
-            validation_error=finite_value_error(
-                efficiency,
-                "quantum efficiency",
-                minimum=0.0,
-            ),
-        )
+        validation_error = finite_value_error(efficiency, "quantum efficiency", minimum=0.0)
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures)
+        return self.accept(outputs={"quantum_efficiency": efficiency}, figures=figures)

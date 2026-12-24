@@ -206,13 +206,9 @@ class CheckBellStateTomography(QubexTask):
     ) -> PostProcessResult:
         label = self.get_coupling_label(backend, qid)
         result = run_result.raw_result
-        self.output_parameters["bell_state_fidelity"].value = result["fidelity"]
-        output_parameters = self.output_parameters
         result["figure"] = self.make_figure(result, label)
-        figures: list[Any] = [result["figure"]]
-        raw_data: list[Any] = []
-        return PostProcessResult(
-            output_parameters=output_parameters, figures=figures, raw_data=raw_data
+        return self.accept(
+            outputs={"bell_state_fidelity": result["fidelity"]}, figures=[result["figure"]]
         )
 
     @override

@@ -302,20 +302,14 @@ class CheckGEFRelaxation(QubexTask):
 
         validation_error = self._fit_validation_error(fit)
         if validation_error is not None:
-            return PostProcessResult(
-                output_parameters={},
-                figures=figures,
-                validation_error=validation_error,
-            )
+            return self.reject(validation_error, figures=figures)
 
-        for output_name, qubex_name in _OUTPUT_TO_QUBEX.items():
-            estimate = fit.derived_times_ns[qubex_name]
-            self.output_parameters[output_name].value = from_ns(estimate.value, Unit.us)
-            self.output_parameters[output_name].error = from_ns(estimate.standard_error, Unit.us)
-        return PostProcessResult(
-            output_parameters=self.output_parameters,
-            figures=figures,
-        )
+        estimates = {name: fit.derived_times_ns[key] for name, key in _OUTPUT_TO_QUBEX.items()}
+        outputs = {
+            name: (from_ns(estimate.value, Unit.us), from_ns(estimate.standard_error, Unit.us))
+            for name, estimate in estimates.items()
+        }
+        return self.accept(outputs=outputs, figures=figures)
 
     @staticmethod
     def _fit_validation_error(fit: Any) -> str | None:

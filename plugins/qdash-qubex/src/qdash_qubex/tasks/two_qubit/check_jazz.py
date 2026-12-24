@@ -94,14 +94,13 @@ class CheckJAZZ(QubexTask):
     ) -> PostProcessResult:
         data = run_result.raw_result.data
         zeta = data.get("zeta")
+        figures = [figure] if (figure := data.get("fig")) is not None else []
         # Qubex reports zeta in GHz; QDash stores static ZZ in kHz.
-        self.output_parameters["static_zz_interaction"].value = from_ghz(zeta, Unit.kHz)
-        figure = data.get("fig")
-        return PostProcessResult(
-            output_parameters=self.output_parameters,
-            figures=[figure] if figure is not None else [],
-            validation_error=finite_value_error(zeta, "static_zz_interaction"),
-        )
+        static_zz = from_ghz(zeta, Unit.kHz)
+        error = finite_value_error(zeta, "static_zz_interaction")
+        if error is not None or static_zz is None:
+            return self.reject(error or "static_zz_interaction is missing", figures=figures)
+        return self.accept(outputs={"static_zz_interaction": static_zz}, figures=figures)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

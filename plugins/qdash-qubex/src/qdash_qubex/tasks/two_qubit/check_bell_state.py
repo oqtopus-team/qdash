@@ -1,4 +1,4 @@
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
@@ -122,12 +122,7 @@ class CheckBellState(QubexTask):
         self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         result = run_result.raw_result
-        output_parameters = self.output_parameters
-        figures: list[Any] = [result["figure"]]
-        raw_data: list[Any] = []
-        return PostProcessResult(
-            output_parameters=output_parameters, figures=figures, raw_data=raw_data
-        )
+        return self.accept(figures=[result["figure"]])
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

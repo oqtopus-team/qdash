@@ -146,18 +146,13 @@ class PairedIRBTask(QubexTask):
             validation_error = f"{self.name} bootstrap uncertainty is invalid: {error}"
 
         if validation_error is not None:
-            return PostProcessResult(
-                output_parameters={},
-                figures=[raw.figure],
-                validation_error=validation_error,
-                quality_metrics=quality_metrics,
+            return self.reject(
+                validation_error, figures=[raw.figure], quality_metrics=quality_metrics
             )
 
-        (parameter,) = self.output_parameters.values()
-        parameter.value = fidelity
-        parameter.error = error
-        return PostProcessResult(
-            output_parameters=self.output_parameters,
+        (output_name,) = self.output_spec
+        return self.accept(
+            outputs={output_name: (fidelity, error)},
             figures=[raw.figure],
             quality_metrics=quality_metrics,
         )

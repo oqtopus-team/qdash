@@ -34,7 +34,7 @@ class ReadoutConfigure(QubexTask):
     def postprocess(
         self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
-        return PostProcessResult(output_parameters={})
+        return self.accept()
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

@@ -128,7 +128,6 @@ class CheckZX90(QubexTask):
     ) -> PostProcessResult:
         control, target = self.get_coupling_labels(backend, qid)
         result = run_result.raw_result
-        output_parameters = self.output_parameters
         figures, warnings = build_figures(
             lambda: [
                 result.data[control].plot(normalize=True, return_figure=True),
@@ -137,9 +136,7 @@ class CheckZX90(QubexTask):
             task_name=self.name,
             qid=qid,
         )
-        return PostProcessResult(
-            output_parameters=output_parameters, figures=figures, warnings=warnings
-        )
+        return self.accept(figures=figures, warnings=warnings)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

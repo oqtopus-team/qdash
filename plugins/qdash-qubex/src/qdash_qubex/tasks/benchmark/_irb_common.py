@@ -91,15 +91,15 @@ class InterleavedRBTask(RBTask):
         depolarizing_rate_name: str,
     ) -> PostProcessResult:
         result = run_result.raw_result[self.rb_label(backend, qid)]
-        self.output_parameters[fidelity_name].value = result["gate_fidelity"]
-        self.output_parameters[fidelity_name].error = result["gate_fidelity_err"]
-        self.output_parameters[depolarizing_rate_name].value = result["rb_fit_result"][
-            "depolarizing_rate"
-        ]
-        output_parameters = self.output_parameters
         return with_fit_r2(
             self,
-            PostProcessResult(output_parameters=output_parameters, figures=[result["fig"]]),
+            self.accept(
+                outputs={
+                    fidelity_name: (result["gate_fidelity"], result["gate_fidelity_err"]),
+                    depolarizing_rate_name: result["rb_fit_result"]["depolarizing_rate"],
+                },
+                figures=[result["fig"]],
+            ),
             self.fit_r2(backend, qid, run_result.raw_result),
         )
 

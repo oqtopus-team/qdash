@@ -90,8 +90,6 @@ class Check2QGateCoherenceLimit(QubexTask):
         self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         result = run_result.raw_result
-        self.output_parameters["two_qubit_gate_coherence_limit"].value = result["fidelity"]
-        output_parameters = self.output_parameters
         control_t1_ns = result["control_t1_ns"]
         control_t2_ns = result["control_t2_ns"]
         target_t1_ns = result["target_t1_ns"]
@@ -112,4 +110,6 @@ class Check2QGateCoherenceLimit(QubexTask):
                 f" T2={from_ns(target_t2_ns, Unit.us):.1f} μs)"
             ),
         )
-        return PostProcessResult(output_parameters=output_parameters, figures=[fig])
+        return self.accept(
+            outputs={"two_qubit_gate_coherence_limit": result["fidelity"]}, figures=[fig]
+        )

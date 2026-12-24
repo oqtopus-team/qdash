@@ -274,8 +274,6 @@ class CheckReadoutMIST(QubexTask):
         figures: list[go.Figure] = [
             figure for figure in (populations, transition_matrix) if figure is not None
         ]
-        return PostProcessResult(
-            output_parameters={},
-            figures=figures,
-            validation_error=validation_error,
-        )
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures)
+        return self.accept(figures=figures)
