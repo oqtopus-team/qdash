@@ -1644,12 +1644,16 @@ class TestSnapshotOverrides:
         recorded_run = mock_state_manager.put_run_parameters.call_args[0][1]
         assert recorded_run["resonator_assignment_order"]["value"] == [0, 3, 1, 2]
 
-    def test_run_override_keeps_declared_type_and_parameters_missing_from_snapshot(
+    def test_run_override_keeps_declared_type_and_leaves_unrelated_parameters_absent(
         self,
         executor_with_snapshot: TaskExecutor,
         mock_snapshot_loader: MagicMock,
     ) -> None:
-        """A partial legacy snapshot must not erase current run declarations."""
+        """An override seeds only its own parameter; the snapshot otherwise replays as recorded.
+
+        A run option added after the historical execution (an opt-in retry) stays absent, as it
+        does in a replay without overrides.
+        """
         mock_snapshot_loader.get_snapshot.return_value = (
             {},
             {"shots": {"value": 512, "value_type": "int"}},
@@ -1669,7 +1673,7 @@ class TestSnapshotOverrides:
         assert task.run_parameters["shots"].value == 512
         assert task.run_parameters["time_range"].value_type == "range"
         assert task.run_parameters["time_range"].value == (0, 201, 8)
-        assert task.run_parameters["interval"].value == 8
+        assert "interval" not in task.run_parameters
 
     def test_apply_snapshot_overrides_empty_params(
         self,

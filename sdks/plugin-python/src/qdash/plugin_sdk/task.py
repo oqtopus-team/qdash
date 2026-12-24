@@ -26,6 +26,7 @@ from qdash.plugin_sdk.parameters import (
     TaskDocumentation,
     TaskTypes,
     TaskWarning,
+    _coerce_declared_number,
     _is_bool_like,
     compatible_value_type,
 )
@@ -227,6 +228,12 @@ class BaseTask(ABC):
         -------
             Converted value
 
+        Raises:
+        ------
+            ValueError: A sweep is not three values, or an ``int`` or ``float`` value is a
+                bool, a non-numeric string, or (for ``int``) not integral.
+            TypeError: An ``int`` or ``float`` value is neither a number nor a string.
+
         """
         if value_type in ["np.linspace", "np.logspace", "np.arange", "range"]:
             if isinstance(value, (list, tuple)) and len(value) == 3:
@@ -240,9 +247,9 @@ class BaseTask(ABC):
                 for p in parts:
                     result *= p
                 return result
-            return int(value)
+            return _coerce_declared_number(value, "int")
         if value_type == "float":
-            return float(value)
+            return _coerce_declared_number(value, "float")
         if value_type == "list":
             if not isinstance(value, (list, tuple)):
                 raise ValueError(f"list requires a JSON array, got {value!r}")

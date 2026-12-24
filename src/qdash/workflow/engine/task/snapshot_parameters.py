@@ -50,17 +50,29 @@ def apply_run_overrides(
 ) -> dict[str, Any]:
     """Return snapshot run parameters with explicit run overrides applied.
 
-    When overrides are present, parameters missing from older snapshots are
-    seeded with the current declaration so explicit overrides retain their
-    ``value_type`` and unrelated declared defaults remain available. Without
-    overrides the snapshot is used as recorded.
+    An overridden parameter takes the ``value_type`` the task resolved for the override, so
+    a sweep overridden with another constructor (``np.linspace`` for a ``range``
+    declaration) replays with that constructor rather than the recorded one. An overridden
+    parameter missing from an older snapshot is seeded from the current declaration. Every
+    other parameter stays as recorded: a parameter the snapshot lacks stays absent, as it
+    does without overrides, so an unrelated override never re-enables an opt-in run option
+    the historical execution did not have.
     """
-    if run_overrides:
-        snap_run = {
-            **{name: model.model_dump() for name, model in declared_run_parameters.items()},
-            **snap_run,
-        }
-    return merge_overrides(snap_run, run_overrides)
+    if not run_overrides:
+        return snap_run
+    merged = {**snap_run}
+    for name, new_value in run_overrides.items():
+        declared = declared_run_parameters.get(name)
+        if declared is None:
+            merged = merge_overrides(merged, {name: new_value})
+            continue
+        declared_entry = declared.model_dump()
+        existing = merged.get(name)
+        base = existing if isinstance(existing, dict) and "value" in existing else declared_entry
+        merged[name] = {**base, "value": new_value}
+        if "value_type" in declared_entry:
+            merged[name]["value_type"] = declared_entry["value_type"]
+    return merged
 
 
 def normalize_snapshot_inputs(
