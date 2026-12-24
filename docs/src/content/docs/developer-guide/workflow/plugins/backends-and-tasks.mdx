@@ -5,7 +5,8 @@ description: "How a plugin implements BaseBackend, declares parameters and units
 
 A plugin backend is a `BaseBackend` subclass that opens a session to the hardware or simulator,
 and a plugin task is a `BaseTask` subclass that drives that session for one qubit or coupling. Both come from `qdash.plugin_sdk`. The examples follow
-`plugins/qdash-qibocal-emulator/` and `examples/minimal-backend-plugin/`; how the plugin
+`plugins/qdash-qibocal-emulator/` and `examples/minimal-backend-plugin/`, the output of
+[`task scaffold-plugin`](/developer-guide/workflow/plugins/#scaffold-a-new-plugin); how the plugin
 registers them is in [Manifest and Resources](/developer-guide/workflow/plugins/manifest-and-resources/).
 
 ## Implement the backend
@@ -222,18 +223,10 @@ A task declares its inputs, run parameters, and outputs with `InputParameterSpec
 `ParameterDef` per parameter in a module of its own and derives the task declarations from it
 with `inputs(...)` and `outputs(...)`.
 
-QDash stores each output under the name, value, and unit its `output_spec` declares. It does not
-impose one parameter catalog or storage unit on every plugin, because naming and unit conventions
-differ between labs and control software. The Qubex backend's registry in
-`plugins/qdash-qubex/src/qdash_qubex/params.py` is that backend's own and binds no other
-plugin. A plugin may reuse a key from `config/domain/metrics.yaml` to appear on the core
-dashboard metrics, or name its parameters freely and declare them in its own
-[`metrics.yaml`](/developer-guide/workflow/plugins/manifest-and-resources/#contribute-metrics).
-
-```python title="my_lab/params.py"
+```python title="my_lab/tasks/params.py"
 from qdash.plugin_sdk import ParameterDef, Unit
 
-qubit_frequency = ParameterDef(name="qubit_frequency", unit=Unit.GHz, description="Qubit frequency")
+qubit_frequency = ParameterDef(name="qubit_frequency", unit=Unit.GHz, description="Qubit bare frequency")
 t1 = ParameterDef(name="t1", unit=Unit.us, description="T1 time")
 flux_bias = ParameterDef(name="flux_bias", unit="mV", description="Flux bias")
 ```
@@ -249,6 +242,32 @@ Keep `ParameterDef`, `inputs(...)`, `outputs(...)`, `run_spec`, and `TaskDocumen
 literal so the API task catalog can parse them without importing the module. See
 [Parameter Resolution](/developer-guide/workflow/parameter-resolution/) for `ParameterDef`
 modifiers (`optional()`, `or_default(...)`, `role(...)`, `publish(...)`) and resolution rules.
+
+### Each backend owns its parameters
+
+QDash stores each output under the name, value, and unit its `output_spec` declares. The plugin
+SDK provides the mechanics, `ParameterDef`, `Unit`, `inputs(...)`, and `outputs(...)`, but no
+fixed catalog of parameter names or storage units. QDash stays independent of the qubit modality
+and the vendor: a superconducting, trapped-ion, neutral-atom, spin-qubit, or custom backend each
+names the parameters and units that match its physics and control software in its own
+`tasks/params.py`, and the SDK takes on no backend's conventions. The Qubex backend's registry in
+`plugins/qdash-qubex/src/qdash_qubex/params.py` is that backend's own and binds no other
+plugin. [`task scaffold-plugin`](/developer-guide/workflow/plugins/#scaffold-a-new-plugin)
+generates a `tasks/params.py` for the new backend to extend.
+
+Two backends whose measurements should land on the same QDash database metrics align them on
+purpose: each declares the same parameter name and storage unit in its own `tasks/params.py`.
+A scaffolded plugin defines `qubit_frequency` in GHz and `t1` in μs as the Qubex backend does, so
+their results share those metrics. A plugin may also reuse a key from
+`config/domain/metrics.yaml` to appear on the core dashboard metrics, or name its parameters
+freely and declare them in its own
+[`metrics.yaml`](/developer-guide/workflow/plugins/manifest-and-resources/#contribute-metrics).
+
+Never store incompatible units under one parameter name, such as a time and a frequency, or a
+dimensionless value and a physical one: QDash cannot convert between them, so aggregated views
+drop the records that do not convert. QDash converts compatible frequency and time units, such as
+MHz and GHz, from each record's stored unit when it reads a metric, but matching the storage unit
+keeps the stored records uniform. See [Units](/developer-guide/conventions/units/).
 
 ## Implement a task
 

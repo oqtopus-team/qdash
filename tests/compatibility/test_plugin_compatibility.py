@@ -697,13 +697,13 @@ import qdash
 from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION
 from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash.plugin_sdk.testing import isolated_task_registry, run_plugin_conformance
-from qdash_minimal_backend.backend import MinimalLabBackend
-from qdash_minimal_backend.plugin import PLUGIN, REQUIRED_SDK_API_VERSION
+from qdash_minimal_lab.backend import MinimalLabBackend
+from qdash_minimal_lab.plugin import PLUGIN, REQUIRED_SDK_API_VERSION
 
-with isolated_task_registry("qdash_minimal_backend"):
+with isolated_task_registry("qdash_minimal_lab"):
     report = run_plugin_conformance(
         PLUGIN,
-        entry_point="qdash_minimal_backend.plugin:PLUGIN",
+        entry_point="qdash_minimal_lab.plugin:PLUGIN",
         backend_factories={
             "minimal_lab": lambda: MinimalLabBackend({"chip_id": "c", "backend_options": {}})
         },
@@ -767,8 +767,8 @@ def test_external_plugin_runs_on_the_plugin_sdk_wheel_contents_alone(tmp_path: P
     assert completed.returncode == 0, completed.stderr
     assert json.loads(completed.stdout) == {
         "plugin": "minimal-lab",
-        "tasks": [["minimal_lab", "CheckRabi"], ["minimal_lab", "CheckResonator"]],
-        "required": "1.0.0",
+        "tasks": [["minimal_lab", "CheckT1"]],
+        "required": "1.3.0",
         "compatible": True,
         "namespace": [str((site_dir / "qdash").resolve())],
         "loaded": [],

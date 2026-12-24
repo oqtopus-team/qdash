@@ -1,0 +1,74 @@
+[project]
+name = "{{dist}}"
+version = "0.1.0"
+description = "QDash backend plugin for {{vendor}} control software"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11,<3.14"
+# The plugin imports only qdash.plugin_sdk from QDash, and PLUGIN declares the SDK contract it
+# needs (sdk_api_version {{sdk_api_version}}). The QDash worker that loads the plugin ships the
+# same package, so the plugin's tasks register with the worker's task registry; keep the
+# requirement loose enough to accept the SDK the QDash images install.
+# NumPy carries the measured arrays the tasks save as PreFitRawData. The vendor SDK is not a
+# dependency: QDash imports the plugin and lists its tasks without it.
+dependencies = [
+    "numpy>=1.26.0",
+    "qdash-plugin-sdk",
+    "typing-extensions>=4.6.0",
+]
+
+[project.optional-dependencies]
+# What backend/runtime.py imports to drive real hardware: add your control software's SDK
+# here. Only a QDash worker that drives a controller installs `{{dist}}[backend]`.
+backend = []
+# netCDF4 lets the conformance kit write the PreFitRawData files as the QDash worker does.
+test = ["netCDF4>=1.7", "pytest>=8"]
+
+# The entry point name is the plugin id; QDash loads the PluginSpec it names.
+[project.entry-points."qdash.plugins"]
+{{plugin_id}} = "{{pkg}}.plugin:PLUGIN"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/{{pkg}}"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "A", "ANN", "B", "C4", "E", "ERA", "F", "G", "I", "N", "PERF", "PIE", "PT", "PTH",
+    "RET", "RUF", "S", "SIM", "T20", "TC", "TRY", "UP", "W",
+]
+ignore = ["E501", "TRY003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN", "S101"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["{{pkg}}"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+# `ty check src tests` resolves the package from src/, as an editable install would.
+[tool.ty.environment]
+python-version = "3.11"
+extra-paths = ["src"]
+
+[tool.ty.rules]
+all = "error"
+
+# The flow templates run in the QDash worker, which installs the qdash.workflow and
+# qdash.calibration packages they import; the plugin's own environment may not.
+[[tool.ty.overrides]]
+include = ["src/{{pkg}}/templates/**"]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"

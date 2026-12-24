@@ -50,6 +50,7 @@ FLOW_TEMPLATE_DIRS = (
     PLUGINS_DIR / "qdash-qm/src/qdash_qm/templates",
     PLUGINS_DIR / "qdash-laboneq/src/qdash_laboneq/templates",
     PLUGINS_DIR / "qdash-qblox/src/qdash_qblox/templates",
+    EXAMPLES_DIR / "minimal-backend-plugin/src/qdash_minimal_lab/templates",
 )
 
 # Packages known today. Discovery must find each of them, so a pyproject layout change cannot
@@ -342,7 +343,8 @@ def test_flow_template_dirs_are_registered_template_indexes() -> None:
         relative = _relative(directory)
         assert directory.is_dir(), f"Update FLOW_TEMPLATE_DIRS; missing: {relative}"
         if directory.resolve() not in published:
-            plugin_root = PLUGINS_DIR / directory.relative_to(PLUGINS_DIR).parts[0]
+            # Each directory is <plugin root>/src/<package>/templates.
+            plugin_root = directory.parents[2]
             published |= _uninstalled_plugin_template_dirs(plugin_root)
         assert directory.resolve() in published, (
             f"{relative} is no registered backend's flow_templates_dir_resolver result; "

@@ -16,6 +16,7 @@ utilities that talk to a deployment or a chip belong in [`src/tools/`](../src/to
 | `codegen/` | Shared code generation options (`python_options.py`) and the SDK codegen check (`validate_sdk.py`, `task check-sdk-codegen-quality`) |
 | `check_plugin_sdk_api.py` | `task check-plugin-sdk-api` (`--check` against the committed `sdks/plugin-python/api_baseline.json`), `task check`, Backend CI, client release workflow |
 | `check_plugin_sdk_api.py --check --base-ref <base>`, `check_frozen_plugin_fixtures.py --base-ref <base>` | Run by hand; base-commit plugin compatibility guards, disabled in CI while the plugin system is experimental |
+| `scaffold_plugin.py`, `plugin_template/` | `task scaffold-plugin`; the script renders the `*.tmpl` files of `plugin_template/`, which mirror the generated package, and `tests/infra/test_scaffold_plugin.py` checks its output |
 | `generate_topology.py` | Topology files ([square lattice topology](../docs/src/content/docs/developer-guide/architecture/square-lattice-topology.mdx)) |
 | `fetch_task_figures.py`, `export_issue_knowledge.py` | Documentation and knowledge exports, run by hand |
 | `benchmark_chip_queries.py` | Query performance benchmarks, run by hand |
