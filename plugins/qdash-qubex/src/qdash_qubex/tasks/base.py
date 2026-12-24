@@ -472,32 +472,19 @@ class QubexTask(BaseTask):
             exp.calib_note.save()
 
     def _get_calibration_value(self, param_name: str) -> float:
-        """Get value from calibration input parameter.
+        """Return calibration input ``param_name`` as a finite float.
 
-        Args:
-        ----
-            param_name: Name of the parameter
-
-        Returns:
-        -------
-            The parameter value as float
+        Raises:
+        ------
+            KeyError: The task declares no input parameter ``param_name``.
+            ValueError: The input is missing, a bool, or not finite.
+            TypeError: The value is not a number.
 
         """
-        param = self.input_parameters[param_name]
-        if param is None or param.value is None:
+        value = self.input_float(param_name)
+        if value is None:
             raise ValueError(f"Parameter {param_name} not found or not loaded")
-        # ParameterModel has .value, RunParameterModel has .get_value()
-        if callable(get_value := getattr(param, "get_value", None)):
-            return float(get_value())
-        return float(param.value)
-
-    def _get_readout_amplitude_value(self) -> float:
-        """Return readout_amplitude from the resolved calibration inputs."""
-        input_param = self.input_parameters.get("readout_amplitude")
-        if input_param is not None and input_param.value is not None:
-            return float(input_param.value)
-
-        raise ValueError("readout_amplitude input parameter is required")
+        return value
 
     def _run_value(self, name: str) -> Any:
         """A run parameter's value, or its declared default when the snapshot lacks it.

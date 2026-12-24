@@ -458,7 +458,7 @@ class CheckQubitSpectroscopy(QubexTask):
         self._full_band_qids.discard(qid)
         record_default_max_readout_span(
             self.run_parameters,
-            multiplexed=bool(self._run_value("multiplex_qubits")),
+            multiplexed=self.run_bool("multiplex_qubits"),
             get_exp=lambda: self.get_experiment(backend),
         )
         parameter = self.run_parameters["frequency_range"]
@@ -507,7 +507,7 @@ class CheckQubitSpectroscopy(QubexTask):
                     shot_interval=self.run_parameters["interval"].get_value(),
                 )
 
-            readout_amplitude = self._get_readout_amplitude_value()
+            readout_amplitude = self._get_calibration_value("readout_amplitude")
             frequency_range = self._frequency_range()
             result = self._recover_f01(
                 exp,
@@ -547,7 +547,7 @@ class CheckQubitSpectroscopy(QubexTask):
         not measured and fails alone in ``postprocess``.
         With ``multiplex_qubits``, see ``_run_multiplexed_batch``.
         """
-        if self._run_value("multiplex_qubits"):
+        if self.run_bool("multiplex_qubits"):
             return self._run_multiplexed_batch(backend, qids)
         exp = self.get_experiment(backend)
         results = {}
@@ -648,7 +648,7 @@ class CheckQubitSpectroscopy(QubexTask):
                 max_readout_span_ghz=max_readout_span_ghz(
                     self._run_value("max_readout_span_ghz"), exp
                 ),
-                allow_adjacent=bool(self._run_value("allow_adjacent_multiplex")),
+                allow_adjacent=self.run_bool("allow_adjacent_multiplex"),
                 mux_slots={labels[qid]: slots[qid] for qid in unit if qid in slots} or None,
                 drive_context=lambda targets: quel3_sweep_ports_workaround(exp, targets),
                 mux_units=None if groups is None else [[labels[q] for q in g] for g in groups],

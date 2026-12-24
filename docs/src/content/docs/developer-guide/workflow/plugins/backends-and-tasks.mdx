@@ -304,7 +304,7 @@ class CheckT1(BaseTask):
     }
 
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        shots = self.run_parameters["shots"].value
+        shots = self.run_int("shots")
         return RunResult(raw_result=measure_t1(backend.get_instance(), qid, shots=shots))
 
     def postprocess(
@@ -316,6 +316,13 @@ class CheckT1(BaseTask):
         self.output_parameters["t1"].value = t1_us
         return PostProcessResult(output_parameters=self.output_parameters)
 ```
+
+Read a run parameter through a typed accessor instead of `run_parameters[...]`: `run_int`,
+`run_float`, `run_str`, and `run_bool` return one value and raise when it has another type, and
+`run_sweep` and `run_int_sweep` return the points of a sweep. `run_float` refuses a bool, NaN, and
+infinity, and `run_bool` accepts only a bool, so `0`, `1`, `"true"`, and `None` fail. When a
+re-execution replays a snapshot recorded before the task declared a run parameter, the accessor
+returns the parameter's `run_spec` default.
 
 `TaskExecutor` calls the task's methods in this order for each qid:
 

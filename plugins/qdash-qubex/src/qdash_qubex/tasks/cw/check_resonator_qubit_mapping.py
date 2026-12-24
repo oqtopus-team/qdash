@@ -428,7 +428,7 @@ class CheckResonatorQubitMapping(QubexTask):
         self._resolve_stored_readouts(backend, qid)
         record_default_max_readout_span(
             self.run_parameters,
-            multiplexed=bool(self._run_value("multiplex_readout")),
+            multiplexed=self.run_bool("multiplex_readout"),
             get_exp=lambda: self.get_experiment(backend),
         )
         self._auto_run_values = {name: self.run_parameters[name].value for name in blank}
@@ -457,7 +457,7 @@ class CheckResonatorQubitMapping(QubexTask):
         parameter = self.run_parameters["frequency_range"]
         if parameter.value is not None:
             return
-        step = float(self._run_value("frequency_step"))
+        step = self.run_float("frequency_step")
         if not math.isfinite(step) or step <= 0.0:
             raise ValueError(f"frequency_step must be finite and positive, got {step}")
         exp = self.get_experiment(backend)
@@ -557,11 +557,11 @@ class CheckResonatorQubitMapping(QubexTask):
                 power_range=power_range,
                 readout_amplitude=candidate.readout_amplitude,
                 readout_frequency=candidate.frequency,
-                n_shots=self._run_value("shots"),
-                shot_interval=self._run_value("interval"),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 plot=False,
                 save_image=False,
-                simultaneous_drive=self._run_value("simultaneous_drive"),
+                simultaneous_drive=self.run_bool("simultaneous_drive"),
             )
 
     def _sweep(
@@ -574,10 +574,10 @@ class CheckResonatorQubitMapping(QubexTask):
             exp=exp,
             labels=labels,
             frequency_range=self._frequency_range(),
-            shots=self._run_value("shots"),
-            interval=self._run_value("interval"),
-            simultaneous_drive=self._run_value("simultaneous_drive"),
-            multiplex_readout=bool(self._run_value("multiplex_readout")),
+            shots=self.run_int("shots"),
+            interval=self.run_float("interval"),
+            simultaneous_drive=self.run_bool("simultaneous_drive"),
+            multiplex_readout=self.run_bool("multiplex_readout"),
             max_readout_span_ghz=max_readout_span_ghz(self._run_value("max_readout_span_ghz"), exp),
             measure_pair=self._measure_pair,
             task_name=self.name,
@@ -905,7 +905,7 @@ class CheckResonatorQubitMapping(QubexTask):
             elif (
                 outcome is not None
                 and outcome.status == "ambiguous"
-                and bool(self._run_value("continue_on_ambiguous"))
+                and self.run_bool("continue_on_ambiguous")
             ):
                 message += (
                     "; keeping the provisional readout settings from "

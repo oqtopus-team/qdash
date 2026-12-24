@@ -230,7 +230,7 @@ class CheckQubitFrequencyWindow(QubexTask):
                 simultaneous_drive=self.run_parameters["simultaneous_drive"].get_value(),
                 frequency_range=self._frequency_range(),
                 power_range=power_range,
-                readout_amplitude=self._get_readout_amplitude_value(),
+                readout_amplitude=self._get_calibration_value("readout_amplitude"),
                 readout_frequency=readout_freq_param.value,
                 n_shots=self.run_parameters["shots"].get_value(),
                 shot_interval=self.run_parameters["interval"].get_value(),
