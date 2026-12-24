@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+from types import MappingProxyType
+
 import fake_emulator
 import plotly.graph_objects as go
 import pytest
@@ -168,6 +171,43 @@ def test_run_overrides_reach_the_protocol_in_qibocal_units(make_backend, session
     parameters = sessions[0].runs[-1][2]
     assert parameters["frequency"] == pytest.approx((7.2e9, 7.3e9, 1e6))
     assert parameters["nshots"] == 64
+
+
+@pytest.mark.parametrize(
+    ("task_class", "run"),
+    [
+        (CheckResonatorSpectroscopy, {"frequency_range": [7.2, math.inf, 0.001]}),
+        (CheckQubitSpectroscopy, {"frequency_range": [5.0, 5.2, math.nan]}),
+        (CheckRabi, {"amplitude_range": [0.0, math.inf, 0.01]}),
+        (CheckT1, {"delay_range": [0, math.inf, 1_000]}),
+    ],
+)
+def test_prepare_run_fails_fast_on_invalid_run_parameters(
+    task_class, run, make_backend, sessions, store
+):
+    store.data[QID] = {
+        "readout_frequency": {"value": 7.25, "error": None, "unit": "GHz"},
+        "qubit_frequency": {"value": 5.1, "error": None, "unit": "GHz"},
+        "pi_amplitude": {"value": 0.2, "error": None, "unit": "a.u."},
+        "pi_duration": {"value": 40.0, "error": None, "unit": "ns"},
+    }
+    backend = make_backend()
+    task = task_class({"run": run})
+    task.resolve_inputs(backend, QID)
+
+    with pytest.raises(ValueError, match="has a non-finite bound"):
+        task.prepare_run(backend, QID)
+
+    assert all(session.applied == [] for session in sessions)
+    assert all(session.runs == [] for session in sessions)
+
+
+def test_build_request_names_the_protocol_and_keeps_its_parameters_read_only():
+    request = CheckRabi({"run": {"shots": 64}}).build_request()
+
+    assert request.protocol == CheckRabi.protocol
+    assert request.parameters["nshots"] == 64
+    assert isinstance(request.parameters, MappingProxyType)
 
 
 @pytest.mark.parametrize("task_class", CHAIN)

@@ -102,7 +102,7 @@ class CheckResonatorSpectroscopy(QbloxTask):
     )
 
     @override
-    def schedule_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
+    def build_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
         """Validate the sweep and return the spectroscopy request.
 
         Raises:
@@ -130,6 +130,12 @@ class CheckResonatorSpectroscopy(QbloxTask):
     def raw_axes(self, result: MeasurementResult) -> dict[str, np.ndarray]:
         """Save the absolute readout frequency next to the detuning."""
         return {**super().raw_axes(result), "frequency_hz": frequency_axis_hz(result)}
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qblox = self.qblox_backend(backend)
+        request = self.build_request(qblox.resolve_element(qid), qblox.native_config)
+        return RunResult(raw_result=qblox.run_schedule(request))
 
     @override
     def postprocess(

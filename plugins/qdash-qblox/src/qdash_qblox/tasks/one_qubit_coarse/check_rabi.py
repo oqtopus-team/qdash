@@ -119,7 +119,7 @@ class CheckRabi(QbloxTask):
     )
 
     @override
-    def schedule_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
+    def build_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
         """Validate the amplitudes and return the Rabi request.
 
         Raises:
@@ -152,6 +152,12 @@ class CheckRabi(QbloxTask):
                 ),
             },
         )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qblox = self.qblox_backend(backend)
+        request = self.build_request(qblox.resolve_element(qid), qblox.native_config)
+        return RunResult(raw_result=qblox.run_schedule(request))
 
     @override
     def postprocess(

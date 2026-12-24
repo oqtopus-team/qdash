@@ -2,9 +2,13 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from typing_extensions import override
+
 from qdash.plugin_sdk import (
+    BaseBackend,
     InputParameterSpec,
     OutputParameterSpec,
+    RunResult,
     TaskDocumentation,
     inputs,
     outputs,
@@ -46,3 +50,10 @@ class CheckRabi(TergiteEmulatorTask):
             "Pi pulse duration held fixed during the Rabi sweep (Tergite rxy.duration)"
         ),
     )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        output = self.tergite_backend(backend).run_node(
+            self.node, qid, parameters=self.tergite_inputs()
+        )
+        return RunResult(raw_result=output)

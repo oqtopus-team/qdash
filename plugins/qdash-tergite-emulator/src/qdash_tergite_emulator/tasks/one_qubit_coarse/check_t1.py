@@ -2,9 +2,13 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from typing_extensions import override
+
 from qdash.plugin_sdk import (
+    BaseBackend,
     InputParameterSpec,
     OutputParameterSpec,
+    RunResult,
     TaskDocumentation,
     inputs,
     outputs,
@@ -42,3 +46,10 @@ class CheckT1(TergiteEmulatorTask):
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t1.with_description("T1 fitted by Tergite from the averaged decay"),
     )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        output = self.tergite_backend(backend).run_node(
+            self.node, qid, parameters=self.tergite_inputs()
+        )
+        return RunResult(raw_result=output)

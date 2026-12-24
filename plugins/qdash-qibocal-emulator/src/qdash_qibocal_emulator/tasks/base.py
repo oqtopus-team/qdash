@@ -1,6 +1,7 @@
 """Shared behavior of the calibration tasks that run on the ``qibocal_emulator`` backend.
 
 A task resolves its ``input_spec`` from the QDash calibration database in ``resolve_inputs``,
+checks its run parameters and builds its :class:`ProtocolRequest` in ``build_request``,
 applies the resolved values to the Qibolab platform just before it runs, runs one
 Qibocal protocol, and turns the protocol's fit into QDash outputs in QDash units.
 """
@@ -8,7 +9,10 @@ Qibocal protocol, and turns the protocol's fit into QDash outputs in QDash units
 from __future__ import annotations
 
 import math
+from abc import abstractmethod
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, ClassVar
 
 import numpy as np
@@ -122,8 +126,31 @@ def polar_complex(magnitude: Any, phase: Any) -> np.ndarray:
     return radius * (np.sin(angle) + 1j * np.cos(angle))
 
 
+@dataclass(frozen=True)
+class ProtocolRequest:
+    """One Qibocal protocol run: the protocol's name and the parameters it takes.
+
+    Attributes:
+        protocol: The Qibocal protocol to run.
+        parameters: The protocol parameters, in Qibocal's units; kept as a read-only copy.
+
+    """
+
+    protocol: str
+    parameters: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Keep a read-only copy so a request cannot change after it was checked."""
+        object.__setattr__(self, "parameters", MappingProxyType(dict(self.parameters)))
+
+
 class QibocalEmulatorTask(BaseTask):
-    """Base class of the ``qibocal_emulator`` backend's tasks; registers no task itself."""
+    """Base class of the ``qibocal_emulator`` backend's tasks; registers no task itself.
+
+    A subclass implements :meth:`build_request`, which checks its run parameters and returns
+    the :class:`ProtocolRequest` of its :attr:`protocol`, ``run``, which runs that request
+    through :meth:`run_protocol`, and ``postprocess``.
+    """
 
     backend: str = "qibocal_emulator"
     name: str = ""
@@ -167,8 +194,35 @@ class QibocalEmulatorTask(BaseTask):
 
     @override
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:
-        """Apply the final effective inputs to the platform before the protocol runs."""
+        """Check the run, then apply the final effective inputs to the platform.
+
+        The request is built first, so invalid run parameters fail before the platform is
+        changed.
+
+        Raises:
+            TypeError: If a run parameter has the wrong type.
+            ValueError: If the run parameters do not make a valid protocol run.
+
+        """
+        self.build_request()
         self.qibocal_backend(backend).apply_qubit_parameters(qid, self.platform_inputs())
+
+    @abstractmethod
+    def build_request(self) -> ProtocolRequest:
+        """Check the run parameters and return this task's protocol request.
+
+        It only validates and builds: it never touches the platform, because ``prepare_run``
+        calls it to fail an invalid run before the inputs are applied.
+
+        Raises:
+            TypeError: If a run parameter has the wrong type.
+            ValueError: If the run parameters do not make a valid protocol run.
+
+        """
+
+    def protocol_request(self, parameters: Mapping[str, Any]) -> ProtocolRequest:
+        """Return a request to run this task's :attr:`protocol` with ``parameters``."""
+        return ProtocolRequest(protocol=self.protocol, parameters=parameters)
 
     def run_bounds(self, key: str) -> tuple[float, float, float]:
         """Return the ``(start, stop, step)`` bounds of sweep run parameter ``key``.
@@ -202,11 +256,11 @@ class QibocalEmulatorTask(BaseTask):
             raise ValueError(f"{self.name} run parameter {key!r} has a non-finite bound: {value!r}")
         return start, stop, step
 
-    def run_protocol(
-        self, backend: BaseBackend, qid: str, parameters: Mapping[str, Any]
-    ) -> RunResult:
-        """Run this task's Qibocal protocol on ``qid``."""
-        output = self.qibocal_backend(backend).run_protocol(self.protocol, [qid], parameters)
+    def run_protocol(self, backend: BaseBackend, qid: str, request: ProtocolRequest) -> RunResult:
+        """Run the Qibocal protocol of ``request`` on ``qid``."""
+        output = self.qibocal_backend(backend).run_protocol(
+            request.protocol, [qid], dict(request.parameters)
+        )
         return RunResult(raw_result=output)
 
     @override

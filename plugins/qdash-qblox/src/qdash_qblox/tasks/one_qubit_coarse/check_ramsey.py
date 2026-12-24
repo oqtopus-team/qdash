@@ -119,7 +119,7 @@ class CheckRamsey(QbloxTask):
     )
 
     @override
-    def schedule_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
+    def build_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
         """Validate the delays and the detuning and return the Ramsey request.
 
         Raises:
@@ -157,6 +157,12 @@ class CheckRamsey(QbloxTask):
                 ),
             },
         )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qblox = self.qblox_backend(backend)
+        request = self.build_request(qblox.resolve_element(qid), qblox.native_config)
+        return RunResult(raw_result=qblox.run_schedule(request))
 
     @override
     def postprocess(

@@ -74,7 +74,7 @@ class CheckResonatorSpectroscopy(LabOneQTask):
         return "frequency_hz"
 
     @override
-    def experiment_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
+    def build_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
         """Center the sweep on the baseline readout frequency.
 
         Raises:
@@ -88,6 +88,11 @@ class CheckResonatorSpectroscopy(LabOneQTask):
             sweep=center + self.run_increasing_sweep("detuning_range"),
             options={"count": self.run_count("count")},
         )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        laboneq, request = self._request(backend, qid)
+        return RunResult(raw_result=laboneq.run_experiment(request))
 
     @override
     def postprocess(

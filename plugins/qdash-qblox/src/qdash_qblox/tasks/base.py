@@ -22,6 +22,7 @@ The figure is still saved for inspection.
 from __future__ import annotations
 
 import math
+from abc import abstractmethod
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Final
 
@@ -127,9 +128,10 @@ def check_amplitudes(name: str, values: Sequence[float]) -> tuple[float, ...]:
 class QbloxTask(BaseTask):
     """Base class of the ``qblox`` backend's tasks; registers no task itself.
 
-    A subclass implements :meth:`schedule_request`, which validates its run parameters and
+    A subclass implements :meth:`build_request`, which validates its run parameters and
     inputs against the native configuration and returns the request its own schedule
-    builder serves, and :meth:`postprocess`.
+    builder serves, ``run``, which runs that request through
+    :meth:`QbloxBackend.run_schedule`, and :meth:`postprocess`.
     """
 
     backend: str = "qblox"
@@ -147,14 +149,17 @@ class QbloxTask(BaseTask):
             raise TypeError(f"Qblox tasks need a QbloxBackend, got {type(backend).__name__}")
         return backend
 
-    def schedule_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
+    @abstractmethod
+    def build_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
         """Return this task's schedule request for device element ``element``.
+
+        It only validates and builds: it never touches the instruments, because
+        ``prepare_run`` calls it to fail an invalid run before anything is claimed.
 
         Raises:
             ValueError: If the run parameters or inputs do not make a valid schedule.
 
         """
-        raise NotImplementedError
 
     def input_hz(self, key: str) -> float | None:
         """Return frequency input ``key``, declared in GHz, in Hz, or ``None`` when not set.
@@ -204,14 +209,7 @@ class QbloxTask(BaseTask):
 
         """
         qblox = self.qblox_backend(backend)
-        self.schedule_request(qblox.resolve_element(qid), qblox.native_config)
-
-    @override
-    def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        """Run this task's schedule on the device element of ``qid``."""
-        qblox = self.qblox_backend(backend)
-        request = self.schedule_request(qblox.resolve_element(qid), qblox.native_config)
-        return RunResult(raw_result=qblox.run_schedule(request))
+        self.build_request(qblox.resolve_element(qid), qblox.native_config)
 
     @staticmethod
     def measurement(run_result: RunResult) -> MeasurementResult:

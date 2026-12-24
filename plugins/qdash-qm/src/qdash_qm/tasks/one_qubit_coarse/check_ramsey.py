@@ -220,7 +220,7 @@ class CheckRamsey(QMTask):
     )
 
     @override
-    def program_request(self, qubit: str) -> QuaProgramRequest:
+    def build_request(self, qubit: str) -> QuaProgramRequest:
         """Validate the sweep and detuning and return the two-sided Ramsey request.
 
         Raises:
@@ -280,6 +280,12 @@ class CheckRamsey(QMTask):
         if isinstance(rf, bool) or not isinstance(rf, (int, float)) or not np.isfinite(rf):
             raise ValueError(f"{result.request.name} recorded no xy RF frequency")
         return float(rf)
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qm_backend = self.qm_backend(backend)
+        request = self.build_request(qm_backend.resolve_qubit(qid))
+        return RunResult(raw_result=qm_backend.run_qua_program(request))
 
     @override
     def postprocess(

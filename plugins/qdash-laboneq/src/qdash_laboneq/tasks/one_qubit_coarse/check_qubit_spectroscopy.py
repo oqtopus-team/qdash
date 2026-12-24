@@ -78,7 +78,7 @@ class CheckQubitSpectroscopy(LabOneQTask):
         return "frequency_hz"
 
     @override
-    def experiment_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
+    def build_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
         """Center the sweep on the baseline qubit frequency.
 
         Raises:
@@ -94,6 +94,11 @@ class CheckQubitSpectroscopy(LabOneQTask):
             temporary_parameters=temporary,
             options={"count": self.run_count("count")},
         )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        laboneq, request = self._request(backend, qid)
+        return RunResult(raw_result=laboneq.run_experiment(request))
 
     @override
     def postprocess(

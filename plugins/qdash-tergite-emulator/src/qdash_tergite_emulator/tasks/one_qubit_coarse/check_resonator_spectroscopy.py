@@ -2,9 +2,13 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from typing_extensions import override
+
 from qdash.plugin_sdk import (
+    BaseBackend,
     InputParameterSpec,
     OutputParameterSpec,
+    RunResult,
     TaskDocumentation,
     outputs,
 )
@@ -37,3 +41,10 @@ class CheckResonatorSpectroscopy(TergiteEmulatorTask):
             "Readout frequency fitted by Tergite resonator spectroscopy"
         ),
     )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        output = self.tergite_backend(backend).run_node(
+            self.node, qid, parameters=self.tergite_inputs()
+        )
+        return RunResult(raw_result=output)

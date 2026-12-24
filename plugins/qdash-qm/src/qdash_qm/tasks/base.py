@@ -1,9 +1,9 @@
 """Shared behavior of the calibration tasks that run on the ``qm`` backend.
 
 Each task owns its experiment: its module defines the native QUA program builder, and the
-task's :meth:`~QMTask.program_request` returns a :class:`~qdash_qm.backend.QuaProgramRequest`
-carrying that builder, the QuAM qubit of the qid, and the sweep axes; the shared
-:meth:`QMTask.run` hands it to the backend. The backend runs every request the
+task's :meth:`~QMTask.build_request` returns a :class:`~qdash_qm.backend.QuaProgramRequest`
+carrying that builder, the QuAM qubit of the qid, and the sweep axes; the task's own
+``run`` hands it to the backend. The backend runs every request the
 same way (cluster lock, quantum machine, queue, timeouts, stream fetching) and returns a
 :class:`~qdash_qm.backend.QuaProgramResult`. The builders import ``qm.qua`` only when called,
 so importing a task module never needs the ``backend`` extra.
@@ -288,10 +288,10 @@ def rf_frequency_hz(channel: Any) -> float:
 class QMTask(BaseTask):
     """Base class of the ``qm`` backend's tasks; registers no task itself.
 
-    A subclass implements :meth:`program_request`, which validates its run parameters and
-    inputs and returns the request its own QUA builder serves. :meth:`prepare_run` checks
-    that request before the cluster is claimed, and :meth:`run` hands it to
-    :meth:`QMBackend.run_qua_program`. The SDK's default ``resolve_inputs`` resolves the declared
+    A subclass implements :meth:`build_request`, which validates its run parameters and
+    inputs and returns the request its own QUA builder serves, ``run``, which hands that
+    request to :meth:`QMBackend.run_qua_program`, and ``postprocess``. :meth:`prepare_run`
+    checks the request before the cluster is claimed. The SDK's default ``resolve_inputs`` resolves the declared
     inputs from the qubit's stored calibration; the QuAM state supplies the pulses and wiring,
     and an input only overrides what it names.
     """
@@ -312,27 +312,16 @@ class QMTask(BaseTask):
         return backend
 
     @abstractmethod
-    def program_request(self, qubit: str) -> QuaProgramRequest:
+    def build_request(self, qubit: str) -> QuaProgramRequest:
         """Return this task's QUA program request for QuAM qubit ``qubit``.
+
+        It only validates and builds: it never opens a quantum machine, because
+        ``prepare_run`` calls it to fail an invalid run before the cluster is claimed.
 
         Raises:
             ValueError: If the run parameters or inputs do not make a valid program.
 
         """
-
-    @override
-    def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        """Run this task's QUA program on the QuAM qubit of ``qid``.
-
-        Raises:
-            TypeError: If the task runs on another backend.
-            QuamStateError: If ``qid`` has no QuAM qubit.
-            ClusterBusyError: If the cluster, its queue, or its ports stay busy too long.
-
-        """
-        qm_backend = self.qm_backend(backend)
-        request = self.program_request(qm_backend.resolve_qubit(qid))
-        return RunResult(raw_result=qm_backend.run_qua_program(request))
 
     @override
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:
@@ -344,7 +333,7 @@ class QMTask(BaseTask):
             ValueError: If the run parameters or inputs do not make a valid program.
 
         """
-        self.program_request(self.qm_backend(backend).resolve_qubit(qid))
+        self.build_request(self.qm_backend(backend).resolve_qubit(qid))
 
     @staticmethod
     def program_result(run_result: RunResult) -> QuaProgramResult:
