@@ -755,6 +755,23 @@ def test_frequency_range_is_resolved_from_control_box_with_coarse_step(monkeypat
     exp.ctx.experiment_system.get_control_box_for_qubit.assert_called_once_with("Q00")
 
 
+def test_snapshot_without_frequency_step_resolves_with_the_declared_default(monkeypatch) -> None:
+    task = CheckResonatorQubitMapping()
+    del task.run_parameters["frequency_step"]
+    exp = MagicMock()
+    exp.readout_duration = 1024.0
+    exp.ctx.experiment_system.get_control_box_for_qubit.return_value = SimpleNamespace(
+        traits=SimpleNamespace(default_control_frequency_range=(3.0, 5.75, 0.005))
+    )
+    monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
+    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
+
+    task.resolve_run_parameters(_empty_backend(), "0")
+
+    default = CheckResonatorQubitMapping.run_spec["frequency_step"].default
+    assert task.run_parameters["frequency_range"].value == (3.0, 5.75, default)
+
+
 def test_explicit_frequency_range_is_kept(monkeypatch) -> None:
     task = CheckResonatorQubitMapping()
     task.run_parameters["frequency_range"].value = (4.0, 5.0, 0.01)

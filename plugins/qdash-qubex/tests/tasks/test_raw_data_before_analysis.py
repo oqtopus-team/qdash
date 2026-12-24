@@ -276,7 +276,7 @@ def test_resonator_qubit_mapping_keeps_raw_data_when_analysis_fails(
     task, backend = make_mapping_task(monkeypatch, MappingExperiment())
     monkeypatch.setattr(check_resonator_qubit_mapping, "estimate_mapped_windows", _analysis_error)
     monkeypatch.setattr(check_resonator_qubit_mapping, "mapping_figure", _analysis_error)
-    monkeypatch.setattr(check_resonator_qubit_mapping, "fill_outputs", _analysis_error)
+    monkeypatch.setattr(check_resonator_qubit_mapping, "mapping_outputs", _analysis_error)
 
     execution = _Execution(tmp_path, MuxMapping.legacy()).execute(task, backend, "0", monkeypatch)
 

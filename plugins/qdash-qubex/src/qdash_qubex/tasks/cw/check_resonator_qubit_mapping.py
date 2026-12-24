@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import functools
 import json
 import logging
@@ -67,9 +66,9 @@ from qdash_qubex.tasks.cw._mapping.readout_retry import (
     retry_noisy_columns_at_lower_readout_power,
 )
 from qdash_qubex.tasks.cw._mapping.results import (
-    fill_outputs,
     log_outcomes,
     mapping_figure,
+    mapping_outputs,
     publication_error,
     reassigned_to,
     retained_frequencies,
@@ -913,8 +912,7 @@ class CheckResonatorQubitMapping(QubexTask):
                     "CheckResonatorSpectroscopy for downstream tasks"
                 )
                 run_logger(logger).warning(message)
-                return PostProcessResult(
-                    output_parameters={},
+                return self.accept(
                     figures=figures,
                     warnings=[
                         TaskWarning(code="ambiguous_resonator_mapping", message=message),
@@ -922,16 +920,10 @@ class CheckResonatorQubitMapping(QubexTask):
                     ],
                 )
             run_logger(logger).error(message)
-            return PostProcessResult(
-                output_parameters={},
-                figures=figures,
-                validation_error=message,
-                warnings=figure_warnings,
-            )
+            return self.reject(message, figures=figures, warnings=figure_warnings)
 
-        output_parameters = copy.deepcopy(self.output_parameters)
         windows = cast("dict[str, QubitFrequencyWindowResult]", raw.get("windows", {}))
-        fill_outputs(output_parameters, candidate, windows.get(member))
+        values = mapping_outputs(candidate, windows.get(member))
         moved = (
             "" if candidate.source_qid == member else f" (moved from qid={candidate.source_qid})"
         )
@@ -940,9 +932,7 @@ class CheckResonatorQubitMapping(QubexTask):
             f"{candidate.frequency:.6f} GHz{moved}, readout_amplitude="
             f"{candidate.readout_amplitude:.6f} a.u."
         )
-        return PostProcessResult(
-            output_parameters=output_parameters, figures=figures, warnings=figure_warnings
-        )
+        return self.accept(outputs=values, figures=figures, warnings=figure_warnings)
 
     def _mapping_figures(
         self, raw: dict[str, Any], qid: str
