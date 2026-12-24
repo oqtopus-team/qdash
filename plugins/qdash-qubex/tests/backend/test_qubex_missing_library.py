@@ -8,7 +8,7 @@ import pytest
 
 from qdash.workflow.backends.factory import create_backend
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.backend.adapter import MISSING_QUBEX_MESSAGE
+from qdash_qubex.backend.runtime import MISSING_QUBEX_MESSAGE
 
 
 @pytest.fixture
