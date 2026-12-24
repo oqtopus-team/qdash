@@ -173,18 +173,6 @@ def test_run_value_falls_back_to_the_declared_default_for_old_snapshots() -> Non
     assert task._run_value("max_readout_span_ghz") is None
 
 
-def test_build_output_parameters_leaves_the_task_outputs_unchanged() -> None:
-    task = CheckAdaptiveChevron()
-    before = {name: model.model_copy() for name, model in task.output_parameters.items()}
-
-    outputs = task.build_output_parameters({"qubit_frequency": 4.2})
-
-    assert outputs["qubit_frequency"].value == 4.2
-    assert outputs["qubit_frequency"] is not task.output_parameters["qubit_frequency"]
-    for name, model in task.output_parameters.items():
-        assert model.value == before[name].value
-
-
 def test_max_readout_span_prefers_the_explicit_value() -> None:
     quel3 = SimpleNamespace(system_manager=SimpleNamespace(backend_kind="quel3"))
 

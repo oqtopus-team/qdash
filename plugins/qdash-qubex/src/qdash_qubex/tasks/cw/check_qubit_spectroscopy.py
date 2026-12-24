@@ -54,7 +54,6 @@ from qdash_qubex.tasks._runtime.quel3_workarounds import (
     quel3_sweep_ports_workaround,
 )
 from qdash_qubex.tasks.base import QubexTask
-from qdash_qubex.tasks.cw._outputs import accept_estimate
 from qdash_qubex.tasks.cw._quality_warnings import frequency_edge_warning
 from qdash_qubex.tasks.cw._qubit_spectroscopy.analysis import (
     LOW_QUALITY_LEVEL,
@@ -338,9 +337,8 @@ class CheckQubitSpectroscopy(QubexTask):
             run_logger(logger).error(error_msg)
             return self.reject(error_msg, figures=figures, warnings=figure_warnings)
 
-        return accept_estimate(
-            self,
-            values,
+        return self.accept(
+            outputs=values,
             figures=figures,
             warnings=[
                 *self._quality_warnings(qid, estimated_frequency, estimated_quality_level),

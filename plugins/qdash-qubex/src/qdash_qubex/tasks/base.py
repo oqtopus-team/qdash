@@ -1,4 +1,3 @@
-import copy
 import math
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
@@ -10,7 +9,6 @@ from qdash.plugin_sdk import (
     BaseTask,
     InputParameterModel,
     InputParameterSpec,
-    OutputParameterModel,
     ParameterModel,
     RunParameterSpec,
     RunResult,
@@ -183,11 +181,6 @@ class QubexTask(BaseTask):
         exp.store_rabi_params(
             {ef_label: context_restore.ef_rabi_param_from_inputs(ef_label, values)}
         )
-
-    @staticmethod
-    def _parameter_value(parameters: Mapping[str, Any], name: str) -> Any:
-        """Return a persisted parameter value from either a model or a dictionary."""
-        return context_restore.parameter_value(parameters, name)
 
     def _validate_rabi_readout_duration(
         self,
@@ -496,20 +489,6 @@ class QubexTask(BaseTask):
         if parameter is None:
             parameter = self.run_spec[name].create_model()
         return None if parameter.value is None else parameter.get_value()
-
-    def build_output_parameters(
-        self, values: Mapping[str, Any] | None = None
-    ) -> dict[str, OutputParameterModel]:
-        """Return a copy of ``output_parameters`` with ``values`` set.
-
-        ``self.output_parameters`` is left unchanged, so a batch task can build each
-        qid's outputs without one qid's values leaking into the next. QDash stamps the
-        execution and task ids on the outputs a task returns.
-        """
-        output_parameters = copy.deepcopy(self.output_parameters)
-        for name, value in (values or {}).items():
-            output_parameters[name].value = value
-        return output_parameters
 
     def _is_frequency_overridden(self, backend: "QubexBackend", qid: str) -> bool:
         """Check if control_frequency was explicitly overridden from default.

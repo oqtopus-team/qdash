@@ -85,7 +85,7 @@ class CheckT1(QibocalEmulatorTask):
 
     @override
     def build_request(self) -> ProtocolRequest:
-        start, stop, step = (int(v) for v in self.run_bounds("delay_range"))
+        start, stop, step = self.integer_run_bounds("delay_range")
         return self.protocol_request(
             {
                 "delay_before_readout_start": start,

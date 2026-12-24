@@ -29,6 +29,9 @@ from qdash.plugin_sdk.input_resolution import resolve_database_inputs
 from qdash_qibocal_emulator.backend import ProtocolOutput, QibocalEmulatorBackend, QubitTarget
 from qdash_qibocal_emulator.units import QIBOLAB_CONVERTERS, ghz_range_to_hz, mhz_to_hz
 
+# Qibocal sweeps take [start, stop, step]; np.linspace and np.logspace end with a count.
+BOUNDED_SWEEP_VALUE_TYPES = frozenset({"np.arange", "range"})
+
 
 def qubit_entry(mapping: Mapping[Any, Any], target: QubitTarget) -> Any:
     """Return ``mapping[target]``, also trying the target as ``str`` or ``int``.
@@ -144,6 +147,40 @@ class ProtocolRequest:
         object.__setattr__(self, "parameters", MappingProxyType(dict(self.parameters)))
 
 
+def sweep_bounds(
+    task_name: str, key: str, value: Any, value_type: object
+) -> tuple[float, float, float] | None:
+    """Return the ``(start, stop, step)`` of a Qibocal sweep, or ``None`` when it is blank.
+
+    Qibocal builds the sweep from ``[start, stop, step]``, so only the ``np.arange`` and
+    ``range`` constructors are accepted: the third value of ``np.linspace`` or
+    ``np.logspace`` is a point count, not a step.
+
+    Raises:
+        ValueError: If the sweep constructor is not ``np.arange`` or ``range``, there are
+            not three bounds, a bound is a bool or not a finite number, or the step is
+            not positive.
+
+    """
+    if value is None:
+        return None
+    if value_type not in BOUNDED_SWEEP_VALUE_TYPES:
+        raise ValueError(
+            f"{task_name} run parameter {key!r} needs a [start, stop, step] sweep "
+            f"(np.arange or range), got {value_type!r}"
+        )
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or len(value) != 3:
+        raise ValueError(f"{task_name} run parameter {key!r} needs [start, stop, step]")
+    if any(isinstance(bound, (bool, np.bool_)) for bound in value):
+        raise ValueError(f"{task_name} run parameter {key!r} has a boolean bound: {value!r}")
+    start, stop, step = (finite_or_none(bound) for bound in value)
+    if start is None or stop is None or step is None:
+        raise ValueError(f"{task_name} run parameter {key!r} has a non-finite bound: {value!r}")
+    if step <= 0:
+        raise ValueError(f"{task_name} run parameter {key!r} needs a positive step: {value!r}")
+    return start, stop, step
+
+
 class QibocalEmulatorTask(BaseTask):
     """Base class of the ``qibocal_emulator`` backend's tasks; registers no task itself.
 
@@ -230,7 +267,7 @@ class QibocalEmulatorTask(BaseTask):
         Qibocal takes the bounds and builds the sweep itself, so the points are not expanded.
 
         Raises:
-            ValueError: If the parameter has no bounds or a bound is not a finite number.
+            ValueError: If the parameter has no bounds or its bounds are invalid.
 
         """
         bounds = self.optional_run_bounds(key)
@@ -238,23 +275,61 @@ class QibocalEmulatorTask(BaseTask):
             raise ValueError(f"{self.name} run parameter {key!r} needs [start, stop, step]")
         return bounds
 
+    def integer_run_bounds(self, key: str) -> tuple[int, int, int]:
+        """Return the bounds of sweep run parameter ``key`` as integers.
+
+        A bound with a fractional part is rejected instead of being truncated, which
+        would otherwise turn a step such as ``0.5`` into ``0``.
+
+        Raises:
+            ValueError: If the parameter has no bounds, its bounds are invalid, or a bound
+                is not a whole number.
+
+        """
+        bounds = self.run_bounds(key)
+        if not all(float(bound).is_integer() for bound in bounds):
+            raise ValueError(
+                f"{self.name} run parameter {key!r} needs whole-number bounds: {bounds!r}"
+            )
+        start, stop, step = (int(bound) for bound in bounds)
+        return start, stop, step
+
     def optional_run_bounds(self, key: str) -> tuple[float, float, float] | None:
         """Return the bounds of sweep run parameter ``key``, or ``None`` when it is blank.
 
+        A snapshot recorded before ``key`` existed falls back to its declared default.
+        See :func:`sweep_bounds` for the accepted bounds.
+
         Raises:
-            ValueError: If a bound is a bool or not a finite number, or there are not three.
+            ValueError: If the bounds are not a valid ``[start, stop, step]`` sweep.
 
         """
-        value = self.run_parameters[key].value
-        if value is None:
-            return None
-        if isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or len(value) != 3:
-            raise ValueError(f"{self.name} run parameter {key!r} needs [start, stop, step]")
-        bounds = tuple(finite_or_none(bound) for bound in value)
-        start, stop, step = bounds
-        if start is None or stop is None or step is None:
-            raise ValueError(f"{self.name} run parameter {key!r} has a non-finite bound: {value!r}")
-        return start, stop, step
+        parameter = self.run_parameters.get(key)
+        if parameter is None:
+            parameter = self.run_spec[key].create_model()
+        return sweep_bounds(self.name, key, parameter.value, parameter.value_type)
+
+    @override
+    def validate_run_snapshot(self, parameters: Mapping[str, Any]) -> None:
+        """Reject a snapshot whose recorded sweep bounds this task cannot replay.
+
+        This runs on the raw snapshot, before QDash rebuilds the run parameter models,
+        because that rebuild turns a recorded bool bound into an integer.
+
+        Raises:
+            ValueError: If a recorded sweep is not a valid ``[start, stop, step]`` sweep.
+
+        """
+        for key, declaration in self.run_spec.items():
+            if key not in parameters or declaration.value_type not in BOUNDED_SWEEP_VALUE_TYPES:
+                continue
+            recorded = parameters[key]
+            if isinstance(recorded, Mapping):
+                value = recorded.get("value")
+                value_type = recorded.get("value_type", declaration.value_type)
+            else:
+                value, value_type = recorded, declaration.value_type
+            sweep_bounds(self.name, key, value, value_type)
 
     def run_protocol(self, backend: BaseBackend, qid: str, request: ProtocolRequest) -> RunResult:
         """Run the Qibocal protocol of ``request`` on ``qid``."""

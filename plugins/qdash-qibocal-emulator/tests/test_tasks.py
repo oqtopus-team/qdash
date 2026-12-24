@@ -202,6 +202,89 @@ def test_prepare_run_fails_fast_on_invalid_run_parameters(
     assert all(session.runs == [] for session in sessions)
 
 
+@pytest.mark.parametrize("value_type", ["np.linspace", "np.logspace", "list"])
+def test_a_sweep_without_a_step_is_refused_instead_of_sent_as_one(value_type):
+    task = CheckT1({"run": {"delay_range": {"value": [16, 200_000, 51], "value_type": value_type}}})
+
+    with pytest.raises(ValueError, match="needs a \\[start, stop, step\\] sweep"):
+        task.build_request()
+
+
+def test_a_range_sweep_is_accepted():
+    task = CheckT1({"run": {"delay_range": {"value": [16, 2_016, 100], "value_type": "range"}}})
+
+    parameters = task.build_request().parameters
+
+    assert parameters["delay_before_readout_step"] == 100
+
+
+@pytest.mark.parametrize("bounds", [[16, 2_000, 0.5], [16.5, 2_000, 100]])
+def test_t1_refuses_fractional_delay_bounds_instead_of_truncating_them(bounds):
+    task = CheckT1({"run": {"delay_range": bounds}})
+
+    with pytest.raises(ValueError, match="needs whole-number bounds"):
+        task.build_request()
+
+
+@pytest.mark.parametrize("step", [0, -100])
+def test_a_sweep_needs_a_positive_step(step):
+    task = CheckT1({"run": {"delay_range": [16, 2_000, step]}})
+
+    with pytest.raises(ValueError, match="needs a positive step"):
+        task.build_request()
+
+
+def test_a_snapshot_without_the_sweep_falls_back_to_its_declared_default():
+    task = CheckT1()
+    del task.run_parameters["delay_range"]
+
+    parameters = task.build_request().parameters
+
+    assert CheckT1.run_spec["delay_range"].default == (16, 200_000, 4_000)
+    assert (
+        parameters["delay_before_readout_start"],
+        parameters["delay_before_readout_end"],
+        parameters["delay_before_readout_step"],
+    ) == (16, 200_000, 4_000)
+
+
+@pytest.mark.parametrize("bounds", [[16, 2_000, True], [False, 2_000, 100], [True, 2_000, 100]])
+@pytest.mark.parametrize("recorded_as_model", [True, False])
+def test_a_snapshot_with_a_boolean_bound_is_refused_before_replay(bounds, recorded_as_model):
+    recorded = {"value": bounds, "value_type": "np.arange"} if recorded_as_model else bounds
+
+    with pytest.raises(ValueError, match="has a boolean bound"):
+        CheckT1().validate_run_snapshot({"delay_range": recorded, "shots": {"value": 64}})
+
+
+@pytest.mark.parametrize(
+    ("recorded", "message"),
+    [
+        ({"value": [16, 2_000, 51], "value_type": "np.linspace"}, "sweep"),
+        ({"value": [16, math.inf, 100], "value_type": "np.arange"}, "non-finite bound"),
+        ({"value": [16, 2_000, 0], "value_type": "np.arange"}, "positive step"),
+    ],
+)
+def test_a_snapshot_with_an_unusable_sweep_is_refused_before_replay(recorded, message):
+    with pytest.raises(ValueError, match=message):
+        CheckT1().validate_run_snapshot({"delay_range": recorded})
+
+
+@pytest.mark.parametrize(
+    "snapshot",
+    [
+        {},
+        {"shots": {"value": 64}},
+        {"delay_range": {"value": [16, 2_000, 100], "value_type": "np.arange"}},
+        {"delay_range": [16, 2_000, 100]},
+        {"frequency_range": {"value": None, "value_type": "np.arange"}},
+    ],
+)
+def test_a_replayable_snapshot_is_accepted(snapshot):
+    CheckT1().validate_run_snapshot(snapshot)
+    CheckQubitSpectroscopy().validate_run_snapshot(snapshot)
+
+
 def test_build_request_names_the_protocol_and_keeps_its_parameters_read_only():
     request = CheckRabi({"run": {"shots": 64}}).build_request()
 
