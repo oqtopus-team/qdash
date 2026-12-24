@@ -201,8 +201,7 @@ _EXPERIMENTAL: Final = frozenset(
         "bool_param",
         "str_param",
         "optional_float_param",
-        "float_sweep_param",
-        "int_sweep_param",
+        "sweep_param",
         "float_list_param",
         # Resolving declared inputs from stored calibration records.
         "ResolvedInputs",

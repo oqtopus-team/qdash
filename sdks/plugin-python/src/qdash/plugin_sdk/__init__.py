@@ -169,11 +169,10 @@ from qdash.plugin_sdk.run_params import (
     bool_param,
     float_list_param,
     float_param,
-    float_sweep_param,
     int_param,
-    int_sweep_param,
     optional_float_param,
     str_param,
+    sweep_param,
 )
 from qdash.plugin_sdk.runtime import (
     CalibrationNoteStore,
@@ -353,11 +352,9 @@ __all__ = [
     "convert_unit",
     "float_list_param",
     "float_param",
-    "float_sweep_param",
     "get_services",
     "inputs",
     "int_param",
-    "int_sweep_param",
     "is_frequency_unit",
     "is_time_unit",
     "normalize_unit_label",
@@ -370,6 +367,7 @@ __all__ = [
     "run_logger",
     "set_figure_role",
     "str_param",
+    "sweep_param",
     "task_catalog_entry_from_task",
     "unit_family",
 ]

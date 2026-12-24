@@ -4,7 +4,7 @@ A run parameter declared with one of the factories below is both a ``run_spec`` 
 a read-only attribute that returns the parameter's current value, decoded and checked::
 
     class CheckRamsey(MyBackendTask):
-        delay_range = float_sweep_param(default=(0, 20_000, 101), unit=Unit.ns)
+        delay_range = sweep_param(value_type="np.linspace", default=(0, 20_000, 101))
         detuning = float_param(default=1e6, unit=Unit.Hz)
         count = int_param(default=1024)
 
@@ -43,11 +43,10 @@ __all__ = [
     "bool_param",
     "float_list_param",
     "float_param",
-    "float_sweep_param",
     "int_param",
-    "int_sweep_param",
     "optional_float_param",
     "str_param",
+    "sweep_param",
 ]
 
 _T_co = TypeVar("_T_co", covariant=True)
@@ -272,39 +271,71 @@ def str_param(
     return RunParam(spec, _decode_str, name=name)
 
 
-def float_sweep_param(
+_SweepValueType = Literal["np.linspace", "np.logspace", "np.arange"]
+_INT_SWEEP_VALUE_TYPES: tuple[str, ...] = ("np.linspace", "np.arange")
+_FLOAT_SWEEP_VALUE_TYPES: tuple[str, ...] = ("np.linspace", "np.logspace", "np.arange")
+
+
+@overload
+def sweep_param(
     *,
-    default: tuple[float, ...],
-    value_type: Literal["np.linspace", "np.logspace", "np.arange"] = "np.linspace",
-    unit: Unit | str = Unit.none,
-    description: str = "",
-    name: str | None = None,
-) -> RunParam[tuple[float, ...]]:
-    """Declare a sweep run parameter that reads as its points, finite floats.
-
-    ``default`` holds the constructor arguments, ``(start, stop, num)`` for
-    ``np.linspace`` and ``np.logspace`` or ``(start, stop, step)`` for ``np.arange``. A
-    value may use any sweep constructor or explicit ``list`` points; see
-    :meth:`~qdash.plugin_sdk.BaseTask.run_sweep`.
-    """
-    spec = _spec(value_type=value_type, default=default, unit=unit, description=description)
-    return RunParam(spec, _decode_float_sweep, name=name)
-
-
-def int_sweep_param(
-    *,
+    value_type: Literal["np.linspace", "np.arange"],
     default: tuple[int | float, ...],
-    value_type: Literal["np.linspace", "np.arange"] = "np.arange",
+    dtype: type[int],
+    unit: Unit | str = ...,
+    description: str = ...,
+    name: str | None = ...,
+) -> RunParam[tuple[int, ...]]: ...
+
+
+@overload
+def sweep_param(
+    *,
+    value_type: _SweepValueType,
+    default: tuple[float, ...],
+    dtype: type[float] = ...,
+    unit: Unit | str = ...,
+    description: str = ...,
+    name: str | None = ...,
+) -> RunParam[tuple[float, ...]]: ...
+
+
+def sweep_param(
+    *,
+    value_type: _SweepValueType,
+    default: tuple[float, ...],
+    dtype: type[float] = float,
     unit: Unit | str = Unit.none,
     description: str = "",
     name: str | None = None,
-) -> RunParam[tuple[int, ...]]:
-    """Declare a sweep run parameter whose points must all be integral.
+) -> RunParam[tuple[float, ...]] | RunParam[tuple[int, ...]]:
+    """Declare a sweep run parameter that reads as its points.
 
-    See :func:`float_sweep_param` and :meth:`~qdash.plugin_sdk.BaseTask.run_int_sweep`.
+    ``value_type`` names the sweep constructor and so what ``default`` holds:
+    ``(start, stop, num)`` for ``np.linspace`` and ``np.logspace``, ``(start, stop, step)``
+    for ``np.arange``. A value may use any sweep constructor or explicit ``list`` points.
+    With ``dtype=float`` (the default) the points read as finite floats, as
+    :meth:`~qdash.plugin_sdk.BaseTask.run_sweep` returns them; with ``dtype=int`` every
+    point must be integral, as :meth:`~qdash.plugin_sdk.BaseTask.run_int_sweep` requires.
+
+    Raises:
+        TypeError: ``dtype`` is neither ``float`` nor ``int``; ``bool`` is refused.
+        ValueError: ``value_type`` is not a sweep constructor ``dtype`` supports;
+            ``np.logspace`` points are never integral, so ``dtype=int`` refuses it.
     """
+    if dtype is float:
+        allowed, decode = _FLOAT_SWEEP_VALUE_TYPES, _decode_float_sweep
+    elif dtype is int:
+        allowed, decode = _INT_SWEEP_VALUE_TYPES, _decode_int_sweep
+    else:
+        raise TypeError(f"sweep_param dtype must be float or int, not {dtype!r}")
+    if value_type not in allowed:
+        raise ValueError(
+            f"sweep_param with dtype={dtype.__name__} takes value_type "
+            f"{' or '.join(repr(allowed_type) for allowed_type in allowed)}, not {value_type!r}"
+        )
     spec = _spec(value_type=value_type, default=default, unit=unit, description=description)
-    return RunParam(spec, _decode_int_sweep, name=name)
+    return RunParam(spec, decode, name=name)
 
 
 def float_list_param(

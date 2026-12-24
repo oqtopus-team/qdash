@@ -16,10 +16,10 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     float_param,
-    float_sweep_param,
     inputs,
     int_param,
     outputs,
+    sweep_param,
 )
 from qdash_laboneq.analysis.fitting import (
     FitError,
@@ -68,7 +68,8 @@ class CheckRamsey(LabOneQTask):
         params.readout_frequency.optional(),
         params.hpi_amplitude.optional(),
     )
-    delay_range = float_sweep_param(
+    delay_range = sweep_param(
+        value_type="np.linspace",
         default=(0, 20_000, 101),
         unit=Unit.ns,
         description="Delay between the pi/2 pulses as [start, stop, num]",

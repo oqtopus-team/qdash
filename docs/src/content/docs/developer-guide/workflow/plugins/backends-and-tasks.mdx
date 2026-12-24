@@ -329,9 +329,14 @@ so overrides, re-execution snapshots, and the task catalog see the same declarat
 | `optional_float_param` | finite `float`, or `None` when blank | `float` |
 | `bool_param` | `bool` | `bool` |
 | `str_param` | `str` | `str` |
-| `float_sweep_param` | sweep points, `tuple[float, ...]` | `np.linspace` (or `np.logspace`, `np.arange`) |
-| `int_sweep_param` | integral sweep points, `tuple[int, ...]` | `np.arange` (or `np.linspace`) |
+| `sweep_param` | sweep points, `tuple[float, ...]`; `tuple[int, ...]` with `dtype=int` | `np.linspace`, `np.logspace`, or `np.arange` |
 | `float_list_param` | `tuple[float, ...]`; empty or blank reads as `()` | `list` |
+
+`sweep_param` takes no default `value_type`, so each declaration states what its `default`
+holds: `(start, stop, num)` for `value_type="np.linspace"` or `"np.logspace"`, and
+`(start, stop, step)` for `"np.arange"`. `dtype=int` reads every point as an integer and
+refuses `np.logspace`; any `dtype` other than `float` or `int`, including `bool`, raises
+`TypeError`.
 
 Each read checks the value: a number refuses a bool, NaN, and infinity, an `int` refuses a
 non-integral value, and a `bool` accepts only a bool, so `0`, `1`, `"true"`, and `None` fail.

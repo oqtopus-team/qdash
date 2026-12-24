@@ -22,13 +22,12 @@ from qdash.plugin_sdk import (
     bool_param,
     float_list_param,
     float_param,
-    float_sweep_param,
     inputs,
     int_param,
-    int_sweep_param,
     optional_float_param,
     outputs,
     str_param,
+    sweep_param,
 )
 
 if TYPE_CHECKING:
@@ -226,8 +225,8 @@ class RunTask(_Task):
     simultaneous = bool_param(default=True, description="Drive and read together")
     mode = str_param(default="fast")
     span = optional_float_param(unit=Unit.GHz)
-    delays = float_sweep_param(default=(0, 100, 3), unit=Unit.ns)
-    steps = int_sweep_param(default=(0, 10, 5))
+    delays = sweep_param(value_type="np.linspace", default=(0, 100, 3), unit=Unit.ns)
+    steps = sweep_param(value_type="np.arange", default=(0, 10, 5), dtype=int)
     offsets = float_list_param(default=(10.0, 20.0), unit=Unit.dB)
 
 
@@ -396,9 +395,64 @@ def test_sweep_run_params_take_another_constructor_and_check_their_points() -> N
     assert RunTask.run_spec["delays"].value_type == "np.linspace"
 
     class Arange(_Task):
-        delays = float_sweep_param(default=(0, 3, 1), value_type="np.arange")
+        delays = sweep_param(value_type="np.arange", default=(0, 3, 1))
 
     assert Arange().delays == (0.0, 1.0, 2.0)
+
+
+def test_sweep_param_reads_floats_unless_dtype_is_int() -> None:
+    class Sweeps(_Task):
+        implicit = sweep_param(value_type="np.logspace", default=(0, 2, 3))
+        explicit = sweep_param(value_type="np.linspace", default=(0.0, 1.0, 3), dtype=float)
+        integral = sweep_param(value_type="np.linspace", default=(0, 4, 3), dtype=int)
+
+    task = Sweeps()
+
+    assert_type(Sweeps.implicit, RunParam[tuple[float, ...]])
+    assert_type(task.implicit, tuple[float, ...])
+    assert_type(task.explicit, tuple[float, ...])
+    assert_type(task.integral, tuple[int, ...])
+    assert task.implicit == (1.0, 10.0, 100.0)
+    assert task.explicit == (0.0, 0.5, 1.0)
+    assert task.integral == (0, 2, 4)
+    assert all(type(point) is int for point in task.integral)
+    assert [spec.value_type for spec in Sweeps.run_spec.values()] == [
+        "np.logspace",
+        "np.linspace",
+        "np.linspace",
+    ]
+
+
+def test_sweep_param_takes_only_float_or_int_points() -> None:
+    # bool subclasses int, so only an identity check keeps it out.
+    with pytest.raises(TypeError, match="dtype must be float or int, not <class 'bool'>"):
+        sweep_param(value_type="np.arange", default=(0, 3, 1), dtype=bool)
+    # Any keeps a checker from rejecting the call before the run-time check can.
+    others: tuple[Any, ...] = (str, complex)
+    for dtype in others:
+        with pytest.raises(TypeError, match="dtype must be float or int"):
+            sweep_param(value_type="np.arange", default=(0, 3, 1), dtype=dtype)
+
+
+def test_sweep_param_refuses_value_types_its_dtype_cannot_read() -> None:
+    with pytest.raises(
+        ValueError, match=r"dtype=int takes value_type 'np\.linspace' or 'np\.arange'"
+    ):
+        sweep_param(value_type="np.logspace", default=(0, 2, 3), dtype=int)
+    with pytest.raises(ValueError, match="not 'range'"):
+        sweep_param(value_type="range", default=(0, 3, 1))  # ty: ignore[invalid-argument-type]
+
+
+def test_sweep_param_requires_a_value_type() -> None:
+    with pytest.raises(TypeError, match="value_type"):
+        sweep_param(default=(0, 3, 1))  # ty: ignore[no-matching-overload]
+
+
+def test_one_sweep_factory_replaces_the_float_and_int_ones() -> None:
+    import qdash.plugin_sdk as sdk
+
+    assert "sweep_param" in sdk.__all__
+    assert not {"float_sweep_param", "int_sweep_param"} & set(dir(sdk))
 
 
 def test_subclasses_inherit_extend_and_replace_run_params() -> None:

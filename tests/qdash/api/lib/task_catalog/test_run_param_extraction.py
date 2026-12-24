@@ -23,8 +23,8 @@ RAMSEY = LABONEQ_SRC / "qdash_laboneq/tasks/one_qubit_coarse/check_ramsey.py"
 
 _HEADER = """
 from qdash.plugin_sdk import BaseTask, RunParameterSpec, Unit
-from qdash.plugin_sdk import bool_param, float_list_param, float_param, float_sweep_param
-from qdash.plugin_sdk import int_param, int_sweep_param, optional_float_param, str_param
+from qdash.plugin_sdk import bool_param, float_list_param, float_param, int_param
+from qdash.plugin_sdk import optional_float_param, str_param, sweep_param
 import qdash.plugin_sdk as sdk
 
 SHOTS = 2 * 512
@@ -78,10 +78,10 @@ class Descriptors(BaseTask):
     simultaneous = bool_param(default=True)
     mode = str_param(default="fast")
     span = optional_float_param(unit=Unit.GHz)
-    delays = sdk.float_sweep_param(
+    delays = sdk.sweep_param(
         default=(0, 3, 4), value_type="np.logspace", unit=Unit.ns, description="Delays"
     )
-    steps = int_sweep_param(default=(0, 10, 2))
+    steps = sweep_param(value_type="np.arange", default=(0, 10, 2), dtype=int)
     offsets = float_list_param(default=[10.0, 20.0], unit=Unit.dB)
 """)
 
@@ -217,6 +217,12 @@ class Reassigned(BaseTask):
         "int_param(default=1, name=NAME)",
         "RunParameterSpec(default=1)",
         "SHOTS",
+        "sweep_param(default=(0, 3, 1))",
+        "sweep_param(value_type='range', default=(0, 3, 1))",
+        "sweep_param(value_type=VALUE_TYPE, default=(0, 3, 1))",
+        "sweep_param(value_type=['np.linspace'], default=(0, 3, 1))",
+        "sweep_param(value_type={'np.linspace': 1}, default=(0, 3, 1))",
+        "sweep_param(value_type=1, default=(0, 3, 1))",
     ],
 )
 def test_only_keyword_factory_calls_with_literal_names_are_run_params(source: str) -> None:
@@ -277,3 +283,16 @@ def test_check_ramsey_publishes_its_former_run_spec() -> None:
             "description": "Averages per delay",
         },
     }
+
+
+@pytest.mark.parametrize("dtype", ["", ", dtype=float", ", dtype=int"])
+def test_sweep_param_publishes_its_value_type_and_not_its_dtype(dtype: str) -> None:
+    node = ast.parse(
+        f"sweep_param(value_type='np.linspace', default=(0, 4, 3), unit=Unit.ns{dtype})",
+        mode="eval",
+    ).body
+
+    assert extract_run_param(node) == (
+        None,
+        {"unit": "ns", "description": "", "value_type": "np.linspace", "value": (0, 4, 3)},
+    )
