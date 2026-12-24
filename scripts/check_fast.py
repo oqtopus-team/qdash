@@ -30,6 +30,7 @@ TYPECHECK_ROOTS = (
     "src/qdash/datamodel",
     "src/qdash/dbmodel",
     "src/qdash/repository",
+    "src/qdash/runtime",
     "src/qdash/api",
     "src/qdash/workflow",
     "clients/python/src/qdash/client",

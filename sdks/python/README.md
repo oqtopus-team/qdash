@@ -6,8 +6,10 @@ Existing `qdash-client` applications can continue using that package independent
 
 ```bash
 pip install qdash-sdk
-qdash config init --project-id your-project-id
+python -m qdash.sdk config init --project-id your-project-id
 ```
+
+With the `qdash` server package installed, `qdash config init` runs the same command.
 
 Fill in `api_token` in the generated file. Use `--base-url` when initializing for a remote
 deployment. `QDash()` reads the default profile; then run a saved workflow:

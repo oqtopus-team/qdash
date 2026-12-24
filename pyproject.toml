@@ -53,6 +53,11 @@ dependencies = [
     "qdash-sdk",
 ]
 
+# The qdash command; it also runs qdash-sdk's `qdash config` subcommands, so qdash-sdk ships
+# no console script of its own.
+[project.scripts]
+qdash = "qdash.runtime.cli:entrypoint"
+
 [project.urls]
 Homepage = "https://github.com/oqtopus-team/qdash"
 Documentation = "https://oqtopus-team.github.io/qdash/"
@@ -112,6 +117,7 @@ only-include = [
     "src/qdash/datamodel",
     "src/qdash/dbmodel",
     "src/qdash/repository",
+    "src/qdash/runtime",
     "src/qdash/workflow",
 ]
 sources = ["src"]
@@ -125,6 +131,7 @@ only-include = [
     "src/qdash/datamodel",
     "src/qdash/dbmodel",
     "src/qdash/repository",
+    "src/qdash/runtime",
     "src/qdash/workflow",
     "LICENSE",
     "README.md",

@@ -32,6 +32,7 @@ OWNED_MODULES = (
     "qdash/datamodel/",
     "qdash/dbmodel/",
     "qdash/repository/",
+    "qdash/runtime/",
     "qdash/workflow/",
 )
 FOREIGN_MODULES = ("qdash/sdk/", "qdash/calibration/", "qdash/plugin_sdk/", "qdash/client/")
@@ -173,6 +174,27 @@ def test_wheel_leaves_repository_files_out(wheel_entries: list[str]) -> None:
 def test_wheel_keeps_runtime_data_files(wheel_entries: list[str]) -> None:
     assert "qdash/workflow/templates/templates.json" in wheel_entries
     assert "qdash/workflow/profiles.toml" in wheel_entries
+
+
+def test_wheel_exposes_the_qdash_command(
+    built_distributions: tuple[Path, Path], wheel_entries: list[str]
+) -> None:
+    assert "qdash/runtime/cli.py" in wheel_entries
+    assert "qdash/runtime/__main__.py" in wheel_entries
+    (entry_points_file,) = [
+        entry for entry in wheel_entries if entry.endswith(".dist-info/entry_points.txt")
+    ]
+    with zipfile.ZipFile(built_distributions[1]) as wheel:
+        text = wheel.read(entry_points_file).decode("utf-8")
+    assert "[console_scripts]" in text
+    assert "qdash = qdash.runtime.cli:entrypoint" in text
+
+
+def test_only_the_qdash_distribution_declares_the_qdash_command() -> None:
+    assert _pyproject()["project"]["scripts"] == {"qdash": "qdash.runtime.cli:entrypoint"}
+    for path in (*SDK_PROJECTS, "clients/python/pyproject.toml"):
+        scripts = _pyproject(path)["project"].get("scripts", {})
+        assert "qdash" not in scripts, f"{path} must not install a competing qdash command"
 
 
 def test_sdist_carries_only_the_qdash_sources(sdist_entries: list[str]) -> None:
