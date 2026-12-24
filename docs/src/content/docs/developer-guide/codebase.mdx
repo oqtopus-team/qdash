@@ -35,6 +35,30 @@ Bun workspace and `bun.lock`, importing each other by package name. The docs sit
 install. See [Pi Packages](/developer-guide/agent/packages/) for package setup and
 [Pi Extension Design](/developer-guide/agent/extensions/) for extension boundaries.
 
+## Python Distributions
+
+`qdash` is a namespace package: several distributions install modules under it, and none ships
+`qdash/__init__.py`. Each module has exactly one owner.
+
+| Distribution | Project file | Owns |
+| --- | --- | --- |
+| `qdash` | `pyproject.toml` | `qdash/agent`, `api`, `common`, `config.py`, `datamodel`, `dbmodel`, `repository`, `workflow` |
+| `qdash-sdk` | `sdks/python/pyproject.toml` | `qdash/sdk`, `qdash/calibration`, and the `qdash` command |
+| `qdash-plugin-sdk` | `sdks/plugin-python/pyproject.toml` | `qdash/plugin_sdk` |
+| `qdash-client` (legacy) | `clients/python/pyproject.toml` | `qdash/client` |
+
+The root `qdash` distribution requires the runtime of both the API and the worker, including
+`prefect[dask]`, and the plugins only through its `qubex` and `slack` extras. All four
+distributions take one version from the `v*` Git tag through `hatch-vcs`.
+
+`src/qdash/api/pyproject.toml` (`qdash-api`) and `src/qdash/workflow/pyproject.toml`
+(`qdash-workflow`) are `package = false` dependency projects that the API and worker images sync
+with `uv sync --locked --package`. They install no code and stay out of the `qdash` wheel. The root
+project must require every package and extra they require, with `prefect[dask]` in place of the
+API's `prefect-client`; `tests/infra/test_qdash_distribution.py` checks that and the wheel
+contents. All three pin the locked Prefect release, which
+`tests/infra/test_prefect_version_alignment.py` checks.
+
 ## Generated Files
 
 Never edit generated directories or files by hand:
