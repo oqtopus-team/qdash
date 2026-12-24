@@ -1,9 +1,9 @@
 """Single, batch and MUX execution share one result-handling path.
 
 A MUX member goes through the same ``PostprocessApplier.apply`` and
-``BackendSaver.save`` as a qid that ran itself, so it is judged on its own R²,
+``ResultSaver`` as a qid that ran itself, so it is judged on its own R²,
 records its run parameters, quality metrics and provenance, and reaches the
-backend saver; a representative's validation failure is raised only after the
+result saver; a representative's validation failure is raised only after the
 fan-out; and a storage failure for one qid never skips the others or the
 execution update. Storage is faked by the fault-injection harness.
 """
@@ -185,7 +185,7 @@ def test_mux_members_record_the_runs_parameters_and_source_task(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     harness = _mux_harness(monkeypatch)
-    harness.executor._source_task_id = "task-source"
+    harness.executor._outcomes.source_task_id = "task-source"
     harness.executor._mux_distributor._source_task_id = "task-source"
     sources: dict[str, str] = {}
     harness.history.set_source_task_id = lambda *, project_id, task_id, source_task_id: (
@@ -250,11 +250,10 @@ class _ParamsSyncBackend:
         return self._capabilities.get(capability_type)
 
 
-def test_force_update_params_never_syncs_a_rejected_mux_member(
+def test_a_rejected_mux_member_never_syncs_backend_params(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     harness = _mux_harness(monkeypatch)
-    harness.executor._backend_saver._force_update_params = True
     backend = _ParamsSyncBackend(harness.notes)
     harness.backend = cast("Any", backend)
     task = _mux_task(_result(value=5.3), {"0": 0.99, "1": 0.1, "2": 0.99})
@@ -578,12 +577,12 @@ def test_active_error_after_the_measurement_forbids_a_retry_only_when_cleanup_fa
     if history_fails:
         _fail_history_for(harness, "1")
 
-    def record_post_batch_run_parameters(_task: object, _qids: list[str]) -> None:
+    def record_post_batch_run_parameters(_task: object, _runner: object, _qids: list[str]) -> None:
         raise KeyError("sweep")
 
     # Raised after the batch run returned, so the batch counts as measured.
     monkeypatch.setattr(
-        harness.executor._input_resolver,
+        harness.executor._parameter_resolver,
         "record_post_batch_run_parameters",
         record_post_batch_run_parameters,
     )

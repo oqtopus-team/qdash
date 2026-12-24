@@ -3,7 +3,7 @@
 These tests pin the observable order and outcomes of single and batch execution so a
 lifecycle refactor (issue #2576) can be checked against them. They run the real
 ``TaskExecutor``, ``TaskStateManager``, ``ExecutionRecord``, ``TaskResultProcessor`` and
-``BackendSaver``, replacing only storage (calibration database, history, figures and raw
+``ResultSaver``, replacing only storage (calibration database, history, figures and raw
 data) with in-memory fakes.
 """
 
@@ -42,11 +42,11 @@ from qdash.plugin_sdk import (
 )
 from qdash.repository.inmemory import InMemoryExecutionRepository
 from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.errors import aborts_batch_retry
 from qdash.workflow.engine.task.executor import TaskExecutor
-from qdash.workflow.engine.task.input_resolver import TaskInputResolver
+from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
 from qdash.workflow.engine.task.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.result_saver import ResultSaver
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 from qdash.workflow.engine.task.types import (
     PostprocessValidationError,
@@ -297,19 +297,29 @@ class _Run:
             project_id="project-1",
             repository=InMemoryExecutionRepository(),
         )
+        # Each qid that reached the result saver: saved (True) or only noted as rejected.
         self.saves: list[tuple[str, bool]] = []
-        original_save = BackendSaver.save
+        original_save = ResultSaver.save
+        original_note = ResultSaver.record_rejected_note
         events = self.events
         saves = self.saves
 
         def recording_save(
-            saver: BackendSaver, task: Any, record: Any, qid: str, backend: Any, success: bool
+            saver: ResultSaver, task: Any, record: Any, qid: str, backend: Any
         ) -> None:
-            events.append("BackendSaver.save")
-            saves.append((qid, success))
-            original_save(saver, task, record, qid, backend, success)
+            events.append("ResultSaver.save")
+            saves.append((qid, True))
+            original_save(saver, task, record, qid, backend)
 
-        monkeypatch.setattr(BackendSaver, "save", recording_save)
+        def recording_note(
+            saver: ResultSaver, task: Any, record: Any, qid: str, backend: Any
+        ) -> None:
+            events.append("ResultSaver.record_rejected_note")
+            saves.append((qid, False))
+            original_note(saver, task, record, qid, backend)
+
+        monkeypatch.setattr(ResultSaver, "save", recording_save)
+        monkeypatch.setattr(ResultSaver, "record_rejected_note", recording_note)
         self.executor = TaskExecutor(
             state_manager=self.state,
             calib_dir="/tmp/calib",
@@ -355,10 +365,10 @@ def _record_plugin_events(events: list[str]) -> None:
 
 
 def _record_input_steps(monkeypatch: pytest.MonkeyPatch, events: list[str]) -> None:
-    apply_input_overrides = TaskInputResolver.apply_input_overrides
-    validate = TaskInputResolver.validate_effective_inputs
+    apply_input_overrides = TaskParameterResolver.apply_input_overrides
+    validate = TaskParameterResolver.validate_effective_inputs
 
-    def recording_overrides(resolver: TaskInputResolver, task: Any, *args: Any) -> None:
+    def recording_overrides(resolver: TaskParameterResolver, task: Any, *args: Any) -> None:
         events.append("input_overrides")
         apply_input_overrides(resolver, task, *args)
 
@@ -366,9 +376,9 @@ def _record_input_steps(monkeypatch: pytest.MonkeyPatch, events: list[str]) -> N
         events.append("validate_effective_inputs")
         validate(task)
 
-    monkeypatch.setattr(TaskInputResolver, "apply_input_overrides", recording_overrides)
+    monkeypatch.setattr(TaskParameterResolver, "apply_input_overrides", recording_overrides)
     monkeypatch.setattr(
-        TaskInputResolver, "validate_effective_inputs", staticmethod(recording_validate)
+        TaskParameterResolver, "validate_effective_inputs", staticmethod(recording_validate)
     )
 
 
@@ -390,7 +400,7 @@ def test_single_execution_runs_every_hook_in_order(monkeypatch: pytest.MonkeyPat
         "run",
         "extract_raw_data",
         "postprocess:0",
-        "BackendSaver.save",
+        "ResultSaver.save",
         "TaskCompletedEvent:0",
     ]
     assert run.task("0").status == TaskStatusModel.COMPLETED
@@ -584,7 +594,7 @@ def test_a_rejected_result_keeps_its_figures_and_warnings_but_publishes_nothing(
     assert recorded.output_parameters == {}
     assert PARAM not in run.state.calib_data.qubit.get("0", {})
     assert run.db.data == {}
-    # The backend save still runs, unaccepted, so the calibration note is updated.
+    # The rejected result is never saved; it only records its calibration note.
     assert run.saves == [("0", False)]
 
 
@@ -658,10 +668,10 @@ def test_a_batch_checks_every_qid_before_its_single_measurement(
         "batch_run:0,1",
         "extract_batch_raw_data:0,1",
         "postprocess:0",
-        "BackendSaver.save",
+        "ResultSaver.save",
         "TaskCompletedEvent:0",
         "postprocess:1",
-        "BackendSaver.save",
+        "ResultSaver.save",
         "TaskCompletedEvent:1",
     ]
 

@@ -13,7 +13,7 @@ from qubex.experiment.models import Result
 from qdash.common.config.metrics import load_metrics_config
 from qdash.common.config.plugins import get_tasks
 from qdash.plugin_sdk import BaseTask
-from qdash.workflow.engine.task.executor import TaskExecutor
+from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
 from qdash.workflow.engine.task.result_processor import R2ValidationError, TaskResultProcessor
 from qdash_qubex.tasks.benchmark import (
     paired_interleaved_randomized_benchmarking as irb,
@@ -227,7 +227,7 @@ def test_paired_irb_rejects_invalid_effective_frequency(
     task.input_parameters[name].value = value
 
     with pytest.raises(ValueError, match=f"{name}.*{message}"):
-        TaskExecutor._validate_effective_inputs(task)
+        TaskParameterResolver.validate_effective_inputs(task)
 
 
 @pytest.mark.parametrize(

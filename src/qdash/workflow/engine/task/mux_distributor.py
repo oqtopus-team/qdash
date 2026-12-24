@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
 from qdash.workflow.engine.task.errors import ends_batch, is_persistence_failure
-from qdash.workflow.engine.task.input_resolver import TaskInputResolver
+from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
 from qdash.workflow.engine.task.postprocess_policy import record_r2_metric
 from qdash.workflow.engine.task.types import (
     PostprocessValidationError,
@@ -82,7 +82,7 @@ class MuxDistributor:
         no mapping was pinned (for example the chip topology failed to
         resolve): MUX fan-out then raises :class:`MuxMappingError` and never
         reads the chip topology itself.
-    input_resolver : TaskInputResolver | None
+    parameter_resolver : TaskParameterResolver | None
         Resolves each distributed qid's own inputs. Pass the executor's resolver
         so a re-execution records the qid's snapshot inputs; None resolves them
         from stored calibration only.
@@ -99,15 +99,15 @@ class MuxDistributor:
         execution_id: str,
         history_recorder: "TaskHistoryRecorder",
         mux_mapping: "MuxMapping | None" = None,
-        input_resolver: TaskInputResolver | None = None,
+        parameter_resolver: TaskParameterResolver | None = None,
         on_outcome: OutcomeListener | None = None,
         source_task_id: str | None = None,
     ) -> None:
         self._state_manager = state_manager
         self._execution_id = execution_id
-        self._history_recorder = history_recorder
+        self.history_recorder = history_recorder
         self._mux_mapping = mux_mapping
-        self._input_resolver = input_resolver or TaskInputResolver(state_manager)
+        self._parameter_resolver = parameter_resolver or TaskParameterResolver(state_manager)
         self._on_outcome = on_outcome
         self._source_task_id = source_task_id or None
 
@@ -389,11 +389,9 @@ class MuxDistributor:
         self._state_manager.end_task(task_name, task_type, target_qid)
         executed_task = self._state_manager.get_task(task_name, task_type, target_qid)
         try:
-            self._history_recorder.record_task_result(
-                executed_task, execution_record.to_datamodel()
-            )
+            self.history_recorder.record_task_result(executed_task, execution_record.to_datamodel())
             if self._source_task_id is not None:
-                self._history_recorder.set_source_task_id(
+                self.history_recorder.set_source_task_id(
                     project_id=execution_record.project_id,
                     task_id=executed_task.task_id,
                     source_task_id=self._source_task_id,
@@ -423,7 +421,7 @@ class MuxDistributor:
         """
         task_name = task.get_name()
         try:
-            resolved = self._input_resolver.resolve_distributed_inputs(
+            resolved = self._parameter_resolver.resolve_distributed_inputs(
                 task, backend, target_qid, invocation
             )
         except Exception as e:

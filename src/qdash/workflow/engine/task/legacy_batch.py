@@ -1,7 +1,8 @@
 """One batch-runner interface for every task, including plugin contract 1.0 batch tasks.
 
-The executor, input resolver, and artifact extraction drive a batch only through
-:func:`resolve_batch_runner`. A task that provides a ``BatchRunner`` (plugin SDK 1.1 and
+The executor resolves a task's runner once per batch with :func:`resolve_batch_runner`
+and hands it to the parameter resolver and artifact extraction, so every batch step
+drives the same runner. A task that provides a ``BatchRunner`` (plugin SDK 1.1 and
 later) gets it back unchanged. A task without one runs its batches with ``batch_run`` as
 plugins built for contract 1.0 do; :class:`LegacyBatchRunner` maps that ``batch_run`` and
 the optional legacy hooks onto the same interface, so no other engine module branches on

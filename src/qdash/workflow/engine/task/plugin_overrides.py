@@ -22,13 +22,13 @@ task still runs.
 from __future__ import annotations
 
 import logging
-import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final
 
 from qdash.common.plugins import thaw_override
 from qdash.plugin_sdk import BaseTask, InputParameterSpec, ParameterModel, RunParameterModel
 from qdash.plugin_sdk.parameters import SWEEP_OVERRIDE_VALUE_TYPES
+from qdash.workflow.engine.task.measurement_values import has_non_finite_float, is_finite_number
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.task.types import TaskProtocol
@@ -99,8 +99,7 @@ def _require_finite(name: str, value: object) -> None:
     Raises:
         ValueError: ``value`` holds a non-finite float.
     """
-    items = value if isinstance(value, (list, tuple)) else (value,)
-    if any(isinstance(item, float) and not math.isfinite(item) for item in items):
+    if has_non_finite_float(value):
         msg = f"Override {name!r} must be a finite number"
         raise ValueError(msg)
 
@@ -132,7 +131,7 @@ def _require_sweep_elements(name: str, value: object, value_type: object) -> Non
         raise TypeError(msg)
     integral = _INTEGRAL_SWEEP_POSITIONS.get(str(value_type), ())
     for index, item in enumerate(value):
-        if isinstance(item, bool) or not isinstance(item, (int, float)) or not math.isfinite(item):
+        if not is_finite_number(item):
             msg = f"Override {name!r} element {index} must be a finite number, got {item!r}"
             raise ValueError(msg)
         if index in integral and not float(item).is_integer():

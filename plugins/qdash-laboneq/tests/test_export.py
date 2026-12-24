@@ -275,7 +275,7 @@ def test_the_workflow_exports_a_task_s_accepted_outputs_through_the_capability(
     assert post.validation_error is None
     updater = adapters.backend_params_updater(backend, "laboneq-chip")
     assert isinstance(updater, QpuExporter)
-    # BackendSaver hands the published output models, not plain mappings.
+    # ResultSaver hands the published output models, not plain mappings.
     changed = updater.update("0", dict(post.output_parameters))
     backend.disconnect()
 

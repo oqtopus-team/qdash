@@ -325,32 +325,36 @@ def _history_failing_executor(saved: list[str], fail_on: str) -> Any:
     from pymongo.errors import AutoReconnect
 
     from qdash.workflow.engine.task.executor import TaskExecutor
+    from qdash.workflow.engine.task.outcomes import TaskOutcomeRecorder
 
     def save(task: Any, _model: Any) -> None:
         saved.append(task.qid)
         if task.qid == fail_on:
             raise AutoReconnect("transient disconnect on the terminal history write")
 
-    executor: Any = object.__new__(TaskExecutor)
-    executor.history_recorder = SimpleNamespace(record_task_result=save)
-    executor.state_manager = MagicMock()
-    executor.state_manager.get_task.side_effect = lambda _name, _kind, qid: SimpleNamespace(
+    state_manager = MagicMock()
+    state_manager.get_task.side_effect = lambda _name, _kind, qid: SimpleNamespace(
         qid=qid, quality_metrics={}
     )
-    executor._events = MagicMock()
-    executor._events.require_task_allowed.return_value = SimpleNamespace(overrides={})
+    events = MagicMock()
+    events.require_task_allowed.return_value = SimpleNamespace(overrides={})
+    executor: Any = object.__new__(TaskExecutor)
+    executor.state_manager = state_manager
+    executor._events = events
+    executor._outcomes = TaskOutcomeRecorder(
+        state_manager, cast("Any", SimpleNamespace(record_task_result=save)), events
+    )
+    executor._outcomes.record_failure = MagicMock()
     executor._reject_batch_input_overrides = MagicMock()
     executor._start_task = MagicMock()
     executor._require_mux_mapping = MagicMock()
-    executor._prepare_batch_inputs = lambda _task, _backend, _qids, record: record
+    executor._prepare_batch_inputs = MagicMock()
     executor._prepare_batch_mux_participants = MagicMock()
     executor._progress_context = lambda *_args: nullcontext()
-    executor._input_resolver = MagicMock()
+    executor._parameter_resolver = MagicMock()
     executor._save_run_raw_data = MagicMock()
-    executor._postprocess_batch = MagicMock()
-    executor._record_failure = MagicMock()
+    executor._completer = MagicMock()
     executor._update_execution = lambda record: record
-    executor._finalize_execution = lambda record: record
     return executor
 
 

@@ -5,14 +5,26 @@ validation of task outputs, R² checks, and fidelity validation.
 """
 
 import logging
-import math
-import numbers
 from collections.abc import Mapping
 from typing import TypeVar
 
 from qdash.plugin_sdk import ParameterModel
+from qdash.workflow.engine.task.measurement_values import (
+    invalid_measured_field,
+    is_invalid_measurement,
+)
 
 logger = logging.getLogger(__name__)
+
+__all__ = [
+    "FidelityValidationError",
+    "OutputValueValidationError",
+    "R2ValidationError",
+    "TaskResultProcessingError",
+    "TaskResultProcessor",
+    "invalid_measured_field",
+    "is_invalid_measurement",
+]
 
 ParameterT = TypeVar("ParameterT", bound=ParameterModel)
 
@@ -31,37 +43,6 @@ class FidelityValidationError(TaskResultProcessingError):
 
 class OutputValueValidationError(TaskResultProcessingError):
     """Exception raised when an output value or uncertainty is not a finite number."""
-
-
-def is_invalid_measurement(value: object) -> bool:
-    """Whether ``value`` cannot be stored as a measurement; ``None`` (missing) passes.
-
-    A finite real number passes. A bool, NumPy bool, NaN, infinity, string (even ``"5.25"``,
-    since a validated model never holds one), or any other object does not; such a value
-    reaches here only by mutating or copying a model without validation.
-    """
-    if value is None:
-        return False
-    if isinstance(value, bool) or getattr(getattr(value, "dtype", None), "kind", None) == "b":
-        return True
-    if not isinstance(value, numbers.Real):
-        return True
-    if isinstance(value, numbers.Integral):
-        return False
-    return not math.isfinite(value)
-
-
-def invalid_measured_field(value: object, error: object) -> tuple[str, object] | None:
-    """The first of an output's ``value`` and ``error`` that cannot be stored, or ``None``.
-
-    The single output-value rule shared by ``TaskResultProcessor`` and the backend saver's
-    persistence check: each field must pass :func:`is_invalid_measurement`. Returns the
-    field name (``"value"`` or ``"error"``) and the offending item.
-    """
-    for field_name, item in (("value", value), ("error", error)):
-        if is_invalid_measurement(item):
-            return field_name, item
-    return None
 
 
 class TaskResultProcessor:

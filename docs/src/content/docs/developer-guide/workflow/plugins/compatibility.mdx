@@ -313,7 +313,7 @@ checked again at three boundaries:
 | --- | --- | --- |
 | `PostProcessResult`, which validates each output through `ParameterModel` again | Parsed | Rejected |
 | `TaskResultProcessor`, before outputs are stored | Rejected | Rejected |
-| `BackendSaver`, before it writes the calibration database or backend parameter files | Rejected | Rejected |
+| `ResultSaver`, before it writes the calibration database or backend parameter files | Rejected | Rejected |
 
 The last two accept only real numbers, so they also refuse a `Decimal` or any other non-numeric
 value.

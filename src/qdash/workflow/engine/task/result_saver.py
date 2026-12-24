@@ -1,34 +1,32 @@
-"""Backend-specific persistence logic for calibration tasks.
+"""Persist accepted calibration task results.
 
-This module provides the BackendSaver class that handles saving task results
-to MongoDB and updating backend parameters (e.g. Qubex YAML files).
-
-Extracted from TaskExecutor to isolate backend-specific persistence concerns.
+``ResultSaver`` writes an accepted result's outputs to the calibration database and the
+backend parameter files (e.g. Qubex YAML) and updates the backend calibration note. A
+rejected result reaches only :meth:`ResultSaver.record_rejected_note`, which updates the
+note and writes nothing else.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
-from qdash.datamodel.task import (
-    TaskResultOutputParameter,
-    TaskResultParameterModel,
-    TaskStatusModel,
-)
-from qdash.plugin_sdk import (
-    CalibrationNoteCapability,
-    OutputParameterSpec,
-    ParameterModel,
-    TaskWarning,
-)
+from qdash.datamodel.task import TaskResultOutputParameter, TaskStatusModel
+from qdash.plugin_sdk import CalibrationNoteCapability, TaskWarning
 from qdash.workflow.backends.adapters import backend_params_updater, resolve_backend_capability
-from qdash.workflow.engine.task.result_processor import invalid_measured_field
+from qdash.workflow.engine.task.publication import (
+    OutputParameterMap,
+    PublishTargets,
+    expand_publish_targets,
+    require_publishable,
+    resolve_publish_targets,
+)
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.datamodel.task import BaseTaskResultModel
     from qdash.plugin_sdk import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
@@ -36,12 +34,6 @@ if TYPE_CHECKING:
     from qdash.workflow.engine.task.types import TaskProtocol
 
 logger = logging.getLogger(__name__)
-
-OutputParameterMap = Mapping[str, TaskResultOutputParameter]
-"""Output parameters keyed by name; values are parameter models or plain dicts."""
-
-PublishTargets = dict[str, tuple[str, ...]]
-"""Calibration parameter names each measured output publishes to."""
 
 BACKEND_PARAMS_EXPORT_FAILED: Final = "backend_params_export_failed"
 """``TaskWarning`` code for published outputs the backend parameter files did not receive."""
@@ -84,57 +76,6 @@ class PersistencePlan:
     publish_targets: PublishTargets
 
 
-def resolve_publish_targets(
-    task: TaskProtocol,
-    output_parameters: OutputParameterMap,
-) -> PublishTargets:
-    """Map each measured output to the calibration parameter names it publishes.
-
-    An output without a ``publish_targets`` declaration publishes under its own
-    name. The same expansion feeds the calibration database write, the in-memory
-    ``calib_data``, and the backend params YAML update, so every consumer sees
-    the published names rather than the raw output names.
-    """
-    output_spec = task.output_spec
-    publish_targets: PublishTargets = {}
-    for output_name in output_parameters:
-        declaration = output_spec.get(output_name)
-        declared_targets = (
-            declaration.publish_targets if isinstance(declaration, OutputParameterSpec) else ()
-        )
-        publish_targets[output_name] = declared_targets or (output_name,)
-    return publish_targets
-
-
-def _measured_fields(parameter: TaskResultOutputParameter) -> tuple[object, object]:
-    """The ``value`` and ``error`` of a parameter model, dict, or bare value."""
-    if isinstance(parameter, Mapping):
-        return parameter.get("value"), parameter.get("error")
-    if isinstance(parameter, (ParameterModel, TaskResultParameterModel)):
-        return parameter.value, parameter.error
-    return parameter, None
-
-
-def _require_publishable(task_name: str, output_name: str, parameter: object) -> None:
-    """Refuse an output whose ``value`` or ``error`` is not a finite number or ``None``.
-
-    The task result processor validates outputs before they are stored, but the task result
-    can still be changed afterward, so the calibration database and backend parameter files
-    check again before they are written.
-
-    Raises:
-        ValueError: The output holds a bool, a non-finite number, or a non-numeric value.
-    """
-    invalid = invalid_measured_field(*_measured_fields(parameter))
-    if invalid is not None:
-        field_name, item = invalid
-        msg = (
-            f"Refusing to publish {task_name}.{output_name}: its {field_name} {item!r} is "
-            "not a finite number"
-        )
-        raise ValueError(msg)
-
-
 def _is_publishable_task(task_model: BaseTaskResultModel) -> bool:
     """Whether a task result may write calibration values; a failed one never does.
 
@@ -160,8 +101,15 @@ def _as_parameter_dict(parameter: TaskResultOutputParameter) -> dict[str, Any]:
     return {"value": deepcopy(parameter)}
 
 
-class BackendSaver:
-    """Handles backend-specific persistence for calibration task results.
+def _published_dict(_output_name: str, parameter: Any, target: str) -> dict[str, Any]:
+    """A detached dict copy of ``parameter`` carrying ``target`` as its ``parameter_name``."""
+    published = _as_parameter_dict(parameter)
+    published["parameter_name"] = target
+    return published
+
+
+class ResultSaver:
+    """Persists accepted calibration task results and records rejected ones' notes.
 
     Responsibilities:
     - Persisting results only for tasks the backend accepts
@@ -169,7 +117,8 @@ class BackendSaver:
     - Updating calibration notes on the backend
     - Updating backend parameter files (e.g. Qubex YAML)
 
-    Single, batch and MUX-distributed results all save through :meth:`save`.
+    Single, batch and MUX-distributed results all go through :meth:`save` when accepted
+    and :meth:`record_rejected_note` when rejected.
 
     Parameters
     ----------
@@ -181,8 +130,6 @@ class BackendSaver:
         Calibration data directory
     task_manager_id : str
         The unique TaskManager ID (used for note files)
-    force_update_params : bool, default=False
-        Whether to update backend parameters when R² validation fails
     update_calibration_parameters : bool, default=True
         Whether validated outputs replace the current calibration values in the
         database and backend. Task history, figures and raw data are saved either way.
@@ -194,14 +141,12 @@ class BackendSaver:
         username: str,
         calib_dir: str,
         task_manager_id: str,
-        force_update_params: bool = False,
         update_calibration_parameters: bool = True,
     ) -> None:
         self._state_manager = state_manager
         self._username = username
         self._calib_dir = calib_dir
         self._task_manager_id = task_manager_id
-        self._force_update_params = force_update_params
         self._update_calibration_parameters = update_calibration_parameters
 
     def save(
@@ -210,49 +155,14 @@ class BackendSaver:
         execution_record: ExecutionRecord,
         qid: str,
         backend: BaseBackend,
-        success: bool,
     ) -> None:
-        """Dispatch to the correct backend-specific saver.
+        """Persist one accepted qid's outputs to the note, database and backend params.
 
-        Parameters
-        ----------
-        task : TaskProtocol
-            The task
-        execution_record : ExecutionRecord
-            The execution record
-        qid : str
-            The qubit ID
-        backend : BaseBackend
-            The backend
-        success : bool
-            Whether backend updates should be applied
+        Only an accepted result is saved here; a rejected one goes to
+        :meth:`record_rejected_note`. A task the backend does not accept saves nothing.
         """
-        if backend.accepts_task(task):
-            self._save_calibration(task, execution_record, qid, backend, success)
-
-    def _save_calibration(
-        self,
-        task: TaskProtocol,
-        execution_record: ExecutionRecord,
-        qid: str,
-        backend: BaseBackend,
-        success: bool,
-    ) -> None:
-        """Persist outputs to the calibration note, database and backend parameter store.
-
-        Parameters
-        ----------
-        task : TaskProtocol
-            The task
-        execution_record : ExecutionRecord
-            The execution record
-        qid : str
-            The qubit ID
-        backend : BaseBackend
-            The backend
-        success : bool
-            Whether backend updates should be applied
-        """
+        if not backend.accepts_task(task):
+            return
         task_name = task.get_name()
         task_model = self._state_manager.get_task(task_name, task.get_task_type(), qid)
         plan = self._build_persistence_plan(task, task_model.output_parameters)
@@ -267,10 +177,26 @@ class BackendSaver:
             self._mark_database_not_updated(task_model, plan)
             return
 
-        self._persist_to_calibration_db(task, execution_record, qid, task_model, plan, success)
+        self._persist_to_calibration_db(task, execution_record, qid, task_model, plan)
         # The database write above already refused (and logged) a failed task.
         if task_model.status != TaskStatusModel.FAILED:
-            self._maybe_update_backend_params(task, execution_record, qid, backend, plan, success)
+            self._maybe_update_backend_params(task, execution_record, qid, backend, plan)
+
+    def record_rejected_note(
+        self,
+        task: TaskProtocol,
+        execution_record: ExecutionRecord,
+        qid: str,
+        backend: BaseBackend,
+    ) -> None:
+        """Update the calibration note for one rejected qid, and write nothing else.
+
+        A rejected postprocess result, a failed R², or a missing R² commits no outputs,
+        so none reach the database or backend parameter files; the backend still
+        records the attempt in its calibration note.
+        """
+        if backend.accepts_task(task):
+            self._maybe_update_calibration_note(task, execution_record, qid, backend)
 
     def _maybe_update_calibration_note(
         self,
@@ -308,26 +234,16 @@ class BackendSaver:
         qid: str,
         task_model: BaseTaskResultModel,
         plan: PersistencePlan,
-        success: bool,
     ) -> None:
         """Write qubit or coupling outputs to the authoritative calibration database.
 
-        Staged runs, failed tasks, and results saved with ``success=False`` (a
-        rejected validation or failed R²) never reach the database, even when a
-        caller left unvalidated outputs on the task.
+        Staged runs and failed tasks never reach the database.
         """
         if (
             not plan.output_parameters
             or not self._update_calibration_parameters
             or not _is_publishable_task(task_model)
         ):
-            return
-        if not success:
-            logger.warning(
-                "Refusing to write unvalidated outputs of %s (task_id=%s) to the calibration DB",
-                task_model.name,
-                task_model.task_id,
-            )
             return
         repository = self._calibration_repository_for(task)
         if repository is None:
@@ -374,20 +290,8 @@ class BackendSaver:
         qid: str,
         backend: BaseBackend,
         plan: PersistencePlan,
-        success: bool,
     ) -> None:
-        """Sync accepted qubit outputs to backend params.
-
-        A result saved with ``success=False`` (a rejected validation or failed R²)
-        never reaches backend params, even with ``force_update_params``.
-        """
-        if not success:
-            logger.info(
-                "Skipping backend parameter updates for %s: the result was not accepted%s",
-                task.get_name(),
-                " (force_update_params does not apply)" if self._force_update_params else "",
-            )
-            return
+        """Sync accepted qubit outputs to backend params."""
         if not plan.output_parameters or not task.is_qubit_task():
             return
         self._update_backend_params(task, backend, execution_record, qid, plan.persisted_parameters)
@@ -405,23 +309,14 @@ class BackendSaver:
             If two outputs publish to the same calibration parameter name, or an output's
             ``value`` or ``error`` is not a finite number or ``None``.
         """
+        task_name = task.get_name()
         outputs = dict(output_parameters)
-        publish_targets = resolve_publish_targets(task, outputs)
-        persisted_parameters: dict[str, Any] = {}
-
         for output_name, parameter in outputs.items():
-            _require_publishable(task.get_name(), output_name, parameter)
-            targets = publish_targets[output_name]
-            for target in targets:
-                if target in persisted_parameters:
-                    raise ValueError(f"Multiple outputs publish to '{target}' in {task.get_name()}")
-                if targets == (output_name,):
-                    persisted_parameters[target] = parameter
-                    continue
-                published = _as_parameter_dict(parameter)
-                published["parameter_name"] = target
-                persisted_parameters[target] = published
-
+            require_publishable(task_name, output_name, parameter)
+        publish_targets = resolve_publish_targets(task, outputs)
+        persisted_parameters: dict[str, Any] = expand_publish_targets(
+            outputs, publish_targets, _published_dict, task_name=task_name
+        )
         return PersistencePlan(
             output_parameters=outputs,
             persisted_parameters=persisted_parameters,

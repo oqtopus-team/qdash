@@ -5,6 +5,7 @@ from typing import Any
 
 from qdash.datamodel.task import CalibDataModel
 from qdash.plugin_sdk import ParameterModel
+from qdash.workflow.engine.task.publication import expand_publish_targets
 
 CalibDataSection = dict[str, dict[str, ParameterModel]]
 """The qubit or coupling section of ``CalibDataModel``, keyed by qid then parameter name."""
@@ -35,17 +36,14 @@ def expand_published_parameters(
         output name receives a copy carrying that name as ``parameter_name``.
 
     """
-    published: dict[str, ParameterModel] = {}
-    for output_name, parameter in output_parameters.items():
-        targets = tuple(publish_targets.get(output_name, ())) if publish_targets is not None else ()
-        for target in targets or (output_name,):
-            if target in published:
-                raise ValueError(f"Multiple outputs publish to '{target}'")
-            if target == output_name:
-                published[target] = parameter
-            else:
-                published[target] = parameter.model_copy(update={"parameter_name": target})
-    return published
+    return expand_publish_targets(output_parameters, publish_targets, _published_model)
+
+
+def _published_model(output_name: str, parameter: ParameterModel, target: str) -> ParameterModel:
+    """``parameter`` under its own name, else a copy carrying ``target`` as its name."""
+    if target == output_name:
+        return parameter
+    return parameter.model_copy(update={"parameter_name": target})
 
 
 def publish_calib_data(

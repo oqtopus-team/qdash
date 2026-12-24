@@ -11,7 +11,7 @@ import pytest
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import RunResult
 from qdash.workflow.calibtasks.instances import generate_task_instances
-from qdash.workflow.engine.task.backend_saver import BackendSaver
+from qdash.workflow.engine.task.result_saver import ResultSaver
 from qdash_qubex.tasks._runtime.input_loading import (
     coupling_role_data_sources,
     populate_input_parameters,
@@ -173,11 +173,11 @@ def test_registered_task_saves_both_coupling_metrics() -> None:
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock(name="backend")
     backend.name = "qubex"
-    saver = BackendSaver(state_manager, "alice", "/tmp/calib", "tm-1")
+    saver = ResultSaver(state_manager, "alice", "/tmp/calib", "tm-1")
 
     with patch("qdash.repository.MongoCouplingCalibrationRepository") as repository:
         repository.return_value.get_calibration_data_for_update.return_value = {}
-        saver.save(task, cast("Any", execution), "0-1", backend, success=True)
+        saver.save(task, cast("Any", execution), "0-1", backend)
 
     saved = repository.return_value.update_calib_data.call_args.kwargs
     assert saved["qid"] == "0-1"
@@ -215,13 +215,13 @@ def test_registered_task_saves_only_static_zz_without_anharmonicities() -> None:
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock(name="backend")
     backend.name = "qubex"
-    saver = BackendSaver(state_manager, "alice", "/tmp/calib", "tm-1")
+    saver = ResultSaver(state_manager, "alice", "/tmp/calib", "tm-1")
 
     with patch("qdash.repository.MongoCouplingCalibrationRepository") as repository:
         repository.return_value.get_calibration_data_for_update.return_value = {
             "qubit_qubit_coupling_strength": {"value": 4.5, "unit": "MHz"}
         }
-        saver.save(task, cast("Any", execution), "0-1", backend, success=True)
+        saver.save(task, cast("Any", execution), "0-1", backend)
 
     saved = repository.return_value.update_calib_data.call_args.kwargs
     assert set(saved["output_parameters"]) == {"static_zz_interaction"}

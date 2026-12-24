@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 from qdash.plugin_sdk import TaskWarning
 from qdash.repository.filesystem import FIGURE_SAVE_FAILED, RAW_DATA_SAVE_FAILED
 from qdash.workflow.calibtasks.raw_data import to_raw_data_artifacts
-from qdash.workflow.engine.task.legacy_batch import resolve_batch_runner
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -16,6 +15,7 @@ if TYPE_CHECKING:
     from qdash.plugin_sdk import PostProcessResult, RunResult
     from qdash.plugin_sdk.figures import FigureLike
     from qdash.repository import FilesystemCalibDataSaver
+    from qdash.workflow.engine.task.legacy_batch import TaskBatchRunner
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import BackendProtocol, TaskProtocol
 
@@ -70,17 +70,18 @@ def extract_raw_data(task: TaskProtocol, run_result: RunResult) -> list[Any]:
 
 def extract_batch_raw_data(
     task: TaskProtocol,
+    runner: TaskBatchRunner,
     backend: BackendProtocol,
     run_result: RunResult,
     qids: list[str],
 ) -> dict[str, list[Any]]:
     """Extract raw artifacts grouped by qid before batch postprocessing.
 
-    The task's batch runner extracts them first; when its extraction returns
+    The task's batch ``runner`` extracts them first; when its extraction returns
     ``None``, as a contract 1.0 batch task's always does, the task's
     ``extract_batch_raw_data`` does.
     """
-    extracted = resolve_batch_runner(task).extract_raw_data(backend, run_result, qids)
+    extracted = runner.extract_raw_data(backend, run_result, qids)
     if extracted is not None:
         return {qid: list(extracted.get(qid, [])) for qid in qids}
     extracted = task.extract_batch_raw_data(backend, run_result, qids)
