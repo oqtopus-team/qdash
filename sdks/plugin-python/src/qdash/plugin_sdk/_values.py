@@ -5,8 +5,9 @@ Private to the SDK. NumPy scalars are accepted where noted, but NumPy is never i
 
 import math
 import numbers
+from typing import Any
 
-from qdash.plugin_sdk.parameters import _is_bool_like
+from qdash.plugin_sdk.parameters import SWEEP_VALUE_TYPES, _is_bool_like
 from qdash.plugin_sdk.units import Unit, convert_unit, normalize_unit_label
 
 
@@ -81,3 +82,62 @@ def _convert_unit(value: float, stored: str, unit: Unit | str, description: str)
         # A finite value can overflow when scaled to a smaller unit, such as 1e308 GHz in Hz.
         raise ValueError(f"{description} {value!r} {source} is not finite in {str(target)!r}")
     return converted
+
+
+def _sweep_points(value_type: str, value: object, description: str) -> list[int | float]:
+    """Return the points a sweep run parameter value describes, expanded without NumPy.
+
+    Raises:
+        TypeError: ``value`` is not a sequence, or a point or bound is not a number.
+        ValueError: ``value_type`` is not a sweep, a point or bound is a bool, not finite,
+            or (for ``range``) not integral, the step is zero, or the sweep has no points.
+    """
+    if isinstance(value, (str, bool)) or not isinstance(value, (list, tuple)):
+        raise TypeError(f"{description} must be a sweep: {value!r}")
+    if value_type == "list":
+        points: list[int | float] = [_as_number(p, f"{description} point") for p in value]
+    elif value_type in SWEEP_VALUE_TYPES:
+        if len(value) != 3:
+            raise ValueError(f"{description} {value_type} needs three values: {value!r}")
+        points = _expand_sweep(value_type, tuple(value), description)
+    else:
+        raise ValueError(f"{description} has value_type {value_type!r}, which is not a sweep")
+    if not points:
+        raise ValueError(f"{description} sweep {value_type}{tuple(value)!r} has no points")
+    return points
+
+
+def _expand_sweep(value_type: str, bounds: tuple[Any, ...], description: str) -> list[int | float]:
+    """Expand a sweep constructor the way NumPy (or ``range``) would, in pure Python."""
+    if value_type == "range":
+        start, stop, step = (_as_int(bound, f"{description} bound") for bound in bounds)
+        if step == 0:
+            raise ValueError(f"{description} range step must not be zero")
+        return list(range(start, stop, step))
+    first, second, third = (_as_float(bound, f"{description} bound") for bound in bounds)
+    if value_type == "np.arange":
+        if third == 0:
+            raise ValueError(f"{description} np.arange step must not be zero")
+        count = max(0, math.ceil((second - first) / third))
+        return [first + index * third for index in range(count)]
+    num = _as_int(third, f"{description} point count")
+    if num < 0:
+        raise ValueError(f"{description} point count must not be negative: {num}")
+    points = _linspace(first, second, num)
+    if value_type == "np.logspace":
+        try:
+            return [_as_float(10.0**point, f"{description} point") for point in points]
+        except OverflowError as e:
+            raise ValueError(f"{description} np.logspace point is not finite") from e
+    return list(points)
+
+
+def _linspace(start: float, stop: float, num: int) -> list[float]:
+    if num == 1:
+        return [start]
+    step = (stop - start) / (num - 1) if num > 1 else 0.0
+    points = [start + index * step for index in range(num)]
+    if points:
+        # NumPy sets the endpoint exactly, so rounding never moves it.
+        points[-1] = stop
+    return points

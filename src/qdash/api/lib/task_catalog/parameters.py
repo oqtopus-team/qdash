@@ -8,8 +8,11 @@ Only the forms below are understood; anything else is skipped:
 - ``"name": <Spec>.<factory>(...)`` applies the factory defaults in
   ``FACTORY_METADATA`` and then the literal keyword arguments in
   ``METADATA_KEYS``. ``default=`` is published as ``default_value``.
-- ``"name": readout_duration_run_parameter()`` publishes the shared readout
-  duration parameter.
+- ``"name": helper()`` calls a function, such as Qubex's
+  ``readout_duration_run_parameter()``, that takes no arguments and only returns one of
+  these forms. The returned form is read with the constants of the helper's module, which
+  ``HelperResolver`` locates (see ``symbols``). An unresolved helper publishes its keyword
+  arguments only.
 - ``**required_rabi_normalization_inputs(prefix=..., qid_role=...)`` expands to
   the Rabi normalization inputs in ``RABI_NORMALIZATION_INPUT_UNITS``.
 - ``unit=Unit.<MEMBER>`` publishes the value of that ``qdash.plugin_sdk.Unit`` member, and
@@ -44,7 +47,8 @@ from __future__ import annotations
 
 import ast
 import contextlib
-from typing import TYPE_CHECKING, Final, TypeGuard
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final, Protocol, TypeGuard
 
 from qdash.api.lib.task_catalog.expressions import (
     EVALUATION_ERRORS,
@@ -61,6 +65,26 @@ if TYPE_CHECKING:
 
 ParameterMetadata = dict[str, dict[str, object]]
 
+
+@dataclass(frozen=True)
+class HelperCall:
+    """What a helper call returns, read where the helper is defined."""
+
+    expression: ast.expr
+    # The constants of the helper's module, which the expression may reference.
+    constants: Mapping[str, object]
+    # Resolves the helper calls the expression makes, from the helper's module.
+    helpers: HelperResolver
+
+
+class HelperResolver(Protocol):
+    """Locate the helper function a call makes; ``None`` when it is not a readable helper."""
+
+    def __call__(self, call: ast.Call) -> HelperCall | None:
+        """Return what ``call`` returns, or ``None``."""
+        ...
+
+
 RABI_NORMALIZATION_INPUT_UNITS: Final[dict[str, Unit]] = {
     "control_amplitude": Unit.au,
     "rabi_amplitude": Unit.au,
@@ -75,10 +99,8 @@ RABI_NORMALIZATION_INPUT_UNITS: Final[dict[str, Unit]] = {
 }
 _LITERAL_ERRORS: Final = (ValueError, TypeError, MemoryError, RecursionError)
 RABI_NORMALIZATION_HELPER: Final = "required_rabi_normalization_inputs"
-READOUT_DURATION_HELPER: Final = "readout_duration_run_parameter"
-# The default ``qdash_qubex.tasks.base.readout_duration_run_parameter`` declares; the generator
-# parses that helper call without importing the plugin, so the value is mirrored here.
-_QUBEX_DEFAULT_READOUT_DURATION: Final = 1024
+# How many helper calls a declaration may go through before it is left unread.
+MAX_HELPER_DEPTH: Final = 8
 INPUTS_BUILDER: Final = "inputs"
 OUTPUTS_BUILDER: Final = "outputs"
 INPUT_OVERRIDE_KEYS: Final = InputOverrides.__optional_keys__
@@ -179,9 +201,10 @@ def extract_run_parameters(
     node: ast.expr | None,
     constants: Mapping[str, object] | None = None,
     namespaces: ParameterNamespaces | None = None,
+    helpers: HelperResolver | None = None,
 ) -> ParameterMetadata:
     """Return run parameter metadata, publishing ``default_value`` as ``value``."""
-    parameters = extract_parameter_metadata(node, constants, namespaces)
+    parameters = extract_parameter_metadata(node, constants, namespaces, helpers)
     for metadata in parameters.values():
         if "default_value" in metadata:
             metadata["value"] = metadata.pop("default_value")
@@ -223,7 +246,7 @@ def extract_run_param(
         ):
             if keyword.arg == "default":
                 metadata.pop("default_value", None)
-            _apply_keyword(metadata, keyword, namespace)
+            apply_keyword(metadata, keyword, namespace)
     if factory == SWEEP_RUN_PARAM_FACTORY:
         value_type = metadata.get("value_type")
         # The SDK refuses a sweep without a readable constructor, so it declares nothing. A
@@ -243,6 +266,7 @@ def extract_parameter_metadata(
     node: ast.expr | None,
     constants: Mapping[str, object] | None = None,
     namespaces: ParameterNamespaces | None = None,
+    helpers: HelperResolver | None = None,
 ) -> ParameterMetadata:
     """Return input parameter metadata declared by a dict display or ``inputs(...)`` call."""
     namespace = constants or {}
@@ -252,7 +276,7 @@ def extract_parameter_metadata(
             if key_node is None:
                 parameters.update(expand_rabi_normalization_inputs(value_node))
             elif isinstance(key_node, ast.Constant) and isinstance(key_node.value, str):
-                metadata = _parameter_entry(value_node, namespace)
+                metadata = _parameter_entry(value_node, namespace, helpers)
                 if metadata is not None:
                     parameters[key_node.value] = metadata
         return parameters
@@ -272,7 +296,7 @@ def extract_parameter_metadata(
             parameters.update(expand_rabi_normalization_inputs(keyword.value))
             continue
         if _is_spec_factory_call(keyword.value) or _reference_chain(keyword.value)[0] is None:
-            metadata = _parameter_entry(keyword.value, namespace)
+            metadata = _parameter_entry(keyword.value, namespace, helpers)
         else:
             # An unresolved ``<alias>.<name>`` reference is skipped, not read as a spec call.
             reference = _definition_reference(keyword.value, definitions)
@@ -359,7 +383,7 @@ def _input_from_definition(
             value = _single_argument(call, field)
             if value is None:
                 return None
-            _apply_keyword(metadata, ast.keyword(arg=field, value=value), namespace)
+            apply_keyword(metadata, ast.keyword(arg=field, value=value), namespace)
         else:
             return None
     if key != definition["name"]:
@@ -394,9 +418,9 @@ def _apply_resolution(
     else:
         metadata["default_value"] = None
     if call.args:
-        _apply_keyword(metadata, ast.keyword(arg="default", value=call.args[0]), namespace)
+        apply_keyword(metadata, ast.keyword(arg="default", value=call.args[0]), namespace)
     for keyword in call.keywords:
-        _apply_keyword(metadata, keyword, namespace)
+        apply_keyword(metadata, keyword, namespace)
     return True
 
 
@@ -442,27 +466,35 @@ def _rabi_options(keywords: list[ast.keyword]) -> dict[str, str] | None:
     return options
 
 
-def _parameter_entry(node: ast.expr, namespace: Mapping[str, object]) -> dict[str, object] | None:
+def _parameter_entry(
+    node: ast.expr,
+    namespace: Mapping[str, object],
+    helpers: HelperResolver | None = None,
+    depth: int = 0,
+) -> dict[str, object] | None:
     if isinstance(node, ast.Constant) and node.value is None:
         # ``None`` declares a calibration dependency whose value is populated
         # from the database during preprocessing.
         return {}
     if not isinstance(node, ast.Call):
         return None
+    if (
+        helpers is not None
+        and depth < MAX_HELPER_DEPTH
+        and not node.args
+        and not node.keywords
+        and not _is_spec_factory_call(node)
+    ):
+        helper = helpers(node)
+        if helper is not None:
+            return _parameter_entry(helper.expression, helper.constants, helper.helpers, depth + 1)
     metadata = _constructor_defaults(node.func)
     for keyword in node.keywords:
-        _apply_keyword(metadata, keyword, namespace)
+        apply_keyword(metadata, keyword, namespace)
     return metadata
 
 
 def _constructor_defaults(func: ast.expr) -> dict[str, object]:
-    if isinstance(func, ast.Name) and func.id == READOUT_DURATION_HELPER:
-        return {
-            "unit": Unit.ns.value,
-            "value_type": "float",
-            "default_value": _QUBEX_DEFAULT_READOUT_DURATION,
-            "description": "Readout pulse duration shared by the Qubex calibration session.",
-        }
     if isinstance(func, ast.Attribute):
         return dict(FACTORY_METADATA.get(func.attr, {}))
     return {}
@@ -480,7 +512,7 @@ def _unit_value(node: ast.expr, namespace: Mapping[str, object]) -> str | None:
     return unit_label(ast.Constant(value))
 
 
-def _apply_keyword(
+def apply_keyword(
     metadata: dict[str, object], keyword: ast.keyword, namespace: Mapping[str, object]
 ) -> None:
     metadata_key = "default_value" if keyword.arg == "default" else keyword.arg

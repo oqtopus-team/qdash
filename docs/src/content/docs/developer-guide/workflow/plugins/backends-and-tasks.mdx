@@ -242,8 +242,8 @@ in the wrong case, such as `"KHz"`, a label with a non-printable character, and 
 than 32 characters. QDash stores and displays a custom label but never
 converts it; see [Units](/developer-guide/conventions/units/).
 
-Keep `ParameterDef`, `inputs(...)`, `outputs(...)`, `run_spec`, run parameter factory calls such
-as `int_param(...)`, and `TaskDocumentation(...)` literal so the API task catalog can parse them
+Keep `ParameterDef`, `inputs(...)`, `outputs(...)`, `run_spec`, run parameter declarations such
+as `run_param(...)`, and `TaskDocumentation(...)` literal so the API task catalog can parse them
 without importing the module. See
 [Parameter Resolution](/developer-guide/workflow/parameter-resolution/) for `ParameterDef`
 modifiers (`optional()`, `or_default(...)`, `role(...)`, `publish(...)`) and resolution rules.
@@ -284,8 +284,8 @@ which registration skips, and can set `backend` once for every subclass.
 from typing import ClassVar
 
 from qdash.plugin_sdk import (
-    BaseBackend, BaseTask, PostProcessResult, RunResult, TaskDocumentation, Unit, inputs,
-    int_param, outputs,
+    BaseBackend, BaseTask, PostProcessResult, RunResult, TaskDocumentation, TaskRunParams, Unit,
+    inputs, outputs, run_param, sweep_param,
 )
 from my_lab import params
 from my_lab.experiments import fit_t1, measure_t1  # the plugin's own measurement code
@@ -300,11 +300,25 @@ class CheckT1(BaseTask):
     )
     input_spec = inputs(params.qubit_frequency)
     output_spec = outputs(params.t1)
-    shots = int_param(default=1024, unit=Unit.none, description="Shots per delay")
+
+    class RunParams(TaskRunParams):
+        shots: int = run_param(1024, description="Shots per delay")
+        delays: tuple[float, ...] = sweep_param(
+            "np.linspace", (0.0, 200.0, 41), unit=Unit.us, description="Delays after the pi pulse"
+        )
+
+    run_params = RunParams.bind()
 
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
         frequency = self.inputs[params.qubit_frequency]  # float, in GHz
-        raw = measure_t1(backend.get_instance(), qid, frequency=frequency, shots=self.shots)
+        run_params = self.run_params
+        raw = measure_t1(
+            backend.get_instance(),
+            qid,
+            frequency=frequency,
+            delays=run_params.delays,  # tuple[float, ...], in μs
+            shots=run_params.shots,  # int
+        )
         return RunResult(raw_result=raw)
 
     def postprocess(
@@ -316,35 +330,51 @@ class CheckT1(BaseTask):
         return self.accept(outputs={params.t1: t1_us})
 ```
 
-A run parameter declared with a factory is a read-only class attribute: `self.shots` reads the
-parameter's current value as an `int`. `BaseTask` merges each factory's `RunParameterSpec` into
-the class's `run_spec` under the attribute name, or under `name=` when the stored name differs,
-so overrides, re-execution snapshots, and the task catalog see the same declaration a
-`run_spec = {...}` entry makes. The factories and the types they read as:
+A task declares its run parameters in a `TaskRunParams` subclass and binds it with
+`run_params = RunParams.bind()`. Each field's annotation sets the parameter's `value_type` and the
+type it reads as; `run_param(default, unit=..., description=..., key=...)` declares a value and
+`sweep_param(value_type, default, ...)` a sweep:
 
-| Factory | Reads as | `value_type` |
-| --- | --- | --- |
-| `int_param` | `int` | `int` |
-| `float_param` | finite `float` | `float` |
-| `optional_float_param` | finite `float`, or `None` when blank | `float` |
-| `bool_param` | `bool` | `bool` |
-| `str_param` | `str` | `str` |
-| `sweep_param` | sweep points, `tuple[float, ...]`; `tuple[int, ...]` with `dtype=int` | `np.linspace`, `np.logspace`, or `np.arange` |
-| `float_list_param` | `tuple[float, ...]`; empty or blank reads as `()` | `list` |
+| Annotation | Declared with | `value_type` | Reads as |
+| --- | --- | --- | --- |
+| `int` | `run_param` | `int` | `int` |
+| `float` | `run_param` | `float` | finite `float` |
+| `bool` | `run_param` | `bool` | `bool` |
+| `str` | `run_param` | `str` | `str` |
+| `list[int]`, `list[float]` | `run_param` | `list` | `list` of integers or finite floats |
+| `tuple[float, ...]` | `sweep_param` | `np.linspace`, `np.logspace`, or `np.arange` | sweep points |
+| `tuple[int, ...]` | `sweep_param` | `np.linspace`, `np.arange`, or `range` | integral sweep points |
 
-`sweep_param` takes no default `value_type`, so each declaration states what its `default`
-holds: `(start, stop, num)` for `value_type="np.linspace"` or `"np.logspace"`, and
-`(start, stop, step)` for `"np.arange"`. `dtype=int` reads every point as an integer and
-refuses `np.logspace`; any `dtype` other than `float` or `int`, including `bool`, raises
-`TypeError`.
+A field reads `None` only when its annotation allows it, as `float | None` or `Optional[float]`
+does. `sweep_param` takes the sweep constructor and its `default` positionally: `(start, stop,
+num)` for `np.linspace` and `np.logspace`, and `(start, stop, step)` for `np.arange` and `range`.
+`key=` publishes a parameter under another name than the attribute's. An `int` field may default
+to an integral float such as `153600.0`, which is recorded as written.
 
-Each read checks the value: a number refuses a bool, NaN, and infinity, an `int` refuses a
-non-integral value, and a `bool` accepts only a bool, so `0`, `1`, `"true"`, and `None` fail.
-Assigning to the attribute raises `AttributeError`; change `run_parameters[...]` instead, as
-`resolve_run_parameters` does, and the attribute reads the new value. A subclass inherits the
-attributes and replaces one by assigning another factory call to the same name. A class may keep
-`run_spec` entries next to the attributes, but `BaseTask` raises `TypeError` when one name is
-declared twice or an attribute would hide a base class attribute such as `name`.
+`self.run_params` reads each parameter from `run_parameters` when its attribute is read, so an
+override, a re-execution snapshot, or a change `resolve_run_parameters` makes is seen, and a key a
+snapshot lacks reads its declared default. Only the parameter read is checked: a number refuses a
+bool, NaN, and infinity, an `int` refuses a non-integral value, and a `bool` accepts only a bool,
+so `0`, `1`, `"true"`, and `None` fail. Assigning to a field raises `AttributeError`; change
+`run_parameters[...]` instead. Defining the class raises `TypeError` or `ValueError` when an
+annotation is not one of the types above, a default does not fit its annotation, or a sweep
+constructor does not suit the point type.
+
+`BaseTask` merges the fields into the class's `run_spec` in field order, so overrides,
+re-execution snapshots, and the task catalog see the same declarations a `run_spec = {...}` dict
+makes. A `TaskRunParams` subclass inherits the fields of its bases in method resolution order and
+replaces one by declaring it again, so several tasks can share fields: a task subclass binds
+`class RunParams(Parent.RunParams)` to extend its parent's parameters, and a backend can keep
+shared fields, or a helper function that returns one `run_param(...)` call, in a module its
+tasks import. A class may keep `run_spec` entries next to the binder, but `BaseTask` raises
+`TypeError` when one name is declared twice or a `TaskRunParams` class in the task body is not
+bound.
+
+Tasks written before `TaskRunParams` declare each run parameter as a task attribute with a
+type-specific factory, such as `shots = int_param(default=1024)` read as `self.shots`. These
+factories (`int_param`, `float_param`, `optional_float_param`, `bool_param`, `str_param`,
+`float_list_param`, and `sweep_param` called with keywords) keep working and merge into
+`run_spec` the same way.
 
 A `run_spec` entry is read through a typed accessor instead of `run_parameters[...]`: `run_int`,
 `run_float`, `run_str`, and `run_bool` return one value, and `run_sweep` and `run_int_sweep`

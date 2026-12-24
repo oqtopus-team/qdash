@@ -9,7 +9,13 @@ from typing import Any, ClassVar, cast
 
 from typing_extensions import TypeVar
 
-from qdash.plugin_sdk._values import _as_float, _as_int, _as_number, _convert_unit, _is_scalar_bool
+from qdash.plugin_sdk._values import (
+    _as_float,
+    _as_int,
+    _convert_unit,
+    _is_scalar_bool,
+    _sweep_points,
+)
 from qdash.plugin_sdk.backend import BaseBackend
 from qdash.plugin_sdk.batch_runner import BatchRunner, _removed_hooks_error
 from qdash.plugin_sdk.figures import FigureLike
@@ -32,7 +38,7 @@ from qdash.plugin_sdk.parameters import (
 )
 from qdash.plugin_sdk.qubit import resolve_qid
 from qdash.plugin_sdk.results import PostProcessResult, RunResult, _is_finite_real
-from qdash.plugin_sdk.run_params import RunParam
+from qdash.plugin_sdk.run_params import RunParam, TaskRunParams, _RunField, _RunParamsBinder
 from qdash.plugin_sdk.units import Unit
 
 __all__ = ["BaseTask", "TaskInputs"]
@@ -601,22 +607,7 @@ class BaseTask(ABC):
 
     def _sweep_points(self, key: str) -> list[int | float]:
         model = self._run_model(key)
-        description = self._describe("run", key)
-        value = model.value
-        if isinstance(value, (str, bool)) or not isinstance(value, (list, tuple)):
-            raise TypeError(f"{description} must be a sweep: {value!r}")
-        value_type = model.value_type
-        if value_type == "list":
-            points: list[int | float] = [_as_number(p, f"{description} point") for p in value]
-        elif value_type in SWEEP_VALUE_TYPES:
-            if len(value) != 3:
-                raise ValueError(f"{description} {value_type} needs three values: {value!r}")
-            points = _expand_sweep(value_type, tuple(value), description)
-        else:
-            raise ValueError(f"{description} has value_type {value_type!r}, which is not a sweep")
-        if not points:
-            raise ValueError(f"{description} sweep {value_type}{tuple(value)!r} has no points")
-        return points
+        return _sweep_points(model.value_type, model.value, self._describe("run", key))
 
     def input_int(self, key: str) -> int | None:
         """Return calibration input ``key`` as an integer, or ``None`` when it is missing.
@@ -921,112 +912,137 @@ def _output_values(
     return given
 
 
-def _merge_run_params(cls: type[BaseTask]) -> None:
-    """Merge the ``RunParam`` attributes of ``cls`` and its bases into ``cls.run_spec``.
+_RunDeclaration = RunParam[Any] | _RunParamsBinder[Any]
 
-    A class without any ``RunParam`` keeps its ``run_spec`` untouched. Otherwise
-    ``cls.run_spec`` becomes a new dict and no base class's dict is changed. When the class
-    declares ``run_spec`` itself, the dict holds the inherited ``RunParam`` specs, then the
-    class's ``RunParam`` specs and ``run_spec`` entries in the order the class body writes
-    them. Otherwise it holds the inherited ``run_spec`` without the entries an inherited
-    ``RunParam`` contributed, followed by the spec of every ``RunParam`` in effect, base
-    classes first. A subclass replaces an inherited ``RunParam`` by assigning another to the
-    same attribute.
+
+def _declared_run_specs(value: object) -> dict[str, RunParameterSpec] | None:
+    """Return the run parameters a class attribute declares, or ``None`` for another kind."""
+    if isinstance(value, RunParam):
+        return {value.key: value.spec}
+    if isinstance(value, _RunParamsBinder):
+        return value.specs()
+    return None
+
+
+def _describe_declaration(value: _RunDeclaration) -> str:
+    if isinstance(value, RunParam):
+        return f"run parameter {value.key!r}"
+    return f"run parameters of {value.params.__qualname__}"
+
+
+def _merge_run_params(cls: type[BaseTask]) -> None:
+    """Merge the run parameters ``cls`` and its bases declare as attributes into ``run_spec``.
+
+    The attributes are ``RunParam`` descriptors and ``TaskRunParams.bind()`` binders; a
+    binder declares every field of its ``TaskRunParams`` class, in field order. A class
+    without any keeps its ``run_spec`` untouched. Otherwise ``cls.run_spec`` becomes a new
+    dict and no base class's dict is changed. When the class declares ``run_spec`` itself,
+    the dict holds the inherited declarations, then the class's own declarations and
+    ``run_spec`` entries in the order the class body writes them. Otherwise it holds the
+    inherited ``run_spec`` without the entries an inherited declaration contributed,
+    followed by the specs of every declaration in effect, base classes first. A subclass
+    replaces an inherited declaration by assigning another to the same attribute.
 
     Raises:
-        TypeError: A ``RunParam`` replaces another kind of attribute of a base class, or
-            another kind of attribute replaces an inherited ``RunParam``, or two run
-            parameters (two ``RunParam`` attributes, or a ``RunParam`` and an entry of the
-            ``run_spec`` the class itself declares) use the same name.
+        TypeError: A declaration replaces another kind of attribute of a base class, or
+            another kind of attribute replaces an inherited declaration, two run
+            parameters (of declarations, or of a declaration and an entry of the
+            ``run_spec`` the class itself declares) use the same name, a ``run_param`` or
+            positional ``sweep_param`` call is a task attribute instead of a
+            ``TaskRunParams`` field, or a ``TaskRunParams`` class of the task is not bound.
     """
-    effective: dict[str, RunParam[Any]] = {}
+    for attribute, value in vars(cls).items():
+        if isinstance(value, _RunField):
+            raise TypeError(
+                f"{cls.__name__}.{attribute}: {value!r} declares a field of a TaskRunParams "
+                "class; declare it there and bind the class with run_params = RunParams.bind()"
+            )
+    effective: dict[str, tuple[_RunDeclaration, dict[str, RunParameterSpec]]] = {}
     contributed: set[str] = set()
     plain: set[str] = set()
     for klass in reversed(cls.__mro__):
         for attribute, value in vars(klass).items():
-            if isinstance(value, RunParam):
+            specs = _declared_run_specs(value)
+            if specs is not None:
+                declaration = cast("_RunDeclaration", value)
                 if attribute in plain:
+                    rename = "pass name=" if isinstance(value, RunParam) else "pass key="
                     raise TypeError(
-                        f"{cls.__name__}.{attribute}: run parameter {value.key!r} replaces an "
-                        "attribute of a base class; rename the attribute and pass name= to "
-                        "keep the run parameter name"
+                        f"{cls.__name__}.{attribute}: {_describe_declaration(declaration)} "
+                        f"replaces an attribute of a base class; rename the attribute and "
+                        f"{rename} to keep the run parameter name"
                     )
-                effective[attribute] = value
-                contributed.add(value.key)
+                effective[attribute] = (declaration, specs)
+                contributed.update(specs)
             elif attribute in effective:
+                inherited, _ = effective[attribute]
+                kind = "a RunParam" if isinstance(inherited, RunParam) else "a TaskRunParams binder"
                 raise TypeError(
-                    f"{klass.__name__}.{attribute} replaces run parameter "
-                    f"{effective[attribute].key!r} inherited as a RunParam"
+                    f"{klass.__name__}.{attribute} replaces "
+                    f"{_describe_declaration(inherited)} inherited as {kind}"
                 )
             else:
                 plain.add(attribute)
+    _check_bound_run_params(cls, effective)
     if not effective:
         return
-    descriptor_specs: dict[str, RunParameterSpec] = {}
-    for attribute, descriptor in effective.items():
-        if descriptor.key in descriptor_specs:
-            raise TypeError(
-                f"{cls.__name__}.{attribute} declares run parameter {descriptor.key!r}, "
-                "which another RunParam attribute already declares"
-            )
-        descriptor_specs[descriptor.key] = descriptor.spec
+    declared_specs: dict[str, RunParameterSpec] = {}
+    for attribute, (_, specs) in effective.items():
+        for key, spec in specs.items():
+            if key in declared_specs:
+                raise TypeError(
+                    f"{cls.__name__}.{attribute} declares run parameter {key!r}, "
+                    "which another RunParam attribute already declares"
+                )
+            declared_specs[key] = spec
     own = vars(cls)
     declared = own.get("run_spec")
     if declared is None:
         base = {key: spec for key, spec in cls.run_spec.items() if key not in contributed}
-        cls.run_spec = {**base, **descriptor_specs}
+        cls.run_spec = {**base, **declared_specs}
         return
-    duplicated = sorted(set(declared) & set(descriptor_specs))
+    duplicated = sorted(set(declared) & set(declared_specs))
     if duplicated:
         raise TypeError(
             f"{cls.__name__} declares run parameter "
             f"{', '.join(repr(key) for key in duplicated)} in both run_spec and a RunParam"
         )
-    # Inherited RunParams first, then the class's own declarations in the order written.
+    # Inherited declarations first, then the class's own declarations in the order written.
     merged = {
-        descriptor.key: descriptor.spec
-        for attribute, descriptor in effective.items()
-        if own.get(attribute) is not descriptor
+        key: spec
+        for attribute, (declaration, specs) in effective.items()
+        if own.get(attribute) is not declaration
+        for key, spec in specs.items()
     }
     for attribute, value in own.items():
         if attribute == "run_spec":
             merged.update(declared)
-        elif isinstance(value, RunParam):
-            merged[value.key] = value.spec
+        elif attribute in effective and effective[attribute][0] is value:
+            merged.update(effective[attribute][1])
     cls.run_spec = merged
 
 
-def _expand_sweep(value_type: str, bounds: tuple[Any, ...], description: str) -> list[int | float]:
-    """Expand a sweep constructor the way NumPy (or ``range``) would, in pure Python."""
-    if value_type == "range":
-        start, stop, step = (_as_int(bound, f"{description} bound") for bound in bounds)
-        if step == 0:
-            raise ValueError(f"{description} range step must not be zero")
-        return list(range(start, stop, step))
-    first, second, third = (_as_float(bound, f"{description} bound") for bound in bounds)
-    if value_type == "np.arange":
-        if third == 0:
-            raise ValueError(f"{description} np.arange step must not be zero")
-        count = max(0, math.ceil((second - first) / third))
-        return [first + index * third for index in range(count)]
-    num = _as_int(third, f"{description} point count")
-    if num < 0:
-        raise ValueError(f"{description} point count must not be negative: {num}")
-    points = _linspace(first, second, num)
-    if value_type == "np.logspace":
-        try:
-            return [_as_float(10.0**point, f"{description} point") for point in points]
-        except OverflowError as e:
-            raise ValueError(f"{description} np.logspace point is not finite") from e
-    return list(points)
+def _check_bound_run_params(
+    cls: type[BaseTask],
+    effective: Mapping[str, tuple[_RunDeclaration, dict[str, RunParameterSpec]]],
+) -> None:
+    """Refuse a ``TaskRunParams`` class in ``cls``'s body that no binder in effect binds.
 
-
-def _linspace(start: float, stop: float, num: int) -> list[float]:
-    if num == 1:
-        return [start]
-    step = (stop - start) / (num - 1) if num > 1 else 0.0
-    points = [start + index * step for index in range(num)]
-    if points:
-        # NumPy sets the endpoint exactly, so rounding never moves it.
-        points[-1] = stop
-    return points
+    Raises:
+        TypeError: The class declares one, but no binder binds it or a subclass of it.
+    """
+    bound = [
+        declaration.params
+        for declaration, _ in effective.values()
+        if isinstance(declaration, _RunParamsBinder)
+    ]
+    for attribute, value in vars(cls).items():
+        if (
+            isinstance(value, type)
+            and issubclass(value, TaskRunParams)
+            and not any(issubclass(params, value) for params in bound)
+        ):
+            raise TypeError(
+                f"{cls.__name__}.{attribute} is not bound; add "
+                f"run_params = {attribute}.bind() to the task"
+            )

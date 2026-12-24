@@ -14,11 +14,11 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
-    float_param,
     inputs,
-    int_param,
     outputs,
+    run_param,
     sweep_param,
 )
 from qdash_laboneq.analysis.fitting import (
@@ -68,18 +68,23 @@ class CheckRamsey(LabOneQTask):
         params.readout_frequency.optional(),
         params.hpi_amplitude.optional(),
     )
-    delay_range = sweep_param(
-        value_type="np.linspace",
-        default=(0, 20_000, 101),
-        unit=Unit.ns,
-        description="Delay between the pi/2 pulses as [start, stop, num]",
-    )
-    detuning = float_param(
-        default=1_000_000.0,
-        unit=Unit.Hz,
-        description="Virtual detuning added through the phase of the second pi/2 pulse",
-    )
-    count = int_param(default=DEFAULT_COUNT, description="Averages per delay")
+
+    class RunParams(TaskRunParams):
+        delay_range: tuple[float, ...] = sweep_param(
+            "np.linspace",
+            (0, 20_000, 101),
+            unit=Unit.ns,
+            description="Delay between the pi/2 pulses as [start, stop, num]",
+        )
+        detuning: float = run_param(
+            1_000_000.0,
+            unit=Unit.Hz,
+            description="Virtual detuning added through the phase of the second pi/2 pulse",
+        )
+        count: int = run_param(DEFAULT_COUNT, description="Averages per delay")
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t2_star.with_description("Decay time of the fitted Ramsey fringe"),
         params.ramsey_frequency.with_description("Frequency of the fitted Ramsey fringe"),
@@ -101,8 +106,9 @@ class CheckRamsey(LabOneQTask):
                 fringe fit resolves on the delay grid, or the count or an input is invalid.
 
         """
-        delays = self.increasing_points("delay_range", self.delay_range) * _S_PER_NS
-        detuning = self.detuning
+        run_params = self.run_params
+        delays = self.increasing_points("delay_range", run_params.delay_range) * _S_PER_NS
+        detuning = run_params.detuning
         if delays[0] < 0:
             raise ValueError("delay_range must not be negative")
         # The fringe fit searches this range; on a nonuniform grid its upper end is set by
@@ -122,7 +128,7 @@ class CheckRamsey(LabOneQTask):
             sweep=delays,
             temporary_parameters=temporary,
             options={
-                "count": self.positive_count("count", self.count),
+                "count": self.positive_count("count", run_params.count),
                 "detuning": detuning,
                 "drive_frequency": drive,
             },

@@ -6,6 +6,8 @@ modules, so listing tasks cannot run workflow code:
 - ``expressions``: the restricted evaluator for constant and default expressions.
 - ``constants``: module constant collection across confined imports.
 - ``parameters``: parameter spec declarations.
+- ``symbols``: the classes and helper functions a module names, across confined imports.
+- ``task_run_params``: the run parameters a bound ``TaskRunParams`` class declares.
 - ``extraction``: ``TaskInfo`` records from one source file.
 - ``discovery``: confined walk over a backend directory.
 - ``catalog``: deterministic catalog generation.

@@ -166,11 +166,13 @@ from qdash.plugin_sdk.reanalysis import (
 from qdash.plugin_sdk.results import PostProcessResult, RunResult, r2_quality_metrics
 from qdash.plugin_sdk.run_params import (
     RunParam,
+    TaskRunParams,
     bool_param,
     float_list_param,
     float_param,
     int_param,
     optional_float_param,
+    run_param,
     str_param,
     sweep_param,
 )
@@ -336,6 +338,7 @@ __all__ = [
     "TaskReanalyzer",
     "TaskResultParameters",
     "TaskResultProvider",
+    "TaskRunParams",
     "TaskSpec",
     "TaskType",
     "TaskTypes",
@@ -365,6 +368,7 @@ __all__ = [
     "resolve_database_inputs",
     "resolve_qid",
     "run_logger",
+    "run_param",
     "set_figure_role",
     "str_param",
     "sweep_param",

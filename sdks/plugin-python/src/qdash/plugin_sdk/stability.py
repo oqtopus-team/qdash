@@ -196,6 +196,8 @@ _EXPERIMENTAL: Final = frozenset(
         # Typed task parameter access.
         "TaskInputs",
         "RunParam",
+        "TaskRunParams",
+        "run_param",
         "int_param",
         "float_param",
         "bool_param",
