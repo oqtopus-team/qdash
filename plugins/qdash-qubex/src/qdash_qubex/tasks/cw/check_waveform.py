@@ -106,7 +106,7 @@ class CheckWaveform(QubexTask):
         if label in data and hasattr(data[label], "plot"):
             figure = data[label].plot(return_figure=True)
         figures = [figure] if figure is not None else []
-        return PostProcessResult(output_parameters={}, figures=figures)
+        return self.accept(figures=figures)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

@@ -203,6 +203,17 @@ def test_batch_run_scans_every_mux_in_one_call_with_its_own_inputs(monkeypatch) 
     assert raw["Q01"]["estimated_amplitude"] == pytest.approx(0.1)
 
 
+def test_batch_without_target_rabi_rate_uses_the_declared_default(monkeypatch) -> None:
+    task, _ = _task(monkeypatch)
+    del task.run_parameters["target_rabi_rate"]
+    calls = _fake_shim(monkeypatch)
+
+    task.batch_runner.run(_backend(), ["0", "1"])
+
+    default = CheckControlAmplitude.run_spec["target_rabi_rate"].default
+    assert calls[0]["target_rabi_rate"] == pytest.approx(default)
+
+
 def test_each_measurement_unit_runs_inside_the_quel3_port_workaround(monkeypatch) -> None:
     task, _ = _task(monkeypatch, retry_power_offsets_db=[10.0])
     events: list[tuple[str, Any, list[str]]] = []

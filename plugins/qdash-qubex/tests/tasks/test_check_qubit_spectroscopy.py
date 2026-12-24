@@ -10,6 +10,7 @@ import pytest
 
 from qdash.plugin_sdk import PostProcessResult, RunResult
 from qdash_qubex.tasks._runtime import batch_inputs
+from qdash_qubex.tasks.cw._qubit_spectroscopy.analysis import F01Estimate
 from qdash_qubex.tasks.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy
 
 if TYPE_CHECKING:
@@ -106,6 +107,33 @@ def test_check_qubit_spectroscopy_does_not_output_invalid_frequency(monkeypatch)
 
     assert result.output_parameters == {}
     assert result.validation_error is not None
+
+
+def test_an_f01_without_its_power_keeps_every_declared_output(monkeypatch) -> None:
+    """An estimate lacking repr_db and quality still returns all outputs, as it always has."""
+    task = CheckQubitSpectroscopy()
+    declared = {name: param.value for name, param in task.output_parameters.items()}
+    raw_fig = go.Figure(go.Heatmap(x=[4.0, 4.1], y=[-20.0, -10.0], z=[[0.0, 1.0], [1.0, 0.0]]))
+    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
+    monkeypatch.setattr(
+        task,
+        "_estimate_f01",
+        lambda _fig, _qid: F01Estimate(
+            marked_fig=None, frequency=4.321, repr_db=None, quality_level=None
+        ),
+    )
+
+    result = task.postprocess(
+        backend=cast("QubexBackend", object()),
+        qid="0",
+        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
+    )
+
+    assert result.validation_error is None
+    assert {name: param.value for name, param in result.output_parameters.items()} == {
+        **declared,
+        "coarse_qubit_frequency": 4.321,
+    }
 
 
 def test_check_qubit_spectroscopy_enables_trim_retry(monkeypatch) -> None:

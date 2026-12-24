@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import logging
 import math
 from dataclasses import dataclass
@@ -404,16 +403,6 @@ class CheckResonatorSpectroscopy(QubexTask):
         )
         figures.append(raw_fig)
 
-        # Create a deep copy of output_parameters to avoid sharing state
-        # between multiple qids (output_parameters is a ClassVar)
-        output_params_copy = copy.deepcopy(self.output_parameters)
-        output_params_copy["resonator_frequency"].value = estimated_frequency
-        if optimal_power is not None:
-            output_params_copy["optimal_power"].value = optimal_power
-        if readout_amplitude is not None:
-            output_params_copy["readout_amplitude"].value = readout_amplitude
-
-        error_msg: str | None = None
         if analysis_error is not None:
             error_msg = analysis_error
         elif assignment_error is not None:
@@ -428,21 +417,19 @@ class CheckResonatorSpectroscopy(QubexTask):
             or readout_amplitude <= 0.0
         ):
             error_msg = f"Invalid readout_amplitude for qid={qid}: {readout_amplitude}"
-
-        if error_msg is not None:
-            run_logger(logger).error(error_msg)
-            return PostProcessResult(
-                output_parameters={},
+        else:
+            return self.accept(
+                outputs={
+                    "resonator_frequency": estimated_frequency,
+                    "optimal_power": optimal_power,
+                    "readout_amplitude": readout_amplitude,
+                },
                 figures=figures,
-                validation_error=error_msg,
                 warnings=warnings,
             )
 
-        return PostProcessResult(
-            output_parameters=output_params_copy,
-            figures=figures,
-            warnings=warnings,
-        )
+        run_logger(logger).error(error_msg)
+        return self.reject(error_msg, figures=figures, warnings=warnings)
 
     def _prepare_analysis_figure(self, raw_fig: go.Figure) -> go.Figure:
         """Apply script-compatible denoising to a copy of the raw figure."""

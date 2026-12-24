@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import logging
 import math
 from collections.abc import Mapping
@@ -283,16 +282,14 @@ class CheckQubitFrequencyWindow(QubexTask):
         ):
             error_msg = f"Failed to locate qubit frequency window for qid={qid}: {window.reason}"
             run_logger(logger).error(error_msg)
-            return PostProcessResult(
-                output_parameters={},
-                figures=[figure],
-                validation_error=error_msg,
-            )
-
-        output_parameters = copy.deepcopy(self.output_parameters)
-        output_parameters["qubit_frequency_window_min"].value = window.window_min
-        output_parameters["qubit_frequency_window_max"].value = window.window_max
-        output_parameters["window_center_frequency"].value = window.center_frequency
+            return self.reject(error_msg, figures=[figure])
 
         run_logger(logger).info(f"[{self.name}] qid={qid} {window.reason}")
-        return PostProcessResult(output_parameters=output_parameters, figures=[figure])
+        return self.accept(
+            outputs={
+                "qubit_frequency_window_min": window.window_min,
+                "qubit_frequency_window_max": window.window_max,
+                "window_center_frequency": window.center_frequency,
+            },
+            figures=[figure],
+        )

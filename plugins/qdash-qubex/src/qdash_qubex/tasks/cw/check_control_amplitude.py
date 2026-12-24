@@ -1,4 +1,3 @@
-import copy
 import logging
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
@@ -53,6 +52,7 @@ from qdash_qubex.tasks.cw._control_amplitude.quality import (
     quality_warnings,
     rejected_fit_warning,
 )
+from qdash_qubex.tasks.cw._outputs import accept_estimate
 
 if TYPE_CHECKING:
     import plotly.graph_objs as go
@@ -256,7 +256,7 @@ class CheckControlAmplitude(QubexTask):
         """Process the results of the task."""
         input_error = self._batch_input_errors.get(qid)
         if input_error is not None:
-            return PostProcessResult(output_parameters={}, figures=[], validation_error=input_error)
+            return self.reject(input_error)
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result[label]
 
@@ -272,7 +272,7 @@ class CheckControlAmplitude(QubexTask):
         if fig is not None:
             figures.append(fig)
 
-        output_params_copy = copy.deepcopy(self.output_parameters)
+        values: dict[str, float] = {}
         coarse_floor, coarse_frequency = self._coarse_inputs(qid)
         if fit_accepted and estimated_amplitude is not None:
             calibrated_amplitude = float(estimated_amplitude)
@@ -290,7 +290,7 @@ class CheckControlAmplitude(QubexTask):
                     f"{calibrated_amplitude:.6f} a.u."
                 )
                 calibrated_amplitude = MAX_COARSE_CONTROL_AMPLITUDE
-            output_params_copy["coarse_control_amplitude"].value = calibrated_amplitude
+            values["coarse_control_amplitude"] = calibrated_amplitude
             rabi_rate_msg = (
                 f", rabi_rate={float(rabi_rate) * 1e3:.3f} MHz" if rabi_rate is not None else ""
             )
@@ -309,40 +309,32 @@ class CheckControlAmplitude(QubexTask):
                 f"{reason}; propagating spectroscopy coarse values"
             )
             if coarse_floor is not None:
-                output_params_copy["coarse_control_amplitude"].value = min(
-                    coarse_floor, MAX_COARSE_CONTROL_AMPLITUDE
-                )
+                values["coarse_control_amplitude"] = min(coarse_floor, MAX_COARSE_CONTROL_AMPLITUDE)
             if coarse_frequency is not None:
-                output_params_copy["coarse_qubit_frequency"].value = coarse_frequency
+                values["coarse_qubit_frequency"] = coarse_frequency
 
         # Refine coarse_qubit_frequency from the bounded sqrt-Lorentzian fit center.
         # The fit's f0 is constrained to [sweep_min, sweep_max] (see
         # qubex/analysis/fitting.py:1318-1322), so we never extrapolate outside
         # the sweep — unlike fit_detuned_rabi.
         if fit_accepted and f0 is not None:
-            output_params_copy["coarse_qubit_frequency"].value = float(f0)
+            values["coarse_qubit_frequency"] = float(f0)
             r2_msg = f", R²={float(r2):.3f}" if r2 is not None else ""
             run_logger(logger).info(
                 f"Refined coarse_qubit_frequency for qid={qid}: {float(f0):.6f} GHz{r2_msg}"
             )
 
-        amplitude = output_params_copy["coarse_control_amplitude"].value
+        amplitude = values.get("coarse_control_amplitude")
         fitted_frequency = None if f0 is None or not fit_accepted else float(f0)
         sweep = (
             None
             if fitted_frequency is None or coarse_frequency is None
             else self._build_frequency_range(coarse_frequency)
         )
-        warnings = quality_warnings(
-            None if amplitude is None else float(amplitude), fitted_frequency, sweep
-        )
+        warnings = quality_warnings(amplitude, fitted_frequency, sweep)
         if not fit_accepted:
             warnings.insert(0, rejected_fit_warning(result))
-        return PostProcessResult(
-            output_parameters=output_params_copy,
-            figures=figures,
-            warnings=warnings,
-        )
+        return accept_estimate(self, values, figures=figures, warnings=warnings)
 
     def _coarse_inputs(self, qid: str) -> tuple[float | None, float | None]:
         """``qid``'s seed amplitude and control frequency: its own in a batch."""

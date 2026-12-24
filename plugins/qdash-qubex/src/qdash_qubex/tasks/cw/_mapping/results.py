@@ -28,8 +28,6 @@ if TYPE_CHECKING:
     import numpy as np
     import plotly.graph_objs as go
 
-    from qdash.plugin_sdk import OutputParameterModel
-
 logger = logging.getLogger(__name__)
 
 
@@ -135,24 +133,21 @@ def reassigned_to(
     return None
 
 
-def fill_outputs(
-    output_parameters: dict[str, OutputParameterModel],
+def mapping_outputs(
     candidate: ResonatorCandidate,
     window: QubitFrequencyWindowResult | None,
-) -> None:
-    """Set the candidate's readout values and the window, dropping outputs that have none."""
-    output_parameters["resonator_frequency"].value = candidate.frequency
-    output_parameters["readout_amplitude"].value = candidate.readout_amplitude
+) -> dict[str, float]:
+    """The candidate's readout values and the window, leaving out outputs that have none."""
+    values = {
+        "resonator_frequency": candidate.frequency,
+        "readout_amplitude": candidate.readout_amplitude,
+    }
     if candidate.optimal_power is not None and math.isfinite(candidate.optimal_power):
-        output_parameters["optimal_power"].value = candidate.optimal_power
-    else:
-        del output_parameters["optimal_power"]
+        values["optimal_power"] = candidate.optimal_power
     if window is not None and window.window_min is not None and window.window_max is not None:
-        output_parameters["qubit_frequency_window_min"].value = window.window_min
-        output_parameters["qubit_frequency_window_max"].value = window.window_max
-    else:
-        del output_parameters["qubit_frequency_window_min"]
-        del output_parameters["qubit_frequency_window_max"]
+        values["qubit_frequency_window_min"] = window.window_min
+        values["qubit_frequency_window_max"] = window.window_max
+    return values
 
 
 def log_outcomes(

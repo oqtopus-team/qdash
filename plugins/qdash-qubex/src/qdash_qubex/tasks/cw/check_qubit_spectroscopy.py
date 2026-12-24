@@ -50,6 +50,7 @@ from qdash_qubex.tasks._runtime.quel3_workarounds import (
     quel3_sweep_ports_workaround,
 )
 from qdash_qubex.tasks.base import QubexTask
+from qdash_qubex.tasks.cw._outputs import accept_estimate
 from qdash_qubex.tasks.cw._quality_warnings import frequency_edge_warning
 from qdash_qubex.tasks.cw._qubit_spectroscopy.analysis import (
     LOW_QUALITY_LEVEL,
@@ -270,7 +271,7 @@ class CheckQubitSpectroscopy(QubexTask):
         """
         input_error = self._batch_input_errors.get(qid)
         if input_error is not None:
-            return PostProcessResult(output_parameters={}, figures=[], validation_error=input_error)
+            return self.reject(input_error)
         label = self.get_qubit_label(backend, qid)
         raw_fig = _spectroscopy_figure(run_result.raw_result.get(label))
         qubit_error = self._qubit_errors.get(qid)
@@ -280,13 +281,11 @@ class CheckQubitSpectroscopy(QubexTask):
             if raw_fig is not None:
                 set_figure_role(raw_fig, "raw")
                 figures.append(raw_fig)
-            return PostProcessResult(
-                output_parameters={}, figures=figures, validation_error=qubit_error
-            )
+            return self.reject(qubit_error, figures=figures)
         if raw_fig is None:
             error_msg = f"CheckQubitSpectroscopy for {label}: no spectroscopy figure in the result"
             run_logger(logger).error(error_msg)
-            return PostProcessResult(output_parameters={}, figures=[], validation_error=error_msg)
+            return self.reject(error_msg)
 
         estimate = self._estimate_f01(raw_fig, qid)
         marked_fig = estimate.marked_fig
@@ -297,15 +296,13 @@ class CheckQubitSpectroscopy(QubexTask):
         figure_warnings = list(estimate.figure_warnings)
         coarse_marker: tuple[float, float] | None = None
 
-        # Create a deep copy of output_parameters to avoid sharing state
-        output_params_copy = copy.deepcopy(self.output_parameters)
-        output_params_copy["coarse_qubit_frequency"].value = estimated_frequency
+        values: dict[str, float] = {"coarse_qubit_frequency": estimated_frequency}
         if estimated_repr_db is not None:
-            output_params_copy["f01_repr_db"].value = estimated_repr_db
+            values["f01_repr_db"] = estimated_repr_db
             coarse_control_amplitude, coarse_control_marker_db = (
                 self._compute_coarse_control_amplitude(estimated_repr_db)
             )
-            output_params_copy["coarse_control_amplitude"].value = coarse_control_amplitude
+            values["coarse_control_amplitude"] = coarse_control_amplitude
             coarse_marker = (coarse_control_amplitude, coarse_control_marker_db)
             run_logger(logger).info(
                 f"Coarse control amplitude for qid={qid}: "
@@ -314,7 +311,7 @@ class CheckQubitSpectroscopy(QubexTask):
                 f"marker={coarse_control_marker_db:.2f} dB)"
             )
         if estimated_quality_level is not None:
-            output_params_copy["f01_quality_level"].value = estimated_quality_level
+            values["f01_quality_level"] = estimated_quality_level
 
         # Return the marked figure first (annotated frequencies are the most
         # useful for review), then the raw figure.
@@ -340,15 +337,11 @@ class CheckQubitSpectroscopy(QubexTask):
                 f"{estimated_frequency:.6f} GHz < {MIN_F01_GHZ} GHz"
             )
             run_logger(logger).error(error_msg)
-            return PostProcessResult(
-                output_parameters={},
-                figures=figures,
-                validation_error=error_msg,
-                warnings=figure_warnings,
-            )
+            return self.reject(error_msg, figures=figures, warnings=figure_warnings)
 
-        return PostProcessResult(
-            output_parameters=output_params_copy,
+        return accept_estimate(
+            self,
+            values,
             figures=figures,
             warnings=[
                 *self._quality_warnings(qid, estimated_frequency, estimated_quality_level),
