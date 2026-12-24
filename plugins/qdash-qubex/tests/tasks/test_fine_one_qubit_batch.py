@@ -296,7 +296,6 @@ class TestReadoutOptimization:
         order = [qid for group in GROUPS for qid in group]
         assert _calls(backend) == [(call, [_label(qid)]) for qid in order]
         assert sorted(run_result.raw_result.results, key=int) == QIDS
-        assert run_result.r2 is None
 
     def test_the_frequency_search_reads_each_qubits_stored_readout_amplitude(self) -> None:
         backend = _backend(CheckOptimalReadoutFrequency, ["0", "4"])
@@ -528,16 +527,18 @@ class TestRandomizedBenchmarking:
         self, task_class: type[QubexTask], call: str
     ) -> None:
         backend = _backend(task_class)
+        task = task_class()
 
-        run_result = _runner(task_class()).run(backend, QIDS)
+        run_result = _runner(task).run(backend, QIDS)
 
         assert _calls(backend) == [(call, [_label(qid) for qid in group]) for group in GROUPS]
         for _, labels, kwargs in backend.exp.calls:
             assert kwargs["in_parallel"] is True
             assert kwargs["x90"] == {label: f"x90:{label}" for label in labels}
-        assert run_result.r2 == dict.fromkeys(
-            QIDS, 0.98 if task_class is RandomizedBenchmarking else 0.97
-        )
+        r2 = 0.98 if task_class is RandomizedBenchmarking else 0.97
+        assert {
+            qid: _postprocess(task, backend, run_result, qid).quality_metrics for qid in QIDS
+        } == {qid: {"r2": r2} for qid in QIDS}
 
     def test_interleaved_rb_pairs_each_qubits_reference_and_interleaved_gate(self) -> None:
         backend = _backend(X90InterleavedRandomizedBenchmarking, ["0", "4"])
@@ -578,8 +579,6 @@ class TestRandomizedBenchmarking:
         run_result = _runner(task).run(backend, ["0", "4", "8"])
 
         assert sorted(run_result.raw_result.results) == ["0", "8"]
-        assert run_result.r2 is not None
-        assert "4" not in run_result.r2
         failed = _postprocess(task, backend, run_result, "4")
         assert failed.validation_error == run_result.raw_result.errors["4"]
 

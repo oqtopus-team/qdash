@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 from typing_extensions import override
 
-from qdash.plugin_sdk import BaseBackend, BaseTask, PreFitRawData, RunResult
+from qdash.plugin_sdk import BaseBackend, BaseTask, PreFitRawData, RunResult, r2_quality_metrics
 from qdash_qm.backend import QMBackend, QuaProgramRequest, QuaProgramResult
 
 if TYPE_CHECKING:
@@ -79,7 +79,7 @@ def fit_quality(*fits: FitResult | None) -> dict[str, float]:
     is trusted. No metric is reported when no fit has a finite R².
     """
     r2 = [fit.r2 for fit in fits if fit is not None and math.isfinite(fit.r2)]
-    return {"r2": min(r2)} if r2 else {}
+    return r2_quality_metrics(min(r2) if r2 else None)
 
 
 def check_wait_ns(name: str, value: int) -> int:
@@ -383,14 +383,12 @@ class QMTask(BaseTask):
     def check_fit(self, fit: FitResult, shape_parameter: str) -> str | None:
         """Return why ``fit`` must not be stored, or ``None`` when it may.
 
-        A fit is refused when its R² or ``shape_parameter`` is not finite, when R² is at or
-        below ``r2_threshold``, or when it ended at the edge of its search range.
+        See :meth:`~qdash.plugin_sdk.BaseTask.check_fit_quality`, applied to the fit's R²,
+        its ``shape_parameter``, and whether it ended at the edge of its search range.
         """
-        value = fit.params[shape_parameter]
-        if not (math.isfinite(fit.r2) and math.isfinite(value)):
-            return f"the fit returned non-finite values (R²={fit.r2}, {shape_parameter}={value})"
-        if self.r2_is_lower_than_threshold(fit.r2):
-            return f"R²={fit.r2:.3f} is at or below the threshold {self.r2_threshold}"
-        if fit.at_bound:
-            return f"the fitted {shape_parameter} lies at the edge of the sweep's search range"
-        return None
+        return self.check_fit_quality(
+            r2=fit.r2,
+            value=fit.params[shape_parameter],
+            parameter_name=shape_parameter,
+            at_bound=fit.at_bound,
+        )

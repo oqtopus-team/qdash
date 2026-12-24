@@ -21,6 +21,7 @@ from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     OneQubitBatchRunner,
 )
+from qdash_qubex.tasks._runtime.fit_quality import reports_fit_r2
 from qdash_qubex.tasks._runtime.validation import finite_value_error
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -98,6 +99,7 @@ class CreateHPIPulse(QubexTask):
             )
 
     @override
+    @reports_fit_r2
     def postprocess(
         self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
@@ -138,8 +140,7 @@ class CreateHPIPulse(QubexTask):
                 shot_interval=self.run_parameters["interval"].get_value(),
             )
         self.save_calibration(backend)
-        r2 = result.data[label].r2
-        return RunResult(raw_result=result, r2={qid: r2})
+        return RunResult(raw_result=result)
 
     @cached_property
     @override

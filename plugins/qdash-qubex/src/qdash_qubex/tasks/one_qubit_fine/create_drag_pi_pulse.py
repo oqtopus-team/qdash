@@ -1,5 +1,5 @@
 from functools import cached_property
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from typing_extensions import override
 
@@ -25,6 +25,7 @@ from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     OneQubitBatchRunner,
 )
+from qdash_qubex.tasks._runtime.fit_quality import optional_r2, reports_fit_r2
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
     first_validation_error,
@@ -101,6 +102,7 @@ class CreateDRAGPIPulse(QubexTask):
         return ProgressPlan(4, 4)
 
     @override
+    @reports_fit_r2
     def postprocess(
         self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
@@ -151,8 +153,12 @@ class CreateDRAGPIPulse(QubexTask):
                 shot_interval=self.run_parameters["interval"].get_value(),
             )
         self.save_calibration(backend)
-        r2 = result["amplitude"][label]["r2"]
-        return RunResult(raw_result=result, r2={qid: r2})
+        return RunResult(raw_result=result)
+
+    @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The R² of the DRAG amplitude calibration's fit."""
+        return optional_r2(result["amplitude"][self.get_qubit_label(backend, qid)]["r2"])
 
     @cached_property
     @override

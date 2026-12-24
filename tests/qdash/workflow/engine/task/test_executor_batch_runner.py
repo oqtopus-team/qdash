@@ -68,7 +68,7 @@ class RecordingRunner(BatchRunner):
         self.events.append(f"run:{','.join(qids)}")
         if self.error is not None:
             raise self.error
-        return RunResult(raw_result={qid: {} for qid in qids}, r2=dict.fromkeys(qids, 0.99))
+        return RunResult(raw_result={qid: {} for qid in qids})
 
     @override
     def post_run_parameters(self, qid: str) -> Mapping[str, RunParameterModel] | None:
@@ -137,7 +137,9 @@ class RunnerTask:
 
     def postprocess(self, backend: Any, qid: str, run_result: RunResult) -> PostProcessResult:
         self.events.append(f"postprocess:{qid}")
-        return PostProcessResult(output_parameters={"f": OutputParameterModel(value=5.0)})
+        return PostProcessResult(
+            output_parameters={"f": OutputParameterModel(value=5.0)}, quality_metrics={"r2": 0.99}
+        )
 
 
 class TaskWithoutRunner(RunnerTask):
@@ -398,7 +400,7 @@ def test_a_single_run_never_calls_the_runner_postprocess(
 
         @override
         def run(self, backend: Any, qid: str) -> RunResult:
-            return RunResult(raw_result={qid: {}}, r2={qid: 0.99})
+            return RunResult(raw_result={qid: {}})
 
     task = SingleRunTask()
     task.batch_runner = PostprocessingRunner(task)

@@ -126,6 +126,7 @@ _STABLE: Final = frozenset(
         # Results, figures, units, qubit identifiers, and logging.
         "RunResult",
         "PostProcessResult",
+        "r2_quality_metrics",
         "FigureArtifact",
         "FigureLike",
         "ALLOWED_FIGURE_ROLES",

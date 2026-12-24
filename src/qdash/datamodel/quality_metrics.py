@@ -1,9 +1,8 @@
 """Names of the quality metrics QDash records on a task result.
 
-A task result's ``quality_metrics`` holds only what the workflow engine writes there: the fit
-coefficient of determination ``r2``, copied from a task's ``RunResult.r2`` when the task
-reports one, and the finite metrics a task's ``PostProcessResult.quality_metrics`` reports,
-whose ``r2`` takes precedence over the run's. A task's calibrated outputs, such as
+A task result's ``quality_metrics`` holds only what the workflow engine writes there: the
+finite metrics a task's ``PostProcessResult.quality_metrics`` reports, such as the fit
+coefficient of determination ``r2``. A task's calibrated outputs, such as
 ``average_gate_fidelity`` of ``RandomizedBenchmarking``, are output parameters, not quality
 metrics.
 """

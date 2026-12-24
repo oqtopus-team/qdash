@@ -49,7 +49,7 @@ class R2Evaluation:
 
     ``passed`` decides whether outputs are committed and saved, or only the
     calibration note is recorded. ``error_message`` is raised only after the note
-    is recorded; a missing R² fails without raising.
+    is recorded.
     """
 
     passed: bool
@@ -62,24 +62,6 @@ class R2Evaluation:
 
 
 R2_PASSED = R2Evaluation(passed=True)
-
-
-def record_r2_metric(
-    state_manager: TaskStateManager,
-    task_name: str,
-    task_type: str,
-    qid: str,
-    r2_value: float | None,
-) -> None:
-    """Store a qid's R² as a task quality metric, or clear it when the run reported none.
-
-    Clearing keeps a repeated attempt from carrying the previous attempt's R².
-    """
-    task_model = state_manager.get_task(task_name, task_type, qid)
-    if r2_value is None:
-        task_model.quality_metrics.pop(QUALITY_METRIC_R2, None)
-        return
-    task_model.quality_metrics[QUALITY_METRIC_R2] = float(r2_value)
 
 
 def postprocess_r2(postprocess_result: PostProcessResult | None) -> float | None:
@@ -98,11 +80,10 @@ def record_quality_metrics(
 ) -> None:
     """Store the quality metrics a postprocess result reports on the qid's task.
 
-    They replace the metric of the same name recorded from ``RunResult.r2``, so a
-    postprocess ``r2`` wins. Called before the result is judged, so a rejected
-    result keeps its metrics. A metric that is not a finite number, which only a
-    result changed after validation can hold, is never stored; any value of that
-    name recorded earlier is cleared, and :func:`evaluate_r2` fails such an R².
+    Called before the result is judged, so a rejected result keeps its metrics. A
+    metric that is not a finite number, which only a result changed after validation
+    can hold, is never stored; any value of that name recorded earlier is cleared,
+    and :func:`evaluate_r2` fails such an R².
     """
     metrics = postprocess_result.quality_metrics
     if not metrics:
@@ -125,22 +106,17 @@ def record_quality_metrics(
 def evaluate_r2(
     result_processor: TaskResultProcessor,
     task: TaskProtocol,
-    run_result: RunResult,
     qid: str,
-    postprocess_result: PostProcessResult | None = None,
+    postprocess_result: PostProcessResult | None,
 ) -> R2Evaluation:
-    """Judge a qid's R² against the task threshold.
+    """Judge the R² a qid's postprocess result reports against the task threshold.
 
-    The postprocess result's ``quality_metrics["r2"]`` is judged when it reports
-    one; otherwise ``run_result.r2`` for ``qid``. A run without R² passes. A
-    missing value for ``qid`` fails without an error; a value below the
-    threshold, or one that is not a finite number, fails with a deferred error.
+    The R² is ``quality_metrics["r2"]``; a result without one passes. A value at or
+    below the threshold, or one that is not a finite number (which only a result
+    changed after validation can hold), fails with a deferred error.
     """
-    reported = postprocess_r2(postprocess_result)
-    r2_by_qid: dict[str, float | None] | None = (
-        {qid: reported} if reported is not None else run_result.r2
-    )
-    if r2_by_qid is None:
+    r2_value = postprocess_r2(postprocess_result)
+    if r2_value is None:
         return R2_PASSED
     task_name = task.get_name()
     logger.warning(
@@ -148,19 +124,10 @@ def evaluate_r2(
         task_name,
         qid,
         task.r2_threshold,
-        r2_by_qid,
+        r2_value,
     )
-    r2_value = r2_by_qid.get(qid)
-    if r2_value is None:
-        logger.warning(
-            "R² validation skipped because value is missing: task=%s qid=%s r2=%s",
-            task_name,
-            qid,
-            r2_by_qid,
-        )
-        return R2Evaluation(passed=False)
     try:
-        result_processor.validate_r2(r2_by_qid, qid, task.r2_threshold)
+        result_processor.validate_r2({qid: r2_value}, qid, task.r2_threshold)
     except R2ValidationError:
         if is_invalid_measurement(r2_value):
             logger.warning(
@@ -340,12 +307,9 @@ class PostprocessApplier:
         self,
         task: TaskProtocol,
         backend: BaseBackend,
-        run_result: RunResult,
         postprocess_result: PostProcessResult,
         qid: str,
         execution_record: ExecutionRecord | None,
-        *,
-        require_r2: bool = False,
     ) -> dict[str, Any]:
         """Validate, persist and save one qid's postprocess result.
 
@@ -353,17 +317,12 @@ class PostprocessApplier:
         diagnostics. A postprocess validation error, an invalid output, or a
         failed R² check is decided before anything is committed, so no
         unvalidated output reaches the task or ``calib_data``. Only an accepted
-        result is saved; a rejected one, or one without an R² for ``qid``, only
-        records its calibration note, before any error is raised. If the save
-        fails, committed outputs are rolled back.
+        result is saved; a rejected one only records its calibration note, before
+        its error is raised. If the save fails, committed outputs are rolled back.
 
-        The R² judged is the postprocess ``quality_metrics["r2"]`` when it reports
-        one, else ``run_result.r2``; reported quality metrics are recorded before the
+        The R² judged is the postprocess ``quality_metrics["r2"]``; a result without
+        one is not judged on R². Reported quality metrics are recorded before the
         result is judged, so a rejected result keeps them.
-
-        A run that reports R² for other qids but not for ``qid`` commits nothing.
-        It raises only with ``require_r2``, which a MUX member sets: the member
-        never ran itself, so a missing R² means its result was never judged.
 
         Returns
         -------
@@ -399,16 +358,11 @@ class PostprocessApplier:
             if postprocess_result.output_parameters
             else None
         )
-        # A failed or missing R² commits nothing and records only the calibration note.
-        r2_evaluation = evaluate_r2(
-            self._result_processor, task, run_result, qid, postprocess_result
-        )
+        # A failed R² commits nothing and records only the calibration note.
+        r2_evaluation = evaluate_r2(self._result_processor, task, qid, postprocess_result)
         if not r2_evaluation.passed:
             self._record_rejected_note(task, backend, qid, execution_record)
             r2_evaluation.raise_if_failed()
-            if require_r2:
-                raise ValueError(f"{task_name} R² value is missing for qid {qid}")
-            return dict(self._state_manager.get_task(task_name, task_type, qid).output_parameters)
         committed = False
         try:
             if outputs is not None:

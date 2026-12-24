@@ -309,10 +309,6 @@ class LabOneQBackend(BaseBackend):
         """
         return self.get_instance().run(request)
 
-    def calibration_data(self, qid: str) -> Mapping[str, Any]:
-        """Return the stored calibration parameters of ``qid``, keyed by parameter name."""
-        return self.get_qubit_calibration_data(qid)
-
     def create_params_updater(self, chip_id: str | None = None) -> QpuExporter | None:
         """Return the exporter of accepted parameters, or ``None`` without ``export_dir``."""
         del chip_id

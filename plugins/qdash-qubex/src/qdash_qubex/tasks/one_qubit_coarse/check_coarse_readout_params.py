@@ -26,12 +26,14 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
     outputs,
+    r2_quality_metrics,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     OneQubitBatchRunner,
 )
+from qdash_qubex.tasks._runtime.fit_quality import optional_r2
 from qdash_qubex.tasks._runtime.validation import (
     DEFAULT_RABI_R2_THRESHOLD,
     finite_value_error,
@@ -76,7 +78,9 @@ def _selected_rabi_r2(result: Any, label: str) -> float | None:
         rabi_params = rabi_results[index].rabi_params
         if rabi_params is None:
             return None
-        r2 = float(rabi_params[label].r2)
+        r2 = optional_r2(rabi_params[label].r2)
+        if r2 is None:
+            return None
     except (KeyError, IndexError, TypeError, ValueError, AttributeError):
         return None
     return r2 if math.isfinite(r2) else None
@@ -216,7 +220,7 @@ class CheckCoarseReadoutParams(QubexTask):
         output_parameters = self.output_parameters
         fig = result.figure
         figures = [fig]
-        selected_r2 = run_result.r2.get(qid) if run_result.r2 is not None else None
+        selected_r2 = self.fit_r2(backend, qid, result)
         validation_error = first_validation_error(
             finite_value_error(selected_r2, "Selected readout point R²", maximum=1.0),
             finite_value_error(result.data["optimal_readout_frequency"], "readout_frequency"),
@@ -226,6 +230,7 @@ class CheckCoarseReadoutParams(QubexTask):
             output_parameters=output_parameters,
             figures=figures,
             validation_error=validation_error,
+            quality_metrics=r2_quality_metrics(selected_r2),
         )
 
     @override
@@ -257,7 +262,7 @@ class CheckCoarseReadoutParams(QubexTask):
         r2 = _selected_rabi_r2(result, label)
         if r2 is not None and r2 <= 1.0 and not self.r2_is_lower_than_threshold(r2):
             self.save_calibration(backend)
-        return RunResult(raw_result=result, r2={qid: r2})
+        return RunResult(raw_result=result)
 
     @cached_property
     @override
@@ -267,7 +272,6 @@ class CheckCoarseReadoutParams(QubexTask):
             self,
             measure_group=self._measure_group,
             check_qubit=self._check_readout_sweep,
-            group_r2=self._group_r2,
             missing_result=self._missing_result,
             save_after_batch=self._save_after_batch,
         )
@@ -368,7 +372,9 @@ class CheckCoarseReadoutParams(QubexTask):
         """Never missing: a grid point Qubex left out of a Rabi run stays NaN in the heatmap."""
         return None
 
-    def _group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+    @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The Rabi fit R² at the selected readout point; ``None`` when it has no finite one."""
         return _selected_rabi_r2(result, self.get_qubit_label(backend, qid))
 
     def _save_after_batch(self, backend: QubexBackend, r2: Mapping[str, float | None]) -> None:

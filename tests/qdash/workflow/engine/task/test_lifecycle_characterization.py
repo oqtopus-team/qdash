@@ -198,11 +198,11 @@ class _Task:
     def run(self, backend: Any, qid: str) -> RunResult:
         self.events.append("run")
         self.run_inputs = {name: model.value for name, model in self.input_parameters.items()}
-        return RunResult(raw_result={}, r2=self.r2)
+        return RunResult(raw_result={})
 
     def run_batch(self, backend: Any, qids: list[str]) -> RunResult:
         self.events.append(f"run_batch:{','.join(qids)}")
-        return RunResult(raw_result={}, r2=self.r2)
+        return RunResult(raw_result={})
 
     def extract_raw_data(self, backend: Any, qid: str, run_result: RunResult) -> list[Any]:
         self.events.append("extract_raw_data")
@@ -216,7 +216,7 @@ class _Task:
 
     def postprocess(self, backend: Any, qid: str, run_result: RunResult) -> PostProcessResult:
         self.events.append(f"postprocess:{qid}")
-        return self.results.get(qid, _result())
+        return _reporting_r2(self.results.get(qid, _result()), self.r2, qid)
 
 
 class _InputTask(_Task):
@@ -258,7 +258,16 @@ class _SnapshotTask(_InputTask):
         self.events.append(f"run:from_snapshot={self.input_parameters_from_snapshot}")
         self.run_inputs = {name: model.value for name, model in self.input_parameters.items()}
         self.run_inputs["shots"] = self.run_parameters["shots"].value
-        return RunResult(raw_result={}, r2=self.r2)
+        return RunResult(raw_result={})
+
+
+def _reporting_r2(
+    result: PostProcessResult, r2: dict[str, float] | None, qid: str
+) -> PostProcessResult:
+    """``result`` with ``r2[qid]`` as its ``"r2"`` quality metric, when ``r2`` has one."""
+    if r2 is None or qid not in r2:
+        return result
+    return result.model_copy(update={"quality_metrics": {**result.quality_metrics, "r2": r2[qid]}})
 
 
 def _result(value: float = 5.3, **kwargs: Any) -> PostProcessResult:

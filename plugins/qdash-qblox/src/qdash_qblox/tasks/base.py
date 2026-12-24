@@ -36,6 +36,7 @@ from qdash.plugin_sdk import (
     PreFitRawData,
     RunResult,
     TaskWarning,
+    r2_quality_metrics,
 )
 from qdash_qblox.backend import MeasurementResult, QbloxBackend, ScheduleRequest
 from qdash_qblox.tasks.provenance import ProvenanceArtifact
@@ -322,17 +323,15 @@ class QbloxTask(BaseTask):
     def check_fit(self, fit: FitResult, shape_parameter: str) -> str | None:
         """Return why ``fit`` must not be stored, or ``None`` when it may.
 
-        A fit is refused when its R² or ``shape_parameter`` is not finite, when R² is at or
-        below ``r2_threshold``, or when it ended at the edge of its search range.
+        See :meth:`~qdash.plugin_sdk.BaseTask.check_fit_quality`, applied to the fit's R²,
+        its ``shape_parameter``, and whether it ended at the edge of its search range.
         """
-        value = fit.params[shape_parameter]
-        if not (math.isfinite(fit.r2) and math.isfinite(value)):
-            return f"the fit returned non-finite values (R²={fit.r2}, {shape_parameter}={value})"
-        if self.r2_is_lower_than_threshold(fit.r2):
-            return f"R²={fit.r2:.3f} is at or below the threshold {self.r2_threshold}"
-        if fit.at_bound:
-            return f"the fitted {shape_parameter} lies at the edge of the sweep's search range"
-        return None
+        return self.check_fit_quality(
+            r2=fit.r2,
+            value=fit.params[shape_parameter],
+            parameter_name=shape_parameter,
+            at_bound=fit.at_bound,
+        )
 
     @staticmethod
     def seconds(delays_ns: Sequence[int]) -> np.ndarray:
@@ -342,9 +341,7 @@ class QbloxTask(BaseTask):
 
 def fit_metrics(fit: FitResult | None) -> dict[str, float]:
     """Return the fit's R² as a quality metric, or nothing when there is no finite R²."""
-    if fit is None or not math.isfinite(fit.r2):
-        return {}
-    return {"r2": fit.r2}
+    return r2_quality_metrics(None if fit is None else fit.r2)
 
 
 __all__ = [

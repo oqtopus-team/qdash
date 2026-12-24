@@ -75,7 +75,7 @@ def test_run_passes_calibration_inputs_and_disables_qubex_figure_side_effects(
 ) -> None:
     run_result = filtered_ckp.task.run(filtered_ckp.backend, "0")
 
-    assert run_result.r2 == {"0": 0.91}
+    assert filtered_ckp.task.fit_r2(filtered_ckp.backend, "0", run_result.raw_result) == 0.91
     kwargs = filtered_ckp.characterize.call_args.kwargs
     assert kwargs["target"] == "Q00"
     assert kwargs["control_frequency"] == 5.1

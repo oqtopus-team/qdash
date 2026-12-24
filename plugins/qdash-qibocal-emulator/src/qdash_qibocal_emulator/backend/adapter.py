@@ -255,11 +255,3 @@ class QibocalEmulatorBackend(BaseBackend):
         qubits = [self.target(qid) for qid in targets]
         output = self.get_instance().run_protocol(protocol_name, qubits, merged)
         return replace(output, targets=tuple(qubits))
-
-    def calibration_data(self, qid: str) -> Mapping[str, Any]:
-        """Return the stored calibration parameters of ``qid``, keyed by parameter name.
-
-        QDash binds the reader of the execution's project and chip; without one, such as
-        outside an execution, there is no stored data.
-        """
-        return self.get_qubit_calibration_data(qid)

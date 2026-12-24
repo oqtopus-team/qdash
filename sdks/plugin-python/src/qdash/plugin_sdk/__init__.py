@@ -163,7 +163,7 @@ from qdash.plugin_sdk.reanalysis import (
     ReanalysisSpec,
     TaskReanalyzer,
 )
-from qdash.plugin_sdk.results import PostProcessResult, RunResult
+from qdash.plugin_sdk.results import PostProcessResult, RunResult, r2_quality_metrics
 from qdash.plugin_sdk.runtime import (
     CalibrationNoteStore,
     QDashServices,
@@ -344,6 +344,7 @@ __all__ = [
     "normalize_unit_label",
     "outputs",
     "parse_unit",
+    "r2_quality_metrics",
     "resolve_database_inputs",
     "resolve_qid",
     "run_logger",

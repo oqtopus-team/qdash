@@ -111,7 +111,7 @@ class MockTask:
             self.resolve_run_parameters_callback(backend, qid)
 
     def run(self, backend: Any, qid: str) -> RunResult:
-        return RunResult(raw_result={"data": [1, 2, 3]}, r2={"0": 0.95})
+        return RunResult(raw_result={"data": [1, 2, 3]})
 
     def run_batch(self, backend: Any, qids: list[str]) -> RunResult:
         return RunResult(raw_result={qid: {"data": [1, 2, 3]} for qid in qids})
@@ -129,6 +129,7 @@ class MockTask:
             output_parameters={"qubit_frequency": OutputParameterModel(value=5.0)},
             figures=[],
             raw_data=[],
+            quality_metrics={"r2": 0.95},
         )
 
 
@@ -1291,13 +1292,12 @@ class TestTaskExecutorHelperMethods:
 
         assert result is not None
         assert result.raw_result == {"data": [1, 2, 3]}
-        assert result.r2 == {"0": 0.95}
 
     def test_run_postprocess_returns_result(self, executor: TaskExecutor) -> None:
         """Test run_postprocess returns postprocess result."""
         task = MockTask()
         session: Any = MockSession()
-        run_result = RunResult(raw_result={}, r2={})
+        run_result = RunResult(raw_result={})
 
         result = executor._completer.run_postprocess(task, session, run_result, "0")
 
@@ -1927,10 +1927,10 @@ class TestSnapshotOverrides:
         mock_snapshot_loader: MagicMock,
     ) -> None:
         task: Any = MockTask()
-        task.run_batch = MagicMock(
-            return_value=RunResult(
-                raw_result={"0": {}, "4": {}},
-                r2={"0": 0.91, "4": 0.87},
+        task.run_batch = MagicMock(return_value=RunResult(raw_result={"0": 0.91, "4": 0.87}))
+        task.postprocess = MagicMock(
+            side_effect=lambda _backend, qid, run_result: PostProcessResult(
+                output_parameters={}, quality_metrics={"r2": run_result.raw_result[qid]}
             )
         )
         mock_snapshot_loader.get_snapshot.return_value = ({}, {})
@@ -2034,9 +2034,10 @@ class TestPostprocessResultParity:
     ) -> None:
         result_processor.validate_r2.side_effect = R2ValidationError("low")
         task = self._task(
-            RunResult(raw_result={}, r2={"0": 0.2}),
+            RunResult(raw_result={}),
             PostProcessResult(
-                output_parameters={"qubit_frequency": OutputParameterModel(value=5.0)}
+                output_parameters={"qubit_frequency": OutputParameterModel(value=5.0)},
+                quality_metrics={"r2": 0.2},
             ),
         )
         service = self._execution_record()
@@ -2105,15 +2106,16 @@ class TestPostprocessResultParity:
         assert state_manager.get_task.return_value.warnings == [warning]
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
-    def test_missing_r2_records_only_the_note_without_raising(
+    def test_a_result_without_r2_is_not_judged_on_r2(
         self,
         executor: TaskExecutor,
         state_manager: MagicMock,
+        result_processor: MagicMock,
         result_saver: MagicMock,
         mode: str,
     ) -> None:
         task = self._task(
-            RunResult(raw_result={}, r2={"4": 0.99}),
+            RunResult(raw_result={}),
             PostProcessResult(
                 output_parameters={"qubit_frequency": OutputParameterModel(value=5.0)}
             ),
@@ -2123,9 +2125,10 @@ class TestPostprocessResultParity:
         success, _ = self._run(executor, task, mode, service)
 
         assert success is True
-        state_manager.put_output_parameters.assert_not_called()
-        result_saver.save.assert_not_called()
-        result_saver.record_rejected_note.assert_called_once_with(task, service, "0", ANY)
+        result_processor.validate_r2.assert_not_called()
+        state_manager.put_output_parameters.assert_called_once()
+        result_saver.save.assert_called_once()
+        result_saver.record_rejected_note.assert_not_called()
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
     def test_start_is_recorded_with_source_task_id(

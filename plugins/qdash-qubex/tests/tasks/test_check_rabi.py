@@ -65,7 +65,7 @@ def test_check_rabi_run_uses_data_fit_r2_for_validation(monkeypatch: pytest.Monk
 
     run_result = task.run(cast("QubexBackend", backend), "1")
 
-    assert run_result.r2 == {"1": 0.127}
+    assert task.fit_r2(cast("QubexBackend", backend), "1", run_result.raw_result) == 0.127
 
 
 def test_check_rabi_run_does_not_store_rejected_rabi_params(
@@ -167,7 +167,7 @@ def test_check_rabi_postprocess_marks_non_finite_frequency_failed_after_artifact
     result = task.postprocess(
         cast("QubexBackend", SimpleNamespace()),
         "1",
-        RunResult(raw_result=raw_result, r2={"1": 0.95}),
+        RunResult(raw_result=raw_result),
     )
 
     assert result.figures
@@ -227,7 +227,7 @@ def test_check_rabi_postprocess_rejects_low_rabi_param_r2(
     result = task.postprocess(
         cast("QubexBackend", SimpleNamespace()),
         "1",
-        RunResult(raw_result=raw_result, r2={"1": 0.95}),
+        RunResult(raw_result=raw_result),
     )
 
     # The threshold itself fails, matching BaseTask.r2_is_lower_than_threshold.

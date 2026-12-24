@@ -114,8 +114,8 @@ class BatchRunner(ABC):
     def run(self, backend: Any, qids: list[str]) -> RunResult:
         """Measure every qid of the batch and return one result for all of them.
 
-        ``RunResult.r2`` maps each qid to its own R², and :meth:`postprocess` (or the
-        task's ``postprocess``) receives the returned result once per qid.
+        :meth:`postprocess` (or the task's ``postprocess``) receives the returned result
+        once per qid and reports that qid's own R² in ``quality_metrics``.
         """
 
     def post_run_parameters(self, qid: str) -> Mapping[str, RunParameterModel] | None:

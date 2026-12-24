@@ -139,7 +139,6 @@ class TargetCompleter:
         representative_error = self._apply_and_record(
             task,
             backend,
-            run_result,
             postprocess_result,
             result,
             execution_record,
@@ -182,7 +181,6 @@ class TargetCompleter:
         self,
         task: TaskProtocol,
         backend: BaseBackend,
-        run_result: RunResult,
         postprocess_result: PostProcessResult | None,
         result: TaskExecutionResult,
         execution_record: ExecutionRecord | None,
@@ -197,16 +195,15 @@ class TargetCompleter:
         raises it only after the fan-out: it must not withhold the members' results.
         Any other error is raised unrecorded.
 
-        An R² the postprocess result reports in ``quality_metrics`` replaces the
-        run's on ``result``, also when the result is rejected.
+        The R² the postprocess result reports in ``quality_metrics`` is set on
+        ``result``, also when the result is rejected.
         """
         reported_r2 = postprocess_r2(postprocess_result)
-        if reported_r2 is not None:
-            result.r2 = {result.qid: reported_r2}
+        result.r2 = {result.qid: reported_r2} if reported_r2 is not None else None
         if postprocess_result:
             try:
                 result.output_parameters = self._postprocess.apply(
-                    task, backend, run_result, postprocess_result, result.qid, execution_record
+                    task, backend, postprocess_result, result.qid, execution_record
                 )
             except Exception as e:
                 if not fan_out or not is_qid_validation_failure(e):

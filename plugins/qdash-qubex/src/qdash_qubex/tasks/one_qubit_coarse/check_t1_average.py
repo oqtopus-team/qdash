@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from qubex.measurement.measurement_defaults import (
@@ -22,6 +22,7 @@ from qdash.plugin_sdk import (
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._runtime.figures import build_figures
+from qdash_qubex.tasks._runtime.fit_quality import mean_r2, reports_fit_r2
 from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -143,7 +144,6 @@ class CheckT1Average(QubexTask):
                 r2_values.append(result.data[label].r2)
                 results.append(result)
 
-        r2_avg = float(np.mean(r2_values))
         return RunResult(
             raw_result={
                 "t1_values": t1_values,
@@ -151,11 +151,16 @@ class CheckT1Average(QubexTask):
                 "r2_values": r2_values,
                 "results": results,
                 "label": label,
-            },
-            r2={qid: r2_avg},
+            }
         )
 
     @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The mean R² of the repeated T1 fits."""
+        return mean_r2(result["r2_values"])
+
+    @override
+    @reports_fit_r2
     def postprocess(
         self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:

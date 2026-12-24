@@ -103,6 +103,15 @@ class _ResultSaver:
         self.saves[qid] = (saved, set(model.output_parameters))
 
 
+def _reporting_r2(
+    result: PostProcessResult, r2: dict[str, float] | None, qid: str
+) -> PostProcessResult:
+    """``result`` with ``r2[qid]`` as its ``"r2"`` quality metric, when ``r2`` has one."""
+    if r2 is None or qid not in r2:
+        return result
+    return result.model_copy(update={"quality_metrics": {**result.quality_metrics, "r2": r2[qid]}})
+
+
 class _FigureTask(MockTask):
     """Task whose postprocess result per qid comes from ``postprocess_for``."""
 
@@ -120,15 +129,15 @@ class _FigureTask(MockTask):
 
     @override
     def run(self, backend: Any, qid: str) -> RunResult:
-        return RunResult(raw_result={}, r2=self._r2)
+        return RunResult(raw_result={})
 
     @override
     def run_batch(self, backend: Any, qids: list[str]) -> RunResult:
-        return RunResult(raw_result={}, r2=self._r2)
+        return RunResult(raw_result={})
 
     @override
     def postprocess(self, backend: Any, qid: str, run_result: RunResult) -> PostProcessResult:
-        return self._postprocess_for(qid)
+        return _reporting_r2(self._postprocess_for(qid), self._r2, qid)
 
 
 class _Harness:

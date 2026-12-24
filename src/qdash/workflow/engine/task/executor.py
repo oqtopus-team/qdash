@@ -38,7 +38,6 @@ from qdash.workflow.engine.task.plugin_overrides import apply_task_overrides
 from qdash.workflow.engine.task.postprocess_policy import (
     PostprocessApplier,
     fans_out,
-    record_r2_metric,
 )
 from qdash.workflow.engine.task.result_processor import (
     FidelityValidationError,
@@ -223,16 +222,6 @@ class TaskExecutor:
             run_result = self._run_with_progress(
                 task, backend, qid, attempt.execution_record, initial_run_parameters
             )
-            result.r2 = run_result.r2 if run_result else None
-            # Recorded even without an R², so a repeated attempt clears a stale one.
-            record_r2_metric(
-                self.state_manager,
-                task_name,
-                attempt.task_type,
-                qid,
-                run_result.r2.get(qid) if run_result and run_result.r2 is not None else None,
-            )
-
             if run_result is None:
                 self._outcomes.complete_without_run_result([result], attempt.terminal_qids)
                 return attempt.execution_record, result
@@ -330,7 +319,6 @@ class TaskExecutor:
                     raise
             acquired = True
             self._parameter_resolver.record_post_batch_run_parameters(task, runner, qids)
-            self._record_batch_r2(attempt.results, run_result)
 
             self._save_run_raw_data(
                 lambda subset: extract_batch_raw_data(task, runner, backend, subset, run_result),
@@ -612,15 +600,6 @@ class TaskExecutor:
             if attempt.execution_record is not None:
                 self._outcomes.record_task_start(task, qid, attempt.execution_record)
         self._update_attempt_execution(attempt)
-
-    def _record_batch_r2(
-        self, results: dict[str, TaskExecutionResult], run_result: RunResult
-    ) -> None:
-        """Split a batch run's R² by qid into each result and its quality metrics."""
-        for qid, result in results.items():
-            r2_value = run_result.r2.get(qid) if run_result.r2 is not None else None
-            result.r2 = {qid: r2_value} if r2_value is not None else None
-            record_r2_metric(self.state_manager, result.task_name, result.task_type, qid, r2_value)
 
     def _save_run_raw_data(
         self,

@@ -30,6 +30,7 @@ from qdash_qubex.tasks._multiplexed.one_qubit import (
     has_label,
 )
 from qdash_qubex.tasks._runtime.figures import build_figures
+from qdash_qubex.tasks._runtime.fit_quality import reports_fit_r2
 from qdash_qubex.tasks._runtime.validation import DEFAULT_RABI_R2_THRESHOLD
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -224,6 +225,7 @@ class CheckRabi(QubexTask):
     )
 
     @override
+    @reports_fit_r2
     def postprocess(
         self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
@@ -335,7 +337,7 @@ class CheckRabi(QubexTask):
             r2_candidates["fit_r2"],
             r2_candidates["rabi_params_r2"],
         )
-        return RunResult(raw_result=result, r2={qid: r2})
+        return RunResult(raw_result=result)
 
     @cached_property
     @override
@@ -344,7 +346,6 @@ class CheckRabi(QubexTask):
         return OneQubitBatchRunner(
             self,
             measure_group=self._measure_group,
-            group_r2=self._group_r2,
             missing_result=self._missing_result,
             save_after_batch=self._save_after_batch,
         )
@@ -387,7 +388,9 @@ class CheckRabi(QubexTask):
             return None
         return f"Qubex returned no Rabi fit for {label}"
 
-    def _group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+    @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The Rabi fit R² of the saved fit figure; ``None`` when no source has a finite one."""
         return _extract_rabi_r2(result, self.get_qubit_label(backend, qid))
 
     def _save_after_batch(self, backend: QubexBackend, r2: Mapping[str, float | None]) -> None:

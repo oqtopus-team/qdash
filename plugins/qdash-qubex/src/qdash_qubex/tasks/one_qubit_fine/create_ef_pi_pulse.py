@@ -1,6 +1,5 @@
 """Calibrate the EF pi pulse."""
 
-import math
 from typing import ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS, PI_DURATION
@@ -17,6 +16,7 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
     outputs,
+    r2_quality_metrics,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -131,11 +131,9 @@ class CreateEFPIPulse(QubexTask):
                 shot_interval=self.run_parameters["interval"].get_value(),
                 plot=False,
             )
-        measured_r2 = float(result.data[ef_label].r2)
-        r2 = measured_r2 if math.isfinite(measured_r2) else None
-        if not self.r2_is_lower_than_threshold(measured_r2):
+        if not self.r2_is_lower_than_threshold(result.data[ef_label].r2):
             self.save_calibration(backend)
-        return RunResult(raw_result=result, r2={qid: r2})
+        return RunResult(raw_result=result)
 
     @override
     def postprocess(
@@ -148,13 +146,14 @@ class CreateEFPIPulse(QubexTask):
         duration = float(self.run_parameters["ef_pi_duration"].get_value())
         self.output_parameters["ef_pi_amplitude"].value = amplitude
         self.output_parameters["ef_pi_duration"].value = duration
-        r2 = float(data.r2)
+        r2 = data.r2
         r2_error = finite_value_error(r2, f"EF pi R² for {ef_label}", maximum=1.0)
         if r2_error is None and self.r2_is_lower_than_threshold(r2):
             r2_error = f"EF pi R² must exceed {self.r2_threshold}: {r2}"
         return PostProcessResult(
             output_parameters=self.output_parameters,
             figures=[data.fit()["fig"]],
+            quality_metrics=r2_quality_metrics(r2),
             validation_error=first_validation_error(
                 r2_error,
                 finite_value_error(

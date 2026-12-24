@@ -247,8 +247,22 @@ class _DataSaver:
         return [f"raw/{qid}.nc"]
 
 
+def with_reported_r2(result: PostProcessResult, r2: float) -> PostProcessResult:
+    """``result`` reporting ``r2`` as its ``"r2"`` quality metric.
+
+    A non-finite R² is set without validation, as only a result changed after it was
+    built can hold one, so QDash's own R² check is exercised.
+    """
+    metrics = {**result.quality_metrics, "r2": r2}
+    if math.isfinite(r2):
+        return result.model_copy(update={"quality_metrics": metrics})
+    changed = result.model_copy()
+    changed.quality_metrics = metrics
+    return changed
+
+
 class _Task:
-    """A qubit task whose postprocess result is chosen per qid."""
+    """A qubit task whose postprocess result, and the R² it reports, is chosen per qid."""
 
     persist_calibration_note = True
     backend = "fault-injection"
@@ -302,10 +316,10 @@ class _Task:
         return None
 
     def run(self, _backend: object, _qid: str) -> RunResult:
-        return RunResult(raw_result={}, r2=self._r2)
+        return RunResult(raw_result={})
 
     def run_batch(self, _backend: object, _qids: list[str]) -> RunResult:
-        return RunResult(raw_result={}, r2=self._r2)
+        return RunResult(raw_result={})
 
     def extract_raw_data(self, _backend: object, _qid: str, _run_result: RunResult) -> list[Any]:
         return [[1.0, 2.0, 3.0]]
@@ -319,7 +333,9 @@ class _Task:
         result = self._results[qid]
         if isinstance(result, Exception):
             raise result
-        return result
+        if self._r2 is None or qid not in self._r2:
+            return result
+        return with_reported_r2(result, self._r2[qid])
 
 
 class _DownstreamTask(_Task):
@@ -606,11 +622,11 @@ def test_accepted_result_replaces_the_previous_value(monkeypatch: pytest.MonkeyP
     ("retry_r2", "retry_error"),
     [
         pytest.param({"0": 0.2}, "R² value too low", id="low_r2"),
-        pytest.param({"1": 0.99}, None, id="missing_r2"),
+        pytest.param({"0": math.nan}, "R² value is not finite", id="nan_r2"),
     ],
 )
 def test_failed_retry_keeps_the_first_attempts_value(
-    monkeypatch: pytest.MonkeyPatch, retry_r2: dict[str, float], retry_error: str | None
+    monkeypatch: pytest.MonkeyPatch, retry_r2: dict[str, float], retry_error: str
 ) -> None:
     harness = _Harness(monkeypatch, ["0"])
     harness.execute(_Task({"0": _result(value=5.3)}, r2={"0": 0.99}), "0")
@@ -619,12 +635,8 @@ def test_failed_retry_keeps_the_first_attempts_value(
     assert first_attempt.output_parameters[PARAM]["database_updated"] is True
 
     retry = _Task({"0": _result(value=6.5)}, r2=retry_r2)
-    if retry_error is None:
-        # A missing R² saves nothing but does not raise.
+    with pytest.raises(ValueError, match=retry_error):
         harness.execute(retry, "0")
-    else:
-        with pytest.raises(ValueError, match=retry_error):
-            harness.execute(retry, "0")
 
     task = harness.task("0")
     assert task.output_parameters == {}
@@ -753,7 +765,6 @@ def test_figure_save_error_keeps_each_qids_result(
     ("member_r2", "message"),
     [
         pytest.param({"1": 0.1}, "R² value too low", id="low"),
-        pytest.param({}, "R² value is missing", id="missing"),
         pytest.param({"1": math.nan}, "R² value is not finite", id="nan"),
     ],
 )

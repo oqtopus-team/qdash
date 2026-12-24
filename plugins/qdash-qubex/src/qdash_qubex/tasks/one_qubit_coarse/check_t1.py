@@ -25,6 +25,7 @@ from qdash_qubex.tasks._multiplexed.one_qubit import (
     LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
     OneQubitBatchRunner,
 )
+from qdash_qubex.tasks._runtime.fit_quality import reports_fit_r2
 from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -95,6 +96,7 @@ class CheckT1(QubexTask):
     )
 
     @override
+    @reports_fit_r2
     def postprocess(
         self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
@@ -112,7 +114,7 @@ class CheckT1(QubexTask):
         result = self._measure_t1(
             backend, {label: self._get_calibration_value("readout_amplitude")}
         )
-        return RunResult(raw_result=result, r2={qid: result.data[label].r2})
+        return RunResult(raw_result=result)
 
     @cached_property
     @override

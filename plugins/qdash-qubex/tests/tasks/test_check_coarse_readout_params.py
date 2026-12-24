@@ -113,7 +113,7 @@ def test_selected_r2_ignores_unselected_poor_fits(coarse_readout: SimpleNamespac
     postprocess = coarse_readout.task.postprocess(coarse_readout.backend, "0", run_result)
 
     assert coarse_readout.task.r2_threshold == CheckRabi.r2_threshold == 0.6
-    assert run_result.r2 == {"0": 0.61}
+    assert postprocess.quality_metrics == {"r2": 0.61}
     assert postprocess.validation_error is None
     assert postprocess.output_parameters["readout_frequency"].value == 6.01
     assert postprocess.output_parameters["readout_amplitude"].value == 0.1
@@ -207,12 +207,14 @@ def test_real_readout_search_reports_all_sweeps_from_the_first_measurement(
     )
 
 
-@pytest.mark.parametrize("r2", [0.59, 0.6, None, np.nan, np.inf, -np.inf, 1.1])
+@pytest.mark.parametrize(
+    "r2", [0.59, 0.6, None, np.nan, np.inf, -np.inf, 1.1, True, False, np.True_, np.False_]
+)
 def test_rejected_selected_fit_preserves_figure_and_blocks_outputs(
     coarse_readout: SimpleNamespace,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    r2: float | None,
+    r2: Any,
 ) -> None:
     coarse_readout.rabi_results[4].rabi_params["Q00"].r2 = r2
     state = TaskStateManager(qids=["0"])
@@ -266,7 +268,7 @@ def test_missing_selection_metadata_fails_after_postprocess(
     run_result = coarse_readout.task.run(coarse_readout.backend, "0")
     postprocess = coarse_readout.task.postprocess(coarse_readout.backend, "0", run_result)
 
-    assert run_result.r2 == {"0": None}
+    assert postprocess.quality_metrics == {}
     assert postprocess.validation_error == "Selected readout point R² is missing"
     assert postprocess.figures == [coarse_readout.result.figure]
     coarse_readout.save_calibration.assert_not_called()
@@ -276,7 +278,7 @@ def test_selected_result_must_belong_to_requested_qubit(coarse_readout: SimpleNa
     coarse_readout.rabi_results[4].rabi_params = {"Q01": SimpleNamespace(r2=0.99)}
     run_result = coarse_readout.task.run(coarse_readout.backend, "0")
 
-    assert run_result.r2 == {"0": None}
+    assert coarse_readout.task.fit_r2(coarse_readout.backend, "0", run_result.raw_result) is None
     coarse_readout.save_calibration.assert_not_called()
 
 
@@ -406,7 +408,7 @@ def test_real_qubex_helper_uses_resolved_rabi_inputs_and_restores_context(
         coarse_readout.save_calibration.assert_not_called()
     else:
         result = task.run(coarse_readout.backend, "0")
-        assert result.r2 == {"0": 0.95}
+        assert task.fit_r2(coarse_readout.backend, "0", result.raw_result) == 0.95
         assert len(observed) == 65
         np.testing.assert_allclose(
             [kwargs["frequencies"]["RQ00"] for kwargs in observed[:13]],

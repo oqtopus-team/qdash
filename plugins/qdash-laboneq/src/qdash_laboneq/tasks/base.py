@@ -18,7 +18,6 @@ exported only by the backend's exporter, and only when ``export_dir`` is configu
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
@@ -32,6 +31,7 @@ from qdash.plugin_sdk import (
     PreFitRawData,
     RunResult,
     TaskWarning,
+    r2_quality_metrics,
 )
 from qdash_laboneq.backend import AcquisitionResult, ExperimentRequest, LabOneQBackend
 from qdash_laboneq.backend.mapping import PARAMETER_MAP
@@ -272,21 +272,17 @@ class LabOneQTask(BaseTask):
     def check_fit(self, fit: FitResult, shape_parameter: str) -> str | None:
         """Return why ``fit`` must not be stored, or ``None`` when it may.
 
-        A fit is refused when its R² or ``shape_parameter`` is not finite, when R² is at or
-        below ``r2_threshold``, or when it ended at the edge of its search range.
+        See :meth:`~qdash.plugin_sdk.BaseTask.check_fit_quality`, applied to the fit's R²,
+        its ``shape_parameter``, and whether it ended at the edge of its search range.
         """
-        value = fit.params[shape_parameter]
-        if not (math.isfinite(fit.r2) and math.isfinite(value)):
-            return f"the fit returned non-finite values (R²={fit.r2}, {shape_parameter}={value})"
-        if self.r2_is_lower_than_threshold(fit.r2):
-            return f"R²={fit.r2:.3f} is at or below the threshold {self.r2_threshold}"
-        if fit.at_bound:
-            return f"the fitted {shape_parameter} lies at the edge of the sweep's search range"
-        return None
+        return self.check_fit_quality(
+            r2=fit.r2,
+            value=fit.params[shape_parameter],
+            parameter_name=shape_parameter,
+            at_bound=fit.at_bound,
+        )
 
 
 def fit_metrics(fit: FitResult | None) -> dict[str, float]:
     """Return the fit's R² as a quality metric, or nothing when there is no finite R²."""
-    if fit is None or not math.isfinite(fit.r2):
-        return {}
-    return {"r2": fit.r2}
+    return r2_quality_metrics(None if fit is None else fit.r2)

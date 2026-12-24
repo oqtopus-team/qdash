@@ -73,7 +73,6 @@ def test_check_chevron_run_executes_one_fixed_grid_sweep(monkeypatch) -> None:
     result = task.run(backend=cast("QubexBackend", object()), qid="0")
 
     assert result.raw_result.data["resonant_frequencies"]["Q00"] == 4.321
-    assert result.r2 is None
     assert experiment.modified_frequency_calls == [{"Q00": 4.25, "RQ00": 6.1}]
     assert captured["readout_amplitude_during_run"] == 0.031
     assert experiment.params.readout_amplitude["Q00"] == 0.0

@@ -325,8 +325,8 @@ non-finite values instead of letting them win a sort or poison an average.
 
 Fit and fidelity checks follow the same rule. An R² that is not a finite number fails the task,
 as `BaseTask.r2_is_lower_than_threshold` and the worker both treat it as below any threshold.
-`RunResult` rejects a boolean R² when it is built, because Pydantic would otherwise store `True`
-as `1.0`, a perfect fit.
+`PostProcessResult.quality_metrics` rejects a boolean R² when it is built, because Pydantic
+would otherwise store `True` as `1.0`, a perfect fit.
 A value or uncertainty of any output must be finite, and any output whose name contains
 `fidelity` must lie in `0.0` to `1.0`, inclusive.
 

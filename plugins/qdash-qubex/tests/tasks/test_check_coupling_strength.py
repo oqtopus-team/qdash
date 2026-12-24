@@ -55,7 +55,7 @@ def task_and_experiment(monkeypatch):
     return task, exp
 
 
-def test_run_passes_pulses_sweep_and_returns_r2(task_and_experiment) -> None:
+def test_run_passes_pulses_sweep_and_postprocess_reports_r2(task_and_experiment) -> None:
     task, exp = task_and_experiment
     pulses = exp.hpi_pulse
     raw = SimpleNamespace(data={"zeta": -0.00002, "r2": 0.96})
@@ -78,7 +78,9 @@ def test_run_passes_pulses_sweep_and_returns_r2(task_and_experiment) -> None:
     assert kwargs["shot_interval"] == task.run_parameters["interval"].get_value()
     assert kwargs["plot"] is False
     assert result.raw_result is raw
-    assert result.r2 == {"0-1": 0.96}
+    assert "r2" not in type(result).model_fields
+    reported = task.postprocess(cast("Any", object()), "0-1", result)
+    assert reported.quality_metrics == {"r2": 0.96}
     exp.modified_frequencies.assert_called_once_with(
         {"Q00": 5.0, "Q01": 5.2, "R00": 7.0, "R01": 7.2}
     )
@@ -105,7 +107,7 @@ def test_postprocess_omits_strength_when_either_anharmonicity_is_missing(
     result = task.postprocess(
         cast("Any", object()),
         "0-1",
-        RunResult(raw_result=SimpleNamespace(data={"g": 123.0, "zeta": -0.00002})),
+        RunResult(raw_result=SimpleNamespace(data={"r2": 0.96, "g": 123.0, "zeta": -0.00002})),
     )
 
     assert set(result.output_parameters) == {"static_zz_interaction"}
@@ -113,7 +115,9 @@ def test_postprocess_omits_strength_when_either_anharmonicity_is_missing(
 
 def test_postprocess_omits_strength_output_when_not_calculated() -> None:
     result = CheckCouplingStrength().postprocess(
-        cast("Any", object()), "0-1", RunResult(raw_result=SimpleNamespace(data={"zeta": -0.00002}))
+        cast("Any", object()),
+        "0-1",
+        RunResult(raw_result=SimpleNamespace(data={"r2": 0.96, "zeta": -0.00002})),
     )
 
     assert set(result.output_parameters) == {"static_zz_interaction"}
@@ -128,7 +132,7 @@ def test_postprocess_calculates_coupling_strength_in_mhz(zeta: float) -> None:
     result = task.postprocess(
         cast("Any", object()),
         "0-1",
-        RunResult(raw_result=SimpleNamespace(data={"zeta": zeta, "fig": figure})),
+        RunResult(raw_result=SimpleNamespace(data={"r2": 0.96, "zeta": zeta, "fig": figure})),
     )
 
     expected = task._calculate_coupling_strength(
@@ -155,7 +159,9 @@ def test_registered_task_saves_both_coupling_metrics() -> None:
     )
     _set_measurement_inputs(task)
     output = task.postprocess(
-        cast("Any", object()), "0-1", RunResult(raw_result=SimpleNamespace(data={"zeta": -0.00002}))
+        cast("Any", object()),
+        "0-1",
+        RunResult(raw_result=SimpleNamespace(data={"r2": 0.96, "zeta": -0.00002})),
     ).output_parameters
     state_manager = MagicMock()
     state_manager.get_task.return_value = SimpleNamespace(
@@ -194,7 +200,9 @@ def test_registered_task_saves_only_static_zz_without_anharmonicities() -> None:
         ["CheckCouplingStrength"], {"CheckCouplingStrength": {}}, "qubex"
     )["CheckCouplingStrength"]
     output = task.postprocess(
-        cast("Any", object()), "0-1", RunResult(raw_result=SimpleNamespace(data={"zeta": -0.00002}))
+        cast("Any", object()),
+        "0-1",
+        RunResult(raw_result=SimpleNamespace(data={"r2": 0.96, "zeta": -0.00002})),
     ).output_parameters
     state_manager = MagicMock()
     state_manager.get_task.return_value = SimpleNamespace(
@@ -218,7 +226,9 @@ def test_registered_task_saves_only_static_zz_without_anharmonicities() -> None:
 @pytest.mark.parametrize("zeta", [0.00002, -0.00002, 0.0])
 def test_postprocess_stores_signed_static_zz_in_khz(zeta) -> None:
     result = CheckCouplingStrength().postprocess(
-        cast("Any", object()), "0-1", RunResult(raw_result=SimpleNamespace(data={"zeta": zeta}))
+        cast("Any", object()),
+        "0-1",
+        RunResult(raw_result=SimpleNamespace(data={"r2": 0.96, "zeta": zeta})),
     )
     metric = result.output_parameters["static_zz_interaction"]
     assert metric.value == pytest.approx(zeta * 1e6)
@@ -233,7 +243,9 @@ def test_coupling_strength_matches_hand_calculation_in_mhz() -> None:
     task = CheckCouplingStrength()
     _set_measurement_inputs(task)
     result = task.postprocess(
-        cast("Any", object()), "0-1", RunResult(raw_result=SimpleNamespace(data={"zeta": -0.00002}))
+        cast("Any", object()),
+        "0-1",
+        RunResult(raw_result=SimpleNamespace(data={"r2": 0.96, "zeta": -0.00002})),
     )
     assert result.output_parameters["qubit_qubit_coupling_strength"].value == pytest.approx(
         0.949546, rel=1e-6
@@ -296,7 +308,9 @@ def test_coupling_strength_unitless_anharmonicity_is_left_unset(
 @pytest.mark.parametrize("zeta", [None, np.nan, np.inf, -np.inf, True, "bad"])
 def test_postprocess_rejects_missing_or_non_finite_static_zz(zeta) -> None:
     result = CheckCouplingStrength().postprocess(
-        cast("Any", object()), "0-1", RunResult(raw_result=SimpleNamespace(data={"zeta": zeta}))
+        cast("Any", object()),
+        "0-1",
+        RunResult(raw_result=SimpleNamespace(data={"r2": 0.96, "zeta": zeta})),
     )
     assert result.validation_error is not None
     assert "static_zz_interaction" in result.validation_error
@@ -306,11 +320,15 @@ def test_postprocess_clears_previous_strength_when_task_instance_is_reused() -> 
     task = CheckCouplingStrength()
     _set_measurement_inputs(task)
     first = task.postprocess(
-        cast("Any", object()), "0-1", RunResult(raw_result=SimpleNamespace(data={"zeta": -0.00002}))
+        cast("Any", object()),
+        "0-1",
+        RunResult(raw_result=SimpleNamespace(data={"r2": 0.96, "zeta": -0.00002})),
     )
     task.input_parameters["target_qubit_anharmonicity"].value = None
     second = task.postprocess(
-        cast("Any", object()), "0-2", RunResult(raw_result=SimpleNamespace(data={"zeta": -0.00003}))
+        cast("Any", object()),
+        "0-2",
+        RunResult(raw_result=SimpleNamespace(data={"r2": 0.96, "zeta": -0.00003})),
     )
 
     assert "qubit_qubit_coupling_strength" in first.output_parameters

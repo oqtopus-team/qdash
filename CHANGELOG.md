@@ -65,6 +65,14 @@ before starting anything while `DEFAULT_BACKEND` is `fake`.
     `BatchRunner.postprocess` to `(backend, qid, run_result)`. When the runner's
     `extract_raw_data` returns `None`, QDash calls the task's `extract_raw_data` for each qid.
   - `assert_task_conforms` in `qdash.plugin_sdk.testing` no longer takes `execution_id`.
+  - `RunResult.r2` and `RunResult.has_r2` are removed, and `RunResult` refuses any field but
+    `raw_result`. Report a fit's R² from `postprocess` as
+    `PostProcessResult(quality_metrics={"r2": value})`, or with `r2_quality_metrics(r2)`, which
+    leaves out a missing or non-finite R². QDash checks only that reported R² against
+    `r2_threshold`; a result that reports none is not judged on R². `BaseTask.check_fit_quality`
+    returns the reason a fit cannot be trusted. The built-in Qubex tasks that fit a curve now
+    fail with "R² value is missing" when the fit returns no R², instead of completing without
+    updating parameters.
 - Backends written against an earlier `qdash-plugin-sdk` preview replace
   `ConfigPersistenceCapability`, which is removed, with two capabilities. Implement
   `create_params_updater` on a `ParameterExportCapability`, and move `layout` and

@@ -19,6 +19,7 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
     outputs,
+    r2_quality_metrics,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
@@ -34,6 +35,7 @@ from qdash_qubex.tasks.base import (
 
 if TYPE_CHECKING:
     from qdash_qubex.backend import QubexBackend
+from qdash_qubex.tasks._runtime.fit_quality import optional_r2
 
 
 class CheckCKP(QubexTask):
@@ -170,8 +172,12 @@ class CheckCKP(QubexTask):
             target=label,
             **self._run_kwargs(),
         )
-        r2: Any = result.data.get("r2")
-        return RunResult(raw_result=result, r2={qid: None if r2 is None else float(r2)})
+        return RunResult(raw_result=result)
+
+    @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The R² Qubex reports in ``result.data["r2"]``, or ``None``."""
+        return optional_r2(result.data.get("r2"))
 
     @override
     def postprocess(
@@ -201,7 +207,7 @@ class CheckCKP(QubexTask):
         if not figures and getattr(result, "figure", None) is not None:
             figures = [result.figure]
 
-        r2 = run_result.r2.get(qid) if run_result.r2 is not None else None
+        r2 = self.fit_r2(backend, qid, result)
         r2_validation_error = finite_value_error(r2, "Filtered CKP fit R²", maximum=1.0)
         if (
             r2_validation_error is None
@@ -235,4 +241,5 @@ class CheckCKP(QubexTask):
             output_parameters=self.output_parameters,
             figures=figures,
             validation_error=validation_error,
+            quality_metrics=r2_quality_metrics(r2),
         )

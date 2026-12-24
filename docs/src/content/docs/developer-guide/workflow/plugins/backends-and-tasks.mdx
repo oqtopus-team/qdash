@@ -324,14 +324,21 @@ class CheckT1(BaseTask):
 | `resolve_inputs(backend, qid)` | Optional; resolve `input_spec` from stored calibration into `input_parameters` and return `None`; the default skips this when `input_parameters_from_snapshot` is true |
 | `resolve_run_parameters(backend, qid)` | Optional; derive run parameters from the final validated inputs |
 | `prepare_run(backend, qid)` | Optional; apply validated inputs to hardware just before running |
-| `run(backend, qid)` | Drive hardware through `backend.get_instance()` and return `RunResult(raw_result=...)`, with `r2` for fitted curves |
+| `run(backend, qid)` | Drive hardware through `backend.get_instance()` and return `RunResult(raw_result=...)` |
 | `extract_raw_data(backend, qid, run_result)` | Optional; return the measured data to save before postprocessing; see [Save raw data](#save-raw-data) |
-| `postprocess(backend, qid, run_result)` | Fill `output_parameters` in their declared units and return `PostProcessResult` with figures |
+| `postprocess(backend, qid, run_result)` | Fill `output_parameters` in their declared units and return `PostProcessResult` with figures, and with the fit's R² in `quality_metrics` for a fitted curve |
 
 `PostProcessResult.validation_error` rejects a result: the executor saves its figures and raw
 data, then marks the task failed. `warnings` record borderline quality and leave the task
 completed. QDash stamps the execution and task ids on every returned output, so `postprocess`
 returns `self.output_parameters` without them.
+
+A task that fits a curve reports the fit's R² from `postprocess` as
+`PostProcessResult(quality_metrics={"r2": value})`; `r2_quality_metrics(r2)` builds that
+dictionary and returns an empty one when the R² is missing or not finite. QDash records the R²
+and rejects the result when it is not finite or at or below the task's `r2_threshold`.
+`BaseTask.check_fit_quality(r2=..., value=..., parameter_name=...)` returns the reason a fit
+cannot be trusted, or `None`, for use as the `validation_error`.
 
 The default `resolve_inputs` reads each declared input from the stored calibration of the qid
 its `qid_role` names, under its name, aliases, and fallback names, and converts a stored
@@ -369,8 +376,7 @@ class T1Batch(BatchRunner):
 
     @override
     def run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-        traces = measure_t1_together(backend.get_instance(), qids)
-        return RunResult(raw_result=traces, r2={qid: trace.r2 for qid, trace in traces.items()})
+        return RunResult(raw_result=measure_t1_together(backend.get_instance(), qids))
 
 
 class CheckT1(BaseTask):

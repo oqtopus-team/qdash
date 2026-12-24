@@ -628,6 +628,32 @@
             }
           ]
         },
+        "check_fit_quality": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "keyword_only",
+              "name": "r2",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "value",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "parameter_name",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "at_bound",
+              "required": false
+            }
+          ]
+        },
         "extract_raw_data": {
           "abstract": false,
           "kind": "method",
@@ -3974,12 +4000,8 @@
       "abstract_methods": [],
       "bases": [],
       "class_attributes": {},
-      "extra": null,
+      "extra": "forbid",
       "fields": {
-        "r2": {
-          "alias": null,
-          "required": false
-        },
         "raw_result": {
           "alias": null,
           "required": true
@@ -3988,13 +4010,7 @@
       "frozen": false,
       "is_protocol": false,
       "kind": "pydantic_model",
-      "methods": {
-        "has_r2": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": []
-        }
-      },
+      "methods": {},
       "properties": {},
       "stability": "stable"
     },
@@ -4903,6 +4919,17 @@
         {
           "kind": "positional_or_keyword",
           "name": "raw",
+          "required": true
+        }
+      ],
+      "stability": "stable"
+    },
+    "r2_quality_metrics": {
+      "kind": "function",
+      "parameters": [
+        {
+          "kind": "positional_or_keyword",
+          "name": "r2",
           "required": true
         }
       ],

@@ -223,7 +223,7 @@ def test_rabi_keeps_outputs_and_validation_when_iq_plot_fails(
     result = task.postprocess(
         cast("QubexBackend", SimpleNamespace()),
         "1",
-        RunResult(raw_result=raw_result, r2={"1": 0.95}),
+        RunResult(raw_result=raw_result),
     )
 
     assert result.figures == []
