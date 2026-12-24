@@ -16,7 +16,9 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
+    float_param,
     inputs,
+    int_param,
     outputs,
     r2_quality_metrics,
 )
@@ -81,6 +83,8 @@ class CheckEFRabi(QubexTask):
         params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
         **required_rabi_normalization_inputs(),
     )
+    # Kept as entries: readout_duration comes from a shared helper, and sweep_param has no
+    # range constructor.
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
@@ -89,19 +93,17 @@ class CheckEFRabi(QubexTask):
             default=(0, 401, 8),
             description="EF Rabi drive-time sweep",
         ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Shots per EF Rabi point",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_INTERVAL,
-            description="Time interval between shots",
-        ),
     }
+    shots = int_param(
+        default=CALIBRATION_SHOTS,
+        unit=Unit.au,
+        description="Shots per EF Rabi point",
+    )
+    interval = float_param(
+        default=DEFAULT_INTERVAL,
+        unit=Unit.ns,
+        description="Time interval between shots",
+    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.ef_rabi_amplitude,
         params.ef_rabi_frequency,
@@ -151,12 +153,12 @@ class CheckEFRabi(QubexTask):
         ef_label = exp.ctx.resolve_ef_label(label)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
-            control_amplitude={label: self._get_calibration_value("control_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
+            control_amplitude={label: self.inputs[params.control_amplitude]},
             frequencies={
-                exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
-                ef_label: self._get_calibration_value("control_frequency_ef"),
-                exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
+                exp.ctx.resolve_ge_label(label): self.inputs[params.control_frequency],
+                ef_label: self.inputs[params.control_frequency_ef],
+                exp.ctx.resolve_read_label(label): self.inputs[params.readout_frequency],
             },
         ):
             # TODO(qubex): expose explicit GE preparation waveforms through
@@ -169,8 +171,8 @@ class CheckEFRabi(QubexTask):
             result = exp.obtain_ef_rabi_params(
                 targets=label,
                 time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                n_shots=self.shots,
+                shot_interval=self.interval,
                 plot=False,
             )
         if self._validation_error(result.rabi_params[ef_label], ef_label) is None:

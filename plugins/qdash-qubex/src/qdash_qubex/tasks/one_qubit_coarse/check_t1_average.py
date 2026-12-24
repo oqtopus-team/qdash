@@ -17,6 +17,7 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -77,6 +78,8 @@ class CheckT1Average(QubexTask):
         **required_rabi_normalization_inputs(),
     )
 
+    # Kept as entries, in declared order: readout_duration comes from a shared helper, and
+    # interval's default is the integral float Qubex declares, which int_param cannot record.
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
@@ -97,13 +100,12 @@ class CheckT1Average(QubexTask):
             default=DEFAULT_INTERVAL,
             description="Time interval for T1 time",
         ),
-        "n_runs": RunParameterSpec(
-            unit=Unit.none,
-            value_type="int",
-            default=10,
-            description="Number of T1 measurement repetitions",
-        ),
     }
+    n_runs = int_param(
+        default=10,
+        unit=Unit.none,
+        description="Number of T1 measurement repetitions",
+    )
 
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t1_average,
@@ -112,7 +114,7 @@ class CheckT1Average(QubexTask):
 
     def get_progress_plan(self) -> ProgressPlan:
         """Return one progress phase per repeated T1 measurement."""
-        n_runs = int(self.run_parameters["n_runs"].get_value())
+        n_runs = self.n_runs
         return ProgressPlan(n_runs, n_runs)
 
     @override
@@ -121,7 +123,7 @@ class CheckT1Average(QubexTask):
         label = self.get_qubit_label(backend, qid)
         labels = [label]
 
-        n_runs = int(self.run_parameters["n_runs"].get_value())
+        n_runs = self.n_runs
 
         t1_values = []
         t1_err_values = []
@@ -130,7 +132,7 @@ class CheckT1Average(QubexTask):
 
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
         ):
             for _ in range(n_runs):
                 result = exp.t1_experiment(

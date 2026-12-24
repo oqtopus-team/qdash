@@ -14,7 +14,9 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
+    float_param,
     inputs,
+    int_param,
     outputs,
     r2_quality_metrics,
 )
@@ -78,6 +80,8 @@ class CreateEFHPIPulse(QubexTask):
         ),
         params.ef_rabi_r2.required(ui_group="EF Rabi normalization", ui_group_collapsed=True),
     )
+    # Kept as entries: readout_duration comes from a shared helper, and postprocess validates
+    # the raw duration so an invalid value is rejected.
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "ef_hpi_duration": RunParameterSpec(
@@ -86,19 +90,17 @@ class CreateEFHPIPulse(QubexTask):
             default=HPI_DURATION,
             description="EF half-pi pulse duration",
         ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Shots per EF half-pi calibration point",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_INTERVAL,
-            description="Time interval between shots",
-        ),
     }
+    shots = int_param(
+        default=CALIBRATION_SHOTS,
+        unit=Unit.au,
+        description="Shots per EF half-pi calibration point",
+    )
+    interval = float_param(
+        default=DEFAULT_INTERVAL,
+        unit=Unit.ns,
+        description="Time interval between shots",
+    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.ef_hpi_amplitude,
         params.ef_hpi_duration,
@@ -112,20 +114,20 @@ class CreateEFHPIPulse(QubexTask):
         ef_label = exp.ctx.resolve_ef_label(label)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
-            control_amplitude={label: self._get_calibration_value("control_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
+            control_amplitude={label: self.inputs[params.control_amplitude]},
             frequencies={
-                exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
-                ef_label: self._get_calibration_value("control_frequency_ef"),
-                exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
+                exp.ctx.resolve_ge_label(label): self.inputs[params.control_frequency],
+                ef_label: self.inputs[params.control_frequency_ef],
+                exp.ctx.resolve_read_label(label): self.inputs[params.readout_frequency],
             },
         ):
             result = exp.calibrate_ef_hpi_pulse(
                 targets=label,
                 duration=self.run_parameters["ef_hpi_duration"].get_value(),
                 r2_threshold=self.r2_threshold,
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                n_shots=self.shots,
+                shot_interval=self.interval,
                 plot=False,
             )
         if not self.r2_is_lower_than_threshold(result.data[ef_label].r2):

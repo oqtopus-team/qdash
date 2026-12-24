@@ -100,7 +100,7 @@ class CheckPIPulse(QubexTask):
         label = self.get_qubit_label(backend, qid)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
         ):
             result = exp.repeat_sequence(
                 sequence={label: exp.pi_pulse[label]},

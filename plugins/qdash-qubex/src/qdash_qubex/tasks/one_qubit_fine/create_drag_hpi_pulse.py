@@ -140,8 +140,8 @@ class CreateDRAGHPIPulse(QubexTask):
         labels = [label]
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
-            control_amplitude={label: self._get_calibration_value("control_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
+            control_amplitude={label: self.inputs[params.control_amplitude]},
         ):
             result = exp.calibrate_drag_hpi_pulse(
                 targets=labels,
