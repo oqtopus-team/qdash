@@ -39,7 +39,7 @@ from qdash_laboneq.backend import AcquisitionResult, ExperimentRequest, LabOneQB
 from qdash_laboneq.backend.mapping import PARAMETER_MAP
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from qdash_laboneq.analysis.fitting import FitResult
     from qdash_laboneq.backend.qpu import QuantumElementView
@@ -96,7 +96,15 @@ class LabOneQTask(BaseTask):
             ValueError: If the value is not a positive integral number.
 
         """
-        value = self.run_int(key)
+        return self.positive_count(key, self.run_int(key))
+
+    def positive_count(self, key: str, value: int) -> int:
+        """Return ``value``, read from run parameter ``key``, checked to be positive.
+
+        Raises:
+            ValueError: If the value is below one.
+
+        """
         if value < 1:
             raise ValueError(
                 f"{self.name} run parameter {key!r} must be a positive integer: {value}"
@@ -112,7 +120,16 @@ class LabOneQTask(BaseTask):
                 increase.
 
         """
-        values = np.asarray(self.run_sweep(key), dtype=np.float64)
+        return self.increasing_points(key, self.run_sweep(key))
+
+    def increasing_points(self, key: str, points: Sequence[float]) -> np.ndarray:
+        """Return ``points``, read from sweep run parameter ``key``, as an increasing array.
+
+        Raises:
+            ValueError: If there are fewer than two points or they do not increase.
+
+        """
+        values = np.asarray(points, dtype=np.float64)
         if values.size < 2 or np.any(np.diff(values) <= 0):
             raise ValueError(
                 f"{self.name} run parameter {key!r} needs at least two increasing points"

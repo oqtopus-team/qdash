@@ -193,6 +193,17 @@ _EXPERIMENTAL: Final = frozenset(
         "ReanalysisInputError",
         "ReanalysisParameterError",
         "ReanalysisQubitError",
+        # Typed task parameter access.
+        "TaskInputs",
+        "RunParam",
+        "int_param",
+        "float_param",
+        "bool_param",
+        "str_param",
+        "optional_float_param",
+        "float_sweep_param",
+        "int_sweep_param",
+        "float_list_param",
         # Resolving declared inputs from stored calibration records.
         "ResolvedInputs",
         "resolve_database_inputs",

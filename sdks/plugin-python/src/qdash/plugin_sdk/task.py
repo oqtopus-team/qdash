@@ -3,15 +3,18 @@
 import itertools
 import logging
 import math
-import numbers
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
+from typing_extensions import TypeVar
+
+from qdash.plugin_sdk._values import _as_float, _as_int, _as_number, _convert_unit, _is_scalar_bool
 from qdash.plugin_sdk.backend import BaseBackend
 from qdash.plugin_sdk.batch_runner import BatchRunner, _removed_hooks_error
 from qdash.plugin_sdk.figures import FigureLike
 from qdash.plugin_sdk.input_resolution import resolve_database_inputs
+from qdash.plugin_sdk.parameter_spec import ParameterDef, ParameterRef
 from qdash.plugin_sdk.parameters import (
     SWEEP_VALUE_TYPES,
     InputParameterModel,
@@ -28,9 +31,10 @@ from qdash.plugin_sdk.parameters import (
 )
 from qdash.plugin_sdk.qubit import resolve_qid
 from qdash.plugin_sdk.results import PostProcessResult, RunResult, _is_finite_real
-from qdash.plugin_sdk.units import Unit, convert_unit, normalize_unit_label
+from qdash.plugin_sdk.run_params import RunParam
+from qdash.plugin_sdk.units import Unit
 
-__all__ = ["BaseTask"]
+__all__ = ["BaseTask", "TaskInputs"]
 
 
 logger = logging.getLogger(__name__)
@@ -40,6 +44,8 @@ _QUBIT_ROLES = ("self", "control", "target")
 
 OutputValue = float | int | str | tuple[float | int, float | int | None]
 """One output :meth:`BaseTask.accept` takes: a value, or a ``(value, error)`` pair."""
+
+_V = TypeVar("_V")
 
 # Hooks removed from the task contract, each with the hook that replaces it.
 _REMOVED_TASK_HOOKS = {
@@ -97,6 +103,7 @@ class BaseTask(ABC):
         if error is not None:
             raise error
         cls.__qdash_definition_order__ = next(_DEFINITION_ORDER)
+        _merge_run_params(cls)
         task_name = cls.name
         # Intermediate base classes (empty name) are neither validated nor registered.
         if not task_name:
@@ -459,6 +466,15 @@ class BaseTask(ABC):
         owner = next(klass for klass in cls.__mro__ if "batch_runner" in vars(klass))
         return owner is not BaseTask and vars(owner)["batch_runner"] is not None
 
+    @property
+    def inputs(self) -> "TaskInputs":
+        """Typed access to the resolved calibration inputs, keyed by parameter definition.
+
+        ``self.inputs[params.t1]`` returns the input ``input_spec`` declares for that
+        definition, read from :attr:`input_parameters` when called; see :class:`TaskInputs`.
+        """
+        return TaskInputs(self)
+
     def _run_model(self, key: str) -> RunParameterModel:
         # A re-execution replays a snapshot recorded before a run parameter was added to
         # run_spec, so a declared key missing from run_parameters reads its default.
@@ -619,7 +635,8 @@ class BaseTask(ABC):
         ------
             KeyError: The task declares no input parameter ``key``.
             ValueError: The value is a bool or not finite, or it cannot be converted to
-                ``unit`` (no stored unit, an unknown unit, or another unit family).
+                ``unit`` (no stored unit, an unknown unit, another unit family, or a result
+                that overflows to infinity).
             TypeError: The value is not a number.
 
         """
@@ -630,18 +647,7 @@ class BaseTask(ABC):
         value = _as_float(model.value, description)
         if unit is None:
             return value
-        target = normalize_unit_label(unit)
-        source = normalize_unit_label(model.unit)
-        if source == target:
-            return value
-        if source == Unit.none:
-            raise ValueError(f"{description} has no unit to convert to {str(target)!r}")
-        try:
-            return convert_unit(value, source, target)
-        except ValueError as e:
-            raise ValueError(
-                f"{description} in {str(source)!r} does not convert to {str(target)!r}: {e}"
-            ) from e
+        return _convert_unit(value, model.unit, unit, description)
 
     def input_str(self, key: str) -> str | None:
         """Return calibration input ``key`` as a string, or ``None`` when it is missing.
@@ -662,7 +668,10 @@ class BaseTask(ABC):
     def accept(
         self,
         *,
-        outputs: Mapping[str, OutputValue] | None = None,
+        outputs: Mapping[str, OutputValue]
+        | Mapping[ParameterDef[Any], OutputValue]
+        | Mapping[str | ParameterDef[Any], OutputValue]
+        | None = None,
         figures: Sequence[FigureLike] = (),
         raw_data: Sequence[Any] = (),
         warnings: Sequence[TaskWarning] = (),
@@ -670,7 +679,8 @@ class BaseTask(ABC):
     ) -> PostProcessResult:
         """Return an accepted result with ``outputs`` built from :attr:`output_spec`.
 
-        Each output is a value or a ``(value, error)`` pair. Fresh
+        Each output is a value or a ``(value, error)`` pair, keyed by its name or by its
+        :class:`~qdash.plugin_sdk.ParameterDef` (``{params.t1: (t1, t1_error)}``). Fresh
         :class:`~qdash.plugin_sdk.OutputParameterModel` instances are built from the
         declarations, so :attr:`output_parameters` is never changed and one task instance
         can build a result per qid of a batch. Only the outputs given are returned;
@@ -678,11 +688,13 @@ class BaseTask(ABC):
 
         Raises:
         ------
-            ValueError: An output is not declared in ``output_spec``, a value or error is a
-                bool or not finite, or a quality metric is invalid.
+            ValueError: An output is not declared in ``output_spec`` or is given twice (by
+                name and by definition), a value or error is a bool or not finite, or a
+                quality metric is invalid.
+            TypeError: An output key is neither a name nor a ``ParameterDef``.
 
         """
-        given = dict(outputs or {})
+        given = _output_values(outputs)
         declared = type(self).output_spec
         unknown = sorted(set(given) - set(declared))
         if unknown:
@@ -780,52 +792,201 @@ class BaseTask(ABC):
         return bool(self.task_type == TaskTypes.MUX)
 
 
-def _is_scalar_bool(value: object) -> bool:
-    """Whether ``value`` is a Python bool or a NumPy boolean scalar, never an array.
+class TaskInputs:
+    """Read a task's calibration inputs by parameter definition, typed by the definition.
 
-    NumPy names its scalar ``bool_`` in 1.x and ``bool`` in 2.x; NumPy is never imported.
+    ``task.inputs[params.t1]`` finds the ``input_spec`` entry that reads ``params.t1``: the
+    one whose parameter name (``parameter_name``, else its key) is the definition's name and
+    whose ``qid_role`` matches. A bare ``ParameterDef`` matches ``qid_role="self"``; a
+    ``ParameterRef`` such as ``params.t1.role("control")`` matches its role. The value is
+    read from the task's ``input_parameters`` on every access, never cached, so a batch
+    that swaps ``input_parameters`` per qid reads each qid's own values. An input that
+    ``input_spec`` declares is missing when its value is ``None`` or ``input_parameters`` has
+    no entry for it, as after a re-execution snapshot recorded before it was declared. A value
+    is decoded with the input's ``value_type``: ``"int"`` reads as ``int``, any other as a
+    finite ``float``.
     """
-    kind = type(value)
-    return isinstance(value, bool) or (
-        kind.__module__ == "numpy" and kind.__name__ in ("bool", "bool_")
-    )
+
+    __slots__ = ("_task",)
+
+    def __init__(self, task: BaseTask) -> None:
+        """Bind the view to ``task``; use :attr:`BaseTask.inputs` instead."""
+        self._task = task
+
+    def __getitem__(self, key: ParameterDef[_V] | ParameterRef[_V]) -> _V:
+        """Return the input ``key`` names; it must be resolved.
+
+        Raises:
+            KeyError: ``input_spec`` declares no input for ``key``.
+            ValueError: Several inputs match ``key``, the input is missing, or it is a bool,
+                not finite, or (for an ``"int"`` input) not integral.
+            TypeError: ``key`` is not a definition, or the value is not a number.
+        """
+        name = self._resolve(key)
+        model = self._task.input_parameters.get(name)
+        description = self._task._describe("input", name)
+        if model is None or model.value is None:
+            raise ValueError(f"{description} is missing")
+        return cast("_V", _decode_input(model.value, model.value_type, description))
+
+    def get(
+        self, key: ParameterDef[_V] | ParameterRef[_V], *, unit: Unit | str | None = None
+    ) -> _V | None:
+        """Return the input ``key`` names, or ``None`` when it is missing.
+
+        With ``unit``, a float input stored in another frequency or time unit is converted
+        to it, as :meth:`BaseTask.input_float` does. An ``"int"`` input is never converted.
+
+        Raises:
+            KeyError: ``input_spec`` declares no input for ``key``.
+            ValueError: Several inputs match ``key``; the value is a bool, not finite, or
+                (for an ``"int"`` input) not integral; or it cannot be converted to ``unit``
+                (no stored unit, an unknown unit, another unit family, an ``"int"`` input, or
+                a result that overflows to infinity).
+            TypeError: ``key`` is not a definition, or the value is not a number.
+        """
+        name = self._resolve(key)
+        model = self._task.input_parameters.get(name)
+        if model is None or model.value is None:
+            return None
+        description = self._task._describe("input", name)
+        value = _decode_input(model.value, model.value_type, description)
+        if unit is None:
+            return cast("_V", value)
+        if model.value_type == "int":
+            raise ValueError(f"{description} is an integer and is not converted to a unit")
+        return cast("_V", _convert_unit(float(value), model.unit, unit, description))
+
+    def _resolve(self, key: ParameterDef[Any] | ParameterRef[Any]) -> str:
+        """Return the ``input_spec`` key that reads ``key``."""
+        if isinstance(key, ParameterDef):
+            definition, role = key, "self"
+        elif isinstance(key, ParameterRef):
+            definition, role = key.parameter, key.qid_role or "self"
+        else:
+            raise TypeError(f"Inputs are read by ParameterDef or ParameterRef, not {key!r}")
+        task = self._task
+        matches = [
+            spec_key
+            for spec_key, spec in task.input_spec.items()
+            if (spec.parameter_name or spec_key) == definition.name
+            and (spec.qid_role or "self") == role
+        ]
+        owner = task.name or type(task).__name__
+        if not matches:
+            raise KeyError(
+                f"{owner} declares no input for parameter {definition.name!r} "
+                f"with qid_role {role!r}"
+            )
+        if len(matches) > 1:
+            raise ValueError(
+                f"{owner} declares parameter {definition.name!r} with qid_role {role!r} as "
+                f"several inputs ({', '.join(repr(match) for match in matches)}); read one "
+                "by its key with input_float or input_int"
+            )
+        return matches[0]
 
 
-def _as_number(value: object, description: str) -> int | float:
-    """Return ``value`` as a finite ``int`` or ``float``; NumPy numbers are converted.
+def _decode_input(value: object, value_type: str, description: str) -> int | float:
+    if value_type == "int":
+        return _as_int(value, description)
+    return _as_float(value, description)
+
+
+def _output_values(
+    outputs: Mapping[str, OutputValue]
+    | Mapping[ParameterDef[Any], OutputValue]
+    | Mapping[str | ParameterDef[Any], OutputValue]
+    | None,
+) -> dict[str, OutputValue]:
+    """Return ``outputs`` keyed by name, a ``ParameterDef`` key replaced by its name."""
+    given: dict[str, OutputValue] = {}
+    for key, item in (outputs or {}).items():
+        if isinstance(key, ParameterDef):
+            name = key.name
+        elif isinstance(key, str):
+            name = key
+        else:
+            raise TypeError(f"An output is keyed by its name or ParameterDef, not {key!r}")
+        if name in given:
+            raise ValueError(f"Output {name!r} is given more than once")
+        given[name] = item
+    return given
+
+
+def _merge_run_params(cls: type[BaseTask]) -> None:
+    """Merge the ``RunParam`` attributes of ``cls`` and its bases into ``cls.run_spec``.
+
+    A class without any ``RunParam`` keeps its ``run_spec`` untouched. Otherwise
+    ``cls.run_spec`` becomes a new dict and no base class's dict is changed. When the class
+    declares ``run_spec`` itself, the dict holds the inherited ``RunParam`` specs, then the
+    class's ``RunParam`` specs and ``run_spec`` entries in the order the class body writes
+    them. Otherwise it holds the inherited ``run_spec`` without the entries an inherited
+    ``RunParam`` contributed, followed by the spec of every ``RunParam`` in effect, base
+    classes first. A subclass replaces an inherited ``RunParam`` by assigning another to the
+    same attribute.
 
     Raises:
-        ValueError: ``value`` is a bool (Python or NumPy) or not finite.
-        TypeError: ``value`` is not a real number.
+        TypeError: A ``RunParam`` replaces another kind of attribute of a base class, or
+            another kind of attribute replaces an inherited ``RunParam``, or two run
+            parameters (two ``RunParam`` attributes, or a ``RunParam`` and an entry of the
+            ``run_spec`` the class itself declares) use the same name.
     """
-    if _is_bool_like(value):
-        raise ValueError(f"{description} must be a number, not a bool: {value!r}")
-    if not isinstance(value, numbers.Real):
-        raise TypeError(f"{description} must be a number: {value!r}")
-    if isinstance(value, numbers.Integral):
-        return int(value)
-    try:
-        number = float(value)
-    except OverflowError:
-        number = math.inf
-    if not math.isfinite(number):
-        raise ValueError(f"{description} must be finite: {value!r}")
-    return number
-
-
-def _as_float(value: object, description: str) -> float:
-    number = _as_number(value, description)
-    try:
-        return float(number)
-    except OverflowError as e:
-        raise ValueError(f"{description} must be finite: {value!r}") from e
-
-
-def _as_int(value: object, description: str) -> int:
-    number = _as_number(value, description)
-    if isinstance(number, float) and not number.is_integer():
-        raise ValueError(f"{description} must be an integer: {value!r}")
-    return int(number)
+    effective: dict[str, RunParam[Any]] = {}
+    contributed: set[str] = set()
+    plain: set[str] = set()
+    for klass in reversed(cls.__mro__):
+        for attribute, value in vars(klass).items():
+            if isinstance(value, RunParam):
+                if attribute in plain:
+                    raise TypeError(
+                        f"{cls.__name__}.{attribute}: run parameter {value.key!r} replaces an "
+                        "attribute of a base class; rename the attribute and pass name= to "
+                        "keep the run parameter name"
+                    )
+                effective[attribute] = value
+                contributed.add(value.key)
+            elif attribute in effective:
+                raise TypeError(
+                    f"{klass.__name__}.{attribute} replaces run parameter "
+                    f"{effective[attribute].key!r} inherited as a RunParam"
+                )
+            else:
+                plain.add(attribute)
+    if not effective:
+        return
+    descriptor_specs: dict[str, RunParameterSpec] = {}
+    for attribute, descriptor in effective.items():
+        if descriptor.key in descriptor_specs:
+            raise TypeError(
+                f"{cls.__name__}.{attribute} declares run parameter {descriptor.key!r}, "
+                "which another RunParam attribute already declares"
+            )
+        descriptor_specs[descriptor.key] = descriptor.spec
+    own = vars(cls)
+    declared = own.get("run_spec")
+    if declared is None:
+        base = {key: spec for key, spec in cls.run_spec.items() if key not in contributed}
+        cls.run_spec = {**base, **descriptor_specs}
+        return
+    duplicated = sorted(set(declared) & set(descriptor_specs))
+    if duplicated:
+        raise TypeError(
+            f"{cls.__name__} declares run parameter "
+            f"{', '.join(repr(key) for key in duplicated)} in both run_spec and a RunParam"
+        )
+    # Inherited RunParams first, then the class's own declarations in the order written.
+    merged = {
+        descriptor.key: descriptor.spec
+        for attribute, descriptor in effective.items()
+        if own.get(attribute) is not descriptor
+    }
+    for attribute, value in own.items():
+        if attribute == "run_spec":
+            merged.update(declared)
+        elif isinstance(value, RunParam):
+            merged[value.key] = value.spec
+    cls.run_spec = merged
 
 
 def _expand_sweep(value_type: str, bounds: tuple[Any, ...], description: str) -> list[int | float]:
