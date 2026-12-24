@@ -105,6 +105,7 @@ def _standard_error(value: Any) -> float | None:
 class _RamseyRun:
     sweeps: list[_RamseySweep] = field(default_factory=list)
     acquisition_error: str | None = None
+    incomplete_sweep: _RamseySweep | None = None
 
 
 class CheckAdaptiveRamsey(QubexTask):
@@ -226,6 +227,7 @@ class CheckAdaptiveRamsey(QubexTask):
                     f"{stage.capitalize()} Ramsey returned no data for {label}"
                 )
                 return None
+            sweep = _RamseySweep(stage, drive_ghz, data)
             # Qubex can return the full requested delay axis after dropping a capture.
             if data.data.shape != delays.shape or data.sweep_range.shape != delays.shape:
                 acquired.acquisition_error = (
@@ -233,8 +235,8 @@ class CheckAdaptiveRamsey(QubexTask):
                     f"(requested {delays.size}, returned IQ shape {data.data.shape} "
                     f"and delay shape {data.sweep_range.shape})"
                 )
+                acquired.incomplete_sweep = sweep
                 return None
-            sweep = _RamseySweep(stage, drive_ghz, data)
             acquired.sweeps.append(sweep)
             self._fit(sweep)
             return sweep.estimate
@@ -314,14 +316,19 @@ class CheckAdaptiveRamsey(QubexTask):
     @override
     def extract_raw_data(self, run_result: RunResult) -> list[PreFitRawData]:
         acquired = cast("_RamseyRun", run_result.raw_result)
+        sweeps = acquired.sweeps
+        if acquired.incomplete_sweep is not None:
+            sweeps = [*sweeps, acquired.incomplete_sweep]
         artifacts = []
-        for sweep in acquired.sweeps:
-            artifact = scan_raw_data(
-                sweep.data.target,
-                sweep.data.data,
-                {"delay_ns": sweep.data.sweep_range},
-                f"qubex.adaptive_ramsey.{sweep.stage}",
-            )
+        for sweep in sweeps:
+            source_type = f"qubex.adaptive_ramsey.{sweep.stage}"
+            if sweep is acquired.incomplete_sweep:
+                # Without capture indices, the remaining IQ values cannot be mapped to delays.
+                axes = {}
+                source_type += ".incomplete"
+            else:
+                axes = {"delay_ns": sweep.data.sweep_range}
+            artifact = scan_raw_data(sweep.data.target, sweep.data.data, axes, source_type)
             if artifact is not None:
                 artifacts.append(artifact)
         return artifacts

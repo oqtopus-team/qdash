@@ -10,7 +10,7 @@ from qubex.experiment.models.experiment_result import SweepData
 from qubex.experiment.models.rabi_param import RabiParam
 from qxpulse import FlatTop
 
-from qdash.plugin_sdk import InputParameterModel
+from qdash.plugin_sdk import InputParameterModel, PreFitRawData
 from qdash_qubex.tasks import CheckAdaptiveRamsey
 from qdash_qubex.tasks.one_qubit_coarse import check_adaptive_ramsey
 
@@ -98,9 +98,9 @@ def test_refines_the_reference_and_keeps_both_sweeps(setup_ramsey):
     np.testing.assert_array_equal(raw_fine.axes["delay_ns"], fine["sweep_range"])
 
 
-@pytest.mark.parametrize("missing_fine_sweep", [False, True])
+@pytest.mark.parametrize("fine_failure", [None, "empty", "partial"])
 def test_batch_uses_each_qubits_reference_and_keeps_its_sweeps(
-    setup_ramsey, monkeypatch, missing_fine_sweep
+    setup_ramsey, monkeypatch, fine_failure
 ):
     task, exp, backend = setup_ramsey
     exp.get_qubit_label.side_effect = lambda qid: f"Q{qid:02d}"
@@ -121,13 +121,17 @@ def test_batch_uses_each_qubits_reference_and_keeps_its_sweeps(
     runner = task.batch_runner
     qids = list(control_frequencies)
 
-    if missing_fine_sweep:
+    if fine_failure is not None:
         acquire = exp.sweep_parameter.side_effect
 
         def drop_fine_sweep(**kwargs):
-            if exp.sweep_parameter.call_count == 2:
+            if exp.sweep_parameter.call_count != 2:
+                return acquire(**kwargs)
+            if fine_failure == "empty":
                 return SimpleNamespace(data={})
-            return acquire(**kwargs)
+            result = acquire(**kwargs)
+            result.data[LABEL].data = np.delete(result.data[LABEL].data, 10)
+            return result
 
         exp.sweep_parameter.side_effect = drop_fine_sweep
 
@@ -143,15 +147,15 @@ def test_batch_uses_each_qubits_reference_and_keeps_its_sweeps(
     artifacts = runner.extract_raw_data(backend, batch, qids)
     assert artifacts is not None
     assert {qid: [item.target for item in data] for qid, data in artifacts.items()} == {
-        "0": ["Q00"] if missing_fine_sweep else ["Q00", "Q00"],
+        "0": ["Q00"] if fine_failure == "empty" else ["Q00", "Q00"],
         "4": ["Q04", "Q04"],
     }
     for qid, coarse_frequency in control_frequencies.items():
         result = runner.postprocess(backend, "run-id", batch, qid)
         assert result is not None
-        if qid == "0" and missing_fine_sweep:
+        if qid == "0" and fine_failure is not None:
             assert result.validation_error is not None
-            assert "Fine Ramsey returned no data for Q00" in result.validation_error
+            assert "Fine Ramsey" in result.validation_error
             assert all(parameter.value is None for parameter in result.output_parameters.values())
             assert len(result.figures) == 1
             assert "selected" not in result.figures[0].layout.title.text
@@ -161,6 +165,9 @@ def test_batch_uses_each_qubits_reference_and_keeps_its_sweeps(
             coarse_frequency + 0.00189
         )
         assert len(result.figures) == 2
+    if fine_failure == "partial":
+        assert artifacts["0"][-1].source_type == "qubex.adaptive_ramsey.fine.incomplete"
+        assert artifacts["0"][-1].axes == {}
     assert exp.params.readout_amplitude == {"Q00": 0.1, "Q04": 0.3}
 
 
@@ -253,18 +260,21 @@ def test_missing_uncertainty_does_not_reject_a_valid_fit(setup_ramsey, monkeypat
     ],
 )
 def test_incomplete_fine_acquisition_fails_without_losing_coarse_data(
-    setup_ramsey, failure, message
+    setup_ramsey, failure, message, tmp_path
 ):
     task, exp, backend = setup_ramsey
     acquire = exp.sweep_parameter.side_effect
+    partial_iq = None
 
     def fail_on_fine_sweep(**kwargs):
+        nonlocal partial_iq
         if exp.sweep_parameter.call_count == 1:
             return acquire(**kwargs)
         if failure == "empty":
             return SimpleNamespace(data={})
         result = acquire(**kwargs)
-        result.data[LABEL].data = np.delete(result.data[LABEL].data, 10)
+        partial_iq = np.delete(result.data[LABEL].data, 10)
+        result.data[LABEL].data = partial_iq
         return result
 
     exp.sweep_parameter.side_effect = fail_on_fine_sweep
@@ -275,9 +285,46 @@ def test_incomplete_fine_acquisition_fails_without_losing_coarse_data(
     assert result.validation_error is not None
     assert message in result.validation_error
     assert all(parameter.value is None for parameter in result.output_parameters.values())
-    assert len(result.figures) == len(task.extract_raw_data(run)) == 1
+    assert len(result.figures) == 1
+    artifacts = task.extract_raw_data(run)
+    assert "delay_ns" in artifacts[0].axes
+    if failure == "missing_point":
+        assert len(artifacts) == 2
+        partial = PreFitRawData.load_netcdf(artifacts[1].save_netcdf(tmp_path / "partial.nc"))
+        assert partial.source_type == "qubex.adaptive_ramsey.fine.incomplete"
+        assert partial.axes == {}
+        np.testing.assert_array_equal(partial.data, partial_iq)
+    else:
+        assert len(artifacts) == 1
     assert exp.sweep_parameter.call_count == 2
     assert exp.params.readout_amplitude == {LABEL: 0.1}
+
+
+def test_incomplete_acquisition_keeps_failure_reason_if_artifact_building_fails(
+    setup_ramsey, monkeypatch
+):
+    task, exp, backend = setup_ramsey
+    acquire = exp.sweep_parameter.side_effect
+
+    def drop_capture(**kwargs):
+        result = acquire(**kwargs)
+        result.data[LABEL].data = result.data[LABEL].data[:-1]
+        return result
+
+    exp.sweep_parameter.side_effect = drop_capture
+    make_artifact = Mock(side_effect=ValueError("Cannot encode IQ"))
+    monkeypatch.setattr(check_adaptive_ramsey, "scan_raw_data", make_artifact)
+
+    run = task.run(backend, "0")
+    exp.sweep_parameter.assert_called_once()
+    make_artifact.assert_not_called()
+    with pytest.raises(ValueError, match="Cannot encode IQ"):
+        task.extract_raw_data(run)
+    result = task.postprocess(backend, "run-id", run, "0")
+
+    assert result.validation_error is not None
+    assert "Coarse Ramsey on Q00 requires one IQ value for each delay" in result.validation_error
+    assert not result.figures
 
 
 def test_empty_coarse_acquisition_fails_without_starting_fine_sweep(setup_ramsey):
