@@ -24,7 +24,6 @@ from qdash.plugin_sdk import (
     run_logger,
     set_figure_role,
 )
-from qdash.plugin_sdk.quality_warnings import frequency_edge_warning
 from qdash_qubex import params
 from qdash_qubex.analysis.spectroscopy import (
     EstimateQubitFrequencyConfig,
@@ -51,6 +50,7 @@ from qdash_qubex.tasks._runtime.quel3_workarounds import (
     quel3_sweep_ports_workaround,
 )
 from qdash_qubex.tasks.base import QubexTask
+from qdash_qubex.tasks.cw._quality_warnings import frequency_edge_warning
 from qdash_qubex.tasks.cw._qubit_spectroscopy.analysis import (
     LOW_QUALITY_LEVEL,
     F01Estimate,

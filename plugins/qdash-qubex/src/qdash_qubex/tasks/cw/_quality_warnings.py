@@ -1,4 +1,4 @@
-"""Quality warnings several calibration tasks report on results they still accept.
+"""Quality warnings the Qubex CW tasks report on results they still accept.
 
 A frequency estimated within a few MHz of the range it was searched in is often the range
 clipping a peak that lies outside it, rather than the peak itself.
@@ -8,14 +8,9 @@ from __future__ import annotations
 
 import math
 
-from qdash.plugin_sdk.parameters import TaskWarning, _is_bool_like
+import numpy as np
 
-__all__ = [
-    "FLOAT_TOLERANCE",
-    "FREQUENCY_EDGE_MARGIN_GHZ",
-    "FREQUENCY_NEAR_WINDOW_EDGE",
-    "frequency_edge_warning",
-]
+from qdash.plugin_sdk import TaskWarning
 
 FREQUENCY_NEAR_WINDOW_EDGE = "frequency_near_window_edge"
 # How close to a search bound a frequency is flagged (GHz): one 5 MHz grid step.
@@ -41,7 +36,8 @@ def frequency_edge_warning(
     which leave nothing to compare against.
     """
     values = (frequency, low, high, margin_ghz)
-    if any(_is_bool_like(value) or not math.isfinite(value) for value in values):
+    # A bool passes math.isfinite as 0 or 1; NumPy's bool is not a bool subclass.
+    if any(isinstance(value, bool | np.bool_) or not math.isfinite(value) for value in values):
         return None
     if low >= high or margin_ghz < 0:
         return None

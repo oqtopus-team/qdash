@@ -80,6 +80,9 @@ before starting anything while `DEFAULT_BACKEND` is `fake`.
   configuration repository does not track offers a `ParameterExportCapability` alone, without
   `supports_sync=False`. A backend that leases shared lab resources can report the lease as a
   `SharedResourceCapability`.
+- `qdash.plugin_sdk.quality_warnings` is removed from `qdash-plugin-sdk`. Its
+  `frequency_edge_warning` is a Qubex CW spectroscopy heuristic and now lives in the
+  `qdash-qubex` plugin; a plugin that imported it defines its own edge check.
 
 #### Slack notifications move to the `qdash-slack` plugin
 
