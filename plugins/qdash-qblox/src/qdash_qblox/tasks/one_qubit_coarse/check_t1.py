@@ -12,12 +12,13 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
+    sweep_param,
 )
 from qdash_qblox.analysis.fitting import FitError, FitResult, fit_exponential_decay, project_iq
 from qdash_qblox.analysis.plotting import fit_figure
@@ -74,20 +75,14 @@ class CheckT1(QbloxTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         params.readout_frequency.optional(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "delay_range": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="np.arange",
-            default=(16, 200_016, 4_000),
-            description="Idle time after the X gate as [start, stop, step]",
-        ),
-        "repetitions": RunParameterSpec(
-            unit=Unit.none,
-            value_type="int",
-            default=1024,
-            description="Repetitions averaged per delay",
-        ),
-    }
+    delay_range = sweep_param(
+        value_type="np.arange",
+        default=(16, 200_016, 4_000),
+        dtype=int,
+        unit=Unit.ns,
+        description="Idle time after the X gate as [start, stop, step]",
+    )
+    repetitions = int_param(default=1024, description="Repetitions averaged per delay")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t1.with_description("T1 fitted from the decay of the projected IQ signal"),
     )
@@ -101,9 +96,9 @@ class CheckT1(QbloxTask):
                 invalid.
 
         """
-        delays_ns = check_delays_ns("delay_range", self.run_int_sweep("delay_range"))
-        repetitions = check_count("repetitions", self.run_int("repetitions"))
-        readout = self.input_hz("readout_frequency")
+        delays_ns = check_delays_ns("delay_range", self.delay_range)
+        repetitions = check_count("repetitions", self.repetitions)
+        readout = self.input_hz(params.readout_frequency)
         return ScheduleRequest(
             name=PROGRAM_NAME,
             element=element,
@@ -116,7 +111,7 @@ class CheckT1(QbloxTask):
             parameters={"repetitions": repetitions},
             inputs={
                 "readout_frequency_hz": self.frequency_hz(
-                    "readout_frequency", config, element, "readout"
+                    params.readout_frequency, config, element, "readout"
                 )
             },
         )
@@ -164,5 +159,5 @@ class CheckT1(QbloxTask):
             )
         error = fit.errors["tau"]
         return self.accept_fit(
-            result, figure, fit, {"t1": (t1_us, None if error is None else error / _NS_PER_US)}
+            result, figure, fit, {params.t1: (t1_us, None if error is None else error / _NS_PER_US)}
         )

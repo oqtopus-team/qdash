@@ -11,11 +11,12 @@ from qdash.plugin_sdk import (
     BaseBackend,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
+    int_param,
     outputs,
+    sweep_param,
 )
 from qdash_qm.analysis.fitting import FitError, FitResult, fit_lorentzian
 from qdash_qm.analysis.plotting import fit_figure
@@ -134,26 +135,22 @@ class CheckResonatorSpectroscopy(QMTask):
             "A readout operation on the resonator with an RF frequency near the resonance.",
         ),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "detuning_range": RunParameterSpec(
-            unit=Unit.Hz,
-            value_type="np.arange",
-            default=(-5_000_000, 5_000_000, 100_000),
-            description="Offset from the resonator's configured frequency as [start, stop, step]",
-        ),
-        "n_avg": RunParameterSpec(
-            unit=Unit.none,
-            value_type="int",
-            default=1_000,
-            description="Repetitions averaged on the controller per frequency",
-        ),
-        "relaxation_ns": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=10_000,
-            description="Wait after each readout for the resonator to ring down",
-        ),
-    }
+    detuning_range = sweep_param(
+        value_type="np.arange",
+        default=(-5_000_000, 5_000_000, 100_000),
+        dtype=int,
+        unit=Unit.Hz,
+        description="Offset from the resonator's configured frequency as [start, stop, step]",
+    )
+    n_avg = int_param(
+        default=1_000,
+        description="Repetitions averaged on the controller per frequency",
+    )
+    relaxation_ns = int_param(
+        default=10_000,
+        unit=Unit.ns,
+        description="Wait after each readout for the resonator to ring down",
+    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.readout_frequency.with_description(
             "Resonance fitted with a Lorentzian to the IQ magnitude"
@@ -168,9 +165,9 @@ class CheckResonatorSpectroscopy(QMTask):
             ValueError: If the sweep is not strictly increasing integers or a count is invalid.
 
         """
-        detunings_hz = check_sweep("detuning_range", self.run_int_sweep("detuning_range"))
-        n_avg = check_count("n_avg", self.run_int("n_avg"))
-        relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
+        detunings_hz = check_sweep("detuning_range", self.detuning_range)
+        n_avg = check_count("n_avg", self.n_avg)
+        relaxation_ns = check_wait_ns("relaxation_ns", self.relaxation_ns)
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,
@@ -234,7 +231,10 @@ class CheckResonatorSpectroscopy(QMTask):
         error = fit.errors["center"]
         return self.accept(
             outputs={
-                "readout_frequency": (center_ghz, None if error is None else error / _HZ_PER_GHZ)
+                params.readout_frequency: (
+                    center_ghz,
+                    None if error is None else error / _HZ_PER_GHZ,
+                )
             },
             figures=[figure],
             quality_metrics=quality,

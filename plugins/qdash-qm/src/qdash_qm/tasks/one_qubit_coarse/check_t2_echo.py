@@ -12,12 +12,13 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
+    sweep_param,
 )
 from qdash_qm.analysis.fitting import FitError, FitResult, fit_exponential_decay, project_iq
 from qdash_qm.analysis.plotting import fit_figure
@@ -141,26 +142,19 @@ class CheckT2Echo(QMTask):
         params.qubit_frequency.optional(),
         params.readout_frequency.optional(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "delay_range": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="np.arange",
-            default=(32, 120_032, 3_000),
-            description="Total echo wait, split evenly around the x180, as [start, stop, step]",
-        ),
-        "n_avg": RunParameterSpec(
-            unit=Unit.none,
-            value_type="int",
-            default=200,
-            description="Repetitions averaged on the controller per delay",
-        ),
-        "relaxation_ns": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=500_000,
-            description="Wait after each readout for the qubit to relax",
-        ),
-    }
+    delay_range = sweep_param(
+        value_type="np.arange",
+        default=(32, 120_032, 3_000),
+        dtype=int,
+        unit=Unit.ns,
+        description="Total echo wait, split evenly around the x180, as [start, stop, step]",
+    )
+    n_avg = int_param(default=200, description="Repetitions averaged on the controller per delay")
+    relaxation_ns = int_param(
+        default=500_000,
+        unit=Unit.ns,
+        description="Wait after each readout for the qubit to relax",
+    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t2_echo.with_description("T2 echo fitted from the decay of the projected IQ signal"),
     )
@@ -174,16 +168,16 @@ class CheckT2Echo(QMTask):
                 each half is a valid QUA wait, or a count is invalid.
 
         """
-        delays_ns = check_sweep("delay_range", self.run_int_sweep("delay_range"))
+        delays_ns = check_sweep("delay_range", self.delay_range)
         if delays_ns[0] < _MIN_ECHO_NS or any(d % _ECHO_GRID_NS for d in delays_ns):
             raise ValueError(
                 f"delay_range must be multiples of {_ECHO_GRID_NS} ns of at least "
                 f"{_MIN_ECHO_NS} ns, so each half is a valid QUA wait"
             )
-        n_avg = check_count("n_avg", self.run_int("n_avg"))
-        relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
-        drive_hz = self.input_float("qubit_frequency", unit=Unit.Hz)
-        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
+        n_avg = check_count("n_avg", self.n_avg)
+        relaxation_ns = check_wait_ns("relaxation_ns", self.relaxation_ns)
+        drive_hz = self.inputs.get(params.qubit_frequency, unit=Unit.Hz)
+        readout_hz = self.inputs.get(params.readout_frequency, unit=Unit.Hz)
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,
@@ -252,7 +246,7 @@ class CheckT2Echo(QMTask):
             )
         error = fit.errors["tau"]
         return self.accept(
-            outputs={"t2_echo": (t2_us, None if error is None else error / _NS_PER_US)},
+            outputs={params.t2_echo: (t2_us, None if error is None else error / _NS_PER_US)},
             figures=[figure],
             quality_metrics=quality,
         )
