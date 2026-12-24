@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import traceback
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from prefect import get_run_logger
 
@@ -59,6 +59,14 @@ __all__ = [
     "ExecutionRunner",
     "TaskRunResult",
 ]
+
+
+class _ExecutedRun(NamedTuple):
+    """A planned call that ran to completion, ready to be merged into the session."""
+
+    executed_context: TaskContext
+    task_type: str
+    update_calibration_parameters: bool
 
 
 class ExecutionRunner:
@@ -276,36 +284,22 @@ class ExecutionRunner:
             Task output parameters including task_id. When the task fails, the
             raised exception carries the failed run's id as ``qdash_task_id``.
         """
-        # Forget first: a rerun that fails while being prepared must not leave the
-        # previous run's outcome for its siblings.
-        self.forget_distributed_runs(task_name, invocation, [qid])
-        task_instance, task_type, update_calibration_parameters = self._plan_task_run(
-            task_name, [qid], parameters, invocation
-        )
-        exec_context = self._prepare_execution_context(
-            qid,
-            upstream_id,
-            update_calibration_parameters=update_calibration_parameters,
-        )
-        planned_ids = self._register_planned_runs(
-            exec_context, task_name, task_type, [qid], invocation
-        )
-        try:
-            executed_context = self._run_prefect_task(task_instance, exec_context, qid)
-        except Exception as exc:
-            self._fail_running_tasks(exec_context, task_name, task_type, [qid], exc)
-            attach_task_ids(exc, planned_ids)
-            # A representative rejected after MUX distribution has already recorded
-            # its siblings' runs on the context it was given.
-            self._track_distributed_runs(exec_context, task_name, task_type, [qid], invocation)
-            raise
-
-        return self._merge_and_extract_results(
-            executed_context,
+        run = self._execute_planned_run(
             task_name,
-            task_type,
+            [qid],
+            parameters,
+            upstream_id,
+            invocation,
+            lambda task_instance, exec_context: self._run_prefect_task(
+                task_instance, exec_context, qid
+            ),
+        )
+        return self._merge_and_extract_results(
+            run.executed_context,
+            task_name,
+            run.task_type,
             qid,
-            update_calibration_parameters=update_calibration_parameters,
+            update_calibration_parameters=run.update_calibration_parameters,
             invocation=invocation,
         )
 
@@ -332,11 +326,47 @@ class ExecutionRunner:
         if not qids:
             return {}
 
+        run = self._execute_planned_run(
+            task_name,
+            qids,
+            parameters,
+            upstream_id,
+            invocation,
+            lambda task_instance, exec_context: self._run_prefect_batch_task(
+                task_instance, exec_context, qids, mux_fanout=mux_fanout
+            ),
+        )
+        return self._merge_and_extract_batch_results(
+            run.executed_context,
+            task_name,
+            run.task_type,
+            qids,
+            update_calibration_parameters=run.update_calibration_parameters,
+            invocation=invocation,
+        )
+
+    def _execute_planned_run(
+        self,
+        task_name: str,
+        qids: list[str],
+        parameters: Mapping[str, Any] | None,
+        upstream_id: str | None,
+        invocation: TaskInvocation | None,
+        execute: Callable[[BaseTask, TaskContext], TaskContext],
+    ) -> _ExecutedRun:
+        """Plan the call on ``qids``, run it with ``execute``, and return the executed context.
+
+        On failure the runs left running are failed, the exception carries the planned
+        task ids, and any runs already distributed to MUX siblings are tracked before
+        the exception propagates.
+        """
+        # Forget first: a rerun that fails while being prepared must not leave the
+        # previous run's outcome for its siblings.
         self.forget_distributed_runs(task_name, invocation, qids)
         task_instance, task_type, update_calibration_parameters = self._plan_task_run(
             task_name, qids, parameters, invocation
         )
-        exec_context = self._prepare_batch_execution_context(
+        exec_context = self._prepare_execution_context(
             qids,
             upstream_id,
             update_calibration_parameters=update_calibration_parameters,
@@ -345,23 +375,15 @@ class ExecutionRunner:
             exec_context, task_name, task_type, qids, invocation
         )
         try:
-            executed_context = self._run_prefect_batch_task(
-                task_instance, exec_context, qids, mux_fanout=mux_fanout
-            )
+            executed_context = execute(task_instance, exec_context)
         except Exception as exc:
             self._fail_running_tasks(exec_context, task_name, task_type, qids, exc)
             attach_task_ids(exc, planned_ids)
+            # A representative rejected after MUX distribution has already recorded
+            # its siblings' runs on the context it was given.
             self._track_distributed_runs(exec_context, task_name, task_type, qids, invocation)
             raise
-
-        return self._merge_and_extract_batch_results(
-            executed_context,
-            task_name,
-            task_type,
-            qids,
-            update_calibration_parameters=update_calibration_parameters,
-            invocation=invocation,
-        )
+        return _ExecutedRun(executed_context, task_type, update_calibration_parameters)
 
     def _plan_task_run(
         self,
@@ -444,24 +466,12 @@ class ExecutionRunner:
 
     def _prepare_execution_context(
         self,
-        qid: str,
-        upstream_id: str | None,
-        *,
-        update_calibration_parameters: bool,
-    ) -> TaskContext:
-        """Prepare the batch TaskContext for ``[qid]``."""
-        return self._prepare_batch_execution_context(
-            [qid], upstream_id, update_calibration_parameters=update_calibration_parameters
-        )
-
-    def _prepare_batch_execution_context(
-        self,
         qids: list[str],
         upstream_id: str | None,
         *,
         update_calibration_parameters: bool,
     ) -> TaskContext:
-        """Prepare a fresh TaskContext; see :func:`build_execution_context`."""
+        """Prepare a fresh TaskContext for ``qids``; see :func:`build_execution_context`."""
         return build_execution_context(
             self.config,
             self.task_context,

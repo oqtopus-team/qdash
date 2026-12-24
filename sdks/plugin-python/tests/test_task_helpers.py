@@ -15,12 +15,10 @@ from qdash.plugin_sdk import (
     BackendManifest,
     ConfigTreeSpec,
     MuxLayoutSpec,
-    TaskWarning,
     run_logger,
     set_figure_role,
 )
 from qdash.plugin_sdk.figures import FIGURE_ROLE_META_KEY, figure_role_suffix
-from qdash.plugin_sdk.quality_warnings import FREQUENCY_NEAR_WINDOW_EDGE, frequency_edge_warning
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -186,34 +184,3 @@ def test_figure_role_suffix_accepts_only_known_roles(meta: object, suffix: str) 
 
 def test_figure_role_suffix_tolerates_objects_without_a_layout() -> None:
     assert figure_role_suffix(object()) == ""
-
-
-def test_frequency_edge_warning_flags_a_frequency_within_5_mhz_of_a_bound() -> None:
-    warning = frequency_edge_warning(7.004, 7.0, 7.5, range_name="window")
-
-    assert isinstance(warning, TaskWarning)
-    assert warning.code == FREQUENCY_NEAR_WINDOW_EDGE
-    assert warning.message == (
-        "coarse_qubit_frequency=7.004 GHz is 4.0 MHz from the window [7, 7.5] GHz"
-    )
-
-
-def test_frequency_edge_warning_includes_a_bound_exactly_5_mhz_away() -> None:
-    assert frequency_edge_warning(7.495, 7.0, 7.5, range_name="sweep") is not None
-
-
-@pytest.mark.parametrize(
-    ("frequency", "low", "high"),
-    [
-        (7.25, 7.0, 7.5),
-        (7.006, 7.0, 7.5),
-        (float("nan"), 7.0, 7.5),
-        (7.0, 7.0, float("inf")),
-        (7.0, 7.5, 7.0),
-        (7.0, 7.0, 7.0),
-    ],
-)
-def test_frequency_edge_warning_ignores_interior_or_invalid_ranges(
-    frequency: float, low: float, high: float
-) -> None:
-    assert frequency_edge_warning(frequency, low, high, range_name="window") is None
