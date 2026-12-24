@@ -20,7 +20,9 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
+    float_param,
     inputs,
+    int_param,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks.base import (
@@ -156,19 +158,13 @@ class CheckSpinLockSpectroscopy(QubexTask):
                 "echo values or use 100 ns to 200 μs when both are unavailable."
             ),
         ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_SHOTS,
-            description="Shots per expectation value",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_INTERVAL,
-            description="Interval between shots",
-        ),
     }
+    shots = int_param(
+        default=DEFAULT_SHOTS, unit=Unit.au, description="Shots per expectation value"
+    )
+    interval = float_param(
+        default=DEFAULT_INTERVAL, unit=Unit.ns, description="Interval between shots"
+    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     def _requested_frequencies(self) -> np.ndarray:
@@ -214,8 +210,8 @@ class CheckSpinLockSpectroscopy(QubexTask):
         if duration_parameter.value is not None:
             return np.asarray(duration_parameter.get_value(), dtype=float), None, None
 
-        t1_us = self._get_calibration_value("t1")
-        t2_echo_us = self._get_calibration_value("t2_echo")
+        t1_us = self.inputs[params.t1]
+        t2_echo_us = self.inputs[params.t2_echo]
         t1_ns = 1000.0 * t1_us if t1_us > 0 else None
         t2_echo_ns = 1000.0 * t2_echo_us if t2_echo_us > 0 else None
         if t1_ns is None and t2_echo_ns is None:
@@ -237,8 +233,8 @@ class CheckSpinLockSpectroscopy(QubexTask):
         # both the reachability filter and the sweep read it.
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
-            control_amplitude={label: self._get_calibration_value("control_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
+            control_amplitude={label: self.inputs[params.control_amplitude]},
         ):
             requested = self._requested_frequencies()
             accepted, rejected = self._filter_reachable_frequencies(exp, label, requested)
@@ -253,8 +249,8 @@ class CheckSpinLockSpectroscopy(QubexTask):
             with self.session_overrides(
                 backend,
                 frequencies={
-                    label: self._get_calibration_value("control_frequency"),
-                    resonator_label: self._get_calibration_value("readout_frequency"),
+                    label: self.inputs[params.control_frequency],
+                    resonator_label: self.inputs[params.readout_frequency],
                 },
             ):
                 result = spin_lock_relaxation_spectroscopy(
@@ -264,8 +260,8 @@ class CheckSpinLockSpectroscopy(QubexTask):
                     duration_range=duration_range,
                     t1=t1_ns,
                     t2_echo=t2_echo_ns,
-                    n_shots=self.run_parameters["shots"].get_value(),
-                    shot_interval=self.run_parameters["interval"].get_value(),
+                    n_shots=self.shots,
+                    shot_interval=self.interval,
                     plot=False,
                     save_image=False,
                 )

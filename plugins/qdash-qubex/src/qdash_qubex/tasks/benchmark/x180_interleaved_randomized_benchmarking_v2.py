@@ -15,6 +15,7 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -71,18 +72,6 @@ class X180InterleavedRandomizedBenchmarkingV2(PairedIRBTask):
             default=None,
             description="Increasing list of Clifford lengths. Uses the Qubex fixed grid when unset.",
         ),
-        "n_trials": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=30,
-            description="Number of paired trials per Clifford length (at least four)",
-        ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Number of shots",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="int",
@@ -90,6 +79,12 @@ class X180InterleavedRandomizedBenchmarkingV2(PairedIRBTask):
             description="Time interval",
         ),
     }
+    n_trials = int_param(
+        default=30,
+        unit=Unit.au,
+        description="Number of paired trials per Clifford length (at least four)",
+    )
+    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.x180_gate_fidelity_v2,
     )

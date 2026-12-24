@@ -14,6 +14,7 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -65,18 +66,6 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
-        "n_trials": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=10,
-            description="Number of trials",
-        ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Number of shots",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="int",
@@ -84,6 +73,8 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
             description="Time interval",
         ),
     }
+    n_trials = int_param(default=10, unit=Unit.au, description="Number of trials")
+    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.x90_gate_fidelity,
         params.x90_depolarizing_rate,
@@ -108,7 +99,7 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
         label = self.get_qubit_label(backend, qid)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
         ):
             x90 = {label: exp.drag_hpi_pulse[label]}
             return self._run_interleaved_rb(

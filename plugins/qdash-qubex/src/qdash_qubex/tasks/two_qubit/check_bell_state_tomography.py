@@ -15,6 +15,7 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -57,12 +58,6 @@ class CheckBellStateTomography(QubexTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Number of shots",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="int",
@@ -70,6 +65,7 @@ class CheckBellStateTomography(QubexTask):
             description="Time interval",
         ),
     }
+    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -221,7 +217,7 @@ class CheckBellStateTomography(QubexTask):
             control,
             target,
             zx90=zx90,
-            n_shots=self.run_parameters["shots"].get_value(),
+            n_shots=self.shots,
             shot_interval=self.run_parameters["interval"].get_value(),
         )
         self.save_calibration(backend)

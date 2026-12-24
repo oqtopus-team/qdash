@@ -21,6 +21,7 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -94,12 +95,6 @@ class ReadoutClassification(QubexTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Number of shots",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="int",
@@ -107,6 +102,7 @@ class ReadoutClassification(QubexTask):
             description="Time interval",
         ),
     }
+    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.average_readout_fidelity,
         params.readout_fidelity_0,
@@ -224,12 +220,12 @@ class ReadoutClassification(QubexTask):
         label = self.get_qubit_label(backend, qid)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
         ):
             result = exp.build_classifier(
                 targets=label,
                 save_dir=exp.classifier_dir,
-                n_shots=self.run_parameters["shots"].get_value(),
+                n_shots=self.shots,
                 shot_interval=self.run_parameters["interval"].get_value(),
                 readout_duration=self.run_parameters["readout_duration"].get_value(),
             )
@@ -258,7 +254,7 @@ class ReadoutClassification(QubexTask):
                 # Each accepted qubit's classifier is saved on its own afterwards, so a
                 # failed save fails that qubit instead of the measured group.
                 save_classifier=False,
-                n_shots=self.run_parameters["shots"].get_value(),
+                n_shots=self.shots,
                 shot_interval=self.run_parameters["interval"].get_value(),
                 readout_duration=self.run_parameters["readout_duration"].get_value(),
                 # Without it Qubex measures the targets one after another.

@@ -17,8 +17,10 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
     resolve_qid,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -70,18 +72,6 @@ class CheckCouplingStrength(QubexTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
-        "time_range": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="np.arange",
-            default=(0, 20001, 400),
-            description="Wait time in each half of the JAZZ echo sequence",
-        ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Number of shots",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="int",
@@ -89,6 +79,14 @@ class CheckCouplingStrength(QubexTask):
             description="Time interval between shots",
         ),
     }
+    time_range = sweep_param(
+        value_type="np.arange",
+        default=(0, 20001, 400),
+        dtype=float,
+        unit=Unit.ns,
+        description="Wait time in each half of the JAZZ echo sequence",
+    )
+    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -154,16 +152,16 @@ class CheckCouplingStrength(QubexTask):
 
     def _optional_anharmonicities(self) -> tuple[float, float] | None:
         """Return both resolved DB anharmonicities in GHz, or ``None`` when either is absent."""
-        control = self.input_parameters["control_qubit_anharmonicity"].value
-        target = self.input_parameters["target_qubit_anharmonicity"].value
+        control = self.inputs.get(params.qubit_anharmonicity.role("control"))
+        target = self.inputs.get(params.qubit_anharmonicity.role("target"))
         if control is None or target is None:
             return None
         unit = params.qubit_anharmonicity.unit
-        return to_ghz(float(control), unit), to_ghz(float(target), unit)
+        return to_ghz(control, unit), to_ghz(target, unit)
 
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed to Qubex JAZZ."""
-        time_range = np.asarray(self.run_parameters["time_range"].get_value(), dtype=float)
+        time_range = np.asarray(self.time_range, dtype=float)
         if time_range.ndim != 1 or time_range.size == 0:
             raise ValueError("time_range must be a non-empty 1D array")
         if not np.isfinite(time_range).all() or np.any(time_range < 0):
@@ -172,7 +170,7 @@ class CheckCouplingStrength(QubexTask):
             raise ValueError("time_range must be strictly increasing")
 
         shots, interval = validate_shots_interval(
-            self.run_parameters["shots"].get_value(), self.run_parameters["interval"].get_value()
+            self.shots, self.run_parameters["interval"].get_value()
         )
         return {
             "time_range": time_range,
@@ -206,8 +204,8 @@ class CheckCouplingStrength(QubexTask):
             control_qubit_anharmonicity, target_qubit_anharmonicity = anharmonicities
             strength = self._calculate_coupling_strength(
                 xi=float(zeta) / 2,
-                control_frequency=self._get_calibration_value("control_qubit_frequency"),
-                target_frequency=self._get_calibration_value("target_qubit_frequency"),
+                control_frequency=self.inputs[params.control_frequency.role("control")],
+                target_frequency=self.inputs[params.control_frequency.role("target")],
                 control_qubit_anharmonicity=control_qubit_anharmonicity,
                 target_qubit_anharmonicity=target_qubit_anharmonicity,
             )
@@ -229,20 +227,20 @@ class CheckCouplingStrength(QubexTask):
         measured_resonator = self.get_resonator_label(backend, resolve_qid(qid, "control"))
         spectator_resonator = self.get_resonator_label(backend, resolve_qid(qid, "target"))
 
-        control_frequency = self._get_calibration_value("control_qubit_frequency")
-        target_frequency = self._get_calibration_value("target_qubit_frequency")
+        control_frequency = self.inputs[params.control_frequency.role("control")]
+        target_frequency = self.inputs[params.control_frequency.role("target")]
 
         with self.session_overrides(
             backend,
             readout_amplitude={
-                measured: self._get_calibration_value("control_readout_amplitude"),
-                spectator: self._get_calibration_value("target_readout_amplitude"),
+                measured: self.inputs[params.readout_amplitude.role("control")],
+                spectator: self.inputs[params.readout_amplitude.role("target")],
             },
             frequencies={
                 measured: control_frequency,
                 spectator: target_frequency,
-                measured_resonator: self._get_calibration_value("control_readout_frequency"),
-                spectator_resonator: self._get_calibration_value("target_readout_frequency"),
+                measured_resonator: self.inputs[params.readout_frequency.role("control")],
+                spectator_resonator: self.inputs[params.readout_frequency.role("target")],
             },
         ):
             result = exp.jazz_experiment(

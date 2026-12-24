@@ -38,6 +38,8 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
+    float_param,
+    int_param,
     outputs,
     set_figure_role,
 )
@@ -248,26 +250,21 @@ class CorrectCaptureDelay(QubexTask):
                 "must be a multiple of 0.8 ns. The stop value is exclusive."
             ),
         ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=1024,
-            description="Number of averaged shots per capture",
-        ),
-        "snr_threshold": RunParameterSpec(
-            unit=Unit.au,
-            value_type="float",
-            default=5.0,
-            description="Minimum signal-to-noise ratio of a detected pulse edge",
-        ),
-        "smoothing": RunParameterSpec(
-            unit=Unit.samples,
-            value_type="int",
-            default=5,
-            description="Moving-average window used to locate the pulse plateau",
-        ),
         "readout_duration": readout_duration_run_parameter(),
     }
+    shots = int_param(
+        default=1024, unit=Unit.au, description="Number of averaged shots per capture"
+    )
+    snr_threshold = float_param(
+        default=5.0,
+        unit=Unit.au,
+        description="Minimum signal-to-noise ratio of a detected pulse edge",
+    )
+    smoothing = int_param(
+        default=5,
+        unit=Unit.samples,
+        description="Moving-average window used to locate the pulse plateau",
+    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.capture_delay,
         params.capture_delay_word,
@@ -343,8 +340,8 @@ class CorrectCaptureDelay(QubexTask):
         frequency = float(self.run_parameters["readout_frequency"].get_value())
         if not math.isfinite(frequency) or frequency <= 0:
             raise ValueError("readout_frequency must be finite and positive")
-        snr_threshold = float(self.run_parameters["snr_threshold"].get_value())
-        smoothing = int(self.run_parameters["smoothing"].get_value())
+        snr_threshold = self.snr_threshold
+        smoothing = self.smoothing
 
         result = CaptureDelayRun(backend=backend_kind, mux=mux, target=target)
         measurement_errors: list[Exception] = []
@@ -569,7 +566,7 @@ class CorrectCaptureDelay(QubexTask):
                         readout_amplitude=1.0,
                         readout_duration=duration,
                         add_pump_pulses=False,
-                        n_shots=int(self.run_parameters["shots"].get_value()),
+                        n_shots=self.shots,
                         plot=False,
                     )
                 measured = measured_result.data[target]

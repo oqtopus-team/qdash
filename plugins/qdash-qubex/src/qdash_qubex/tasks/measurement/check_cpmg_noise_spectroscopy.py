@@ -19,6 +19,7 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import require_mapping, validate_shots_interval
@@ -141,12 +142,6 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
             default=(np.log10(200.0), np.log10(200_000.0), 31),
             description="Requested CPMG decay-time sweep",
         ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_SHOTS,
-            description="Shots per CPMG decay point",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="float",
@@ -159,6 +154,7 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
             description="CPMG pi-pulse sign pattern: ++++, +--+, or +-+-",
         ),
     }
+    shots = int_param(default=DEFAULT_SHOTS, unit=Unit.au, description="Shots per CPMG decay point")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     def _positive_range(self, name: str) -> np.ndarray:
@@ -173,7 +169,7 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed directly to Qubex."""
         shots, interval = validate_shots_interval(
-            self.run_parameters["shots"].get_value(), self.run_parameters["interval"].get_value()
+            self.shots, self.run_parameters["interval"].get_value()
         )
         pattern = str(self.run_parameters["pi_pulse_pattern"].get_value())
         if pattern not in CPMG_PATTERNS:
@@ -196,12 +192,12 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         task falls back to the plain PI pulse instead of failing.
         """
         try:
-            amplitude = self._get_calibration_value("drag_pi_amplitude")
-            duration = self._get_calibration_value("drag_pi_duration")
-            self._get_calibration_value("drag_pi_beta")
+            amplitude = self.inputs[params.drag_pi_amplitude]
+            duration = self.inputs[params.drag_pi_duration]
+            beta = self.inputs.get(params.drag_pi_beta)
         except ValueError:
             return False
-        return amplitude > 0 and duration > 0
+        return beta is not None and amplitude > 0 and duration > 0
 
     def _cpmg_pi_pulse(self, exp: Any, label: str) -> Any:
         """Return a Y-axis DRAG PI when available, otherwise a plain Y PI."""
@@ -220,10 +216,10 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         pi_pulses = {label: self._cpmg_pi_pulse(exp, label)}
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
             frequencies={
-                label: self._get_calibration_value("control_frequency"),
-                resonator_label: self._get_calibration_value("readout_frequency"),
+                label: self.inputs[params.control_frequency],
+                resonator_label: self.inputs[params.readout_frequency],
             },
         ):
             result = cpmg_noise_spectroscopy(

@@ -11,6 +11,7 @@ from qubex.core import DataModel
 from typing_extensions import override
 
 from qdash.plugin_sdk import PostProcessResult, RunResult, r2_quality_metrics
+from qdash_qubex import params
 from qdash_qubex.tasks._runtime.fit_quality import weakest_r2
 from qdash_qubex.tasks.base import QubexTask
 
@@ -58,7 +59,7 @@ class PairedIRBTask(QubexTask):
         zx90: PulseSchedule | None = None,
     ) -> RunResult:
         clifford_range = self.run_parameters["n_cliffords_range"]
-        n_trials = self.run_parameters["n_trials"].get_value()
+        n_trials = self.run_int("n_trials")
         if n_trials < 4:
             raise ValueError(
                 "Paired IRB requires at least four trials per Clifford length for bootstrap uncertainty"
@@ -75,7 +76,7 @@ class PairedIRBTask(QubexTask):
             if clifford_range.value is not None
             else None,
             n_trials=n_trials,
-            n_shots=self.run_parameters["shots"].get_value(),
+            n_shots=self.run_int("shots"),
             shot_interval=self.run_parameters["interval"].get_value(),
             plot=False,
             save_image=False,
@@ -95,7 +96,7 @@ class PairedIRBTask(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         with self.session_overrides(
-            backend, readout_amplitude={label: self._get_calibration_value("readout_amplitude")}
+            backend, readout_amplitude={label: self.inputs[params.readout_amplitude]}
         ):
             hpi = exp.drag_hpi_pulse[label]
             return self._run_paired_irb(

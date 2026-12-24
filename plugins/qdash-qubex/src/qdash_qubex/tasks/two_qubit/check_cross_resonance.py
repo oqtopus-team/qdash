@@ -17,6 +17,7 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -73,12 +74,6 @@ class CheckCrossResonance(QubexTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Number of shots",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="int",
@@ -97,12 +92,6 @@ class CheckCrossResonance(QubexTask):
             default=1.0,
             description="Maximum CR pulse amplitude",
         ),
-        "max_time_range": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=4096,
-            description="Maximum CR pulse search duration",
-        ),
         "ramptime": RunParameterSpec(
             unit=Unit.ns,
             value_type="float",
@@ -113,6 +102,10 @@ class CheckCrossResonance(QubexTask):
             ),
         ),
     }
+    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
+    max_time_range = int_param(
+        default=4096, unit=Unit.ns, description="Maximum CR pulse search duration"
+    )
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -385,9 +378,9 @@ class CheckCrossResonance(QubexTask):
         control, target = self.get_coupling_labels(backend, qid)
 
         readout_amplitudes = {
-            qubit: float(parameter.value)
+            qubit: amplitude
             for role, qubit in (("control", control), ("target", target))
-            if (parameter := self.input_parameters[f"{role}_readout_amplitude"]).value is not None
+            if (amplitude := self.inputs.get(params.readout_amplitude.role(role))) is not None
         }
 
         x90 = {
@@ -401,11 +394,11 @@ class CheckCrossResonance(QubexTask):
                     control,
                     target,
                     x90=x90,
-                    n_shots=self.run_parameters["shots"].get_value(),
+                    n_shots=self.shots,
                     shot_interval=self.run_parameters["interval"].get_value(),
                     adiabatic_safe_factor=adiabatic_safe_factor,
                     max_amplitude=max_amplitude,
-                    max_time_range=self.run_parameters["max_time_range"].get_value(),
+                    max_time_range=self.max_time_range,
                     **optional,
                 )
             except BaseException:

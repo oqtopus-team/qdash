@@ -23,6 +23,7 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
+    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -137,18 +138,6 @@ class CheckGEFRelaxation(QubexTask):
             default=(np.log10(200.0), np.log10(200_000.0), 18),
             description="Positive GEF relaxation delays; zero is added automatically",
         ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_MEASUREMENT_SHOTS,
-            description="Shots for each GEF population measurement",
-        ),
-        "calibration_shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_CALIBRATION_SHOTS,
-            description="Shots for each shared GEF calibration configuration",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="float",
@@ -156,6 +145,16 @@ class CheckGEFRelaxation(QubexTask):
             description="Interval between shots",
         ),
     }
+    shots = int_param(
+        default=DEFAULT_MEASUREMENT_SHOTS,
+        unit=Unit.au,
+        description="Shots for each GEF population measurement",
+    )
+    calibration_shots = int_param(
+        default=DEFAULT_CALIBRATION_SHOTS,
+        unit=Unit.au,
+        description="Shots for each shared GEF calibration configuration",
+    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t1.with_description("Directional e-to-g relaxation time from the GEF model"),
         params.t1_fe,
@@ -184,11 +183,11 @@ class CheckGEFRelaxation(QubexTask):
             )
         time_range = np.concatenate(([0.0], positive_time_range))
         shots, interval = validate_shots_interval(
-            self.run_parameters["shots"].get_value(),
+            self.shots,
             self.run_parameters["interval"].get_value(),
             minimum_shots=2,
         )
-        calibration_shots = int(self.run_parameters["calibration_shots"].get_value())
+        calibration_shots = self.calibration_shots
         if calibration_shots < 2:
             raise ValueError("calibration_shots must be at least two")
         return {
@@ -214,13 +213,11 @@ class CheckGEFRelaxation(QubexTask):
         require_ef_configuration(exp, label)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
             frequencies={
-                exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
-                exp.ctx.resolve_ef_label(label): self._get_calibration_value(
-                    "control_frequency_ef"
-                ),
-                exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
+                exp.ctx.resolve_ge_label(label): self.inputs[params.control_frequency],
+                exp.ctx.resolve_ef_label(label): self.inputs[params.control_frequency_ef],
+                exp.ctx.resolve_read_label(label): self.inputs[params.readout_frequency],
             },
         ):
             result = characterize_gef_relaxation(

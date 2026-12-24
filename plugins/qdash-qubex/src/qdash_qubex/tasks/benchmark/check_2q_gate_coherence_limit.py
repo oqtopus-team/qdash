@@ -57,17 +57,17 @@ class Check2QGateCoherenceLimit(QubexTask):
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
-        gate_time = self._get_calibration_value("zx90_gate_time")
+        gate_time = self.inputs[params.zx90_gate_time.role("coupling")]
         if gate_time <= 0:
             raise ValueError(
                 f"zx90_gate_time is {gate_time} for {qid}. Skipping coherence limit calculation."
             )
 
         # Qubex takes T1 and T2 in ns, the unit of gate_time.
-        control_t1_ns = to_ns(self._get_calibration_value("control_t1_average"), Unit.us)
-        control_t2_ns = to_ns(self._get_calibration_value("control_t2_echo_average"), Unit.us)
-        target_t1_ns = to_ns(self._get_calibration_value("target_t1_average"), Unit.us)
-        target_t2_ns = to_ns(self._get_calibration_value("target_t2_echo_average"), Unit.us)
+        control_t1_ns = to_ns(self.inputs[params.t1_average.role("control")], Unit.us)
+        control_t2_ns = to_ns(self.inputs[params.t2_echo_average.role("control")], Unit.us)
+        target_t1_ns = to_ns(self.inputs[params.t1_average.role("target")], Unit.us)
+        target_t2_ns = to_ns(self.inputs[params.t2_echo_average.role("target")], Unit.us)
 
         result = calc_2q_gate_coherence_limit(
             gate_time=gate_time,
