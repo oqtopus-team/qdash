@@ -1509,6 +1509,7 @@
           },
           "pi_pulse_pattern": {
             "description": "CPMG pi-pulse sign pattern: ++++, +--+, or +-+-",
+            "unit": "",
             "value": "++++",
             "value_type": "str"
           },
@@ -7291,6 +7292,7 @@
         "run_parameters": {
           "configuration_mode": {
             "description": "Control layout: ge-cr-cr, ge-ef-cr, or ge-ef-fh.",
+            "unit": "",
             "value": "ge-cr-cr",
             "value_type": "str"
           }
@@ -7315,6 +7317,7 @@
         "run_parameters": {
           "configuration_mode": {
             "description": "Control layout: ge-cr-cr, ge-ef-cr, or ge-ef-fh.",
+            "unit": "",
             "value": "ge-cr-cr",
             "value_type": "str"
           },
@@ -7345,6 +7348,7 @@
         "run_parameters": {
           "configuration_mode": {
             "description": "EF control layout: ge-ef-cr or ge-ef-fh.",
+            "unit": "",
             "value": "ge-ef-cr",
             "value_type": "str"
           }
@@ -9894,6 +9898,7 @@
           },
           "n_cliffords_range": {
             "description": "Increasing list of Clifford lengths. Uses the Qubex fixed grid when unset.",
+            "unit": "",
             "value": null,
             "value_type": "list"
           },
@@ -10298,6 +10303,7 @@
           },
           "n_cliffords_range": {
             "description": "Increasing list of Clifford lengths. Uses the Qubex fixed grid when unset.",
+            "unit": "",
             "value": null,
             "value_type": "list"
           },
@@ -11014,6 +11020,7 @@
           },
           "n_cliffords_range": {
             "description": "Increasing list of Clifford lengths. Uses the Qubex fixed grid when unset.",
+            "unit": "",
             "value": null,
             "value_type": "list"
           },

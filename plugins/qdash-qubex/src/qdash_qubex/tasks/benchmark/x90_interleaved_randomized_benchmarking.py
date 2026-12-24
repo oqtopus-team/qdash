@@ -1,27 +1,21 @@
 from functools import cached_property, partial
 from typing import Any, ClassVar
 
-from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
-from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
-    Unit,
     inputs,
-    int_param,
     outputs,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._multiplexed.one_qubit import OneQubitBatchRunner
 from qdash_qubex.tasks.base import (
-    readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
 from qdash_qubex.tasks.benchmark._irb_common import (
@@ -64,17 +58,7 @@ class X90InterleavedRandomizedBenchmarking(InterleavedRBTask):
         # RabiParam normalizes measured IQ values; its readout duration is validated.
         **required_rabi_normalization_inputs(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
-            description="Time interval",
-        ),
-    }
-    n_trials = int_param(default=10, unit=Unit.au, description="Number of trials")
-    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.x90_gate_fidelity,
         params.x90_depolarizing_rate,

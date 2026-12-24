@@ -12,13 +12,13 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     ProgressPlan,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
+    run_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -31,7 +31,7 @@ from qdash_qubex.tasks._runtime.validation import (
 )
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
     required_rabi_normalization_inputs,
 )
 from qdash_qubex.tasks.two_qubit.cr_controls import (
@@ -72,40 +72,30 @@ class CheckCrossResonance(QubexTask):
             "DRAG half-pi pulses (CreateDRAGHPIPulse) and Rabi parameters on both qubits.",
         ),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "interval": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        interval: int = run_param(DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval")
+        adiabatic_safe_factor: float = run_param(
+            0.75, unit=Unit.au, description="Safety factor for the adiabatic condition"
+        )
+        max_amplitude: float = run_param(
+            1.0, unit=Unit.au, description="Maximum CR pulse amplitude"
+        )
+        ramptime: float | None = run_param(
+            None,
             unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
-            description="Time interval",
-        ),
-        "adiabatic_safe_factor": RunParameterSpec(
-            unit=Unit.au,
-            value_type="float",
-            default=0.75,
-            description="Safety factor for the adiabatic condition",
-        ),
-        "max_amplitude": RunParameterSpec(
-            unit=Unit.au,
-            value_type="float",
-            default=1.0,
-            description="Maximum CR pulse amplitude",
-        ),
-        "ramptime": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=None,
             description=(
                 "CR pulse ramp time. Unset uses the Qubex default (16 ns, or 32 ns when the "
                 "control f_ge is at or above the target f_ef)."
             ),
-        ),
-    }
-    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
-    max_time_range = int_param(
-        default=4096, unit=Unit.ns, description="Maximum CR pulse search duration"
-    )
+        )
+        shots: int = run_param(CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
+        max_time_range: int = run_param(
+            4096, unit=Unit.ns, description="Maximum CR pulse search duration"
+        )
+
+    run_params = RunParams.bind()
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -363,12 +353,12 @@ class CheckCrossResonance(QubexTask):
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
+        run_params = self.run_params
         adiabatic_safe_factor = validate_fraction(
-            self.run_parameters["adiabatic_safe_factor"].get_value(), "adiabatic_safe_factor"
+            run_params.adiabatic_safe_factor, "adiabatic_safe_factor"
         )
-        max_amplitude = validate_fraction(
-            self.run_parameters["max_amplitude"].get_value(), "max_amplitude"
-        )
+        max_amplitude = validate_fraction(run_params.max_amplitude, "max_amplitude")
+        # Raw, so validate_ramptime, not the typed read, reports a non-finite ramp time.
         ramptime = self.run_parameters["ramptime"].value
         optional: dict[str, Any] = {}
         if ramptime is not None:
@@ -394,11 +384,11 @@ class CheckCrossResonance(QubexTask):
                     control,
                     target,
                     x90=x90,
-                    n_shots=self.shots,
-                    shot_interval=self.run_parameters["interval"].get_value(),
+                    n_shots=self.run_params.shots,
+                    shot_interval=self.run_params.interval,
                     adiabatic_safe_factor=adiabatic_safe_factor,
                     max_amplitude=max_amplitude,
-                    max_time_range=self.max_time_range,
+                    max_time_range=self.run_params.max_time_range,
                     **optional,
                 )
             except BaseException:

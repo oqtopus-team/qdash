@@ -10,14 +10,13 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
-    float_param,
     inputs,
-    int_param,
     outputs,
+    run_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -27,7 +26,7 @@ from qdash_qubex.tasks._runtime.validation import (
     first_validation_error,
     require_ef_configuration,
 )
-from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
+from qdash_qubex.tasks.base import QubexTask, readout_duration_param
 
 
 class EFReadoutClassification(QubexTask):
@@ -69,15 +68,17 @@ class EFReadoutClassification(QubexTask):
         params.readout_amplitude,
         params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-    }
-    shots = int_param(
-        default=CALIBRATION_SHOTS, unit=Unit.au, description="Shots per prepared state"
-    )
-    interval = float_param(
-        default=DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval between shots"
-    )
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        shots: int = run_param(
+            CALIBRATION_SHOTS, unit=Unit.au, description="Shots per prepared state"
+        )
+        interval: float = run_param(
+            DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval between shots"
+        )
+
+    run_params = RunParams.bind()
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.average_ef_readout_fidelity,
         params.ef_readout_fidelity_g,
@@ -111,9 +112,9 @@ class EFReadoutClassification(QubexTask):
                 targets=label,
                 n_states=3,
                 save_dir=exp.classifier_dir,
-                n_shots=self.shots,
-                shot_interval=self.interval,
-                readout_duration=self.run_parameters["readout_duration"].get_value(),
+                n_shots=self.run_params.shots,
+                shot_interval=self.run_params.interval,
+                readout_duration=self.run_params.readout_duration,
                 plot=False,
             )
         self.save_calibration(backend)

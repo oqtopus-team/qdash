@@ -10,12 +10,12 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
+    run_param,
     sweep_param,
 )
 from qdash_qubex import params
@@ -25,7 +25,7 @@ from qdash_qubex.tasks._runtime.output_units import from_ghz
 from qdash_qubex.tasks._runtime.validation import finite_value_error
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
     required_rabi_normalization_inputs,
 )
 
@@ -35,23 +35,21 @@ class CheckJAZZ(QubexTask):
 
     name: str = "CheckJAZZ"
     task_type: str = "coupling"
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "interval": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        interval: int = run_param(
+            DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval between shots"
+        )
+        time_range: tuple[float, ...] = sweep_param(
+            "np.arange",
+            (0, 20001, 400),
             unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
-            description="Time interval between shots",
-        ),
-    }
-    time_range = sweep_param(
-        value_type="np.arange",
-        default=(0, 20001, 400),
-        dtype=float,
-        unit=Unit.ns,
-        description="Wait time in each half of the JAZZ echo sequence",
-    )
-    shots = int_param(default=DEFAULT_SHOTS, unit=Unit.au, description="Number of shots")
+            description="Wait time in each half of the JAZZ echo sequence",
+        )
+        shots: int = run_param(DEFAULT_SHOTS, unit=Unit.au, description="Number of shots")
+
+    run_params = RunParams.bind()
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -108,14 +106,14 @@ class CheckJAZZ(QubexTask):
         result = exp.jazz_experiment(
             target_qubit=measured,
             spectator_qubit=spectator,
-            time_range=np.asarray(self.time_range),
+            time_range=np.asarray(self.run_params.time_range),
             x90={measured: exp.hpi_pulse[measured]},
             x180={
                 measured: exp.hpi_pulse[measured].repeated(2),
                 spectator: exp.hpi_pulse[spectator].repeated(2),
             },
-            n_shots=self.shots,
-            shot_interval=self.run_parameters["interval"].get_value(),
+            n_shots=self.run_params.shots,
+            shot_interval=self.run_params.interval,
             plot=False,
         )
         return RunResult(raw_result=result)

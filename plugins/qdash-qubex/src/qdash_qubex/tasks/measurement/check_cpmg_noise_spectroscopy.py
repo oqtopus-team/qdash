@@ -14,12 +14,13 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
+    run_param,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import require_mapping, validate_shots_interval
@@ -129,37 +130,38 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         ),
         **required_rabi_normalization_inputs(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "frequency_range": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        frequency_range: tuple[float, ...] = sweep_param(
+            "np.linspace",
+            (0.0005, 0.004, 20),
             unit=Unit.GHz,
-            value_type="np.linspace",
-            default=(0.0005, 0.004, 20),
             description="Requested effective CPMG frequency sweep",
-        ),
-        "time_range": RunParameterSpec(
+        )
+        time_range: tuple[float, ...] = sweep_param(
+            "np.logspace",
+            (np.log10(200.0), np.log10(200_000.0), 31),
             unit=Unit.ns,
-            value_type="np.logspace",
-            default=(np.log10(200.0), np.log10(200_000.0), 31),
             description="Requested CPMG decay-time sweep",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_INTERVAL,
-            description="Interval between shots",
-        ),
-        "pi_pulse_pattern": RunParameterSpec(
-            value_type="str",
-            default="++++",
-            description="CPMG pi-pulse sign pattern: ++++, +--+, or +-+-",
-        ),
-    }
-    shots = int_param(default=DEFAULT_SHOTS, unit=Unit.au, description="Shots per CPMG decay point")
+        )
+        interval: float = run_param(
+            DEFAULT_INTERVAL, unit=Unit.ns, description="Interval between shots"
+        )
+        pi_pulse_pattern: str = run_param(
+            "++++", description="CPMG pi-pulse sign pattern: ++++, +--+, or +-+-"
+        )
+        shots: int = run_param(
+            DEFAULT_SHOTS, unit=Unit.au, description="Shots per CPMG decay point"
+        )
+
+    run_params = RunParams.bind()
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     def _positive_range(self, name: str) -> np.ndarray:
         """Return one validated positive one-dimensional sweep."""
-        values = np.asarray(self.run_parameters[name].get_value(), dtype=float)
+        # Read raw so this check, not the typed sweep decoder, reports an empty or
+        # non-finite sweep.
+        values = np.asarray(self._run_value(name), dtype=float)
         if values.ndim != 1 or values.size == 0:
             raise ValueError(f"{name} must be a non-empty 1D array")
         if not np.isfinite(values).all() or np.any(values <= 0):
@@ -168,10 +170,11 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
 
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed directly to Qubex."""
+        # Raw, so validate_shots_interval reports a non-finite interval.
         shots, interval = validate_shots_interval(
-            self.shots, self.run_parameters["interval"].get_value()
+            self.run_params.shots, self._run_value("interval")
         )
-        pattern = str(self.run_parameters["pi_pulse_pattern"].get_value())
+        pattern = self.run_params.pi_pulse_pattern
         if pattern not in CPMG_PATTERNS:
             raise ValueError("pi_pulse_pattern must be one of '++++', '+--+', or '+-+-'")
         return {

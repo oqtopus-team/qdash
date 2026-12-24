@@ -18,13 +18,14 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     ProgressPlan,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
+    run_param,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.output_units import from_ns
@@ -33,7 +34,7 @@ from qdash_qubex.tasks._runtime.validation import (
     require_mapping,
     validate_shots_interval,
 )
-from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
+from qdash_qubex.tasks.base import QubexTask, readout_duration_param
 
 if TYPE_CHECKING:
     import plotly.graph_objects as go
@@ -130,31 +131,30 @@ class CheckGEFRelaxation(QubexTask):
             "Calibrated EF pi-pulse duration"
         ),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "time_range": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        time_range: tuple[float, ...] = sweep_param(
+            "np.logspace",
+            (np.log10(200.0), np.log10(200_000.0), 18),
             unit=Unit.ns,
-            value_type="np.logspace",
-            default=(np.log10(200.0), np.log10(200_000.0), 18),
             description="Positive GEF relaxation delays; zero is added automatically",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_INTERVAL,
-            description="Interval between shots",
-        ),
-    }
-    shots = int_param(
-        default=DEFAULT_MEASUREMENT_SHOTS,
-        unit=Unit.au,
-        description="Shots for each GEF population measurement",
-    )
-    calibration_shots = int_param(
-        default=DEFAULT_CALIBRATION_SHOTS,
-        unit=Unit.au,
-        description="Shots for each shared GEF calibration configuration",
-    )
+        )
+        interval: float = run_param(
+            DEFAULT_INTERVAL, unit=Unit.ns, description="Interval between shots"
+        )
+        shots: int = run_param(
+            DEFAULT_MEASUREMENT_SHOTS,
+            unit=Unit.au,
+            description="Shots for each GEF population measurement",
+        )
+        calibration_shots: int = run_param(
+            DEFAULT_CALIBRATION_SHOTS,
+            unit=Unit.au,
+            description="Shots for each shared GEF calibration configuration",
+        )
+
+    run_params = RunParams.bind()
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t1.with_description("Directional e-to-g relaxation time from the GEF model"),
         params.t1_fe,
@@ -163,7 +163,7 @@ class CheckGEFRelaxation(QubexTask):
 
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed directly to Qubex."""
-        supplied_time = self.run_parameters["time_range"].get_value()
+        supplied_time = self.run_params.time_range
         object_time = np.asarray(supplied_time, dtype=object)
         if object_time.ndim != 1 or any(
             isinstance(value, (bool, np.bool_)) or not isinstance(value, Real)
@@ -182,12 +182,13 @@ class CheckGEFRelaxation(QubexTask):
                 "strictly positive values; zero is added automatically"
             )
         time_range = np.concatenate(([0.0], positive_time_range))
+        # Raw, so validate_shots_interval reports a non-finite interval.
         shots, interval = validate_shots_interval(
-            self.shots,
-            self.run_parameters["interval"].get_value(),
+            self.run_params.shots,
+            self._run_value("interval"),
             minimum_shots=2,
         )
-        calibration_shots = self.calibration_shots
+        calibration_shots = self.run_params.calibration_shots
         if calibration_shots < 2:
             raise ValueError("calibration_shots must be at least two")
         return {

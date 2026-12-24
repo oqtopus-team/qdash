@@ -4,22 +4,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
 
-from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
-from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
-    RunParameterSpec,
     TaskDocumentation,
-    Unit,
     inputs,
-    int_param,
     outputs,
 )
 from qdash_qubex import params
-from qdash_qubex.tasks.base import readout_duration_run_parameter
 from qdash_qubex.tasks.benchmark.paired_interleaved_randomized_benchmarking import (
     PairedIRBTask,
 )
@@ -76,26 +70,7 @@ class ZX90InterleavedRandomizedBenchmarkingV2(PairedIRBTask):
         ),
         target_drag_hpi_beta=params.drag_hpi_beta.role("target"),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "n_cliffords_range": RunParameterSpec(
-            value_type="list",
-            default=None,
-            description="Increasing list of Clifford lengths. Uses the Qubex fixed grid when unset.",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
-            description="Time interval",
-        ),
-    }
-    n_trials = int_param(
-        default=30,
-        unit=Unit.au,
-        description="Number of paired trials per Clifford length (at least four)",
-    )
-    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.zx90_gate_fidelity_v2.role("coupling"),
     )

@@ -13,14 +13,14 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     ProgressPlan,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
     r2_quality_metrics,
+    run_param,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
@@ -30,7 +30,7 @@ from qdash_qubex.tasks._runtime.validation import (
 )
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
     required_rabi_normalization_inputs,
 )
 
@@ -87,31 +87,28 @@ class CheckCKP(QubexTask):
         # Qubex normalizes CKP IQ data with the persisted Rabi fit.
         **required_rabi_normalization_inputs(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "qubit_detuning_range": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        qubit_detuning_range: list[float] | None = run_param(
+            None,
             unit=Unit.GHz,
-            value_type="list",
-            default=None,
             description="Qubit-frequency offsets. Uses Qubex's CKP default when unset.",
-        ),
-        "resonator_detuning_range": RunParameterSpec(
+        )
+        resonator_detuning_range: list[float] | None = run_param(
+            None,
             unit=Unit.GHz,
-            value_type="list",
-            default=None,
             description="Readout-frequency offsets. Uses Qubex's CKP default when unset.",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns, value_type="int", default=153600, description="Shot interval"
-        ),
-        "target_min_qubit_detuning": RunParameterSpec(
+        )
+        interval: int = run_param(153600, unit=Unit.ns, description="Shot interval")
+        target_min_qubit_detuning: float = run_param(
+            -0.02,
             unit=Unit.GHz,
-            value_type="float",
-            default=-0.02,
             description="Target minimum Stark-shift detuning during rough search",
-        ),
-    }
-    shots = int_param(default=1024, unit=Unit.au, description="Shots per CKP point")
+        )
+        shots: int = run_param(1024, unit=Unit.au, description="Shots per CKP point")
+
+    run_params = RunParams.bind()
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.resonator_frequency.with_description(
             "Ground-state readout-resonator frequency (ωr_g)"
@@ -124,12 +121,12 @@ class CheckCKP(QubexTask):
         params.critical_photon_number,
     )
 
-    def _optional_sweep(self, name: str) -> np.ndarray | None:
-        parameter = self.run_parameters[name]
-        if parameter.value is None:
+    @staticmethod
+    def _optional_sweep(points: list[float] | None, name: str) -> np.ndarray | None:
+        if points is None:
             return None
-        values = np.asarray(parameter.get_value(), dtype=float)
-        if values.ndim != 1 or values.size == 0 or not np.isfinite(values).all():
+        values = np.asarray(points, dtype=float)
+        if values.ndim != 1 or values.size == 0:
             raise ValueError(f"{name} must contain finite values")
         return values
 
@@ -138,20 +135,21 @@ class CheckCKP(QubexTask):
         return ProgressPlan(5, 18)
 
     def _run_kwargs(self) -> dict[str, Any]:
-        n_shots, interval = validate_shots_interval(
-            self.shots, self.run_parameters["interval"].get_value()
-        )
-        target_min_qubit_detuning = float(
-            self.run_parameters["target_min_qubit_detuning"].get_value()
-        )
+        run_params = self.run_params
+        n_shots, interval = validate_shots_interval(run_params.shots, run_params.interval)
+        target_min_qubit_detuning = run_params.target_min_qubit_detuning
         if not math.isfinite(target_min_qubit_detuning) or target_min_qubit_detuning >= 0:
             raise ValueError("target_min_qubit_detuning must be finite and negative")
         return {
             "control_frequency": self.inputs[params.control_frequency],
             "readout_frequency": self.inputs[params.readout_frequency],
             "readout_amplitude": self.inputs[params.readout_amplitude],
-            "qubit_detuning_range": self._optional_sweep("qubit_detuning_range"),
-            "resonator_detuning_range": self._optional_sweep("resonator_detuning_range"),
+            "qubit_detuning_range": self._optional_sweep(
+                run_params.qubit_detuning_range, "qubit_detuning_range"
+            ),
+            "resonator_detuning_range": self._optional_sweep(
+                run_params.resonator_detuning_range, "resonator_detuning_range"
+            ),
             "n_shots": n_shots,
             "shot_interval": interval,
             "plot": False,

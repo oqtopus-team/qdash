@@ -12,13 +12,13 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
+    run_param,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
@@ -27,7 +27,7 @@ from qdash_qubex.tasks._runtime.validation import (
     require_ef_configuration,
     validate_shots_interval,
 )
-from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
+from qdash_qubex.tasks.base import QubexTask, readout_duration_param
 
 if TYPE_CHECKING:
     from qdash_qubex.backend import QubexBackend
@@ -73,27 +73,25 @@ class CheckThermalExcitation(QubexTask):
         params.readout_amplitude,
         params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_INTERVAL,
-            description="Time interval between shots",
-        ),
-    }
-    shots = int_param(
-        default=1024 * DEFAULT_SHOTS,
-        unit=Unit.au,
-        description="Shots per thermal-excitation sequence",
-    )
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        interval: float = run_param(
+            DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval between shots"
+        )
+        shots: int = run_param(
+            1024 * DEFAULT_SHOTS, unit=Unit.au, description="Shots per thermal-excitation sequence"
+        )
+
+    run_params = RunParams.bind()
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.thermal_excitation_probability,
     )
 
     def _run_kwargs(self) -> dict[str, Any]:
+        # Raw, so validate_shots_interval reports a non-finite interval.
         shots, interval = validate_shots_interval(
-            self.shots, self.run_parameters["interval"].get_value()
+            self.run_params.shots, self._run_value("interval")
         )
         return {"n_shots": shots, "shot_interval": interval, "plot": False}
 

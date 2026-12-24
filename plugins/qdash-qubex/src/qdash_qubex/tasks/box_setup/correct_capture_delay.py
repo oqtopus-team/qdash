@@ -34,14 +34,14 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
-    float_param,
-    int_param,
     outputs,
+    run_param,
     set_figure_role,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.analysis.capture_delay import (
@@ -61,7 +61,7 @@ from qdash_qubex.analysis.capture_delay import (
     total_delay_ns,
 )
 from qdash_qubex.tasks._runtime.raw_data import scan_raw_data
-from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
+from qdash_qubex.tasks.base import QubexTask, readout_duration_param
 
 logger = logging.getLogger(__name__)
 
@@ -209,11 +209,11 @@ class CorrectCaptureDelay(QubexTask):
     )
     is_mux_level: ClassVar[bool] = True
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_frequency": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_frequency: float | None = run_param(
+            None,
             unit=Unit.GHz,
-            value_type="float",
-            default=None,
             description=(
                 "Fixed readout tone frequency used for every capture. Choose a frequency "
                 "inside the readout band but away from the resonators; resonator "
@@ -221,50 +221,49 @@ class CorrectCaptureDelay(QubexTask):
                 "connected readout box's default resonator spectroscopy range: "
                 "11.0 GHz for the high band and 7.0 GHz for the low band."
             ),
-        ),
-        "delay_range": RunParameterSpec(
+        )
+        delay_range: tuple[int, ...] = sweep_param(
+            "range",
+            (0, 19, 1),
             unit="ndelay",
-            value_type="range",
-            default=(0, 19, 1),
             description=(
                 "QuEL-1: coarse capture_delay sweep as [start, stop, step] in 128 ns "
                 "units. The stop value is exclusive."
             ),
-        ),
-        "capture_delay_word_range": RunParameterSpec(
+        )
+        capture_delay_word_range: tuple[int, ...] = sweep_param(
+            "range",
+            (0, 16, WORD_STEP),
             unit="word",
-            value_type="range",
-            default=(0, 16, WORD_STEP),
             description=(
                 "QuEL-1: capture_delay_word sweep at the chosen coarse delay as "
                 "[start, stop, step] in 8 ns words. Every value must be a multiple of "
                 "4 words (32 ns)."
             ),
-        ),
-        "capture_delay_ns_range": RunParameterSpec(
+        )
+        capture_delay_ns_range: tuple[float, ...] = sweep_param(
+            "np.arange",
+            (0, 2432, 128),
             unit=Unit.ns,
-            value_type="np.arange",
-            default=(0, 2432, 128),
             description=(
                 "QuEL-3: capture_delay sweep as [start, stop, step] in ns. Every value "
                 "must be a multiple of 0.8 ns. The stop value is exclusive."
             ),
-        ),
-        "readout_duration": readout_duration_run_parameter(),
-    }
-    shots = int_param(
-        default=1024, unit=Unit.au, description="Number of averaged shots per capture"
-    )
-    snr_threshold = float_param(
-        default=5.0,
-        unit=Unit.au,
-        description="Minimum signal-to-noise ratio of a detected pulse edge",
-    )
-    smoothing = int_param(
-        default=5,
-        unit=Unit.samples,
-        description="Moving-average window used to locate the pulse plateau",
-    )
+        )
+        readout_duration: float = readout_duration_param()
+        shots: int = run_param(
+            1024, unit=Unit.au, description="Number of averaged shots per capture"
+        )
+        snr_threshold: float = run_param(
+            5.0, unit=Unit.au, description="Minimum signal-to-noise ratio of a detected pulse edge"
+        )
+        smoothing: int = run_param(
+            5,
+            unit=Unit.samples,
+            description="Moving-average window used to locate the pulse plateau",
+        )
+
+    run_params = RunParams.bind()
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.capture_delay,
         params.capture_delay_word,
@@ -291,29 +290,40 @@ class CorrectCaptureDelay(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         self._mux(exp, label)
-        parameter = self.run_parameters["readout_frequency"]
-        if parameter.value is not None:
+        if self.run_params.readout_frequency is not None:
             return
         box = exp.ctx.experiment_system.get_readout_box_for_qubit(label)
         _, stop, _ = box.traits.default_readout_frequency_range
-        parameter.value = round(float(stop) + READOUT_FREQUENCY_OFFSET_GHZ, 6)
+        default = round(float(stop) + READOUT_FREQUENCY_OFFSET_GHZ, 6)
+        self.run_parameters["readout_frequency"].value = default
 
-    def _sweep_values(self, name: str) -> list[float]:
-        values = [float(value) for value in self.run_parameters[name].get_value()]
+    @staticmethod
+    def _sweep_values(points: tuple[float, ...], name: str) -> list[float]:
+        values = [float(value) for value in points]
         if not values or any(value < 0 for value in values):
             raise ValueError(f"{name} must contain at least one nonnegative value")
         return list(dict.fromkeys(values))
 
     def _coarse_settings(self, backend_kind: str) -> list[Setting]:
         if backend_kind == "quel1":
-            words = self._sweep_values("capture_delay_word_range")
+            words = self._sweep_values(
+                self.run_params.capture_delay_word_range, "capture_delay_word_range"
+            )
             if any(word % WORD_STEP for word in words):
                 raise ValueError(
                     f"capture_delay_word_range values must be multiples of {WORD_STEP} "
                     "words (32 ns)"
                 )
-            return [_quel1_setting(int(delay), 0) for delay in self._sweep_values("delay_range")]
-        totals = [round(value, 6) for value in self._sweep_values("capture_delay_ns_range")]
+            return [
+                _quel1_setting(int(delay), 0)
+                for delay in self._sweep_values(self.run_params.delay_range, "delay_range")
+            ]
+        totals = [
+            round(value, 6)
+            for value in self._sweep_values(
+                self.run_params.capture_delay_ns_range, "capture_delay_ns_range"
+            )
+        ]
         if any(
             not math.isclose(
                 value / QUEL3_RESOLUTION_NS, round(value / QUEL3_RESOLUTION_NS), abs_tol=1e-6
@@ -337,11 +347,11 @@ class CorrectCaptureDelay(QubexTask):
         mux = self._mux(exp, target)
 
         coarse_settings = self._coarse_settings(backend_kind)
-        frequency = float(self.run_parameters["readout_frequency"].get_value())
-        if not math.isfinite(frequency) or frequency <= 0:
+        frequency = self.run_params.readout_frequency
+        if frequency is None or frequency <= 0:
             raise ValueError("readout_frequency must be finite and positive")
-        snr_threshold = self.snr_threshold
-        smoothing = self.smoothing
+        snr_threshold = self.run_params.snr_threshold
+        smoothing = self.run_params.smoothing
 
         result = CaptureDelayRun(backend=backend_kind, mux=mux, target=target)
         measurement_errors: list[Exception] = []
@@ -398,7 +408,9 @@ class CorrectCaptureDelay(QubexTask):
         if backend_kind == "quel1":
             # Confirm the 32 ns word offset at the chosen 128 ns block.
             delay, _ = split_total_delay(selected_total)
-            words = self._sweep_values("capture_delay_word_range")
+            words = self._sweep_values(
+                self.run_params.capture_delay_word_range, "capture_delay_word_range"
+            )
             result.fine = measure_and_analyze(
                 "fine", [_quel1_setting(delay, int(w)) for w in words]
             )
@@ -555,7 +567,7 @@ class CorrectCaptureDelay(QubexTask):
             return (params.get_capture_delay(mux),)
 
         original = current()
-        duration = float(self.run_parameters["readout_duration"].get_value())
+        duration = self.run_params.readout_duration
         read_label = system.resolve_read_label(target)
         waveforms: list[Waveform] = []
         with exp.modified_frequencies({read_label: frequency}):
@@ -566,7 +578,7 @@ class CorrectCaptureDelay(QubexTask):
                         readout_amplitude=1.0,
                         readout_duration=duration,
                         add_pump_pulses=False,
-                        n_shots=self.shots,
+                        n_shots=self.run_params.shots,
                         plot=False,
                     )
                 measured = measured_result.data[target]

@@ -14,13 +14,14 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     ProgressPlan,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
+    run_param,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -32,7 +33,7 @@ from qdash_qubex.tasks._runtime.validation import (
 )
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
     required_rabi_normalization_inputs,
 )
 from qdash_qubex.tasks.two_qubit.cr_controls import (
@@ -161,78 +162,67 @@ class CreateZX90(QubexTask):
             ),
         ),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "interval": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        interval: int = run_param(DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval")
+        duration: float | None = run_param(
+            None,
             unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
-            description="Time interval",
-        ),
-        "duration": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=None,
             description=(
                 "Fixed CR duration. The amplitude is fitted at this duration only; the task "
                 "fails instead of lengthening it. Unset keeps the Qubex duration behavior."
             ),
-        ),
-        "ramptime": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=None,
-            description="CR ramp time. Unset uses the input cr_ramptime.",
-        ),
-        "amplitude_range": RunParameterSpec(
+        )
+        ramptime: float | None = run_param(
+            None, unit=Unit.ns, description="CR ramp time. Unset uses the input cr_ramptime."
+        )
+        amplitude_range: tuple[float, ...] | None = sweep_param(
+            "np.linspace",
+            None,
             unit=Unit.au,
-            value_type="np.linspace",
-            default=None,
             description=(
                 "CR amplitude scan as (start, stop, num). Skips the rough scan and its "
                 "duration retry. Unset derives the scan from the input cr_amplitude."
             ),
-        ),
-        "adiabatic_safe_factor": RunParameterSpec(
+        )
+        adiabatic_safe_factor: float | None = run_param(
+            None,
             unit=Unit.au,
-            value_type="float",
-            default=None,
             description=(
                 "Safety factor for the adiabatic amplitude cap. Unset inherits "
                 "cr_adiabatic_safe_factor from CheckCrossResonance, else 0.75. An explicit "
                 "value in (0, 1] overrides the inherited one."
             ),
-        ),
-        "max_amplitude": RunParameterSpec(
+        )
+        max_amplitude: float | None = run_param(
+            None,
             unit=Unit.au,
-            value_type="float",
-            default=None,
             description=(
                 "Maximum CR amplitude. Unset inherits cr_max_amplitude from "
                 "CheckCrossResonance, else 1.0. An explicit value in (0, 1] overrides the "
                 "inherited one."
             ),
-        ),
-        "rotary_multiple": RunParameterSpec(
+        )
+        rotary_multiple: float | None = run_param(
+            None,
             unit=Unit.au,
-            value_type="float",
-            default=None,
             description=(
                 "Rotary tone Rabi rate as a multiple of the ZX rate. Unset uses the Qubex "
                 "default (9)."
             ),
-        ),
-        "duration_buffer": RunParameterSpec(
+        )
+        duration_buffer: float | None = run_param(
+            None,
             unit=Unit.au,
-            value_type="float",
-            default=None,
             description=(
                 "Factor Qubex applies when it derives the duration (input cr_duration is 0) "
                 "or lengthens it on retry. Unset uses the Qubex default (1.05)."
             ),
-        ),
-    }
-    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
+        )
+        shots: int = run_param(CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
+
+    run_params = RunParams.bind()
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -431,6 +421,7 @@ class CreateZX90(QubexTask):
         return None if parameter is None else parameter.value
 
     def _amplitude_range(self) -> tuple[float, float, int] | None:
+        # The (start, stop, num) triple as stored; the typed read would expand it to points.
         raw = self.run_parameters["amplitude_range"].value
         if raw is None:
             return None
@@ -453,13 +444,16 @@ class CreateZX90(QubexTask):
 
         Every check runs before any acquisition.
         """
+        run_params = self.run_params
+        # The ramp time and the amplitude bounds are read raw so their validators, not
+        # the typed reads, report a non-numeric or non-finite value.
         run = self.run_parameters
         kwargs: dict[str, Any] = {}
-        if run["duration"].value is not None:
-            duration = finite_number(run["duration"].value, "duration")
-            if duration <= 0:
-                raise ValueError(f"duration must be positive (ns), got {duration}")
-            kwargs["duration"] = duration
+        fixed_duration = run_params.duration
+        if fixed_duration is not None:
+            if fixed_duration <= 0:
+                raise ValueError(f"duration must be positive (ns), got {fixed_duration}")
+            kwargs["duration"] = fixed_duration
         if run["ramptime"].value is not None:
             kwargs["ramptime"] = validate_ramptime(run["ramptime"].value)
         else:
@@ -488,13 +482,13 @@ class CreateZX90(QubexTask):
             "max_amplitude",
             DEFAULT_MAX_AMPLITUDE,
         )
-        if run["rotary_multiple"].value is not None:
-            rotary_multiple = finite_number(run["rotary_multiple"].value, "rotary_multiple")
+        rotary_multiple = run_params.rotary_multiple
+        if rotary_multiple is not None:
             if rotary_multiple <= 0:
                 raise ValueError(f"rotary_multiple must be positive, got {rotary_multiple}")
             kwargs["rotary_multiple"] = rotary_multiple
-        if run["duration_buffer"].value is not None:
-            duration_buffer = finite_number(run["duration_buffer"].value, "duration_buffer")
+        duration_buffer = run_params.duration_buffer
+        if duration_buffer is not None:
             if duration_buffer < 1:
                 raise ValueError(f"duration_buffer must be at least 1, got {duration_buffer}")
             kwargs["duration_buffer"] = duration_buffer
@@ -538,8 +532,8 @@ class CreateZX90(QubexTask):
         x180 = {control: exp.drag_pi_pulse[control]}
         kwargs.update(
             x180=x180,
-            n_shots=self.shots,
-            shot_interval=self.run_parameters["interval"].get_value(),
+            n_shots=self.run_params.shots,
+            shot_interval=self.run_params.interval,
         )
 
         rough_figures: list[Any] = []

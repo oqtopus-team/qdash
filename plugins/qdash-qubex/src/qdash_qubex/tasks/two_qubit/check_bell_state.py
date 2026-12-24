@@ -8,18 +8,18 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
+    run_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
 )
 
 
@@ -53,16 +53,13 @@ class CheckBellState(QubexTask):
             ),
         ),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
-            description="Time interval",
-        ),
-    }
-    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        interval: int = run_param(DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval")
+        shots: int = run_param(CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
+
+    run_params = RunParams.bind()
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -130,8 +127,8 @@ class CheckBellState(QubexTask):
             control,
             target,
             zx90=zx90,
-            n_shots=self.shots,
-            shot_interval=self.run_parameters["interval"].get_value(),
+            n_shots=self.run_params.shots,
+            shot_interval=self.run_params.interval,
         )
         self.save_calibration(backend)
         return RunResult(raw_result=result)

@@ -12,14 +12,14 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
     resolve_qid,
+    run_param,
     sweep_param,
 )
 from qdash_qubex import params
@@ -32,7 +32,7 @@ from qdash_qubex.tasks._runtime.validation import (
 )
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
     required_rabi_normalization_inputs,
 )
 
@@ -70,23 +70,21 @@ class CheckCouplingStrength(QubexTask):
             ),
         ),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "interval": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        interval: int = run_param(
+            DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval between shots"
+        )
+        time_range: tuple[float, ...] = sweep_param(
+            "np.arange",
+            (0, 20001, 400),
             unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
-            description="Time interval between shots",
-        ),
-    }
-    time_range = sweep_param(
-        value_type="np.arange",
-        default=(0, 20001, 400),
-        dtype=float,
-        unit=Unit.ns,
-        description="Wait time in each half of the JAZZ echo sequence",
-    )
-    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
+            description="Wait time in each half of the JAZZ echo sequence",
+        )
+        shots: int = run_param(CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
+
+    run_params = RunParams.bind()
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -161,7 +159,7 @@ class CheckCouplingStrength(QubexTask):
 
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed to Qubex JAZZ."""
-        time_range = np.asarray(self.time_range, dtype=float)
+        time_range = np.asarray(self.run_params.time_range, dtype=float)
         if time_range.ndim != 1 or time_range.size == 0:
             raise ValueError("time_range must be a non-empty 1D array")
         if not np.isfinite(time_range).all() or np.any(time_range < 0):
@@ -169,9 +167,7 @@ class CheckCouplingStrength(QubexTask):
         if time_range.size > 1 and np.any(np.diff(time_range) <= 0):
             raise ValueError("time_range must be strictly increasing")
 
-        shots, interval = validate_shots_interval(
-            self.shots, self.run_parameters["interval"].get_value()
-        )
+        shots, interval = validate_shots_interval(self.run_params.shots, self.run_params.interval)
         return {
             "time_range": time_range,
             "n_shots": shots,

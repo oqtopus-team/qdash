@@ -6,7 +6,6 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
 )
 from qdash_qubex.backend import QubexBackend
@@ -19,7 +18,6 @@ class LinkUp(QubexTask):
     name: str = "LinkUp"
     task_type: str = "global"
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {}
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     @override

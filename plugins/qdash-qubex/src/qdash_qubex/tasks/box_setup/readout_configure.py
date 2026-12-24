@@ -6,9 +6,10 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
+    TaskRunParams,
     Unit,
+    run_param,
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks.base import QubexTask
@@ -20,14 +21,13 @@ class ReadoutConfigure(QubexTask):
     name: str = "ReadoutConfigure"
     task_type: str = "global"
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "qubits": RunParameterSpec(
-            unit=Unit.au,
-            value_type="list",
-            default=[],
-            description="List of muxes to update readout settings",
-        ),
-    }
+
+    class RunParams(TaskRunParams):
+        qubits: list[int] | None = run_param(
+            [], unit=Unit.au, description="List of muxes to update readout settings"
+        )
+
+    run_params = RunParams.bind()
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     @override
@@ -44,7 +44,8 @@ class ReadoutConfigure(QubexTask):
             import numpy as np
 
             sys = exp.config_loader.get_experiment_system(chip_id=exp.chip_id)
-            qubits = self.run_parameters["qubits"].get_value()
+            # Raw, so qubit IDs given as integral strings such as "0" are accepted.
+            qubits = self._run_value("qubits") or []
             if len(qubits) == 0:
                 return RunResult(raw_result=None)
             qubits = [self.get_qubit_label(backend, str(int(qubit))) for qubit in qubits]

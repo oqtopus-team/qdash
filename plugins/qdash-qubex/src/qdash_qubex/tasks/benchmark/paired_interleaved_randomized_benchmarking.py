@@ -8,12 +8,21 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from qubex.contrib.experiment import paired_interleaved_randomized_benchmarking
 from qubex.core import DataModel
+from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
+from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
-from qdash.plugin_sdk import PostProcessResult, RunResult, r2_quality_metrics
+from qdash.plugin_sdk import (
+    PostProcessResult,
+    RunResult,
+    TaskRunParams,
+    Unit,
+    r2_quality_metrics,
+    run_param,
+)
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.fit_quality import weakest_r2
-from qdash_qubex.tasks.base import QubexTask
+from qdash_qubex.tasks.base import QubexTask, readout_duration_param
 
 if TYPE_CHECKING:
     import plotly.graph_objects as go
@@ -43,8 +52,27 @@ def _paired_irb_raw(run_result: RunResult) -> _PairedIRBRunResult:
     return raw
 
 
+class PairedIRBRunParams(TaskRunParams):
+    """The run parameters of every paired interleaved RB task."""
+
+    readout_duration: float = readout_duration_param()
+    n_cliffords_range: list[int] | None = run_param(
+        None,
+        description="Increasing list of Clifford lengths. Uses the Qubex fixed grid when unset.",
+    )
+    interval: int = run_param(DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval")
+    n_trials: int = run_param(
+        30,
+        unit=Unit.au,
+        description="Number of paired trials per Clifford length (at least four)",
+    )
+    shots: int = run_param(CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
+
+
 class PairedIRBTask(QubexTask):
     """Run paired IRB and persist the analysis for a single target."""
+
+    run_params = PairedIRBRunParams.bind()
 
     def _run_paired_irb(
         self,
@@ -58,8 +86,8 @@ class PairedIRBTask(QubexTask):
         x90: dict[str, Waveform],
         zx90: PulseSchedule | None = None,
     ) -> RunResult:
-        clifford_range = self.run_parameters["n_cliffords_range"]
-        n_trials = self.run_int("n_trials")
+        run_params = self.run_params
+        n_trials = run_params.n_trials
         if n_trials < 4:
             raise ValueError(
                 "Paired IRB requires at least four trials per Clifford length for bootstrap uncertainty"
@@ -72,12 +100,10 @@ class PairedIRBTask(QubexTask):
             x90=x90,
             zx90=zx90,
             auto_range=False,
-            n_cliffords_range=clifford_range.get_value()
-            if clifford_range.value is not None
-            else None,
+            n_cliffords_range=run_params.n_cliffords_range,
             n_trials=n_trials,
-            n_shots=self.run_int("shots"),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            n_shots=run_params.shots,
+            shot_interval=run_params.interval,
             plot=False,
             save_image=False,
         )

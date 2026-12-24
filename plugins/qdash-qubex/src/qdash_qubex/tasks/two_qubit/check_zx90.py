@@ -8,19 +8,19 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
+    run_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
     required_rabi_normalization_inputs,
 )
 
@@ -54,19 +54,16 @@ class CheckZX90(QubexTask):
             ),
         ),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
-            description="Time interval",
-        ),
-    }
-    repetitions = int_param(
-        default=20, unit=Unit.au, description="Number of repetitions for the PI pulse"
-    )
-    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        interval: int = run_param(DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval")
+        repetitions: int = run_param(
+            20, unit=Unit.au, description="Number of repetitions for the PI pulse"
+        )
+        shots: int = run_param(CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
+
+    run_params = RunParams.bind()
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -139,9 +136,9 @@ class CheckZX90(QubexTask):
         zx90_pulse = exp.zx90(control, target, x180=x180, **self._resolved_zx90_kwargs())
         result = exp.repeat_sequence(
             sequence=zx90_pulse,
-            repetitions=self.repetitions,
-            n_shots=self.shots,
-            shot_interval=self.run_parameters["interval"].get_value(),
+            repetitions=self.run_params.repetitions,
+            n_shots=self.run_params.shots,
+            shot_interval=self.run_params.interval,
         )
         self.save_calibration(backend)
         return RunResult(raw_result=result)

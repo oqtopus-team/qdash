@@ -1,7 +1,8 @@
-"""Shared runtime helpers for the Qubex randomized benchmarking tasks.
+"""Shared run parameters and runtime helpers for the Qubex randomized benchmarking tasks.
 
-Task declarations (names, documentation, parameter specs) stay in each task module so the
-AST task catalog keeps parsing them; only run and postprocess logic lives here.
+Task declarations (names, documentation, input and output specs) stay in each task module;
+the run parameters every RB task shares are declared once here in ``RBRunParams``, which the
+AST task catalog follows through ``RBTask``.
 """
 
 from __future__ import annotations
@@ -9,12 +10,14 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Final
 
+from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
+from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
-from qdash.plugin_sdk import PostProcessResult, RunResult
+from qdash.plugin_sdk import PostProcessResult, RunResult, TaskRunParams, Unit, run_param
 from qdash_qubex.tasks._multiplexed.one_qubit import LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION
 from qdash_qubex.tasks._runtime.fit_quality import optional_r2, with_fit_r2
-from qdash_qubex.tasks.base import QubexTask
+from qdash_qubex.tasks.base import QubexTask, readout_duration_param
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -31,16 +34,28 @@ if TYPE_CHECKING:
 GROUP_RB_MAX_TARGETS_PER_ACQUISITION: Final = LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION
 
 
+class RBRunParams(TaskRunParams):
+    """The run parameters of every standard and interleaved RB task."""
+
+    readout_duration: float = readout_duration_param()
+    interval: int = run_param(DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval")
+    n_trials: int = run_param(10, unit=Unit.au, description="Number of trials")
+    shots: int = run_param(CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
+
+
 class RBTask(QubexTask):
     """Base for tasks that run Qubex randomized benchmarking on one target."""
 
+    run_params = RBRunParams.bind()
+
     def _rb_sampling_kwargs(self) -> dict[str, Any]:
         """Return the trial, shot, and interval arguments shared by every RB call."""
+        run_params = self.run_params
         return {
-            "n_trials": self.run_int("n_trials"),
+            "n_trials": run_params.n_trials,
             "save_image": False,
-            "n_shots": self.run_int("shots"),
-            "shot_interval": self.run_parameters["interval"].get_value(),
+            "n_shots": run_params.shots,
+            "shot_interval": run_params.interval,
         }
 
 

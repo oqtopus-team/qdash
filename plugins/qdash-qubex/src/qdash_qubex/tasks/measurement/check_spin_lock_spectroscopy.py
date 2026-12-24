@@ -16,18 +16,18 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
-    float_param,
     inputs,
-    int_param,
+    run_param,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
     required_rabi_normalization_inputs,
 )
 
@@ -141,36 +141,35 @@ class CheckSpinLockSpectroscopy(QubexTask):
         ),
         **required_rabi_normalization_inputs(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "spin_lock_frequency_range": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        spin_lock_frequency_range: tuple[float, ...] = sweep_param(
+            "np.linspace",
+            (0.004, 0.1, 25),
             unit=Unit.GHz,
-            value_type="np.linspace",
-            default=(0.004, 0.1, 25),
             description="Requested spin-lock Rabi-frequency sweep",
-        ),
-        "duration_range": RunParameterSpec(
+        )
+        duration_range: list[float] | None = run_param(
+            None,
             unit=Unit.ns,
-            value_type="list",
-            default=None,
             description=(
                 "Explicit flat-top duration sweep. When unset, derive it from QDash T1/T2 "
                 "echo values or use 100 ns to 200 μs when both are unavailable."
             ),
-        ),
-    }
-    shots = int_param(
-        default=DEFAULT_SHOTS, unit=Unit.au, description="Shots per expectation value"
-    )
-    interval = float_param(
-        default=DEFAULT_INTERVAL, unit=Unit.ns, description="Interval between shots"
-    )
+        )
+        shots: int = run_param(
+            DEFAULT_SHOTS, unit=Unit.au, description="Shots per expectation value"
+        )
+        interval: float = run_param(
+            DEFAULT_INTERVAL, unit=Unit.ns, description="Interval between shots"
+        )
+
+    run_params = RunParams.bind()
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     def _requested_frequencies(self) -> np.ndarray:
-        frequencies = np.asarray(
-            self.run_parameters["spin_lock_frequency_range"].get_value(), dtype=float
-        )
+        frequencies = np.asarray(self.run_params.spin_lock_frequency_range, dtype=float)
         if frequencies.ndim != 1 or frequencies.size == 0:
             raise ValueError("spin_lock_frequency_range must be a non-empty 1D array")
         if not np.isfinite(frequencies).all() or np.any(frequencies <= 0):
@@ -206,9 +205,9 @@ class CheckSpinLockSpectroscopy(QubexTask):
         return np.asarray(reachable), np.asarray(rejected)
 
     def _duration_inputs(self) -> tuple[np.ndarray | None, float | None, float | None]:
-        duration_parameter = self.run_parameters["duration_range"]
-        if duration_parameter.value is not None:
-            return np.asarray(duration_parameter.get_value(), dtype=float), None, None
+        duration_range = self.run_params.duration_range
+        if duration_range is not None:
+            return np.asarray(duration_range, dtype=float), None, None
 
         t1_us = self.inputs[params.t1]
         t2_echo_us = self.inputs[params.t2_echo]
@@ -260,8 +259,8 @@ class CheckSpinLockSpectroscopy(QubexTask):
                     duration_range=duration_range,
                     t1=t1_ns,
                     t2_echo=t2_echo_ns,
-                    n_shots=self.shots,
-                    shot_interval=self.interval,
+                    n_shots=self.run_params.shots,
+                    shot_interval=self.run_params.interval,
                     plot=False,
                     save_image=False,
                 )

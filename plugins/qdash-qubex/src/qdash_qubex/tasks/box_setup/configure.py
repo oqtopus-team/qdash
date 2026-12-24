@@ -9,10 +9,11 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     run_logger,
+    run_param,
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._runtime.batch_errors import ends_batch
@@ -60,13 +61,13 @@ class Configure(QubexTask):
         ),
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "configuration_mode": RunParameterSpec(
-            value_type="str",
-            default="ge-cr-cr",
-            description="Control layout: ge-cr-cr, ge-ef-cr, or ge-ef-fh.",
-        ),
-    }
+
+    class RunParams(TaskRunParams):
+        configuration_mode: str = run_param(
+            "ge-cr-cr", description="Control layout: ge-cr-cr, ge-ef-cr, or ge-ef-fh."
+        )
+
+    run_params = RunParams.bind()
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     @override
@@ -77,13 +78,8 @@ class Configure(QubexTask):
 
     def _configuration_mode(self) -> str:
         """The requested channel layout; older snapshots fall back to the default."""
-        parameter = self.run_parameters.get("configuration_mode")
-        mode = (
-            parameter.value
-            if parameter is not None
-            else self.run_spec["configuration_mode"].default
-        )
-        if not isinstance(mode, str) or mode not in get_args(ConfigurationMode):
+        mode = self.run_params.configuration_mode
+        if mode not in get_args(ConfigurationMode):
             raise ValueError(f"Unsupported configuration_mode: {mode!r}")
         return mode
 
@@ -219,17 +215,16 @@ class ConfigureEF(Configure):
         ),
         prerequisites=("The chip's Qubex config and params files exist.",),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "configuration_mode": RunParameterSpec(
-            value_type="str",
-            default="ge-ef-cr",
-            description="EF control layout: ge-ef-cr or ge-ef-fh.",
-        ),
-    }
+
+    class RunParams(Configure.RunParams):
+        configuration_mode: str = run_param(
+            "ge-ef-cr", description="EF control layout: ge-ef-cr or ge-ef-fh."
+        )
+
+    run_params = RunParams.bind()
 
     @override
     def _configuration_mode(self) -> str:
-        mode = self.run_parameters["configuration_mode"].value
-        if mode not in ("ge-ef-cr", "ge-ef-fh"):
+        if self.run_params.configuration_mode not in ("ge-ef-cr", "ge-ef-fh"):
             raise ValueError("ConfigureEF requires configuration_mode ge-ef-cr or ge-ef-fh")
         return super()._configuration_mode()

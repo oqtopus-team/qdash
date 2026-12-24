@@ -17,12 +17,12 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PostProcessResult,
     ProgressPlan,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
+    run_param,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
@@ -120,48 +120,44 @@ class CheckReadoutMIST(QubexTask):
             "Calibrated EF pi-pulse duration"
         ),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "cycle_gap": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=0.0,
-            description="Trailing gap appended to each configured readout cycle",
-        ),
-        "measure_reference": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        cycle_gap: float = run_param(
+            0.0, unit=Unit.ns, description="Trailing gap appended to each configured readout cycle"
+        )
+        measure_reference: bool = run_param(
+            True,
             unit=Unit.au,
-            value_type="bool",
-            default=True,
             description="Measure and fit a duration-matched blank reference cycle",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_INTERVAL,
-            description="Interval between shots",
-        ),
-    }
-    shots = int_param(
-        default=DEFAULT_MEASUREMENT_SHOTS,
-        unit=Unit.au,
-        description="Shots for each GEF population measurement",
-    )
-    calibration_shots = int_param(
-        default=DEFAULT_CALIBRATION_SHOTS,
-        unit=Unit.au,
-        description="Shots for each shared GEF calibration configuration",
-    )
+        )
+        interval: float = run_param(
+            DEFAULT_INTERVAL, unit=Unit.ns, description="Interval between shots"
+        )
+        shots: int = run_param(
+            DEFAULT_MEASUREMENT_SHOTS,
+            unit=Unit.au,
+            description="Shots for each GEF population measurement",
+        )
+        calibration_shots: int = run_param(
+            DEFAULT_CALIBRATION_SHOTS,
+            unit=Unit.au,
+            description="Shots for each shared GEF calibration configuration",
+        )
+
+    run_params = RunParams.bind()
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed directly to Qubex."""
-        cycle_gap = float(self.run_parameters["cycle_gap"].get_value())
-        measure_reference = self.run_parameters["measure_reference"].get_value()
+        cycle_gap = self.run_params.cycle_gap
+        # Raw, so the checks below report a non-bool flag or a non-finite interval.
+        measure_reference = self._run_value("measure_reference")
         shots, interval = validate_shots_interval(
-            self.shots,
-            self.run_parameters["interval"].get_value(),
+            self.run_params.shots,
+            self._run_value("interval"),
             minimum_shots=2,
         )
-        calibration_shots = self.calibration_shots
+        calibration_shots = self.run_params.calibration_shots
         if not math.isfinite(cycle_gap) or cycle_gap < 0:
             raise ValueError("cycle_gap must be finite and nonnegative")
         if not isinstance(measure_reference, bool):

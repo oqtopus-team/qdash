@@ -8,11 +8,12 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     run_logger,
+    run_param,
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.backend.params_overlay import prepare_qubex_params_overlay
@@ -47,19 +48,16 @@ class ConfigureAll(QubexTask):
         ),
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "mux_ids": RunParameterSpec(
-            unit=Unit.au,
-            value_type="list",
-            default=[],
-            description="List of MUX IDs to configure",
-        ),
-        "configuration_mode": RunParameterSpec(
-            value_type="str",
-            default="ge-cr-cr",
-            description="Control layout: ge-cr-cr, ge-ef-cr, or ge-ef-fh.",
-        ),
-    }
+
+    class RunParams(TaskRunParams):
+        mux_ids: list[int] | None = run_param(
+            [], unit=Unit.au, description="List of MUX IDs to configure"
+        )
+        configuration_mode: str = run_param(
+            "ge-cr-cr", description="Control layout: ge-cr-cr, ge-ef-cr, or ge-ef-fh."
+        )
+
+    run_params = RunParams.bind()
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     @override
@@ -77,18 +75,11 @@ class ConfigureAll(QubexTask):
             msg = "chip_id must be provided to run ConfigureAll"
             raise ValueError(msg)
 
-        mux_ids = self.run_parameters["mux_ids"].get_value()
-        if mux_ids is None:
-            mux_ids = []
-        mux_ids = list(mux_ids)
-        # Older execution snapshots may not contain the newly added parameter.
-        parameter = self.run_parameters.get("configuration_mode")
-        mode = (
-            parameter.get_value()
-            if parameter is not None
-            else self.run_spec["configuration_mode"].default
-        )
-        if not isinstance(mode, str) or mode not in get_args(ConfigurationMode):
+        # Raw, so check_mux_ids below reports an ID that is not a MUX of the chip.
+        mux_ids = list(self._run_value("mux_ids") or [])
+        # Older execution snapshots without the parameter read its default.
+        mode = self.run_params.configuration_mode
+        if mode not in get_args(ConfigurationMode):
             raise ValueError(f"Unsupported configuration_mode: {mode!r}")
         configuration_mode = cast("ConfigurationMode", mode)
         # This task builds its own Experiment, so it must run the backend's

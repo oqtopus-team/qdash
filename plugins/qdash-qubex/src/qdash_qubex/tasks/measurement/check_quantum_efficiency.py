@@ -16,13 +16,13 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
+    run_param,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
@@ -32,7 +32,7 @@ from qdash_qubex.tasks._runtime.validation import (
 )
 from qdash_qubex.tasks.base import (
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
     required_rabi_normalization_inputs,
 )
 
@@ -120,38 +120,36 @@ class CheckQuantumEfficiency(QubexTask):
         ),
         **required_rabi_normalization_inputs(),
     )
-    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "readout_duration": readout_duration_run_parameter(),
-        "amplitude_range": RunParameterSpec(
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+        amplitude_range: list[float] | None = run_param(
+            None,
             unit=Unit.au,
-            value_type="list",
-            default=None,
             description=(
                 "Readout-amplitude sweep. Uses Qubex's target-specific geometric default "
                 "when unset."
             ),
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_INTERVAL,
-            description="Interval between shots",
-        ),
-    }
-    shots = int_param(
-        default=DEFAULT_SHOTS,
-        unit=Unit.au,
-        description="Shots per Ramsey phase and readout-state measurement",
-    )
+        )
+        interval: float = run_param(
+            DEFAULT_INTERVAL, unit=Unit.ns, description="Interval between shots"
+        )
+        shots: int = run_param(
+            DEFAULT_SHOTS,
+            unit=Unit.au,
+            description="Shots per Ramsey phase and readout-state measurement",
+        )
+
+    run_params = RunParams.bind()
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.quantum_efficiency,
     )
 
     def _amplitude_range(self) -> np.ndarray | None:
-        parameter = self.run_parameters["amplitude_range"]
-        if parameter.value is None:
+        amplitude_range = self.run_params.amplitude_range
+        if amplitude_range is None:
             return None
-        amplitudes = np.asarray(parameter.get_value(), dtype=float)
+        amplitudes = np.asarray(amplitude_range, dtype=float)
         if amplitudes.ndim != 1 or amplitudes.size < 2:
             raise ValueError("amplitude_range must be a 1D array with at least two values")
         if not np.isfinite(amplitudes).all() or np.any(amplitudes < 0):
@@ -161,10 +159,11 @@ class CheckQuantumEfficiency(QubexTask):
         return amplitudes
 
     def _run_kwargs(self) -> dict[str, Any]:
+        # Raw, so validate_shots_interval reports a non-finite interval.
         shots, interval = validate_shots_interval(
-            self.shots, self.run_parameters["interval"].get_value()
+            self.run_params.shots, self._run_value("interval")
         )
-        readout_duration = float(self.run_parameters["readout_duration"].get_value())
+        readout_duration = self.run_params.readout_duration
         if not math.isfinite(readout_duration) or readout_duration <= 0:
             raise ValueError("readout_duration must be finite and positive")
         return {
