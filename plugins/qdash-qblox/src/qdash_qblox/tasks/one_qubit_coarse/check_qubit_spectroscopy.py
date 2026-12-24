@@ -141,7 +141,7 @@ class CheckQubitSpectroscopy(QbloxTask):
     )
 
     @override
-    def schedule_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
+    def build_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
         """Validate the sweep and the pulse and return the spectroscopy request.
 
         Raises:
@@ -187,6 +187,12 @@ class CheckQubitSpectroscopy(QbloxTask):
     def raw_axes(self, result: MeasurementResult) -> dict[str, np.ndarray]:
         """Save the absolute drive frequency next to the detuning."""
         return {**super().raw_axes(result), "frequency_hz": drive_axis_hz(result)}
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qblox = self.qblox_backend(backend)
+        request = self.build_request(qblox.resolve_element(qid), qblox.native_config)
+        return RunResult(raw_result=qblox.run_schedule(request))
 
     @override
     def postprocess(

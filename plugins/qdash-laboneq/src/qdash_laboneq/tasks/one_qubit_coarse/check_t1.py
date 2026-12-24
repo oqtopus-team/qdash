@@ -80,7 +80,7 @@ class CheckT1(LabOneQTask):
         return "delay_s"
 
     @override
-    def experiment_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
+    def build_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
         """Convert the delays to seconds.
 
         Raises:
@@ -97,6 +97,11 @@ class CheckT1(LabOneQTask):
             temporary_parameters=self.temporary_parameters(),
             options={"count": self.run_count("count")},
         )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        laboneq, request = self._request(backend, qid)
+        return RunResult(raw_result=laboneq.run_experiment(request))
 
     @override
     def postprocess(

@@ -199,7 +199,7 @@ def assert_settles_after_each_readout(qua: Recorder, relaxation_cycles: int) -> 
 def test_the_t1_builder_plays_pi_wait_readout_per_delay(qua: Recorder):
     request = CheckT1(
         {"run": {"delay_range": {"value": [16, 400, 4_000], "value_type": "list"}}}
-    ).program_request("q0")
+    ).build_request("q0")
     built = request.build(qubit(qua))
 
     assert built.program == "prog"
@@ -216,7 +216,7 @@ def test_the_t1_builder_plays_pi_wait_readout_per_delay(qua: Recorder):
 def test_the_t1_builder_reads_out_at_the_stored_readout_frequency(qua: Recorder):
     task = CheckT1()
     task.input_parameters["readout_frequency"].value = 7.1012
-    request = task.program_request("q0")
+    request = task.build_request("q0")
     built = request.build(qubit(qua))
 
     # The local oscillator stays put: only the intermediate frequency moves by 1.2 MHz.
@@ -230,7 +230,7 @@ def test_the_t1_builder_reads_out_at_the_stored_readout_frequency(qua: Recorder)
 def test_the_t1_builder_refuses_a_readout_frequency_beyond_the_opx_range(qua: Recorder):
     task = CheckT1()
     task.input_parameters["readout_frequency"].value = 7.7
-    request = task.program_request("q0")
+    request = task.build_request("q0")
     with pytest.raises(ValueError, match="beyond ±500 MHz"):
         request.build(qubit(qua))
 
@@ -238,7 +238,7 @@ def test_the_t1_builder_refuses_a_readout_frequency_beyond_the_opx_range(qua: Re
 def test_the_spectroscopy_builder_sweeps_the_intermediate_frequency(qua: Recorder):
     request = CheckResonatorSpectroscopy(
         {"run": {"detuning_range": {"value": [-1_000_000, 0, 1_000_000], "value_type": "list"}}}
-    ).program_request("q0")
+    ).build_request("q0")
     built = request.build(qubit(qua))
 
     assert ("block", [49_000_000, 50_000_000, 51_000_000]) in qua.calls
@@ -261,13 +261,13 @@ def test_the_spectroscopy_builder_sweeps_the_intermediate_frequency(qua: Recorde
 def test_the_spectroscopy_builder_refuses_what_the_opx_cannot_play(
     qua: Recorder, resonator: dict[str, Any], message: str
 ):
-    request = CheckResonatorSpectroscopy().program_request("q0")
+    request = CheckResonatorSpectroscopy().build_request("q0")
     with pytest.raises(ValueError, match=message):
         request.build(qubit(qua, **resonator))
 
 
 def test_streams_use_declare_output_stream_when_qm_qua_has_it(qua16: Recorder):
-    CheckT1().program_request("q0").build(qubit(qua16))
+    CheckT1().build_request("q0").build(qubit(qua16))
     assert qua16.streams_declared_with == ["declare_output_stream"] * 2
 
 
@@ -279,7 +279,7 @@ def test_streams_fall_back_to_declare_stream_on_older_qm_qua(qua: Recorder):
 def test_the_qubit_spectroscopy_builder_drives_weakly_around_the_xy_frequency(qua16: Recorder):
     request = CheckQubitSpectroscopy(
         {"run": {"detuning_range": {"value": [-1_000_000, 0, 1_000_000], "value_type": "list"}}}
-    ).program_request("q0")
+    ).build_request("q0")
     built = request.build(qubit(qua16))
 
     assert ("block", [-101_000_000, -100_000_000, -99_000_000]) in qua16.calls
@@ -296,7 +296,7 @@ def test_the_qubit_spectroscopy_builder_drives_weakly_around_the_xy_frequency(qu
 def test_the_qubit_spectroscopy_drive_operation_is_configurable(qua16: Recorder):
     request = CheckQubitSpectroscopy(
         {"run": {"drive_operation": "const", "amplitude_scale": 0.1}}
-    ).program_request("q0")
+    ).build_request("q0")
     request.build(qubit(qua16, {"const": 0.3}))
     assert ("q0.xy", "play", "const", "scaled") in qua16.calls
 
@@ -311,13 +311,13 @@ def test_the_qubit_spectroscopy_drive_operation_is_configurable(qua16: Recorder)
 def test_the_qubit_spectroscopy_builder_needs_a_known_drive(
     qua16: Recorder, operations: dict[str, float | None], message: str
 ):
-    request = CheckQubitSpectroscopy().program_request("q0")
+    request = CheckQubitSpectroscopy().build_request("q0")
     with pytest.raises(ValueError, match=message):
         request.build(qubit(qua16, operations))
 
 
 def test_the_rabi_builder_scales_x180_and_records_its_amplitude(qua16: Recorder):
-    request = CheckRabi().program_request("q0")
+    request = CheckRabi().build_request("q0")
     built = request.build(qubit(qua16))
 
     scales = request.axes["amplitude_scale"]
@@ -330,7 +330,7 @@ def test_the_rabi_builder_scales_x180_and_records_its_amplitude(qua16: Recorder)
 
 
 def test_the_rabi_builder_refuses_a_scale_that_would_clip(qua16: Recorder):
-    request = CheckRabi().program_request("q0")
+    request = CheckRabi().build_request("q0")
     # 0.6 x 1.99 reaches the DAC full scale.
     with pytest.raises(ValueError, match="would clip"):
         request.build(qubit(qua16, {"x180": 0.6}))
@@ -339,7 +339,7 @@ def test_the_rabi_builder_refuses_a_scale_that_would_clip(qua16: Recorder):
 def test_the_rabi_builder_drives_at_the_stored_qubit_frequency(qua16: Recorder):
     task = CheckRabi()
     task.input_parameters["qubit_frequency"].value = 5.0015
-    built = task.program_request("q0").build(qubit(qua16))
+    built = task.build_request("q0").build(qubit(qua16))
     assert ("q0.xy", "update_frequency", -98_500_000) in qua16.calls
     assert built.metadata["xy_rf_frequency_hz"] == pytest.approx(5.0015e9)
 
@@ -357,13 +357,13 @@ def test_the_rabi_sweep_must_fit_the_qua_amplitude_range(
     amplitude_range: dict[str, Any], message: str
 ):
     with pytest.raises(ValueError, match=message):
-        CheckRabi({"run": {"amplitude_range": amplitude_range}}).program_request("q0")
+        CheckRabi({"run": {"amplitude_range": amplitude_range}}).build_request("q0")
 
 
 def test_the_ramsey_builder_rotates_the_frame_by_a_wrapped_phase_of_both_signs(qua16: Recorder):
     request = CheckRamsey(
         {"run": {"delay_range": {"value": [16, 1_016, 2_016], "value_type": "list"}}}
-    ).program_request("q0")
+    ).build_request("q0")
     built = request.build(qubit(qua16))
 
     assert request.axes["delay_ns"].tolist() == [16, 1_016, 2_016] * 2
@@ -407,13 +407,13 @@ def test_wrapped_phases_stay_in_one_turn():
 )
 def test_the_ramsey_request_refuses_unusable_settings(run: dict[str, Any], message: str):
     with pytest.raises(ValueError, match=message):
-        CheckRamsey({"run": run}).program_request("q0")
+        CheckRamsey({"run": run}).build_request("q0")
 
 
 def test_the_echo_builder_splits_the_wait_around_x180(qua16: Recorder):
     request = CheckT2Echo(
         {"run": {"delay_range": {"value": [32, 1_032], "value_type": "list"}}}
-    ).program_request("q0")
+    ).build_request("q0")
     request.build(qubit(qua16))
 
     assert ("block", [4, 129]) in qua16.calls
@@ -433,11 +433,11 @@ def test_the_echo_builder_splits_the_wait_around_x180(qua16: Recorder):
 def test_the_echo_request_needs_halves_that_are_qua_waits(delays: list[int]):
     task = CheckT2Echo({"run": {"delay_range": {"value": delays, "value_type": "list"}}})
     with pytest.raises(ValueError, match="multiples of 8 ns of at least 32 ns"):
-        task.program_request("q0")
+        task.build_request("q0")
 
 
 def test_the_readout_builder_saves_every_shot_of_both_states(qua16: Recorder):
-    request = ReadoutClassification({"run": {"n_shots": 10}}).program_request("q0")
+    request = ReadoutClassification({"run": {"n_shots": 10}}).build_request("q0")
     request.build(qubit(qua16))
 
     assert request.streams == ("I_g", "Q_g", "I_e", "Q_e")
@@ -453,11 +453,11 @@ def test_the_readout_builder_saves_every_shot_of_both_states(qua16: Recorder):
 
 def test_the_readout_request_needs_two_shots():
     with pytest.raises(ValueError, match="at least 2"):
-        ReadoutClassification({"run": {"n_shots": 1}}).program_request("q0")
+        ReadoutClassification({"run": {"n_shots": 1}}).build_request("q0")
 
 
 def test_amplitude_axes_are_floats():
     request = CheckRabi(
         {"run": {"amplitude_range": {"value": [0.0, 0.5, 1.0], "value_type": "list"}}}
-    ).program_request("q0")
+    ).build_request("q0")
     np.testing.assert_allclose(request.axes["amplitude_scale"], [0.0, 0.5, 1.0])

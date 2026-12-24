@@ -195,7 +195,7 @@ class CheckQubitSpectroscopy(QMTask):
     )
 
     @override
-    def program_request(self, qubit: str) -> QuaProgramRequest:
+    def build_request(self, qubit: str) -> QuaProgramRequest:
         """Validate the sweep and drive and return the qubit spectroscopy request.
 
         Raises:
@@ -236,6 +236,12 @@ class CheckQubitSpectroscopy(QMTask):
     def raw_axes(self, result: QuaProgramResult) -> dict[str, np.ndarray]:
         """Save the absolute drive frequency next to the detuning."""
         return {**super().raw_axes(result), "frequency_hz": drive_frequency_axis_hz(result)}
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qm_backend = self.qm_backend(backend)
+        request = self.build_request(qm_backend.resolve_qubit(qid))
+        return RunResult(raw_result=qm_backend.run_qua_program(request))
 
     @override
     def postprocess(

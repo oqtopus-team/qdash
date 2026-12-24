@@ -1,9 +1,10 @@
 """Shared behavior of the calibration tasks that run on the ``laboneq`` backend.
 
-Each task describes one native tune-up experiment: :meth:`LabOneQTask.experiment_request`
+Each task describes one native tune-up experiment: :meth:`LabOneQTask.build_request`
 turns its run parameters (in QDash's canonical units) into the sweep LabOne Q takes (in SI
 units) and its resolved inputs into temporary parameters of the quantum element, and the
-backend builds the experiment with laboneq-applications, runs it, and returns an
+task's ``run`` hands that request to the backend, which builds the experiment with
+laboneq-applications, runs it, and returns an
 :class:`~qdash_laboneq.backend.AcquisitionResult`. The task then analyzes the acquisition.
 
 Provenance is kept on everything the task returns. The raw data's ``source_type`` is
@@ -18,6 +19,7 @@ exported only by the backend's exporter, and only when ``export_dir`` is configu
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
@@ -53,8 +55,9 @@ _ORIGIN_LABELS: Final = {
 class LabOneQTask(BaseTask):
     """Base class of the ``laboneq`` backend's tasks; registers no task itself.
 
-    A subclass implements :meth:`experiment_request`, which validates its run parameters and
-    inputs and returns its experiment request, and ``postprocess``, which analyzes the
+    A subclass implements :meth:`build_request`, which validates its run parameters and
+    inputs and returns its experiment request, ``run``, which runs that request through
+    :meth:`LabOneQBackend.run_experiment`, and ``postprocess``, which analyzes the
     acquisition.
     """
 
@@ -73,14 +76,17 @@ class LabOneQTask(BaseTask):
             raise TypeError(f"LabOne Q tasks need a LabOneQBackend, got {type(backend).__name__}")
         return backend
 
-    def experiment_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
+    @abstractmethod
+    def build_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
         """Return this task's experiment request for quantum element ``uid``.
+
+        It only validates and builds: it never connects to the setup, because ``prepare_run``
+        calls it to fail an invalid run before the setup is claimed.
 
         Raises:
             ValueError: If the run parameters or inputs do not make a valid experiment.
 
         """
-        raise NotImplementedError
 
     def run_count(self, key: str) -> int:
         """Return run parameter ``key`` as a positive integer, such as an average count.
@@ -150,7 +156,7 @@ class LabOneQTask(BaseTask):
     def _request(self, backend: BaseBackend, qid: str) -> tuple[LabOneQBackend, ExperimentRequest]:
         laboneq = self.laboneq_backend(backend)
         uid = laboneq.resolve_qubit(qid)
-        return laboneq, self.experiment_request(uid, laboneq.baseline(uid))
+        return laboneq, self.build_request(uid, laboneq.baseline(uid))
 
     @override
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:
@@ -163,12 +169,6 @@ class LabOneQTask(BaseTask):
 
         """
         self._request(backend, qid)
-
-    @override
-    def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        """Run this task's experiment on the quantum element of ``qid``."""
-        laboneq, request = self._request(backend, qid)
-        return RunResult(raw_result=laboneq.run_experiment(request))
 
     @staticmethod
     def acquisition(run_result: RunResult) -> AcquisitionResult:

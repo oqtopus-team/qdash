@@ -347,7 +347,7 @@ def test_an_unset_frequency_input_falls_back_to_the_native_clock(live, task_cls,
     task = task_cls()
     task.resolve_inputs(live, "0")
     task.input_parameters[key].value = None
-    request = task.schedule_request("q0", live.native_config)
+    request = task.build_request("q0", live.native_config)
 
     clock = "f01" if key == "qubit_frequency" else "readout"
     native = task.element_hz(live.native_config, "q0", clock)

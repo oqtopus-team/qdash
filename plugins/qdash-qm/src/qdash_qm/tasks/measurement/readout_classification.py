@@ -153,7 +153,7 @@ class ReadoutClassification(QMTask):
     )
 
     @override
-    def program_request(self, qubit: str) -> QuaProgramRequest:
+    def build_request(self, qubit: str) -> QuaProgramRequest:
         """Validate the shot count and return the single-shot readout request.
 
         Raises:
@@ -203,6 +203,12 @@ class ReadoutClassification(QMTask):
                 source_type=result.request.name,
             )
         ]
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qm_backend = self.qm_backend(backend)
+        request = self.build_request(qm_backend.resolve_qubit(qid))
+        return RunResult(raw_result=qm_backend.run_qua_program(request))
 
     @override
     def postprocess(

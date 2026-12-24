@@ -161,7 +161,7 @@ class CheckResonatorSpectroscopy(QMTask):
     )
 
     @override
-    def program_request(self, qubit: str) -> QuaProgramRequest:
+    def build_request(self, qubit: str) -> QuaProgramRequest:
         """Validate the sweep and return the resonator spectroscopy request.
 
         Raises:
@@ -185,6 +185,12 @@ class CheckResonatorSpectroscopy(QMTask):
     def raw_axes(self, result: QuaProgramResult) -> dict[str, np.ndarray]:
         """Save the absolute readout frequency next to the detuning."""
         return {**super().raw_axes(result), "frequency_hz": frequency_axis_hz(result)}
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qm_backend = self.qm_backend(backend)
+        request = self.build_request(qm_backend.resolve_qubit(qid))
+        return RunResult(raw_result=qm_backend.run_qua_program(request))
 
     @override
     def postprocess(

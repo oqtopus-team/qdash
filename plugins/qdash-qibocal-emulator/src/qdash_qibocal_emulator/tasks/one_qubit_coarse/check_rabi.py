@@ -19,6 +19,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qibocal_emulator.tasks import params
 from qdash_qibocal_emulator.tasks.base import (
+    ProtocolRequest,
     QibocalEmulatorTask,
     finite_or_none,
     fitted_entry,
@@ -84,11 +85,9 @@ class CheckRabi(QibocalEmulatorTask):
     )
 
     @override
-    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+    def build_request(self) -> ProtocolRequest:
         start, stop, step = self.run_bounds("amplitude_range")
-        return self.run_protocol(
-            backend,
-            qid,
+        return self.protocol_request(
             {
                 "min_amp": start,
                 "max_amp": stop,
@@ -97,6 +96,10 @@ class CheckRabi(QibocalEmulatorTask):
                 "nshots": self.run_int("shots"),
             },
         )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        return self.run_protocol(backend, qid, self.build_request())
 
     @override
     def pre_fit_raw_data(self, output: ProtocolOutput, target: QubitTarget) -> PreFitRawData:

@@ -20,6 +20,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qibocal_emulator.tasks import params
 from qdash_qibocal_emulator.tasks.base import (
+    ProtocolRequest,
     QibocalEmulatorTask,
     finite_or_none,
     fitted_entry,
@@ -105,10 +106,8 @@ class CheckQubitSpectroscopy(QibocalEmulatorTask):
     )
 
     @override
-    def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        return self.run_protocol(
-            backend,
-            qid,
+    def build_request(self) -> ProtocolRequest:
+        return self.protocol_request(
             {
                 "frequency": frequency_sweep(
                     self.optional_run_bounds("frequency_range"),
@@ -120,6 +119,10 @@ class CheckQubitSpectroscopy(QibocalEmulatorTask):
                 "nshots": self.run_int("shots"),
             },
         )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        return self.run_protocol(backend, qid, self.build_request())
 
     @override
     def pre_fit_raw_data(self, output: ProtocolOutput, target: QubitTarget) -> PreFitRawData:

@@ -94,7 +94,7 @@ class CheckRabi(LabOneQTask):
         return "amplitude"
 
     @override
-    def experiment_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
+    def build_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
         """Sweep the drive amplitude within the output range.
 
         Raises:
@@ -112,6 +112,11 @@ class CheckRabi(LabOneQTask):
             temporary_parameters=self.temporary_parameters(),
             options={"count": self.run_count("count")},
         )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        laboneq, request = self._request(backend, qid)
+        return RunResult(raw_result=laboneq.run_experiment(request))
 
     @override
     def postprocess(

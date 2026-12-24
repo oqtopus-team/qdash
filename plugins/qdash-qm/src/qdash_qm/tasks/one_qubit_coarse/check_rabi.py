@@ -174,7 +174,7 @@ class CheckRabi(QMTask):
     )
 
     @override
-    def program_request(self, qubit: str) -> QuaProgramRequest:
+    def build_request(self, qubit: str) -> QuaProgramRequest:
         """Validate the amplitude sweep against QUA's fixed-point range and return the request.
 
         Raises:
@@ -215,6 +215,12 @@ class CheckRabi(QMTask):
                 "readout_frequency_hz": readout_hz,
             },
         )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qm_backend = self.qm_backend(backend)
+        request = self.build_request(qm_backend.resolve_qubit(qid))
+        return RunResult(raw_result=qm_backend.run_qua_program(request))
 
     @override
     def postprocess(

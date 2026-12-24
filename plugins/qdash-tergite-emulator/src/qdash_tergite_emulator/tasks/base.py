@@ -3,7 +3,8 @@
 A task resolves its ``input_spec`` from the QDash calibration database in ``resolve_inputs``, supplies
 the resolved values as the qubit's Tergite device state just before it runs, runs one Tergite
 node, and turns the values the node stored into QDash outputs in QDash units. A concrete task
-only declares its node, its parameters, and how its figure is drawn.
+declares its node, its parameters, and how its figure is drawn, and implements ``run``, which
+runs its node through :meth:`TergiteEmulatorBackend.run_node` with :meth:`tergite_inputs`.
 """
 
 from __future__ import annotations
@@ -112,7 +113,13 @@ def s21_figure(
 
 
 class TergiteEmulatorTask(BaseTask):
-    """Base class of the ``tergite_emulator`` backend's tasks; registers no task itself."""
+    """Base class of the ``tergite_emulator`` backend's tasks; registers no task itself.
+
+    A subclass implements ``run``, which runs its :attr:`node` on the qid with
+    :meth:`tergite_inputs`. The inputs replace whatever an earlier task supplied for the
+    qubit, even when there are none. The shared :meth:`postprocess` turns the stored values
+    into outputs.
+    """
 
     backend: str = "tergite_emulator"
     name: str = ""
@@ -160,7 +167,7 @@ class TergiteEmulatorTask(BaseTask):
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:
         """Check that the final effective inputs can be supplied to Tergite for ``qid``.
 
-        Nothing is applied here: :meth:`run` supplies the inputs and runs the node under one
+        Nothing is applied here: ``run`` supplies the inputs and runs the node under one
         lock, so another task on the same qubit cannot replace them in between.
 
         Raises:
@@ -169,18 +176,6 @@ class TergiteEmulatorTask(BaseTask):
 
         """
         self.tergite_backend(backend).check_parameters(qid, self.tergite_inputs())
-
-    @override
-    def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        """Run this task's Tergite node on ``qid`` with the task's own inputs.
-
-        The inputs replace whatever an earlier task supplied for the qubit, even when there
-        are none.
-        """
-        output = self.tergite_backend(backend).run_node(
-            self.node, qid, parameters=self.tergite_inputs()
-        )
-        return RunResult(raw_result=output)
 
     @staticmethod
     def node_output(run_result: RunResult) -> NodeExecutionOutput:
