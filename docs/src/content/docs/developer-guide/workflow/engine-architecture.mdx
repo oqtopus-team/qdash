@@ -47,7 +47,7 @@ run-parameter recording to `TaskParameterResolver`, plugin before-hooks and task
 `TaskEventEmitter`, artifact saving to `TaskArtifactSaver`, each measured qid's completion to
 `TargetCompleter`, its recorded outcome and history to `TaskOutcomeRecorder`, and output
 acceptance, the R² check, and MUX fan-out to `PostprocessApplier`.
-Batch execution skips preprocess and input overrides, invokes one experiment, and distributes its
+Batch execution skips the task's `resolve_inputs` and input overrides, invokes one experiment, and distributes its
 results to target records. See [Parameter Resolution](/developer-guide/workflow/parameter-resolution/).
 
 <Diagram name="task-lifecycle" caption="Which component writes what during each TaskExecutor phase, and where it lands. Execution state is saved separately." />

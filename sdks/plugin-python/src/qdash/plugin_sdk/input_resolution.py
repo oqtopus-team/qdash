@@ -6,7 +6,7 @@ name to stored record (``{"value": ..., "unit": ..., "error": ..., ...}``).
 mapping, converts frequency and time values into the declared unit, and builds the
 :class:`~qdash.plugin_sdk.parameters.InputParameterModel` QDash records for provenance::
 
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
         if not self.input_parameters_from_snapshot:
             resolved = resolve_database_inputs(
                 type(self).input_spec, backend.get_qubit_calibration_data(qid),
@@ -14,9 +14,6 @@ mapping, converts frequency and time values into the declared unit, and builds t
             )
             self.input_parameters = resolved.inputs
             resolved.raise_for_missing()
-        return PreProcessResult(
-            input_parameters=self.input_parameters, run_parameters=self.run_parameters
-        )
 """
 
 from __future__ import annotations
@@ -38,7 +35,7 @@ class ResolvedInputs:
     """The inputs :func:`resolve_database_inputs` resolved, and the required ones it missed.
 
     ``inputs`` holds every stored input even when a required one is missing, so a task can
-    keep them: QDash applies input overrides after a failed preprocess, and an override may
+    keep them: QDash applies input overrides after a failed ``resolve_inputs``, and an override may
     supply only the missing inputs.
     """
 

@@ -23,7 +23,7 @@ splits that list into per-task barriers.
     qubits, so every call is a barrier for its batch.
 
 ``parallel_batch``
-    Every call must be a task with ``batch_run``; the step is rejected before
+    Every call must be a task with a ``batch_runner``; the step is rejected before
     any hardware work otherwise. MUXes are packed into chunks, each chunk runs
     in one worker process, and each call runs once over the chunk: a MUX-level
     call over the chunk's MUX representatives, a qubit-level call over the

@@ -119,7 +119,7 @@ def test_paired_irb_uses_calibrated_pulses_and_publishes_v2_fidelity(
         _set_single_qubit_inputs(task)
 
     run_result = task.run(backend, qid)
-    postprocess = task.postprocess(backend, "exec-1", run_result, qid)
+    postprocess = task.postprocess(backend, qid, run_result)
 
     key = f"{gate.lower()}_gate_fidelity_v2"
     config = load_metrics_config()
@@ -132,7 +132,6 @@ def test_paired_irb_uses_calibrated_pulses_and_publishes_v2_fidelity(
     assert list(postprocess.output_parameters) == [key]
     assert postprocess.output_parameters[key].value == 0.992
     assert postprocess.output_parameters[key].error == 0.002
-    assert postprocess.output_parameters[key].execution_id == "exec-1"
     assert postprocess.figures[0] is result.get_figure(label)
 
     arguments = paired_irb.call_args.kwargs
@@ -252,14 +251,14 @@ def test_invalid_paired_irb_keeps_diagnostics_and_withholds_metrics(
     paired_irb = Mock(return_value=result)
     monkeypatch.setattr(irb, "paired_interleaved_randomized_benchmarking", paired_irb)
     run_result = task.run(backend, "0")
-    postprocess = task.postprocess(backend, "exec-1", run_result, "0")
+    postprocess = task.postprocess(backend, "0", run_result)
 
     assert paired_irb.call_args.kwargs["n_cliffords_range"] is None
     assert postprocess.output_parameters == {}
     assert postprocess.validation_error is not None
     assert reason in postprocess.validation_error
     assert postprocess.figures[0] is result.get_figure("Q00")
-    (data,) = task.extract_raw_data(run_result)
+    (data,) = task.extract_raw_data(backend, "0", run_result)
     assert data.payload["diagnostics"]["warnings"] == ("Example diagnostic",)
 
 
@@ -279,7 +278,7 @@ def test_paired_irb_stores_trials_and_uses_the_weaker_fit_for_r2_validation(
     with pytest.raises(R2ValidationError, match=r"0\.6000"):
         TaskResultProcessor().validate_r2(run_result.r2, "0", task.r2_threshold)
 
-    (data,) = task.extract_raw_data(run_result)
+    (data,) = task.extract_raw_data(backend, "0", run_result)
     loaded = irb.PairedIRBData.load_netcdf(data.save_netcdf(tmp_path / "paired-irb.nc"))
     assert loaded.target == "Q00"
     np.testing.assert_array_equal(loaded.payload["reference"]["trials"], [[0.98, 0.97]])

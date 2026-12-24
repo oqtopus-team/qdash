@@ -102,7 +102,7 @@ class CreateDRAGPIPulse(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
@@ -111,7 +111,7 @@ class CreateDRAGPIPulse(QubexTask):
         self.output_parameters["drag_pi_duration"].value = self.run_parameters[
             "drag_pi_duration"
         ].get_value()
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
         figures: list[go.Figure] = [result["amplitude"][label]["fig"]]
         validation_error = first_validation_error(
             finite_value_error(

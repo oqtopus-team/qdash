@@ -101,7 +101,7 @@ class _Execution:
     ) -> _Execution:
         # Calibration inputs come from the test, not from a stored calibration; an input
         # the test leaves unset that validation requires gets its default or a placeholder.
-        monkeypatch.setattr(task, "preprocess", lambda _backend, _qid: None)
+        monkeypatch.setattr(task, "resolve_inputs", lambda _backend, _qid: None)
         # Figures are saved as Plotly JSON only; PNG rendering needs a browser.
         monkeypatch.setattr(filesystem, "_write_plotly_png", lambda _fig, _path: (None, "off"))
         monkeypatch.setattr(task, "prepare_run", lambda _backend, _qid: None)
@@ -263,7 +263,7 @@ def test_check_rabi_stores_accepted_params_in_postprocess(monkeypatch: pytest.Mo
     save_calibration.assert_not_called()
 
     with pytest.raises(RuntimeError, match="fit diverged"):
-        task.postprocess(backend, "exec-1", run_result, "1")
+        task.postprocess(backend, "1", run_result)
 
     # Stored once the result is validated, before the analysis that failed.
     exp.ctx.store_rabi_params.assert_called_once_with(run_result.raw_result.rabi_params)

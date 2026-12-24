@@ -139,7 +139,7 @@ class CreateEFPIPulse(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         exp = self.get_experiment(backend)
         ef_label = exp.ctx.resolve_ef_label(self.get_qubit_label(backend, qid))
@@ -153,7 +153,7 @@ class CreateEFPIPulse(QubexTask):
         if r2_error is None and self.r2_is_lower_than_threshold(r2):
             r2_error = f"EF pi R² must exceed {self.r2_threshold}: {r2}"
         return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
+            output_parameters=self.output_parameters,
             figures=[data.fit()["fig"]],
             validation_error=first_validation_error(
                 r2_error,

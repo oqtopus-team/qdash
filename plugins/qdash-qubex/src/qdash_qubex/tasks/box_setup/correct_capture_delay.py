@@ -592,13 +592,13 @@ class CorrectCaptureDelay(QubexTask):
         return waveforms
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return the IQ captures of every sweep stage for saving before postprocess."""
         return list(_capture_raw_data(cast("CaptureDelayRun", run_result.raw_result)))
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Publish the final delay of the MUX with the sweep and check figures."""
         del backend, qid
@@ -621,8 +621,6 @@ class CorrectCaptureDelay(QubexTask):
             output_parameters["capture_delay"].value = final_total
             output_parameters["capture_delay"].unit = "ns"
             del output_parameters["capture_delay_word"]
-        for parameter in output_parameters.values():
-            parameter.execution_id = execution_id
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
 
 

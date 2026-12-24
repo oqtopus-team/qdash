@@ -24,10 +24,10 @@ CHAIN = (CheckResonatorSpectroscopy, CheckQubitSpectroscopy, CheckRabi, CheckT1)
 def execute(task_class, backend, store, qid=QID, params=None):
     """Run one task the way TaskExecutor does and publish its outputs to the store."""
     task = task_class(params)
-    task.preprocess(backend, qid)
+    task.resolve_inputs(backend, qid)
     task.prepare_run(backend, qid)
     run_result = task.run(backend, qid)
-    result = task.postprocess(backend, "exec-1", run_result, qid)
+    result = task.postprocess(backend, qid, run_result)
     if result.validation_error is None:
         store.publish(qid, result.output_parameters)
     return task, result
@@ -137,24 +137,24 @@ def test_stored_inputs_convert_to_the_declared_unit(make_backend, sessions, stor
     assert result.validation_error is None
 
 
-def test_a_missing_required_input_fails_preprocess(make_backend, store):
+def test_a_missing_required_input_fails_resolve_inputs(make_backend, store):
     task = CheckRabi()
     store.data[QID] = {"readout_frequency": {"value": 7.25, "unit": "GHz"}}
     with pytest.raises(ValueError, match="'qubit_frequency' was not found"):
-        task.preprocess(make_backend(), QID)
+        task.resolve_inputs(make_backend(), QID)
 
 
-def test_an_incompatible_stored_unit_fails_preprocess(make_backend, store):
+def test_an_incompatible_stored_unit_fails_resolve_inputs(make_backend, store):
     store.data[QID] = {"readout_frequency": {"value": 7.25, "unit": "ns"}}
     with pytest.raises(ValueError, match="does not convert"):
-        CheckQubitSpectroscopy().preprocess(make_backend(), QID)
+        CheckQubitSpectroscopy().resolve_inputs(make_backend(), QID)
 
 
 def test_a_snapshot_keeps_its_inputs(make_backend, store):
     task = CheckQubitSpectroscopy()
     task.input_parameters["readout_frequency"].value = 7.3
     task.input_parameters_from_snapshot = True
-    task.preprocess(make_backend(), QID)
+    task.resolve_inputs(make_backend(), QID)
     assert task.input_parameters["readout_frequency"].value == 7.3
 
 
@@ -256,10 +256,10 @@ def test_each_task_exports_its_acquired_data_before_the_fit(make_backend, store,
         "pi_duration": {"value": 40.0, "error": None, "unit": "ns"},
     }
     task = task_class()
-    task.preprocess(backend, QID)
+    task.resolve_inputs(backend, QID)
     task.prepare_run(backend, QID)
 
-    (raw,) = task.extract_raw_data(task.run(backend, QID))
+    (raw,) = task.extract_raw_data(backend, QID, task.run(backend, QID))
 
     assert raw.target == "0"
     assert raw.source_type == f"qibocal.{task_class.protocol}"
@@ -269,13 +269,15 @@ def test_each_task_exports_its_acquired_data_before_the_fit(make_backend, store,
     assert raw.data.size > 1
 
 
-def test_a_run_without_one_recorded_target_exports_no_raw_data():
+def test_a_run_without_one_recorded_target_exports_no_raw_data(make_backend):
     from qdash.plugin_sdk import RunResult
     from qdash_qibocal_emulator.backend import ProtocolOutput
 
     output = ProtocolOutput(results=None, data=None)
 
-    assert CheckRabi().extract_raw_data(RunResult(raw_result=output)) == []
+    run_result = RunResult(raw_result=output)
+
+    assert CheckRabi().extract_raw_data(make_backend(), QID, run_result) == []
 
 
 def test_polar_complex_inverts_qibocal_phase_without_swapping_i_and_q():

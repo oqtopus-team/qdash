@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 class MinimalLabTask(BaseTask):
     """Base class of the ``minimal_lab`` tasks; registers no task itself.
 
-    Tasks keep the SDK's default ``preprocess``, which resolves each ``input_spec``
+    Tasks keep the SDK's default ``resolve_inputs``, which resolves each ``input_spec``
     declaration from the qubit's stored calibration. A subclass implements
     :meth:`build_request`, which checks its resolved inputs and run parameters and builds its
     experiment, ``run``, which runs that request through :meth:`session`, and
@@ -101,7 +101,7 @@ class MinimalLabTask(BaseTask):
         """
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Save the measured signal and its sweep before the fit, so a rejected fit keeps them."""
         result = self.experiment_result(run_result)
         return [

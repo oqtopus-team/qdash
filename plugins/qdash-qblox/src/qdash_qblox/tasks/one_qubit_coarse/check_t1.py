@@ -123,7 +123,7 @@ class CheckT1(QbloxTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the decay and store T1, or reject a fit that cannot be trusted."""
         result = self.measurement(run_result)

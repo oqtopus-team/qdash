@@ -284,7 +284,7 @@ def test_run_rejects_invalid_options(name: str, value: Any, message: str) -> Non
 
 
 def test_extract_raw_data_round_trips_only_processed_results(tmp_path: Any) -> None:
-    artifact = _task().extract_raw_data(_run_result())[0]
+    artifact = _task().extract_raw_data(cast("Any", object()), "0", _run_result())[0]
 
     assert isinstance(artifact, ReadoutMISTData)
     assert not hasattr(artifact, "raw_data")
@@ -304,7 +304,9 @@ def test_extract_raw_data_round_trips_only_processed_results(tmp_path: Any) -> N
 
 def test_artifact_round_trips_complete_qubex_processed_records(tmp_path: Any) -> None:
     """The real nested Qubex fit records should remain NetCDF-compatible."""
-    artifact = _task().extract_raw_data(_run_result(_qubex_processed_result()))[0]
+    artifact = _task().extract_raw_data(
+        cast("Any", object()), "0", _run_result(_qubex_processed_result())
+    )[0]
 
     path = tmp_path / "readout_mist_complete.nc"
     artifact.save_netcdf(path)
@@ -320,12 +322,7 @@ def test_artifact_round_trips_complete_qubex_processed_records(tmp_path: Any) ->
 def test_postprocess_keeps_both_figures() -> None:
     result = _result()
 
-    processed = _task().postprocess(
-        cast("Any", object()),
-        "exec",
-        _run_result(result),
-        "0",
-    )
+    processed = _task().postprocess(cast("Any", object()), "0", _run_result(result))
 
     assert processed.output_parameters == {}
     assert processed.figures == [
@@ -338,10 +335,7 @@ def test_postprocess_keeps_both_figures() -> None:
 def test_postprocess_accepts_a_successful_measurement_without_reference() -> None:
     """Disabling the optional blank reference should not make the task fail."""
     processed = _task().postprocess(
-        cast("Any", object()),
-        "exec",
-        _run_result(_qubex_processed_result()),
-        "0",
+        cast("Any", object()), "0", _run_result(_qubex_processed_result())
     )
 
     assert processed.validation_error is None
@@ -360,14 +354,13 @@ def test_postprocess_rejects_failed_requested_fits(
 ) -> None:
     processed = _task().postprocess(
         cast("Any", object()),
-        "exec",
+        "0",
         _run_result(
             _result(
                 actual_success=actual_success,
                 reference_success=reference_success,
             )
         ),
-        "0",
     )
 
     assert processed.validation_error is not None

@@ -289,7 +289,7 @@ class CheckSpinLockSpectroscopy(QubexTask):
         return str(target), data
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Build one structured NetCDF artifact containing reanalysis inputs and fits."""
         payload = run_result.raw_result
         if not isinstance(payload, _SpinLockRunPayload):
@@ -345,10 +345,9 @@ class CheckSpinLockSpectroscopy(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Persist both figures and fail only when every frequency fit failed."""
-        del execution_id
         payload = run_result.raw_result
         label, data = self._target_result(payload)
         figures_by_name = payload.result.figures or {}

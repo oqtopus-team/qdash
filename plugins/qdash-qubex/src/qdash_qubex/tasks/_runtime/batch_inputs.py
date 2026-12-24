@@ -1,9 +1,9 @@
 """Per-qubit inputs and MUX units for Qubex tasks that run one batch over several qubits.
 
-Batch execution skips ``preprocess``, so a task's shared ``input_parameters``
+Batch execution skips the task's ``resolve_inputs``, so a task's shared ``input_parameters``
 hold no qubit's calibration. A batch task resolves each qubit's declared
 inputs here instead, from that qubit's stored calibration, with the same
-fallbacks, unit conversions and checks ``preprocess`` and the executor apply.
+fallbacks, unit conversions and checks ``resolve_inputs`` and the executor apply.
 """
 
 from __future__ import annotations

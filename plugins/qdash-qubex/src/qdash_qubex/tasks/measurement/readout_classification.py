@@ -175,7 +175,7 @@ class ReadoutClassification(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
@@ -184,7 +184,7 @@ class ReadoutClassification(QubexTask):
         ][label]
         self.output_parameters["readout_fidelity_0"].value = result["readout_fidelities"][label][0]
         self.output_parameters["readout_fidelity_1"].value = result["readout_fidelities"][label][1]
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
         validation_error = first_validation_error(
             finite_value_error(
                 self.output_parameters["average_readout_fidelity"].value,
@@ -224,10 +224,10 @@ class ReadoutClassification(QubexTask):
         )
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Persist a per-task snapshot of the trained classifier as a NetCDF artifact."""
         return [
-            *super().extract_raw_data(run_result),
+            *super().extract_raw_data(backend, qid, run_result),
             *extract_state_classifier_raw_data(run_result.raw_result),
         ]
 

@@ -20,9 +20,9 @@ The runner's ``postprocess`` hands the task's ``postprocess`` each qid's own par
 of the batch result with that qid's own inputs, so the task's ``postprocess`` is
 the same for a single run and a batch.
 
-Batch execution skips ``preprocess`` and ``prepare_run``, so each qubit's inputs
+Batch execution skips the task's ``resolve_inputs`` and ``prepare_run``, so each qubit's inputs
 are resolved from its own stored calibration (or its re-execution snapshot),
-exactly as ``preprocess`` resolves them, in the runner's ``prepare_inputs``; the
+exactly as the task's ``resolve_inputs`` resolves them, in the runner's ``resolve_inputs``; the
 executor records them on the qubit's result. Every qubit's calibration context is restored
 and checked before the first group is measured. A qubit whose inputs or context
 cannot be resolved, whose result Qubex left out (a failed fit), or whose group's
@@ -264,7 +264,7 @@ class OneQubitBatchRunner(BatchRunner):
         self._persist_qubit_result = persist_qubit_result
         self._extract_batch_raw_data = extract_raw_data
         self._batch_inputs: dict[str, dict[str, InputParameterModel]] = {}
-        # Inputs ``prepare_inputs`` resolved, and why it could not, by qid.
+        # Inputs ``resolve_inputs`` resolved, and why it could not, by qid.
         self._prepared_inputs: dict[str, dict[str, InputParameterModel]] = {}
         self._input_errors: dict[str, str] = {}
         # Each qid's run parameters as recorded for it, which a re-execution may
@@ -404,7 +404,7 @@ class OneQubitBatchRunner(BatchRunner):
         }
 
     @override
-    def prepare_inputs(self, backend: QubexBackend, qid: str) -> None:
+    def resolve_inputs(self, backend: QubexBackend, qid: str) -> None:
         """Resolve ``qid``'s inputs before its run parameters are recorded.
 
         The executor calls this right after it applies ``qid``'s snapshot, so a
@@ -422,7 +422,7 @@ class OneQubitBatchRunner(BatchRunner):
 
     @override
     def input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
-        """The inputs :meth:`prepare_inputs` resolved for ``qid``, for its result record."""
+        """The inputs :meth:`resolve_inputs` resolved for ``qid``, for its result record."""
         return self._prepared_inputs.get(qid)
 
     def _resolve_qubit_inputs(
@@ -432,10 +432,10 @@ class OneQubitBatchRunner(BatchRunner):
 
         A fresh execution resolves them from the qid's stored calibration; a
         re-execution starts from the snapshot inputs applied for the qid, which
-        ``preprocess`` then leaves as they are.
+        ``resolve_inputs`` then leaves as they are.
 
         Raises:
-            ValueError: If a task check in ``preprocess`` fails, or an input is
+            ValueError: If a task check in ``resolve_inputs`` fails, or an input is
                 missing or out of bounds.
         """
         task = self.task
@@ -450,7 +450,7 @@ class OneQubitBatchRunner(BatchRunner):
                 name: spec.create_model() for name, spec in declarations.items()
             }
         try:
-            task.preprocess(backend, qid)
+            task.resolve_inputs(backend, qid)
             for name, declaration in declarations.items():
                 declaration.validate_effective_value(name, task.input_parameters[name].value)
             return task.input_parameters
@@ -479,7 +479,7 @@ class OneQubitBatchRunner(BatchRunner):
     def _take_batch_inputs(self, backend: QubexBackend, batch: QubitGroupResults) -> None:
         """Collect each qid's resolved inputs; a qid without them fails.
 
-        A qid :meth:`prepare_inputs` did not see, as when :meth:`run` is called
+        A qid :meth:`resolve_inputs` did not see, as when :meth:`run` is called
         directly, is resolved here, unless its inputs come from a snapshot, which
         only the executor applies per qid.
         """
@@ -685,17 +685,16 @@ class OneQubitBatchRunner(BatchRunner):
 
     @override
     def extract_raw_data(
-        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]] | None:
+        self, backend: QubexBackend, qids: list[str], run_result: RunResult
+    ) -> dict[str, list[Any]]:
         """Each qid's NetCDF artifacts from the part of its group result that is its own.
 
-        The task's ``extract_raw_data`` step replaces this default. ``None`` for a
-        result that is not a batch result, which the task's ``extract_batch_raw_data``
-        then handles.
+        The task's ``extract_raw_data`` step replaces this default. A result that is not
+        a batch result is extracted by the task's ``batch_raw_data_by_qid``.
         """
         batch = run_result.raw_result
         if not isinstance(batch, QubitGroupResults):
-            return None
+            return self.task.batch_raw_data_by_qid(backend, qids, run_result)
         if self._extract_batch_raw_data is not None:
             return self._extract_batch_raw_data(batch, qids)
         labels = frozenset(batch.labels.values())
@@ -710,11 +709,7 @@ class OneQubitBatchRunner(BatchRunner):
 
     @override
     def postprocess(
-        self,
-        backend: QubexBackend,
-        execution_id: str,
-        run_result: RunResult,
-        qid: str,
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult | None:
         """Postprocess one qid of a batch with the task's ``postprocess``, as if it ran alone.
 
@@ -738,7 +733,7 @@ class OneQubitBatchRunner(BatchRunner):
         # A note save here follows the batch's measurement, as in the batch run.
         with measured_batch_scope(task), self.qubit_inputs(qid):
             try:
-                return task.postprocess(backend, execution_id, single, qid)
+                return task.postprocess(backend, qid, single)
             except (KeyError, IndexError) as missing:
                 if ends_batch(missing):
                     raise

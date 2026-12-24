@@ -112,12 +112,12 @@ def test_run_restores_same_rabi_context_for_same_and_split_sessions(
     assert contexts[0].r2 == pytest.approx(RABI_INPUTS["rabi_r2"])
 
 
-def test_preprocess_fails_explicitly_when_rabi_inputs_are_missing() -> None:
+def test_resolve_inputs_fails_explicitly_when_rabi_inputs_are_missing() -> None:
     task = CreateHPIPulse()
     backend = SimpleNamespace(config={})
 
     with pytest.raises(ValueError, match="CreateHPIPulse requires resolved calibration inputs"):
-        task.preprocess(cast("QubexBackend", backend), "1")
+        task.resolve_inputs(cast("QubexBackend", backend), "1")
 
 
 def test_hpi_duration_is_used_consistently_for_run_and_output_parameters() -> None:
@@ -125,9 +125,8 @@ def test_hpi_duration_is_used_consistently_for_run_and_output_parameters() -> No
 
     result = task.postprocess(
         cast("QubexBackend", _backend_for(PostprocessExperiment())),
-        "execution-id",
-        RunResult(raw_result=SimpleNamespace(data={"Q01": PulseCalibrationData()})),
         "1",
+        RunResult(raw_result=SimpleNamespace(data={"Q01": PulseCalibrationData()})),
     )
 
     assert CreateHPIPulse.output_spec["hpi_duration"].default is None
@@ -160,9 +159,8 @@ def test_create_pulse_publishes_effective_duration(
 
     result = task.postprocess(
         cast("QubexBackend", _backend_for(PostprocessExperiment())),
-        "execution-id",
-        RunResult(raw_result=raw_result),
         "1",
+        RunResult(raw_result=raw_result),
     )
 
     assert task_type.output_spec[output_name].default is None

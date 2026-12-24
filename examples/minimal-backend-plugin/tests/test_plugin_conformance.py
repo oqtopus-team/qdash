@@ -121,7 +121,7 @@ def test_prepare_run_neither_connects_nor_claims_the_controller(tmp_path: Path) 
     )
     with isolated_task_registry("qdash_minimal_lab.tasks"):
         task = importlib.import_module(CHECK_T1_MODULE).CheckT1()
-        task.preprocess(backend, "0")
+        task.resolve_inputs(backend, "0")
         task.resolve_run_parameters(backend, "0")
         task.prepare_run(backend, "0")
 
@@ -165,7 +165,7 @@ def test_raw_data_is_the_pre_fit_signal_and_its_sweep() -> None:
     result = t1_result([0.9, 0.6, 0.4])
     with isolated_task_registry("qdash_minimal_lab.tasks"):
         task = importlib.import_module(CHECK_T1_MODULE).CheckT1()
-        [raw] = task.extract_raw_data(RunResult(raw_result=result))
+        [raw] = task.extract_raw_data(make_backend(), "0", RunResult(raw_result=result))
 
     assert isinstance(raw, PreFitRawData)
     assert raw.target == "0"
@@ -179,7 +179,7 @@ def test_check_t1_rejects_a_poor_fit() -> None:
     flat = [0.5 + (0.1 if index % 2 else -0.1) for index in range(10)]
     with isolated_task_registry("qdash_minimal_lab.tasks"):
         task = importlib.import_module(CHECK_T1_MODULE).CheckT1()
-        post = task.postprocess(backend, "execution", RunResult(raw_result=t1_result(flat)), "0")
+        post = task.postprocess(backend, "0", RunResult(raw_result=t1_result(flat)))
 
     assert post.validation_error is not None
     assert post.validation_error.startswith("T1 fit is poor")

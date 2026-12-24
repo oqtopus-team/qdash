@@ -97,7 +97,7 @@ class CheckWaveform(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Process the waveform check result."""
         label = self.get_qubit_label(backend, qid)
@@ -119,7 +119,7 @@ class CheckWaveform(QubexTask):
     @override
     def batch_runner(self) -> CallableBatchRunner:
         """Checks the waveforms of every batch qubit at once (see :meth:`_run_batch`)."""
-        return CallableBatchRunner(self._run_batch)
+        return CallableBatchRunner(self, self._run_batch)
 
     def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits."""

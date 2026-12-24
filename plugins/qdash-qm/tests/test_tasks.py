@@ -154,16 +154,16 @@ def test_a_decay_longer_than_the_search_range_is_rejected(backend):
 
 def test_raw_data_survives_a_failing_postprocess(backend, monkeypatch):
     task = CheckT1()
-    task.preprocess(backend, "0")
+    task.resolve_inputs(backend, "0")
     run = task.run(backend, "0")
-    raw = task.extract_raw_data(run)
+    raw = task.extract_raw_data(backend, "0", run)
 
     def broken(*args, **kwargs):
         raise RuntimeError("figure renderer crashed")
 
     monkeypatch.setattr("qdash_qm.tasks.one_qubit_coarse.check_t1.fit_figure", broken)
     with pytest.raises(RuntimeError, match="figure renderer crashed"):
-        task.postprocess(backend, "exec", run, "0")
+        task.postprocess(backend, "0", run)
     [artifact] = raw
     assert artifact.data.size == run.raw_result.request.points
 
@@ -216,14 +216,14 @@ def test_prepare_run_rejects_a_qid_without_a_quam_qubit(backend, cluster):
     assert cluster.runs == []
 
 
-def test_tasks_refuse_other_backends_and_results():
+def test_tasks_refuse_other_backends_and_results(backend):
     class Other:
         pass
 
     with pytest.raises(TypeError, match="QM tasks need a QMBackend"):
         CheckT1().run(Other(), "0")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match="Expected a QuaProgramResult"):
-        CheckT1().extract_raw_data(RunResult(raw_result={"I": []}))
+        CheckT1().extract_raw_data(backend, "0", RunResult(raw_result={"I": []}))
 
 
 def test_a_controller_fault_propagates_from_run(make_backend, cluster):
@@ -281,7 +281,7 @@ def test_check_t1_refuses_a_non_finite_stored_readout_frequency(make_backend, cl
     )
     # The SDK refuses a stored NaN while resolving it; it never becomes a readout frequency.
     with pytest.raises(ValueError, match="must be finite"):
-        CheckT1().preprocess(backend, "0")
+        CheckT1().resolve_inputs(backend, "0")
     backend.disconnect()
     assert cluster.runs == []
 

@@ -1,4 +1,4 @@
-"""resolve_database_inputs and the optional batch_run default of BaseTask."""
+"""resolve_database_inputs and the optional batch support of BaseTask."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     ParameterDef,
     PostProcessResult,
-    PreProcessResult,
     RunResult,
     Unit,
     inputs,
@@ -126,8 +125,8 @@ class _SingleQubitTask(BaseTask):
     task_type = "qubit"
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        return PreProcessResult(input_parameters={}, run_parameters={})
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+        pass
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
@@ -135,14 +134,11 @@ class _SingleQubitTask(BaseTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         return PostProcessResult(output_parameters={})
 
 
-def test_batch_run_is_optional() -> None:
-    task = _SingleQubitTask()
-
+def test_batch_support_is_optional() -> None:
     assert not _SingleQubitTask.supports_batch_run()
-    with pytest.raises(NotImplementedError, match="_SingleQubitTask does not implement batch_run"):
-        task.batch_run(None, ["0", "1"])  # ty: ignore[invalid-argument-type]
+    assert _SingleQubitTask().batch_runner is None

@@ -88,17 +88,11 @@ class Task(sdk.BaseTask):
     output_spec = sdk.outputs(params)
     run_spec = {"delays": sdk.RunParameterSpec(value_type="range", default=(0, 10, 5))}
 
-    def preprocess(self, backend, qid):
-        return sdk.PreProcessResult()
-
     def run(self, backend, qid):
         return sdk.RunResult(raw_result=None)
 
-    def postprocess(self, backend, execution_id, run_result, qid):
+    def postprocess(self, backend, qid, run_result):
         return sdk.PostProcessResult(output_parameters=self.output_parameters)
-
-    def batch_run(self, backend, qids):
-        raise NotImplementedError
 
 
 task = Task()

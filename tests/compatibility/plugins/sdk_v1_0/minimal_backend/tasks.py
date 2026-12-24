@@ -21,13 +21,11 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     ParameterDef,
     PostProcessResult,
-    PreProcessResult,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
     TaskWarning,
     Unit,
-    batch_run_stub,
     convert_unit,
     inputs,
     outputs,
@@ -86,7 +84,7 @@ class CheckFrozenT1(BaseTask):
     output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = outputs(t1, t1_ns)
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
         stored = backend.get_qubit_calibration_data(qid)
         for key, model in self.input_parameters.items():
             spec = type(self).input_spec[key]
@@ -95,9 +93,6 @@ class CheckFrozenT1(BaseTask):
                 if isinstance(record, Mapping) and record.get("value") is not None:
                     model.value = record["value"]
                     break
-        return PreProcessResult(
-            input_parameters=self.input_parameters, run_parameters=self.run_parameters
-        )
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
@@ -107,7 +102,7 @@ class CheckFrozenT1(BaseTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         value = run_result.raw_result["t1_us"]
         self.output_parameters["t1"].value = value
@@ -127,11 +122,6 @@ class CheckFrozenT1(BaseTask):
             output_parameters=self.output_parameters, figures=[figure], warnings=warnings
         )
 
-    @override
-    @batch_run_stub
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-        raise NotImplementedError(f"{self.name} runs one qubit at a time")
-
 
 class CheckFrozenResonator(BaseTask):
     """Read the resonator frequency off the controller, with a Plotly-only figure."""
@@ -150,10 +140,8 @@ class CheckFrozenResonator(BaseTask):
     }
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        return PreProcessResult(
-            input_parameters=self.input_parameters, run_parameters=self.run_parameters
-        )
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+        pass
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
@@ -161,7 +149,7 @@ class CheckFrozenResonator(BaseTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         frequency = run_result.raw_result
         self.output_parameters["readout_frequency"].value = frequency

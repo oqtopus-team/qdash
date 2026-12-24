@@ -188,7 +188,7 @@ class ReadoutClassification(QMTask):
         )
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return every shot's complex IQ, one row per prepared state, before classifying."""
         result = self.program_result(run_result)
         shots_0, shots_1 = prepared_iq(result)
@@ -206,7 +206,7 @@ class ReadoutClassification(QMTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Classify the shots and store the assignment fidelities, or reject the result."""
         result = self.program_result(run_result)

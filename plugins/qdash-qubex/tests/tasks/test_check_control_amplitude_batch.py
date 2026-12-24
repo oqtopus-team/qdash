@@ -297,8 +297,8 @@ def test_postprocess_reads_each_qubits_own_inputs(monkeypatch) -> None:
     backend = _backend()
     run_result = task.batch_runner.run(backend, ["0", "1"])
 
-    rejected = task.postprocess(backend, "exec-1", run_result, "0")
-    floored = task.postprocess(backend, "exec-1", run_result, "1")
+    rejected = task.postprocess(backend, "0", run_result)
+    floored = task.postprocess(backend, "1", run_result)
 
     # A rejected fit keeps this qubit's own control frequency and seed.
     assert rejected.output_parameters["coarse_qubit_frequency"].value == pytest.approx(4.0)
@@ -320,11 +320,11 @@ def test_qubit_without_inputs_fails_alone(monkeypatch) -> None:
     run_result = task.batch_runner.run(backend, ["0", "1", "2"])
 
     assert [call["targets"] for call in calls] == [["Q00", "Q02"]]
-    failed = task.postprocess(backend, "exec-1", run_result, "1")
+    failed = task.postprocess(backend, "1", run_result)
     assert failed.validation_error is not None
     assert "coarse_control_amplitude" in failed.validation_error
     assert failed.output_parameters == {}
-    assert task.postprocess(backend, "exec-1", run_result, "2").validation_error is None
+    assert task.postprocess(backend, "2", run_result).validation_error is None
 
 
 def test_snapshot_inputs_cannot_be_replayed_as_a_batch(monkeypatch) -> None:
@@ -337,7 +337,7 @@ def test_snapshot_inputs_cannot_be_replayed_as_a_batch(monkeypatch) -> None:
 
     assert calls == []
     assert run_result.raw_result == {}
-    failed = task.postprocess(backend, "exec-1", run_result, "0")
+    failed = task.postprocess(backend, "0", run_result)
     assert failed.validation_error is not None
     assert "snapshot" in failed.validation_error
 
@@ -359,7 +359,7 @@ def test_batch_without_multiplexing_runs_each_qubit_with_its_inputs(monkeypatch)
     assert exp.modified_frequency_calls[1] == pytest.approx({"Q01": 4.1, "RQ01": 10.05})
     assert task.input_parameters is shared
     assert set(result.raw_result) == {"Q00", "Q01"}
-    postprocessed = task.postprocess(_backend(exp), "exec-1", result, "1")
+    postprocessed = task.postprocess(_backend(exp), "1", result)
     assert postprocessed.output_parameters["coarse_control_amplitude"].value == pytest.approx(0.1)
 
 

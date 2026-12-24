@@ -309,6 +309,6 @@ def test_postprocess_reads_the_qid_mux_sweep(monkeypatch: pytest.MonkeyPatch) ->
     seen: list[Any] = []
     monkeypatch.setattr(task, "_prepare_analysis_figure", lambda fig: seen.append(fig) or fig)
 
-    task.postprocess(backend, "exec-1", run_result, "6")
+    task.postprocess(backend, "6", run_result)
 
     assert seen == [run_result.raw_result["Q04"]["fig"]]

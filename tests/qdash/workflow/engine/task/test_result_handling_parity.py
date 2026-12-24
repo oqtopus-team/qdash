@@ -286,8 +286,8 @@ def test_batch_without_postprocess_result_completes_without_outputs(
     harness = _Harness(monkeypatch, ["0", "1"])
     task = _Task({"1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99})
     original = task.postprocess
-    task.postprocess = lambda backend, execution_id, run_result, qid: (  # ty: ignore[invalid-assignment]
-        None if qid == "0" else original(backend, execution_id, run_result, qid)
+    task.postprocess = lambda backend, qid, run_result: (  # ty: ignore[invalid-assignment]
+        None if qid == "0" else original(backend, qid, run_result)
     )
 
     harness.execute_batch(task)
@@ -424,10 +424,8 @@ def test_mux_member_without_postprocess_result_completes_without_outputs(
     task = _mux_task(_result(value=5.3), {"0": 0.99, "1": 0.99, "2": 0.99})
     original = task.postprocess
 
-    def postprocess(
-        backend: object, execution_id: str, run_result: RunResult, qid: str
-    ) -> PostProcessResult | None:
-        return None if qid == "1" else original(backend, execution_id, run_result, qid)
+    def postprocess(backend: object, qid: str, run_result: RunResult) -> PostProcessResult | None:
+        return None if qid == "1" else original(backend, qid, run_result)
 
     task.postprocess = postprocess  # ty: ignore[invalid-assignment]
 
@@ -455,7 +453,7 @@ class _CancelledRun(_Task):
         raise asyncio.CancelledError
 
     @override
-    def batch_run(self, _backend: object, _qids: list[str]) -> RunResult:
+    def run_batch(self, _backend: object, _qids: list[str]) -> RunResult:
         self._on_run()
         raise asyncio.CancelledError
 
@@ -511,10 +509,10 @@ def test_batch_validation_failure_is_not_masked_by_a_cleanup_failure(
     _fail_history_for(harness, "0")
     task = _Task({"0": _result(value=5.3)}, r2={"0": 0.99})
 
-    def batch_run(_backend: object, _qids: list[str]) -> RunResult:
+    def run_batch(_backend: object, _qids: list[str]) -> RunResult:
         raise ValueError("sweep window is empty")
 
-    task.batch_run = batch_run
+    task.run_batch = run_batch
 
     with pytest.raises(ValueError, match="sweep window is empty"):
         harness.execute_batch(task)

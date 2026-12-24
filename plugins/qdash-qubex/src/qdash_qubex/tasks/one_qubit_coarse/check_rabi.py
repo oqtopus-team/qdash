@@ -225,7 +225,7 @@ class CheckRabi(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Process the results of the task."""
         label = self.get_qubit_label(backend, qid)
@@ -262,7 +262,7 @@ class CheckRabi(QubexTask):
         default_amp = control_amplitude_param.value
         rabi_frequency = self.output_parameters["rabi_frequency"].value
         if default_amp is None or rabi_frequency is None:
-            raise ValueError("Rabi parameters were not resolved during preprocessing")
+            raise ValueError("Rabi parameters were not resolved by resolve_inputs")
         task_logger = run_logger(logger)
         task_logger.info("rabi frequency (MHz): %s", self.output_parameters["rabi_frequency"].value)
         task_logger.info("default amplitude (a.u.): %s", control_amplitude_param.value)
@@ -270,7 +270,7 @@ class CheckRabi(QubexTask):
         ratio = maximum_rabi_frequency / 1000
         self.output_parameters["control_amplitude"].value = min(0.0125 / ratio, 0.99)
         self.output_parameters["maximum_rabi_frequency"].value = maximum_rabi_frequency
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
 
         def make_figures() -> list[go.Figure]:
             exp = self.get_experiment(backend)

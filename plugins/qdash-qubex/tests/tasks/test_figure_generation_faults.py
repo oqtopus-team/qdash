@@ -106,7 +106,7 @@ def _resonator_postprocess(monkeypatch: pytest.MonkeyPatch, failing: str) -> Pos
         ),
         patch(f"{module}.estimate_minimum_usable_power", return_value=-40.0),
     ):
-        return task.postprocess(MagicMock(), "exec-1", RunResult(raw_result={"fig": raw_fig}), "1")
+        return task.postprocess(MagicMock(), "1", RunResult(raw_result={"fig": raw_fig}))
 
 
 @pytest.mark.parametrize("failing", ["create_marked_figure", "annotate_resonator_assignments"])
@@ -148,9 +148,8 @@ def _qubit_spectroscopy_postprocess(
         )
     return task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
         qid="0",
+        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
     )
 
 
@@ -223,9 +222,8 @@ def test_rabi_keeps_outputs_and_validation_when_iq_plot_fails(
 
     result = task.postprocess(
         cast("QubexBackend", SimpleNamespace()),
-        "exec-1",
-        RunResult(raw_result=raw_result, r2={"1": 0.95}),
         "1",
+        RunResult(raw_result=raw_result, r2={"1": 0.95}),
     )
 
     assert result.figures == []
@@ -248,7 +246,7 @@ def _run_with_broken_figures(
     run_result = task.run(backend, "0-1")
     if drop_key is not None:
         del run_result.raw_result[drop_key]
-    return task.postprocess(backend, "exec", run_result, "0-1"), save
+    return task.postprocess(backend, "0-1", run_result), save
 
 
 def test_cross_resonance_saves_a_valid_fit_when_plotting_fails(
@@ -322,7 +320,7 @@ def test_resonator_qubit_mapping_publishes_when_the_grid_figure_fails(
 
     assert run_result.raw_result["mapping"].mapped_qids == ("0", "1", "2", "3")
     for qid in ("0", "1", "2", "3"):
-        result = task.postprocess(backend, "exec-1", run_result, qid)
+        result = task.postprocess(backend, qid, run_result)
         assert result.validation_error is None
         assert result.output_parameters["resonator_frequency"].value is not None
         assert result.figures == []
@@ -352,7 +350,7 @@ def test_readout_classification_keeps_fidelities_when_the_section_plot_fails(
     )
 
     post = task.postprocess(
-        cast("QubexBackend", SimpleNamespace()), "exec-1", RunResult(raw_result=result), "0"
+        cast("QubexBackend", SimpleNamespace()), "0", RunResult(raw_result=result)
     )
 
     assert post.output_parameters["average_readout_fidelity"].value == 0.95
@@ -430,9 +428,7 @@ def _ramsey_postprocess(
         "x": SimpleNamespace(data={"Q00": _RamseyAxis(refit, r2=0.98)}),
         "y": SimpleNamespace(data={"Q00": _RamseyAxis(refit, r2=0.95)}),
     }
-    return task.postprocess(
-        cast("QubexBackend", SimpleNamespace()), "exec-1", RunResult(raw_result=raw), "0"
-    )
+    return task.postprocess(cast("QubexBackend", SimpleNamespace()), "0", RunResult(raw_result=raw))
 
 
 def test_ramsey_publishes_the_run_fit_when_the_refit_cannot_render(
@@ -513,9 +509,7 @@ def test_repeated_coherence_keeps_the_average_when_a_figure_fails(
         "label": "Q00",
     }
 
-    post = task.postprocess(
-        cast("QubexBackend", SimpleNamespace()), "exec-1", RunResult(raw_result=raw), "0"
-    )
+    post = task.postprocess(cast("QubexBackend", SimpleNamespace()), "0", RunResult(raw_result=raw))
 
     assert post.output_parameters[average_name].value == pytest.approx(12.0)
     assert _figure_warning_codes(post) == [FIGURE_GENERATION_FAILED]
@@ -532,7 +526,7 @@ def test_check_zx90_keeps_its_outputs_when_plotting_fails(
     raw = SimpleNamespace(data={"Q00": data, "Q01": data})
 
     post = task.postprocess(
-        cast("QubexBackend", SimpleNamespace()), "exec-1", RunResult(raw_result=raw), "0-1"
+        cast("QubexBackend", SimpleNamespace()), "0-1", RunResult(raw_result=raw)
     )
 
     assert post.validation_error is None

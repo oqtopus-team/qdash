@@ -15,7 +15,6 @@ from qdash.plugin_sdk import (
     BaseTask,
     NetCDFDataModel,
     PostProcessResult,
-    PreProcessResult,
     RawDataArtifact,
     RawDataFile,
     RunResult,
@@ -228,26 +227,24 @@ def _run_with_raw_data(raw_data: list[Any]) -> None:
             task_type = "qubit"
 
             @override
-            def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-                return PreProcessResult()
+            def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+                pass
 
             @override
             def run(self, backend: BaseBackend, qid: str) -> RunResult:
                 return RunResult(raw_result=None)
 
             @override
-            def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+            def extract_raw_data(
+                self, backend: BaseBackend, qid: str, run_result: RunResult
+            ) -> list[Any]:
                 return raw_data
 
             @override
             def postprocess(
-                self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+                self, backend: BaseBackend, qid: str, run_result: RunResult
             ) -> PostProcessResult:
                 return PostProcessResult(output_parameters={})
-
-            @override
-            def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-                raise NotImplementedError
 
         backend = _Backend()
         backend.connect()

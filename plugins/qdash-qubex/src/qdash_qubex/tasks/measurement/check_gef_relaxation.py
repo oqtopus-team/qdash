@@ -246,7 +246,7 @@ class CheckGEFRelaxation(QubexTask):
         return asdict(cast("Any", value))
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Store processed measurements and fits while excluding raw IQ."""
         payload = self._payload(run_result)
         data = require_mapping(payload.result.data, "data", owner=_RESULT_NAME)
@@ -277,7 +277,7 @@ class CheckGEFRelaxation(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Publish three directional times only when the complete fit is usable."""
         del backend, qid
@@ -313,7 +313,7 @@ class CheckGEFRelaxation(QubexTask):
             self.output_parameters[output_name].value = from_ns(estimate.value, Unit.us)
             self.output_parameters[output_name].error = from_ns(estimate.standard_error, Unit.us)
         return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
+            output_parameters=self.output_parameters,
             figures=figures,
         )
 

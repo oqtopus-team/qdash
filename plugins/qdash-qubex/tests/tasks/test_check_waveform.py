@@ -60,7 +60,7 @@ def test_postprocess_returns_waveform_figure_when_result_has_plot() -> None:
     raw_result = MagicMock()
     raw_result.data = {"Q00": waveform}
 
-    result = task.postprocess(backend, "exec-1", RunResult(raw_result=raw_result), "0")
+    result = task.postprocess(backend, "0", RunResult(raw_result=raw_result))
 
     assert result.output_parameters == {}
     assert result.figures == [figure]

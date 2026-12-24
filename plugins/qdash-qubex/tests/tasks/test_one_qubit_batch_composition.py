@@ -97,7 +97,7 @@ MUX_BATCH_TASKS: list[tuple[type[BaseTask], type[BaseTask]]] = [
     (CheckWaveform, QubexTask),
 ]
 _MUX_IDS = [task_class.name for task_class, _ in MUX_BATCH_TASKS]
-# The legacy batch hooks the executor calls only on a task without a runner.
+# Batch hooks of the removed task-level batch contract; a runner replaces each of them.
 _LEGACY_HOOKS = (
     "batch_run",
     "post_batch_run_parameters",
@@ -108,17 +108,13 @@ _NO_RUNNER = inspect.getattr_static(BaseTask, "batch_runner")
 
 
 def _own_legacy_hooks(task_class: type[BaseTask]) -> list[str]:
-    """The legacy batch hooks ``task_class`` or a Qubex base between it and BaseTask defines.
-
-    ``QubexTask.extract_batch_raw_data`` is the fallback extraction every runner may
-    leave raw data to, so it is not a batch hook of its own.
-    """
+    """The legacy batch hooks ``task_class`` or a Qubex base between it and BaseTask defines."""
     owners = task_class.__mro__[: task_class.__mro__.index(BaseTask)]
     return [
         f"{owner.__name__}.{hook}"
         for owner in owners
         for hook in _LEGACY_HOOKS
-        if hook in vars(owner) and not (owner is QubexTask and hook == "extract_batch_raw_data")
+        if hook in vars(owner)
     ]
 
 

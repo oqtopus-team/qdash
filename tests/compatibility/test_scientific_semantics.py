@@ -32,7 +32,6 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     ParameterModel,
     PostProcessResult,
-    PreProcessResult,
     RunResult,
     Unit,
 )
@@ -73,21 +72,17 @@ class _ProbeTask(BaseTask):
     }
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
         raise NotImplementedError
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         raise NotImplementedError
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        raise NotImplementedError
-
-    @override
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
         raise NotImplementedError
 
 

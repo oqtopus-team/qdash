@@ -93,7 +93,7 @@ def test_postprocess_converts_units_and_keeps_all_ckp_figures(
     filtered_ckp: SimpleNamespace,
 ) -> None:
     run_result = filtered_ckp.task.run(filtered_ckp.backend, "0")
-    processed = filtered_ckp.task.postprocess(filtered_ckp.backend, "execution", run_result, "0")
+    processed = filtered_ckp.task.postprocess(filtered_ckp.backend, "0", run_result)
 
     values = processed.output_parameters
     assert values["resonator_frequency"].value == 6.15
@@ -113,7 +113,7 @@ def test_low_ckp_fit_r2_blocks_calibration_update_but_keeps_figures(
     filtered_ckp.result.data["r2"] = 0.69
 
     run_result = filtered_ckp.task.run(filtered_ckp.backend, "0")
-    processed = filtered_ckp.task.postprocess(filtered_ckp.backend, "execution", run_result, "0")
+    processed = filtered_ckp.task.postprocess(filtered_ckp.backend, "0", run_result)
 
     assert processed.validation_error == "Filtered CKP fit R² must be greater than 0.7: 0.69"
     assert processed.figures == list(filtered_ckp.result.figures.values())
@@ -125,7 +125,7 @@ def test_threshold_ckp_fit_r2_blocks_calibration_update(
     filtered_ckp.result.data["r2"] = filtered_ckp.task.r2_threshold
 
     run_result = filtered_ckp.task.run(filtered_ckp.backend, "0")
-    processed = filtered_ckp.task.postprocess(filtered_ckp.backend, "execution", run_result, "0")
+    processed = filtered_ckp.task.postprocess(filtered_ckp.backend, "0", run_result)
 
     assert processed.validation_error == "Filtered CKP fit R² must be greater than 0.7: 0.7"
 

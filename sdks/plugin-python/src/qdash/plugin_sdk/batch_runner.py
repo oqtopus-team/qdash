@@ -13,6 +13,39 @@ if TYPE_CHECKING:
 
 __all__ = ["BatchRunner"]
 
+# Hooks removed from the batch runner contract, each with the hook that replaces it.
+_REMOVED_RUNNER_HOOKS = {
+    "prepare_inputs": "resolve_inputs(backend, qid) -> None",
+}
+
+
+def _removed_hooks_error(
+    cls: type, contract: type, removed_hooks: Mapping[str, str], contract_name: str
+) -> TypeError | None:
+    """The error for a ``contract`` subclass that defines or inherits a removed hook.
+
+    Every class in ``cls``'s MRO outside ``contract``'s own is checked, so a hook a plain
+    mixin contributes is refused like one the subclass defines itself. ``None`` when
+    ``cls`` has none of ``removed_hooks``.
+    """
+    owners = [owner for owner in cls.__mro__ if owner not in contract.__mro__]
+    found: dict[str, type] = {}
+    for name in removed_hooks:
+        owner = next((owner for owner in owners if name in vars(owner)), None)
+        if owner is not None:
+            found[name] = owner
+    if not found:
+        return None
+    hooks = ", ".join(
+        name if owner is cls else f"{name} (from {owner.__module__}.{owner.__name__})"
+        for name, owner in found.items()
+    )
+    replacements = "; ".join(f"{name} -> {removed_hooks[name]}" for name in found)
+    return TypeError(
+        f"{cls.__qualname__} defines {hooks}, which the {contract_name} contract no longer "
+        f"calls; implement the replacement instead: {replacements}"
+    )
+
 
 class BatchRunner(ABC):
     """How a task measures a batch of qids in one run.
@@ -22,18 +55,31 @@ class BatchRunner(ABC):
     usually holds per-qid state for one batch, so a task creates one per task instance,
     typically with ``functools.cached_property``.
 
-    Batch execution runs no ``preprocess`` or ``prepare_run``. For each qid, after applying
-    the qid's re-execution snapshot, the executor calls :meth:`prepare_inputs`, records
-    :meth:`input_parameters`, calls the task's ``resolve_run_parameters`` and records the
-    run parameters, and then calls :meth:`record_run_parameters`. It then calls
-    :meth:`prepare_mux_participants` and :meth:`run` once for every qid, re-records each
-    :meth:`post_run_parameters`, saves :meth:`extract_raw_data`, and postprocesses each qid
-    with :meth:`postprocess`, or with the task's ``postprocess`` when that returns ``None``.
+    Batch execution runs neither the task's ``resolve_inputs`` nor its ``prepare_run``. For
+    each qid, after applying the qid's re-execution snapshot, the executor calls
+    :meth:`resolve_inputs`, records :meth:`input_parameters`, calls the task's
+    ``resolve_run_parameters`` and records the run parameters, and then calls
+    :meth:`record_run_parameters`. It then calls :meth:`prepare_mux_participants` and
+    :meth:`run` once for every qid, re-records each :meth:`post_run_parameters`, saves
+    :meth:`extract_raw_data` (or, when that returns ``None``, the task's
+    ``extract_raw_data`` for each qid), and postprocesses each qid with
+    :meth:`postprocess`, or with the task's ``postprocess`` when that returns ``None``.
 
-    Only :meth:`run` is required; every other hook defaults to doing nothing.
+    Every hook takes its arguments in the order ``(backend, qids | qid, run_result)``, as
+    the task's hooks do.
+
+    Only :meth:`run` is required; every other hook defaults to doing nothing. Defining
+    the removed ``prepare_inputs``, directly or through a mixin, raises ``TypeError``
+    when the class is created; implement :meth:`resolve_inputs` instead.
     """
 
-    def prepare_inputs(self, backend: Any, qid: str) -> None:
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        error = _removed_hooks_error(cls, BatchRunner, _REMOVED_RUNNER_HOOKS, "batch runner")
+        if error is not None:
+            raise error
+
+    def resolve_inputs(self, backend: Any, qid: str) -> None:
         """Resolve ``qid``'s own calibration inputs before its run parameters are recorded.
 
         The executor calls this right after it applies ``qid``'s snapshot, so a
@@ -83,22 +129,19 @@ class BatchRunner(ABC):
         return None
 
     def extract_raw_data(
-        self, backend: Any, run_result: RunResult, qids: list[str]
+        self, backend: Any, qids: list[str], run_result: RunResult
     ) -> dict[str, list[Any]] | None:
         """Return raw artifacts grouped by qid for the batch result, or ``None``.
 
         Each list follows the rules of :meth:`BaseTask.extract_raw_data
         <qdash.plugin_sdk.BaseTask.extract_raw_data>`; a qid left out saves nothing.
-        ``None``, the default, leaves extraction to the task's ``extract_batch_raw_data``.
+        ``None``, the default, extracts each qid with the task's ``extract_raw_data``
+        from the batch ``run_result``.
         """
         return None
 
     def postprocess(
-        self,
-        backend: Any,
-        execution_id: str,
-        run_result: RunResult,
-        qid: str,
+        self, backend: Any, qid: str, run_result: RunResult
     ) -> PostProcessResult | None:
         """Postprocess ``qid`` from a batch ``run_result``, or return ``None`` to use ``task.postprocess``.
 

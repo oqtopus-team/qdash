@@ -35,7 +35,7 @@ def test_check_control_amplitude_floors_output_to_coarse_input(monkeypatch) -> N
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "Q00": {
@@ -47,7 +47,6 @@ def test_check_control_amplitude_floors_output_to_coarse_input(monkeypatch) -> N
                 }
             }
         ),
-        qid="0",
     )
 
     assert "control_amplitude" not in result.output_parameters
@@ -62,7 +61,7 @@ def test_check_control_amplitude_updates_refined_coarse_seed(monkeypatch) -> Non
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "Q00": {
@@ -74,7 +73,6 @@ def test_check_control_amplitude_updates_refined_coarse_seed(monkeypatch) -> Non
                 }
             }
         ),
-        qid="0",
     )
 
     assert "control_amplitude" not in result.output_parameters
@@ -89,7 +87,7 @@ def test_check_control_amplitude_caps_refined_coarse_seed(monkeypatch) -> None:
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "Q00": {
@@ -101,7 +99,6 @@ def test_check_control_amplitude_caps_refined_coarse_seed(monkeypatch) -> None:
                 }
             }
         ),
-        qid="0",
     )
 
     assert "control_amplitude" not in result.output_parameters
@@ -119,9 +116,8 @@ def test_check_control_amplitude_propagates_spectroscopy_coarse_values_when_fit_
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result={"Q00": {"estimated_amplitude": None, "fig": go.Figure()}}),
         qid="0",
+        run_result=RunResult(raw_result={"Q00": {"estimated_amplitude": None, "fig": go.Figure()}}),
     )
 
     assert result.validation_error is None
@@ -166,7 +162,7 @@ def _amplitude_task(monkeypatch, exp: _ScriptedExperiment) -> CheckControlAmplit
 def _run_and_postprocess(task: CheckControlAmplitude) -> tuple[dict[str, Any], Any]:
     backend = cast("QubexBackend", object())
     run_result = task.run(backend=backend, qid="0")
-    return run_result.raw_result["Q00"], task.postprocess(backend, "exec-1", run_result, "0")
+    return run_result.raw_result["Q00"], task.postprocess(backend, "0", run_result)
 
 
 @pytest.mark.parametrize("simultaneous_drive", [None, True, False])
@@ -422,7 +418,7 @@ def _postprocess_fit(
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "Q00": {
@@ -434,7 +430,6 @@ def _postprocess_fit(
                 }
             }
         ),
-        qid="0",
     )
     return task, result
 

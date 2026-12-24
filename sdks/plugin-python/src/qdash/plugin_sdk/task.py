@@ -5,11 +5,11 @@ import logging
 import math
 import numbers
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping, Sequence
-from typing import Any, ClassVar, TypeVar
+from collections.abc import Mapping, Sequence
+from typing import Any, ClassVar
 
 from qdash.plugin_sdk.backend import BaseBackend
-from qdash.plugin_sdk.batch_runner import BatchRunner
+from qdash.plugin_sdk.batch_runner import BatchRunner, _removed_hooks_error
 from qdash.plugin_sdk.figures import FigureLike
 from qdash.plugin_sdk.input_resolution import resolve_database_inputs
 from qdash.plugin_sdk.parameters import (
@@ -27,35 +27,26 @@ from qdash.plugin_sdk.parameters import (
     compatible_value_type,
 )
 from qdash.plugin_sdk.qubit import resolve_qid
-from qdash.plugin_sdk.results import PostProcessResult, PreProcessResult, RunResult
+from qdash.plugin_sdk.results import PostProcessResult, RunResult
 from qdash.plugin_sdk.units import Unit, convert_unit, normalize_unit_label
 
-__all__ = ["BaseTask", "batch_run_stub"]
+__all__ = ["BaseTask"]
 
 
 logger = logging.getLogger(__name__)
 
-_BatchRun = TypeVar("_BatchRun", bound=Callable[..., Any])
-_BATCH_RUN_STUB_MARKER = "__qdash_batch_run_stub__"
 _DEFINITION_ORDER = itertools.count(1)
 _QUBIT_ROLES = ("self", "control", "target")
 
 OutputValue = float | int | str | tuple[float | int, float | int | None]
 """One output :meth:`BaseTask.accept` takes: a value, or a ``(value, error)`` pair."""
 
-
-def batch_run_stub(method: _BatchRun) -> _BatchRun:
-    """Mark a ``batch_run`` that declares the interface but cannot run a batch.
-
-    :meth:`BaseTask.supports_batch_run` is false for a ``batch_run`` this decorates,
-    unless the task provides a :attr:`BaseTask.batch_runner`. ``BaseTask`` already
-    provides such a default, so a task that runs one qubit at a time needs neither an
-    override nor this decorator. A backend's task base class that still overrides
-    ``batch_run`` with its own placeholder decorates it so that subclasses keep reporting
-    no batch support.
-    """
-    setattr(method, _BATCH_RUN_STUB_MARKER, True)
-    return method
+# Hooks removed from the task contract, each with the hook that replaces it.
+_REMOVED_TASK_HOOKS = {
+    "preprocess": "resolve_inputs(backend, qid) -> None",
+    "batch_run": "a BatchRunner returned from the batch_runner property",
+    "extract_batch_raw_data": "BatchRunner.extract_raw_data(backend, qids, run_result)",
+}
 
 
 class BaseTask(ABC):
@@ -102,6 +93,9 @@ class BaseTask(ABC):
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
+        error = _removed_hooks_error(cls, BaseTask, _REMOVED_TASK_HOOKS, "task")
+        if error is not None:
+            raise error
         cls.__qdash_definition_order__ = next(_DEFINITION_ORDER)
         task_name = cls.name
         # Intermediate base classes (empty name) are neither validated nor registered.
@@ -138,7 +132,7 @@ class BaseTask(ABC):
         # Set by TaskExecutor after a complete re-execution snapshot is applied.
         self.input_parameters_from_snapshot = False
         # Explicit calibration input overrides; TaskExecutor applies them after
-        # preprocess so they replace the database or snapshot baseline.
+        # resolve_inputs so they replace the database or snapshot baseline.
         self.input_overrides: dict[str, Any] = {}
         # Explicit run parameter values; TaskExecutor applies them on top of a
         # re-execution snapshot, which otherwise replaces every run parameter.
@@ -153,14 +147,16 @@ class BaseTask(ABC):
             return True
         return r2 <= self.r2_threshold
 
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
-        """Return raw artifacts to persist before postprocessing.
+    def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
+        """Return ``qid``'s raw artifacts to persist before postprocessing.
 
         The executor calls this right after ``run()`` and saves each item as one NetCDF
         file before ``postprocess()`` runs, so the data is kept even when the fit fails or
         ``postprocess()`` raises. Return :class:`~qdash.plugin_sdk.NetCDFArtifact` objects,
         such as :class:`~qdash.plugin_sdk.PreFitRawData`, or plain numeric arrays, which
-        QDash wraps in :class:`~qdash.plugin_sdk.ArrayRawData`.
+        QDash wraps in :class:`~qdash.plugin_sdk.ArrayRawData`. In a batch whose
+        :attr:`batch_runner` extracts nothing (its ``extract_raw_data`` returns ``None``),
+        the executor calls this once per qid with the batch ``run_result``.
         """
         return []
 
@@ -176,7 +172,7 @@ class BaseTask(ABC):
         """Return one MUX member's own stored calibration inputs for its result record.
 
         A MUX-level task runs once for the representative qubit, and the executor
-        records each other member's result without running preprocess for it.
+        records each other member's result without running :meth:`resolve_inputs` for it.
         The executor calls this for each such member so its record and provenance
         name the calibration values stored for that member. It must not change
         the task's own ``input_parameters``, which belong to the representative.
@@ -187,23 +183,13 @@ class BaseTask(ABC):
     def resolve_run_parameters(self, backend: BaseBackend, qid: str) -> None:
         """Resolve backend- or input-dependent run parameters before they are recorded.
 
-        In ``TaskExecutor.execute()`` this runs after preprocess, explicit input
-        overrides, and effective-input validation, so ``input_parameters`` hold
+        In ``TaskExecutor.execute()`` this runs after :meth:`resolve_inputs`, explicit
+        input overrides, and effective-input validation, so ``input_parameters`` hold
         their final values; it runs before ``prepare_run()`` and ``run()``.
-        Batch execution has no preprocess, so inputs there come from a snapshot
-        or the task defaults. Keep explicit and snapshot run parameter values.
+        Batch execution calls the :attr:`batch_runner`'s ``resolve_inputs`` instead,
+        so inputs there come from the runner, a snapshot, or the task defaults. Keep
+        explicit and snapshot run parameter values.
         """
-
-    def extract_batch_raw_data(
-        self, backend: BaseBackend, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]]:
-        """Return raw artifacts grouped by qid for a batch result.
-
-        Each list follows the rules of :meth:`extract_raw_data`; a qid left out saves
-        nothing. A :attr:`batch_runner` whose ``extract_raw_data`` returns ``None``
-        leaves extraction to this method.
-        """
-        return {qid: [] for qid in qids}
 
     def _convert_value_to_type(self, value: Any, value_type: str) -> Any:
         """Convert value to the specified type.
@@ -337,7 +323,7 @@ class BaseTask(ABC):
 
         Values are validated against ``input_spec`` here, so an undeclared name or a
         forbidden override fails when the task is created rather than being dropped.
-        TaskExecutor applies the recorded values after preprocess.
+        TaskExecutor applies the recorded values after :meth:`resolve_inputs`.
 
         Args:
         ----
@@ -353,7 +339,7 @@ class BaseTask(ABC):
                 raise ValueError(f"Input override {name!r} for {self.name} needs a value")
             self.input_overrides[name] = declaration.coerce_override(name, value)
 
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
         """Resolve the declared calibration inputs; called before the task runs.
 
         The default reads each ``input_spec`` declaration from the stored calibration of the
@@ -365,7 +351,8 @@ class BaseTask(ABC):
         input overrides afterwards, then validates the effective inputs. After a complete
         re-execution snapshot (``input_parameters_from_snapshot``) the backend is not read.
 
-        A task overrides this to resolve inputs another way or to compute them.
+        A task overrides this to resolve inputs another way or to compute them, and
+        leaves the result in :attr:`input_parameters`, which QDash records.
 
         Args:
         ----
@@ -379,16 +366,13 @@ class BaseTask(ABC):
         """
         if not self.input_parameters_from_snapshot:
             self.input_parameters = self._resolve_inputs_from_backend(backend, qid)
-        return PreProcessResult(
-            input_parameters=self.input_parameters, run_parameters=self.run_parameters
-        )
 
     def _resolve_inputs_from_backend(
         self, backend: BaseBackend, qid: str
     ) -> dict[str, InputParameterModel]:
         """Return :attr:`input_parameters` with every stored declared input resolved.
 
-        See :meth:`preprocess` for how ``qid_role`` picks the stored calibration. The task's
+        See :meth:`resolve_inputs` for how ``qid_role`` picks the stored calibration. The task's
         own ``input_parameters`` are not modified.
 
         Raises:
@@ -412,16 +396,18 @@ class BaseTask(ABC):
 
     @abstractmethod
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Postprocess the task. This method is called after the task is executed.
+
+        QDash stamps the execution and task ids on every returned output, so a task
+        returns its outputs without them.
 
         Args:
         ----
             backend: Backend object for device communication
-            execution_id: execution id
-            run_result: RunResult object
             qid: qubit id
+            run_result: RunResult object
 
         """
 
@@ -442,9 +428,8 @@ class BaseTask(ABC):
 
         A task that measures several qubits in one experiment overrides this, usually
         with ``functools.cached_property`` so one runner serves the whole batch, which
-        makes :meth:`supports_batch_run` true. QDash then runs batches through the
-        runner instead of ``batch_run``. The default, ``None``, leaves batch execution
-        to ``batch_run``.
+        makes :meth:`supports_batch_run` true. The default, ``None``, means the task
+        runs one qid at a time and cannot run a batch.
         """
         return None
 
@@ -452,34 +437,10 @@ class BaseTask(ABC):
     def supports_batch_run(cls) -> bool:
         """Whether this task can run a batch.
 
-        True when the task overrides :attr:`batch_runner` (with anything but ``None``)
-        or overrides ``batch_run`` with a working implementation.
+        True when the task overrides :attr:`batch_runner` with anything but ``None``.
         """
         owner = next(klass for klass in cls.__mro__ if "batch_runner" in vars(klass))
-        if owner is not BaseTask and vars(owner)["batch_runner"] is not None:
-            return True
-        return not getattr(cls.batch_run, _BATCH_RUN_STUB_MARKER, False)
-
-    @batch_run_stub
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-        """Run the task for a batch of qubits.
-
-        Optional and superseded by :attr:`batch_runner`, which QDash uses instead when
-        a task provides one. A task without a runner that measures several qubits in
-        one experiment may still override this, which makes :meth:`supports_batch_run`
-        true. The default runs nothing.
-
-        Args:
-        ----
-            backend: Backend object for device communication
-            qids: list of qubit ids
-
-        Raises:
-        ------
-            NotImplementedError: The task does not override ``batch_run``.
-
-        """
-        raise NotImplementedError(f"{type(self).__name__} does not implement batch_run")
+        return owner is not BaseTask and vars(owner)["batch_runner"] is not None
 
     def _run_model(self, key: str) -> RunParameterModel:
         try:
@@ -777,18 +738,6 @@ class BaseTask(ABC):
     def is_mux_task(self) -> bool:
         """Return True if the task is a MUX task."""
         return bool(self.task_type == TaskTypes.MUX)
-
-    def attach_execution_id(self, execution_id: str) -> dict[str, OutputParameterModel]:
-        """Attach the execution id to the output parameters."""
-        for value in self.output_parameters.values():
-            value.execution_id = execution_id
-        return self.output_parameters
-
-    def attach_task_id(self, task_id: str) -> dict[str, OutputParameterModel]:
-        """Attach the task id to the output parameters."""
-        for value in self.output_parameters.values():
-            value.task_id = task_id
-        return self.output_parameters
 
 
 def _as_number(value: object, description: str) -> int | float:

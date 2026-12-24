@@ -160,7 +160,7 @@ class CheckRamsey(QbloxTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the fringes and store T2* and their frequency, or reject an untrustworthy fit."""
         result = self.measurement(run_result)

@@ -9,7 +9,8 @@ effect exactly like the run and input overrides a workflow sets on the task:
   re-execution snapshot keeps them too.
 - ``"input"`` (alias ``"input_parameters"``): calibration input names mapped to a value or to
   ``{"value": ...}``. They are recorded in ``task.input_overrides`` and replace the
-  preprocess result. Batch execution has no preprocess, so it skips them.
+  inputs ``resolve_inputs`` resolved. Batch execution runs no task ``resolve_inputs``,
+  so it skips them.
 
 Everything is fail-open: an unknown key, a value of the wrong type, a non-finite number
 (``NaN`` or an infinity, which no calibration parameter takes), a sweep whose elements are not

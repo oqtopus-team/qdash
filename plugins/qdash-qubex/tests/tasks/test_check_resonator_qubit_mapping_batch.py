@@ -212,7 +212,7 @@ def _resolve_batch(
     """Resolve each qid as the executor does and return what it records per qid."""
     recorded: dict[str, dict[str, Any]] = {}
     for qid in qids:
-        task.batch_runner.prepare_inputs(backend, qid)
+        task.batch_runner.resolve_inputs(backend, qid)
         task.resolve_run_parameters(backend, qid)
         recorded[qid] = {name: p.value for name, p in task.run_parameters.items()}
     return recorded
@@ -221,7 +221,7 @@ def _resolve_batch(
 def _published(
     task: CheckResonatorQubitMapping, backend: QubexBackend, run_result: Any, qid: str
 ) -> float:
-    result = task.postprocess(backend, "exec-1", run_result, qid)
+    result = task.postprocess(backend, qid, run_result)
     assert result.validation_error is None, result.validation_error
     value = result.output_parameters["resonator_frequency"].value
     assert value is not None
@@ -379,8 +379,8 @@ def test_mux_without_enough_candidates_fails_only_its_own_qubits(monkeypatch) ->
     assert "1" in run_result.raw_result[MUX_ERRORS_KEY]
     assert _published(task, backend, run_result, "0") == pytest.approx(10.20)
     with pytest.raises(ValueError, match="at least 2 resonator candidates"):
-        task.postprocess(backend, "exec-1", run_result, "5")
-    artifacts = task.batch_runner.extract_raw_data(backend, run_result, ["0", "4"])
+        task.postprocess(backend, "5", run_result)
+    artifacts = task.batch_runner.extract_raw_data(backend, ["0", "4"], run_result)
     assert artifacts is not None
     assert artifacts["0"]
     assert artifacts["4"] == []
@@ -392,12 +392,12 @@ def test_raw_data_is_saved_under_each_mux_representative(monkeypatch) -> None:
     _resolve_batch(task, backend, ["0", "4"])
     run_result = task.batch_runner.run(backend, ["0", "4"])
 
-    artifacts = task.batch_runner.extract_raw_data(backend, run_result, ["0", "4"])
+    artifacts = task.batch_runner.extract_raw_data(backend, ["0", "4"], run_result)
     assert artifacts is not None
 
     assert len(artifacts["0"]) == 16
     assert len(artifacts["4"]) == 16
-    assert len(task.extract_raw_data(run_result)) == 32
+    assert len(task.extract_raw_data(backend, "0", run_result)) == 32
 
 
 def test_task_is_batch_capable_and_runs_in_bringupv3_batch_step() -> None:
@@ -429,7 +429,7 @@ def test_a_stopped_mux_member_is_not_driven_and_keeps_its_resonator(monkeypatch)
     assert raw["retained_frequencies"]["1"] == pytest.approx(10.20)
     assert "0" in raw["withheld"]
     assert "qid=1" in raw["withheld"]["0"]
-    withheld = task.postprocess(backend, "exec-1", run_result, "0")
+    withheld = task.postprocess(backend, "0", run_result)
     assert withheld.output_parameters == {}
     assert withheld.validation_error is not None
     # The participants applied to that batch only.

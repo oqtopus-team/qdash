@@ -297,8 +297,8 @@ def test_layout_and_entry_point(generated: Path) -> None:
     manifest = (generated / package / "manifest.py").read_text()
     assert "flow_templates_dir_resolver=flow_templates_dir" in manifest
     base = (generated / package / "tasks/base.py").read_text()
-    # The base task keeps the SDK's default preprocess and saves PreFitRawData.
-    assert "def preprocess" not in base
+    # The base task keeps the SDK's default resolve_inputs and saves PreFitRawData.
+    assert "def resolve_inputs" not in base
     assert "PreFitRawData(" in base
     check_t1 = (generated / package / "tasks/one_qubit_coarse/check_t1.py").read_text()
     assert "RawDataFile" not in check_t1

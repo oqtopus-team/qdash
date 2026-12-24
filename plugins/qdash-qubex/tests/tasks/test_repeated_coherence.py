@@ -86,7 +86,7 @@ def test_average_postprocess_writes_statistics_and_figures(
     monkeypatch.setattr(task, "get_experiment", lambda _backend: None)
 
     result = task.postprocess(
-        cast("QubexBackend", SimpleNamespace()), "exec-1", RunResult(raw_result=raw_result), "0"
+        cast("QubexBackend", SimpleNamespace()), "0", RunResult(raw_result=raw_result)
     )
 
     std = float(np.std([10.0, 14.0], ddof=1))
@@ -94,6 +94,5 @@ def test_average_postprocess_writes_statistics_and_figures(
     assert average.value == pytest.approx(12.0)
     assert average.error == pytest.approx(std)
     assert result.output_parameters[output.replace("_average", "_std")].value == pytest.approx(std)
-    assert average.execution_id == "exec-1"
     assert result.figures[0].layout.title.text.startswith(f"{quantity} Fluctuation - 0 ")
     assert result.figures[1:] == [fit_figure, fit_figure]

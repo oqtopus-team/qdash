@@ -3,7 +3,7 @@
 A plugin can build a model from JSON, from Python values, or by changing ``value`` after
 validation (``ParameterModel`` does not validate assignment, and ``model_copy`` skips
 validation). These tests feed the same invalid inputs through each boundary: the SDK models,
-``PostProcessResult``, the task result processor, ``store_output_parameters``, the
+the resolved task inputs, ``PostProcessResult``, the task result processor, ``store_output_parameters``, the
 ``ResultSaver`` publication boundary, and historical calibration records.
 """
 
@@ -25,14 +25,16 @@ from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import (
     BaseTask,
+    BatchRunner,
     InputParameterModel,
+    InputParameterSpec,
     OutputParameterModel,
     OutputParameterSpec,
     ParameterModel,
     PostProcessResult,
-    PreProcessResult,
     RunResult,
 )
+from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
 from qdash.workflow.engine.task.postprocess_policy import evaluate_r2, store_output_parameters
 from qdash.workflow.engine.task.result_processor import (
     FidelityValidationError,
@@ -125,21 +127,17 @@ class _ProbeTask(BaseTask):
     }
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
         raise NotImplementedError
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         raise NotImplementedError
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        raise NotImplementedError
-
-    @override
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
         raise NotImplementedError
 
 
@@ -246,16 +244,6 @@ class TestPostProcessResult:
         other = "error" if field == "value" else "value"
         assert getattr(output, other) == {"value": 5.0, "error": 0.1}[other]
 
-    @pytest.mark.parametrize("item", [math.nan, True, "inf"], ids=_stable_id)
-    def test_pre_process_result_rejects_an_input_changed_after_validation(
-        self, item: object
-    ) -> None:
-        parameter = InputParameterModel(value=5.0, unit="GHz")
-        parameter.value = item  # ty: ignore[invalid-assignment]
-
-        with pytest.raises(ValidationError):
-            PreProcessResult(input_parameters={"qubit_frequency": parameter})
-
     def test_rejected_result_keeps_a_measured_zero(self) -> None:
         result = PostProcessResult(
             output_parameters={"t1": {"value": 0, "error": 0.0}},
@@ -264,6 +252,106 @@ class TestPostProcessResult:
 
         assert result.output_parameters["t1"].value == 0
         assert result.output_parameters["t1"].error == 0.0
+
+
+# An input changed after its model was validated, as a task's resolve_inputs could leave it.
+MUTATED_INPUTS: list[object] = [math.nan, math.inf, True, "inf"]
+UNBOUNDED_FREQUENCY = InputParameterSpec.required_database(unit="GHz")
+
+
+def _mutated_input(item: object) -> InputParameterModel:
+    parameter = InputParameterModel(value=5.0, unit="GHz")
+    parameter.value = item  # ty: ignore[invalid-assignment]
+    return parameter
+
+
+class _InputProbeTask(_ProbeTask):
+    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = {
+        "qubit_frequency": UNBOUNDED_FREQUENCY
+    }
+
+    def __init__(self, item: object) -> None:
+        super().__init__()
+        self.item = item
+
+    @override
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+        self.input_parameters = {"qubit_frequency": _mutated_input(self.item)}
+
+
+class _MutatedInputsRunner(BatchRunner):
+    def __init__(self, item: object) -> None:
+        self.item = item
+
+    @override
+    def input_parameters(self, qid: str) -> Mapping[str, InputParameterModel] | None:
+        return {"qubit_frequency": _mutated_input(self.item)}
+
+    @override
+    def run(self, backend: Any, qids: list[str]) -> RunResult:
+        raise NotImplementedError
+
+
+class TestResolvedInputs:
+    """An unbounded input changed after validation never reaches a run or a record."""
+
+    @pytest.mark.parametrize("item", MUTATED_INPUTS, ids=_stable_id)
+    def test_an_unbounded_declaration_rejects_the_changed_value(self, item: object) -> None:
+        with pytest.raises(ValueError, match="qubit_frequency"):
+            UNBOUNDED_FREQUENCY.validate_effective_value(
+                "qubit_frequency", _mutated_input(item).value
+            )
+
+    @pytest.mark.parametrize("item", MUTATED_INPUTS, ids=_stable_id)
+    def test_resolve_inputs_fails_on_an_input_it_changed_after_validation(
+        self, item: object
+    ) -> None:
+        task = _InputProbeTask(item)
+
+        with pytest.raises(ValueError, match="'qubit_frequency' is invalid") as raised:
+            TaskParameterResolver.run_resolve_inputs(task, MagicMock(), "0")
+
+        assert "\n" not in str(raised.value)
+        assert "value: " in str(raised.value)
+
+    @pytest.mark.parametrize("item", MUTATED_INPUTS, ids=_stable_id)
+    def test_effective_input_validation_rejects_a_changed_input(self, item: object) -> None:
+        task = _InputProbeTask(item)
+        task.input_parameters = {"qubit_frequency": _mutated_input(item)}
+
+        with pytest.raises(ValueError, match="qubit_frequency"):
+            TaskParameterResolver.validate_effective_inputs(task)
+
+    @pytest.mark.parametrize("item", MUTATED_INPUTS, ids=_stable_id)
+    def test_a_batch_runner_input_changed_after_validation_is_not_recorded(
+        self, item: object
+    ) -> None:
+        state_manager = MagicMock()
+        resolver = TaskParameterResolver(state_manager)
+
+        with pytest.raises(ValueError, match="'qubit_frequency' is invalid"):
+            resolver.resolve_and_record_batch_run_parameters(
+                _InputProbeTask(item), _MutatedInputsRunner(item), MagicMock(), "0"
+            )
+
+        state_manager.put_input_parameters.assert_not_called()
+
+    def test_an_undeclared_input_with_a_changed_error_is_rejected(self) -> None:
+        task = _InputProbeTask(5.0)
+        task.resolve_inputs(MagicMock(), "0")
+        extra = InputParameterModel(value=1.0, error=0.1)
+        extra.error = math.inf
+        task.input_parameters["readout_amplitude"] = extra
+
+        with pytest.raises(ValueError, match="'readout_amplitude' is invalid"):
+            TaskParameterResolver.validate_effective_inputs(task)
+
+    def test_a_measured_zero_input_is_still_accepted(self) -> None:
+        task = _InputProbeTask(0.0)
+
+        assert TaskParameterResolver.run_resolve_inputs(task, MagicMock(), "0") is True
+        TaskParameterResolver.validate_effective_inputs(task)
+        assert task.input_parameters["qubit_frequency"].value == 0.0
 
 
 class TestTaskResultProcessor:

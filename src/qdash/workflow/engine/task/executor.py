@@ -1,6 +1,6 @@
 """TaskExecutor runs one calibration task through its full lifecycle.
 
-It owns the order of the lifecycle (start, preprocess, run, postprocess, end) and delegates
+It owns the order of the lifecycle (start, resolve_inputs, run, postprocess, end) and delegates
 input and run-parameter resolution to ``TaskParameterResolver``, plugin events to
 ``TaskEventEmitter``, artifacts to ``TaskArtifactSaver``, each measured qid's completion to
 ``TargetCompleter`` (postprocess acceptance in ``PostprocessApplier``, persistence in
@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from qdash.datamodel.task import BaseTaskResultModel, TaskStatusModel
-from qdash.plugin_sdk import RunResult
+from qdash.plugin_sdk import BatchRunner, RunResult
 from qdash.repository import FilesystemCalibDataSaver
 from qdash.workflow.backends.adapters import run_before_task_hook
 from qdash.workflow.engine.progress import capture_task_progress
@@ -31,7 +31,6 @@ from qdash.workflow.engine.task.errors import (
 )
 from qdash.workflow.engine.task.events import TaskEventEmitter
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.task.legacy_batch import TaskBatchRunner, resolve_batch_runner
 from qdash.workflow.engine.task.mux_distributor import MuxDistributor
 from qdash.workflow.engine.task.outcomes import TaskOutcomeRecorder
 from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
@@ -152,7 +151,6 @@ class TaskExecutor:
             publish_outputs=update_calibration_parameters,
         )
         self._completer = TargetCompleter(
-            execution_id=execution_id,
             postprocess=self._postprocess,
             outcomes=self._outcomes,
             mux_distributor=self._mux_distributor,
@@ -241,7 +239,9 @@ class TaskExecutor:
 
             # Save raw results before task-specific postprocessing can fail.
             self._save_run_raw_data(
-                lambda _qids: {qid: extract_raw_data(task, run_result)}, [qid], attempt
+                lambda _qids: {qid: extract_raw_data(task, backend, qid, run_result)},
+                [qid],
+                attempt,
             )
             self._completer.complete(
                 task,
@@ -270,8 +270,8 @@ class TaskExecutor:
 
         This path is for hardware-aware batch experiments where splitting the qids into
         isolated task runs can cause device resource collisions. The task's
-        ``batch_runner`` runs exactly once for the provided qids; a legacy task without
-        one runs its ``batch_run`` instead.
+        ``batch_runner`` runs exactly once for the provided qids; a task without one
+        fails every qid before any hardware work.
 
         A batch postprocesses only its own qids unless ``mux_fanout`` opts in: it maps
         a MUX representative of the batch to the members of its MUX that receive its
@@ -285,7 +285,6 @@ class TaskExecutor:
         # persistence failure must not make the caller measure again.
         acquired = False
         self._reject_batch_input_overrides(task)
-        runner = resolve_batch_runner(task)
 
         def surfaced(error: Exception) -> Exception | None:
             if isinstance(error, TaskPersistenceError):
@@ -304,6 +303,7 @@ class TaskExecutor:
                 self._start_task(task_name, attempt.task_type, qid)
                 attempt.started_qids.append(qid)
             self._admit(task, qids, execution_record, batch=True)
+            runner = self._require_batch_runner(task)
 
             self._prepare_batch_inputs(task, runner, backend, qids, attempt)
             self._prepare_batch_mux_participants(runner, mux_fanout)
@@ -332,14 +332,8 @@ class TaskExecutor:
             self._parameter_resolver.record_post_batch_run_parameters(task, runner, qids)
             self._record_batch_r2(attempt.results, run_result)
 
-            if run_result is None:
-                self._outcomes.complete_without_run_result(
-                    attempt.results.values(), attempt.terminal_qids
-                )
-                return attempt.execution_record, attempt.results
-
             self._save_run_raw_data(
-                lambda subset: extract_batch_raw_data(task, runner, backend, run_result, subset),
+                lambda subset: extract_batch_raw_data(task, runner, backend, subset, run_result),
                 qids,
                 attempt,
             )
@@ -511,27 +505,26 @@ class TaskExecutor:
         task_type = attempt.task_type
         resolver = self._parameter_resolver
 
-        # Apply snapshot overrides before preprocess so a complete snapshot
+        # Apply snapshot overrides before resolve_inputs so a complete snapshot
         # suppresses the database reload, then record the task start.
         resolver.apply_snapshot_if_configured(task, qid)
         if attempt.execution_record is not None:
             self._outcomes.record_task_start(task, qid, attempt.execution_record)
             self._update_attempt_execution(attempt)
 
-        preprocess_result = resolver.run_preprocess(task, backend, qid)
-        if preprocess_result:
+        if resolver.run_resolve_inputs(task, backend, qid):
             self.state_manager.put_input_parameters(
-                task_name, preprocess_result.input_parameters, task_type, qid
+                task_name, task.input_parameters, task_type, qid
             )
             self._update_attempt_execution(attempt)
 
-        # Preprocess may have resolved database values or computed new ones
+        # resolve_inputs may have read database values or computed new ones
         # (e.g. SNR sweep for readout_amplitude); only inputs the workflow or
         # request explicitly overrode replace them, not the full snapshot.
         resolver.apply_input_overrides(task, task_name, task_type, qid)
 
         # Validate once after database/snapshot resolution and user overrides.
-        # Task-specific preprocess/run code must not repair effective inputs.
+        # Task-specific resolve_inputs/run code must not repair effective inputs.
         TaskParameterResolver.validate_effective_inputs(task)
 
         # Run parameters may derive from effective inputs (e.g. a sweep
@@ -573,8 +566,19 @@ class TaskExecutor:
             )
 
     @staticmethod
+    def _require_batch_runner(task: TaskProtocol) -> BatchRunner:
+        """The task's ``BatchRunner``; a task without one cannot run a batch."""
+        runner = task.batch_runner
+        if not isinstance(runner, BatchRunner):
+            raise NotImplementedError(
+                f"{task.get_name()} does not support batch execution: it provides no "
+                "BatchRunner from its batch_runner property"
+            )
+        return runner
+
+    @staticmethod
     def _prepare_batch_mux_participants(
-        runner: TaskBatchRunner, mux_fanout: "Mapping[str, Sequence[str]] | None"
+        runner: BatchRunner, mux_fanout: "Mapping[str, Sequence[str]] | None"
     ) -> None:
         """Tell the batch ``runner`` which qubits of each representative's MUX still run.
 
@@ -589,16 +593,16 @@ class TaskExecutor:
     def _prepare_batch_inputs(
         self,
         task: TaskProtocol,
-        runner: TaskBatchRunner,
+        runner: BatchRunner,
         backend: "BaseBackend",
         qids: list[str],
         attempt: _Attempt,
     ) -> None:
         """Resolve each qid's run parameters and record every task start.
 
-        Batch execution has no preprocess or input overrides, so run parameters
-        resolve against the snapshot or initial inputs and the start record
-        already carries them.
+        Batch execution runs no task ``resolve_inputs`` or input overrides: the runner
+        resolves each qid's inputs, run parameters resolve against them, the snapshot,
+        or the initial inputs, and the start record already carries them.
         """
         resolver = self._parameter_resolver
         baseline = resolver.snapshot_baseline_run_parameters(task)
@@ -610,11 +614,11 @@ class TaskExecutor:
         self._update_attempt_execution(attempt)
 
     def _record_batch_r2(
-        self, results: dict[str, TaskExecutionResult], run_result: RunResult | None
+        self, results: dict[str, TaskExecutionResult], run_result: RunResult
     ) -> None:
         """Split a batch run's R² by qid into each result and its quality metrics."""
         for qid, result in results.items():
-            r2_value = run_result.r2.get(qid) if run_result and run_result.r2 is not None else None
+            r2_value = run_result.r2.get(qid) if run_result.r2 is not None else None
             result.r2 = {qid: r2_value} if r2_value is not None else None
             record_r2_metric(self.state_manager, result.task_name, result.task_type, qid, r2_value)
 

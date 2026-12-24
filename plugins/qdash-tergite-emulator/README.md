@@ -245,7 +245,7 @@ NetCDF artifact before postprocessing.
 ## Provenance and units
 
 QDash owns the calibration state. The task resolves its inputs from the QDash database in
-preprocess (keeping every stored input even when another required one is missing, so QDash
+`resolve_inputs` (keeping every stored input even when another required one is missing, so QDash
 input overrides can supply the rest), checks them in `prepare_run`, and in `run` supplies them,
 converted to Tergite units, as the qubit's Tergite device state and runs the node under one
 process-wide lock, so a concurrent task on the same qubit cannot swap in its own values. The
@@ -266,7 +266,7 @@ the stored qubit frequency plus the detuning it measured.
 A task rejects its result with `validation_error`, and stores no output, when the node records
 `not_calibrated` or no status for the qubit, or a value it stored is missing, not finite, or not
 positive. The figure and raw data are still saved. A task whose required input is not stored
-fails in preprocess, and a node run without its upstream values fails when the scheduler cannot
+fails in `resolve_inputs`, and a node run without its upstream values fails when the scheduler cannot
 compile its schedule.
 
 ## Dummy mode and real hardware

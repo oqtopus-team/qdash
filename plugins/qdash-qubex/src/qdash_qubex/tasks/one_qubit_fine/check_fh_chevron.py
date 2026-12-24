@@ -163,7 +163,7 @@ class CheckFHChevron(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         exp = self.get_experiment(backend)
         label = exp.ctx.resolve_fh_label(self.get_qubit_label(backend, qid))
@@ -192,7 +192,7 @@ class CheckFHChevron(QubexTask):
             ),
         )
         self.output_parameters["fh_frequency"].value = frequency
-        declared_outputs = self.attach_execution_id(execution_id)
+        declared_outputs = self.output_parameters
         output_parameters = {"fh_frequency": declared_outputs["fh_frequency"]}
         if validation_error is None:
             fit = fit_fh_harmonics(self, qid, float(frequency))

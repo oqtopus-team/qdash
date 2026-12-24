@@ -649,9 +649,10 @@ class CheckResonatorQubitMapping(QubexTask):
     def batch_runner(self) -> CallableBatchRunner:
         """Maps every MUX of a batch with :meth:`_run_batch`."""
         return CallableBatchRunner(
+            self,
             self._run_batch,
             extract_raw_data=self._extract_batch_raw_data,
-            prepare_inputs=self._prepare_batch_inputs,
+            resolve_inputs=self._prepare_batch_inputs,
             prepare_mux_participants=self._prepare_batch_mux_participants,
         )
 
@@ -840,7 +841,7 @@ class CheckResonatorQubitMapping(QubexTask):
         return cast("dict[str, Any]", raw)
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return each measured (qubit, candidate) spectroscopy for saving before postprocess.
 
         Qubex returns the sweeps as plain arrays, which the generic extraction does not
@@ -854,7 +855,7 @@ class CheckResonatorQubitMapping(QubexTask):
         ]
 
     def _extract_batch_raw_data(
-        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
+        self, backend: QubexBackend, qids: list[str], run_result: RunResult
     ) -> dict[str, list[Any]]:
         """Each MUX's pair spectroscopy under the first batch qid of that MUX."""
         return batch_artifacts(
@@ -866,7 +867,7 @@ class CheckResonatorQubitMapping(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Publish the mapped candidate of ``qid`` or fail without outputs.
 
@@ -930,7 +931,7 @@ class CheckResonatorQubitMapping(QubexTask):
 
         output_parameters = copy.deepcopy(self.output_parameters)
         windows = cast("dict[str, QubitFrequencyWindowResult]", raw.get("windows", {}))
-        fill_outputs(output_parameters, candidate, windows.get(member), execution_id)
+        fill_outputs(output_parameters, candidate, windows.get(member))
         moved = (
             "" if candidate.source_qid == member else f" (moved from qid={candidate.source_qid})"
         )

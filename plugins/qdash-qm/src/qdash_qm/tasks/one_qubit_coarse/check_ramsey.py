@@ -283,7 +283,7 @@ class CheckRamsey(QMTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit both fringes and store T2* and the qubit frequency, or reject the result."""
         result = self.program_result(run_result)

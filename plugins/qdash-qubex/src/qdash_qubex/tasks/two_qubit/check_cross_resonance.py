@@ -184,7 +184,7 @@ class CheckCrossResonance(QubexTask):
         value = anharmonicity.value
         if isinstance(value, bool) or not math.isfinite(value):
             return None
-        # Preprocessing already converted the stored value to the declared input unit.
+        # resolve_inputs already converted the stored value to the declared input unit.
         alpha = to_ghz(float(value), params.qubit_anharmonicity.unit)
 
         epsilon = 1e-12  # Qubex's numerical floor for the decomposition and dB conversion.
@@ -235,7 +235,7 @@ class CheckCrossResonance(QubexTask):
         return fig
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return the CR Hamiltonian tomography history for saving before postprocess."""
         result = run_result.raw_result
         qubex_result = result["qubex_result"]
@@ -249,7 +249,7 @@ class CheckCrossResonance(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Check the stored fit and publish it, or put the CR entry back.
 
@@ -261,7 +261,7 @@ class CheckCrossResonance(QubexTask):
         exp = self.get_experiment(backend)
         raw = run_result.raw_result
         try:
-            return self._publish(backend, exp, execution_id, raw, self._fit_values(exp, raw), qid)
+            return self._publish(backend, exp, raw, self._fit_values(exp, raw), qid)
         except BaseException:
             put_back_cr_entry(exp.calib_note, raw["label"], raw["previous_cr_entry"])
             raise
@@ -303,7 +303,6 @@ class CheckCrossResonance(QubexTask):
         self,
         backend: QubexBackend,
         exp: Any,
-        execution_id: str,
         raw: dict[str, Any],
         result: dict[str, Any],
         qid: str,
@@ -325,7 +324,7 @@ class CheckCrossResonance(QubexTask):
         self.output_parameters["cr_max_amplitude"].value = result["max_amplitude"]
         self.output_parameters["cr_adiabatic_safe_factor"].value = result["adiabatic_safe_factor"]
 
-        output_parameters = dict(self.attach_execution_id(execution_id))
+        output_parameters = dict(self.output_parameters)
         if output_parameters["classical_xt_leakage_db"].value is None:
             del output_parameters["classical_xt_leakage_db"]
         raw_data: list[Any] = []

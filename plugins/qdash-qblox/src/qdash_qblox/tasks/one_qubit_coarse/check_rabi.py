@@ -155,7 +155,7 @@ class CheckRabi(QbloxTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the oscillation and store the pi amplitude, or reject an untrustworthy fit."""
         result = self.measurement(run_result)

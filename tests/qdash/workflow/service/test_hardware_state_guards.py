@@ -362,16 +362,25 @@ def test_a_terminal_history_failure_after_the_batch_measured_is_not_retried() ->
     from types import SimpleNamespace
     from unittest.mock import MagicMock
 
+    from typing_extensions import override
+
+    from qdash.plugin_sdk import BatchRunner, RunResult
     from qdash.workflow.engine.task.types import TaskPersistenceError
 
     measured: list[list[str]] = []
     saved: list[str] = []
+
+    class _MeasuringRunner(BatchRunner):
+        @override
+        def run(self, backend: Any, qids: list[str]) -> RunResult:
+            measured.append(list(qids))
+            return RunResult(raw_result=None)
+
     executor = _history_failing_executor(saved, fail_on="36")
     task = SimpleNamespace(
         get_name=lambda: "CheckResonatorSpectroscopy",
         get_task_type=lambda: "qubit",
-        batch_runner=None,
-        batch_run=lambda _backend, qids: measured.append(list(qids)) or SimpleNamespace(r2=None),
+        batch_runner=_MeasuringRunner(),
     )
 
     with pytest.raises(TaskPersistenceError, match="recording its results failed") as raised:

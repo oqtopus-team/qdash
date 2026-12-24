@@ -175,7 +175,7 @@ class CheckCKP(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Convert CKP units and expose figures for QDash artifact persistence."""
         result = run_result.raw_result
@@ -232,7 +232,7 @@ class CheckCKP(QubexTask):
             ),
         )
         return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
+            output_parameters=self.output_parameters,
             figures=figures,
             validation_error=validation_error,
         )

@@ -1,4 +1,4 @@
-"""The BaseTask authoring helpers: default preprocess, typed accessors, accept and reject."""
+"""The BaseTask authoring helpers: default resolve_inputs, typed accessors, accept and reject."""
 
 from __future__ import annotations
 
@@ -85,7 +85,7 @@ class HelperTask(BaseTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         return self.accept()
 
@@ -109,7 +109,7 @@ class CouplingTask(BaseTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         return self.accept()
 
@@ -128,10 +128,10 @@ def _sweep_task(value_type: str, value: Any) -> HelperTask:
     return task
 
 
-class TestDefaultPreprocess:
-    def test_preprocess_is_no_longer_abstract(self) -> None:
-        assert "preprocess" not in BaseTask.__abstractmethods__
-        assert "preprocess" not in HelperTask.__abstractmethods__
+class TestDefaultResolveInputs:
+    def test_resolve_inputs_is_not_abstract(self) -> None:
+        assert "resolve_inputs" not in BaseTask.__abstractmethods__
+        assert "resolve_inputs" not in HelperTask.__abstractmethods__
 
     def test_self_inputs_resolve_from_the_qubit_store_in_the_declared_unit(self) -> None:
         backend = StoredBackend(
@@ -144,13 +144,13 @@ class TestDefaultPreprocess:
         )
         task = HelperTask()
 
-        result = task.preprocess(backend, "3")
+        assert task.resolve_inputs(backend, "3") is None
 
         assert backend.reads == [("qubit", "3")]
-        assert result.input_parameters["qubit_frequency"].value == pytest.approx(5.1)
-        assert result.input_parameters["qubit_frequency"].task_id == "t-9"
+        assert task.input_parameters["qubit_frequency"].value == pytest.approx(5.1)
+        assert task.input_parameters["qubit_frequency"].task_id == "t-9"
         assert task.input_parameters["t1"].value == 42.0
-        assert result.run_parameters["shots"].value == 1024
+        assert task.run_parameters["shots"].value == 1024
 
     def test_control_target_and_coupling_roles_read_their_own_store(self) -> None:
         backend = StoredBackend(
@@ -162,22 +162,22 @@ class TestDefaultPreprocess:
         )
         task = CouplingTask()
 
-        result = task.preprocess(backend, "0-1")
+        assert task.resolve_inputs(backend, "0-1") is None
 
         assert sorted(backend.reads) == [("coupling", "0-1"), ("qubit", "0"), ("qubit", "1")]
-        assert result.input_parameters["control_frequency"].value == 5.0
-        assert result.input_parameters["target_frequency"].value == 5.5
-        assert result.input_parameters["cr_amplitude"].value == 0.25
+        assert task.input_parameters["control_frequency"].value == 5.0
+        assert task.input_parameters["target_frequency"].value == 5.5
+        assert task.input_parameters["cr_amplitude"].value == 0.25
 
     def test_missing_required_inputs_do_not_raise_and_keep_the_stored_ones(self) -> None:
         backend = StoredBackend(qubits={"2": {"t1": {"value": 30.0, "unit": "us"}}})
         task = HelperTask()
 
-        result = task.preprocess(backend, "2")
+        assert task.resolve_inputs(backend, "2") is None
 
-        assert result.input_parameters["qubit_frequency"].value is None
-        assert result.input_parameters["t1"].value == 30.0
-        assert result.input_parameters["readout_length"].value == 512
+        assert task.input_parameters["qubit_frequency"].value is None
+        assert task.input_parameters["t1"].value == 30.0
+        assert task.input_parameters["readout_length"].value == 512
 
     def test_a_snapshot_skips_the_backend(self) -> None:
         backend = StoredBackend(qubits={"0": {"t1": {"value": 99.0, "unit": "us"}}})
@@ -185,16 +185,16 @@ class TestDefaultPreprocess:
         task.input_parameters["t1"].value = 12.0
         task.input_parameters_from_snapshot = True
 
-        result = task.preprocess(backend, "0")
+        assert task.resolve_inputs(backend, "0") is None
 
         assert backend.reads == []
-        assert result.input_parameters["t1"].value == 12.0
+        assert task.input_parameters["t1"].value == 12.0
 
     def test_a_stored_unit_that_does_not_convert_fails(self) -> None:
         backend = StoredBackend(qubits={"0": {"t1": {"value": 5.0, "unit": "GHz"}}})
 
         with pytest.raises(ValueError, match="does not convert"):
-            HelperTask().preprocess(backend, "0")
+            HelperTask().resolve_inputs(backend, "0")
 
 
 class TestRunAccessors:

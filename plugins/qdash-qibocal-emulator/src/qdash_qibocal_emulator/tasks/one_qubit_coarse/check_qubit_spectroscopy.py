@@ -130,7 +130,7 @@ class CheckQubitSpectroscopy(QibocalEmulatorTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         output = self.protocol_output(run_result)
         target = self.qibocal_backend(backend).target(qid)

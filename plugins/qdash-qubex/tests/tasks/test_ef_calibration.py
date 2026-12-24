@@ -165,7 +165,7 @@ def test_check_ef_rabi_uses_control_frequency_ef_and_publishes_context(
     monkeypatch.setattr(task, "save_calibration", save_calibration)
 
     run_result = task.run(_backend(exp), "0")
-    processed = task.postprocess(_backend(exp), "exec", run_result, "0")
+    processed = task.postprocess(_backend(exp), "0", run_result)
 
     assert exp.applied_frequencies == [{"Q00_ge": 5.0, "Q00-ef": 4.7, "Q00_read": 6.1}]
     assert exp.obtain_ef_rabi_params.call_args.kwargs["targets"] == "Q00"
@@ -206,7 +206,7 @@ def test_create_ef_pulse_tasks_publish_transition_specific_parameters(
     monkeypatch.setattr(task, "save_calibration", save_calibration)
 
     run_result = task.run(_backend(exp), "0")
-    processed = task.postprocess(_backend(exp), "exec", run_result, "0")
+    processed = task.postprocess(_backend(exp), "0", run_result)
 
     kwargs = getattr(exp, method_name).call_args.kwargs
     assert exp.applied_frequencies == [{"Q00_ge": 5.0, "Q00-ef": 4.7, "Q00_read": 6.1}]
@@ -243,7 +243,7 @@ def test_create_ef_pulse_tasks_do_not_save_non_finite_fit(
     monkeypatch.setattr(task, "save_calibration", save_calibration)
 
     run_result = task.run(_backend(exp), "0")
-    processed = task.postprocess(_backend(exp), "exec", run_result, "0")
+    processed = task.postprocess(_backend(exp), "0", run_result)
 
     assert run_result.r2 == {"0": None}
     assert processed.validation_error is not None
@@ -288,7 +288,7 @@ def test_ef_readout_classification_builds_three_state_classifier(
     monkeypatch.setattr(task, "save_calibration", save_calibration)
 
     run_result = task.run(_backend(exp), "0")
-    processed = task.postprocess(_backend(exp), "exec", run_result, "0")
+    processed = task.postprocess(_backend(exp), "0", run_result)
 
     kwargs = exp.build_classifier.call_args.kwargs
     assert exp.applied_frequencies == [{"Q00_ge": 5.0, "Q00-ef": 4.7, "Q00_read": 6.1}]

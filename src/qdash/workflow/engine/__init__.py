@@ -13,7 +13,7 @@ The engine is organized into layers:
 
 2. **Task Execution** (task/)
    - TaskContext: Execution context and state container
-   - TaskExecutor: Task lifecycle (preprocess → run → postprocess)
+   - TaskExecutor: Task lifecycle (resolve_inputs → run → postprocess)
    - TaskStateManager: State transitions and parameter storage
    - TaskResultProcessor: R² and fidelity validation
    - TaskHistoryRecorder: History recording to MongoDB

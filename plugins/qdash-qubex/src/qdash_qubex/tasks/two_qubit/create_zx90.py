@@ -306,7 +306,7 @@ class CreateZX90(QubexTask):
         return ProgressPlan(3, 4)
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return each measured amplitude scan for saving before postprocess."""
         result = run_result.raw_result
         artifacts = (
@@ -322,7 +322,7 @@ class CreateZX90(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Check the stored fit, build the gate, and publish or put the CR entry back.
 
@@ -336,7 +336,7 @@ class CreateZX90(QubexTask):
             raise result["error"]
         exp = self.get_experiment(backend)
         try:
-            return self._publish(backend, exp, execution_id, result, qid)
+            return self._publish(backend, exp, result, qid)
         except BaseException:
             put_back_cr_entry(exp.calib_note, result["label"], result["previous_cr_entry"])
             raise
@@ -389,14 +389,13 @@ class CreateZX90(QubexTask):
         self,
         backend: QubexBackend,
         exp: Any,
-        execution_id: str,
         result: dict[str, Any],
         qid: str,
     ) -> PostProcessResult:
         values = self._fit_values(exp, result)
         for name in _CR_OUTPUT_NAMES:
             self.output_parameters[name].value = values[name]
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
         nonnegative = {"cr_duration", "zx90_gate_time"}
         validation_error = first_validation_error(
             values["rejection"],

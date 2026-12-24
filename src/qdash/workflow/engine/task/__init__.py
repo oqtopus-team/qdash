@@ -14,7 +14,7 @@ TaskExecutor
     Executes tasks with full lifecycle management:
     1. ensure_task_exists() - Register task in state
     2. start_task() - Set status to RUNNING
-    3. preprocess() - Extract input parameters from backend
+    3. resolve_inputs() - Resolve calibration inputs from the backend
     4. run() - Execute hardware measurement
     5. postprocess() - Extract output parameters, generate figures
     6. validate_r2() - Check R² threshold

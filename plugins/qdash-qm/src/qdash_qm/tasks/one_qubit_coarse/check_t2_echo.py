@@ -205,7 +205,7 @@ class CheckT2Echo(QMTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the echo decay and store T2 echo, or reject a fit that cannot be trusted."""
         result = self.program_result(run_result)

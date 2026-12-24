@@ -157,7 +157,7 @@ class CheckT1Average(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         result = run_result.raw_result
 
@@ -173,7 +173,7 @@ class CheckT1Average(QubexTask):
         self.output_parameters["t1_average"].error = t1_std
         self.output_parameters["t1_std"].value = t1_std
 
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
 
         # The fluctuation summary and the per-repetition fits are built apart so one
         # failing does not drop the other.

@@ -120,12 +120,12 @@ class PairedIRBTask(QubexTask):
             )
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         return [_paired_irb_raw(run_result).data]
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         raw = _paired_irb_raw(run_result)
         result = raw.data.payload
@@ -150,6 +150,4 @@ class PairedIRBTask(QubexTask):
         (parameter,) = self.output_parameters.values()
         parameter.value = fidelity
         parameter.error = error
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id), figures=[raw.figure]
-        )
+        return PostProcessResult(output_parameters=self.output_parameters, figures=[raw.figure])

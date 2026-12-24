@@ -1,4 +1,4 @@
-"""A task runs batches through its ``BatchRunner``, or through a legacy ``batch_run``."""
+"""A task runs batches through its ``BatchRunner``."""
 
 from __future__ import annotations
 
@@ -15,10 +15,8 @@ from qdash.plugin_sdk import (
     InputParameterModel,
     OutputParameterSpec,
     PostProcessResult,
-    PreProcessResult,
     RunParameterSpec,
     RunResult,
-    batch_run_stub,
 )
 from qdash.plugin_sdk.stability import get_api_stability
 from qdash.plugin_sdk.testing import assert_task_conforms, isolated_task_registry
@@ -67,8 +65,8 @@ class RecordingRunner(BatchRunner):
         self.shots: dict[str, object] = {}
 
     @override
-    def prepare_inputs(self, backend: Any, qid: str) -> None:
-        self.calls.append(("prepare_inputs", qid))
+    def resolve_inputs(self, backend: Any, qid: str) -> None:
+        self.calls.append(("resolve_inputs", qid))
 
     @override
     def record_run_parameters(self, qid: str) -> None:
@@ -82,11 +80,11 @@ class RecordingRunner(BatchRunner):
     @override
     def run(self, backend: Any, qids: list[str]) -> RunResult:
         self.calls.append(("run", list(qids)))
-        return RunResult(raw_result=None)
+        return RunResult(raw_result="batch")
 
     @override
     def extract_raw_data(
-        self, backend: Any, run_result: RunResult, qids: list[str]
+        self, backend: Any, qids: list[str], run_result: RunResult
     ) -> dict[str, list[Any]] | None:
         self.calls.append(("extract_raw_data", list(qids)))
         return self.raw_data
@@ -102,8 +100,8 @@ class StubTask(BaseTask):
     }
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        return PreProcessResult()
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+        pass
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
@@ -111,13 +109,13 @@ class StubTask(BaseTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         return PostProcessResult(output_parameters={})
 
 
 class RunnerTask(StubTask):
-    """A task whose runner returns ``raw_data`` and falls back to ``extract_batch_raw_data``."""
+    """A task whose runner returns ``raw_data``; ``None`` falls back to ``extract_raw_data``."""
 
     raw_data: ClassVar[dict[str, list[Any]] | None] = None
     fallback: ClassVar[dict[str, list[Any]]] = {}
@@ -132,14 +130,10 @@ class RunnerTask(StubTask):
         self.run_parameters["shots"].value = 1000 + int(qid)
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
+        if run_result.raw_result == "batch":
+            return self.fallback.get(qid, [SavesItself()])
         return [SavesItself()]
-
-    @override
-    def extract_batch_raw_data(
-        self, backend: BaseBackend, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]]:
-        return self.fallback
 
 
 def test_batch_runner_is_a_stable_exported_contract() -> None:
@@ -152,17 +146,17 @@ def test_every_hook_but_run_defaults_to_doing_nothing() -> None:
     runner = RunOnly()
     run_result = runner.run(object(), ["0", "1"])
 
-    runner.prepare_inputs(object(), "0")
+    runner.resolve_inputs(object(), "0")
     runner.record_run_parameters("0")
     runner.prepare_mux_participants({"0": ["0", "1"]})
     assert run_result.raw_result == ["0", "1"]
     assert runner.input_parameters("0") is None
     assert runner.post_run_parameters("0") is None
-    assert runner.extract_raw_data(object(), run_result, ["0"]) is None
-    assert runner.postprocess(object(), "exec", run_result, "0") is None
+    assert runner.extract_raw_data(object(), ["0"], run_result) is None
+    assert runner.postprocess(object(), "0", run_result) is None
 
 
-def test_a_task_without_a_runner_or_batch_run_runs_one_qid_at_a_time() -> None:
+def test_a_task_without_a_runner_runs_one_qid_at_a_time() -> None:
     assert BaseTask.supports_batch_run() is False
     assert not StubTask.supports_batch_run()
     assert StubTask().batch_runner is None
@@ -194,31 +188,83 @@ def test_a_task_may_switch_off_an_inherited_runner() -> None:
     assert NoBatchTask().batch_runner is None
 
 
-def test_a_legacy_batch_run_still_makes_a_task_batch_capable() -> None:
-    class LegacyTask(StubTask):
-        @override
-        def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-            return RunResult(raw_result=None)
+@pytest.mark.parametrize("hook", ["preprocess", "batch_run", "extract_batch_raw_data"])
+def test_a_task_defining_a_removed_hook_fails_at_class_creation(hook: str) -> None:
+    def removed(self: BaseTask, *args: object) -> None:
+        del self, args
 
-    class StubbedTask(StubTask):
-        @override
-        @batch_run_stub
-        def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-            raise NotImplementedError
-
-    assert LegacyTask.supports_batch_run()
-    assert LegacyTask().batch_runner is None
-    assert not StubbedTask.supports_batch_run()
+    with pytest.raises(TypeError, match=f"defines {hook}, which the task contract no longer"):
+        type("RemovedHookTask", (StubTask,), {hook: removed})
 
 
-def test_a_runner_wins_over_a_stubbed_batch_run() -> None:
-    class RunnerWithStubTask(RunnerTask):
-        @override
-        @batch_run_stub
-        def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-            raise NotImplementedError
+@pytest.mark.parametrize("hook", ["preprocess", "batch_run", "extract_batch_raw_data"])
+def test_a_task_inheriting_a_removed_hook_from_a_mixin_fails_at_class_creation(
+    hook: str,
+) -> None:
+    def removed(self: object, *args: object) -> None:
+        del self, args
 
-    assert RunnerWithStubTask.supports_batch_run()
+    mixin = type("LegacyMixin", (), {hook: removed})
+
+    with pytest.raises(
+        TypeError, match=rf"defines {hook} \(from [\w.]*\.LegacyMixin\), which the task contract"
+    ):
+        type("MixedTask", (mixin, StubTask), {})
+
+
+def test_every_removed_task_hook_is_named_with_its_replacement() -> None:
+    class LegacyMixin:
+        def batch_run(self, backend: object, qids: list[str]) -> None:
+            del backend, qids
+
+    with pytest.raises(TypeError) as raised:
+
+        class MixedTask(LegacyMixin, StubTask):
+            def preprocess(self, backend: object, qid: str) -> None:
+                del backend, qid
+
+    message = str(raised.value)
+    assert f"defines preprocess, batch_run (from {__name__}.LegacyMixin)" in message
+    assert "preprocess -> resolve_inputs(backend, qid) -> None" in message
+    assert "batch_run -> a BatchRunner returned from the batch_runner property" in message
+
+
+def test_a_runner_defining_prepare_inputs_fails_at_class_creation() -> None:
+    with pytest.raises(TypeError, match=r"defines prepare_inputs, which the batch runner"):
+
+        class LegacyRunner(RunOnly):
+            def prepare_inputs(self, backend: object, qid: str) -> None:
+                del backend, qid
+
+
+def test_a_runner_inheriting_prepare_inputs_from_a_mixin_fails_at_class_creation() -> None:
+    class LegacyInputsMixin:
+        def prepare_inputs(self, backend: object, qid: str) -> None:
+            del backend, qid
+
+    with pytest.raises(TypeError) as raised:
+
+        class MixedRunner(LegacyInputsMixin, RunOnly):
+            pass
+
+    message = str(raised.value)
+    assert f"defines prepare_inputs (from {__name__}.LegacyInputsMixin), which the batch" in message
+    assert "prepare_inputs -> resolve_inputs(backend, qid) -> None" in message
+
+
+def test_a_runner_and_a_task_without_removed_hooks_still_subclass_freely() -> None:
+    class Helpers:
+        def describe(self) -> str:
+            return "helper"
+
+    class HelperRunner(Helpers, RunOnly):
+        pass
+
+    class HelperTask(Helpers, StubTask):
+        pass
+
+    assert HelperRunner().describe() == "helper"
+    assert issubclass(HelperTask, BaseTask)
 
 
 def test_input_parameters_may_return_any_mapping() -> None:
@@ -266,7 +312,7 @@ def test_conformance_kit_runs_the_runner_lifecycle_as_the_executor_does(
 
     (runner,) = created
     assert runner.calls == [
-        ("prepare_inputs", "3"),
+        ("resolve_inputs", "3"),
         ("record_run_parameters", "3"),
         ("prepare_mux_participants", {}),
         ("run", ["3"]),
@@ -283,8 +329,10 @@ def test_conformance_kit_checks_the_runners_batch_raw_data() -> None:
         _check(_registered({}, {"3": [SavesItself()]}), require_raw_data=True)
 
 
-def test_conformance_kit_falls_back_to_extract_batch_raw_data() -> None:
+def test_conformance_kit_falls_back_to_the_tasks_extract_raw_data() -> None:
     with isolated_task_registry():
-        assert _check(_registered(None, {"3": [SavesItself()]}), require_raw_data=True) is not None
-        with pytest.raises(AssertionError, match=r"\['3'\] returned no raw data"):
-            _check(_registered(None, {}), require_raw_data=True)
+        assert _check(_registered(None, {}), require_raw_data=True) is not None
+        with pytest.raises(
+            AssertionError, match=r"extract_raw_data\(\) after a batch run\['3'\] returned no raw"
+        ):
+            _check(_registered(None, {"3": []}), require_raw_data=True)

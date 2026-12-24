@@ -467,7 +467,7 @@ COMPATIBLE: list[tuple[str, Mutation]] = [
     ),
     (
         "stable name deprecated",
-        lambda s: _symbol(s, "batch_run_stub").update(stability="deprecated"),
+        lambda s: _symbol(s, "run_logger").update(stability="deprecated"),
     ),
 ]
 
@@ -505,12 +505,12 @@ def test_check_command_reports_unbaselined_additions(
     current: Snapshot, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     baseline = copy.deepcopy(current)
-    baseline["symbols"].pop("batch_run_stub")
+    baseline["symbols"].pop("run_logger")
     path = tmp_path / "api_baseline.json"
     path.write_text(checker.render_snapshot(baseline), encoding="utf-8")
 
     assert checker.main(["--check", "--baseline", str(path)]) == 0
-    assert "not yet in the baseline: batch_run_stub" in capsys.readouterr().out
+    assert "not yet in the baseline: run_logger" in capsys.readouterr().out
 
 
 def test_check_command_fails_without_a_baseline(tmp_path: Path) -> None:

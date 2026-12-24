@@ -463,7 +463,7 @@ def test_task_figures_are_saved_as_png_and_plotly_json(frozen_env: FrozenEnv) ->
     backend = connected_backend(STORED)
     task = frozen_task("CheckFrozenT1")
     run_result = task.run(backend, "0")
-    figures = task.postprocess(backend, "e", run_result, "0").figures
+    figures = task.postprocess(backend, "0", run_result).figures
     [figure] = figures
     assert isinstance(figure, FigureArtifact)
 

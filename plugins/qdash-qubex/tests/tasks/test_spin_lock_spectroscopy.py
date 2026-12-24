@@ -234,7 +234,7 @@ def test_postprocess_succeeds_when_at_least_one_fit_succeeds() -> None:
     task = _task()
     result = task.postprocess(
         cast("Any", object()),
-        "exec",
+        "0",
         RunResult(
             raw_result=SimpleNamespace(
                 result=_qubex_result(),
@@ -243,7 +243,6 @@ def test_postprocess_succeeds_when_at_least_one_fit_succeeds() -> None:
                 rejected_frequencies=np.array([0.1]),
             )
         ),
-        "0",
     )
 
     assert result.output_parameters == {}
@@ -255,7 +254,7 @@ def test_postprocess_fails_when_all_fits_fail_but_keeps_figures() -> None:
     task = _task()
     result = task.postprocess(
         cast("Any", object()),
-        "exec",
+        "0",
         RunResult(
             raw_result=SimpleNamespace(
                 result=_qubex_result(np.array([False, False])),
@@ -264,7 +263,6 @@ def test_postprocess_fails_when_all_fits_fail_but_keeps_figures() -> None:
                 rejected_frequencies=np.array([0.1]),
             )
         ),
-        "0",
     )
 
     assert len(result.figures) == 2
@@ -280,7 +278,7 @@ def test_extract_raw_data_round_trips_all_reanalysis_inputs(tmp_path) -> None:
         rejected_frequencies=np.array([0.1]),
     )
 
-    artifacts = task.extract_raw_data(RunResult(raw_result=payload))
+    artifacts = task.extract_raw_data(cast("Any", object()), "0", RunResult(raw_result=payload))
 
     assert len(artifacts) == 1
     artifact = artifacts[0]

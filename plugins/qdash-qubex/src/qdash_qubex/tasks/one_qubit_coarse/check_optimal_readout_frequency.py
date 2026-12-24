@@ -9,7 +9,6 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    PreProcessResult,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -78,12 +77,12 @@ class CheckOptimalReadoutFrequency(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Process the results of the task."""
         result = run_result.raw_result
         self.output_parameters["readout_frequency"].value = result.data["optimal_frequency"]
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
         fig = result.data["fig"]
         figures = [fig]
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
@@ -106,7 +105,7 @@ class CheckOptimalReadoutFrequency(QubexTask):
         return RunResult(raw_result=result)
 
     @override
-    def preprocess(self, backend: QubexBackend, qid: str) -> PreProcessResult:
+    def resolve_inputs(self, backend: QubexBackend, qid: str) -> None:
         """Resolve the qubit's stored readout amplitude into the recorded inputs.
 
         CheckOptimalReadoutAmplitude stores a new amplitude without changing the
@@ -116,9 +115,9 @@ class CheckOptimalReadoutFrequency(QubexTask):
         the original run (its snapshot), never the current one; a snapshot without
         it uses the Qubex session's.
         """
-        result = super().preprocess(backend, qid)
+        super().resolve_inputs(backend, qid)
         if self.input_parameters_from_snapshot or _READOUT_AMPLITUDE in self.input_parameters:
-            return result
+            return
         if backend.config.get("project_id") and backend.config.get("chip_id"):
             stored = resolve_available_inputs(
                 _STORED_READOUT_AMPLITUDE,
@@ -127,9 +126,6 @@ class CheckOptimalReadoutFrequency(QubexTask):
             self.input_parameters.update(
                 (name, model) for name, model in stored.items() if model.value is not None
             )
-        return PreProcessResult(
-            input_parameters=self.input_parameters, run_parameters=self.run_parameters
-        )
 
     def _readout_amplitude(self) -> float | None:
         """The resolved readout amplitude, or ``None`` to use the Qubex session's."""

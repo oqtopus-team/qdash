@@ -71,7 +71,7 @@ class Configure(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         return PostProcessResult(output_parameters={})
 
@@ -135,7 +135,7 @@ class Configure(QubexTask):
     @override
     def batch_runner(self) -> CallableBatchRunner:
         """Configures a whole chunk at once (see :meth:`_run_batch`); ConfigureEF inherits it."""
-        return CallableBatchRunner(self._run_batch)
+        return CallableBatchRunner(self, self._run_batch)
 
     def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Load and push the settings of every qubit of the chunk at once.

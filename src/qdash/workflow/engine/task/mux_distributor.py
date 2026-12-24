@@ -297,9 +297,7 @@ class MuxDistributor:
                 run_result.r2.get(target_qid) if run_result.r2 is not None else None,
             )
 
-            postprocess_result = task.postprocess(
-                backend, self._execution_id, run_result, target_qid
-            )
+            postprocess_result = task.postprocess(backend, target_qid, run_result)
             if postprocess_result:
                 # Each member is judged on its own R², not the representative's.
                 apply(
